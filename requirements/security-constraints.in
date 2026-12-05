@@ -16,3 +16,5 @@ pyasn1>=0.6.5
 # langgraph and langgraph-sdk: GHSA-3fx2-cqw9-xr3c.
 langgraph>=1.2.14
 langgraph-sdk>=0.4.6
+# semver: GHSA-3qgw-g8j9-rcg4.
+semver>=3.1.3
