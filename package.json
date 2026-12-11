@@ -6,7 +6,7 @@
   },
   "devDependencies": {
     "cspell": "^10.4.0",
-    "markdownlint-cli": "^0.50.0"
+    "markdownlint-cli": "^0.50.1"
   },
   "dependencies": {
     "katex": "^0.19.1"
