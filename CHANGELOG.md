@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Remove LangChain from the restricted Evals Match package so its CPU and CUDA
+  images no longer depend on `orjson`. The native Match scorer is unchanged.
+
 ## [0.17.4] - 2026-11-15
 
 ### Security

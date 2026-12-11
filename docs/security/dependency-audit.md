@@ -116,13 +116,20 @@ upstream wheel by SHA-256, validate its `RECORD`, apply exact expected changes,
 and regenerate `RECORD` under an explicit local package version. A changed
 upstream input fails the derivation.
 
-The LM image omits response caching, ROUGE, and NLTK; the OpenAI Evals image
-omits NLTK and the unused Snowflake connector. Selected exact-match scorer code remains unchanged. These images
+The LM image omits response caching, ROUGE and NLTK. The OpenAI Evals image
+omits LangChain, NLTK and the Snowflake connector. Both images preserve the
+selected exact-match scorer code. These images
 do not provide the removed task and metric dependencies. Their respective
 example READMEs describe the supported execution paths.
 
-The Evals lock is resolved from the authenticated `invarlock.match.2` wheel,
-prepared by `build_restricted_openai_evals_wheel.py bootstrap`. This keeps its
+The Evals lock is resolved from the authenticated `invarlock.match.3` wheel,
+prepared by `build_restricted_openai_evals_wheel.py bootstrap`. The local HF
+completion adapter runs without LangChain. Removing its requirement before
+resolution avoids pulling in LangGraph, LangSmith and `orjson`. The builder
+rejects a resolved lock that brings those dependencies back. The original
+upstream Evals wheel remains in the audit inventory.
+
+Omitting the Snowflake connector keeps the
 local Match dependencies compatible with patched `filelock`. The older Snowflake
 connector requires `filelock` below 4, while current connectors conflict with the
 protobuf range required by Evals' Gemini dependency. The maintained local Match

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Derive the local Match profile without NLTK or Snowflake recording."""
+"""Derive the local Match profile without LangChain, NLTK or Snowflake."""
 
 from __future__ import annotations
 
 import argparse
 import hashlib
 import os
+import re
 import sys
 import tempfile
 import urllib.request
@@ -22,7 +23,7 @@ from build_cache_free_lm_eval_wheel import (
 )
 
 UPSTREAM_VERSION = "3.0.1.post1"
-DERIVED_VERSION = "3.0.1.post1+invarlock.match.2"
+DERIVED_VERSION = "3.0.1.post1+invarlock.match.3"
 UPSTREAM_WHEEL_SHA256 = (
     "0abcb2051303500784b1641a6e4f6b813ed43ad64f879a37d344a6774eb8eb78"
 )
@@ -30,6 +31,19 @@ UPSTREAM_DIST_INFO = f"evals-{UPSTREAM_VERSION}.dist-info"
 DERIVED_DIST_INFO = f"evals-{DERIVED_VERSION}.dist-info"
 DERIVED_WHEEL_NAME = f"evals-{DERIVED_VERSION}-py3-none-any.whl"
 REMOVED_REQUIREMENTS = frozenset(("evals",))
+# Fail before writing either lock if the resolver brings back a removed path.
+UNSUPPORTED_DEPENDENCIES = frozenset(
+    {
+        "langchain",
+        "langchain-core",
+        "langgraph",
+        "langgraph-sdk",
+        "langsmith",
+        "orjson",
+        "nltk",
+        "snowflake-connector-python",
+    }
+)
 UPSTREAM_WHEEL_NAME = f"evals-{UPSTREAM_VERSION}-py3-none-any.whl"
 UPSTREAM_WHEEL_URL = (
     "https://files.pythonhosted.org/packages/7f/e4/"
@@ -47,6 +61,7 @@ def _patch_metadata(payload: bytes) -> bytes:
         UPSTREAM_VERSION,
         DERIVED_VERSION,
         (
+            b"Requires-Dist: langchain\n",
             b"Requires-Dist: nltk\n",
             b"Requires-Dist: snowflake-connector-python[pandas]\n",
         ),
@@ -70,8 +85,13 @@ def build_wheel(source: Path, output_directory: Path) -> Path:
 def filter_lock(source: Path, destination: Path) -> None:
     """Remove the separately installed derived wheel from its resolved closure."""
     for line in source.read_text().splitlines():
-        if line.split("==", 1)[0] in {"nltk", "snowflake-connector-python"}:
-            raise DerivationError("unsupported dependency in restricted Evals lock")
+        requirement = re.match(r"\s*([A-Za-z0-9_.-]+)", line)
+        if requirement:
+            name = re.sub(r"[-_.]+", "-", requirement[1]).lower()
+            if name in UNSUPPORTED_DEPENDENCIES:
+                raise DerivationError(
+                    f"unsupported dependency in restricted Evals lock: {name}"
+                )
     _filter_lock(source, destination, removed_requirements=REMOVED_REQUIREMENTS)
 
 
