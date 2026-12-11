@@ -50,7 +50,6 @@ UPSTREAM_WHEEL_URL = (
     "b54a8285cd6bece2722fb2091570b70df061a9c7821aa460f48717bb6bda/"
     + UPSTREAM_WHEEL_NAME
 )
-DEFAULT_WHEELHOUSE = Path(__file__).resolve().parents[2] / "runtime/wheels"
 
 __all__ = ["build_wheel", "filter_lock", "validate_wheel_record"]
 
@@ -134,7 +133,7 @@ def main(argv: list[str] | None = None) -> int:
     wheel.add_argument("--output-directory", type=Path, required=True)
     prepare = commands.add_parser("bootstrap")
     prepare.add_argument("--input", type=Path)
-    prepare.add_argument("--output-directory", type=Path, default=DEFAULT_WHEELHOUSE)
+    prepare.add_argument("--output-directory", type=Path)
     lock = commands.add_parser("filter-lock")
     lock.add_argument("--input", type=Path, required=True)
     lock.add_argument("--output", type=Path, required=True)
@@ -143,7 +142,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "build-wheel":
             print(build_wheel(args.input, args.output_directory))
         elif args.command == "bootstrap":
-            print(bootstrap(args.output_directory, source=args.input))
+            # Only a checkout bootstrap needs the repository-relative default.
+            output = args.output_directory or (
+                Path(__file__).resolve().parents[2] / "runtime/wheels"
+            )
+            print(bootstrap(output, source=args.input))
         else:
             filter_lock(args.input, args.output)
     except (DerivationError, OSError) as exc:

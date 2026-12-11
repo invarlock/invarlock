@@ -50,6 +50,31 @@ def _load(monkeypatch):
     return module
 
 
+def test_image_builder_does_not_need_a_checkout(tmp_path, monkeypatch):
+    resolve = Path.resolve
+
+    def image_location(path, *args, **kwargs):
+        if path == SCRIPT:
+            return Path("/tmp") / SCRIPT.name
+        return resolve(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", image_location)
+    module = _load(monkeypatch)
+    source = tmp_path / "upstream.whl"
+    _source(module, source)
+    monkeypatch.setattr(
+        module, "UPSTREAM_WHEEL_SHA256", hashlib.sha256(source.read_bytes()).hexdigest()
+    )
+    output = tmp_path / "image"
+    assert (
+        module.main(
+            ["build-wheel", "--input", str(source), "--output-directory", str(output)]
+        )
+        == 0
+    )
+    assert (output / module.DERIVED_WHEEL_NAME).is_file()
+
+
 def _source(module, path: Path) -> dict[str, bytes]:
     from build_cache_free_lm_eval_wheel import _record
 
