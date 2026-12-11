@@ -9,7 +9,7 @@ from packaging.requirements import Requirement
 from packaging.version import Version
 
 ROOT = Path(__file__).resolve().parents[2]
-FLOORS = {"filelock": "4.5.1", "setuptools": "84.1.0"}
+FLOORS = {"filelock": "4.5.1", "setuptools": "84.1.0", "semver": "3.1.3"}
 
 
 @pytest.mark.parametrize("name,minimum", FLOORS.items())
