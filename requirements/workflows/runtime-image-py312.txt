@@ -295,9 +295,9 @@ cryptography==50.0.0 \
     --hash=sha256:f89831ef99dd7dd169ab06d63a831adb9e20a87aac6d380266bbda5823349169 \
     --hash=sha256:fd9192b7b70c573d7f214eb1ae35e00d359f6f5e4b27c7e21e30de1fc6204645
     # via -r requirements/workflows/runtime-image.in
-filelock==4.2.4 \
-    --hash=sha256:301241438c57936ef93f4243a94f2559022268bfcf9b375a9a72eb0f8db8358e \
-    --hash=sha256:c6d8663535e1650ee430507b4ffbac7b464dd64b7647ea0112a9f406499d163d
+filelock==4.5.1 \
+    --hash=sha256:12898bdcbcf55f9e8aaca891edb9d8005cec14e6526e5f8e76d35046e168d405 \
+    --hash=sha256:45cc800b5371a30a688357e39462584ea36dfacc1409aa6e9fc384de395922aa
     # via
     #   -c requirements/security-constraints.in
     #   huggingface-hub

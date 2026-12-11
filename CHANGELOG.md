@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Raise the `filelock` minimum to 4.5.1 for maintained tools and runtimes,
+  including the cache locks used during model preparation.
+
 ## [0.17.4] - 2026-11-15
 
 ### Security
