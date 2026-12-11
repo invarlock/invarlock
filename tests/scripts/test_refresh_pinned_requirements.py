@@ -70,7 +70,7 @@ def test_refresh_filters_evaluator_locks_and_fails_closed(
         "assert Path('evals-bootstrap-verified').is_file()\n"
         "assert sys.argv[sys.argv.index('--find-links') + 1] == 'runtime/wheels'\n"
         "assert sys.argv[sys.argv.index('--constraint') + 1] == 'requirements/security-constraints.in'\n"
-        "assert 'filelock>=4.2.1' in Path('requirements/security-constraints.in').read_text()\n"
+        "assert 'filelock>=4.5.1' in Path('requirements/security-constraints.in').read_text()\n"
         "assert 'msgpack>=1.2.3' in Path('requirements/security-constraints.in').read_text()\n"
         "assert 'dnspython>=2.9.2' in Path('requirements/security-constraints.in').read_text()\n"
         "assert 'soupsieve>=4.0.0' in Path('requirements/security-constraints.in').read_text()\n"

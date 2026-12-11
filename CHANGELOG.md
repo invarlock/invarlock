@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Remove LangChain from the restricted Evals Match package so its CPU and CUDA
   images no longer depend on `orjson`. The native Match scorer is unchanged.
+- Raise the `filelock` minimum to 4.5.1 for maintained tools and runtimes,
+  including the cache locks used during model preparation.
 - Update the Markdown linter's `minimatch` dependency to 11.0.10 and raise
   Python `semver` to 3.1.3 in the project and Inspect AI locks.
 
