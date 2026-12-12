@@ -10,7 +10,6 @@ import pytest
 from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
 from invarlock.core.runtime_provider import (
     EvaluationBatch,
-    EvaluationInputPart,
     EvaluationRecord,
     HFSnapshotArtifactIdentity,
     ModelRuntimeSpec,
@@ -29,6 +28,7 @@ from invarlock.runtime_providers.hf_transformers import (
     HFTransformersProvider,
     hf_tokenizer_contract_sha256,
 )
+from tests._support_prompt import text_parts
 from tests.runtime_providers._hf_transformers_helpers import (
     _IMAGE_DIGEST,
     _REAL_BACKEND_IDENTITY,
@@ -38,17 +38,6 @@ from tests.runtime_providers._hf_transformers_helpers import (
     _authenticated_test_runtime,  # noqa: F401
     _BindingTokenizer,
 )
-
-
-def _text_parts(text: str) -> tuple[EvaluationInputPart, ...]:
-    return (
-        EvaluationInputPart(
-            kind="text",
-            role="prompt",
-            text=text,
-            sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
-        ),
-    )
 
 
 @pytest.mark.parametrize("max_shard_size", ["5GB", "1KB"])
@@ -133,8 +122,8 @@ def test_hf_provider_receipts_a_real_tiny_local_transformers_journey(
             EvaluationRecord(
                 record_id="tiny-1",
                 input_text=input_text,
-                input_parts=_text_parts(input_text),
-                input_sha256=evaluation_input_parts_sha256(_text_parts(input_text)),
+                input_parts=text_parts(input_text),
+                input_sha256=evaluation_input_parts_sha256(text_parts(input_text)),
                 # This expectation is fixed from the deterministic seed/model
                 # contract before the provider runs. Do not derive it from the
                 # observation under test.
@@ -190,8 +179,8 @@ def test_hf_provider_receipts_a_real_tiny_local_transformers_journey(
             EvaluationRecord(
                 record_id="tiny-nll-1",
                 input_text=input_text,
-                input_parts=_text_parts(input_text),
-                input_sha256=evaluation_input_parts_sha256(_text_parts(input_text)),
+                input_parts=text_parts(input_text),
+                input_sha256=evaluation_input_parts_sha256(text_parts(input_text)),
                 expected_output=" target",
             ),
         ),
@@ -328,8 +317,8 @@ def test_hf_provider_executes_text_through_a_real_tiny_image_text_model(
             EvaluationRecord(
                 record_id="tiny-image-text-1",
                 input_text=input_text,
-                input_parts=_text_parts(input_text),
-                input_sha256=evaluation_input_parts_sha256(_text_parts(input_text)),
+                input_parts=text_parts(input_text),
+                input_sha256=evaluation_input_parts_sha256(text_parts(input_text)),
                 expected_output="token-23",
             ),
         ),

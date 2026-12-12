@@ -36,6 +36,7 @@ from invarlock.runtime_providers.llama_cpp import (
     LlamaCppRuntimeBindings,
 )
 from invarlock.runtime_providers.llama_cpp_session import LlamaCppExecutionError
+from tests._support_prompt import text_parts
 
 _IMAGE_DIGEST = "sha256:" + "a" * 64
 _BACKEND_VERSION = "version: 4242 (test) built with TestCompiler for TestOS"
@@ -45,17 +46,6 @@ _REQUIRES_FD_EXECUTION = pytest.mark.skipif(
 )
 _REQUIRE_ISOLATED_NETWORK_NAMESPACE = llama_cpp._require_isolated_network_namespace
 _OBSERVE_LINUX_CPU = llama_cpp._observe_linux_cpu
-
-
-def _text_parts(text: str) -> tuple[EvaluationInputPart, ...]:
-    return (
-        EvaluationInputPart(
-            kind="text",
-            role="prompt",
-            text=text,
-            sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
-        ),
-    )
 
 
 def _authenticated_test_cpu() -> llama_cpp.RuntimeDeviceFacts:
@@ -1208,8 +1198,8 @@ def test_llama_cpp_rechecks_input_and_artifact_before_and_after_score(
     invalid_record = EvaluationRecord(
         record_id="bad",
         input_text="actual",
-        input_parts=_text_parts("actual"),
-        input_sha256=evaluation_input_parts_sha256(_text_parts("actual")),
+        input_parts=text_parts("actual"),
+        input_sha256=evaluation_input_parts_sha256(text_parts("actual")),
     )
     object.__setattr__(
         invalid_record, "input_sha256", hashlib.sha256(b"different").hexdigest()
