@@ -2,16 +2,27 @@
 
 from __future__ import annotations
 
+import math
 import re
+from dataclasses import dataclass
 
 from invarlock.report_presentation import (
     _BRAND_MARK,
+    _REVIEW_STYLE,
     MetricView,
     ReportView,
+    _boundary_html,
+    _handoff_links,
+    _interval_summary,
+    _record_link,
+    _status,
+    _tone,
     decision_label,
     escape,
 )
 from invarlock.report_reading import (
+    change_boundary,
+    needs_review,
     observed_change,
     range_reading,
     score_caption,
@@ -19,12 +30,126 @@ from invarlock.report_reading import (
     suggested_action,
 )
 
-_STYLE = """
-:root{color-scheme:light;--ink:#172b25;--muted:#52665d;--line:#d5ded8;--cream:#f3eadc;--teal:#0f7669;--copper:#93502a;--wash:#f3f7f4}*{box-sizing:border-box}body{margin:0;background:#e9eee9;color:var(--ink);font:16px/1.55 system-ui,sans-serif}main{max-width:1040px;margin:32px auto;padding:40px 48px;background:#fff;box-shadow:0 8px 36px #172b2510}h1{font-size:34px;line-height:1.14;letter-spacing:-.03em;margin:12px 0 16px}h2{font-size:19px;letter-spacing:-.015em;margin:26px 0 12px}h3{font-size:17px;margin:0 0 8px}p{margin:8px 0}a{color:var(--teal);text-underline-offset:3px}a:focus-visible,summary:focus-visible{outline:3px solid var(--teal);outline-offset:3px}nav{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:12px;padding:12px 0;margin:0 0 22px;border-bottom:1px solid var(--line)}.report-header{background:var(--ink);color:var(--cream);padding:28px 32px;margin:-40px -48px 0}.report-header .scope{color:#d8e3db}.brand .mark{width:26px;height:26px;vertical-align:middle;margin-right:10px}.brand{font-size:12px;font-weight:750;letter-spacing:.12em;text-transform:uppercase}.scope,footer{font-size:12px;color:var(--muted)}.section-kicker{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}.status-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0 20px}.status-card{padding:16px 18px;border:1px solid var(--line);border-left:4px solid var(--teal);background:var(--wash)}.status-card.signing,.status-card.recipient{border-left-color:#63766b}.status-card.recipient-rejected{border-left-color:var(--copper);background:#fcf6ee}.status-card.policy-fail,.status-card.owner{border-left-color:var(--copper);background:#fcf6ee}.status-label{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;margin:0 0 7px}.status-value{font-size:20px;font-weight:700;line-height:1.25;letter-spacing:-.015em}.status-note{font-size:12px;margin:8px 0 0;color:var(--muted)}.comparison{font-size:15px;margin:16px 0}.subject-grid{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);margin:14px 0}.subject-grid .context{padding:12px 16px;margin:0;font-size:12px}.subject-grid .context+ .context{border-left:1px solid var(--line)}.subject-grid strong{display:block;text-transform:uppercase;font-size:10px;letter-spacing:.07em;margin-bottom:5px}.condition-panel{border:1px solid #d9c9b5;border-left:4px solid var(--copper);background:#fcf8f1;padding:14px 18px;margin:16px 0}.condition-panel h2{margin:0 0 12px}.context{font-size:14px}.fact-list{margin:0}.fact-row{margin:0;display:grid;grid-template-columns:165px minmax(0,1fr);gap:14px;padding:8px 0;border-bottom:1px solid var(--line);font-size:12px}.fact-row:last-child{border:0}.fact-row dt{font-weight:650}.fact-row dd{margin:0}.critical-results{border-top:1px solid var(--line);padding-top:8px}.critical-results .context{font-size:12px}.score-card{border:1px solid var(--line);border-left:4px solid var(--teal);padding:18px 20px;margin:12px 0;background:#fff}.score-card.blocker{border-left-color:var(--copper)}.score-card h3{font-size:18px}.score-row{display:grid;grid-template-columns:75px minmax(50px,1fr) 230px;gap:10px;align-items:center;font-size:14px;margin:7px 0}.score-row strong{text-align:right}.track{height:12px;background:#e9eee9}.bar{display:block;height:100%;background:#7d8e83}.bar.candidate{background:var(--teal)}.score-detail{font-size:12px;font-weight:400;color:var(--muted)}.score-card .scope{margin:4px 0}.result-line{margin-top:8px}.limits-list{padding-left:18px;font-size:13px}.limits-list li{padding-left:5px;margin:6px 0}.reader-summary{border-top:2px solid var(--ink);margin-top:24px}.identity-block{margin-top:22px;padding:12px 16px;border:1px solid var(--line);background:var(--wash)}.identity{font:10px/1.4 ui-monospace,monospace;overflow-wrap:anywhere}.identity-block strong{font:700 10px/1.4 system-ui,sans-serif;display:block;margin-bottom:4px}footer{margin-top:20px;border-top:1px solid var(--line);padding-top:10px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}table{border-collapse:collapse;width:100%;font-size:13px;table-layout:fixed}th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:7px;overflow-wrap:anywhere}pre{padding:14px;background:var(--wash);white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}p,li,code,dt,dd,.status-value{overflow-wrap:anywhere}.scroll{overflow-x:auto}summary{cursor:pointer}
-@media(max-width:600px){main{padding:20px;margin:0}.report-header{padding:24px 20px;margin:-20px -20px 0}.status-grid,.subject-grid,.grid{display:block}.status-card{margin:10px 0}.subject-grid .context+ .context{border-left:0;border-top:1px solid var(--line)}.fact-row{display:block}.fact-row dd{margin-top:4px}.score-card{padding:14px}.score-row{grid-template-columns:60px minmax(20px,1fr) 95px;font-size:12px;gap:6px}.score-detail{display:block;font-size:11px}h1{font-size:27px}table{font-size:12px}th,td{padding:5px}}
-@page{margin:14mm;@bottom-right{content:"Page " counter(page) " of " counter(pages);font:8pt sans-serif}}
-@media print{body{background:white;font-size:9pt;line-height:1.3}main{padding:0;margin:0;max-width:none;box-shadow:none}.report-header{margin:0;padding:12px 16px;background:#f3eadc;color:#172b25;border-top:4px solid #172b25;print-color-adjust:exact;-webkit-print-color-adjust:exact}.report-header .scope{color:#52665d}.brand{font-size:8pt}h1{font-size:23pt;margin:7px 0 10px}h2{font-size:12pt;margin:12px 0 6px}h3{font-size:10pt}p{margin:5px 0}.scope,footer{font-size:7.5pt}nav{font-size:7.5pt;padding:8px 0;margin:0 0 12px}.status-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0 12px}.status-card{padding:8px 10px;break-inside:avoid;print-color-adjust:exact;-webkit-print-color-adjust:exact}.status-label{font-size:7pt;margin-bottom:5px}.status-value{font-size:13pt}.status-note{font-size:8pt;margin-top:5px}.comparison{font-size:9pt;margin:10px 0}.subject-grid{display:grid;grid-template-columns:1fr 1fr;margin:10px 0}.subject-grid .context{font-size:8pt;padding:8px 10px}.subject-grid strong{font-size:7pt}.subject-grid .context+ .context{border-top:0;border-left:1px solid var(--line)}.context{font-size:9pt}.critical-results .context{font-size:8pt}.condition-panel{padding:8px 10px;margin:10px 0;box-decoration-break:clone;-webkit-box-decoration-break:clone;print-color-adjust:exact;-webkit-print-color-adjust:exact}.fact-row{display:grid;grid-template-columns:115px minmax(0,1fr);gap:10px;padding:3px 0;font-size:8pt}.fact-row dd{margin:0}.score-card{padding:10px;margin:8px 0;break-inside:avoid}.score-card h3{font-size:11pt}.score-row{font-size:8pt;margin:5px 0}.score-detail{font-size:8pt;display:inline}.track{height:9px}.bar{print-color-adjust:exact;-webkit-print-color-adjust:exact}.score-card p{margin:4px 0}.limits-list{font-size:8pt;margin:6px 0;padding-left:16px}.limits-list li{margin:5px 0}.reader-summary{margin-top:12px}h1,h2,h3,thead{break-after:avoid}.fact-list{break-inside:auto}.fact-row{break-inside:avoid}.condition-panel .fact-row{break-inside:auto}tr{break-inside:avoid}a{color:inherit}.identity{font-size:7pt}.identity-block{padding:6px 8px;margin-top:10px}.identity-block strong{font-size:7pt}footer{margin-top:10px;padding-top:6px}.scroll{overflow:visible}.section-kicker{font-size:7pt}}
+_STYLE = (
+    _REVIEW_STYLE
+    + """
+:root{color-scheme:light;--ink:#192640;--muted:#526079;--line:#d4dbea;--accent:#4435b7;--mist:#f1f3ff;--pass:#046752;--fail:#aa3724;--teal:var(--accent)}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:white;font:16px/1.5 system-ui,sans-serif}
+main{max-width:940px;margin:auto;padding:32px 44px;overflow-wrap:anywhere}
+header.masthead{margin-bottom:26px;font-size:20px}
+.mark{color:var(--accent)}
+h1,h2,p,dl,dd,figure{margin:0}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.12;font-weight:635;letter-spacing:-.045em;text-wrap:balance}
+h2{font-size:19px;letter-spacing:-.02em;margin:18px 0 6px}
+p+p{margin-top:6px}
+a,summary{color:var(--accent);text-underline-offset:4px}
+a:hover,summary:hover{color:var(--ink);text-decoration:underline}
+a:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:4px}
+summary{cursor:pointer;font-weight:560}
+nav,.line,.pairs,.tools,.subhead{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px 24px}
+.line,.subhead{justify-content:space-between}
+.subhead{color:var(--muted);margin:10px 0 24px;font-size:14px}
+.scope,.minor,footer{color:var(--muted);font-size:13px}
+nav{font-size:14px}
+.pass{color:var(--pass)}.fail{color:var(--fail)}.unavailable,.insufficient{color:#834e05}
+article{margin:16px 0 20px;font-variant-numeric:tabular-nums}
+.test{background:var(--mist);border-radius:14px;padding:17px 24px 16px}
+.test .line{gap:4px 14px;font-size:15px}
+.test .line strong{font-size:17px;letter-spacing:-.015em}
+.test .line small{margin-left:12px;color:var(--muted);font-size:13px}
+.comparison{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);align-items:center;gap:24px;margin:14px 0}
+.scores{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.scores dt,.scores small{display:block;font-size:13px;color:var(--muted);font-weight:450;letter-spacing:0}
+.scores dd{font-size:clamp(21px,3vw,31px);font-weight:620;line-height:1.35;letter-spacing:-.03em}
+.scores small{margin-top:2px}
+.plot{display:grid;gap:15px;min-width:0;--signal:var(--accent);font-size:13px}
+.plot.outside{--signal:var(--fail)}
+.axis{position:relative;height:2px;background:#b9bfd6}
+.axis i{display:block;position:absolute;top:50%;transform:translateY(-50%)}
+.axis .threshold{height:18px;border-left:2px solid var(--ink)}
+.axis .origin{height:16px;border-left:1px dashed var(--muted)}
+.axis .interval{background:var(--signal);height:6px;border-radius:4px}
+.axis .point{width:14px;height:14px;transform:translate(-50%,-50%);border:2px solid white;border-radius:50%;background:var(--signal)}
+.plot b,.plot span{position:relative;max-width:100%;width:max-content;line-height:1.2}
+.plot b{color:var(--signal);font-size:16px}
+.text-change{font-size:19px;color:var(--accent);font-weight:620}
+.readout{text-wrap:pretty;font-size:13px;color:#344464}
+.readout strong{margin-left:8px}.exception{margin-top:8px;color:var(--fail);font-size:14px}
+.pairs{font-size:14px;margin:9px 0 0;gap:6px 18px}
+.pairs ol{columns:2;padding-left:24px}
+.pairs li{break-inside:avoid;padding:3px}
+details{min-width:0;max-width:100%;font-size:14px}
+details[open]>summary{margin-bottom:10px}
+.pairs details[open],.tools details[open]{flex-basis:100%}
+.fact-row,.entry{display:grid;grid-template-columns:158px minmax(0,1fr);gap:16px;padding:4px 0;font-size:15px}
+.fact-row dt,.entry dt{font-size:14px;font-weight:560;color:var(--muted)}
+.fact-row{border-bottom:1px solid var(--line);padding:8px 0;font-size:14px}
+.action{text-wrap:pretty;margin:14px 0 18px;padding-left:16px;border-left:4px solid var(--accent);font-size:17px}
+.action strong{display:block;color:var(--accent);font-size:14px}
+.tools{margin:14px 0 0;padding-top:14px;border-top:1px solid var(--line)}
+.tools nav{margin-left:auto}
+.tools .detail{padding-bottom:12px}
+.multi .test{background:white;border-top:1px solid var(--line);padding:12px 0}
+.multi .scores dd{font-size:22px}.multi .comparison{margin:6px 0}
+.score-row{display:grid;grid-template-columns:75px minmax(0,1fr) minmax(90px,32%);gap:10px;align-items:center;font-size:14px;margin:7px 0}
+.score-row strong{text-align:right}.track{height:9px;background:var(--mist)}.bar{display:block;height:100%;background:#76819b}.bar.candidate{background:var(--accent)}
+.score-detail{font-size:12px;font-weight:400;color:var(--muted)}
+pre{padding:14px;background:var(--mist);white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+.identity{font:11px/1.45 ui-monospace,monospace}
+.identity-block strong{display:block;margin-top:6px}
+.paper{display:none}
+header+nav{margin:-10px 0 22px}
+h3{font-size:16px;margin:22px 0 8px}
+.record,.basis{margin-top:28px}.record,li{font-size:14px}
+.record table{width:100%;table-layout:fixed;border-collapse:collapse;margin:12px 0;text-align:left}
+.record th,.record td{padding:8px 5px;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.record thead{background:var(--mist)}
+.record th:first-child{width:30%}.record th:last-child{width:17%}
+@media screen and (max-width:520px){.record table{font-size:12px}.record th,.record td{padding:6px 2px}}
+
+@media screen and (max-width:760px){
+main{padding:20px}.test{padding:16px}
+.comparison{display:block}.plot{margin:18px 0}.scores dd{font-size:25px}
+.tools nav{margin-left:0}
+}
+@media screen and (max-width:520px){
+main{padding:18px 16px}header.masthead{font-size:17px;margin-bottom:20px}
+.masthead .family{font-size:12px}
+.test .line small{display:block;margin:0}
+.fact-row,.entry{display:block;margin:4px 0}
+.pairs ol{columns:1}.action{font-size:16px}
+.score-row{grid-template-columns:60px minmax(16px,1fr) 90px;font-size:12px;gap:6px}
+}
+@page{margin:16mm;@bottom-right{content:"Page " counter(page) " of " counter(pages);font:8pt sans-serif;color:#526079}}
+@media print{
+body{font-size:10.5pt;line-height:1.4;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+main{padding:0}header.masthead{margin-bottom:24px;font-size:14pt}
+h1{font-size:24pt}h2{font-size:12pt;margin:14px 0 5px}
+.subhead{font-size:9pt;margin:9px 0 18px}
+nav,.tools,.pairs ol,.pairs .scope,.screen-only{display:none!important}
+.paper{display:block}.policy-label{font-size:8pt;font-weight:450;color:var(--muted)}.test b{text-align:right}.test{padding:15px 18px;break-inside:avoid}
+.test .line,.entry,.fact-row{font-size:10pt}.test .line strong{font-size:11pt}
+.entry dt,.fact-row dt,.action strong,.pairs,.readout,.test .line small,.scores dt,.scores small{font-size:9pt}
+.scores dd{font-size:19pt}
+.entry,.fact-row{grid-template-columns:130px minmax(0,1fr);gap:10px;padding:4px 0;break-inside:avoid}
+.action{font-size:11pt;break-inside:avoid;margin:18px 0}
+.identity-block{margin-top:18px;border-top:1px solid var(--line);padding-top:9px;break-inside:avoid}
+.identity{font-size:7.5pt}.scope,footer{font-size:8.5pt}
+h1,h2,h3,summary{break-after:avoid}
+h3{font-size:11pt;margin:14px 0 5px}
+.record,.basis{break-before:page;margin-top:0}
+.record,.record .fact-row,.record dt,li{font-size:9pt}
+.record th,.record td{padding:5px}tr{break-inside:avoid}
+.record .fact-row{padding:3px 0}
+.record table{break-inside:avoid}
+
+.print-open::details-content{display:block!important;content-visibility:visible!important;height:auto!important}
+.print-open>div{display:block!important}
+summary::marker{content:""}a{color:inherit}
+}
 """
+)
 
 
 def _document(title: str, body: str) -> str:
@@ -33,14 +158,6 @@ def _document(title: str, body: str) -> str:
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">"
         f"<title>{escape(title)}</title><style>{_STYLE}</style></head><body><main>{body}</main></body></html>\n"
-    )
-
-
-def _excerpt(value: str, limit: int = 360) -> str:
-    return (
-        value
-        if len(value) <= limit
-        else value[:limit].rsplit(" ", 1)[0] + "… (full text in review)"
     )
 
 
@@ -80,7 +197,249 @@ def _score_chart(metric: MetricView) -> str:
     )
 
 
-def brief(view: ReportView, *, digest: str, receipt: bool, html: bool) -> str:
+def _rows(values: tuple[tuple[str, str], ...]) -> str:
+    return "".join(
+        f'<dl class="fact-row"><dt>{escape(k)}</dt><dd>{escape(v)}</dd></dl>'
+        for k, v in values
+    )
+
+
+def _case_links(metric: MetricView) -> str:
+    changes = metric.match_changes
+    if changes is None:
+        return ""
+    links = []
+    for label, n, ids in (
+        ("lost", changes.lost, changes.lost_ids),
+        ("gained", changes.gained, changes.gained_ids),
+    ):
+        title = f"{n:,} {'match' if n == 1 else 'matches'} {label}"
+        if not ids:
+            links.append(f"<span>{title}</span>")
+            continue
+        note = (
+            f"First {len(ids)} of {n:,} IDs in sorted order."
+            if n > len(ids)
+            else "All case IDs."
+        )
+        links.append(
+            f"<details><summary>{title}</summary>"
+            f'<p class="scope">{note} Based on literal matches to retained references.</p><ol>'
+            + "".join(f"<li>{escape(key)}</li>" for key in ids)
+            + "</ol></details>"
+        )
+    return '<div class="pairs">' + "".join(links) + "</div>"
+
+
+def _change_plot(
+    metric: MetricView, boundary: tuple[tuple[str, str], ...]
+) -> tuple[str, bool]:
+    """Label the observation and policy limit on the same linear scale."""
+    interval = metric.interval
+    change = (
+        metric.change if interval and interval.unit == "pp" else observed_change(metric)
+    )
+    observation = "Change " + change
+    if metric.scores and metric.scores.kind == "loss" and change.endswith("% loss"):
+        observation = "Loss " + change.removesuffix(" loss")
+    fallback = f'<p class="text-change">{escape(observation)}</p>'
+    if not boundary or not interval or interval.threshold is None:
+        return fallback, False
+    points = [interval.lower, interval.upper, interval.estimate, interval.threshold]
+    if interval.neutral is not None:
+        points.append(interval.neutral)
+    start = min(points)
+    span = max(points) - start
+    if not all(map(math.isfinite, [*points, span])) or not span:
+        return fallback, False
+
+    def pct(value: float) -> float:
+        return 6 + 88 * ((value - start) / span)
+
+    def anchor(value: float) -> str:
+        # Align the text box proportionally to leave room at both edges.
+        pos = pct(value)
+        return f"left:{pos:.4f}%;transform:translateX(-{pos:.4f}%)"
+
+    origin = (
+        f'<i class="origin" style="left:{pct(interval.neutral):.4f}%"></i>'
+        if interval.neutral is not None and interval.threshold != interval.neutral
+        else ""
+    )
+    tone = (
+        "outside"
+        if any(c.reason_id == "change" and c.passed is False for c in metric.checks)
+        else "inside"
+    )
+    limit_name = "Minimum" if interval.threshold_direction == "minimum" else "Maximum"
+    return (
+        f'<div class="plot {tone}"><b style="{anchor(interval.estimate)}">{escape(observation)}</b>'
+        f'<div class="axis" aria-hidden="true">{origin}'
+        f'<i class="threshold" style="left:{pct(interval.threshold):.4f}%"></i>'
+        f'<i class="interval" style="left:{pct(interval.lower):.4f}%;width:{pct(interval.upper) - pct(interval.lower):.4f}%"></i>'
+        f'<i class="point" style="left:{pct(interval.estimate):.4f}%"></i></div>'
+        f'<span style="{anchor(interval.threshold)}">{limit_name} {escape(boundary[1][1])}</span></div>'
+    ), True
+
+
+def _quick_result(metric: MetricView, *, multiple: bool) -> str:
+    e = escape
+    role = "Required" if metric.required else "Advisory"
+    tone = _tone(metric.decision)
+    scores = metric.scores
+    label = metric.display_name
+    if metric.scope != "overall":
+        label += f" / {metric.display_scope}"
+    heading = decision_label(metric.decision)
+    if multiple or not metric.required:
+        heading = f"{role} · {heading}"
+
+    def score(label: str, value: str, detail: str) -> str:
+        if (
+            scores
+            and scores.kind == "loss"
+            and value.endswith(" nats / byte")
+            and not detail
+        ):
+            value, detail = value.removesuffix(" nats / byte"), "nats / byte"
+        return (
+            f"<div><dt>{label}</dt><dd>{e(value)}<small>{e(detail)}</small></dd></div>"
+        )
+
+    boundary = change_boundary(metric)
+    plot, labelled = _change_plot(metric, boundary)
+    reading = range_reading(metric, concise=True, include_requirement=not labelled)
+    direction = (
+        {"lower": "Lower is better.", "higher": "Higher is better."}.get(
+            scores.direction, ""
+        )
+        if scores
+        else ""
+    )
+    if scores and scores.kind == "rubric":
+        direction = score_caption(metric)
+    elif scores and scores.kind == "accuracy" and scores.direction == "higher":
+        direction = ""
+    if metric.quality_floor == "absent":
+        floor = (
+            "No minimum accuracy required."
+            if scores and scores.kind == "accuracy"
+            else ""
+        )
+    elif metric.quality_floor == "configured":
+        floor = "An absolute score requirement also applies."
+    else:
+        floor = "Absolute score requirement unknown."
+    margin = " ".join(boundary[-1]) if boundary else ""
+    checks = []
+    for c in metric.checks:
+        if c.passed is True:
+            continue
+        if c.reason_id == "change" and margin and c.passed is False:
+            checks.append(f"<strong>{e(c.name)}</strong> · {e(margin)}")
+        else:
+            checks.append(
+                f"<strong>{e(c.name)}</strong> · {'Unavailable' if c.passed is None else 'Not met'} · {e(c.observed)} · Required {e(c.required)}"
+            )
+    if needs_review(metric) and not checks:
+        checks.append(e(metric.explanation))
+    return (
+        f'<article><div class="test"><div class="line"><div><strong>{e(label)}</strong>'
+        f"<small>{e(metric.count_label)} {e(metric.count)}</small></div>"
+        f'<b class="{tone}"><span class="paper policy-label">Recorded policy result</span>{heading}</b></div>'
+        '<div class="comparison"><dl class="scores">'
+        + score("Baseline", metric.baseline, metric.baseline_detail)
+        + score("Candidate", metric.candidate, metric.candidate_detail)
+        + f'</dl>{plot}</div><p class="readout">{e(reading)} {e(direction)} {floor}</p>'
+        + (
+            f'<p class="readout paper">{e(margin)}</p>'
+            if margin and boundary[-1][0] != "Outside limit"
+            else ""
+        )
+        + "".join(f'<p class="exception">{check}</p>' for check in checks)
+        + _case_links(metric)
+        + "</div></article>"
+    )
+
+
+def _metric_detail(metric: MetricView) -> str:
+    values = (
+        ("Result", f"{metric.display_name} · {metric.display_scope}"),
+        (metric.count_label, f"{metric.count} · {metric.count_detail}"),
+    )
+    return (
+        _rows(values)
+        + f"<p>{escape(score_caption(metric))}</p>"
+        + _score_chart(metric)
+        + _boundary_html(metric)
+        + (
+            f"<p><strong>Suggested follow-up.</strong> {escape(suggested_action(metric))}</p>"
+            if needs_review(metric)
+            else ""
+        )
+    )
+
+
+def _supporting_record(view: ReportView, metrics: list[tuple[int, MetricView]]) -> str:
+    """Keep exact checks with their evidence pointers, even in detached print."""
+    parts = ['<section class="record"><h2>Test record</h2>', _rows(view.subjects)]
+    for index, metric in metrics:
+        parts.append(
+            f"<h3>Result {index} / {escape(metric.display_name)} / {escape(metric.display_scope)}</h3>"
+        )
+        parts.append(f"<p>{escape(metric.count_detail)}</p>")
+        if metric.interval:
+            parts.append(f"<p>{escape(_interval_summary(metric.interval))}</p>")
+        margin = change_boundary(metric)
+        if margin:
+            parts.append(f"<p>{escape(' '.join(margin[-1]))}</p>")
+        if metric.checks:
+            parts.append(
+                '<table><thead><tr><th scope="col">Check</th><th scope="col">Observed</th><th scope="col">Required</th><th scope="col">Result</th></tr></thead><tbody>'
+            )
+            for check in metric.checks:
+                parts.append(
+                    f'<tr><th scope="row">{escape(check.name)}</th><td>{escape(check.observed)}</td>'
+                    f"<td>{escape(check.required)}</td><td>{_status(check)}</td></tr>"
+                )
+            parts.append("</tbody></table>")
+        else:
+            parts.append("<p>No individual checks supplied.</p>")
+        parts.append(f'<p class="scope">{_record_link(metric.evidence_source)}</p>')
+        parts.append(
+            f'<p class="screen-only"><a href="technical-report.html#metric-result-{index}">Inspect result {index} in the technical appendix</a></p>'
+        )
+    parts.append("<h3>What was checked</h3>" + _rows(view.assurance) + "</section>")
+    return "".join(parts)
+
+
+_STATUS_KEYS = {"Recorded policy result", "Recipient verification"}
+_MISSING_INTERPRETATION = "An application-specific interpretation was not supplied. Ask the review owner how these results apply to the intended use."
+_Rows = tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True)
+class _ClientContent:
+    """Shared selection for print, HTML and Markdown. Keep original result indices."""
+
+    metrics: list[tuple[int, MetricView]]
+    more: str
+    conditions: _Rows
+    structured: bool
+    state: str
+    owner_detail: _Rows
+    facts: dict[str, str]
+    essentials: _Rows
+    deferred: _Rows
+    limits: list[str]
+    recipient: str
+    authenticated: bool
+    receipt_note: str
+
+
+def brief(
+    view: ReportView, *, digest: str, receipt: bool, html: bool, full: bool = False
+) -> str:
     """One ordered content model, with full conditions and stable result indices."""
     from invarlock.report_facts import generated_facts
 
@@ -99,30 +458,15 @@ def brief(view: ReportView, *, digest: str, receipt: bool, html: bool) -> str:
         else "No historical receipt supplied."
     )
     indexed = list(enumerate(view.metrics, 1))
-    blockers = [
-        (i, m)
-        for i, m in indexed
-        if m.decision != "pass" or any(c.passed is not True for c in m.checks)
-    ]
+    blockers = [(i, m) for i, m in indexed if needs_review(m)]
     blockers.sort(key=lambda pair: not pair[1].required)
-    others = [(i, m) for i, m in indexed if (i, m) not in blockers]
-    metrics = blockers + others[: max(0, 6 - len(blockers))]
+    others = [(i, m) for i, m in indexed if not needs_review(m)]
+    metrics = blockers + (others if full else others[: max(0, 6 - len(blockers))])
     more = (
         f"Showing {len(metrics)} of {len(view.metrics)} measure / test-group results. All results and checks are in the technical appendix."
         if len(metrics) < len(view.metrics)
         else ""
     )
-    intro = "The review author supplies the decision and interpretation. The recorded test result is separate from release approval."
-    summary = review.summary
-    missing_interpretation = "An application-specific interpretation was not supplied. Ask the review owner how these results apply to the intended use."
-    attribution = (
-        "Summary by the review author."
-        if review.summary
-        else "Reading guide generated from the recorded comparison."
-    )
-    # Owner rows already appear in structured facts; keep legacy context intact below.
-    fact_rows = set(facts)
-    context = tuple((k, v) for k, v in review.context if (k, v) not in fact_rows)
     limits = list(view.limitations)
     limits += [
         "Results cover the recorded tests. Workload performance and safety need separate evidence."
@@ -137,11 +481,59 @@ def brief(view: ReportView, *, digest: str, receipt: bool, html: bool) -> str:
         )
     # Put trust, blockers and requirements before unbounded authored narrative.
     essentials = tuple((k, v) for k, v in facts if k != "Evidence limit")
-    owner = (
-        ("Owner decision", review.decision),
+
+    fact_map = dict(essentials + view.owner_facts)
+    scoped = tuple(
+        (k, v)
+        for k, v in view.owner_facts
+        if k
+        not in {
+            "Authored review date",
+            "Review attribution",
+            "Owner decision state",
+            "Owner next action",
+        }
+    )
+    # Legacy prose may contain the only restrictions. Preserve it in the open.
+    conditions = scoped or review.context
+    extras = review.context if scoped else ()
+    state = fact_map.get("Owner decision state", "No structured decision supplied.")
+    owner_detail = (
+        ("Owner decision state", state),
         ("Recommendation", review.recommendation),
-        ("Next action", review.next_action),
-    ) + context
+    ) + extras
+    subject_keys = {k for k, _ in view.subjects}
+    deferred = tuple(
+        (k, v)
+        for k, v in essentials
+        if k
+        not in _STATUS_KEYS | subject_keys | {"Comparison", "Report snapshot identity"}
+        and not k.startswith("Result ")
+    )
+
+    content = _ClientContent(
+        metrics=metrics,
+        more=more,
+        conditions=conditions,
+        structured=bool(scoped),
+        state=state,
+        owner_detail=owner_detail,
+        facts=fact_map,
+        essentials=essentials,
+        deferred=deferred,
+        limits=limits,
+        recipient=recipient,
+        authenticated=authenticated,
+        receipt_note=receipt_note,
+    )
+    if html:
+        return _client_html(view, content, digest=digest, full=full)
+    return _brief_markdown(view, content, digest=digest)
+
+
+def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -> str:
+    review = view.review
+    assert review is not None
 
     def clean(value: str) -> str:
         value = escape(value, quote=False).replace("\n", " ").replace("\r", " ")
@@ -149,220 +541,289 @@ def brief(view: ReportView, *, digest: str, receipt: bool, html: bool) -> str:
             value = value.replace(ch, f"&#{ord(ch)};")
         return re.sub(r"(?<!\w)_|_(?!\w)", "&#95;", value)
 
-    if not html:
-        lines = [
-            f"# {clean(view.title)}",
+    lines = [
+        f"# {clean(view.title)}",
+        "",
+        "Decision brief",
+        "",
+        clean(review.label),
+        "",
+        clean(review.byline),
+        "",
+        "## Generated facts",
+        "",
+    ]
+    lines += [
+        f"- **{clean(k)}:** {clean(v)}"
+        for k, v in content.essentials
+        if k in _STATUS_KEYS or (k.startswith("Result ") and " check:" in k)
+    ]
+    if len(view.metrics) == 1:
+        lines += [
+            f"- **{clean(k)}** {clean(v)}" for k, v in change_boundary(view.metrics[0])
+        ]
+    if view.decision_scope:
+        lines += ["", clean(view.decision_scope)]
+    lines += ["", "## Intended use and owner decision", ""]
+    lines += [
+        f"- **{clean(k)}:** {clean(v)}"
+        for k, v in view.owner_facts
+        if k == "Owner decision state"
+    ]
+    lines += [f"- **{clean(k)}:** {clean(v)}" for k, v in content.conditions]
+    lines += [
+        f"- **Owner decision:** {clean(review.decision)}",
+        f"- **Next action:** {clean(review.next_action)}",
+    ]
+    lines += ["", "## Results at a glance", ""]
+    if content.more:
+        lines += [content.more, ""]
+    for index, m in content.metrics:
+        lines += [
+            f"### {clean(m.display_name)} / {clean(m.display_scope)}",
             "",
-            "Decision brief",
+            clean(score_caption(m)),
             "",
-            clean(review.label),
+            f"- Baseline: {clean(m.baseline)}"
+            + (f" · {clean(m.baseline_detail)}" if m.baseline_detail else ""),
+            f"- Candidate: {clean(m.candidate)}"
+            + (f" · {clean(m.candidate_detail)}" if m.candidate_detail else ""),
+            f"- Change: {clean(observed_change(m))} · {clean(decision_label(m.decision))} ({'required' if m.required else 'advisory'})",
+            f"- {clean(m.count_label)}: {clean(m.count)}. {clean(m.count_detail)}",
             "",
-            clean(review.byline),
+            *[
+                f"- **{clean(k)}** {clean(v)}"
+                for k, v in change_boundary(m)
+                if len(view.metrics) > 1
+            ],
             "",
-            intro,
-            "",
-            "## Generated facts",
+            clean(range_reading(m)),
             "",
         ]
-        lines += [f"- **{clean(k)}:** {clean(v)}" for k, v in essentials]
-        if view.decision_scope:
-            lines += ["", clean(view.decision_scope)]
-        lines += ["", "## Intended use and owner decision", ""]
-        lines += [f"- **{clean(k)}:** {clean(v)}" for k, v in owner]
-        lines += ["", "## Results at a glance", "", more, ""]
-        for index, m in metrics:
+        if m.match_changes:
             lines += [
-                f"### {clean(m.display_name)} / {clean(m.display_scope)}",
-                "",
-                clean(score_caption(m)),
-                "",
-                f"- Baseline: {clean(m.baseline)}; {clean(m.baseline_detail)}",
-                f"- Candidate: {clean(m.candidate)}; {clean(m.candidate_detail)}",
-                f"- Change: {clean(observed_change(m))}; {clean(decision_label(m.decision))}.",
-                f"- {clean(m.count_label)}: {clean(m.count)}. {clean(m.count_detail)}",
-                "",
-                clean(range_reading(m)),
+                f"- Matches lost: {m.match_changes.lost:,} · Matches gained: {m.match_changes.gained:,}",
                 "",
             ]
-            if m.decision != "pass":
-                lines += [f"**Suggested follow-up:** {clean(suggested_action(m))}", ""]
-            lines += [
-                f"[See result {index}: evidence and checks](technical-report.html#metric-result-{index})",
-                "",
-            ]
-        lines += ["## Decision limits", ""] + [clean(v) for v in limits]
+        if needs_review(m):
+            lines += [f"**Suggested follow-up:** {clean(suggested_action(m))}", ""]
         lines += [
-            "",
-            "## Recipient check",
-            "",
-            clean(recipient),
-            "",
-            receipt_note,
+            f"[See result {index}: evidence and checks](technical-report.html#metric-result-{index})",
             "",
         ]
-        if summary:
-            lines += ["## In plain language", "", attribution, ""]
-            lines += [f"- **{clean(k)}:** {clean(v)}" for k, v in summary]
-        else:
-            lines += [clean(missing_interpretation), ""]
+    lines += [
+        "<details><summary>Analysis and evidence</summary>",
+        "",
+        clean(view.summary),
+        "",
+    ]
+    lines += [
+        f"- **{clean(k)}:** {clean(v)}"
+        for k, v in view.subjects + content.owner_detail[1:]
+    ]
+    lines += [
+        f"- **{clean(k)}:** {clean(v)}"
+        for k, v in content.essentials
+        if k.startswith("Result ") and " check:" not in k
+    ]
+    lines += ["## Decision limits", ""] + [f"- {clean(v)}" for v in content.limits]
+    lines += [
+        "",
+        "## Recipient check",
+        "",
+        content.receipt_note,
+        "",
+    ]
+    if review.summary:
+        lines += ["## Decision rationale", ""]
+        lines += [f"- **{clean(k)}:** {clean(v)}" for k, v in review.summary]
+    else:
+        lines += [clean(_MISSING_INTERPRETATION), ""]
+    lines += ["", "## Evidence record", ""]
+    lines += [f"- **{clean(k)}:** {clean(v)}" for k, v in content.deferred]
+    if "Report snapshot identity" in content.facts:
         lines += [
             "",
-            f"Evidence statement identity (not approval): {digest}",
-            "",
-            " · ".join(f"[{k}]({v})" for k, v in view.handoff_links),
-            "",
+            f"Report snapshot identity: {clean(content.facts['Report snapshot identity'])}",
         ]
-        return "\n".join(lines)
+    lines += [
+        "",
+        f"Evidence statement identity (not approval): {digest}",
+        "",
+        "</details>",
+        "",
+        _handoff_links(view, markdown=True),
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def _client_html(
+    view: ReportView, content: _ClientContent, *, digest: str, full: bool
+) -> str:
+    review = view.review
+    assert review is not None
+    conditions = content.conditions
     e = escape
+    is_exception = "Owner exception rationale" in content.facts
+    use_headline = len(review.decision) <= 160 and not is_exception
+    title = review.decision if use_headline else view.title
+    subtitle = (
+        view.title
+        if use_headline
+        else "Owner exception"
+        if is_exception
+        else "Decision brief"
+    )
+    single = len(view.metrics) == 1
+    policy = ""
+    if (
+        not single
+        or not view.metrics[0].required
+        or view.metrics[0].decision != view.decision
+    ):
+        policy = f"<h2>Recorded policy result · {decision_label(view.decision)}</h2><p>{e(view.summary)}</p>"
+    if not view.metrics:
+        policy += "<p>No metric results supplied.</p>"
+    if view.decision_scope:
+        policy += f"<p>{e(view.decision_scope)}</p>"
+    results = "".join(_quick_result(m, multiple=not single) for _, m in content.metrics)
 
-    def rows(values: tuple[tuple[str, str], ...]) -> str:
+    def entries(rows: tuple[tuple[str, str], ...]) -> str:
         return "".join(
-            f'<p class="context"><strong>{e(k)}.</strong> {e(v)}</p>' for k, v in values
+            f'<dl class="entry"><dt>{e(k)}</dt><dd>{e(v)}</dd></dl>' for k, v in rows
         )
 
-    navigation = "".join(
-        f'<a href="{e(path)}">{e(label)}</a>' for label, path in view.handoff_links
+    if not use_headline:
+        conditions = (("Owner decision", review.decision),) + conditions
+    if is_exception or not content.structured:
+        conditions = (("Decision status", content.state),) + conditions
+    elif review.decision_state:
+        conditions = tuple(
+            ("Owner scope", f"{review.decision_state.capitalize()} · {v}")
+            if k == "Intended use"
+            else (k, v)
+            for k, v in conditions
+        )
+    trust = (
+        content.recipient
+        if content.authenticated
+        else "Not performed for this recipient."
     )
-    cards = []
-    for index, m in metrics:
-        chart = (
-            _score_chart(m)
-            or f"<p><strong>Baseline:</strong> {e(m.baseline)} · <strong>Candidate:</strong> {e(m.candidate)}</p>"
-        )
-        cards.append(
-            f'<article class="score-card{" blocker" if m.decision != "pass" else ""}">'
-            f'<h3>{e(m.display_name)} <span class="scope">· {e(m.display_scope)}</span></h3>'
-            f'<p class="scope">{e(score_caption(m))}</p>'
-            + chart
-            + f"<p><strong>{e(decision_label(m.decision))}.</strong> Change: {e(observed_change(m))} · {e(m.count_label)}: {e(m.count)}. {e(m.count_detail)}</p>"
-            f"<p>{e(range_reading(m))}</p>"
-            + (
-                f"<p><strong>Suggested follow-up.</strong> {e(suggested_action(m))}</p>"
-                if m.decision != "pass"
-                else ""
-            )
-            + f'<p class="scope"><a href="technical-report.html#metric-result-{index}">See result {index}: evidence and checks</a></p></article>'
-        )
-    fact_map = dict(essentials)
-    status_keys = {
-        "Recorded policy result",
-        "Recipient verification",
-        "Owner decision state",
-    }
-    scope_keys = {
-        "Intended use",
-        "Excluded uses",
-        "Decision conditions",
-        "Owner next action",
-        "Owner exception rationale",
-    }
-    subject_keys = {k for k, _ in view.subjects}
-    result_rows = tuple((k, v) for k, v in essentials if k.startswith("Result "))
-    deferred = tuple(
-        (k, v)
-        for k, v in essentials
-        if k
-        not in status_keys
-        | scope_keys
-        | subject_keys
-        | {"Comparison", "Report snapshot identity"}
-        and not k.startswith("Result ")
+    if any(
+        "unsigned" in v.lower()
+        for k, v in view.assurance
+        if k in ("Signing", "Bundle integrity") or "signature" in k.lower()
+    ):
+        trust += " Unsigned evidence."
+    if content.authenticated:
+        trust += " Current authorization and freshness are unconfirmed."
+    verification = (
+        f'<p class="scope"><strong>Recipient verification</strong> · {e(trust)}</p>'
     )
-
-    def facts_list(values: tuple[tuple[str, str], ...]) -> str:
-        return (
-            '<div class="fact-list">'
-            + "".join(
-                f'<dl class="fact-row"><dt>{e(k)}</dt><dd>{e(v)}</dd></dl>'
-                for k, v in values
-            )
-            + "</div>"
-        )
-
-    def status_card(label: str, value: str, style: str = "") -> str:
-        headline, separator, detail = value.partition(". ")
-        return (
-            f'<div class="status-card {style}"><p class="status-label">{e(label)}</p>'
-            f'<div class="status-value">{e(headline + ("." if separator else ""))}</div>'
-            + (f'<p class="status-note">{e(detail)}</p>' if detail else "")
-            + "</div>"
-        )
-
-    signing = dict(view.assurance).get(
-        "Signing", "See the scoped evidence authentication below."
-    )
-    statuses = (
-        status_card(
-            "Recorded policy result",
-            fact_map.get("Recorded policy result", decision_label(view.decision)),
-            "policy-fail" if view.decision != "pass" else "policy-pass",
-        )
-        + status_card(
-            "Recipient verification",
-            recipient,
-            "recipient-rejected" if "rejection" in recipient else "recipient",
-        )
-        + status_card("Evidence signing", signing, "signing")
-        + status_card(
-            "Owner decision state",
-            fact_map.get("Owner decision state", "Not supplied; no approval inferred."),
-            "owner",
-        )
-    )
-    scoped = tuple((k, v) for k, v in essentials if k in scope_keys)
-    # An identical next action needs one labelled occurrence, not a second paragraph.
-    owner = tuple(
-        (k, v)
-        for k, v in owner
-        if not (k == "Next action" and fact_map.get("Owner next action") == v)
-    )
-    snapshot = fact_map.get("Report snapshot identity")
-    body = (
-        f'<header class="report-header"><div class="brand">{_BRAND_MARK}InvarLock · Decision brief</div><h1>{e(view.title)}</h1>'
-        f'<p class="scope">{e(review.label)} · {e(review.byline)}</p><p class="scope">{intro}</p></header>'
-        f'<nav aria-label="Review package">{navigation}</nav>'
-        '<section><h2 class="section-kicker">Generated facts</h2><div class="status-grid">'
-        + statuses
-        + "</div>"
-        + f'<p class="comparison"><strong>Comparison.</strong> {e(fact_map.get("Comparison", view.summary))}</p>'
-        + '<div class="subject-grid">'
-        + rows(tuple((k, v) for k, v in essentials if k in subject_keys))
-        + "</div>"
-        + '<div class="critical-results">'
-        + rows(result_rows)
-        + "</div>"
-        + (f"<p>{e(view.decision_scope)}</p>" if view.decision_scope else "")
-        + '</section><section class="condition-panel"><h2>Intended use and owner decision</h2>'
-        + facts_list(scoped)
-        + rows(owner)
-        + "</section><section><h2>Results at a glance</h2>"
-        + (f'<p class="scope">{more}</p>' if more else "")
-        + "".join(cards)
-        + '</section><section><h2>Decision limits</h2><ul class="limits-list">'
-        + "".join(f"<li>{e(v)}</li>" for v in limits)
-        + "</ul></section>"
-        + "<section><h2>Recipient check and evidence record</h2>"
-        + f'<p class="scope">{e(receipt_note)}</p>'
-        + facts_list(deferred)
-        + "</section>"
+    snapshot = content.facts.get("Report snapshot identity")
+    identities = (
+        f'<strong>Evidence statement</strong><div class="identity">{e(digest)}</div>'
         + (
-            '<section class="reader-summary"><h2>In plain language</h2>'
-            + f'<p class="scope">{attribution}</p>'
-            + rows(summary)
-            + "</section>"
-            if summary
-            else f'<p class="scope">{e(missing_interpretation)}</p>'
-        )
-        + '<footer class="identity-block"><strong>Evidence statement identity (not approval)</strong>'
-        + f'<div class="identity">{e(digest)}</div>'
-        + (
-            f'<strong>Report snapshot identity</strong><div class="identity">{e(snapshot)}</div>'
+            f'<strong>Report snapshot</strong><div class="identity">{e(snapshot)}</div>'
             if snapshot
             else ""
         )
+    )
+    rationale = (
+        entries(review.summary)
+        if review.summary
+        else f'<p class="scope">{e(_MISSING_INTERPRETATION)}</p>'
+    )
+    navigation = _handoff_links(
+        view,
+        omit=("review.html" if full else "brief.html", "verification.receipt.json"),
+    )
+    attachments = _handoff_links(
+        view,
+        omit=(
+            "brief.html",
+            "review.html",
+            "technical-report.html",
+            "verification.html",
+        ),
+    )
+    fact_details = (
+        '<details><summary>Generated facts</summary><div class="detail">'
+        + attachments
+        + f"<p>{e(content.receipt_note)}</p>"
+        + _rows(
+            tuple((k, v) for k, v in content.essentials if k.startswith("Result "))
+            + content.deferred
+        )
+        + identities
+        + "</div></details>"
+    )
+    nav = f'<nav aria-label="Review package">{navigation}</nav>'
+    limit_list = "<ul>" + "".join(f"<li>{e(v)}</li>" for v in content.limits) + "</ul>"
+    if full:
+        supporting = (
+            "<h2>Decision rationale</h2>"
+            + rationale
+            + _rows(content.owner_detail)
+            + (
+                '<section class="basis"><h2>Review basis</h2>'
+                + _rows(review.basis)
+                + "</section>"
+                if review.basis
+                else ""
+            )
+            + _supporting_record(view, content.metrics)
+            + "<h3>Scope and limitations</h3>"
+            + limit_list
+            + '<div class="tools">'
+            + fact_details
+            + nav
+            + "</div>"
+        )
+    else:
+        supporting = (
+            '<div class="tools"><details><summary>Results at a glance</summary><div class="detail">'
+            + f"<p>{e(view.summary)}</p>"
+            + _rows(view.subjects)
+            + "".join(
+                _metric_detail(m)
+                + f'<a href="technical-report.html#metric-result-{i}">See result {i}: evidence and checks</a>'
+                for i, m in content.metrics
+            )
+            + limit_list
+            + "</div></details>"
+            + '<details><summary>Decision rationale</summary><div class="detail">'
+            + rationale
+            + _rows(content.owner_detail)
+            + "</div></details>"
+            + fact_details
+            + nav
+            + "</div>"
+            + '<section class="paper"><h2>Decision rationale</h2>'
+            + rationale
+            + "</section>"
+        )
+    body = (
+        f'<header class="masthead">{_BRAND_MARK}InvarLock<span class="family">{e(review.label)}</span></header>'
+        + (nav if full else "")
+        + f'<h1>{e(title)}</h1><div class="subhead"><span>{e(subtitle)}</span><span>{e(review.byline)}</span></div>'
+        f'<section aria-label="Recorded policy result" class="{"single" if single else "multi"}">'
+        + policy
+        + results
+        + (f'<p class="scope">{content.more}</p>' if content.more else "")
+        + "</section>"
+        + (verification if not use_headline else "")
+        + entries(conditions)
+        + f'<div class="action"><strong>Next action</strong>{e(review.next_action)}</div>'
+        + (verification if use_headline else "")
+        + supporting
+        + '<footer class="identity-block paper">Use the companion package for the original evidence and verification instructions.'
+        + identities
         + "</footer>"
     )
-    return _document(view.title, body)
+    document = "Full review" if full else "Decision brief"
+    return _document(f"{document} · {view.title}", body)
 
 
 def verification_guide(kind: str, *, version: str, decision: str, html: bool) -> str:
@@ -395,40 +856,39 @@ def verification_guide(kind: str, *, version: str, decision: str, html: bool) ->
 )"""
     sections = [
         (
-            "1. Install the matching core",
-            "Use Python 3.12 or later. Install the matching released core using the command below, or an independently approved candidate wheel. A development version string alone does not identify a build: retain the supplied wheel digest separately. No model weights, evaluator SDK, provider account or source checkout is required for this retained-evidence check.",
+            "1. Install the matching version",
+            "Use Python 3.12 or later. For an approved candidate wheel, install it directly and retain its digest. No model access is needed.",
             setup,
         ),
         (
-            "2. Obtain independent inputs",
-            "Keep trust inputs and private keys outside this package. Obtain them from your approved source, not by copying assertions from the submitted evidence or its unsigned inventories. "
-            + profiles[kind]
-            + " Set TRUST_PROFILE to that profile's absolute path and RESULT_DIR to a fresh absolute directory outside this package. Do not use an evidence signing key as the verifier key.",
+            "2. Set independent inputs",
+            profiles[kind]
+            + " Set TRUST_PROFILE to the approved profile and RESULT_DIR to a new directory. Use absolute paths outside this package. Keep verifier and evidence signing keys separate.",
             None,
         ),
         (
-            "3. Verify from the extracted directory",
-            "Run the following from the directory containing brief.html and evidence/. It writes a new result and receipt outside the evidence. Existing result directories are refused. Copy the result files into your review record after inspecting them; packaging does not discover or authenticate them automatically.",
+            "3. Verify the evidence",
+            "Run from the extracted folder containing brief.html and evidence/. Existing result directories are refused.",
             command,
         ),
         (
-            "4. Interpret the result",
-            f"This package displays the recorded policy result: {decision_label(decision)}. Recipient policy and trust may differ. Exit 0 means the verifier accepted the scoped evidence under your supplied inputs; it does not authorize deployment. Exit 7 means the required policy or recipient acceptance was not established. Inspect the JSON to distinguish a verified rejection or insufficient evidence from an integrity/replay failure. The exit code alone is not proof of successful replay. Other nonzero exits require diagnosis; do not bypass missing anchors, invalid signatures or incompatible inputs.",
+            "4. Read the JSON result",
+            f"Recorded result · {decision_label(decision)}. Exit 0 confirms acceptance under your inputs. It grants no release approval. Exit 7 can indicate rejection, insufficient evidence or failed integrity or replay checks. Check the JSON before drawing conclusions. Investigate any other error.",
             None,
         ),
         (
-            "5. Retain the decision record",
-            "Keep the unchanged evidence, authored context, brief, full review, technical appendix, new result and receipt, and the identity of your separately approved trust inputs. Record the owner's release decision separately. Without independently checked receipt expectations, a supplied historical verification.receipt.json is an unverified attachment. When verification-snapshot.json is present, read its authenticated scope and checking time; a matching evidence reference alone does not authenticate a receipt. "
+            "What to keep",
+            "Retain the unchanged package, result, receipt, approved input identities and separate owner decision. Treat historical receipts as unverified unless independently checked. Check the scope and date in verification-snapshot.json when present."
             + (
-                "The evidence-set result is not a new signed attestation; embedded component receipts retain their distinct scopes."
+                " The combined result is not a new signed attestation. Each component receipt retains its own scope."
                 if kind == "evidence_set"
-                else "A signed verification receipt and an organizational approval are different records."
+                else ""
             ),
             None,
         ),
         (
             "Troubleshooting",
-            "Missing trust profile or key: contact your technical owner for independently approved inputs. Wrong expected identity or signature: stop and resolve the mismatch; never replace approved pins with values from the submitted package. Wrong format/version: use the compatible approved core and the profile for this evidence family. Existing result directory: choose a fresh directory. Unsupported scorer or runtime replay requirement: follow the verifier's diagnostic with your technical owner; do not install unapproved code or rerun inference just to make a rejection disappear.",
+            "Stop on missing keys, mismatched identities or invalid signatures. Obtain approved inputs independently. Never copy trust settings from the submitted evidence. Ask your technical owner about incompatible versions or unsupported replay requirements.",
             None,
         ),
     ]
@@ -441,11 +901,13 @@ def verification_guide(kind: str, *, version: str, decision: str, html: bool) ->
             )
             + "\n"
         )
-    body = '<div class="brand">InvarLock · Recipient guide</div><h1>Verify this client package</h1><nav><a href="brief.html">Decision brief</a><a href="review.html">Full review</a><a href="verification.md">Plain-text commands</a></nav>'
-    body += "".join(
-        f"<section><h2>{escape(title)}</h2><p>{escape(text)}</p>"
-        + (f"<pre><code>{escape(code)}</code></pre>" if code else "")
-        + "</section>"
-        for title, text, code in sections
-    )
+    body = f'<header class="masthead">{_BRAND_MARK}InvarLock<span class="family">Recipient guide</span></header><h1>Verify this client package</h1><nav><a href="brief.html">Decision brief</a><a href="review.html">Full review</a><a href="verification.md">Plain-text commands</a></nav>'
+    for title, text, code in sections:
+        if not title[0].isdigit():
+            body += f'<details class="print-open"><summary>{escape(title)}</summary><div>{escape(text)}</div></details>'
+            continue
+        body += f"<section><h2>{escape(title)}</h2><p>{escape(text)}</p>"
+        if code:
+            body += f'<details class="print-open"><summary>Show command</summary><div><pre><code>{escape(code)}</code></pre></div></details>'
+        body += "</section>"
     return _document("Verify this client package", body)

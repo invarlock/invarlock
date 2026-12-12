@@ -9,7 +9,7 @@ import tempfile
 from html import escape
 from pathlib import Path
 
-from invarlock.engine import CLIENT_REVIEW_CONTEXT_FORMAT, build_client_review
+from invarlock.engine import CLIENT_REVIEW_CONTEXT_FORMAT_V2, build_client_review
 
 ROOT = Path(__file__).resolve().parents[2]
 SCENARIOS = Path(__file__).with_name("scenarios.json")
@@ -45,13 +45,9 @@ def build(output: Path) -> dict[str, dict[str, str]]:
                 key: value for key, value in scenario.items() if key != "reference"
             }
             context.update(
-                format=CLIENT_REVIEW_CONTEXT_FORMAT,
+                format=CLIENT_REVIEW_CONTEXT_FORMAT_V2,
                 review_date="2026-10-24",
-                title=(
-                    "Editorial model replacement"
-                    if name == "likelihood-adverse"
-                    else "Model service handover rehearsal"
-                ),
+                title="Mistral-7B-v0.1 → Mistral-7B-Instruct-v0.1",
             )
             context_path = temporary / "context.json"
             context_path.write_text(json.dumps(context, ensure_ascii=False))
@@ -67,20 +63,31 @@ def build(output: Path) -> dict[str, dict[str, str]]:
         )
         shutil.copyfile(destination / "handoff.zip", output / f"{name}.zip")
     links = "".join(
-        f'<li><a href="{name}/brief.html">{escape(scenario["decision"])}</a> '
-        f'· <a href="{name}.zip">Review package ZIP</a> '
-        f'· <a href="{name}/verification.html">Recipient guide</a> '
-        f'· <a href="{name}/review.html">Full authored review</a></li>'
+        f"<section><p>{'Text completion' if name == 'likelihood-adverse' else 'Service handover'}</p>"
+        f'<h2><a href="{name}/brief.html">{escape(scenario["decision"])}</a></h2>'
+        f'<nav aria-label="{escape(name)}">'
+        f'<a href="{name}/brief.html">Decision brief</a>'
+        f'<a href="{name}/review.html">Full review</a>'
+        f'<a href="{name}/technical-report.html">Technical appendix</a>'
+        f'<a href="{name}/verification.html">Verification</a>'
+        f'<a href="{name}.zip">Package ZIP</a></nav></section>'
         for name, scenario in scenarios.items()
     )
     (output / "index.html").write_text(
-        '<!doctype html><html lang="en"><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        "<title>InvarLock client review examples</title>"
-        "<style>body{font:18px/1.6 system-ui;max-width:850px;margin:40px auto;padding:24px;color:#20251f}li{margin:24px 0}a{color:#145d7b}</style>"
-        "<h1>Client review examples</h1>"
-        "<p>Real retained comparisons and attributed fictional business reviews. Start with the decision brief, then follow the guide using independently approved recipient inputs.</p>"
-        "<ul>" + links + "</ul></html>\n"
+        """<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>InvarLock client review examples</title>
+<style>
+body{font:16px/1.5 system-ui;max-width:800px;margin:5vh auto;padding:24px;color:#192640}
+h1,h2{line-height:1.15;letter-spacing:-.035em}h1{font-size:clamp(32px,6vw,44px);margin:36px 0 10px}
+h2{font-size:clamp(24px,4vw,32px);margin:6px 0 20px}h2 a{color:inherit;text-decoration:none}
+p{color:#526079;margin:0}section{padding:28px 0;border-top:1px solid #d4dbea;margin-top:24px}
+nav{display:flex;flex-wrap:wrap;gap:10px 22px;font-size:14px}a,b{color:#4435b7;text-underline-offset:4px}
+a:hover{text-decoration:underline}a:focus-visible{outline:3px solid #4435b7;outline-offset:4px}
+</style><main><b>InvarLock</b><h1>Model change reviews</h1>
+<p>Two comparisons using retained measurements and fictional owner decisions.</p>"""
+        + links
+        + "</main></html>\n"
     )
     return inventory
 

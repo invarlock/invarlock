@@ -349,14 +349,17 @@ def test_plain_language_summary_is_attributed_escaped_and_separate_from_evidence
     for suffix in ("html", "md"):
         for name in ("brief", "review"):
             text = (output / f"{name}.{suffix}").read_text()
-            assert "Summary by the review author" in text
+            assert "Decision rationale" in text
+            assert "Summary by the review author" not in text
+            assert "In plain language" not in text
+            assert json.loads(ctx.read_text())["byline"] in text
             assert "Pending owner decision" in text
             assert "Policy not met" in text
             assert "<not production traffic>" not in text
             assert all(value in unescape(text) for _, value in summary)
         brief = (output / f"brief.{suffix}").read_text()
-        assert brief.index("Next action") < brief.index("In plain language")
-        assert brief.index("Results at a glance") < brief.index("In plain language")
+        assert brief.index("Next action") < brief.index("Decision rationale")
+        assert brief.index("Results at a glance") < brief.index("Decision rationale")
         technical = (output / f"technical-report.{suffix}").read_text()
         assert summary[1][1] not in technical
         assert "1.091" in technical and "1.05" in technical
@@ -423,7 +426,7 @@ def test_authored_summary_cannot_hide_judge_role_or_combined_requirements(
         assert "Pending owner decision" in brief
         for text in expected:
             assert text in brief
-            assert brief.index(text) < brief.index("In plain language")
+            assert brief.index(text) < brief.index("Decision rationale")
 
 
 def test_cli_rejects_mixed_output_modes_before_writing(tmp_path):

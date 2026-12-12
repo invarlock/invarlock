@@ -254,3 +254,38 @@ def test_recorded_case_categories_use_retained_scores_and_canonical_missingness(
     text = " ".join(v for _, v in captured_case_readings(inputs, comparison))
     assert "1 improved, 1 regressed, 1 unchanged, 1 missing" in text
     assert "Record ID 3: a retained result is missing" in text
+
+
+def test_legacy_context_does_not_turn_free_text_into_an_owner_state(tmp_path):
+    output = tmp_path / "legacy"
+    build_client_review(
+        REFERENCE / "evidence",
+        context_path=context(tmp_path, decision="Approved by owner."),
+        output=output,
+    )
+    for suffix in ("html", "md"):
+        text = (output / f"technical-report.{suffix}").read_text()
+        assert "Legacy unstructured commentary" in text
+        assert "Approved by owner." not in text
+        assert text.index("Findings to review") < text.index(
+            "Owner scope and conditions"
+        )
+
+
+def test_missing_likelihoods_do_not_count_as_pairs_of_unchanged_outputs():
+    from invarlock.report_cases import captured_case_readings
+
+    records = [{"id": "a", "output": None}, {"id": "b", "output": None}]
+    inputs = {
+        "baseline": {"records": records},
+        "subject": {"records": records},
+        "policy": {
+            "metrics": [{"name": "loss", "kind": "normalized_nll_per_utf8_byte"}]
+        },
+    }
+    comparison = {
+        "metrics": [{"name": "loss", "slice": "overall", "missing_ids": ["a"]}]
+    }
+    text = " ".join(v for _, v in captured_case_readings(inputs, comparison))
+    assert "1 paired likelihood, 1 missing" in text and "unchanged" not in text
+    assert "Record ID a: a retained result is missing" in text
