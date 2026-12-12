@@ -20,17 +20,7 @@ from invarlock.core.runtime_provider import (
     evaluation_input_parts_sha256,
 )
 from invarlock.runtime_providers import llama_cpp_session as session
-
-
-def _text_parts(text: str) -> tuple[EvaluationInputPart, ...]:
-    return (
-        EvaluationInputPart(
-            kind="text",
-            role="prompt",
-            text=text,
-            sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
-        ),
-    )
+from tests._support_prompt import text_parts
 
 
 def test_hash_descriptor_rejects_truncation_and_growth(tmp_path: Path) -> None:
@@ -585,8 +575,8 @@ def test_session_score_preserves_structured_authenticated_inputs() -> None:
     second = EvaluationRecord(
         record_id="second",
         input_text=second_text,
-        input_parts=_text_parts(second_text),
-        input_sha256=evaluation_input_parts_sha256(_text_parts(second_text)),
+        input_parts=text_parts(second_text),
+        input_sha256=evaluation_input_parts_sha256(text_parts(second_text)),
     )
 
     observation = candidate.score(
