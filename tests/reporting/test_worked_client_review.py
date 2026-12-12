@@ -52,10 +52,31 @@ def test_worked_examples_keep_original_evidence_and_populate_the_review(tmp_path
             for _, value in scenario["summary"]:
                 assert value in unescape(review)
                 assert value in unescape(brief)
-        assert (
-            "Legacy unstructured commentary"
-            in (destination / "technical-report.html").read_text()
-        )
+            technical = (destination / f"technical-report.{suffix}").read_text()
+            for report in (brief, review, technical):
+                assert "Legacy unstructured commentary" not in report
+                assert scenario["decision_state"] + ". Authored statement" in report
+                assert scenario["excluded_uses"] in unescape(report)
+                assert scenario["decision_conditions"] in unescape(report)
+                if name == "likelihood-adverse":
+                    assert "Outside limit" in report and "4.806 pp" in report
+                else:
+                    assert "Inside limit" in report and "0.5562 pp" in report
+            assert "13 matches gained and 9 lost" not in technical
+            if name == "likelihood-adverse":
+                assert "400 unchanged" not in technical
+                assert "400 paired likelihoods" in technical
+        html_brief = (destination / "brief.html").read_text()
+        if name == "hosted-pass":
+            assert "<summary>9 matches lost</summary>" in html_brief
+            assert "<summary>13 matches gained</summary>" in html_brief
+            assert (
+                "lambada-openai-0671" in html_brief
+                and "lambada-openai-0379" in html_brief
+            )
+            assert "ultrasound" not in html_brief
+        else:
+            assert "matches lost" not in html_brief
         for match in re.finditer(
             r"((?:evidence/|verification\.)[\w/.-]+\.json)#(/[^\s.]+)",
             json.dumps(scenario),
@@ -81,6 +102,11 @@ def test_worked_case_illustrations_match_retained_outputs_and_selection_rule():
     assert len(pairs) == 400
     assert sum(b for b, _ in pairs) == 20
     assert sum(c for _, c in pairs) == 24
+    assert pairs.count((False, True)) == 13
+    assert pairs.count((True, False)) == 9
+    assert pairs.count((True, True)) == 11
+    assert pairs.count((False, False)) == 367
+    assert "13 matches gained and 9 lost" in scenario["summary"][1][1]
     for index, expected, old, new, outcome in (
         (34, "ultrasound", "ultrasound.", "ultrasound", (False, True)),
         (56, "Hank", "Hank", "a", (True, False)),
@@ -166,8 +192,14 @@ def test_worked_review_context_survives_actual_print(tmp_path, name, paper):
         timeout=30,
     )
     brief_pages = json.loads(brief_result.stdout)
-    assert brief_pages
+    assert len(brief_pages) == 1
     assert "recipient verification" in brief_pages[0].casefold()
+    assert compact(scenario["decision"]) in compact(brief_pages[0])
+    gap = "4.806 pp" if name == "likelihood-adverse" else "0.5562 pp"
+    assert compact(gap) in compact(" ".join(brief_pages))
+    for field in ("intended_use", "excluded_uses", "decision_conditions"):
+        assert compact(scenario[field]) in body
+        assert compact(scenario[field]) in compact(" ".join(brief_pages))
     brief_text = compact(" ".join(brief_pages))
     for _, value in scenario["summary"]:
         assert compact(value) in brief_text
@@ -176,6 +208,24 @@ def test_worked_review_context_survives_actual_print(tmp_path, name, paper):
         scenario["next_action"],
         "Recorded policy result",
         "Not performed for this recipient",
-        "See result 1: evidence and checks",
+        "Decision rationale",
+        "Use the companion package",
+        "Evidence statement",
+        "Report snapshot",
     ):
         assert compact(value) in brief_text
+    for value in (
+        "In plain language",
+        "Summary by the review author",
+        "See result 1:",
+        "Navigation labels",
+        "Verify this package",
+    ):
+        assert compact(value) not in brief_text
+        assert compact(value) not in body
+    manifest = json.loads((root / "package-manifest.json").read_text())
+    for field in ("evidence_statement_sha256", "snapshot_sha256"):
+        assert compact(manifest[field]) in brief_text
+        assert compact(manifest[field]) in body
+    assert compact("Test record") in body
+    assert compact("Review basis") in body

@@ -1,13 +1,9 @@
 {
   "likelihood-adverse": {
     "reference": "examples/captured-results/references/mistral-7b-likelihood",
-    "label": "Fictional worked example · Authored scenario; retained measurements are real",
-    "byline": "Maya Chen, model quality lead and decision owner · Rowan Editorial (fictional)",
+    "label": "Fictional decision based on retained measurements",
+    "byline": "Maya Chen, Rowan Editorial",
     "context": [
-      [
-        "Intended use",
-        "Offline prose-completion assistance for editorial staff, with a person reviewing every suggestion."
-      ],
       [
         "Change under review",
         "Replace Mistral-7B-v0.1 with Mistral-7B-Instruct-v0.1 while retaining the plain-text completion interface."
@@ -15,22 +11,26 @@
       [
         "Business purpose",
         "Check whether the proposed model can replace the current model for plain-text completion within the agreed tolerance."
+      ],
+      [
+        "Risk and fallback",
+        "Higher prediction loss could affect completion quality. The test does not measure editing effort. Maya Chen will include human review of suggestions in the next proposal."
       ]
     ],
-    "recommendation": "Keep the current model for this completion workload.",
-    "decision": "Replacement declined. Keep the current model; assess instruction-following separately before considering another use.",
+    "recommendation": "Retain the current checkpoint and assess instruction following separately.",
+    "decision": "Keep the current completion model.",
     "basis": [
       [
         "Why 400 cases",
-        "Documented provenance: the study reused the existing 400-passage LAMBADA subset; all passages qualified for the derived continuation task. Fictional review rationale: reuse that entire fixed set for a bounded migration check with a stable comparison basis. The count is a scope choice, not a power calculation or a claim that it represents editorial traffic. Source: source-reference.md, Data and measurement."
+        "All passages in the existing 400-passage LAMBADA subset qualified for the continuation task. The owner reused that set for a consistent comparison. The sample size reflects availability. It gives no guarantee of statistical power or coverage of editorial traffic. See source-reference.md."
       ],
       [
         "Why these requirements",
-        "For this fictional review, the owner chooses the retained 5% NLL allowance as a tolerance for a preliminary migration screen, requires all 400 pairs to keep coverage fixed, and uses the 0.10 ratio-interval width limit to flag imprecise comparisons. These are illustrative review choices; the actual policy was frozen before measurement, and this business rationale is authored afterward. Recorded requirements: evidence/inputs/policy.json#/metrics/0."
+        "The owner allowed up to 5% higher loss for this preliminary check. The policy required all 400 pairs and a ratio interval no wider than 0.10. The policy predates measurement. The business rationale is illustrative. See evidence/inputs/policy.json#/metrics/0."
       ],
       [
         "Recipient result",
-        "The retained recipient receipt records intact evidence, completed replay and a failed comparison policy. It confirms the rejection was reproduced. Receipt: verification.receipt.json#/statement/verdict and #/statement/replay_status."
+        "The historical receipt records completed replay and a policy rejection. It has not been authenticated for this recipient. See verification.receipt.json#/statement/verdict and #/statement/replay_status."
       ],
       [
         "Decision scope",
@@ -38,61 +38,57 @@
       ],
       [
         "Authorship",
-        "Rowan Editorial, Maya Chen and the business decision are invented for this worked example. Measurements, policy values, model identities and the retained recipient outcome are copied from the cited reference."
+        "Rowan Editorial and its decision owner are fictional. The measurements and policy come from the retained comparison."
       ]
     ],
-    "next_action": "Maya Chen will keep the baseline in use and deliver an instruction-following evaluation plan by 30 October 2026.",
+    "next_action": "Maya Chen will propose a separate instruction-following evaluation by 30 October 2026.",
     "summary": [
       [
-        "What was tested",
-        "Both model versions were evaluated on the same 400 retained text passages, measuring how well they predicted the reference continuation."
+        "Reason",
+        "The candidate predicted the reference text less accurately. Even the low end of its loss increase exceeded the 5% allowance."
       ],
       [
-        "What happened",
-        "The candidate's text-prediction loss (NLL, where lower is better) was about 9.1% higher. The recorded allowance was 5%. The comparison failed that requirement."
-      ],
-      [
-        "What this means",
-        "The proposed replacement did not meet this completion workflow's requirements. This does not measure how well the candidate follows instructions or answers questions."
-      ],
-      [
-        "What remains unknown",
-        "These fixed passages do not establish performance on editorial traffic. Production quality, latency, cost and safety remain unassessed by this comparison."
+        "Coverage",
+        "The 400 passages test text completion. Instruction following and performance on editorial workloads remain untested."
       ]
-    ]
+    ],
+    "intended_use": "Offline editorial suggestions with human review.",
+    "decision_state": "rejected",
+    "excluded_uses": "Instruction following, chat and customer deployment.",
+    "decision_conditions": "Reconsider only after a passing comparison on representative editorial tasks."
   },
   "hosted-pass": {
     "reference": "examples/hosted-service/references/mistral-7b-http",
-    "label": "Fictional worked example · Authored scenario; retained measurements are real",
-    "byline": "Eli Morgan, evaluation lead and decision owner · Rowan Editorial (fictional)",
+    "label": "Fictional decision based on retained measurements",
+    "byline": "Eli Morgan, Rowan Editorial",
     "context": [
-      [
-        "Intended use",
-        "An internal engineering rehearsal: collect results from two model services, compare them, and hand over the evidence for review."
-      ],
       [
         "Change under review",
         "Replace the baseline Mistral-7B model with its instruction-tuned version in the local service, keeping the same request settings."
       ],
       [
         "Business purpose",
-        "Exercise a complete evidence handover using two real checkpoints, so the team can review both a passing comparison and its task-quality limits."
+        "Test the handover process before choosing an application workload."
+      ],
+      [
+        "Risk and fallback",
+        "Any trial plan must name who monitors lost answers and when to restore the baseline."
       ]
     ],
-    "recommendation": "Assess application quality before considering a release.",
-    "decision": "Engineering rehearsal accepted. Application release declined; retain the current application configuration and commission a workload-specific quality evaluation.",
+    "recommendation": "Before any rollout, agree on minimum accuracy for the application and test each critical workload separately.",
+    "decision": "Rehearsal accepted. Release declined.",
     "basis": [
       [
         "Why 400 cases",
-        "Documented provenance: the campaign reused the existing 400 public LAMBADA passages and case IDs, making 400 requests to each deployment. Fictional review rationale: exercise a full fixed-set handover with an explicit bound of 800 completed requests. This is a practical demonstration budget, not proof of production coverage or statistical power. Source: source-reference.md, Data and execution."
+        "The study used the existing 400 public LAMBADA passages. Sending each to both services bounded the rehearsal at 800 requests. The sample size reflects availability. It gives no guarantee of statistical power or coverage of editorial traffic. See source-reference.md."
       ],
       [
         "Why these requirements",
-        "For the fictional rehearsal, the owner adopts the retained 2 percentage-point regression allowance, all 400 pairs and a 10 percentage-point interval-width limit to demonstrate three distinct comparison checks. The policy has no absolute quality floor because this scenario approves an engineering rehearsal, not an application release. The real policy predates measurement; this business explanation is illustrative. Recorded requirements: evidence/inputs/policy.json#/metrics/0."
+        "The owner allowed a two-point drop in accuracy for this rehearsal. All 400 pairs were required, with an interval no wider than 10 percentage points. The policy predates measurement. The business rationale is illustrative. See evidence/inputs/policy.json#/metrics/0."
       ],
       [
         "Recipient result",
-        "The retained recipient receipt records completed replay and a passing comparison policy. This is separate from the fictional owner's restricted engineering approval. Receipt: verification.receipt.json#/statement/verdict and #/statement/replay_status."
+        "The historical receipt records completed replay and a passing comparison. It has not been authenticated for this recipient. See verification.receipt.json#/statement/verdict and #/statement/replay_status."
       ],
       [
         "Decision scope",
@@ -100,11 +96,11 @@
       ],
       [
         "Authorship",
-        "Rowan Editorial, Eli Morgan and the business decision are invented for this worked example. Measurements, policy values, service identities and the retained recipient outcome are copied from the cited reference."
+        "Rowan Editorial and its decision owner are fictional. The measurements and policy come from the retained comparison."
       ],
       [
         "How examples were selected",
-        "The following illustrations are the first candidate-only match and the first baseline-only match in retained record order. They explain the scoring rule; they do not establish how frequent either behavior is. All 400 cases determine the aggregate result."
+        "The first gain and first loss in retained record order illustrate the scoring rule. The totals use all 400 pairs."
       ],
       [
         "Example: punctuation changed the score",
@@ -113,26 +109,26 @@
       [
         "Example: the candidate lost a match",
         "Case lambada-openai-0671 expected “Hank”. The baseline's scored output was “Hank” and passed; the candidate's was “a” and failed. Sources: evidence/records/baseline.json#/records/56 and evidence/records/subject.json#/records/56."
+      ],
+      [
+        "How matches changed",
+        "Literal matches across evidence/records/baseline.json and evidence/records/subject.json show 13 gains, 9 losses, 11 shared matches and 367 shared misses."
       ]
     ],
-    "next_action": "Eli Morgan will archive the rehearsal and propose an application-specific test with a minimum acceptable accuracy by 30 October 2026.",
+    "next_action": "By 30 October 2026, Eli Morgan will review the nine losses and propose a minimum accuracy.",
     "summary": [
       [
-        "What was tested",
-        "The two services answered the same 400 test cases. The check compared the first returned word with the exact expected word, including punctuation and capitalization."
+        "Quality risk",
+        "Both services missed most words. The policy allowed a small decline and set no minimum accuracy."
       ],
       [
-        "What happened",
-        "The candidate matched 24 of 400 expected words (6%); the baseline matched 20 (5%). The comparison passed its recorded requirements, which did not set a minimum acceptable accuracy."
-      ],
-      [
-        "What this means",
-        "The recorded uncertainty does not establish an improvement. Low match rates under this scoring rule support the example owner's decision to decline application release."
-      ],
-      [
-        "What remains unknown",
-        "This rehearsal does not establish quality on the intended application, production service behavior, latency, cost or safety. A workload-specific evaluation is still needed."
+        "Lost answers",
+        "The four extra matches came from 13 matches gained and 9 lost. Punctuation alone can change a score."
       ]
-    ]
+    ],
+    "intended_use": "Internal service handover only.",
+    "decision_state": "accepted",
+    "excluded_uses": "Application release, customer traffic and general quality claims.",
+    "decision_conditions": "Keep the current configuration. Reassess any model, prompt, scoring or workload change."
   }
 }

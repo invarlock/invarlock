@@ -53,7 +53,7 @@ def test_low_accuracy_uses_full_scale_without_invented_match_counts():
     assert "matched" not in chart  # A rounded mean does not supply integer counts.
     assert "includes no change" in range_reading(value)
     assert "does not establish an improvement" in range_reading(value)
-    assert observed_change(value) == "+1 percentage points"
+    assert observed_change(value) == "+1 percentage point"
 
 
 @pytest.mark.parametrize(
@@ -233,3 +233,219 @@ def test_finite_loss_ratio_that_overflows_percent_conversion_stays_unavailable()
     )
     assert "unavailable to unavailable%" in range_reading(value)
     assert observed_change(value) == "Recorded ratio: 1e308"
+
+
+def test_change_limit_is_not_the_whole_decision():
+    from invarlock.report_presentation import render_html, render_markdown
+    from invarlock.report_reading import change_boundary
+
+    value = metric(
+        decision="fail",
+        checks=(
+            CheckView("Allowed change", "-1.444 pp", ">= -2 pp", True),
+            CheckView("Subject minimum", "6%", ">= 50%", False),
+        ),
+    )
+    assert change_boundary(value)[-1] == ("Inside limit", "0.556 pp")
+    view = ReportView("Review", "Captured", "fail", "Minimum missed", (value,), ())
+    for output in (render_html(view), render_markdown(view)):
+        assert "Policy not met" in output and "Inside limit" in output
+        assert "Subject minimum" in output
+    assert "The interval includes no change" in render_html(view)
+
+
+@pytest.mark.parametrize("passed", [True, False, None])
+def test_boundary_requires_resolved_consistent_check_and_display_precision(passed):
+    from invarlock.report_reading import change_boundary
+
+    check = CheckView("Allowed change", "value", "limit", passed)
+    value = metric(checks=(check,))
+    assert bool(change_boundary(value)) is (passed is True)
+    for interval in (
+        None,
+        replace(value.interval, threshold=None),
+        replace(value.interval, lower=-2.0000001),
+        replace(value.interval, upper=float("inf")),
+        replace(value.interval, estimate=float("nan")),
+        replace(value.interval, lower=5),
+    ):
+        assert not change_boundary(replace(value, interval=interval))
+    assert not change_boundary(replace(value, checks=(check, check)))
+
+
+def test_tied_limit_and_judge_precision_are_distinct():
+    from invarlock.report_reading import change_boundary
+
+    value = metric(
+        checks=(CheckView("Allowed change", "-2", ">= -2", True),),
+        interval=IntervalView(-2, 4, 1, -2, "Range", "pp", "minimum", 0),
+    )
+    assert change_boundary(value)[-1] == ("At limit", "0 pp")
+    assert not change_boundary(
+        replace(value, scores=ScoreView("rubric", 0.1, 0.2, "higher"))
+    )
+
+
+def test_unavailable_required_check_precedes_advisory_and_keeps_result_number():
+    from invarlock.report_presentation import render_html, render_markdown
+
+    advisory = metric(name="Advice", required=False, decision="insufficient_evidence")
+    required = metric(
+        name="Required",
+        checks=(CheckView("Policy thresholds", "Unavailable", "Policy", None),),
+    )
+    view = ReportView(
+        "Review", "Mixed", "pass", "Retained status", (advisory, required), ()
+    )
+    for output in (render_html(view), render_markdown(view)):
+        assert output.index("Result 2: Required") < output.index("Result 1: Advice")
+        assert "advisory" in output and "Policy thresholds" in output
+        assert "No failed or unresolved" not in output
+
+
+def test_only_complete_literal_matches_get_reconciled_case_ids():
+    from copy import deepcopy
+
+    from invarlock.client_review_presentation import _case_links
+    from invarlock.report_cases import with_match_changes
+
+    m = metric()
+    view = ReportView(
+        "Example", "captured", "pass", "", (m, replace(m, scope="slice")), assurance=()
+    )
+    rows = [
+        {
+            "id": f"<case-{i:02}>",
+            "output": "private answer",
+            "expected": "private answer",
+        }
+        for i in range(23)
+    ]
+    inputs = {
+        "baseline": {"records": list(reversed(rows))},
+        "subject": {"records": [dict(row, output="different answer") for row in rows]},
+        "policy": {"metrics": [{"name": m.name, "kind": "exact_match"}]},
+        "report": {
+            "metrics": [
+                {
+                    "name": m.name,
+                    "slice": "overall",
+                    "count": len(rows),
+                    "missing_ids": [],
+                    "aggregation": "mean",
+                    "baseline_mean": 1,
+                    "subject_mean": 0,
+                }
+            ]
+        },
+    }
+    overall, sliced = with_match_changes(view, inputs).metrics
+    assert sliced.match_changes is None
+    changes = overall.match_changes
+    assert changes and (changes.lost, changes.gained) == (23, 0)
+    assert changes.lost_ids == tuple(row["id"] for row in rows[:20])
+    links = _case_links(overall)
+    assert "First 20 of 23" in links and "&lt;case-00&gt;" in links
+    assert "<case-" not in links and "answer" not in links
+    for field, changed in (
+        ("policy", {"kind": "normalized_match"}),
+        ("policy", {"configuration": {"lowercase": True}}),
+        ("report", {"missing_ids": ["<case-00>"]}),
+        ("report", {"baseline_mean": 0}),
+        ("report", {"subject_mean": 1}),
+        ("report", {"count": 22}),
+        ("report", {"aggregation": "median"}),
+        ("subject", {"expected": "changed"}),
+        ("subject", {"output": None}),
+        ("subject", {"error": "failed"}),
+        ("subject", {"id": "<case-01>"}),
+    ):
+        altered = deepcopy(inputs)
+        altered[field]["records" if field == "subject" else "metrics"][0].update(
+            changed
+        )
+        assert with_match_changes(view, altered) == view
+
+
+def test_decision_plot_keeps_the_limit_and_falls_back_when_geometry_is_ambiguous():
+    from invarlock.client_review_presentation import _quick_result
+
+    value = metric(checks=(CheckView("Allowed change", "-1.444", ">= -2", True),))
+    result = _quick_result(value, multiple=False)
+    assert 'class="plot inside"' in result
+    assert "Minimum -2 pp" in result and "Change +1 pp" in result
+    assert "No improvement established" in result
+
+    near = replace(
+        value,
+        decision="fail",
+        checks=(CheckView("Allowed change", "-2.0000001", ">= -2", False),),
+        interval=replace(value.interval, lower=-2.0000001),
+    )
+    result = _quick_result(near, multiple=False)
+    assert 'class="plot ' not in result
+    assert "Failure margin" in result and "-2.0000001" in result
+    missing = _quick_result(replace(value, interval=None), multiple=False)
+    assert 'class="plot ' not in missing and "No change range is available" in missing
+
+
+def test_limit_without_a_neutral_reference_and_zero_span():
+    from invarlock.client_review_presentation import _quick_result
+
+    value = metric(
+        interval=IntervalView(1, 2, 1, 1, "Paired interval", "pp", "minimum"),
+        checks=(CheckView("Allowed change", "1", ">= 1", True),),
+    )
+    result = _quick_result(value, multiple=False)
+    assert 'class="plot inside"' in result
+    assert 'class="origin"' not in result
+    assert "Minimum +1 pp" in result
+
+    tied = replace(value, interval=replace(value.interval, upper=1))
+    result = _quick_result(tied, multiple=False)
+    assert 'class="plot ' not in result
+    assert "Change +1 pp" in result
+    assert "Lower bound ≥ +1 pp required." in result
+    assert "At limit 0 pp" in result
+
+
+def test_empty_review_and_missing_check_details_preserve_uncertainty_and_scope():
+    review = AuthoredReview(
+        "Review", "Owner", (), "Wait", "Pending", (), "Check the inputs"
+    )
+    view = ReportView(
+        "Comparison",
+        "captured",
+        "insufficient_evidence",
+        "Incomplete inputs",
+        (),
+        (),
+        review=review,
+        owner_facts=(("Intended use", "Internal only"),),
+    )
+    empty = brief(view, digest="sha256:abc", receipt=False, html=True)
+    assert "No metric results supplied." in empty
+    assert "Internal only" in empty and "More evidence needed" in empty
+    assert "Policy satisfied" not in empty
+
+    incomplete = metric(
+        decision="insufficient_evidence",
+        checks=(),
+        interval=None,
+        explanation="Missing <reference> for this pair",
+        count="0",
+        baseline="Unavailable",
+        candidate="Unavailable",
+        change="Unavailable",
+    )
+    full = brief(
+        replace(view, metrics=(incomplete,)),
+        digest="sha256:abc",
+        receipt=False,
+        html=True,
+        full=True,
+    )
+    assert "Missing &lt;reference&gt; for this pair" in full
+    assert "No individual checks supplied." in full
+    assert "No change range is available" in full
+    assert "Policy satisfied" not in full
