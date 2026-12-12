@@ -1,21 +1,22 @@
 # Maintainer scripts
 
-The installed CLI provides InvarLock's user workflow:
+Use the [CPU quickstart](../examples/quickstart/README.md) for an offline
+verification example. The installed CLI describes the inputs for each step.
 
 ```bash
-invarlock evaluate request.yaml
-invarlock verify evidence/
-invarlock report evidence/
+invarlock evaluate --help
+invarlock verify --help
+invarlock report --help
 ```
 
-Scripts in this directory provide repository maintenance, release validation,
-and security checks.
+This directory contains repository maintenance, release validation and
+security checks.
 
 ## Maintained families
 
-- `checks/` contains the packaged-contract synchronizer, public-evidence and
-  example-scenario audits, the bounded judge statistics calibration, and the
-  source-tree cruft check.
+- `checks/` synchronizes packaged contracts and public evidence, checks
+  documentation links and public text, enforces branch coverage, calibrates
+  bounded judge statistics and checks the source tree for stray files.
 - `release/` validates a clean release checkout and built distributions.
   `make dist-check` binds the single `invarlock` wheel and source archive to
   their exact checkout sources, metadata, and entry points. The providers,
@@ -129,11 +130,12 @@ make public-evidence-audit
 
 ## Release checks
 
-Release preflight is intentionally read-only and does not publish, tag, or
-merge:
+Start with a clean checkout of the candidate commit. After `make install-smoke`,
+create a SHA-256 manifest outside the checkout using the
+[release preflight instructions](../docs/reference/release-verification.md#local-preflight-before-a-tag).
+Pass that manifest to the read-only check.
 
 ```bash
-make install-smoke
 make release-preflight RELEASE_PREFLIGHT_ARGS="\
   --release-sha COMMIT_SHA \
   --expected-version X.Y.Z \
