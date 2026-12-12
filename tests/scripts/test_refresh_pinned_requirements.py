@@ -70,7 +70,7 @@ def test_refresh_filters_evaluator_locks_and_fails_closed(
         "assert Path('evals-bootstrap-verified').is_file()\n"
         "assert sys.argv[sys.argv.index('--find-links') + 1] == 'runtime/wheels'\n"
         "assert sys.argv[sys.argv.index('--constraint') + 1] == 'requirements/security-constraints.in'\n"
-        "assert 'filelock>=4.2.1' in Path('requirements/security-constraints.in').read_text()\n"
+        "assert 'filelock>=4.5.1' in Path('requirements/security-constraints.in').read_text()\n"
         "assert 'msgpack>=1.2.3' in Path('requirements/security-constraints.in').read_text()\n"
         "assert 'dnspython>=2.9.2' in Path('requirements/security-constraints.in').read_text()\n"
         "assert 'soupsieve>=4.0.0' in Path('requirements/security-constraints.in').read_text()\n"
@@ -84,7 +84,7 @@ def test_refresh_filters_evaluator_locks_and_fails_closed(
         "    packages += 'rouge-score==0.1.2\\nnltk==3.10.3\\n'\n"
         "elif 'openai-evals-runtime' in sys.argv[3]:\n"
         "    if os.environ['MISSING_EVALUATOR_DEPENDENCY'] != '1':\n"
-        "        packages += 'evals==3.0.1.post1+invarlock.match.2\\n'\n"
+        "        packages += 'evals==3.0.1.post1+invarlock.match.3\\n'\n"
         "output.write_text(packages)\n",
         encoding="utf-8",
     )

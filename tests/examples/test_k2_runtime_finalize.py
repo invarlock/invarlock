@@ -538,10 +538,13 @@ def test_observation_rejects_identity_drift(observation, change):
 
 
 def test_lock_rejects_missing_or_duplicate_pins():
-    with pytest.raises(ValueError, match="204 unique pins"):
+    with pytest.raises(ValueError, match="203 unique pins"):
         finalize.lock_packages(b"test==1 \\\n")
     lock = finalize.read(finalize.build.LOCK)
-    with pytest.raises(ValueError, match="204 unique pins"):
+    assert "orjson" not in finalize.lock_packages(lock)
+    with pytest.raises(ValueError, match="203 unique pins"):
+        finalize.lock_packages(lock.replace(b"numpy==", b"orjson=="))
+    with pytest.raises(ValueError, match="203 unique pins"):
         finalize.lock_packages(lock + b"pip==26.2 \\\n")
 
 
