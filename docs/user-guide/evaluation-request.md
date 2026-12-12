@@ -1,14 +1,12 @@
 # Evaluation request
 
-A native evaluation request closes one baseline-versus-subject release-regression
-transaction over exact artifacts, a pinned evaluation source, one task,
-runtime settings, one built-in metric or bound scorer extension, one policy,
-optional authenticated observations, and a fresh evidence destination. The schema is
-[`contracts/evaluation_request.schema.json`](https://github.com/invarlock/invarlock/blob/main/contracts/evaluation_request.schema.json).
+Use a native request to compare one baseline with one subject. The
+[request schema](https://github.com/invarlock/invarlock/blob/main/contracts/evaluation_request.schema.json)
+binds the artifacts, data, task, runtime settings, scorer, policy, optional
+observations and a new evidence destination.
 
-The request is comparison intent, not host authorization. It does not grant
-network access, choose an OCI engine, select arbitrary executables, inject
-secrets, or authorize its own runtime digest.
+The host controls network access, the OCI engine, executables, secrets and
+approved runtime digests. A request cannot grant itself those permissions.
 
 > **User guide**
 >
@@ -22,24 +20,25 @@ secrets, or authorize its own runtime digest.
 > a canonical schedule for import mode, a reviewed single-scorer policy,
 > provider settings, and a new request-relative evidence destination.
 
-Captured records use the separate `invarlock/evaluation-request-v2` contract
-with `execution.mode: captured` through the same `evaluate` command. Follow
-[Captured results](captured-results.md) for that request, run pins, and independent
-verification. Frozen-answer `invarlock/evaluation-request-v3` requests select
-`judge_import` or `judge_collect` when the runs and judge plan are already
-prepared; see the [judge request contract](../reference/judge-measurements.md).
-The native v1 shapes below support all three built-in scorers.
+Choose a request by the inputs you have. All three formats use
+`invarlock evaluate`.
+
+- **Models or native provider sidecars.** Use `invarlock/evaluation-request-v1`
+  with any built-in scorer. Choose a mode below.
+- **Paired evaluator records.** Use `invarlock/evaluation-request-v2` in
+  [captured mode](captured-results.md).
+- **Frozen answers and a judge plan.** Use `invarlock/evaluation-request-v3`.
+  Choose [`judge_import` for retained calls or `judge_collect` for new ratings](../reference/judge-measurements.md#frozen-answer-requests-and-preflight).
 
 ## Choose the execution mode
 
-| Mode | Use it when | Dataset form | Runtime behavior |
-| --- | --- | --- | --- |
-| `run` | InvarLock should execute both selected providers now | Digest-pinned local JSONL object | Host CLI delegates to a caller-selected Docker/Podman image, prepares the canonical schedule, and scores both sides |
-| `import` | Another controlled execution already produced complete InvarLock provider sidecars | Safe relative path to canonical schedule JSON | Local transaction authenticates and replays all imported materials; no OCI delegation is needed |
+**`run`** prepares a schedule from your digest-pinned local JSONL file and
+scores both sides in the Docker or Podman image you select.
 
-Run mode is the primary model-comparison path. Import mode is not an aggregate
-score upload: it requires ordered record-level observations, identities,
-runtime bindings, and canonical paired records that InvarLock can re-derive.
+**`import`** replays complete native provider sidecars locally without an
+OCI engine. Give a safe relative path to the canonical schedule JSON.
+Include ordered observations, identities and runtime bindings so InvarLock
+can reconstruct the paired records. An aggregate score alone is insufficient.
 
 ## Request anatomy
 
@@ -220,18 +219,15 @@ case-fold, normalize Unicode, or extract an answer. The point comparison is:
 delta_pp = math.fsum(subject_i - baseline_i) / record_count * 100.0
 ```
 
-The report also records baseline-pass to subject-fail regressions,
-baseline-fail to subject-pass improvements, both-pass and both-fail counts, and
-the exact two-sided McNemar probability. The metric-bound check passes only
-when the current v3 report's continuity-corrected paired Newcombe 95% effect-size
-interval's lower bound is at least
-`policy.metrics.exact_match.delta_min_pp`.
+The v3 report counts improvements, regressions, joint passes and joint
+failures. It also gives the exact two-sided McNemar probability. For the
+metric check, compare the lower bound of the continuity-corrected paired
+Newcombe 95% interval with `policy.metrics.exact_match.delta_min_pp`.
+Equality passes.
 
-Here `math.fsum(subject_i - baseline_i)` denotes summing every paired
-record difference with `math.fsum`. Divide by the record count, then multiply
-by `100.0`, in that order. Computing the same mathematical delta by subtracting
-separately rounded side means can produce different floating-point bytes.
-See [exact replay arithmetic](../assurance/decision-semantics.md) for the contract.
+To reproduce the point delta, sum the paired differences, divide by the
+record count, then multiply by `100.0`. Subtracting rounded side means can
+change the result. See [arithmetic and replay](../assurance/decision-semantics.md#arithmetic-and-replay).
 
 ### `normalized_nll_per_utf8_byte`
 

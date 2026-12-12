@@ -1,20 +1,13 @@
 # Schedule and policy
 
-The evaluation source defines which ordered records both sides score. The
-metric defines the paired comparison. The policy defines the conservative
-interval bound that must clear its threshold. Their exact identities are bound
-into the evidence.
+Before collecting results, choose the cases, the scoring rule and the
+threshold for a release decision. Both models score the same ordered records.
+The evidence binds the pinned JSONL bytes and mapping, the scorer and the
+policy so a reviewer can replay the comparison.
 
-Treat them as one decision specification:
-
-- the pinned JSONL bytes and mapping determine the finite schedule;
-- the built-in metric or bound scorer determines each record score;
-- the selected comparison's paired interval describes uncertainty or schedule
-  sensitivity; and
-- the policy determines where the interval passes or fails.
-
-InvarLock authenticates, executes, and replays this specification. It does not
-choose a representative sample or a suitable threshold for you.
+You decide whether the cases represent the intended use and how much
+regression is acceptable. The paired interval describes uncertainty or
+sensitivity to the chosen schedule, depending on the metric.
 
 ![One fixed schedule produces exactly paired baseline and subject records before metric arithmetic and policy evaluation](../assets/user-guide-pairing-contract.svg)
 
@@ -263,34 +256,28 @@ pass when interval.lower >= delta_min_pp
   and interval.width <= maximum_interval_width_pp
 ```
 
-A value of `-2.0` requires even the paired interval's lower bound to remain at
-or above a two-percentage-point drop. The point delta may be above the floor
-while the verdict still fails because its interval crosses the floor.
+With this policy, the lower bound of the paired Newcombe 95% interval
+must be at least `-2.0` percentage points. The report also counts improvements
+and regressions and gives the exact two-sided McNemar probability. Neither
+the probability nor the point estimate determines whether the bound passes.
 
-The paired-binary section distinguishes regressions (baseline pass, subject
-fail) from improvements (baseline fail, subject pass). It reports their exact
-two-sided McNemar probability and the Newcombe 95% interval for the effect size.
-Only the interval lower bound controls the metric-threshold part of this
-policy; configured count and width controls remain additional requirements.
+The table assumes the count and width checks pass. The last two rows have
+the same point estimate but lead to different decisions.
 
-The count and precision controls are optional, but they are coupled: provide
-both or neither. `minimum_record_count` must be an integer from 1 through
-10,000. `maximum_interval_width_pp` must be positive and no greater than 200.
-When present, both must pass in addition to the lower-bound rule. A 400-record
-schedule satisfies a minimum of 400, but it does not guarantee a 10-point
-interval; precision is known only after execution.
+| Point delta | Interval | Lower bound compared with the floor | Metric check |
+| ---: | ---: | --- | --- |
+| `+1 pp` | `[-1, +3]` | Above `-2 pp` | Pass |
+| `0 pp` | `[-2, +2]` | Equal to `-2 pp` | Pass |
+| `0 pp` | `[-3, +3]` | Below `-2 pp` | Fail |
 
-| Point delta | Interval | Minimum | Result |
-| ---: | ---: | ---: | --- |
-| `+1 pp` | `[-1, +3]` | `-2 pp` | pass |
-| `0 pp` | `[-2, +2]` | `-2 pp` | pass at boundary |
-| `0 pp` | `[-3, +3]` | `-2 pp` | fail |
+Set both optional controls together or omit both.
 
-Here `math.fsum(subject_i - baseline_i)` denotes summing every paired
-record difference with `math.fsum`. Divide by the record count, then multiply
-by `100.0`, in that order. Computing the same mathematical delta by subtracting
-separately rounded side means can produce different floating-point bytes.
-See [exact replay arithmetic](../assurance/decision-semantics.md) for the contract.
+- `minimum_record_count` accepts integers from 1 through 10,000.
+- `maximum_interval_width_pp` must be greater than 0 and at most 200.
+
+A schedule of 400 records meets the example's count requirement. You can
+check the 10-point width limit only after scoring. For the exact order of
+operations in the point delta, see [arithmetic and replay](../assurance/decision-semantics.md#arithmetic-and-replay).
 
 ## Normalized-NLL policy
 

@@ -8,29 +8,30 @@
 >
 > **Prerequisites:** Paired records, a policy, and the core `invarlock` wheel.
 
-Use the core wheel and examples from the same source revision. For a released
-wheel, use its matching release documentation. Record the source commit and wheel
-SHA-256 when sharing a local build; see
-[matching wheels and examples](getting-started.md#matching-wheels-and-examples).
+If an evaluator already produced paired records, use `evaluate`, `verify` and
+`report` with a captured request. It pins the baseline, subject and policy
+and names the output directory. Use [matching wheels and examples](getting-started.md#matching-wheels-and-examples).
+For a local build, share the source commit and wheel SHA-256.
 
-Use the core `evaluate`, `verify`, and `report` commands when an evaluator has
-already produced paired records. The request binds the baseline, subject,
-policy, and output location without introducing a separate command namespace.
-
-Hosted captures can declare a service identity and observation window with
-`artifact_digest: null`. The [hosted requalification guide](hosted-service-requalification.md)
-walks through baseline approval, fresh capture, evaluation, offline verification
-and the resulting decision. This is captured assurance: replay does not attest
-execution or freshly measure a service.
+For a hosted endpoint, record the service identity and observation window
+with `artifact_digest: null`. Follow [hosted requalification](hosted-service-requalification.md)
+for baseline approval and fresh capture. Offline replay checks the retained
+records without contacting the service or attesting its execution.
 
 ## Prepare the request
 
-`invarlock evaluate --init demo --example classification` creates synthetic
-paired runs, policy, and `demo/request.yaml`. `extraction` demonstrates structured
-extraction; `judge` demonstrates comparison of recorded scalar ratings and does
-not collect bounded judge measurements. Use `--example native-judge` for native
-answer generation followed by bounded judging. Replace illustrative inputs and
-thresholds before drawing conclusions about a model.
+Run `invarlock evaluate --init demo --example classification` to create
+synthetic paired runs, a policy and `demo/request.yaml`. Replace the example
+inputs and thresholds before drawing conclusions about a model.
+
+Choose the starter that matches your data.
+
+- `extraction` demonstrates structured extraction.
+- `judge` compares recorded scalar ratings without collecting new ones.
+- `native-judge` prepares a native request for answer generation and bounded
+  judging. To grade answers you already have, see [Judge captured answers](#judge-captured-answers).
+
+A captured request names the two runs and the policy.
 
 ```yaml
 format_version: invarlock/evaluation-request-v2
@@ -48,12 +49,14 @@ output:
   evidence: evidence
 ```
 
-Request paths resolve beneath the request's parent directory. CLI
-`--baseline-run`, `--subject-run`, and `--output` overrides resolve from the
-caller's working directory and must remain inside that request root. They change
-locations, not adapters or identity pins. A source's `expected_run_digest` still
-has to match after an override. Native runtime/container controls do not apply to captured requests. Judge
-collection uses the installed collector and explicit budgets described below.
+Resolve paths in the request relative to its parent directory. The CLI
+resolves `--baseline-run`, `--subject-run` and `--output` from your working
+directory. All paths must stay inside the request directory. Overrides
+change only locations. Adapters stay fixed and `expected_run_digest` must
+still match.
+
+Native container options do not apply to captured requests. New judge
+ratings require a configured collector and explicit budgets.
 
 ## Use the three built-in scorers
 

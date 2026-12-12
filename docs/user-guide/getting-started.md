@@ -1,16 +1,13 @@
 # Getting started
 
-InvarLock evaluates one pinned baseline and one pinned subject on the same
-deterministically prepared schedule, applies a release-regression policy to the
-selected paired interval, publishes signed evidence, and lets a separate
-verifier replay the result.
+This tutorial compares two local Hugging Face models on the same cases. You
+will apply a policy to the paired interval, sign the evidence and verify the
+result independently.
 
-For a first useful result without a model or container engine, run the
-[five-minute signed-evidence check](https://github.com/invarlock/invarlock/tree/main/examples/quickstart).
-It installs the core wheel, verifies retained evidence against independent
-anchors, issues a new verifier-signed receipt, and renders HTML on a regular
-CPU. Continue here when you are ready to produce evidence from your own model
-artifacts.
+**Want to try verification first?** Run the
+[CPU quickstart](https://github.com/invarlock/invarlock/tree/main/examples/quickstart).
+It checks a retained comparison, issues a signed receipt and renders an HTML
+report. It runs without a model or container engine.
 
 ```text
 invarlock evaluate request.yaml
@@ -31,24 +28,22 @@ invarlock report evidence/
 > JSONL evaluation source; and separate Ed25519 evidence-signer and verifier
 > keys.
 
-To check results from an existing evaluator without preparing an OCI runtime,
-start with [Captured results](captured-results.md). Native requests support
-`exact_match`, `normalized_nll_per_utf8_byte`, and `judge`; this tutorial uses
-normalized NLL. For rubric-based grading of native answers, use the
-[judge request workflow](evaluation-request.md#judge). The same commands and SDK
-support multiple metrics and slices with explicit captured assurance. This page
-walks through native execution and its independent receipt. For periodic or
-incident-triggered hosted evaluation, follow
-[Requalify a hosted service](hosted-service-requalification.md); the capture
-harness supplies fresh executions and the core verifies their retained evidence.
+This tutorial uses `normalized_nll_per_utf8_byte`. Native requests also support
+`exact_match` and `judge`. If you already have results or need a different
+comparison, start with the inputs you have.
 
-For Inspect-based hosted judge collection, install
-`python -m pip install "invarlock[judge]"` for its pinned SDKs. The native local
-and OpenAI-compatible collectors use their own runtime or service configuration
-and need no Inspect extra. Judge analysis, retained
-measurement import, verification and reporting need only the core package. See
-[judge collection](../reference/judge-measurements.md#frozen-answer-requests-and-preflight) for
-credentials, supported endpoints and collection limits.
+| You have | Next step |
+| --- | --- |
+| Paired records from another evaluator | [Import captured results](captured-results.md) to compare metrics and slices without setting up a native runtime. |
+| A hosted endpoint and an approved baseline | [Capture fresh responses](hosted-service-requalification.md#capture-fresh-executions) with your harness, then verify the retained evidence offline. |
+| A rubric for grading generated answers | [Configure a native judge](evaluation-request.md#judge) or [use frozen answers](../reference/judge-measurements.md#frozen-answer-requests-and-preflight). |
+
+The core package can import retained ratings, analyze them, verify evidence
+and render reports offline. Only Inspect-based collection needs the pinned SDKs
+from `python -m pip install "invarlock[judge]"`. Local and OpenAI-compatible
+collectors use their own runtime or service configuration. Review the
+[collection limits](../reference/judge-measurements.md#frozen-answer-requests-and-preflight)
+before requesting new ratings.
 
 ## Matching wheels and examples
 
@@ -71,16 +66,21 @@ make a recipe pass.
 
 ## What each command owns
 
-| Transaction | Reads | Writes | Result |
-| --- | --- | --- | --- |
-| `evaluate` | Closed request, JSONL source, local artifacts, caller-owned OCI/runtime inputs, evidence-signing key | One no-clobber signed evidence directory | Paired comparison, interval, optional sample and side-accuracy qualification, and evaluation-time policy verdict |
-| `verify` | Untrusted evidence plus independent artifact, schedule, policy, runtime, and signer anchors; verifier identity; and verifier key | One no-clobber signed receipt outside the bundle | Independent replay and acceptance/rejection record |
-| `report` | Signature-authenticated evidence | Console text and optional no-clobber HTML | Summary of the canonical comparison |
+Each command writes to a new destination. Keep the receipt outside the
+evidence directory.
 
-Run mode is the primary path. Import mode is available when another controlled
-execution already produced the complete provider sidecars; the final section
-uses the repository fixture to exercise that secondary path without model
-inference.
+1. **`evaluate`** reads the request, JSONL data, models and runtime settings.
+   It signs the comparison, interval, configured sample and accuracy checks
+   and policy verdict with the evidence key.
+2. **`verify`** replays the comparison against independent artifact, schedule,
+   policy, runtime and signer expectations. The verifier uses its own key and
+   identity to sign the acceptance or rejection receipt.
+3. **`report`** reads the authenticated evidence and displays the comparison
+   in the terminal or an optional HTML file.
+
+This tutorial runs the models. If you have complete provider sidecars from
+a controlled execution, the [offline import example](#secondary-offline-import-smoke)
+shows how to replay them without running inference.
 
 ## 1. Install the host CLI
 

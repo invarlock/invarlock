@@ -1,11 +1,8 @@
 # Evidence and verification
 
-For native exact-match/NLL and deterministic-extension run/import requests,
-`invarlock evaluate` publishes one closed
-evidence directory governed by
-[`contracts/evidence_pack.schema.json`](https://github.com/invarlock/invarlock/blob/main/contracts/evidence_pack.schema.json).
-The bundle is the portable machine record; a signed verification receipt is the
-independent acceptance record.
+Obtain the signed evidence directory from the evaluator. Get the trust
+inputs independently. The verifier checks the evidence and can issue a signed
+receipt. The HTML report helps you read the result.
 
 > **User guide**
 >
@@ -19,14 +16,16 @@ independent acceptance record.
 > policy, runtime digests and evidence-signer fingerprint, plus an independently
 > selected verifier key and identity when issuing a receipt.
 
-For captured v2 packs, use the [captured-results guide](captured-results.md)
-for independent run/request pins and captured receipt scope. The native
-artifact, schedule, and runtime bindings below do not apply to that family.
-Native and captured `metric: judge` requests instead use
-[judge evidence and recipient policies](../reference/judge-measurements.md).
-Native judge evidence retains its original runtime capture; imported frozen
-answers retain their narrower provenance. Select the matching verifier and
-receipt contract rather than treating all evidence directories as pack v1.
+Choose the verification procedure by the evidence you received.
+
+| Evidence | What to check |
+| --- | --- |
+| [Native pack v1](https://github.com/invarlock/invarlock/blob/main/contracts/evidence_pack.schema.json) for exact match, NLL or a deterministic extension | Follow this guide for the artifact, schedule and runtime bindings. |
+| [Captured pack v2](captured-results.md#signed-handoff) | Use the captured run and request pins and the corresponding receipt. |
+| [Judge evidence](../reference/judge-measurements.md#replay-authentication-and-acceptance) | Use the judge recipient policy for native, captured and frozen-answer requests. Native evidence also retains the runtime capture. |
+
+The steps below apply to native packs from `run` or `import`. A judge receipt
+or captured receipt cannot authorize native pack acceptance.
 
 ## Artifact lifecycle at a glance
 

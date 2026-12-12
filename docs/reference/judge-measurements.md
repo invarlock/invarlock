@@ -1,10 +1,10 @@
 # Bounded judge measurements
 
-Judge evidence compares repeated ratings of frozen baseline and subject answers
-under one declared rubric. The `text-frozen-answer-v1` profile retains accessible
-requests, responses, sanitized error outcomes, attempts and source mappings for
-offline replay. Failed calls omit private raw error/response details; their
-admission and full budget reservation remain recorded.
+A judge rates frozen baseline and subject answers against the same rubric.
+The `text-frozen-answer-v1` profile retains requests, responses, attempts and
+source mappings for replay. Failed calls retain a sanitized outcome, the
+admission decision and the full budget reservation. Private error details
+and raw failure responses stay out of the evidence.
 
 > **Reference**
 >
@@ -14,8 +14,26 @@ admission and full budget reservation remain recorded.
 >
 > **Use this page when:** Running a native judge scorer, importing ratings or reviewing judge evidence
 
-Use the core wheel and example files from the same source revision. For released packages, use their matching release documentation;
-see [matching wheels and examples](../user-guide/getting-started.md#matching-wheels-and-examples).
+Use [matching wheels and examples](../user-guide/getting-started.md#matching-wheels-and-examples)
+from the same source revision or release.
+
+**Choose the task before configuring a collector.** Offline verification and
+import of retained ratings need only the core package.
+
+| Your task | Where to start |
+| --- | --- |
+| Review an existing signed result | [Replay and acceptance](#replay-authentication-and-acceptance) explains the recipient policy, keys and receipt. |
+| Import frozen answers and retained judge calls | Use [`judge_import`](#frozen-answer-requests-and-preflight) with the matching plan and measurements. |
+| Grade answers from another evaluator | [Captured mode](#existing-evaluator-workflows) accepts existing measurements or collects new ratings. |
+| Generate answers from local models | Check the model inputs and judge call limits in the [native scorer](#native-scorer) request. |
+
+In captured mode, set `comparison.judge.measurements` to import ratings
+offline. Omitting that field selects new collection.
+
+For new ratings, choose a [hosted collector](#frozen-answer-requests-and-preflight),
+[local runtime](#native-local-judge-collection) or
+[OpenAI-compatible service](#openai-compatible-judge-services). Run preflight
+to check the planned trials and limits before committing to any calls.
 
 ## Native scorer
 
@@ -123,16 +141,15 @@ recipe, and a private `comparison.judge.workspace` with an explicit
 [captured-results guide](../user-guide/captured-results.md#judge-captured-answers)
 shows source mapping, explicit text projection and offline measurement import.
 
-For frozen answers from an existing evaluator, select the pinned Inspect SDK
-collector for supported hosted providers, `openai-compatible-judge` for an
-explicitly configured Chat Completions service, or `runtime-provider-judge` for
-an authenticated local HF or GGUF artifact. Neither the service nor the local
-route requires the upstream evaluator to use Inspect or change versions.
-Existing evaluators supply frozen case facts; InvarLock applies its own scorer.
-Core import, verification and reporting work without Inspect. A caller-owned
-collector can use `invarlock.engine.prepare_evaluator_judge` and
-`import_judge_sources` to supply complete retained calls under the same contract.
-Neither route converts unrelated upstream scalar scores into replayable trials.
+Keep the existing evaluator and its version. It supplies the frozen case
+facts. InvarLock applies the rubric. The pinned Inspect SDK supports hosted
+collection, `openai-compatible-judge` connects to a configured Chat Completions
+service and `runtime-provider-judge` uses an authenticated local HF or GGUF
+artifact. Only the first of these collectors requires Inspect.
+
+For your own collector, use `invarlock.engine.prepare_evaluator_judge` and
+`import_judge_sources` to supply complete retained calls. Scalar scores alone
+cannot reconstruct judge trials.
 
 For v2, omit `comparison.judge.measurements` to collect new ratings, or set it
 to a request-relative measurements file for offline import. Import requires
