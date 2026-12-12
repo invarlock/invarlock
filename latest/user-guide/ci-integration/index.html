@@ -2103,9 +2103,9 @@
 
 
 <h1 id="ci-integration">CI integration<a class="headerlink" href="#ci-integration" title="Permanent link">&para;</a></h1>
-<p>The InvarLock evidence-gate action verifies one immutable evidence pack against
-verifier-controlled anchors, writes a separately signed receipt, renders the
-authenticated report, and uploads the review material as one workflow artifact.</p>
+<p>Use the InvarLock evidence gate to check a native evidence pack against
+verifier-controlled inputs. A successful check produces a signed receipt
+and an HTML report. A failed check follows a separate upload path.</p>
 <blockquote>
 <p><strong>User guide</strong></p>
 <p><strong>Outcome:</strong> Add a fail-closed GitHub Actions gate for an existing
@@ -2123,10 +2123,10 @@ available to the job without being stored in the evidence artifact.</p>
    supplied artifact identities, schedule, policy, runtime digests, and
    evidence-signer fingerprint plus the normalized-request digest required for
    GGUF evidence, then writes a verifier-signed receipt.</li>
-<li><code>invarlock report EVIDENCE --html PATH --explain</code> authenticates the bundle
-   and writes a report without changing the evidence.</li>
-<li>The action uploads the evidence directory, verification JSON, signed
-   receipt, and HTML report. It never uploads the verifier private key.</li>
+<li>Only after verification exits <code>0</code>, <code>invarlock report EVIDENCE --html PATH --explain</code>
+   renders the report without changing the evidence.</li>
+<li>The action selects the <a href="#outputs-and-status">upload contents</a> by verifier
+   exit status. It never uploads the verifier private key.</li>
 </ol>
 <p>This action and its deployment consumer are native pack-v1 integrations.
 Captured packs and judge evidence use different trust and receipt contracts;
@@ -2247,8 +2247,7 @@ the submitted pack at <code>incoming/evidence</code>. Store the verifier private
 GitHub Actions secret. Store the expected artifact, schedule, runtime, and
 evidence-signer anchors as protected environment variables or retrieve them
 from an independently managed approval system.</p>
-<p>Pin the action to a pinned InvarLock commit rather than a mutable branch.
-Replace <code>PINNED_INVARLOCK_COMMIT</code> with its full commit SHA.</p>
+<p>Replace <code>PINNED_INVARLOCK_COMMIT</code> with the full SHA of the reviewed InvarLock commit.</p>
 <p>The example selects Ubuntu 26.04 explicitly to avoid an automatic operating-system
 upgrade through the moving <code>ubuntu-latest</code> label. This pins the OS release, not
 the complete runner image; installed tools still receive image updates.</p>
@@ -2369,8 +2368,7 @@ artifact identity to close the time-of-check/time-of-use boundary.</p>
 └── verification.result.json
 </code></pre></div>
 
-<p>The uploaded artifact contains those files plus the submitted evidence
-directory. Their roles remain distinct:</p>
+<p>A successful review uploads these files and the submitted evidence directory.</p>
 <table>
 <thead>
 <tr>
@@ -2397,19 +2395,14 @@ directory. Their roles remain distinct:</p>
 </tr>
 </tbody>
 </table>
-<p>Verification JSON is written even when the verifier returns nonzero. On exit 0,
-the action renders the report and uploads the evidence, verification JSON,
-signed receipt, and HTML. On a nonzero exit, it skips rendering and uploads only
-the verification JSON under the artifact name ending in <code>-verification-failure</code>.
-A rejection receipt may exist locally but is not included in that failure upload.
-With the default <code>fail-on-verify: true</code>, any nonzero verification result fails
-the job after artifact collection. Automation must require job success and
-validate the signed receipt; it must not infer acceptance from HTML or artifact
-upload success.</p>
-<p>The verification action writes the signed receipt and selected review
-artifacts. Downstream systems consume the verified JSON and validate the signed
-receipt through the
-<a href="../../reference/api-guide/#verify-a-signed-receipt">Python API</a>.</p>
+<p>If verification exits nonzero, the action skips rendering. Only the verification
+JSON is eligible for upload under the name ending in <code>-verification-failure</code>.
+An unsafe path layout prevents upload. A rejection receipt can exist locally
+without being included in the failure artifact.</p>
+<p>With the default <code>fail-on-verify: true</code>, a nonzero verifier exit fails the job
+after artifact collection. Require job success and
+<a href="../../reference/api-guide/#verify-a-signed-receipt">validate the signed receipt</a>
+before deploying. An uploaded artifact alone cannot establish acceptance.</p>
 <h2 id="trust-and-secret-handling">Trust and secret handling<a class="headerlink" href="#trust-and-secret-handling" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Never derive <code>expected-signer</code> from <code>manifest.signature.json</code> in the pack.</li>

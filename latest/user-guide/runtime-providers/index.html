@@ -2293,11 +2293,10 @@
 
 
 <h1 id="runtime-providers">Runtime providers<a class="headerlink" href="#runtime-providers" title="Permanent link">&para;</a></h1>
-<p>The runtime-provider ABI connects artifact-specific identity and execution to
-one common evidence transaction. A provider authenticates an artifact,
-prepares a session from caller-owned resources, scores the ordered schedule,
-and emits typed records. InvarLock owns pairing, metric arithmetic, policy
-evaluation, bundle publication, and independent verification.</p>
+<p>Choose a provider for each artifact. It checks the artifact identity, uses
+the resources you supply and records observations in schedule order.
+InvarLock pairs the records, computes the comparison, applies the policy
+and publishes evidence for independent verification.</p>
 <blockquote>
 <p><strong>User guide</strong></p>
 <p><strong>Outcome:</strong> Select, inspect, and configure a provider so both artifacts
@@ -2310,91 +2309,48 @@ schedule and caller-approved policy, a provider-compatible offline environment,
 and caller-owned runtime-image and device configuration.</p>
 </blockquote>
 <h2 id="choose-a-provider-path">Choose a provider path<a class="headerlink" href="#choose-a-provider-path" title="Permanent link">&para;</a></h2>
+<p>For <code>run</code> mode, the core package includes the providers. Install their
+execution dependencies in the runtime image. For complete sidecars from
+another run, go directly to <a href="#import-provider-evidence">Import provider evidence</a>.
+The named provider must be built in or explicitly allowed and available.</p>
 <table>
 <thead>
 <tr>
-<th>Artifact you need to evaluate</th>
-<th>Provider</th>
-<th>Packaging</th>
-<th>Start with</th>
+<th>Artifact and provider</th>
+<th>Preparation</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Local Hugging Face safetensors checkpoint</td>
-<td><code>hf_transformers</code></td>
-<td>Built into <code>invarlock</code>; execution dependencies in the maintained runtime image</td>
-<td>Run mode</td>
+<td><a href="#hugging-face-transformers">Local safetensors checkpoint</a> with <code>hf_transformers</code></td>
+<td>Prepare the checkpoint and runtime image.</td>
 </tr>
 <tr>
-<td>Local Hugging Face vision-text checkpoint</td>
-<td><code>hf_vision_text</code></td>
-<td>Built into <code>invarlock</code>; Pillow is in the <code>vision-text</code> extra and inference dependencies are in the runtime image</td>
-<td>Run mode with authenticated image content store</td>
+<td><a href="#hugging-face-vision-text">Vision-text checkpoint</a> with <code>hf_vision_text</code></td>
+<td>Install Pillow with the <code>vision-text</code> extra and authenticate the image content store.</td>
 </tr>
 <tr>
-<td>GGUF file used by <code>llama.cpp</code></td>
-<td><code>llama_cpp</code></td>
-<td>Built into <code>invarlock</code>; native backend is in the runtime image</td>
-<td>Run mode after runtime inspection</td>
+<td><a href="#gguf-and-llamacpp">GGUF file</a> with <code>llama_cpp</code></td>
+<td>Inspect the runtime and its native backend.</td>
 </tr>
 <tr>
-<td>TensorRT-LLM engine bundle</td>
-<td><code>tensorrt_llm</code></td>
-<td>Built into <code>invarlock</code>; native backend is in the runtime image</td>
-<td>Run mode after GPU-bound inspection</td>
-</tr>
-<tr>
-<td>Complete provider sidecars produced elsewhere</td>
-<td>Provider named by the sidecars</td>
-<td>Matching built-in or explicitly allowed third-party provider must be available</td>
-<td>Import mode</td>
+<td><a href="#tensorrt-llm">TensorRT-LLM engine bundle</a> with <code>tensorrt_llm</code></td>
+<td>Inspect the engine on the target GPU.</td>
 </tr>
 </tbody>
 </table>
-<p>The text integrations declare <code>text_causal</code>; the vision-text provider declares
-<code>vision_text_generation</code>. All shipped integrations declare <code>exact_match</code>. The
-built-in <code>hf_transformers</code> integration also declares
-<code>normalized_nll_per_utf8_byte</code>, using teacher-forced expected-continuation
-likelihoods over the authenticated local checkpoint. When authenticated
-tokenizer contracts and paired token counts are comparable, the verifier may
-render a token-weighted perplexity ratio as interpretation only. The GGUF,
-TensorRT-LLM, and vision-text providers expose exact-match text collection.
-The built-in <code>judge</code> scorer and deterministic extensions use that same
-authenticated text-output surface, then score the frozen answers separately.
-They do not require the provider to advertise a <code>judge</code> metric. Native judging
-currently requires exactly one text input part, so it cannot grade the
-vision-text provider's image schedules.</p>
-<table>
-<thead>
-<tr>
-<th>Provider collection metric</th>
-<th>Hugging Face text</th>
-<th>Vision-text</th>
-<th>GGUF</th>
-<th>TensorRT-LLM</th>
-<th>Use when</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>exact_match</code></td>
-<td>Yes</td>
-<td>Yes</td>
-<td>Yes</td>
-<td>Yes</td>
-<td>Exact generated text is the release criterion</td>
-</tr>
-<tr>
-<td><code>normalized_nll_per_utf8_byte</code></td>
-<td>Yes</td>
-<td>No</td>
-<td>No</td>
-<td>No</td>
-<td>Expected-continuation likelihood regression is the release criterion; tokenizers may differ</td>
-</tr>
-</tbody>
-</table>
+<p>The text providers declare <code>text_causal</code>. Vision-text declares
+<code>vision_text_generation</code>. Choose the observations your comparison needs.</p>
+<ul>
+<li>All four providers support <code>exact_match</code>. Native judging and deterministic
+  extensions use the same authenticated text outputs and score them separately.
+  Native judging requires one text input part, so it excludes image schedules.</li>
+<li>Only <code>hf_transformers</code> supports <code>normalized_nll_per_utf8_byte</code>. It measures
+  the likelihood of the expected continuation. Tokenizers may differ. The
+  verifier can also show a token-weighted perplexity ratio when authenticated
+  tokenizer contracts and paired token counts are comparable. That ratio is
+  descriptive and does not affect the decision.</li>
+</ul>
 <p>For native judging, follow the <a href="../evaluation-request/#judge">judge request workflow</a>.
 Judge collection, evidence and recipient verification have separate contracts;
 the provider still owns the original artifact and answer-capture provenance.</p>

@@ -2403,14 +2403,12 @@
 
 
 <h1 id="evaluation-request">Evaluation request<a class="headerlink" href="#evaluation-request" title="Permanent link">&para;</a></h1>
-<p>A native evaluation request closes one baseline-versus-subject release-regression
-transaction over exact artifacts, a pinned evaluation source, one task,
-runtime settings, one built-in metric or bound scorer extension, one policy,
-optional authenticated observations, and a fresh evidence destination. The schema is
-<a href="https://github.com/invarlock/invarlock/blob/main/contracts/evaluation_request.schema.json"><code>contracts/evaluation_request.schema.json</code></a>.</p>
-<p>The request is comparison intent, not host authorization. It does not grant
-network access, choose an OCI engine, select arbitrary executables, inject
-secrets, or authorize its own runtime digest.</p>
+<p>Use a native request to compare one baseline with one subject. The
+<a href="https://github.com/invarlock/invarlock/blob/main/contracts/evaluation_request.schema.json">request schema</a>
+binds the artifacts, data, task, runtime settings, scorer, policy, optional
+observations and a new evidence destination.</p>
+<p>The host controls network access, the OCI engine, executables, secrets and
+approved runtime digests. A request cannot grant itself those permissions.</p>
 <blockquote>
 <p><strong>User guide</strong></p>
 <p><strong>Outcome:</strong> Author a closed run request for a real paired comparison, or a
@@ -2421,41 +2419,23 @@ release-regression decision.</p>
 a canonical schedule for import mode, a reviewed single-scorer policy,
 provider settings, and a new request-relative evidence destination.</p>
 </blockquote>
-<p>Captured records use the separate <code>invarlock/evaluation-request-v2</code> contract
-with <code>execution.mode: captured</code> through the same <code>evaluate</code> command. Follow
-<a href="../captured-results/">Captured results</a> for that request, run pins, and independent
-verification. Frozen-answer <code>invarlock/evaluation-request-v3</code> requests select
-<code>judge_import</code> or <code>judge_collect</code> when the runs and judge plan are already
-prepared; see the <a href="../../reference/judge-measurements/">judge request contract</a>.
-The native v1 shapes below support all three built-in scorers.</p>
+<p>Choose a request by the inputs you have. All three formats use
+<code>invarlock evaluate</code>.</p>
+<ul>
+<li><strong>Models or native provider sidecars.</strong> Use <code>invarlock/evaluation-request-v1</code>
+  with any built-in scorer. Choose a mode below.</li>
+<li><strong>Paired evaluator records.</strong> Use <code>invarlock/evaluation-request-v2</code> in
+  <a href="../captured-results/">captured mode</a>.</li>
+<li><strong>Frozen answers and a judge plan.</strong> Use <code>invarlock/evaluation-request-v3</code>.
+  Choose <a href="../../reference/judge-measurements/#frozen-answer-requests-and-preflight"><code>judge_import</code> for retained calls or <code>judge_collect</code> for new ratings</a>.</li>
+</ul>
 <h2 id="choose-the-execution-mode">Choose the execution mode<a class="headerlink" href="#choose-the-execution-mode" title="Permanent link">&para;</a></h2>
-<table>
-<thead>
-<tr>
-<th>Mode</th>
-<th>Use it when</th>
-<th>Dataset form</th>
-<th>Runtime behavior</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>run</code></td>
-<td>InvarLock should execute both selected providers now</td>
-<td>Digest-pinned local JSONL object</td>
-<td>Host CLI delegates to a caller-selected Docker/Podman image, prepares the canonical schedule, and scores both sides</td>
-</tr>
-<tr>
-<td><code>import</code></td>
-<td>Another controlled execution already produced complete InvarLock provider sidecars</td>
-<td>Safe relative path to canonical schedule JSON</td>
-<td>Local transaction authenticates and replays all imported materials; no OCI delegation is needed</td>
-</tr>
-</tbody>
-</table>
-<p>Run mode is the primary model-comparison path. Import mode is not an aggregate
-score upload: it requires ordered record-level observations, identities,
-runtime bindings, and canonical paired records that InvarLock can re-derive.</p>
+<p><strong><code>run</code></strong> prepares a schedule from your digest-pinned local JSONL file and
+scores both sides in the Docker or Podman image you select.</p>
+<p><strong><code>import</code></strong> replays complete native provider sidecars locally without an
+OCI engine. Give a safe relative path to the canonical schedule JSON.
+Include ordered observations, identities and runtime bindings so InvarLock
+can reconstruct the paired records. An aggregate score alone is insufficient.</p>
 <h2 id="request-anatomy">Request anatomy<a class="headerlink" href="#request-anatomy" title="Permanent link">&para;</a></h2>
 <p>The root object has four required fields and one optional field:</p>
 <table>
@@ -2699,17 +2679,14 @@ case-fold, normalize Unicode, or extract an answer. The point comparison is:</p>
 <div class="codehilite"><pre><span></span><code>delta_pp = math.fsum(subject_i - baseline_i) / record_count * 100.0
 </code></pre></div>
 
-<p>The report also records baseline-pass to subject-fail regressions,
-baseline-fail to subject-pass improvements, both-pass and both-fail counts, and
-the exact two-sided McNemar probability. The metric-bound check passes only
-when the current v3 report's continuity-corrected paired Newcombe 95% effect-size
-interval's lower bound is at least
-<code>policy.metrics.exact_match.delta_min_pp</code>.</p>
-<p>Here <code>math.fsum(subject_i - baseline_i)</code> denotes summing every paired
-record difference with <code>math.fsum</code>. Divide by the record count, then multiply
-by <code>100.0</code>, in that order. Computing the same mathematical delta by subtracting
-separately rounded side means can produce different floating-point bytes.
-See <a href="../../assurance/decision-semantics/">exact replay arithmetic</a> for the contract.</p>
+<p>The v3 report counts improvements, regressions, joint passes and joint
+failures. It also gives the exact two-sided McNemar probability. For the
+metric check, compare the lower bound of the continuity-corrected paired
+Newcombe 95% interval with <code>policy.metrics.exact_match.delta_min_pp</code>.
+Equality passes.</p>
+<p>To reproduce the point delta, sum the paired differences, divide by the
+record count, then multiply by <code>100.0</code>. Subtracting rounded side means can
+change the result. See <a href="../../assurance/decision-semantics/#arithmetic-and-replay">arithmetic and replay</a>.</p>
 <h3 id="normalized_nll_per_utf8_byte"><code>normalized_nll_per_utf8_byte</code><a class="headerlink" href="#normalized_nll_per_utf8_byte" title="Permanent link">&para;</a></h3>
 <p>For each successful record, the provider teacher-forces the authenticated
 expected continuation and supplies finite <code>logprob_sum</code>, positive <code>token_count</code>,

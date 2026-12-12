@@ -2050,10 +2050,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#related-documentation" class="md-nav__link">
+  <a href="#unpublished-release-candidates" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Related documentation
+        Unpublished release candidates
       
     </span>
   </a>
@@ -2061,10 +2061,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#unpublished-release-candidates" class="md-nav__link">
+  <a href="#related-documentation" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Unpublished release candidates
+        Related documentation
       
     </span>
   </a>
@@ -2235,10 +2235,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#related-documentation" class="md-nav__link">
+  <a href="#unpublished-release-candidates" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Related documentation
+        Unpublished release candidates
       
     </span>
   </a>
@@ -2246,10 +2246,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#unpublished-release-candidates" class="md-nav__link">
+  <a href="#related-documentation" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Unpublished release candidates
+        Related documentation
       
     </span>
   </a>
@@ -2335,13 +2335,13 @@ by the upstream notice. A pin change does not establish that an existing image
 or deployed environment has been rebuilt. Keep historical evidence and its
 recorded dependency identities unchanged.</p>
 <h2 id="regenerating-patched-dependency-locks">Regenerating patched dependency locks<a class="headerlink" href="#regenerating-patched-dependency-locks" title="Permanent link">&para;</a></h2>
-<p><code>requirements/security-constraints.in</code> keeps <code>filelock</code> at 4.2.1 or newer and
+<p><code>requirements/security-constraints.in</code> keeps <code>filelock</code> at 4.5.1 or newer and
 setuptools at 84.1.0 or newer when workflow and runtime locks are regenerated.
 The project groups and build requirements carry the same security floors.
 Refresh through <code>scripts/security/refresh_pinned_requirements.sh --write</code> and
 run <code>make lock-sync security verify</code> after reviewing the resolved changes.</p>
 <p>The floors address the upstream
-<a href="https://github.com/tox-dev/filelock/releases/tag/4.2.1"><code>filelock</code> advisories</a> and
+<a href="https://py-filelock.readthedocs.io/en/latest/changelog.html"><code>filelock</code> locking fixes</a> and
 <a href="https://github.com/pypa/setuptools/security/advisories/GHSA-xmj3-9gf7-h52w">setuptools namespace-path advisory</a>.
 Keep hash-checked installation checks alongside the audit: project-wide uv
 constraints also apply during installation and can reject hashed locks if
@@ -2371,12 +2371,18 @@ specific evaluator paths. Their build helpers authenticate the complete
 upstream wheel by SHA-256, validate its <code>RECORD</code>, apply exact expected changes,
 and regenerate <code>RECORD</code> under an explicit local package version. A changed
 upstream input fails the derivation.</p>
-<p>The LM image omits response caching, ROUGE, and NLTK; the OpenAI Evals image
-omits NLTK and the unused Snowflake connector. Selected exact-match scorer code remains unchanged. These images
+<p>The LM image omits response caching, ROUGE and NLTK. The OpenAI Evals image
+omits LangChain, NLTK and the Snowflake connector. Both images preserve the
+selected exact-match scorer code. These images
 do not provide the removed task and metric dependencies. Their respective
 example READMEs describe the supported execution paths.</p>
-<p>The Evals lock is resolved from the authenticated <code>invarlock.match.2</code> wheel,
-prepared by <code>build_restricted_openai_evals_wheel.py bootstrap</code>. This keeps its
+<p>The Evals lock is resolved from the authenticated <code>invarlock.match.3</code> wheel,
+prepared by <code>build_restricted_openai_evals_wheel.py bootstrap</code>. The local HF
+completion adapter runs without LangChain. Removing its requirement before
+resolution avoids pulling in LangGraph, LangSmith and <code>orjson</code>. The builder
+rejects a resolved lock that brings those dependencies back. The original
+upstream Evals wheel remains in the audit inventory.</p>
+<p>Omitting the Snowflake connector keeps the
 local Match dependencies compatible with patched <code>filelock</code>. The older Snowflake
 connector requires <code>filelock</code> below 4, while current connectors conflict with the
 protobuf range required by Evals' Gemini dependency. The maintained local Match
@@ -2523,26 +2529,15 @@ that its upstream vulnerability had been fixed.</p>
 <li>Preserve Git history as the audit record; do not keep obsolete entries in the
   live allowlist as an archive.</li>
 </ul>
-<p>Run the authoritative checks after any change:</p>
-<div class="codehilite"><pre><span></span><code>make<span class="w"> </span>cve-audit
-make<span class="w"> </span>security
-</code></pre></div>
-
+<p>Run <code>make security</code> after each change. It includes <code>make cve-audit</code> for
+maintained locks as well as the tool environment audit and software bill of
+materials. Use <code>make cve-audit</code> alone to investigate a lock finding.</p>
 <h2 id="incident-boundary">Incident boundary<a class="headerlink" href="#incident-boundary" title="Permanent link">&para;</a></h2>
 <p>An allowlist is not a vulnerability-response channel. Report suspected
 exploitable defects through the private process in the repository security
 policy. If an excepted advisory becomes actively exploitable, revoke the
 exception, assess affected releases and evaluation environments, and rotate exposed
 secrets or signing keys when the incident analysis requires it.</p>
-<h2 id="related-documentation">Related documentation<a class="headerlink" href="#related-documentation" title="Permanent link">&para;</a></h2>
-<ul>
-<li><a href="../best-practices/">Security practices</a> defines the broader dependency and
-  runtime hardening posture.</li>
-<li><a href="../../reference/release-verification/">Release verification</a> describes the
-  coordinated distribution gate.</li>
-<li><a href="../threat-model/">Threat model</a> separates dependency compromise from evidence
-  integrity and acceptance claims.</li>
-</ul>
 <h2 id="unpublished-release-candidates">Unpublished release candidates<a class="headerlink" href="#unpublished-release-candidates" title="Permanent link">&para;</a></h2>
 <p>The installed audit binds the local InvarLock candidate's name, version and
 metadata to the supplied wheel. Before publication, PyPI may have no record for
@@ -2553,6 +2548,15 @@ vulnerability result. With no dependency findings, the status is
 All third-party dependencies remain in the audit inventory. Missing dependencies,
 other skip reasons, mismatched candidate versions and reported vulnerabilities
 still block release. Raw scanner output remains attached to the audit report.</p>
+<h2 id="related-documentation">Related documentation<a class="headerlink" href="#related-documentation" title="Permanent link">&para;</a></h2>
+<ul>
+<li><a href="../best-practices/">Security practices</a> defines the broader dependency and
+  runtime hardening posture.</li>
+<li><a href="../../reference/release-verification/">Release verification</a> describes the
+  coordinated distribution gate.</li>
+<li><a href="../threat-model/">Threat model</a> separates dependency compromise from evidence
+  integrity and acceptance claims.</li>
+</ul>
 
 
 

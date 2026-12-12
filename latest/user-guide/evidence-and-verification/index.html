@@ -2337,12 +2337,9 @@
 
 
 <h1 id="evidence-and-verification">Evidence and verification<a class="headerlink" href="#evidence-and-verification" title="Permanent link">&para;</a></h1>
-<p>For native exact-match/NLL and deterministic-extension run/import requests,
-<code>invarlock evaluate</code> publishes one closed
-evidence directory governed by
-<a href="https://github.com/invarlock/invarlock/blob/main/contracts/evidence_pack.schema.json"><code>contracts/evidence_pack.schema.json</code></a>.
-The bundle is the portable machine record; a signed verification receipt is the
-independent acceptance record.</p>
+<p>Obtain the signed evidence directory from the evaluator. Get the trust
+inputs independently. The verifier checks the evidence and can issue a signed
+receipt. The HTML report helps you read the result.</p>
 <blockquote>
 <p><strong>User guide</strong></p>
 <p><strong>Outcome:</strong> Verify an immutable evidence bundle against independent
@@ -2353,14 +2350,31 @@ verifiers deciding whether to rely on one evidence transaction.</p>
 policy, runtime digests and evidence-signer fingerprint, plus an independently
 selected verifier key and identity when issuing a receipt.</p>
 </blockquote>
-<p>For captured v2 packs, use the <a href="../captured-results/">captured-results guide</a>
-for independent run/request pins and captured receipt scope. The native
-artifact, schedule, and runtime bindings below do not apply to that family.
-Native and captured <code>metric: judge</code> requests instead use
-<a href="../../reference/judge-measurements/">judge evidence and recipient policies</a>.
-Native judge evidence retains its original runtime capture; imported frozen
-answers retain their narrower provenance. Select the matching verifier and
-receipt contract rather than treating all evidence directories as pack v1.</p>
+<p>Choose the verification procedure by the evidence you received.</p>
+<table>
+<thead>
+<tr>
+<th>Evidence</th>
+<th>What to check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/invarlock/invarlock/blob/main/contracts/evidence_pack.schema.json">Native pack v1</a> for exact match, NLL or a deterministic extension</td>
+<td>Follow this guide for the artifact, schedule and runtime bindings.</td>
+</tr>
+<tr>
+<td><a href="../captured-results/#signed-handoff">Captured pack v2</a></td>
+<td>Use the captured run and request pins and the corresponding receipt.</td>
+</tr>
+<tr>
+<td><a href="../../reference/judge-measurements/#replay-authentication-and-acceptance">Judge evidence</a></td>
+<td>Use the judge recipient policy for native, captured and frozen-answer requests. Native evidence also retains the runtime capture.</td>
+</tr>
+</tbody>
+</table>
+<p>The steps below apply to native packs from <code>run</code> or <code>import</code>. A judge receipt
+or captured receipt cannot authorize native pack acceptance.</p>
 <h2 id="artifact-lifecycle-at-a-glance">Artifact lifecycle at a glance<a class="headerlink" href="#artifact-lifecycle-at-a-glance" title="Permanent link">&para;</a></h2>
 <div class="codehilite"><pre><span></span><code>closed request
     |

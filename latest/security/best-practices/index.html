@@ -2688,9 +2688,10 @@ task compatibility before compute is allocated.</p>
 <p>The following source-bound canary and readiness targets are maintainer and
 runtime-release controls. Ordinary <code>evaluate</code>, <code>verify</code> and <code>report</code> use does
 not require these targets, a retained reference study, or a Git checkout.</p>
-<p>For release qualification, first use <code>runtime-qualification-canary</code> or the
-provider's <code>qualify-canary</code> target to run one representative, strictly verified
-transaction through the exact image digest. Retain that canary's evidence,
+<p>Start with <code>make runtime-qualification-canary</code> for one representative
+transaction through the exact image digest. Follow the
+<a href="../../user-guide/runtime-providers/">runtime qualification steps</a> for the
+required source, image and verifier inputs. Retain that canary's evidence,
 signed receipt, and verifier-owned trust profile. The maintained readiness and
 evidence targets reverify all three and reject a canary bound to another image.
 Changing the image digest requires a new signed canary.</p>

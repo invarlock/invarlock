@@ -2124,7 +2124,7 @@ evidence guidance, scripts, examples, tests, and GitHub contribution templates.<
 <tbody>
 <tr>
 <td><code>make docs-check</code></td>
-<td>Markdown lint, spelling, and strict MkDocs build</td>
+<td>Evaluator matrix, Markdown lint, spelling, public text and strict MkDocs build</td>
 <td>None after repository dependencies are installed</td>
 </tr>
 <tr>
@@ -2149,13 +2149,16 @@ evidence guidance, scripts, examples, tests, and GitHub contribution templates.<
 </tr>
 </tbody>
 </table>
-<p><code>docs-check</code> validates every maintained repository Markdown file selected by
-the Makefile, not only <code>docs/**/*.md</code>. Generated, cached, vendored, dependency,
-and temporary-run trees are deliberately excluded.</p>
-<p>The external-link check serves the rendered site on loopback and follows its
-page navigation, including outbound URLs. Checking raw Markdown does not follow
-Markdown links. Serving the site also resolves directory links to index pages,
-instead of crawling the output directory as a file listing.
+<p>Markdown lint, spelling and public text checks cover tracked Markdown across
+the repository. The strict build covers the MkDocs site. Check relative links
+in repository-only READMEs and examples separately.</p>
+<p>Documentation CI also runs <code>npm ci</code> and <code>npm audit --audit-level=low</code> before
+<code>make docs-live-fast</code>. Run both npm commands when reviewing the root lock.
+The <a href="../../security/dependency-audit/#restricted-evaluator-images">Promptfoo SDK test</a>
+uses a separate lock and audit.</p>
+<p>The external-link check serves the rendered site on loopback and follows
+navigation links, including outbound URLs. Directory links resolve to index
+pages as they do on the published site.
 Canonical URLs use the published <code>latest/</code> directory. The weekly documentation
 job runs this check; to run it on a branch manually:</p>
 <div class="codehilite"><pre><span></span><code>gh<span class="w"> </span>workflow<span class="w"> </span>run<span class="w"> </span>docs-ci.yml<span class="w"> </span>--ref<span class="w"> </span>staging/next<span class="w"> </span>-f<span class="w"> </span><span class="nv">external_links</span><span class="o">=</span><span class="nb">true</span>

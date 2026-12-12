@@ -1677,17 +1677,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#related-documentation" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Related documentation
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#client-handoff-packages" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1703,6 +1692,17 @@
     <span class="md-ellipsis">
       
         Client review snapshots and PDF delivery
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#related-documentation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Related documentation
       
     </span>
   </a>
@@ -2404,17 +2404,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#related-documentation" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Related documentation
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#client-handoff-packages" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2430,6 +2419,17 @@
     <span class="md-ellipsis">
       
         Client review snapshots and PDF delivery
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#related-documentation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Related documentation
       
     </span>
   </a>
@@ -2478,7 +2478,7 @@ individual bundle files remain internal unless explicitly documented.</p>
 <tbody>
 <tr>
 <td>Client handoffs</td>
-<td><code>build_client_review</code>, <code>ClientReviewError</code>, <code>CLIENT_REVIEW_CONTEXT_FORMAT</code></td>
+<td><code>build_client_review</code>, <code>export_client_review</code>, <code>ClientReviewError</code>, <code>CLIENT_REVIEW_CONTEXT_FORMAT</code>, <code>CLIENT_REVIEW_CONTEXT_FORMAT_V2</code></td>
 </tr>
 <tr>
 <td>Transactions</td>
@@ -3489,17 +3489,6 @@ promise that every enum member is emitted by every public command. Accept only
 documented transaction exception, log its closed message or payload, and reject
 the transaction. A rejected verification can still have a signed receipt when
 replay completed; inspect the exception payload for <code>signed_receipt</code>.</p>
-<h2 id="related-documentation">Related documentation<a class="headerlink" href="#related-documentation" title="Permanent link">&para;</a></h2>
-<ul>
-<li><a href="../cli/">Command-line interface</a> maps the same transactions to shell commands
-  and exit behavior.</li>
-<li><a href="../contracts/">Public contracts</a> defines the versioned JSON objects consumed
-  and produced by the facade.</li>
-<li><a href="../runtime-providers/">Runtime providers</a> specifies the provider protocol and
-  conformance obligations.</li>
-<li><a href="../reports/">Reports and receipts</a> explains the trust meaning of result and
-  receipt objects.</li>
-</ul>
 <h2 id="client-handoff-packages">Client handoff packages<a class="headerlink" href="#client-handoff-packages" title="Permanent link">&para;</a></h2>
 <div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">build_client_review</span>
@@ -3527,6 +3516,17 @@ exclusions, conditions and exception rationale. <code>export_client_review</code
 package inventory and atomically publishes a fresh PDF delivery with full and
 summary archives. See <a href="../../user-guide/client-handoff/">client review packages</a>
 for complete signatures, independent trust preparation and family boundaries.</p>
+<h2 id="related-documentation">Related documentation<a class="headerlink" href="#related-documentation" title="Permanent link">&para;</a></h2>
+<ul>
+<li><a href="../cli/">Command-line interface</a> maps the same transactions to shell commands
+  and exit behavior.</li>
+<li><a href="../contracts/">Public contracts</a> defines the versioned JSON objects consumed
+  and produced by the facade.</li>
+<li><a href="../runtime-providers/">Runtime providers</a> specifies the provider protocol and
+  conformance obligations.</li>
+<li><a href="../reports/">Reports and receipts</a> explains the trust meaning of result and
+  receipt objects.</li>
+</ul>
 
 
 

@@ -2577,11 +2577,25 @@ produce judge analysis and verification results described in
 <a href="../judge-measurements/">judge measurements</a>; they do not use the native
 <code>invarlock/comparison-report-v3</code> shape. All are rendered by <code>invarlock report</code>.</p>
 <h2 id="report-appearance">Report appearance<a class="headerlink" href="#report-appearance" title="Permanent link">&para;</a></h2>
-<p>HTML reports use a paper-style review memo: comparison identities and decision
-context, a scoped result, findings to review, limitations and the next decision,
-followed by detailed results and supporting evidence. A restrained light palette,
-readable tables and numbered results work on screen and paper. Status words
-accompany color so the result remains readable in monochrome.</p>
+<p>The client brief pairs the policy outcome with the owner's decision and
+verification status. Expand <strong>Results at a glance</strong> for the change range,
+requirements and links to the recorded checks. For complete captured
+exact-match comparisons, the brief shows matches lost and gained when both
+totals agree with the reported scores. The HTML brief lists up to 20 case IDs
+per group in sorted order. The Markdown brief shows the counts only.</p>
+<p>The full review and technical report put findings before detailed context,
+with required findings first. Each result keeps its original number and
+supporting record. Counts name the unit, so readers can distinguish usable
+pairs from complete independent units.</p>
+<p>When a change check has a resolved outcome and the values can be distinguished
+at display precision, the report shows the relevant endpoint, threshold and
+distance to the limit. The compact chart uses a separate linear scale for each
+result. The point is the observed change, the solid bar is the interval and the
+vertical markers locate the limit and, where defined, no change. Read the
+numbers when markers overlap. For loss ratios, 1.05 means a 5% increase in
+loss. The distance between percentage changes is in percentage points (pp).
+A margin describes only that bound check. An unresolved check, unavailable
+threshold or ambiguous rounding leaves the detailed checks as the reference.</p>
 <p>The paper lockup retains InvarLock's bracket-and-signal geometry with a single
 ink stroke and live-text name. It omits the app icon's tile, translucent overlays
 and small center dot. This is a report-specific rendition, not a replacement for
@@ -2593,13 +2607,21 @@ and <a href="https://docs.aws.amazon.com/sagemaker/latest/dg/model-cards.html">S
 separate stakeholder reports from full evaluation data. InvarLock applies these
 patterns to a specific baseline-to-subject change, with recorded requirements,
 supporting file locations and separate recipient verification.</p>
+<p><a href="https://docs.langchain.com/langsmith/compare-experiment-results">LangSmith experiment comparisons</a>
+show why a net score can hide losses on individual cases. Where retained scores
+permit, review gains and losses separately. For deployment decisions, the
+<a href="https://airc.nist.gov/airmf-resources/playbook/measure/">NIST AI RMF Measure guidance</a>
+and <a href="https://airc.nist.gov/airmf-resources/playbook/manage/">Manage guidance</a>
+inform the prompts for accountable decisions, remaining risks and monitoring.
+These prompts are voluntary and do not establish compliance.</p>
 <p>For non-specialist readers, client briefs also draw on
 <a href="https://www.anthropic.com/transparency">Anthropic's summary-to-system-card structure</a>,
 <a href="https://www.braintrust.dev/foundations/how-to-analyze-your-eval-results">Braintrust's behavioral explanations of comparison results</a>,
 and <a href="https://www.promptfoo.dev/docs/enterprise/remediation-reports/">Promptfoo's findings-to-actions structure</a>.
-An optional attributed summary explains the tested task, observed result, practical
-meaning and unknowns. Generated results, verification state and blockers precede lengthy authored narrative. Exact
-measurements and methods remain available in the full review and technical appendix.
+The optional <strong>Decision rationale</strong> explains the practical meaning of the result
+and remaining risks. Generated results, verification state and blockers precede
+lengthy commentary. The full review includes the test record. The technical
+appendix puts unresolved checks first and retains the detailed methods.
 These presentation choices do not establish comprehension; that requires testing
 with the intended readers.</p>
 <h2 id="reading-a-report-for-a-release-review">Reading a report for a release review<a class="headerlink" href="#reading-a-report-for-a-release-review" title="Permanent link">&para;</a></h2>

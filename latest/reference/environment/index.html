@@ -1740,6 +1740,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#client-review-pdf-export" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Client review PDF export
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#security-switches" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2142,6 +2153,17 @@
     <span class="md-ellipsis">
       
         Optional judge collection
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#client-review-pdf-export" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Client review PDF export
       
     </span>
   </a>
@@ -2636,6 +2658,10 @@ device. The OpenAI-compatible service profile reads
 also requires the scoped network opt-in for actual collection. Neither profile
 requires the Inspect SDK extra. See <a href="../judge-measurements/#native-local-judge-collection">local judges</a>
 and <a href="../judge-measurements/#openai-compatible-judge-services">compatible services</a>.</p>
+<h2 id="client-review-pdf-export">Client review PDF export<a class="headerlink" href="#client-review-pdf-export" title="Permanent link">&para;</a></h2>
+<p><code>INVARLOCK_REPORT_BROWSER_EXECUTABLE</code> optionally selects the installed browser
+for <a href="../../user-guide/client-handoff/">PDF delivery</a>. The exporter still needs
+the Playwright module. Rendering a PDF does not verify evidence.</p>
 <h2 id="security-switches">Security switches<a class="headerlink" href="#security-switches" title="Permanent link">&para;</a></h2>
 <p>These variables are false unless set to <code>1</code>, <code>true</code>, <code>yes</code>, or <code>on</code>:</p>
 <table>

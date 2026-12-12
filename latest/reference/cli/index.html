@@ -1342,17 +1342,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#related-documentation" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Related documentation
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#frozen-answer-judge-evidence" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1368,6 +1357,17 @@
     <span class="md-ellipsis">
       
         Deterministic and judge evidence sets
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#related-documentation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Related documentation
       
     </span>
   </a>
@@ -2238,17 +2238,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#related-documentation" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Related documentation
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#frozen-answer-judge-evidence" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2264,6 +2253,17 @@
     <span class="md-ellipsis">
       
         Deterministic and judge evidence sets
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#related-documentation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Related documentation
       
     </span>
   </a>
@@ -2291,23 +2291,24 @@
 
 
 <h1 id="command-line-interface">Command-line interface<a class="headerlink" href="#command-line-interface" title="Permanent link">&para;</a></h1>
-<p>The public command line supports one evaluation, verification and reporting
-journey for native execution, authenticated imports, and captured results:</p>
+<p>Use the same three commands for native runs, authenticated imports and
+captured results. Each evidence family has its own verification inputs.</p>
 <blockquote>
 <p><strong>Reference</strong></p>
 <p><strong>Surface:</strong> <code>invarlock evaluate</code>, <code>invarlock verify</code>, and <code>invarlock report</code></p>
 <p><strong>Stability:</strong> Stable public CLI; command help is authoritative for installed options</p>
 <p><strong>Use this page when:</strong> Automating a transaction, selecting flags or environment fallbacks, or interpreting outputs and exit status</p>
 </blockquote>
-<div class="codehilite"><pre><span></span><code>invarlock --help
-invarlock evaluate request.yaml
-invarlock verify evidence/
-invarlock report evidence/
+<div class="codehilite"><pre><span></span><code>invarlock --version
+invarlock evaluate --help
+invarlock verify --help
+invarlock report --help
 </code></pre></div>
 
-<p>Use <code>invarlock --version</code> for the installed version and <code>invarlock --help</code> for
-the authoritative option list. The core commands have the same transaction
-boundaries as the <a href="../api-guide/">Python facade</a>.</p>
+<p>Start with the <a href="https://github.com/invarlock/invarlock/tree/main/examples/quickstart">CPU quickstart</a>
+for a complete offline example. For automation, supply the
+<a href="#verify">verification inputs</a> independently of the evidence. The
+<a href="../api-guide/">Python facade</a> uses the same transaction boundaries.</p>
 <p>The deterministic captured-results flow compares existing records without inference while
 retaining an explicit captured-evidence and verifier-receipt scope. See the
 <a href="../../user-guide/captured-results/">captured-results guide</a>.</p>
@@ -2995,7 +2996,7 @@ their own contracts. Individual rendering does not perform recipient acceptance;
 </tr>
 <tr>
 <td><code>--receipt-expectations PATH</code></td>
-<td>With retained receipt</td>
+<td>Optional with <code>--retained-receipt</code></td>
 <td>Authenticate the snapshot using independent family-specific expectations</td>
 </tr>
 <tr>
@@ -3095,15 +3096,15 @@ bytes. Output files and directories are no-clobber by design.</p>
 </tr>
 <tr>
 <td><code>4</code></td>
-<td>Captured structural/contract rejection, or judge/evidence-set authentication or replay failure</td>
+<td>Native format error, captured structural or contract error, judge or evidence-set verification failure (including mismatched shared inputs for a set)</td>
 </tr>
 <tr>
 <td><code>6</code></td>
-<td>Captured authenticated binding or source-integrity rejection</td>
+<td>Native integrity failure or captured binding or source integrity failure</td>
 </tr>
 <tr>
 <td><code>7</code></td>
-<td>Completed captured policy rejection, verified but unaccepted judge/evidence-set result, or evaluation policy gate after publication</td>
+<td>Completed native or captured policy rejection, verified but unaccepted judge or evidence-set result, or evaluation policy gate after publication</td>
 </tr>
 <tr>
 <td>Other nonzero</td>
@@ -3152,16 +3153,6 @@ them. Keep the receipt and optional HTML report outside the immutable evidence
 directory.</p>
 <p>See <a href="../environment/">Environment variables</a> for the complete small CLI and
 runtime inventory.</p>
-<h2 id="related-documentation">Related documentation<a class="headerlink" href="#related-documentation" title="Permanent link">&para;</a></h2>
-<ul>
-<li><a href="../environment/">Environment variables</a> lists supported secret, anchor, and
-  runtime inputs.</li>
-<li><a href="../api-guide/">Python API</a> exposes the same transactions to embedding
-  applications.</li>
-<li><a href="../lifecycle/">Evaluation lifecycle</a> explains write boundaries and retry
-  behavior.</li>
-<li><a href="../reports/">Reports and receipts</a> defines JSON results and formatted reports.</li>
-</ul>
 <h2 id="frozen-answer-judge-evidence">Frozen-answer judge evidence<a class="headerlink" href="#frozen-answer-judge-evidence" title="Permanent link">&para;</a></h2>
 <p>The versioned judge request uses the same <code>evaluate</code>, <code>verify</code> and <code>report</code>
 commands. See <a href="../judge-measurements/">judge measurements</a> for import preflight,
@@ -3176,6 +3167,16 @@ packs and run <code>verify</code> with an independent composition recipient poli
 <code>report</code> shows their metrics together. Both components must bind the same
 original runs and case set; their statistical methods retain separate meanings.
 See <a href="../evidence-sets/">evidence sets</a> for commands, policies and exit codes.</p>
+<h2 id="related-documentation">Related documentation<a class="headerlink" href="#related-documentation" title="Permanent link">&para;</a></h2>
+<ul>
+<li><a href="../environment/">Environment variables</a> lists supported secret, anchor, and
+  runtime inputs.</li>
+<li><a href="../api-guide/">Python API</a> exposes the same transactions to embedding
+  applications.</li>
+<li><a href="../lifecycle/">Evaluation lifecycle</a> explains write boundaries and retry
+  behavior.</li>
+<li><a href="../reports/">Reports and receipts</a> defines JSON results and formatted reports.</li>
+</ul>
 
 
 

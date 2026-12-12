@@ -2187,11 +2187,11 @@ InvarLock imports those results through <code>execution.mode: captured</code>. T
 provides comparison, signed evidence, offline verification and reports. It does
 not supply a native hosted runtime, scheduling service or continuous monitoring
 guarantee.</p>
-<p>The claim concerns observed behavior within the recorded observation window,
-configuration, environment and evaluated cases. A service name or revision
-reported by an endpoint does not establish immutable model weights. A passing
-comparison supports one qualification decision under its stated policy; it does
-not establish that the service remained unchanged between campaigns.</p>
+<p>A passing comparison applies to the recorded cases, configuration, environment
+and observation window. It cannot establish that the service stayed unchanged
+between campaigns. A model label or revision tells you what the endpoint
+reported. The saved exchange cannot establish which weights the provider loaded,
+what instructions it applied internally or whether the model is safe.</p>
 <h2 id="fix-the-decision-before-capture">Fix the decision before capture<a class="headerlink" href="#fix-the-decision-before-capture" title="Permanent link">&para;</a></h2>
 <p>Choose the relevant boundary: a model endpoint, a deployment with a fixed system
 prompt, or a complete application including retrieval and tools. Record the
@@ -2299,9 +2299,11 @@ its own affected decisions. Preserving erroneous evidence maintains history;
 it does not justify continued reliance on the erroneous conclusion.</p>
 <h2 id="capture-fresh-executions">Capture fresh executions<a class="headerlink" href="#capture-fresh-executions" title="Permanent link">&para;</a></h2>
 <p>The <a href="https://github.com/invarlock/invarlock/blob/main/examples/hosted-service/README.md">HTTP capture and handoff example</a>
-provides a portable protocol, bounded collection and separate installed-wheel
-replay. Its four synthetic smoke cases exercise integration and do not qualify
-a hosted service.</p>
+shows how to compare a saved request with the protocol and read the returned
+answer, model label and optional revision from the response. With independently
+approved inputs, the recipient can verify the signed evidence and recompute
+the exact-match verdict from the retained answers and references offline.
+The four synthetic smoke cases exercise the integration only.</p>
 <p>The <a href="https://github.com/invarlock/invarlock/blob/main/examples/hosted-service/references/mistral-7b-http/README.md">retained local HTTP reference</a>
 also provides 400 measured pairs from distinct full 7B checkpoints. It preserves
 the original responses, signed comparison and separate offline verification.

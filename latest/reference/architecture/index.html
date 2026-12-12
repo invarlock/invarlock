@@ -2147,19 +2147,16 @@
 
 
 <h1 id="architecture">Architecture<a class="headerlink" href="#architecture" title="Permanent link">&para;</a></h1>
-<p>InvarLock is an authenticated paired-evaluation engine. Its core path has three
-transactions:</p>
+<p>InvarLock separates paired evaluation, independent verification and reporting.</p>
 <blockquote>
 <p><strong>Reference</strong></p>
 <p><strong>Surface:</strong> Core transaction, package, data-flow, and trust boundaries</p>
 <p><strong>Stability:</strong> Architectural contract for the paired evaluation engine; implementation internals may change behind documented public surfaces</p>
 <p><strong>Use this page when:</strong> Locating responsibilities, selecting an integration boundary, or inspecting where evidence-signing and verifier authority separate</p>
 </blockquote>
-<div class="codehilite"><pre><span></span><code>invarlock<span class="w"> </span>evaluate<span class="w"> </span>request.yaml
-invarlock<span class="w"> </span>verify<span class="w"> </span>evidence/
-invarlock<span class="w"> </span>report<span class="w"> </span>evidence/
-</code></pre></div>
-
+<p>Use <a href="../cli/">the CLI reference</a> to choose inputs for <code>invarlock evaluate</code>,
+<code>invarlock verify</code> and <code>invarlock report</code>. Verification needs independently
+supplied trust inputs. The evidence directory alone cannot establish acceptance.</p>
 <p><img alt="Native, captured and judge evaluation with separate verification and reporting" src="../../assets/evaluation-verification-flow.svg" /></p>
 <p><code>evaluate</code> executes, imports, or compares captured baseline-versus-subject
 records and publishes evidence for the selected workflow. Native exact-match/NLL and

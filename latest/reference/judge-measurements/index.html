@@ -2203,19 +2203,53 @@
 
 
 <h1 id="bounded-judge-measurements">Bounded judge measurements<a class="headerlink" href="#bounded-judge-measurements" title="Permanent link">&para;</a></h1>
-<p>Judge evidence compares repeated ratings of frozen baseline and subject answers
-under one declared rubric. The <code>text-frozen-answer-v1</code> profile retains accessible
-requests, responses, sanitized error outcomes, attempts and source mappings for
-offline replay. Failed calls omit private raw error/response details; their
-admission and full budget reservation remain recorded.</p>
+<p>A judge rates frozen baseline and subject answers against the same rubric.
+The <code>text-frozen-answer-v1</code> profile retains requests, responses, attempts and
+source mappings for replay. Failed calls retain a sanitized outcome, the
+admission decision and the full budget reservation. Private error details
+and raw failure responses stay out of the evidence.</p>
 <blockquote>
 <p><strong>Reference</strong></p>
 <p><strong>Surface:</strong> Judge request, measurement, analysis and evidence contracts</p>
 <p><strong>Stability:</strong> Additive versioned formats; native metric selection and separately scoped judge evidence</p>
 <p><strong>Use this page when:</strong> Running a native judge scorer, importing ratings or reviewing judge evidence</p>
 </blockquote>
-<p>Use the core wheel and example files from the same source revision. For released packages, use their matching release documentation;
-see <a href="../../user-guide/getting-started/#matching-wheels-and-examples">matching wheels and examples</a>.</p>
+<p>Use <a href="../../user-guide/getting-started/#matching-wheels-and-examples">matching wheels and examples</a>
+from the same source revision or release.</p>
+<p><strong>Choose the task before configuring a collector.</strong> Offline verification and
+import of retained ratings need only the core package.</p>
+<table>
+<thead>
+<tr>
+<th>Your task</th>
+<th>Where to start</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Review an existing signed result</td>
+<td><a href="#replay-authentication-and-acceptance">Replay and acceptance</a> explains the recipient policy, keys and receipt.</td>
+</tr>
+<tr>
+<td>Import frozen answers and retained judge calls</td>
+<td>Use <a href="#frozen-answer-requests-and-preflight"><code>judge_import</code></a> with the matching plan and measurements.</td>
+</tr>
+<tr>
+<td>Grade answers from another evaluator</td>
+<td><a href="#existing-evaluator-workflows">Captured mode</a> accepts existing measurements or collects new ratings.</td>
+</tr>
+<tr>
+<td>Generate answers from local models</td>
+<td>Check the model inputs and judge call limits in the <a href="#native-scorer">native scorer</a> request.</td>
+</tr>
+</tbody>
+</table>
+<p>In captured mode, set <code>comparison.judge.measurements</code> to import ratings
+offline. Omitting that field selects new collection.</p>
+<p>For new ratings, choose a <a href="#frozen-answer-requests-and-preflight">hosted collector</a>,
+<a href="#native-local-judge-collection">local runtime</a> or
+<a href="#openai-compatible-judge-services">OpenAI-compatible service</a>. Run preflight
+to check the planned trials and limits before committing to any calls.</p>
 <h2 id="native-scorer">Native scorer<a class="headerlink" href="#native-scorer" title="Permanent link">&para;</a></h2>
 <p>Use <code>comparison.metric: judge</code> in <code>invarlock/evaluation-request-v1</code>, with the
 same baseline, subject, dataset and <code>execution.mode: run</code> or <code>import</code> fields as
@@ -2307,16 +2341,14 @@ recipe, and a private <code>comparison.judge.workspace</code> with an explicit
 <code>comparison.judge.signer_identity</code>. The
 <a href="../../user-guide/captured-results/#judge-captured-answers">captured-results guide</a>
 shows source mapping, explicit text projection and offline measurement import.</p>
-<p>For frozen answers from an existing evaluator, select the pinned Inspect SDK
-collector for supported hosted providers, <code>openai-compatible-judge</code> for an
-explicitly configured Chat Completions service, or <code>runtime-provider-judge</code> for
-an authenticated local HF or GGUF artifact. Neither the service nor the local
-route requires the upstream evaluator to use Inspect or change versions.
-Existing evaluators supply frozen case facts; InvarLock applies its own scorer.
-Core import, verification and reporting work without Inspect. A caller-owned
-collector can use <code>invarlock.engine.prepare_evaluator_judge</code> and
-<code>import_judge_sources</code> to supply complete retained calls under the same contract.
-Neither route converts unrelated upstream scalar scores into replayable trials.</p>
+<p>Keep the existing evaluator and its version. It supplies the frozen case
+facts. InvarLock applies the rubric. The pinned Inspect SDK supports hosted
+collection, <code>openai-compatible-judge</code> connects to a configured Chat Completions
+service and <code>runtime-provider-judge</code> uses an authenticated local HF or GGUF
+artifact. Only the first of these collectors requires Inspect.</p>
+<p>For your own collector, use <code>invarlock.engine.prepare_evaluator_judge</code> and
+<code>import_judge_sources</code> to supply complete retained calls. Scalar scores alone
+cannot reconstruct judge trials.</p>
 <p>For v2, omit <code>comparison.judge.measurements</code> to collect new ratings, or set it
 to a request-relative measurements file for offline import. Import requires
 neither the optional SDKs nor credentials. Preflight and evaluation both

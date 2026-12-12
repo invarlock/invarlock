@@ -807,6 +807,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#check-the-reason-for-rejection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check the reason for rejection
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#authentic-policy-rejection" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2072,6 +2083,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#check-the-reason-for-rejection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check the reason for rejection
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#authentic-policy-rejection" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2169,20 +2191,28 @@
 
 
 <h1 id="verification-failure-lab">Verification failure lab<a class="headerlink" href="#verification-failure-lab" title="Permanent link">&para;</a></h1>
-<p>This lab turns policy and trust failures into observable command behavior. It
-uses the checked-in offline example, so it exercises real signing, bundle
-integrity, policy replay, receipt signing, and report authentication without
-downloading a model.</p>
+<p>A failed check can mean the model missed a threshold, the evidence failed
+an integrity check or the command could not run. The exit code <strong>and</strong> the
+JSON result tell you which happened.</p>
 <blockquote>
 <p><strong>User guide</strong></p>
-<p><strong>Outcome:</strong> Reproduce an authentic report-local policy rejection plus wrong-anchor, tamper, extra-file, and receipt-authorization failures.</p>
-<p><strong>Audience:</strong> Verifier operators, CI authors, and maintainers validating fail-closed behavior.</p>
-<p><strong>Prerequisites:</strong> A source checkout, the core package installed, a shell with <code>mktemp</code>, and permission to create a disposable working directory.</p>
+<p><strong>Outcome:</strong> Distinguish a policy rejection from a signer or runtime mismatch,
+changed evidence, unexpected files and an unauthorized receipt signer.</p>
+<p><strong>Audience:</strong> Reviewers and CI authors handling failed checks.</p>
+<p><strong>Prerequisites:</strong> A matching source checkout and installed core package,
+Bash, <code>mktemp</code> and a writable temporary directory. No model or network
+access is needed.</p>
 </blockquote>
 <h2 id="create-a-disposable-valid-transaction">Create a disposable valid transaction<a class="headerlink" href="#create-a-disposable-valid-transaction" title="Permanent link">&para;</a></h2>
-<div class="codehilite"><pre><span></span><code><span class="nv">WORK_DIR</span><span class="o">=</span><span class="s2">&quot;</span><span class="k">$(</span>mktemp<span class="w"> </span>-d<span class="k">)</span><span class="s2">&quot;</span>
-cp<span class="w"> </span>-R<span class="w"> </span>examples<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$WORK_DIR</span><span class="s2">/examples&quot;</span>
-<span class="nb">cd</span><span class="w"> </span><span class="s2">&quot;</span><span class="nv">$WORK_DIR</span><span class="s2">/examples&quot;</span>
+<p>Start a fresh Bash session in the repository root. Run the Bash blocks in order
+in that session. Stop on any unexpected failure. The example uses disposable
+keys and a native evidence pack. In production, obtain the expected identities
+and policy <a href="../evidence-and-verification/#independent-verification-inputs">independently</a>.</p>
+<div class="codehilite"><pre><span></span><code><span class="nb">set</span><span class="w"> </span>-eu
+<span class="nv">WORK_DIR</span><span class="o">=</span><span class="s2">&quot;</span><span class="k">$(</span>mktemp<span class="w"> </span>-d<span class="k">)</span><span class="s2">&quot;</span>
+cp<span class="w"> </span>-R<span class="w"> </span>examples/<span class="o">{</span>inputs,import,policy,trusted-inputs<span class="o">}</span><span class="w"> </span><span class="s2">&quot;</span><span class="nv">$WORK_DIR</span><span class="s2">/&quot;</span>
+cp<span class="w"> </span>examples/<span class="o">{</span>generate_keys.py,request.yaml,rejected-request.yaml<span class="o">}</span><span class="w"> </span><span class="s2">&quot;</span><span class="nv">$WORK_DIR</span><span class="s2">/&quot;</span>
+<span class="nb">cd</span><span class="w"> </span><span class="s2">&quot;</span><span class="nv">$WORK_DIR</span><span class="s2">&quot;</span>
 
 python<span class="w"> </span>generate_keys.py<span class="w"> </span>--output-dir<span class="w"> </span>.keys
 invarlock<span class="w"> </span>evaluate<span class="w"> </span>request.yaml<span class="w"> </span>--signing-key<span class="w"> </span>.keys/evidence-signer.pem
@@ -2194,135 +2224,124 @@ invarlock<span class="w"> </span>evaluate<span class="w"> </span>request.yaml<sp
 <span class="nv">BASELINE_RUNTIME</span><span class="o">=</span><span class="s1">&#39;sha256:1111111111111111111111111111111111111111111111111111111111111111&#39;</span>
 <span class="nv">SUBJECT_RUNTIME</span><span class="o">=</span><span class="s1">&#39;sha256:2222222222222222222222222222222222222222222222222222222222222222&#39;</span>
 
-invarlock<span class="w"> </span>verify<span class="w"> </span>artifacts/evidence<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--policy<span class="w"> </span>policy/acceptance.json<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--expected-baseline-artifact<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$BASELINE_ARTIFACT</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--expected-subject-artifact<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$SUBJECT_ARTIFACT</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--expected-schedule<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$SCHEDULE</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
+<span class="nv">shared_args</span><span class="o">=(</span>
+<span class="w">  </span>--policy<span class="w"> </span>policy/acceptance.json
+<span class="w">  </span>--expected-baseline-artifact<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$BASELINE_ARTIFACT</span><span class="s2">&quot;</span>
+<span class="w">  </span>--expected-subject-artifact<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$SUBJECT_ARTIFACT</span><span class="s2">&quot;</span>
+<span class="w">  </span>--expected-schedule<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$SCHEDULE</span><span class="s2">&quot;</span>
+<span class="w">  </span>--expected-subject-runtime<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$SUBJECT_RUNTIME</span><span class="s2">&quot;</span>
+<span class="w">  </span>--verifier-signing-key<span class="w"> </span>.keys/verifier.pem
+<span class="w">  </span>--verifier-identity<span class="w"> </span>failure-lab-verifier
+<span class="o">)</span>
+
+invarlock<span class="w"> </span>verify<span class="w"> </span>artifacts/evidence<span class="w"> </span><span class="s2">&quot;</span><span class="si">${</span><span class="nv">shared_args</span><span class="p">[@]</span><span class="si">}</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--expected-baseline-runtime<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$BASELINE_RUNTIME</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--expected-subject-runtime<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$SUBJECT_RUNTIME</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--expected-signer<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$EVIDENCE_SIGNER_FINGERPRINT</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--receipt<span class="w"> </span>accepted.receipt.json<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--verifier-signing-key<span class="w"> </span>.keys/verifier.pem<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--verifier-identity<span class="w"> </span>failure-lab-verifier<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--json
+<span class="w">  </span>--receipt<span class="w"> </span>accepted.receipt.json<span class="w"> </span>--json
 </code></pre></div>
 
-<p>The control verification exits <code>0</code>, reports <code>ok: true</code>, and writes a signed
-acceptance receipt outside <code>artifacts/evidence</code>. Keep this original directory
-unchanged; each failure starts from a separate copy.</p>
+<p>Confirm exit <code>0</code>, <code>ok: true</code> and a new <code>accepted.receipt.json</code> outside the
+evidence. Keep the control pack unchanged. Use a fresh workspace to repeat
+the lab.</p>
+<h2 id="check-the-reason-for-rejection">Check the reason for rejection<a class="headerlink" href="#check-the-reason-for-rejection" title="Permanent link">&para;</a></h2>
+<p>Define this helper once. It prints the command's JSON and checks both the
+<a href="../../reference/cli/#exit-and-write-behavior">exit code</a> and the reason.
+A setup error such as an existing receipt must stop the exercise. The error
+fragments below identify these particular fixtures. For production automation,
+require successful verification and <a href="../evidence-and-verification/#read-the-verification-result">inspect the structured result</a>.</p>
+<div class="codehilite"><pre><span></span><code>expect_rejection<span class="o">()</span><span class="w"> </span><span class="o">{</span>
+<span class="w">  </span><span class="nb">local</span><span class="w"> </span><span class="nv">expected</span><span class="o">=</span><span class="nv">$1</span><span class="w"> </span><span class="nv">reason</span><span class="o">=</span><span class="nv">$2</span><span class="w"> </span><span class="nv">status</span><span class="o">=</span><span class="m">0</span><span class="w"> </span>result
+<span class="w">  </span><span class="nb">shift</span><span class="w"> </span><span class="m">2</span>
+<span class="w">  </span><span class="nv">result</span><span class="o">=</span><span class="k">$(</span><span class="s2">&quot;</span><span class="nv">$@</span><span class="s2">&quot;</span><span class="w"> </span>--json<span class="k">)</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nv">status</span><span class="o">=</span><span class="nv">$?</span>
+<span class="w">  </span><span class="nb">printf</span><span class="w"> </span><span class="s1">&#39;%s\n&#39;</span><span class="w"> </span><span class="s2">&quot;</span><span class="nv">$result</span><span class="s2">&quot;</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="o">[</span><span class="w"> </span><span class="s2">&quot;</span><span class="nv">$status</span><span class="s2">&quot;</span><span class="w"> </span>-ne<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$expected</span><span class="s2">&quot;</span><span class="w"> </span><span class="o">]</span><span class="p">;</span><span class="w"> </span><span class="k">then</span>
+<span class="w">    </span><span class="nb">printf</span><span class="w"> </span><span class="s1">&#39;Expected exit %s, got %s\n&#39;</span><span class="w"> </span><span class="s2">&quot;</span><span class="nv">$expected</span><span class="s2">&quot;</span><span class="w"> </span><span class="s2">&quot;</span><span class="nv">$status</span><span class="s2">&quot;</span><span class="w"> </span>&gt;<span class="p">&amp;</span><span class="m">2</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="m">1</span>
+<span class="w">  </span><span class="k">fi</span>
+<span class="w">  </span>python<span class="w"> </span>-c<span class="w"> </span><span class="s1">&#39;</span>
+<span class="s1">import json, sys</span>
+
+<span class="s1">try:</span>
+<span class="s1">    result = json.load(sys.stdin)</span>
+<span class="s1">except json.JSONDecodeError:</span>
+<span class="s1">    raise SystemExit(&quot;Expected a JSON result&quot;)</span>
+<span class="s1">reason = sys.argv[1]</span>
+<span class="s1">if result[&quot;ok&quot;] is not False:</span>
+<span class="s1">    raise SystemExit(&quot;Expected a rejection&quot;)</span>
+<span class="s1">if reason == &quot;policy&quot;:</span>
+<span class="s1">    if result[&quot;integrity_ok&quot;] is not True or result[&quot;policy_verdict&quot;] != &quot;fail&quot;:</span>
+<span class="s1">        raise SystemExit(&quot;Expected intact evidence and a failed policy&quot;)</span>
+<span class="s1">elif not any(reason in error for error in result[&quot;errors&quot;]):</span>
+<span class="s1">    raise SystemExit(&quot;Unexpected rejection reason&quot;)</span>
+<span class="s1">&#39;</span><span class="w"> </span><span class="s2">&quot;</span><span class="nv">$reason</span><span class="s2">&quot;</span><span class="w"> </span><span class="o">&lt;&lt;&lt;</span><span class="w"> </span><span class="s2">&quot;</span><span class="nv">$result</span><span class="s2">&quot;</span>
+<span class="o">}</span>
+</code></pre></div>
+
 <h2 id="authentic-policy-rejection">Authentic policy rejection<a class="headerlink" href="#authentic-policy-rejection" title="Permanent link">&para;</a></h2>
-<p>The second checked-in request uses the same schedule, policy, identities, and
-runtimes. Its subject answers one of 50 records incorrectly: baseline accuracy
-is 100%, candidate accuracy is 98%, and the point change is −2 percentage
-points. The paired interval lower bound is approximately −10.4954 percentage
-points, below the approved minimum of −10. The minimum count of 50 and maximum
-interval width of 20 percentage points both pass; the conservative change bound
-fails. Produce its immutable evidence, then verify it under the same anchors:</p>
+<p>The candidate misses one of 50 cases. Its accuracy drops from 100% to 98%.
+The paired interval's lower bound is about −10.4954 percentage points, below
+the allowed −10. The minimum count and interval width checks both pass.</p>
 <div class="codehilite"><pre><span></span><code>invarlock<span class="w"> </span>evaluate<span class="w"> </span>rejected-request.yaml<span class="w"> </span>--signing-key<span class="w"> </span>.keys/evidence-signer.pem
-
-<span class="k">if</span><span class="w"> </span>invarlock<span class="w"> </span>verify<span class="w"> </span>artifacts/rejected-evidence<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--policy<span class="w"> </span>policy/acceptance.json<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--expected-baseline-artifact<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$BASELINE_ARTIFACT</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--expected-subject-artifact<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$SUBJECT_ARTIFACT</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--expected-schedule<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$SCHEDULE</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
+expect_rejection<span class="w"> </span><span class="m">7</span><span class="w"> </span>policy<span class="w"> </span>invarlock<span class="w"> </span>verify<span class="w"> </span>artifacts/rejected-evidence<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="s2">&quot;</span><span class="si">${</span><span class="nv">shared_args</span><span class="p">[@]</span><span class="si">}</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--expected-baseline-runtime<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$BASELINE_RUNTIME</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--expected-subject-runtime<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$SUBJECT_RUNTIME</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--expected-signer<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$EVIDENCE_SIGNER_FINGERPRINT</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--receipt<span class="w"> </span>policy-rejected.receipt.json<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--verifier-signing-key<span class="w"> </span>.keys/verifier.pem<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--verifier-identity<span class="w"> </span>failure-lab-verifier<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--json<span class="p">;</span><span class="w"> </span><span class="k">then</span>
-<span class="w">  </span><span class="nb">echo</span><span class="w"> </span><span class="s1">&#39;unexpected policy acceptance&#39;</span><span class="w"> </span>&gt;<span class="p">&amp;</span><span class="m">2</span>
-<span class="w">  </span><span class="nb">exit</span><span class="w"> </span><span class="m">1</span>
-<span class="k">fi</span>
+<span class="w">  </span>--receipt<span class="w"> </span>policy-rejected.receipt.json
 </code></pre></div>
 
-<p>Expected result: the evidence remains authentic and integrity-valid, the
-replayed policy verdict is <code>fail</code>, verification exits <code>7</code>, and
-<code>policy-rejected.receipt.json</code> is a verifier-signed rejection. This is a valid
-measurement outcome rather than an infrastructure or cryptographic failure.
-Evaluation itself exits <code>0</code> because evidence publication succeeded. Its terminal
-summary shows the recorded policy failure separately from publication; recipient
-verification has not yet occurred at that point.</p>
+<p>Evaluation exits <code>0</code> because it published the evidence. Verification exits
+<code>7</code> with <code>integrity_ok: true</code> and <code>policy_verdict: fail</code>. The verifier signs
+a rejection in <code>policy-rejected.receipt.json</code>.</p>
 <h2 id="wrong-evidence-signer-anchor">Wrong evidence signer anchor<a class="headerlink" href="#wrong-evidence-signer-anchor" title="Permanent link">&para;</a></h2>
 <div class="codehilite"><pre><span></span><code><span class="nv">WRONG_SIGNER</span><span class="o">=</span><span class="s1">&#39;sha256:0000000000000000000000000000000000000000000000000000000000000000&#39;</span>
-
-<span class="k">if</span><span class="w"> </span>invarlock<span class="w"> </span>verify<span class="w"> </span>artifacts/evidence<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--policy<span class="w"> </span>policy/acceptance.json<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--expected-baseline-artifact<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$BASELINE_ARTIFACT</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--expected-subject-artifact<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$SUBJECT_ARTIFACT</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--expected-schedule<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$SCHEDULE</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
+expect_rejection<span class="w"> </span><span class="m">6</span><span class="w"> </span><span class="s2">&quot;signer mismatch&quot;</span><span class="w"> </span>invarlock<span class="w"> </span>verify<span class="w"> </span>artifacts/evidence<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="s2">&quot;</span><span class="si">${</span><span class="nv">shared_args</span><span class="p">[@]</span><span class="si">}</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--expected-baseline-runtime<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$BASELINE_RUNTIME</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--expected-subject-runtime<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$SUBJECT_RUNTIME</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--expected-signer<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$WRONG_SIGNER</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--receipt<span class="w"> </span>wrong-signer.receipt.json<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--verifier-signing-key<span class="w"> </span>.keys/verifier.pem<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--verifier-identity<span class="w"> </span>failure-lab-verifier<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--json<span class="p">;</span><span class="w"> </span><span class="k">then</span>
-<span class="w">  </span><span class="nb">echo</span><span class="w"> </span><span class="s1">&#39;unexpected acceptance&#39;</span><span class="w"> </span>&gt;<span class="p">&amp;</span><span class="m">2</span>
-<span class="w">  </span><span class="nb">exit</span><span class="w"> </span><span class="m">1</span>
-<span class="k">fi</span>
+<span class="w">  </span>--receipt<span class="w"> </span>wrong-signer.receipt.json
 </code></pre></div>
 
-<p>Expected result: nonzero verification, an explicit signer mismatch, and a
-signed rejection receipt when the transaction reached receipt issuance. The
-receipt's existence is not acceptance; its signed verdict is rejection.</p>
+<p>The signer differs from the required fingerprint. Verification exits <code>6</code>
+with <code>authenticity: mismatch</code>, <code>integrity_ok: false</code> and no policy verdict.
+The signed receipt records rejection.</p>
 <h2 id="changed-authenticated-bytes">Changed authenticated bytes<a class="headerlink" href="#changed-authenticated-bytes" title="Permanent link">&para;</a></h2>
 <div class="codehilite"><pre><span></span><code>cp<span class="w"> </span>-R<span class="w"> </span>artifacts/evidence<span class="w"> </span>tampered-evidence
 chmod<span class="w"> </span>u+w<span class="w"> </span>tampered-evidence/reports/evaluation.report.json
 <span class="nb">printf</span><span class="w"> </span><span class="s1">&#39;\n&#39;</span><span class="w"> </span>&gt;&gt;<span class="w"> </span>tampered-evidence/reports/evaluation.report.json
-
-<span class="k">if</span><span class="w"> </span>invarlock<span class="w"> </span>report<span class="w"> </span>tampered-evidence<span class="p">;</span><span class="w"> </span><span class="k">then</span>
-<span class="w">  </span><span class="nb">echo</span><span class="w"> </span><span class="s1">&#39;unexpected report success&#39;</span><span class="w"> </span>&gt;<span class="p">&amp;</span><span class="m">2</span>
-<span class="w">  </span><span class="nb">exit</span><span class="w"> </span><span class="m">1</span>
-<span class="k">fi</span>
+expect_rejection<span class="w"> </span><span class="m">2</span><span class="w"> </span><span class="s2">&quot;checksum mismatch&quot;</span><span class="w"> </span>invarlock<span class="w"> </span>report<span class="w"> </span>tampered-evidence
 </code></pre></div>
 
-<p>Expected result: reporting rejects before rendering because the report digest
-no longer matches the closed signed inventory. Do not repair the manifest or
-checksums to follow the changed report; that would create a different unsigned
-artifact.</p>
+<p>Reporting stops before rendering. The changed report no longer matches
+its recorded digest. Leave the manifest and checksums intact.</p>
 <h2 id="extra-file-in-the-closed-bundle">Extra file in the closed bundle<a class="headerlink" href="#extra-file-in-the-closed-bundle" title="Permanent link">&para;</a></h2>
 <div class="codehilite"><pre><span></span><code>cp<span class="w"> </span>-R<span class="w"> </span>artifacts/evidence<span class="w"> </span>extra-file-evidence
 chmod<span class="w"> </span>u+w<span class="w"> </span>extra-file-evidence
 touch<span class="w"> </span>extra-file-evidence/unexpected.txt
-
-<span class="k">if</span><span class="w"> </span>invarlock<span class="w"> </span>report<span class="w"> </span>extra-file-evidence<span class="p">;</span><span class="w"> </span><span class="k">then</span>
-<span class="w">  </span><span class="nb">echo</span><span class="w"> </span><span class="s1">&#39;unexpected report success&#39;</span><span class="w"> </span>&gt;<span class="p">&amp;</span><span class="m">2</span>
-<span class="w">  </span><span class="nb">exit</span><span class="w"> </span><span class="m">1</span>
-<span class="k">fi</span>
+expect_rejection<span class="w"> </span><span class="m">2</span><span class="w"> </span><span class="s2">&quot;extra files&quot;</span><span class="w"> </span>invarlock<span class="w"> </span>report<span class="w"> </span>extra-file-evidence
 </code></pre></div>
 
-<p>Expected result: closed-inventory rejection. Receipts and HTML belong beside,
-not inside, the evidence directory.</p>
+<p>Reporting also exits <code>2</code> here, but the error identifies a file outside the
+signed inventory. Keep receipts and HTML outside the evidence directory.</p>
 <h2 id="wrong-runtime-anchor">Wrong runtime anchor<a class="headerlink" href="#wrong-runtime-anchor" title="Permanent link">&para;</a></h2>
 <div class="codehilite"><pre><span></span><code><span class="nv">WRONG_RUNTIME</span><span class="o">=</span><span class="s1">&#39;sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff&#39;</span>
-
-<span class="k">if</span><span class="w"> </span>invarlock<span class="w"> </span>verify<span class="w"> </span>artifacts/evidence<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--policy<span class="w"> </span>policy/acceptance.json<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--expected-baseline-artifact<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$BASELINE_ARTIFACT</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--expected-subject-artifact<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$SUBJECT_ARTIFACT</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--expected-schedule<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$SCHEDULE</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
+expect_rejection<span class="w"> </span><span class="m">6</span><span class="w"> </span><span class="s2">&quot;baseline runtime identity does not match caller runtime anchor&quot;</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>invarlock<span class="w"> </span>verify<span class="w"> </span>artifacts/evidence<span class="w"> </span><span class="s2">&quot;</span><span class="si">${</span><span class="nv">shared_args</span><span class="p">[@]</span><span class="si">}</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--expected-baseline-runtime<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$WRONG_RUNTIME</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--expected-subject-runtime<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$SUBJECT_RUNTIME</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--expected-signer<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$EVIDENCE_SIGNER_FINGERPRINT</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--receipt<span class="w"> </span>wrong-runtime.receipt.json<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--verifier-signing-key<span class="w"> </span>.keys/verifier.pem<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--verifier-identity<span class="w"> </span>failure-lab-verifier<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--json<span class="p">;</span><span class="w"> </span><span class="k">then</span>
-<span class="w">  </span><span class="nb">echo</span><span class="w"> </span><span class="s1">&#39;unexpected acceptance&#39;</span><span class="w"> </span>&gt;<span class="p">&amp;</span><span class="m">2</span>
-<span class="w">  </span><span class="nb">exit</span><span class="w"> </span><span class="m">1</span>
-<span class="k">fi</span>
+<span class="w">  </span>--receipt<span class="w"> </span>wrong-runtime.receipt.json
 </code></pre></div>
 
-<p>Expected result: integrity can remain true while external runtime acceptance
-fails. This distinction is why the verifier receives runtime anchors instead
-of copying them from the pack.</p>
+<p>The signer is still pinned and the pack bytes are unchanged. The recorded
+baseline runtime differs from the one the reviewer expects. Verification
+exits <code>6</code> with <code>integrity_ok: false</code>, <code>assurance_status: not_verified</code> and
+<code>policy_verdict: null</code>. The receipt records rejection. Check the independent
+runtime identity before retrying. Never copy the pack's digest into the
+reviewer's configuration to make the check pass.</p>
 <h2 id="unauthorized-receipt-signer">Unauthorized receipt signer<a class="headerlink" href="#unauthorized-receipt-signer" title="Permanent link">&para;</a></h2>
 <p>The accepted receipt embeds a verifier public key, but that key does not
 self-authorize. Verify the receipt through the Python facade with a deliberately
-wrong expected verifier fingerprint:</p>
+wrong expected verifier fingerprint. Run this Python block in the same
+working directory.</p>
 <div class="codehilite"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 
@@ -2352,9 +2371,8 @@ wrong expected verifier fingerprint:</p>
 <span class="k">assert</span> <span class="s2">&quot;receipt verifier key does not match caller expectation&quot;</span> <span class="ow">in</span> <span class="n">result</span><span class="o">.</span><span class="n">errors</span>
 </code></pre></div>
 
-<p>Expected result: the receipt signature may be cryptographically valid while
-authorization fails. Obtain the real expected verifier fingerprint through a
-separate trust registry before relying on a receipt.</p>
+<p>The receipt signature can be valid while authorization fails. Get the expected
+verifier fingerprint from a separate trust registry before relying on a receipt.</p>
 <h2 id="interpret-the-outcomes">Interpret the outcomes<a class="headerlink" href="#interpret-the-outcomes" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -2380,8 +2398,8 @@ separate trust registry before relying on a receipt.</p>
 </tr>
 <tr>
 <td>Changed report bytes</td>
-<td>No for the changed inventory</td>
-<td>No</td>
+<td>Yes, for the original manifest</td>
+<td>No, the report digest differs</td>
 <td>Reject</td>
 </tr>
 <tr>
@@ -2392,8 +2410,8 @@ separate trust registry before relying on a receipt.</p>
 </tr>
 <tr>
 <td>Wrong runtime anchor</td>
-<td>Yes</td>
-<td>Yes</td>
+<td>Yes, signer still pinned</td>
+<td>No, the expected runtime differs</td>
 <td>Reject</td>
 </tr>
 <tr>

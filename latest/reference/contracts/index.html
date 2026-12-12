@@ -1464,10 +1464,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#related-documentation" class="md-nav__link">
+  <a href="#authored-client-review-context" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Related documentation
+        Authored client review context
       
     </span>
   </a>
@@ -1475,10 +1475,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#authored-client-review-context" class="md-nav__link">
+  <a href="#related-documentation" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Authored client review context
+        Related documentation
       
     </span>
   </a>
@@ -2359,10 +2359,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#related-documentation" class="md-nav__link">
+  <a href="#authored-client-review-context" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Related documentation
+        Authored client review context
       
     </span>
   </a>
@@ -2370,10 +2370,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#authored-client-review-context" class="md-nav__link">
+  <a href="#related-documentation" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Authored client review context
+        Related documentation
       
     </span>
   </a>
@@ -2446,6 +2446,11 @@ cannot substitute a different schema.</p>
 <td><code>evaluation_case_set.schema.json</code></td>
 <td><code>invarlock/evaluation-case-set-v1</code></td>
 <td>Immutable case membership and inputs shared by captured runs</td>
+</tr>
+<tr>
+<td><code>evaluator_export.schema.json</code></td>
+<td><code>invarlock/evaluator-export-v1</code></td>
+<td>Native evaluator payload with an explicit evaluator, source version and run ID</td>
 </tr>
 <tr>
 <td><code>evaluation_run.schema.json</code></td>
@@ -3368,15 +3373,27 @@ also match ABI <code>1</code> exactly.</p>
 continues to reconstruct v2 and v1 reports under their original shapes and
 arithmetic when signed historical packs identify those formats; it never
 relabels a reconstructed report as another version.</p>
-<p>Receipt v1 remains valid for existing evidence whose runtime does not require a
-request-level executable binding. A supplied request digest selects receipt v2.
-GGUF verification requires that external request anchor because the normalized
-request authorizes the exact llama.cpp binary, source, version, execution
-settings, and GGUF identity reconciled with provider evidence.</p>
+<p>For native pack v1, an independent request digest selects receipt v2. Without
+that digest, receipt v1 remains valid where the runtime permits it. GGUF
+requires the digest because the normalized request authorizes the llama.cpp
+binary, source, version, execution settings and GGUF identity.</p>
+<p>Captured pack v2 uses receipt v3 with complete run and request anchors.
+<a href="../judge-measurements/">Judge evidence</a> has its own receipt format.</p>
 <p>All maintained providers are released inside the same <code>invarlock</code> package. The
 provider ABI remains the runtime compatibility gate. Optional host features use
 user-facing extras; model execution dependencies belong to the maintained runtime
 images or source-checkout dependency groups. See <a href="../release-verification/">Release verification</a>.</p>
+<h2 id="authored-client-review-context">Authored client review context<a class="headerlink" href="#authored-client-review-context" title="Permanent link">&para;</a></h2>
+<p>The builder accepts <code>invarlock/client-review-context-v1</code> and
+<code>invarlock/client-review-context-v2</code>. Version 2 adds structured owner decisions,
+intended use, exclusions and conditions. The <a href="../../user-guide/client-handoff/">client handoff guide</a>
+lists required fields, limits and exception rules. Owner statements cannot
+change a recorded policy result.</p>
+<p>The <code>invarlock/client-review-package-v1</code> inventory and CLI result record
+<code>recipient_verification</code>. Attaching a receipt alone leaves it at
+<code>not_performed</code>. With independent receipt expectations, the builder can record
+<code>authenticated_acceptance</code> or <code>authenticated_rejection</code> for the historical
+snapshot. The recipient still decides whether to accept the evidence now.</p>
 <h2 id="related-documentation">Related documentation<a class="headerlink" href="#related-documentation" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../artifacts/">Evidence artifacts</a> maps contract roles to fixed bundle paths.</li>
@@ -3387,14 +3404,6 @@ images or source-checkout dependency groups. See <a href="../release-verificatio
 <li><a href="../release-verification/">Release verification</a> separates package versioning
   from evidence-format and provider-ABI compatibility.</li>
 </ul>
-<h2 id="authored-client-review-context">Authored client review context<a class="headerlink" href="#authored-client-review-context" title="Permanent link">&para;</a></h2>
-<p><code>invarlock/client-review-context-v1</code> is a closed commentary input validated by the
-client handoff builder. Its fields, size bounds and pending-decision behavior are
-specified in the <a href="../../user-guide/client-handoff/">client handoff guide</a>. It is
-separate from signed evidence and recipient trust inputs. The package inventory
-and CLI response use <code>invarlock/client-review-package-v1</code> and explicitly record
-that packaging has not performed recipient verification. These presentation
-records do not extend or replace an evidence or acceptance contract.</p>
 
 
 

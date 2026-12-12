@@ -78,7 +78,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#getting-started" class="md-skip">
+        <a href="#compare-two-local-hugging-face-models" class="md-skip">
           Skip to content
         </a>
       
@@ -488,28 +488,6 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#matching-wheels-and-examples" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Matching wheels and examples
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#what-each-command-owns" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        What each command owns
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#1-install-the-host-cli" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -652,6 +630,28 @@
     <span class="md-ellipsis">
       
         Recovery and next steps
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#matching-wheels-and-examples" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Matching wheels and examples
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-each-command-owns" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What each command owns
       
     </span>
   </a>
@@ -2144,28 +2144,6 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#matching-wheels-and-examples" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Matching wheels and examples
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#what-each-command-owns" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        What each command owns
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#1-install-the-host-cli" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2314,6 +2292,28 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#matching-wheels-and-examples" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Matching wheels and examples
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-each-command-owns" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What each command owns
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2334,101 +2334,31 @@
   
 
 
-<h1 id="getting-started">Getting started<a class="headerlink" href="#getting-started" title="Permanent link">&para;</a></h1>
-<p>InvarLock evaluates one pinned baseline and one pinned subject on the same
-deterministically prepared schedule, applies a release-regression policy to the
-selected paired interval, publishes signed evidence, and lets a separate
-verifier replay the result.</p>
-<p>For a first useful result without a model or container engine, run the
-<a href="https://github.com/invarlock/invarlock/tree/main/examples/quickstart">five-minute signed-evidence check</a>.
-It installs the core wheel, verifies retained evidence against independent
-anchors, issues a new verifier-signed receipt, and renders HTML on a regular
-CPU. Continue here when you are ready to produce evidence from your own model
-artifacts.</p>
-<div class="codehilite"><pre><span></span><code>invarlock evaluate request.yaml
-invarlock verify evidence/ ... --receipt verification.receipt.json
-invarlock report evidence/
-</code></pre></div>
-
+<h1 id="compare-two-local-hugging-face-models">Compare two local Hugging Face models<a class="headerlink" href="#compare-two-local-hugging-face-models" title="Permanent link">&para;</a></h1>
+<p>Run both models on the same cases and check whether prediction loss stays
+within your chosen limit. This tutorial runs inference in a container.</p>
+<p><strong>Want to start without a model?</strong> The <a href="https://github.com/invarlock/invarlock/tree/main/examples/quickstart">CPU quickstart</a>
+verifies a saved comparison and produces a signed receipt and an HTML report.
+If you have per-case outputs, <a href="../captured-results/">import existing results</a>.
+If someone sent you a signed pack, <a href="../evidence-and-verification/">verify their evidence</a>.</p>
 <blockquote>
 <p><strong>User guide</strong></p>
-<p><strong>Outcome:</strong> Prepare and run a real paired Hugging Face comparison through
-the OCI-backed <code>evaluate -&gt; verify -&gt; report</code> path.</p>
-<p><strong>Audience:</strong> First-time operators, release decision owners, and engineers
-integrating a model build with an evidence gate.</p>
-<p><strong>Prerequisites:</strong> Python 3.12 or newer; Docker or Podman; a digest-addressed
-local InvarLock runtime image; two local SafeTensors snapshots; a pinned
-JSONL evaluation source; and separate Ed25519 evidence-signer and verifier
-keys.</p>
+<p><strong>Outcome:</strong> Compare two checkpoints, sign the evidence and verify the
+result independently.</p>
+<p><strong>Audience:</strong> Engineers running a model comparison or adding it to a
+release workflow.</p>
+<p><strong>Prerequisites:</strong> Python 3.12+, Docker or Podman, a local InvarLock runtime
+image pinned by digest, two local SafeTensors snapshots, a pinned JSONL
+dataset and separate Ed25519 evidence and verifier keys.</p>
 </blockquote>
-<p>To check results from an existing evaluator without preparing an OCI runtime,
-start with <a href="../captured-results/">Captured results</a>. Native requests support
-<code>exact_match</code>, <code>normalized_nll_per_utf8_byte</code>, and <code>judge</code>; this tutorial uses
-normalized NLL. For rubric-based grading of native answers, use the
-<a href="../evaluation-request/#judge">judge request workflow</a>. The same commands and SDK
-support multiple metrics and slices with explicit captured assurance. This page
-walks through native execution and its independent receipt. For periodic or
-incident-triggered hosted evaluation, follow
-<a href="../hosted-service-requalification/">Requalify a hosted service</a>; the capture
-harness supplies fresh executions and the core verifies their retained evidence.</p>
-<p>For Inspect-based hosted judge collection, install
-<code>python -m pip install "invarlock[judge]"</code> for its pinned SDKs. The native local
-and OpenAI-compatible collectors use their own runtime or service configuration
-and need no Inspect extra. Judge analysis, retained
-measurement import, verification and reporting need only the core package. See
-<a href="../../reference/judge-measurements/#frozen-answer-requests-and-preflight">judge collection</a> for
-credentials, supported endpoints and collection limits.</p>
-<h2 id="matching-wheels-and-examples">Matching wheels and examples<a class="headerlink" href="#matching-wheels-and-examples" title="Permanent link">&para;</a></h2>
-<p>For a released wheel, install <code>invarlock</code> and obtain its version with
-<code>importlib.metadata.version("invarlock")</code>. The root README and
-<a href="https://github.com/invarlock/invarlock/tree/main/examples/quickstart">quickstart</a>
-download the GitHub tag archive <code>v${INVARLOCK_VERSION}</code> and extract
-<code>invarlock-${INVARLOCK_VERSION}/examples/quickstart</code> and
-<code>invarlock-${INVARLOCK_VERSION}/examples/acceptance-handoff/golden</code>. Stop if that
-matching archive is unavailable; never substitute <code>main</code> or another version.</p>
-<p>For a locally built wheel, use examples from the exact checkout used for the
-build. A package version does not identify a local commit or uncommitted source.
-Copy <code>examples/quickstart/run.py</code> and <code>examples/acceptance-handoff/golden</code> to an
-empty directory outside the checkout, clear <code>PYTHONPATH</code>, and run with the
-interpreter that installed the wheel. <code>make install-smoke</code> automates
-the isolated local-build checks, including captured evaluation/recipient commands
-before optional backend dependencies are installed. Never regenerate retained evidence to
-make a recipe pass.</p>
-<h2 id="what-each-command-owns">What each command owns<a class="headerlink" href="#what-each-command-owns" title="Permanent link">&para;</a></h2>
-<table>
-<thead>
-<tr>
-<th>Transaction</th>
-<th>Reads</th>
-<th>Writes</th>
-<th>Result</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>evaluate</code></td>
-<td>Closed request, JSONL source, local artifacts, caller-owned OCI/runtime inputs, evidence-signing key</td>
-<td>One no-clobber signed evidence directory</td>
-<td>Paired comparison, interval, optional sample and side-accuracy qualification, and evaluation-time policy verdict</td>
-</tr>
-<tr>
-<td><code>verify</code></td>
-<td>Untrusted evidence plus independent artifact, schedule, policy, runtime, and signer anchors; verifier identity; and verifier key</td>
-<td>One no-clobber signed receipt outside the bundle</td>
-<td>Independent replay and acceptance/rejection record</td>
-</tr>
-<tr>
-<td><code>report</code></td>
-<td>Signature-authenticated evidence</td>
-<td>Console text and optional no-clobber HTML</td>
-<td>Summary of the canonical comparison</td>
-</tr>
-</tbody>
-</table>
-<p>Run mode is the primary path. Import mode is available when another controlled
-execution already produced the complete provider sidecars; the final section
-uses the repository fixture to exercise that secondary path without model
-inference.</p>
+<p>This example uses <code>normalized_nll_per_utf8_byte</code>. To compare exact answers,
+use <code>exact_match</code>. For a rubric, <a href="../evaluation-request/#judge">configure a judge</a>
+or <a href="../../reference/judge-measurements/#frozen-answer-requests-and-preflight">use frozen answers</a>.
+For a hosted endpoint, <a href="../hosted-service-requalification/#capture-fresh-executions">capture fresh responses</a>
+with your own harness.</p>
+<p>Use <a href="#matching-wheels-and-examples">matching wheels and examples</a> throughout.
+If you have complete provider sidecars from a controlled run, skip inference
+and follow the <a href="#secondary-offline-import-smoke">offline import example</a>.</p>
 <h2 id="1-install-the-host-cli">1. Install the host CLI<a class="headerlink" href="#1-install-the-host-cli" title="Permanent link">&para;</a></h2>
 <div class="codehilite"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>invarlock
 invarlock<span class="w"> </span>--version
@@ -2776,6 +2706,36 @@ it, fix the source boundary, and use a new output name.</p>
   independent review; and</li>
 <li><a href="../troubleshooting/">Troubleshooting</a> for fail-closed recovery.</li>
 </ul>
+<h2 id="matching-wheels-and-examples">Matching wheels and examples<a class="headerlink" href="#matching-wheels-and-examples" title="Permanent link">&para;</a></h2>
+<p>For a published wheel, follow the <a href="https://github.com/invarlock/invarlock/tree/main/examples/quickstart">quickstart</a>.
+It reads the installed version with <code>importlib.metadata.version("invarlock")</code>
+and downloads the GitHub archive for <code>v${INVARLOCK_VERSION}</code>. Stop if that
+archive is unavailable. Using <code>main</code> or a different release can mix incompatible
+examples and package code.</p>
+<p>For a local build, use the exact checkout that produced the wheel. Its version
+alone cannot identify the commit or local edits. Copy <code>examples/quickstart/run.py</code>
+and <code>examples/acceptance-handoff/golden</code> to an empty directory outside the
+checkout, clear <code>PYTHONPATH</code> and run with the wheel's interpreter.
+<code>make install-smoke</code> automates the check, including captured evaluation and
+recipient commands before optional backends are installed. Preserve the
+original evidence if a check fails.</p>
+<p>The core package can import saved judge ratings, verify evidence and render
+reports offline. Only Inspect-based collection needs the pinned SDKs from
+<code>python -m pip install "invarlock[judge]"</code>. Local and OpenAI-compatible
+collectors use their own runtime or service configuration. Check the
+<a href="../../reference/judge-measurements/#frozen-answer-requests-and-preflight">collection limits</a>
+before requesting new ratings.</p>
+<h2 id="what-each-command-owns">What each command owns<a class="headerlink" href="#what-each-command-owns" title="Permanent link">&para;</a></h2>
+<p>Use fresh output paths and keep the receipt outside the evidence directory.</p>
+<ol>
+<li><code>invarlock evaluate</code> signs the comparison, uncertainty interval, policy
+   checks and verdict with the evidence key.</li>
+<li><code>invarlock verify</code> replays the comparison against independently approved
+   artifacts, schedule, policy, runtimes and signer. The verifier signs the
+   acceptance or rejection receipt with a separate key.</li>
+<li><code>invarlock report</code> displays the authenticated comparison in the terminal
+   or writes an HTML report.</li>
+</ol>
 
 
 
