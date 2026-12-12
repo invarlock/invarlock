@@ -125,10 +125,9 @@ if invarlock report tampered-evidence; then
 fi
 ```
 
-Expected result: reporting rejects before rendering because the report digest
-no longer matches the closed signed inventory. Do not repair the manifest or
-checksums to follow the changed report; that would create a different unsigned
-artifact.
+Reporting stops before rendering. The signed manifest is unchanged, but the
+modified report no longer matches its recorded digest. Leave the manifest and
+checksums intact so you can inspect the mismatch.
 
 ## Extra file in the closed bundle
 
@@ -218,7 +217,7 @@ separate trust registry before relying on a receipt.
 | --- | --- | --- | --- |
 | Exact-match regression | Yes | Yes | Reject under the independently replayed policy |
 | Wrong evidence signer anchor | Yes, for the embedded key | No under the verifier's required signer anchor | Reject |
-| Changed report bytes | No for the changed inventory | No | Reject |
+| Changed report bytes | Yes, for the original manifest | No, the report digest differs | Reject |
 | Extra file | Original signed files may be unchanged | No closed inventory | Reject |
 | Wrong runtime anchor | Yes | Yes | Reject |
 | Wrong verifier authorization | Receipt signature may be valid | Pack may be valid | Reject |

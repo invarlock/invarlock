@@ -143,12 +143,13 @@ signing-key boundary.
 
 ![Native comparisons, captured records and frozen answers feed evaluation, followed by independent verification and reporting](assets/evaluation-verification-flow.svg)
 
-**Captured evaluation** accepts supported Inspect AI, Harness, Promptfoo and Langfuse
-export profiles, canonical records or data prepared through the
-[Python API](reference/api-guide.md). Original per-case observations and their
-identities are required; aggregate scores cannot fill gaps. The
-[qualification matrix](reference/evaluator-qualification.md) distinguishes
-adapter support, replay authority and retained runtime demonstrations.
+**Captured evaluation** accepts canonical records, supported native exports
+and data prepared through the [Python API](reference/api-guide.md). Check the
+[qualification matrix](reference/evaluator-qualification.md) for your evaluator,
+including Inspect AI, Harness, Promptfoo and Langfuse. It distinguishes which
+formats InvarLock can read, which scores it can replay and which runs have
+retained evidence. You need per-case observations and their identities.
+Aggregate scores alone are insufficient.
 
 **Hosted-service requalification** uses fresh runs collected by your harness.
 Service identity records customer-controlled configuration and observation

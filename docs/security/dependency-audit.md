@@ -265,12 +265,9 @@ that its upstream vulnerability had been fixed.
 - Preserve Git history as the audit record; do not keep obsolete entries in the
   live allowlist as an archive.
 
-Run the authoritative checks after any change:
-
-```bash
-make cve-audit
-make security
-```
+Run `make security` after each change. It includes `make cve-audit` for
+maintained locks as well as the tool environment audit and software bill of
+materials. Use `make cve-audit` alone to investigate a lock finding.
 
 ## Incident boundary
 
@@ -279,15 +276,6 @@ exploitable defects through the private process in the repository security
 policy. If an excepted advisory becomes actively exploitable, revoke the
 exception, assess affected releases and evaluation environments, and rotate exposed
 secrets or signing keys when the incident analysis requires it.
-
-## Related documentation
-
-- [Security practices](best-practices.md) defines the broader dependency and
-  runtime hardening posture.
-- [Release verification](../reference/release-verification.md) describes the
-  coordinated distribution gate.
-- [Threat model](threat-model.md) separates dependency compromise from evidence
-  integrity and acceptance claims.
 
 ## Unpublished release candidates
 
@@ -300,3 +288,12 @@ vulnerability result. With no dependency findings, the status is
 All third-party dependencies remain in the audit inventory. Missing dependencies,
 other skip reasons, mismatched candidate versions and reported vulnerabilities
 still block release. Raw scanner output remains attached to the audit report.
+
+## Related documentation
+
+- [Security practices](best-practices.md) defines the broader dependency and
+  runtime hardening posture.
+- [Release verification](../reference/release-verification.md) describes the
+  coordinated distribution gate.
+- [Threat model](threat-model.md) separates dependency compromise from evidence
+  integrity and acceptance claims.

@@ -32,6 +32,7 @@ from invarlock.core.runtime_provider.request_bindings import (
     llama_cpp_execution_profile_errors,
 )
 from invarlock.core.runtime_provider.types import JSONScalar
+from invarlock.runtime_providers._settings import required_integer as _required_integer
 from invarlock.runtime_providers.gguf_identity import read_gguf_artifact_identity
 from invarlock.runtime_providers.llama_cpp_session import (
     LlamaCppRuntimeBindings,
@@ -201,19 +202,6 @@ def _observe_linux_cpu() -> RuntimeDeviceFacts:
             f"{observed_name} [{machine}; cpu_identity_sha256={cpu_identity_sha256}]"
         ),
     )
-
-
-def _required_integer(
-    settings: Mapping[str, JSONScalar], name: str, *, positive: bool
-) -> int:
-    value = settings.get(name)
-    if isinstance(value, bool) or not isinstance(value, int):
-        label = "positive" if positive else "non-negative"
-        raise ValueError(f"{name} must be a {label} integer")
-    if (positive and value <= 0) or (not positive and value < 0):
-        label = "positive" if positive else "non-negative"
-        raise ValueError(f"{name} must be a {label} integer")
-    return value
 
 
 def _require_isolated_network_namespace(

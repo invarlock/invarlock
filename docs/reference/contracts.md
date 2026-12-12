@@ -23,6 +23,7 @@ cannot substitute a different schema.
 | `evaluation_request_v3.schema.json` | `invarlock/evaluation-request-v3` | Bounded judge import or collection request over frozen runs |
 | `evaluation_setup_result.schema.json` | `invarlock/evaluation-setup-v1` | CLI example, key generation, or case-set preparation result; no evaluation assurance |
 | `evaluation_case_set.schema.json` | `invarlock/evaluation-case-set-v1` | Immutable case membership and inputs shared by captured runs |
+| `evaluator_export.schema.json` | `invarlock/evaluator-export-v1` | Native evaluator payload with an explicit evaluator, source version and run ID |
 | `evaluation_run.schema.json` | `invarlock/evaluation-run-v1` | Complete attributed answers and optional recorded scores for one side |
 | `normalized_captured_request.schema.json` | `invarlock/evaluation-request-v2` | Canonical captured-request projection retained in evidence |
 | `comparison_policy.schema.json` | `invarlock/comparison-policy-v1` | Deterministic metric, slice, count, precision, and regression requirements |
@@ -604,16 +605,32 @@ continues to reconstruct v2 and v1 reports under their original shapes and
 arithmetic when signed historical packs identify those formats; it never
 relabels a reconstructed report as another version.
 
-Receipt v1 remains valid for existing evidence whose runtime does not require a
-request-level executable binding. A supplied request digest selects receipt v2.
-GGUF verification requires that external request anchor because the normalized
-request authorizes the exact llama.cpp binary, source, version, execution
-settings, and GGUF identity reconciled with provider evidence.
+For native pack v1, an independent request digest selects receipt v2. Without
+that digest, receipt v1 remains valid where the runtime permits it. GGUF
+requires the digest because the normalized request authorizes the llama.cpp
+binary, source, version, execution settings and GGUF identity.
+
+Captured pack v2 uses receipt v3 with complete run and request anchors.
+[Judge evidence](judge-measurements.md) has its own receipt format.
 
 All maintained providers are released inside the same `invarlock` package. The
 provider ABI remains the runtime compatibility gate. Optional host features use
 user-facing extras; model execution dependencies belong to the maintained runtime
 images or source-checkout dependency groups. See [Release verification](release-verification.md).
+
+## Authored client review context
+
+The builder accepts `invarlock/client-review-context-v1` and
+`invarlock/client-review-context-v2`. Version 2 adds structured owner decisions,
+intended use, exclusions and conditions. The [client handoff guide](../user-guide/client-handoff.md)
+lists required fields, limits and exception rules. Owner statements cannot
+change a recorded policy result.
+
+The `invarlock/client-review-package-v1` inventory and CLI result record
+`recipient_verification`. Attaching a receipt alone leaves it at
+`not_performed`. With independent receipt expectations, the builder can record
+`authenticated_acceptance` or `authenticated_rejection` for the historical
+snapshot. The recipient still decides whether to accept the evidence now.
 
 ## Related documentation
 
@@ -624,13 +641,3 @@ images or source-checkout dependency groups. See [Release verification](release-
   verification objects.
 - [Release verification](release-verification.md) separates package versioning
   from evidence-format and provider-ABI compatibility.
-
-## Authored client review context
-
-`invarlock/client-review-context-v1` is a closed commentary input validated by the
-client handoff builder. Its fields, size bounds and pending-decision behavior are
-specified in the [client handoff guide](../user-guide/client-handoff.md). It is
-separate from signed evidence and recipient trust inputs. The package inventory
-and CLI response use `invarlock/client-review-package-v1` and explicitly record
-that packaging has not performed recipient verification. These presentation
-records do not extend or replace an evidence or acceptance contract.

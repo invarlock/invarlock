@@ -85,23 +85,29 @@ SDK smoke evidence, where available, is a separate check from this contract
 replay. An aggregate score never substitutes for missing cases, reference
 continuation likelihood measurements or a complete bounded judge record.
 
-Build the candidate wheel, then run the complete installed gate:
+Use Python 3.12 or 3.13 with `build`, pytest and pytest-xdist. Run from
+the repository root with an empty `dist/` directory so the gate finds
+exactly one wheel.
 
 ```bash
 python -m build --wheel
-PYTHON=python3.12 bash scripts/evaluator_parity_gate.sh
+PYTHON=python bash scripts/evaluator_parity_gate.sh
 ```
 
-The gate requires exactly one wheel in `dist/` and pytest with pytest-xdist in
-the launching Python environment. It installs the core dependency
-lock in a temporary environment, verifies that InvarLock loads from that
-environment's installed package directory, and checks that Python evaluator SDKs
-are absent. Four test workers run all 19 profiles with all three scorers and both
-input formats. Each export, evaluation, verification and report runs through the
-installed recipient. Promptfoo is a
-JavaScript evaluator; this program neither invokes Node.js nor calls Promptfoo.
-Installing dependencies may use the package index; the parity journeys are
-offline. Temporary keys and generated evidence are removed when the gate exits.
+The script installs the wheel and locked dependencies in a temporary
+environment and checks that no Python evaluator SDKs are present. Installation
+may use the package index. The checks run offline, including the Promptfoo
+cases, which need neither Node.js nor a running Promptfoo process.
+
+- Four workers by default exercise 114 combinations of profile, scorer and
+  input format through export, evaluation, verification and reporting.
+- The full gate also checks the two judge studies above and replays 184 signed
+  packs from the [Mistral campaigns](../evaluator-live/README.md). A successful
+  replay preserves recorded rejections and insufficient-evidence decisions.
+  Routine PR parity jobs set `INVARLOCK_REPLAY_RETAINED_CAMPAIGNS=0` to skip
+  this second step.
+
+The gate removes temporary keys and generated evidence on exit.
 
 To keep one journey for inspection, supply a separate installed-wheel Python:
 
@@ -130,13 +136,13 @@ Run the source contract checks with:
 python -m pytest tests/integration/test_evaluator_parity.py -k 'not installed'
 ```
 
-Set `INVARLOCK_EVALUATOR_PARITY_PYTHON` to the isolated candidate-wheel interpreter
-to include all installed-recipient integration tests. Those tests reject an
-interpreter importing evaluator SDKs or an editable checkout. Every journey
-runs preflight without creating evidence, verifies independently prepared run
-and policy anchors, confirms exact recorded outcomes, then rejects changed evidence. The exporter also rejects omitted and
-duplicate cases against a separately supplied expected-ID list and refuses to
-replace an existing export.
+To include the installed-recipient tests, remove `-k 'not installed'` and set
+`INVARLOCK_EVALUATOR_PARITY_PYTHON` to the isolated candidate-wheel interpreter.
+Those tests reject an interpreter importing evaluator SDKs or an editable
+checkout. Each journey checks preflight, independent run and policy anchors,
+the recorded outcome and rejection of changed evidence. The exporter rejects
+missing or duplicate cases against a separate list of expected IDs and
+refuses to replace an existing export.
 
 
 ## Connect actual SDK exports to the recipient
