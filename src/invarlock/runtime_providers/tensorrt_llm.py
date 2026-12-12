@@ -28,6 +28,7 @@ from invarlock.core.runtime_provider.request_bindings import (
     TENSORRT_LLM_REQUEST_SETTINGS as _ALLOWED_SETTINGS,
 )
 from invarlock.core.runtime_provider.types import JSONScalar
+from invarlock.runtime_providers._settings import required_integer as _required_integer
 from invarlock.runtime_providers._tensorrt_llm_execution import (
     official_tensorrt_llm_runner_path,
 )
@@ -84,19 +85,6 @@ def _required_digest(settings: Mapping[str, JSONScalar], name: str) -> str:
     value = _required_text(settings, name)
     if _SHA256.fullmatch(value) is None:
         raise ValueError(f"{name} must be a lowercase sha256 digest")
-    return value
-
-
-def _required_integer(
-    settings: Mapping[str, JSONScalar], name: str, *, positive: bool
-) -> int:
-    value = settings.get(name)
-    if isinstance(value, bool) or not isinstance(value, int):
-        label = "positive" if positive else "non-negative"
-        raise ValueError(f"{name} must be a {label} integer")
-    if (positive and value <= 0) or (not positive and value < 0):
-        label = "positive" if positive else "non-negative"
-        raise ValueError(f"{name} must be a {label} integer")
     return value
 
 
