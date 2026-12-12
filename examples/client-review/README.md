@@ -1,75 +1,70 @@
-# Completed client review examples
+# Would you ship either change?
 
-These worked examples demonstrate a fully populated handover: intended use,
-assessed change, business purpose, sample and threshold rationale, owner,
-recommendation, completed decision and a dated next action. The fictional
-organization and owners are labeled in the opening. Measurements, policies,
-identities and recipient outcomes come from retained real references.
-
-Both examples use structured context v2. Each brief pairs the policy result
-with the owner's scoped decision and next action. **Decision rationale**
-uses the optional authored `summary` to explain the most important risk or
-limitation. The full review adds the cited basis and a test record. The
-technical appendix leads with unresolved checks and retains the methods.
-The score bars use a shared scale starting at zero; exact values remain beside
-them. Each result links to its source and requirements. Suggested follow-up actions
-explain unresolved checks without changing the owner's decision or the policy.
-The HTTP example also cites two retained cases: a punctuation difference that
-changes a literal-match score and a match lost by the candidate. Their selection
-rule is explicit. The author's tally across all 400 pairs shows 13 gains,
-9 losses, 11 shared matches and 367 shared misses. The change of four matches
-alone hides the losses. Expand the lost or gained matches in the HTML brief to inspect the case IDs.
-Packaging counts literal matches and checks the totals against both retained
-means. This does not replay the policy or call the model.
-
-| Example | Technical result | Fictional owner decision |
-| --- | --- | --- |
-| Mistral likelihood comparison | Regression under the recorded policy | Decline the checkpoint replacement; retain the baseline and assess instruction following separately. |
-| Local HTTP comparison | Comparative policy passes; absolute scores remain low | Accept the engineering rehearsal; decline application release and prepare a workload-specific evaluation. |
-
-The 400 cases are real retained observations. Their documented origin is an
-existing fixed LAMBADA subset. The fictional business rationale illustrates why
-an owner might choose that bounded scope; it does not invent a historical sample
-size calculation or claim production representativeness. Similarly, the recorded
-thresholds predate measurement, while the business explanations in these examples
-are authored afterward.
+One Mistral comparison failed its policy. The other passed with only 24 exact
+matches in 400 cases. These examples show why a release owner might decline
+both changes. **The measurements are real. The business decisions are fictional.**
 
 ## Build the complete packages
 
-From an installed source checkout, choose a fresh output directory:
+Install the core package from this checkout, then run the following from the
+repository root. Choose a new output directory. The example makes no model calls.
 
 ```bash
 python examples/client-review/build.py --output output/client-review-worked
 ```
 
-Open `output/client-review-worked/index.html`. Each example includes:
+Open `output/client-review-worked/index.html` and choose **Decision brief**
+under either heading.
 
-- `brief.html` and `brief.md`: concise decision record with links to the full review.
-- `verification.html` and `.md`: recipient steps using separately approved inputs.
-- `review-context.json`: reusable versioned commentary input.
-- `review.html` and `review.md`: the completed client review.
-- `authored-scenario.json`: editable fictional context, separate from evidence.
-- `technical-report.html` and `.md` show the technical results with the owner's
-  scope and restrictions in a separate section. The full review includes the
-  author's narrative, examples and rationale.
-- `evidence/`: the original signed pack, copied unchanged and independently
-  verifiable with approved trust inputs.
-- The original receipt, public keys, source inventory and source README, plus
-  retained original report files where the reference includes them.
-- `original-file-hashes.json`: identities of the copied original files.
-- `package-manifest.json`: unsigned file inventory and generator identity.
-- A ZIP containing the complete package. Extract it to read or verify it offline.
+| Review | Recorded outcome | Example decision |
+| --- | --- | --- |
+| [Service handover](../hosted-service/references/mistral-7b-http/README.md) | The HTTP comparison passed its regression limit with no minimum accuracy. | Accept the rehearsal, decline deployment and plan a workload-specific evaluation. |
+| [Text completion](../captured-results/references/mistral-7b-likelihood/README.md) | Prediction loss rose beyond the allowed 5%. | Keep the baseline and assess instruction following separately. |
 
-The generator uses the public `build_client_review` API and validates the captured
-pack for rendering. Historical receipts are copied unchanged and labeled as
-unverified attachments; their signatures and authority are not checked by packaging. It does not issue a new
-recipient receipt or an organizational approval. A fictional owner decision is
-ordinary attributed commentary, separate from the retained recipient result.
-No model calls are made and existing output directories are refused.
+## Look past the average
+
+In **Service handover**, expand the gained and lost matches. The candidate
+gained 13 matches and lost 9. Both versions matched on 11 cases and missed
+on 367. The net gain of four conceals the losses.
+
+The brief shows how punctuation can change a literal match and identifies a
+case the candidate lost. The full review explains how the examples were
+selected. The builder counts matches and checks both totals against the
+saved means. It does not replay the policy.
+
+Both comparisons use an existing 400-passage LAMBADA subset. The thresholds
+predate measurement. The fictional owners' explanations came later and
+cannot establish that this sample represents a production workload.
+
+## Read the package
+
+Start with the brief and use the other files to check the reasoning.
+
+| File | What to look for |
+| --- | --- |
+| `brief.html` | Policy result, verification status, decision rationale and next action |
+| `review.html` | Full review with examples and the author's rationale |
+| `technical-report.html` | Unresolved checks, methods and measurements, separate from the owner's restrictions |
+| `verification.html` | How to verify the original evidence with independently approved inputs |
+
+Each page has a Markdown copy. `review-context.json` contains structured
+context v2. Edit `authored-scenario.json` to change the fictional context.
+The optional `summary` supplies the decision rationale.
+
+The ZIP contains the unchanged `evidence/` directory, historical receipt,
+public keys, source inventory, source README and available original reports.
+`original-file-hashes.json` identifies the copied files. `package-manifest.json`
+is an unsigned inventory.
+
+**These examples leave the historical receipt unverified.** The builder uses
+`build_client_review` to validate the captured pack for rendering and copies
+the receipt as an attachment. It neither issues a new receipt nor grants
+release approval.
 
 ## Use your own evidence and context
 
-Copy `context.example.json`, replace its illustrative text, and run:
+Copy `examples/client-review/context.example.json` to `context.json`, replace the
+illustrative text and point the command at your evidence directory.
 
 ```bash
 invarlock report /path/to/evidence --review-context context.json \
@@ -83,7 +78,7 @@ package explains how recipients perform their own verification. See the
 
 ## Check print delivery
 
-Use the complete delivery exporter with an installed Playwright module and browser:
+With Playwright and a browser installed, export the text completion review.
 
 ```bash
 python examples/client-review/export.py \
@@ -91,9 +86,9 @@ python examples/client-review/export.py \
   --browser-module /absolute/node_modules/playwright --paper A4
 ```
 
-The fresh delivery contains full and summary-only archives, PDF exports and a
+The fresh delivery contains full and summary-only archives, PDFs and a
 separate final inventory. PDFs print evidence and snapshot identities and state
-the companion-package requirement; they contain no local file URLs. Use `Letter`
+the companion-package requirement. They contain no local file URLs. Use `Letter`
 for US paper. Long valid content continues onto further pages without truncating
 conditions. A page-count target is not a comprehension guarantee.
 
