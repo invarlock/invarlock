@@ -23,12 +23,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Update the Markdown linter's `minimatch` dependency to 11.0.10 and raise
   Python `semver` to 3.1.3 in the project and Inspect AI locks.
 
+### Added
+
+- Show how far the relevant interval bound falls inside or outside the policy
+  limit in client briefs when the margin can be displayed reliably.
+- List up to 20 lost and 20 gained case IDs in client briefs for complete
+  exact-match comparisons when the counts agree with the reported scores.
+
+### Fixed
+
+- Flag failed or unavailable checks for review even when the metric passed.
+  Show required findings before advisory ones.
+- Count paired likelihoods and missing results separately in captured loss
+  reports. Earlier reports could label a pair as unchanged when neither run
+  generated an answer.
+
 ### Changed
 
-- Show how close a measured change came to its policy limit in client briefs.
-  Full reviews distinguish the owner's decision, the policy result and receipt
-  verification. Where the records permit, reports show individual gains and
-  losses alongside the net change.
+- Separate the owner's decision, the policy result and receipt verification
+  in client reviews. Show individual gains and losses alongside the net change
+  when the retained records support the breakdown.
 - Read token IDs in batches when computing normalized negative log-likelihood
   with Hugging Face Transformers. The scorer reuses the target IDs checked
   during decoding and preserves the scoring formula.
