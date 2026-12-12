@@ -387,3 +387,65 @@ def test_decision_plot_keeps_the_limit_and_falls_back_when_geometry_is_ambiguous
     assert "Failure margin" in result and "-2.0000001" in result
     missing = _quick_result(replace(value, interval=None), multiple=False)
     assert 'class="plot ' not in missing and "No change range is available" in missing
+
+
+def test_limit_without_a_neutral_reference_and_zero_span():
+    from invarlock.client_review_presentation import _quick_result
+
+    value = metric(
+        interval=IntervalView(1, 2, 1, 1, "Paired interval", "pp", "minimum"),
+        checks=(CheckView("Allowed change", "1", ">= 1", True),),
+    )
+    result = _quick_result(value, multiple=False)
+    assert 'class="plot inside"' in result
+    assert 'class="origin"' not in result
+    assert "Minimum +1 pp" in result
+
+    tied = replace(value, interval=replace(value.interval, upper=1))
+    result = _quick_result(tied, multiple=False)
+    assert 'class="plot ' not in result
+    assert "Change +1 pp" in result
+    assert "Lower bound ≥ +1 pp required." in result
+    assert "At limit 0 pp" in result
+
+
+def test_empty_review_and_missing_check_details_preserve_uncertainty_and_scope():
+    review = AuthoredReview(
+        "Review", "Owner", (), "Wait", "Pending", (), "Check the inputs"
+    )
+    view = ReportView(
+        "Comparison",
+        "captured",
+        "insufficient_evidence",
+        "Incomplete inputs",
+        (),
+        (),
+        review=review,
+        owner_facts=(("Intended use", "Internal only"),),
+    )
+    empty = brief(view, digest="sha256:abc", receipt=False, html=True)
+    assert "No metric results supplied." in empty
+    assert "Internal only" in empty and "More evidence needed" in empty
+    assert "Policy satisfied" not in empty
+
+    incomplete = metric(
+        decision="insufficient_evidence",
+        checks=(),
+        interval=None,
+        explanation="Missing <reference> for this pair",
+        count="0",
+        baseline="Unavailable",
+        candidate="Unavailable",
+        change="Unavailable",
+    )
+    full = brief(
+        replace(view, metrics=(incomplete,)),
+        digest="sha256:abc",
+        receipt=False,
+        html=True,
+        full=True,
+    )
+    assert "Missing &lt;reference&gt; for this pair" in full
+    assert "No individual checks supplied." in full
+    assert "No change range is available" in full
+    assert "Policy satisfied" not in full
