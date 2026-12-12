@@ -142,10 +142,13 @@ def test_worker_retains_capture_and_cleans_its_process_group(
         return {}
 
     monkeypatch.setattr(capture_worker, "native_request", readiness)
-    monkeypatch.setattr(capture_worker.time, "sleep", lambda duration: None)
+    clock = SimpleNamespace(
+        monotonic=capture_worker.time.monotonic, sleep=lambda _: None
+    )
     if mode == "startup_timeout":
         ticks = iter([0.0, 1000.0])
-        monkeypatch.setattr(capture_worker.time, "monotonic", lambda: next(ticks))
+        clock.monotonic = lambda: next(ticks)
+    monkeypatch.setattr(capture_worker, "time", clock)
     if mode in {"stopped", "startup_timeout"}:
         with pytest.raises(ValueError, match="stopped|startup"):
             capture_worker.worker(plan, "baseline", phase, tmp_path)
