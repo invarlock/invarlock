@@ -1,25 +1,39 @@
 # Prepare a client review package
 
+**What should the release owner see first?** A short brief that distinguishes
+the measured change, the policy result, what the reviewer verified and the
+owner's decision.
+
+Start with [two worked Mistral reviews](https://github.com/invarlock/invarlock/blob/main/examples/client-review/README.md).
+Under **Service handover**, a model passes its comparison and the fictional
+owner declines deployment. Under **Text completion**, the comparison itself
+fails. Both examples use saved measurements and make no model calls.
+
 > **User guide**
 >
 > **Outcome:** Deliver a decision brief, attributed review, technical appendix,
-> unchanged evidence and instructions for independent recipient verification.
+> unchanged evidence and instructions for independent verification.
 >
 > **Audience:** Evaluation engineers, client reviewers and release owners.
 >
-> **Prerequisites:** Python 3.12 or newer, a compatible InvarLock core, an existing
-> evidence directory and a separately authored review context.
+> **Prerequisites:** Python 3.12+, a compatible InvarLock core, an evidence
+> directory and a separately authored review context.
 
-The package explains a specific baseline-to-candidate change. It does not infer
-business suitability from a passing policy result or turn commentary into an
-approval. Native, captured, judge and combined evidence use their existing report
-validation. Packaging performs no model calls. Optional independent receipt expectations enable an authenticated snapshot; combined snapshots use the existing component recheck.
+To create your own package, [supply the context](#supply-the-context) and
+[build a fresh package](#build-a-fresh-package). If you received one, go to
+[recipient verification and decision](#recipient-verification-and-decision).
+
+Packaging validates native, captured, judge or combined evidence for
+rendering without running models. An attached receipt remains unverified
+unless you [authenticate a snapshot](#authenticate-a-receipt-snapshot)
+with independent expectations. Combined snapshots recheck the components.
+The release decision remains with the owner.
 
 ## Supply the context
 
 Start from the [context example](https://github.com/invarlock/invarlock/blob/main/examples/client-review/context.example.json)
-and replace its illustrative text. The JSON format is
-`invarlock/client-review-context-v1`:
+and replace its illustrative text. Save it as `review-context.json` using
+`invarlock/client-review-context-v1`.
 
 | Field | Meaning |
 | --- | --- |
@@ -32,31 +46,25 @@ and replace its illustrative text. The JSON format is
 | `basis` | Optional labeled rationale rows, distinct from recorded measurements |
 | `summary` | Optional plain-language summary: up to four labeled rows, each string at most 600 characters |
 
-Include intended use, changed inputs, business purpose, policy rationale,
-workload coverage and decision ownership. Do not invent a sample-size rationale
-or claim that an illustrative workload represents production. Commentary is plain
-text. Unknown fields, duplicate keys and invalid dates are rejected. The context
-is limited to 64 KiB, each text field to 4,000 characters and each row list to 32.
-The shorter `summary` limits above are an exception. Existing contexts without
-this optional field remain supported; their briefs explain the recorded scores,
-change range and requirements and explicitly mark the missing application-specific
-interpretation. The generated reading guide does not supply a business decision.
+In `context`, explain the intended use, what changed, why it matters and how
+the cases and thresholds were chosen. Record gaps in workload coverage.
+If the sample size has no documented rationale, say so. Name the decision
+owner and put the next step, accountable person and date in `next_action`.
 
-Write the summary for a reader who does not know the metric or statistical method.
-Use the optional rows for the reason behind the decision and the most important
-remaining risk. Choose labels that describe this comparison. The brief already
-shows the measurements, so avoid repeating them. Distinguish an observed
-decline from uncertainty that prevents a pass. A passing comparison does not by
-itself establish improvement or application suitability. Keep the intended change
-in `context`, and the accountable next step in `next_action`.
+The optional `summary` appears under **Decision rationale** in the brief and
+full review. Explain the main risk in plain language. Distinguish a measured
+decline from an interval too wide to support a pass. A pass alone establishes
+neither improvement nor suitability for deployment. Without a summary, the
+brief shows the measurements and flags the missing interpretation.
 
-The summary is attributed commentary, not automatically verified against the
-measurements. Its author must check numerical statements and limits against the
-retained evidence. It appears under **Decision rationale** in the brief and full
-review. The technical appendix retains the detailed methods and source records.
-For concrete examples, add labeled `basis` rows citing retained record paths and
-JSON pointers. Explain how examples were selected and show counterexamples when
-available; do not use an illustration to imply a frequency or a general capability.
+The author must check commentary against the evidence. In `basis`, cite record
+paths and JSON pointers, explain how you chose examples and include available
+counterexamples. An illustration cannot establish frequency or general
+capability. The technical appendix retains the methods and source records.
+
+Use plain text. The reader rejects unknown fields, duplicate keys and invalid
+dates. The context limit is 64 KiB, with up to 4,000 characters per text field
+and 32 rows per list. The tighter `summary` limits in the table take precedence.
 
 ## Build a fresh package
 
