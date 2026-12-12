@@ -1,10 +1,9 @@
 # Runtime providers
 
-The runtime-provider ABI connects artifact-specific identity and execution to
-one common evidence transaction. A provider authenticates an artifact,
-prepares a session from caller-owned resources, scores the ordered schedule,
-and emits typed records. InvarLock owns pairing, metric arithmetic, policy
-evaluation, bundle publication, and independent verification.
+Choose a provider for each artifact. It checks the artifact identity, uses
+the resources you supply and records observations in schedule order.
+InvarLock pairs the records, computes the comparison, applies the policy
+and publishes evidence for independent verification.
 
 > **User guide**
 >
@@ -21,32 +20,29 @@ evaluation, bundle publication, and independent verification.
 
 ## Choose a provider path
 
-| Artifact you need to evaluate | Provider | Packaging | Start with |
-| --- | --- | --- | --- |
-| Local Hugging Face safetensors checkpoint | `hf_transformers` | Built into `invarlock`; execution dependencies in the maintained runtime image | Run mode |
-| Local Hugging Face vision-text checkpoint | `hf_vision_text` | Built into `invarlock`; Pillow is in the `vision-text` extra and inference dependencies are in the runtime image | Run mode with authenticated image content store |
-| GGUF file used by `llama.cpp` | `llama_cpp` | Built into `invarlock`; native backend is in the runtime image | Run mode after runtime inspection |
-| TensorRT-LLM engine bundle | `tensorrt_llm` | Built into `invarlock`; native backend is in the runtime image | Run mode after GPU-bound inspection |
-| Complete provider sidecars produced elsewhere | Provider named by the sidecars | Matching built-in or explicitly allowed third-party provider must be available | Import mode |
+For `run` mode, the core package includes the providers. Install their
+execution dependencies in the runtime image. For complete sidecars from
+another run, go directly to [Import provider evidence](#import-provider-evidence).
+The named provider must be built in or explicitly allowed and available.
 
-The text integrations declare `text_causal`; the vision-text provider declares
-`vision_text_generation`. All shipped integrations declare `exact_match`. The
-built-in `hf_transformers` integration also declares
-`normalized_nll_per_utf8_byte`, using teacher-forced expected-continuation
-likelihoods over the authenticated local checkpoint. When authenticated
-tokenizer contracts and paired token counts are comparable, the verifier may
-render a token-weighted perplexity ratio as interpretation only. The GGUF,
-TensorRT-LLM, and vision-text providers expose exact-match text collection.
-The built-in `judge` scorer and deterministic extensions use that same
-authenticated text-output surface, then score the frozen answers separately.
-They do not require the provider to advertise a `judge` metric. Native judging
-currently requires exactly one text input part, so it cannot grade the
-vision-text provider's image schedules.
+| Artifact and provider | Preparation |
+| --- | --- |
+| [Local safetensors checkpoint](#hugging-face-transformers) with `hf_transformers` | Prepare the checkpoint and runtime image. |
+| [Vision-text checkpoint](#hugging-face-vision-text) with `hf_vision_text` | Install Pillow with the `vision-text` extra and authenticate the image content store. |
+| [GGUF file](#gguf-and-llamacpp) with `llama_cpp` | Inspect the runtime and its native backend. |
+| [TensorRT-LLM engine bundle](#tensorrt-llm) with `tensorrt_llm` | Inspect the engine on the target GPU. |
 
-| Provider collection metric | Hugging Face text | Vision-text | GGUF | TensorRT-LLM | Use when |
-| --- | --- | --- | --- | --- | --- |
-| `exact_match` | Yes | Yes | Yes | Yes | Exact generated text is the release criterion |
-| `normalized_nll_per_utf8_byte` | Yes | No | No | No | Expected-continuation likelihood regression is the release criterion; tokenizers may differ |
+The text providers declare `text_causal`. Vision-text declares
+`vision_text_generation`. Choose the observations your comparison needs.
+
+- All four providers support `exact_match`. Native judging and deterministic
+  extensions use the same authenticated text outputs and score them separately.
+  Native judging requires one text input part, so it excludes image schedules.
+- Only `hf_transformers` supports `normalized_nll_per_utf8_byte`. It measures
+  the likelihood of the expected continuation. Tokenizers may differ. The
+  verifier can also show a token-weighted perplexity ratio when authenticated
+  tokenizer contracts and paired token counts are comparable. That ratio is
+  descriptive and does not affect the decision.
 
 For native judging, follow the [judge request workflow](evaluation-request.md#judge).
 Judge collection, evidence and recipient verification have separate contracts;
