@@ -162,7 +162,8 @@ and installation independently recomputes them. Audit the changed closure
 before replacing the maintained lock or rebuilding its image.
 
 The maintained lock upgrades `aiohttp` from 3.14.3 to 3.14.4, `yarl` from
-1.24.5 to the required 1.25.1, `certifi` to 2026.10.19, and `Pillow` to 13.0.0.
+1.24.5 to the required 1.25.1, `certifi` to 2026.10.19, `Pillow` to 13.0.0
+and `filelock` to 4.5.1.
 The replacement hashes match PyPI, and the changed packages' dependencies fit
 the pinned Python 3.12 Linux closure.
 The frozen source, build, kernel and vendor wheel inputs are unchanged.
