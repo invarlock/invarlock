@@ -7,14 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.5] - 2026-12-11
+
 ### Security
 
 - Remove LangChain from the restricted Evals Match package so its CPU and CUDA
   images no longer depend on `orjson`. The native Match scorer is unchanged.
+- Replace `orjson` in the restricted K2 example with a strict JSON adapter and
+  refresh the Ubuntu package pins. The runtime image still requires separate
+  security review and GPU qualification.
 - Raise the `filelock` minimum to 4.5.1 for maintained tools and runtimes,
   including the cache locks used during model preparation.
+- Update the locked process and WebSocket dependencies used by Promptfoo
+  while keeping the evaluator version unchanged.
 - Update the Markdown linter's `minimatch` dependency to 11.0.10 and raise
   Python `semver` to 3.1.3 in the project and Inspect AI locks.
+
+### Changed
+
+- Show how close a measured change came to its policy limit in client briefs.
+  Full reviews distinguish the owner's decision, the policy result and receipt
+  verification. Where the records permit, reports show individual gains and
+  losses alongside the net change.
+- Explain how reviewers can use saved requests and responses to replay scoring
+  and check a hosted comparison. These records cannot establish the provider's
+  hidden weights, internal instructions or overall model safety.
+- Simplify the guides for choosing an evaluation, preparing its runtime and
+  verifying the resulting evidence.
+- Refresh pinned workflow actions, CSpell and markdownlint.
 
 ## [0.17.4] - 2026-11-15
 
