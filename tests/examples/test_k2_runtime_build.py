@@ -37,11 +37,17 @@ def _inputs(tmp_path, monkeypatch):
         "k2_runtime_source.py",
         "k2_runtime_build.py",
         "k2_runtime_apt.py",
+        "k2_json_response.py",
         "k2_runtime_expat.py",
     ):
         (root / "examples/qualification" / name).write_text(name)
     (runtime.parent / "catalog.json").write_text(
-        json.dumps({"reviewed_source_files": {"python/sglang/model.py": "a" * 64}})
+        json.dumps(
+            {
+                "reviewed_source_files": {"python/sglang/model.py": "a" * 64},
+                "json_transformations": [],
+            }
+        )
     )
     lock = root / "requirements.txt"
     pip = tmp_path / build.PIP_WHEEL
@@ -56,7 +62,7 @@ def _inputs(tmp_path, monkeypatch):
     wheel.write_bytes(_wheel_bytes())
     expected = hashlib.sha256(wheel.read_bytes()).hexdigest()
 
-    def derive(archive, output):
+    def derive(archive, output, catalog):
         output.mkdir()
         (output / "source-derivation.json").write_text("{}")
         return {"excluded_operations": ["Outlines grammar backend"]}

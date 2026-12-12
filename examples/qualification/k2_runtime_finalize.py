@@ -271,8 +271,15 @@ def lock_packages(data):
         r"^([A-Za-z0-9_.-]+)==([^\s\\]+) \\", data.decode(), re.MULTILINE
     )
     pins = {re.sub(r"[-_.]+", "-", name.lower()): version for name, version in entries}
-    if len(pins) != 204 or len(pins) != len(entries):
-        raise ValueError("runtime lock must contain the complete 204 unique pins")
+    # Bind the reviewed package names as well as their count. A replacement
+    # at the same cardinality must never pass the inventory check.
+    expected_names = "b25d4fe713e36786010ad2c15d7d118087c70df2e2bd8035b9bfa33842a77493"
+    if (
+        len(pins) != 203
+        or len(pins) != len(entries)
+        or sha("\n".join(sorted(pins)).encode()) != expected_names
+    ):
+        raise ValueError("runtime lock must contain the complete 203 unique pins")
     return pins
 
 

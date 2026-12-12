@@ -71,7 +71,7 @@ whole immutable image and dependency inventory must be retained and reviewed.
 
 ## Source derivation and runtime gate
 
-The maintained Python 3.12/Linux x86_64 lock contains 204 runtime, core, build,
+The maintained Python 3.12/Linux x86_64 lock contains 203 runtime, core, build,
 and kernel distributions, including Torch 2.13.0, Transformers 5.12.1, and
 FlashInfer 0.6.18 with CUDA 13 dependencies. The native path avoids checkpoint
 `trust_remote_code`; the model-card Transformers runtime is a separate
@@ -84,16 +84,32 @@ Writable cache contents can trigger pickle deserialization. A generic claim
 that the chosen task does not use caching is insufficient to remove this
 finding: the actual import and execution paths must be established.
 
-The source helper authenticates the full archive, verifies the original bytes
-of exactly three changed files, removes the optional Outlines dependency, and
-replaces its two backend modules with explicit rejection. Native K2, HTTP,
-configuration, reasoning, and grammar-dispatch source remain unchanged. Three
-known source symlinks become regular files with the same target contents.
-The resulting distribution has a distinct derived version; it must not be
-represented as an unchanged upstream release. An advisory lookup for that
-derived version does not establish source-level safety.
+The source helper authenticates the full archive and checks the upstream
+hash of each of the 30 files it changes. It removes the Outlines and
+`orjson` requirements from distribution metadata and makes both optional
+Outlines backends fail explicitly. The other 27 files cover direct JSON
+imports, HTTP request handling and FastAPI response classes. Three known
+symlinks become regular files with their target contents. The upstream model,
+native configuration, reasoning parser and grammar dispatcher keep their
+reviewed hashes. The catalog pairs each of the 27 upstream and derived
+JSON file hashes, including the HTTP entrypoint. Preparation checks the path
+set and both hashes before writing the source. The installed probe checks
+the derived files alongside the eight other reviewed files.
 
-The maintained lock excludes Outlines and DiskCache. It binds the actual
+The [JSON helper](../k2_json_response.py) uses the standard library and
+the existing NumPy dependency. It handles UTF-8 payloads and preserves the
+byte response API, including integer metadata keys and NumPy values. It
+rejects duplicate keys, non-finite numbers, integers outside the signed or
+unsigned 64-bit range, invalid Unicode and key collisions. It targets the
+campaign's text requests. Compatibility with every optional endpoint,
+serialization throughput and GPU behavior require separate evidence.
+
+The derived distribution has a distinct local version. An advisory lookup
+for that version cannot establish source-level safety. The finalization command checks
+the complete set of package names and the lock versions. The installed probe
+also rejects an importable `orjson` module even without package metadata.
+
+The maintained lock excludes Outlines, DiskCache and `orjson`. It binds the actual
 NVIDIA CUDA Tile wheel rather than the PyPI download stub, plus both official
 FlashInfer CUDA kernel binaries and CUDA 13 JIT wheel artifacts. Installation rejects source
 distributions and requires hashes. No advisory suppression is included.
@@ -145,7 +161,7 @@ requirements:
 uv pip compile runtime-source/python/pyproject.toml pyproject.toml \
   examples/qualification/k2-horizon/runtime/build-requirements.in \
   examples/qualification/k2-horizon/runtime/kernel-requirements.in \
-  --python-version 3.12 --python-platform x86_64-unknown-linux-gnu \
+  --python-version 3.12 --python-platform x86_64-manylinux_2_39 \
   --only-binary :all: --generate-hashes --no-header --no-annotate \
   --find-links https://pypi.nvidia.com/cuda-tile/ \
   --find-links https://flashinfer.ai/whl/flashinfer-cubin/ \
@@ -166,9 +182,11 @@ The maintained lock upgrades `aiohttp` from 3.14.3 to 3.14.4, `yarl` from
 and `filelock` to 4.5.1.
 The replacement hashes match PyPI, and the changed packages' dependencies fit
 the pinned Python 3.12 Linux closure.
-The frozen source, build, kernel and vendor wheel inputs are unchanged.
-This dependency update has not been built into a K2 image; repeat the image
-checks below before issuing a ready receipt for the updated lock.
+The JSON change removes only `orjson` from the previous 204-package lock.
+Every surviving Python version and hash stays fixed. Use the target Ubuntu
+24.04 glibc 2.39 platform when resolving. The generic Linux target may
+exclude the pinned `llguidance` wheel. Repeat the image checks below for
+any change to the locked inputs.
 
 Before producing a ready build receipt:
 
