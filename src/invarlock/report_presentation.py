@@ -15,8 +15,6 @@ from dataclasses import dataclass, field
 from html import escape as html_escape
 from typing import Any
 
-from invarlock.report_reading import boundary_reading, change_boundary, needs_review
-
 _DISPLAY_CONTROL_RE = re.compile(
     r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]"
 )
@@ -708,6 +706,8 @@ dl.change-boundary{margin-top:6px;padding-top:6px}.change-boundary dd{font-size:
 
 
 def _boundary_html(metric: MetricView, *, plot: bool = True) -> str:
+    from invarlock.report_reading import boundary_reading, change_boundary
+
     rows = change_boundary(metric)
     interval = metric.interval
     if not rows or not interval or interval.threshold is None:
@@ -1155,6 +1155,8 @@ def _change_summary(view: ReportView) -> str:
 
 
 def _findings(view: ReportView) -> tuple[list[tuple[int, MetricView]], str]:
+    from invarlock.report_reading import needs_review
+
     findings = [(i, m) for i, m in enumerate(view.metrics, 1) if needs_review(m)]
     findings.sort(key=lambda pair: not pair[1].required)
     if findings:
@@ -1484,6 +1486,8 @@ def _decision_checks(metric: MetricView, *, unresolved_first: bool) -> str:
 
 def render_html(view: ReportView) -> str:
     """Render escaped fields with optional hash-authorized local metric tabs."""
+    from invarlock.report_reading import change_boundary, needs_review, suggested_action
+
     e = escape
     multiple_results = len(view.metrics) > 1
     groups: dict[str, list[tuple[int, MetricView]]] = {}
@@ -1596,8 +1600,6 @@ def render_html(view: ReportView) -> str:
                         f'<p class="scope"><strong>{e(margin[-1][0])}</strong> {e(margin[-1][1])}</p>'
                     )
                 if needs_review(metric):
-                    from invarlock.report_reading import suggested_action
-
                     parts.append(
                         f'<p class="follow-up"><strong>Suggested follow-up.</strong> {e(suggested_action(metric))}</p>'
                     )
@@ -1661,6 +1663,8 @@ def render_html(view: ReportView) -> str:
 
 
 def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
+    from invarlock.report_reading import change_boundary, suggested_action
+
     def clean(value: str) -> str:
         value = escape(value, quote=False).replace("\n", " ").replace("\r", " ")
         for ch in "|\\`*[]()":
@@ -1713,7 +1717,6 @@ def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
         f"**{'Owner recommendation' if view.review else 'Review action'}:** {clean(view.review.recommendation) if view.review else _review_action(view)}",
         "",
     ]
-    from invarlock.report_reading import suggested_action
 
     findings, note = _findings(view)
     lines += ["## Findings to review", "", note, ""]
