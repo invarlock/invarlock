@@ -26,20 +26,10 @@ from invarlock.core.runtime_provider.types import (
     evaluation_input_parts_sha256,
     runtime_execution_settings_from_mapping,
 )
+from tests._support_prompt import text_parts
 
 _SHA256 = "a" * 64
 _IMAGE_DIGEST = "sha256:" + "b" * 64
-
-
-def _text_parts(text: str) -> tuple[EvaluationInputPart, ...]:
-    return (
-        EvaluationInputPart(
-            kind="text",
-            role="prompt",
-            text=text,
-            sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
-        ),
-    )
 
 
 def _capabilities() -> RuntimeProviderCapabilities:
@@ -69,8 +59,8 @@ def _evaluation_record(record_id: str = "record-1") -> EvaluationRecord:
     return EvaluationRecord(
         record_id=record_id,
         input_text="prompt",
-        input_parts=_text_parts("prompt"),
-        input_sha256=evaluation_input_parts_sha256(_text_parts("prompt")),
+        input_parts=text_parts("prompt"),
+        input_sha256=evaluation_input_parts_sha256(text_parts("prompt")),
         expected_output="answer",
     )
 
