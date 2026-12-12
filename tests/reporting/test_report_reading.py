@@ -182,7 +182,7 @@ def test_validated_families_supply_semantics_and_fallback_links(tmp_path, family
         ),
     )
     for html in (True, False):
-        result = brief(view, digest=digest, receipt=False, html=html)
+        result = brief(view, digest=digest, html=html)
         assert "An application-specific interpretation was not supplied" in result
         assert "Pending owner decision" in result
         assert "Not performed for this recipient" in result
@@ -203,7 +203,7 @@ def test_bounded_brief_does_not_silently_hide_additional_results():
         ),
     )
     for html in (True, False):
-        result = brief(view, digest="sha256:abc", receipt=False, html=html)
+        result = brief(view, digest="sha256:abc", html=html)
         assert "Showing 6 of 7" in result
         assert "technical-report.html#metric-result-6" in result
         assert "technical-report.html#metric-result-7" not in result
@@ -423,7 +423,7 @@ def test_empty_review_and_missing_check_details_preserve_uncertainty_and_scope()
         review=review,
         owner_facts=(("Intended use", "Internal only"),),
     )
-    empty = brief(view, digest="sha256:abc", receipt=False, html=True)
+    empty = brief(view, digest="sha256:abc", html=True)
     assert "No metric results supplied." in empty
     assert "Internal only" in empty and "More evidence needed" in empty
     assert "Policy satisfied" not in empty
@@ -441,7 +441,6 @@ def test_empty_review_and_missing_check_details_preserve_uncertainty_and_scope()
     full = brief(
         replace(view, metrics=(incomplete,)),
         digest="sha256:abc",
-        receipt=False,
         html=True,
         full=True,
     )

@@ -243,7 +243,11 @@ def build_client_review(
     With independent expectations, the existing family-specific contract checks
     the receipt and binds a snapshot; current authorization is not established.
     """
-    from invarlock.client_review_presentation import brief, verification_guide
+    from invarlock.client_review_presentation import (
+        ReceiptState,
+        brief,
+        verification_guide,
+    )
     from invarlock.report_provenance import identity, renderer_identity, write_archive
 
     evidence, output = Path(evidence).absolute(), Path(output).absolute()
@@ -261,6 +265,7 @@ def build_client_review(
                 root = stage.path
                 source_state, originals = copy_evidence(source, root / "evidence")
                 view, kind, digest = _view(root / "evidence")
+                receipt_state: ReceiptState = "not_supplied"
                 original_hashes = {
                     "evidence/" + name: value for name, value in originals.items()
                 }
@@ -268,6 +273,7 @@ def build_client_review(
                     attachments["verification.receipt.json"] = _receipt(
                         Path(retained_receipt), kind, digest
                     )
+                    receipt_state = "unverified_attachment"
                 for name, raw in attachments.items():
                     (root / name).write_bytes(raw)
                     original_hashes[name] = file_hash(root / name)
@@ -284,6 +290,7 @@ def build_client_review(
                         submitted_evidence=evidence,
                     )
                     _json(root / "verification-snapshot.json", snapshot)
+                    receipt_state = "authenticated_snapshot"
                 (root / "review-context.json").write_bytes(raw_context)
                 _json(root / "original-file-hashes.json", original_hashes)
                 links: tuple[tuple[str, str], ...] = (
@@ -292,11 +299,11 @@ def build_client_review(
                     ("Technical appendix", "technical-report.html"),
                     ("Verify this package", "verification.html"),
                 )
-                if retained_receipt is not None:
+                if receipt_state != "not_supplied":
                     links += (
                         (
                             "Authenticated receipt snapshot"
-                            if snapshot
+                            if receipt_state == "authenticated_snapshot"
                             else "Historical receipt (unverified attachment)",
                             "verification.receipt.json",
                         ),
@@ -320,6 +327,7 @@ def build_client_review(
                 if snapshot:
                     from invarlock.report_verification import verification_facts
 
+                    receipt_facts = verification_facts(snapshot)
                     technical = replace(
                         technical,
                         critical_facts=tuple(
@@ -327,8 +335,8 @@ def build_client_review(
                             for k, v in technical.critical_facts
                             if k not in {"Recipient verification", "Verification time"}
                         )
-                        + verification_facts(snapshot),
-                        assurance=technical.assurance + verification_facts(snapshot),
+                        + receipt_facts,
+                        assurance=technical.assurance + receipt_facts,
                     )
                 sources = renderer_identity()
                 renderer_digest = identity(sources)
@@ -381,7 +389,7 @@ def build_client_review(
                         brief(
                             item,
                             digest=digest,
-                            receipt=retained_receipt is not None,
+                            receipt_state=receipt_state,
                             html=True,
                             full=True,
                         )
@@ -397,7 +405,7 @@ def build_client_review(
                         brief(
                             review,
                             digest=digest,
-                            receipt=retained_receipt is not None,
+                            receipt_state=receipt_state,
                             html=suffix == "html",
                         ),
                         encoding="utf-8",
@@ -442,11 +450,7 @@ def build_client_review(
                         "recipient_verification": snapshot["state"]
                         if snapshot
                         else "not_performed",
-                        "historical_receipt": "authenticated_snapshot"
-                        if snapshot
-                        else "unverified_attachment"
-                        if retained_receipt
-                        else "not_supplied",
+                        "historical_receipt": receipt_state,
                         "inventory_scope": "All delivered files except this inventory and handoff.zip; unsigned identity record, not acceptance.",
                         "files": files,
                     },
