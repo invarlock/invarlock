@@ -2985,12 +2985,150 @@
     "python/pyproject.toml": "79a8240d85e310935bb64995290efeeb1e69c1f61f466b19882c08ac544482be",
     "python/sglang/srt/configs/k2_horizon.py": "0d7be07c509ddb9500a89293521dc23fe4bce07cec88c02acc2355885cfde3c7",
     "python/sglang/srt/configs/model_config.py": "2de2c18420b40e09d7e6002c3571113337c5a11631f43bc331fcb2bcd555267f",
-    "python/sglang/srt/entrypoints/http_server.py": "553e5d1108dfded05e1693f7a26efd733e297b9ef7b238905e09e52a5e848652",
+    "python/sglang/srt/constrained/outlines_backend.py": "989396494f2fe93e5f6d06b3be7829ccc5cd0b9885d11d9b395986adfe9938a1",
+    "python/sglang/srt/constrained/outlines_jump_forward.py": "989396494f2fe93e5f6d06b3be7829ccc5cd0b9885d11d9b395986adfe9938a1",
     "python/sglang/srt/entrypoints/openai/protocol.py": "d978ccecd5f1922fa031b5e8f49ce950e2f117b1950c1540b225aa86bd5f8e47",
     "python/sglang/srt/models/xllm.py": "6cbf3cd33cd8b1ee34de92f63dc95ceaf167cbed23c723785f799f4413e1e427",
     "python/sglang/srt/parser/reasoning_parser.py": "618380e05128b090ecb52092462c4003395a7f8d9edf3259eea3a30e3fc42680",
     "python/sglang/srt/server_args.py": "abd1458b79a583e1232936656819a255a009c17fda58155b97154b243247fd3f"
   },
+  "json_transformations": [
+    {
+      "path": "python/sglang/benchmark/serving.py",
+      "upstream_sha256": "26a4458f64210916716606c50c9d75578c486bcc36ce4f6c89e109fde00e79c3",
+      "derived_sha256": "0cc3b26b915aa9f72f757f56295b88dcf9a0e4e115ec4bf52178a4356b2cd75d"
+    },
+    {
+      "path": "python/sglang/srt/configs/load_config.py",
+      "upstream_sha256": "9255a24fe8a1553360190e7a6e5baeb94caa2a4e6d2170eee37391e91f6844cc",
+      "derived_sha256": "c1cacfc529450e9c2f07fa9de870d8027274c9cd97cd587c433039e24d146517"
+    },
+    {
+      "path": "python/sglang/srt/disaggregation/encoder/http_server.py",
+      "upstream_sha256": "164db9af7d6ee97d0938d563ffd0d1104eff9abc5bfec1a4947a0afc399a2b42",
+      "derived_sha256": "340ee969b59ee83db33b631e8d16385c50bbde9dba7acfafad5a72cec2e64410"
+    },
+    {
+      "path": "python/sglang/srt/disaggregation/encoder/receiver.py",
+      "upstream_sha256": "57e280a6d67caf3296a00a523b4cc1607e7a6cff9dab51e1dd222c1a5b2b47d8",
+      "derived_sha256": "8475c5cb6056754af6e50af639a65ca9bbaa52a14fda7e3081c8aa9b56d6c708"
+    },
+    {
+      "path": "python/sglang/srt/entrypoints/context.py",
+      "upstream_sha256": "98b581cbed34a4caea3d19884aaac9642405b8b1ee580d8440ee2dbb5ae2c73b",
+      "derived_sha256": "0a027768d98ce4e36e79196ee02d4d7da978c458e3b6aa07cc15818ef2b55ec7"
+    },
+    {
+      "path": "python/sglang/srt/entrypoints/elastic_ep.py",
+      "upstream_sha256": "1f86efb98f7b364f56d41c784226bac6ff6d05809086bc8bcfed8025ae0d5590",
+      "derived_sha256": "2e6cfdd0caa4b5c60509bc1aa49c08d40e31a5c195caa74d62ef54ae0ca0f7fe"
+    },
+    {
+      "path": "python/sglang/srt/entrypoints/harmony_utils.py",
+      "upstream_sha256": "68b50da39f22701e1046b18f539faaee3ce26d8684ca1d213ab7abb7facc39c5",
+      "derived_sha256": "6267f29842bf805915bd4cab3c7c71e9c5191bc228c0fc384ba7766919db6c88"
+    },
+    {
+      "path": "python/sglang/srt/entrypoints/http_server.py",
+      "upstream_sha256": "553e5d1108dfded05e1693f7a26efd733e297b9ef7b238905e09e52a5e848652",
+      "derived_sha256": "748aa7956526d8242ebbc1ab30bd88c8489b2a3723c734b8ca4c1164ee07d8ce"
+    },
+    {
+      "path": "python/sglang/srt/entrypoints/ollama/serving.py",
+      "upstream_sha256": "b9b23646ef92565e02354b9c2599aab2acfccc57eabc3f53e0e25043230a95af",
+      "derived_sha256": "e2f308b4e3a8182086d6676a319c546db5a8462342d01f63e08e822649175e5d"
+    },
+    {
+      "path": "python/sglang/srt/entrypoints/openai/serving_base.py",
+      "upstream_sha256": "3d0613b92abae51e8566a11ae80a2369a46422b49bd63c4cd6aa593d8a4bdbc2",
+      "derived_sha256": "39d6431f2ca513efb4bcdf4d7dd97d19ed424889cb664029865dabaa6a91fe41"
+    },
+    {
+      "path": "python/sglang/srt/entrypoints/openai/serving_chat.py",
+      "upstream_sha256": "3a412e159a972baff1798edecc8c6c69c891951a2883ab957501541db754cd27",
+      "derived_sha256": "37306b415f262392d447c576d18c866ef24d3ccbcab955b5c7c561093207d1b3"
+    },
+    {
+      "path": "python/sglang/srt/entrypoints/openai/serving_classify.py",
+      "upstream_sha256": "b05079d8e3930397653a4ddcdef560250d6d7cf3a3af0cd749a9e7ed7c679005",
+      "derived_sha256": "608755dc052c5fa7d8bb60c85c191104471bab72646115cf88675c8a37e983e8"
+    },
+    {
+      "path": "python/sglang/srt/entrypoints/openai/serving_completions.py",
+      "upstream_sha256": "ca56b4640c28d3ce262f3c8feec4ef027b298ff534d92b9381c89509a37b70fb",
+      "derived_sha256": "a27f8193c35b9fe330fb9776721f4d2316d8fa1d7a6fecf3f39e436d6feffcd6"
+    },
+    {
+      "path": "python/sglang/srt/entrypoints/openai/serving_embedding.py",
+      "upstream_sha256": "cf1b283df88e1286b7f803f2173bf89499c65e25c93462bc299b2c64539d77b8",
+      "derived_sha256": "6f44fa461e80141f10d78dd947f9ec2bcc2c1983d1719279195e87c84c76da1d"
+    },
+    {
+      "path": "python/sglang/srt/entrypoints/openai/serving_rerank.py",
+      "upstream_sha256": "5242cd42c8ccba74fbdf13e2c7eee63b5551e3d6bef09933aba213d690cb3329",
+      "derived_sha256": "f2e0666f067e264589f67b2e8a99fd4f0e009a4480c9fd3a97d528e43bbb9050"
+    },
+    {
+      "path": "python/sglang/srt/entrypoints/openai/serving_responses.py",
+      "upstream_sha256": "2e3cb7374cbdf4fdaa1d38263a69c84f319412e22d15a124eca1ad53b209c9de",
+      "derived_sha256": "619d67ac9fa229c725ec4920070140106cc4ddb6be568f8b401fd6e04422b541"
+    },
+    {
+      "path": "python/sglang/srt/entrypoints/openai/serving_score.py",
+      "upstream_sha256": "203748c564cd979d03d54dee44140c63caef59490d1ca508ccb1aca3f69ffccd",
+      "derived_sha256": "c23b6a5a7d5db500698af92baddd5d6931833b924b72466204c6faa0c0e313d2"
+    },
+    {
+      "path": "python/sglang/srt/entrypoints/openai/serving_transcription.py",
+      "upstream_sha256": "0f15eac62ea22d5cd531f19e9419a5db61f6a3109a25f0e6d87e84d215c4128d",
+      "derived_sha256": "ed208a33c1ce6844ee7f754e8a2683626a68f6dea92bb5af0e5459b3355ca638"
+    },
+    {
+      "path": "python/sglang/srt/entrypoints/tool.py",
+      "upstream_sha256": "8df1541920c0dc67df13b7e1b1eaf4f3028b9d511df4aa73c6a39400aef354c9",
+      "derived_sha256": "e2af01e671ee1fe853f93636c5cd335ef804024c00d54949eefcbe607cc07372"
+    },
+    {
+      "path": "python/sglang/srt/function_call/base_format_detector.py",
+      "upstream_sha256": "08445925a77548440fac34e524ee0f1a5e77962f1e03e70f23dedac96b50b62e",
+      "derived_sha256": "5d74c214b0487e58a7d6126b5cc961c501ab3cb6f8219e275ccb2d769b8bf16e"
+    },
+    {
+      "path": "python/sglang/srt/function_call/cohere_command4_detector.py",
+      "upstream_sha256": "008deb2e5c078d5371a571479988c1b001f8b162287ce225b041484f0498b1a0",
+      "derived_sha256": "7e977df6f47b1674e8e367cd9c0730f670b6a2c3b0e51e28c698c1efd6ce0e7e"
+    },
+    {
+      "path": "python/sglang/srt/function_call/utils.py",
+      "upstream_sha256": "a18c6565128af6275bdf4958007670bce7cacdc87a0016803b98e0d2305f3481",
+      "derived_sha256": "6a8ee010e7d2d54029eead731f02c360ee9c6082804544ab09be0010340415eb"
+    },
+    {
+      "path": "python/sglang/srt/mem_cache/storage/hf3fs/mini_3fs_metadata_server.py",
+      "upstream_sha256": "a7e00b06d02ef5ca801d064ac8d7547961cef81b49caa8dcccf6ae835eff678b",
+      "derived_sha256": "52be78dced9757bff808e3d3d56a8a0f2c80a9ec6241a019b224ab3fbb2f495b"
+    },
+    {
+      "path": "python/sglang/srt/sampling/custom_logit_processor.py",
+      "upstream_sha256": "0faa718429464b701be708b417add852bab483ee488652589ae91c7cd2da8d1e",
+      "derived_sha256": "e79be1a38d25d3c00f7231ace667c059ceaf4cc108c0b9bb9daa8c9e251cd708"
+    },
+    {
+      "path": "python/sglang/srt/utils/auth.py",
+      "upstream_sha256": "016734a0263cbc2bd6657481ab11535f1cac073efb7eed4bcdbf66f81dfd3ef7",
+      "derived_sha256": "449a25ecbee277b93a561f31c8d07d517fff733e37639b3048f9ad3cf82907f6"
+    },
+    {
+      "path": "python/sglang/srt/utils/common.py",
+      "upstream_sha256": "1c8cafee55b3b25b949399d3de944ffca4dca93f09ae76c9b28c139d9d003fb9",
+      "derived_sha256": "dc31d6191c22afcdb70c323b01d044c78db7bb326bc395b16681bbcf3773a8c4"
+    },
+    {
+      "path": "python/sglang/srt/utils/json_response.py",
+      "upstream_sha256": "779bbfd1a53433fd3f82cb5eb73839c7178b42c53a5fc393f13670d53cf77cb6",
+      "derived_sha256": "93f37c255146fb01fd15a1ebd2843f2b6d87f3e4b17e6268f066c22b5ebf458a"
+    }
+  ],
   "sglang_source_commit": "392841f47cb7ef214601eeb528906a0abba02471",
   "status": "candidate_not_qualified"
 }

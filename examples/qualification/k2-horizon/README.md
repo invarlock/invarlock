@@ -165,9 +165,11 @@ not run model inference. Keep all downloaded artifacts and the prepared context
 for later image finalization.
 
 The source helper authenticates the complete SGLang archive before extraction.
-It changes only the optional Outlines dependency and its two backend modules;
-selecting either excluded operation raises an explicit error. Native K2 code,
-reasoning parsing, and the HTTP interface retain their reviewed bytes.
+It removes the optional Outlines backend and the `orjson` dependency.
+Selecting either excluded grammar operation raises an explicit error.
+The restricted HTTP path uses a hash-pinned JSON helper. Review its
+[scope and limitations](source-review.md#source-derivation-and-runtime-gate)
+alongside the upstream and derived file hashes before relying on a build.
 
 ```bash
 curl --fail --location --output sglang-source.tar.gz \
@@ -282,7 +284,7 @@ produce a ready runtime receipt.
 ### Finalize the exact image
 
 The finalization command reconstructs the prepared inputs, checks the exact local Docker
-image ID, observes the installed 204-package lock plus SGLang and InvarLock,
+image ID, observes the installed 203-package lock plus SGLang and InvarLock,
 and runs the native CPU probe without network access, root privileges, or a
 writable image filesystem. It creates a fresh output directory and never
 replaces previous evidence. Start with the CPU observation:

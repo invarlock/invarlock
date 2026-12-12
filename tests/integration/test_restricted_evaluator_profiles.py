@@ -135,8 +135,16 @@ def test_openai_native_match_runs_hf_without_nltk_or_snowflake(
     tiny_model: Path, monkeypatch
 ) -> None:
     monkeypatch.setenv("INVARLOCK_EVALUATOR", "openai-evals")
-    assert importlib.metadata.version("evals") == "3.0.1.post1+invarlock.match.2"
-    assert importlib.util.find_spec("snowflake") is None
+    assert importlib.metadata.version("evals") == "3.0.1.post1+invarlock.match.3"
+    for module in (
+        "snowflake",
+        "langchain",
+        "langchain_core",
+        "langgraph",
+        "langsmith",
+        "orjson",
+    ):
+        assert importlib.util.find_spec(module) is None
     from examples.integrations.evaluator_transaction.adapters import _run_openai_evals
     from examples.integrations.evaluator_transaction.corpora import (
         quick_records,
@@ -150,6 +158,9 @@ def test_openai_native_match_runs_hf_without_nltk_or_snowflake(
         assert isinstance(row["output"], str)
         assert score == float(row["output"] == row["expected"])
         assert detail["native_correct"] == row["output"].startswith(row["expected"])
+    for adapter in ("langchain_llm", "langchain_math"):
+        with pytest.raises(ModuleNotFoundError, match="langchain"):
+            importlib.import_module(f"evals.completion_fns.{adapter}")
     with pytest.raises(ModuleNotFoundError, match="nltk"):
         importlib.import_module("evals.elsuite.skill_acquisition.utils")
     print(

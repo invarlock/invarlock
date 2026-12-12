@@ -50,6 +50,31 @@ def _load(monkeypatch):
     return module
 
 
+def test_image_builder_does_not_need_a_checkout(tmp_path, monkeypatch):
+    resolve = Path.resolve
+
+    def image_location(path, *args, **kwargs):
+        if path == SCRIPT:
+            return Path("/tmp") / SCRIPT.name
+        return resolve(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", image_location)
+    module = _load(monkeypatch)
+    source = tmp_path / "upstream.whl"
+    _source(module, source)
+    monkeypatch.setattr(
+        module, "UPSTREAM_WHEEL_SHA256", hashlib.sha256(source.read_bytes()).hexdigest()
+    )
+    output = tmp_path / "image"
+    assert (
+        module.main(
+            ["build-wheel", "--input", str(source), "--output-directory", str(output)]
+        )
+        == 0
+    )
+    assert (output / module.DERIVED_WHEEL_NAME).is_file()
+
+
 def _source(module, path: Path) -> dict[str, bytes]:
     from build_cache_free_lm_eval_wheel import _record
 
@@ -59,7 +84,8 @@ def _source(module, path: Path) -> dict[str, bytes]:
         "evals/unsupported_task.py": b"import nltk\n",
         f"{module.UPSTREAM_DIST_INFO}/METADATA": (
             b"Metadata-Version: 2.4\nName: evals\nVersion: 3.0.1.post1\n"
-            b"Requires-Dist: nltk\nRequires-Dist: snowflake-connector-python[pandas]\n"
+            b"Requires-Dist: langchain\nRequires-Dist: nltk\n"
+            b"Requires-Dist: snowflake-connector-python[pandas]\n"
             b"Requires-Dist: openai\n\n"
         ),
         f"{module.UPSTREAM_DIST_INFO}/WHEEL": b"Wheel-Version: 1.0\nTag: py3-none-any\n",
@@ -85,7 +111,7 @@ def test_derivation_authenticates_source_and_preserves_all_upstream_code(
     )
     first = module.build_wheel(source, tmp_path / "one")
     second = module.build_wheel(source, tmp_path / "two")
-    assert first.name == "evals-3.0.1.post1+invarlock.match.2-py3-none-any.whl"
+    assert first.name == "evals-3.0.1.post1+invarlock.match.3-py3-none-any.whl"
     assert first.read_bytes() == second.read_bytes()
     with zipfile.ZipFile(first) as archive:
         module.validate_wheel_record(archive)
@@ -93,10 +119,11 @@ def test_derivation_authenticates_source_and_preserves_all_upstream_code(
             if name.endswith(".py"):
                 assert archive.read(name) == payload
         metadata = archive.read(f"{module.DERIVED_DIST_INFO}/METADATA")
+        assert b"Requires-Dist: langchain" not in metadata
         assert b"Requires-Dist: nltk" not in metadata
         assert b"Requires-Dist: snowflake-connector-python" not in metadata
         assert b"Requires-Dist: openai\n" in metadata
-        assert b"Version: 3.0.1.post1+invarlock.match.2\n" in metadata
+        assert b"Version: 3.0.1.post1+invarlock.match.3\n" in metadata
 
 
 def test_openai_lock_removes_only_replaced_wheel_and_rejects_unsupported_dependencies(
@@ -116,11 +143,31 @@ def test_openai_lock_removes_only_replaced_wheel_and_rejects_unsupported_depende
         module.main(["filter-lock", "--input", str(source), "--output", str(output)])
         == 2
     )
-    for unsupported in ("nltk", "snowflake-connector-python"):
+    for unsupported in (
+        "nltk",
+        "snowflake-connector-python",
+        "langchain",
+        "LangChain_Core",
+        "langgraph",
+        "langgraph-sdk",
+        "langsmith",
+        "orjson",
+    ):
         source.write_text(f"evals=={module.DERIVED_VERSION}\n{unsupported}==1.0\n")
         with pytest.raises(module.DerivationError, match="unsupported dependency"):
             module.filter_lock(source, output)
     assert output.read_text() == "openai==2.40.1\n"
+
+
+@pytest.mark.parametrize("suffix", ["", "-cu129"])
+def test_checked_in_match_dependencies_are_supported(tmp_path, monkeypatch, suffix):
+    module = _load(monkeypatch)
+    path = ROOT / "requirements/workflows" / f"openai-evals-runtime-py312{suffix}.txt"
+    full = tmp_path / "full.txt"
+    full.write_text(path.read_text() + f"evals=={module.DERIVED_VERSION}\n")
+    output = tmp_path / "filtered.txt"
+    module.filter_lock(full, output)
+    assert output.read_bytes() == path.read_bytes()
 
 
 @pytest.mark.parametrize("download", (False, True))
@@ -195,8 +242,21 @@ def test_openai_metadata_drift_and_cli_build_errors_fail_closed(
     tmp_path: Path, monkeypatch
 ) -> None:
     module = _load(monkeypatch)
+    for dependency in (
+        b"",
+        b"Requires-Dist: langchain>=1\n",
+        b"Requires-Dist: langchain\n" * 2,
+    ):
+        with pytest.raises(module.DerivationError, match="dependency"):
+            module._patch_metadata(
+                b"Version: 3.0.1.post1\n"
+                + dependency
+                + b"Requires-Dist: nltk\nRequires-Dist: snowflake-connector-python[pandas]\n"
+            )
     with pytest.raises(module.DerivationError, match="dependency"):
-        module._patch_metadata(b"Version: 3.0.1.post1\nRequires-Dist: nltk>=3\n")
+        module._patch_metadata(
+            b"Version: 3.0.1.post1\nRequires-Dist: langchain\nRequires-Dist: nltk>=3\n"
+        )
     assert (
         module.main(
             [
