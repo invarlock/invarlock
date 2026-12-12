@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
+from invarlock.report_facts import is_owner_exception
 from invarlock.report_presentation import (
     _BRAND_MARK,
     _REVIEW_STYLE,
@@ -674,7 +675,7 @@ def _client_html(
     assert review is not None
     conditions = content.conditions
     e = escape
-    is_exception = "Owner exception rationale" in content.facts
+    is_exception = is_owner_exception(review.decision_state, view.decision)
     use_headline = len(review.decision) <= 160 and not is_exception
     title = review.decision if use_headline else view.title
     subtitle = (
