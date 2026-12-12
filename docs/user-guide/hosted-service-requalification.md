@@ -22,11 +22,11 @@ provides comparison, signed evidence, offline verification and reports. It does
 not supply a native hosted runtime, scheduling service or continuous monitoring
 guarantee.
 
-The claim concerns observed behavior within the recorded observation window,
-configuration, environment and evaluated cases. A service name or revision
-reported by an endpoint does not establish immutable model weights. A passing
-comparison supports one qualification decision under its stated policy; it does
-not establish that the service remained unchanged between campaigns.
+A passing comparison applies to the recorded cases, configuration, environment
+and observation window. It cannot establish that the service stayed unchanged
+between campaigns. A model label or revision tells you what the endpoint
+reported. The saved exchange cannot establish which weights the provider loaded,
+what instructions it applied internally or whether the model is safe.
 
 ## Fix the decision before capture
 
@@ -134,9 +134,11 @@ it does not justify continued reliance on the erroneous conclusion.
 ## Capture fresh executions
 
 The [HTTP capture and handoff example](https://github.com/invarlock/invarlock/blob/main/examples/hosted-service/README.md)
-provides a portable protocol, bounded collection and separate installed-wheel
-replay. Its four synthetic smoke cases exercise integration and do not qualify
-a hosted service.
+shows how to compare a saved request with the protocol and read the returned
+answer, model label and optional revision from the response. With independently
+approved inputs, the recipient can verify the signed evidence and recompute
+the exact-match verdict from the retained answers and references offline.
+The four synthetic smoke cases exercise the integration only.
 
 The [retained local HTTP reference](https://github.com/invarlock/invarlock/blob/main/examples/hosted-service/references/mistral-7b-http/README.md)
 also provides 400 measured pairs from distinct full 7B checkpoints. It preserves

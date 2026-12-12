@@ -49,8 +49,12 @@ that job's `cache-dependency-path`.
 ## Security and release
 
 - `codeql.yml` analyzes the complete core distribution and maintained scripts.
-- `supply-chain-pr.yml` audits the core and Hugging Face install surfaces and
-  scans the pull-request delta for secrets.
+- [`supply-chain-pr.yml`](workflows/supply-chain-pr.yml) first audits the
+  [maintained dependency locks](../docs/security/dependency-audit.md). It then
+  scans commits in the pull request for secrets and audits the installed core
+  and Hugging Face environments. If the lock audit fails, start with the
+  `supply-chain-pr-cve-audit` artifact. A skipped installation check gives no
+  result for that environment.
 - `scorecards.yml` publishes OpenSSF Scorecard results.
 - `secret-history.yml` is the scheduled full-history secret scan.
 - `main-branch-guard.yml` supplies the required `release-branch` check for every
