@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Correct the HTML and Markdown verification guides. Exit 7 means verification
+  completed without acceptance. Each guide now identifies the separate exit
+  codes for verification failures.
 - Use the owner's decision and the recorded policy result to label exceptions
   in HTML briefs and reviews. A rationale alone no longer triggers the
   “Owner exception” heading.

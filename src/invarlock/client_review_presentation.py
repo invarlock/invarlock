@@ -843,6 +843,24 @@ def verification_guide(kind: str, *, version: str, decision: str, html: bool) ->
         "judge": "Judge recipient policy: independently approved signer, intended subject and all required plan, measurement, run and policy bindings. Supply your own verifier signing key and identity separately below.",
         "evidence_set": "Composition recipient policy: approved index digest, shared-input bindings, and independently maintained captured and judge recipient profiles. The captured profile supplies the verifier key and identity for the component receipts.",
     }
+    outcomes = {
+        "runtime": (
+            "Integrity checks passed and the policy rejected the comparison. "
+            "Exit 4 indicates a format error. Exit 6 indicates an integrity failure."
+        ),
+        "captured": (
+            "Integrity checks passed and the policy rejected the result, possibly due to insufficient evidence. "
+            "Exit 4 indicates a structural or contract error. Exit 6 indicates a binding or source integrity failure."
+        ),
+        "judge": (
+            "The verified result may be adverse, inconclusive or advisory. "
+            "Exit 4 means verification failed. Check authentication and replay."
+        ),
+        "evidence_set": (
+            "Both components verified and at least one required result was adverse or inconclusive. "
+            "Exit 4 means verification failed. Check authentication, replay and shared input identity."
+        ),
+    }
     setup = f'python -m pip install "invarlock=={version}"\ninvarlock --version'
     command = """(
   : "${TRUST_PROFILE:?Set an absolute path to your independently approved trust profile}"
@@ -883,7 +901,10 @@ def verification_guide(kind: str, *, version: str, decision: str, html: bool) ->
         ),
         (
             "4. Read the JSON result",
-            f"Recorded result · {decision_label(decision)}. Exit 0 confirms acceptance under your inputs. It grants no release approval. Exit 7 can indicate rejection, insufficient evidence or failed integrity or replay checks. Check the JSON before drawing conclusions. Investigate any other error.",
+            f"Recorded result · {decision_label(decision)}. "
+            "Exit 0 confirms acceptance under your inputs. It grants no release approval. "
+            f"Exit 7 means verification completed without acceptance. {outcomes[kind]} "
+            "Check the JSON for details. Investigate any other error.",
             None,
         ),
         (

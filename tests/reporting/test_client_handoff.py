@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 
 from invarlock.cli.app import app
 from invarlock.client_review import ClientReviewError, build_client_review
+from invarlock.client_review_presentation import verification_guide
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = ROOT / "examples/captured-results/references/mistral-7b-likelihood"
@@ -86,8 +87,43 @@ def test_package_retains_evidence_receipt_context_and_separate_pending_decision(
     assert "invarlock verify ./evidence" in guide
     assert '--trust-profile "$TRUST_PROFILE"' in guide
     assert "outside this package" in guide
-    assert "Exit 7" in guide and "rejection" in guide
     assert "harness_model_handoff.py" not in guide
+
+
+@pytest.mark.parametrize("html", [False, True], ids=["markdown", "html"])
+@pytest.mark.parametrize(
+    ("kind", "outcome", "failure"),
+    [
+        (
+            "runtime",
+            "policy rejected the comparison",
+            "Exit 4 indicates a format error. Exit 6 indicates an integrity failure",
+        ),
+        (
+            "captured",
+            "insufficient evidence",
+            "Exit 4 indicates a structural or contract error. "
+            "Exit 6 indicates a binding or source integrity failure",
+        ),
+        ("judge", "advisory", "Exit 4 means verification failed"),
+        (
+            "evidence_set",
+            "Both components verified",
+            "Exit 4 means verification failed. Check authentication, replay and shared input identity",
+        ),
+    ],
+    ids=["runtime", "captured", "judge", "evidence_set"],
+)
+def test_verification_guide_separates_nonacceptance_from_failure(
+    kind, outcome, failure, html
+):
+    guide = verification_guide(kind, version="1.0.0", decision="pass", html=html)
+    assert "Exit 0 confirms acceptance under your inputs" in guide
+    assert "It grants no release approval" in guide
+    assert "Exit 7 means verification completed without acceptance" in guide
+    assert outcome in guide
+    assert failure in guide
+    assert "failed integrity or replay checks" not in guide
 
 
 @pytest.mark.parametrize("family", ["native", "judge", "combined"])

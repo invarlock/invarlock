@@ -121,11 +121,13 @@ package. The guide supplies commands for its evidence family and writes a new
 result and receipt to a fresh external directory. A historical receipt or a public
 key in a submitted package is not an independent trust anchor.
 
-A successful scoped verification is separate from the owner's release decision.
-An adverse result can still be authenticated evidence. Inspect integrity, replay
-and policy outcomes in the result rather than treating every nonzero exit as the
-same failure. Evidence-set results preserve the component receipts' distinct
-scopes; their aggregate result is not a new signed attestation.
+Only exit `0` confirms acceptance under your inputs. The owner still decides
+whether to release. Exit `7` means verification completed without acceptance.
+For example, a comparison can pass integrity checks and still miss a policy
+threshold. Read the JSON result and the
+[exit codes for your evidence type](../reference/cli.md#exit-and-write-behavior)
+before acting. Evidence-set results preserve each component receipt's scope.
+The aggregate result adds no new signed attestation.
 
 Retain the original evidence, context, review, new verification result and receipt,
 approved input identities and separately recorded owner decision. For full trust
