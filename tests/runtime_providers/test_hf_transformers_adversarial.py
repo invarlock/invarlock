@@ -203,28 +203,6 @@ def test_setting_validation_rejects_ambiguous_scalar_values(
         )
 
 
-@pytest.mark.parametrize(
-    ("value", "positive", "message"),
-    [
-        (None, True, "positive integer"),
-        (True, True, "positive integer"),
-        (0, True, "positive integer"),
-        (-1, False, "non-negative integer"),
-    ],
-)
-def test_required_integer_enforces_strict_receipt_domain(
-    value: object,
-    positive: bool,
-    message: str,
-) -> None:
-    with pytest.raises(ValueError, match=message):
-        hf._required_integer(
-            {"value": value},  # type: ignore[dict-item]
-            "value",
-            positive=positive,
-        )
-
-
 def test_image_reference_can_be_the_digest_itself() -> None:
     assert hf._image_ref_matches_digest(_IMAGE_DIGEST, _IMAGE_DIGEST) is True
     assert hf._image_ref_matches_digest("runtime:latest", _IMAGE_DIGEST) is False

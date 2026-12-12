@@ -364,21 +364,13 @@ def _policy_checks(
     return tuple(checks)
 
 
-def _view(
-    publication: Any,
-    artifacts: dict[str, dict[str, Any]],
-    *,
-    case_ids: tuple[str, ...] = (),
-) -> tuple[ReportView, dict[str, Any]]:
-    plan = artifacts["plan"]
-    per_case_references = plan["prompt"].get("reference_mode") == "per_case"
-    policy = artifacts["analysis_policy"]
-    analysis = publication.analysis_result.to_dict()
+def _judge_metric(
+    analysis: dict[str, Any], policy: dict[str, Any], baseline_mean: str | None
+) -> MetricView:
     effect = analysis["effect_interval"]
     subject = analysis["subject_interval"]
     counts = analysis["counts"]
-    role = policy["decision_role"]
-    required = role == "required"
+    required = policy["decision_role"] == "required"
     explanation = _judge_policy_explanation(analysis, policy)
     if not required:
         explanation = (
@@ -415,10 +407,7 @@ def _view(
                 "This concerns expected judge scores on the fixed benchmark. It does not establish representative production performance or the correctness of the judge's ratings.",
             ),
         )
-    baseline_mean = (
-        _baseline_mean(plan, artifacts["measurements"]) if subject is not None else None
-    )
-    metric = MetricView(
+    return MetricView(
         quality_floor="configured" if policy["subject_bound"] is not None else "absent",
         required=required,
         evidence_source="analysis_result.json#",
@@ -480,14 +469,18 @@ def _view(
             "Repetitions do not increase the number of independent units.",
         ),
     )
+
+
+def _case_details(
+    artifacts: dict[str, dict[str, Any]],
+    selected: tuple[str, ...],
+    *,
+    per_case_references: bool,
+) -> tuple[tuple[str, dict[str, Any]], ...]:
     baseline_rows = {row["id"]: row for row in artifacts["baseline_run"]["records"]}
     subject_rows = {row["id"]: row for row in artifacts["subject_run"]["records"]}
-    available_case_ids = tuple(
-        sorted(item["case_id"] for item in plan["sampling"]["case_units"])
-    )
-    selected_case_ids = _selected_case_ids(case_ids, available_case_ids)
     trials_by_case: dict[str, list[dict[str, Any]]] = {
-        case_id: [] for case_id in selected_case_ids
+        case_id: [] for case_id in selected
     }
     for trial in artifacts["measurements"]["trials"]:
         if trial["case_id"] in trials_by_case:
@@ -513,41 +506,429 @@ def _view(
                 }
             )
     details = []
-    for case_id in selected_case_ids:
-        details.append(
+    for case_id in selected:
+        baseline = baseline_rows[case_id]
+        detail = {
+            "input_excerpt": str(baseline["input"])[:TEXT_DETAIL_LIMIT],
+            "baseline_answer_excerpt": str(baseline["output"])[:TEXT_DETAIL_LIMIT],
+            "subject_answer_excerpt": str(subject_rows[case_id]["output"])[
+                :TEXT_DETAIL_LIMIT
+            ],
+            "trials": trials_by_case[case_id],
+        }
+        if per_case_references:
+            detail["reference_excerpt"] = baseline["expected"][:TEXT_DETAIL_LIMIT]
+        details.append((case_id, detail))
+    return tuple(details)
+
+
+@dataclass(frozen=True)
+class _Comparison:
+    """Presentation fields for the two answer sources, independent of the judge."""
+
+    sides: dict[str, dict[str, Any]]
+    subjects: tuple[tuple[str, str], ...]
+    context: tuple[tuple[str, str], ...]
+    identity: tuple[tuple[str, str], ...]
+    assurance: tuple[str, str]
+    technical: dict[str, Any]
+    details: tuple[tuple[str, Any], ...] = ()
+
+
+def _run_facts(run: dict[str, Any]) -> dict[str, Any]:
+    return {key: run[key] for key in ("run_id", "artifact_digest", "source")}
+
+
+def _native_comparison(
+    runs: dict[str, dict[str, Any]], request: dict[str, Any], capture_digest: str
+) -> _Comparison:
+    requested = request["comparison"]
+    same_artifact = (
+        runs["baseline"]["artifact_digest"] == runs["subject"]["artifact_digest"]
+    )
+    same_settings = requested["baseline"]["runtime"] == requested["subject"]["runtime"]
+    intent = (
+        ("Same artifacts" if same_artifact else "Different artifacts")
+        + "; "
+        + ("same runtime settings" if same_settings else "different runtime settings")
+    )
+    observations = request.get("observations", [])
+    capture = {
+        "sha256": capture_digest,
+        "execution_mode": request["execution"]["mode"],
+        "same_artifact": same_artifact,
+        "same_runtime_settings": same_settings,
+        "comparison_intent": intent,
+        "observations": observations,
+    }
+    context = [("Comparison inputs", intent)]
+    identity: list[tuple[str, str]] = []
+    sides = {}
+    for side, run in runs.items():
+        runtime = requested[side]["runtime"]
+        runtime_digest = run["records"][0]["context"]["runtime_digest"]
+        sides[side] = {
+            **_run_facts(run),
+            "model_id": requested[side]["artifact"]["model_id"],
+            "runtime": runtime,
+            "runtime_digest": runtime_digest,
+        }
+        context.append((f"{side.title()} provider", runtime["provider"]))
+        context.append(
             (
-                case_id,
-                {
-                    "input_excerpt": str(baseline_rows[case_id]["input"])[
-                        :TEXT_DETAIL_LIMIT
-                    ],
-                    "baseline_answer_excerpt": str(baseline_rows[case_id]["output"])[
-                        :TEXT_DETAIL_LIMIT
-                    ],
-                    "subject_answer_excerpt": str(subject_rows[case_id]["output"])[
-                        :TEXT_DETAIL_LIMIT
-                    ],
-                    "trials": trials_by_case[case_id],
-                    **(
-                        {
-                            "reference_excerpt": baseline_rows[case_id]["expected"][
-                                :TEXT_DETAIL_LIMIT
-                            ]
-                        }
-                        if per_case_references
-                        else {}
-                    ),
-                },
+                f"{side.title()} runtime settings",
+                canonical_payload(runtime["settings"]).decode("utf-8"),
             )
         )
-    signed = publication.envelope["signature"] is not None
-    signer = publication.envelope["signer"]
-    assurance = {
+        identity.extend(
+            (
+                (f"{side.title()} runtime", runtime_digest),
+                (f"{side.title()} run", run["run_id"]),
+            )
+        )
+    context.append(
+        (
+            "Retained observations",
+            "; ".join(
+                f"{item['id']} ({item['scope']}, {item['kind']})"
+                for item in observations
+            )
+            or "None",
+        )
+    )
+    identity.append(("Native capture", capture_digest))
+    return _Comparison(
+        sides=sides,
+        subjects=tuple(
+            (side.title(), values["model_id"]) for side, values in sides.items()
+        ),
+        context=tuple(context),
+        identity=tuple(identity),
+        assurance=(
+            "Native runtime provenance",
+            "Replayed offline from retained provider reports, runtime manifests, configurations, receipts, artifact identities, and scoring observations.",
+        ),
+        technical={"native_capture": capture},
+    )
+
+
+def _captured_comparison(runs: dict[str, dict[str, Any]]) -> _Comparison:
+    subjects, context, changes, context_details = _captured_context(runs)
+    rows = list(context)
+    rows.extend(("Captured comparison", change) for change in changes)
+    identity = list(_captured_identities(runs))
+    details = list(context_details)
+    captured_facts: dict[str, Any] = {"context": dict(context), "changes": changes}
+    sides = {}
+    for side, run in runs.items():
+        sides[side] = {
+            **_run_facts(run),
+            "run_digest": run_digest(run),
+            "source_digest": run["source_digest"],
+        }
+        if "service_identity" in run:
+            service = run["service_identity"]
+            sides[side]["service_identity"] = {
+                key: value for key, value in service.items() if key != "configuration"
+            }
+        identity.append(
+            (
+                side.title() + " source digest",
+                run["source_digest"] or "Unavailable in captured run",
+            )
+        )
+        recorded = _captured_record_context(run["records"])
+        captured_facts[side] = recorded
+        for label, value in recorded.items():
+            heading = side.title() + " recorded " + label.replace("_", " ")
+            details.append((heading, value))
+            if label == "settings":
+                rows.append(
+                    (
+                        heading,
+                        value.get("preview", "Mixed or incomplete across records"),
+                    )
+                )
+                if "digest" in value:
+                    identity.append((heading, value["digest"]))
+            else:
+                rows.append(
+                    (
+                        heading,
+                        f"{value['present_records']} of {value['included_records']} records; {value['configuration_count']} mapping configurations",
+                    )
+                )
+                for configuration in value["configurations"]:
+                    rows.append(
+                        (
+                            side.title() + " projection pointer",
+                            configuration["pointer"],
+                        )
+                    )
+                    identity.append(
+                        (
+                            side.title() + " projection configuration",
+                            configuration["configuration_digest"],
+                        )
+                    )
+    return _Comparison(
+        sides=sides,
+        subjects=subjects,
+        context=tuple(rows),
+        identity=tuple(identity),
+        assurance=(
+            "Captured answer provenance",
+            "Evaluator, artifact, configuration and model labels are source assertions retained with the captured runs; runtime execution has not been independently established.",
+        ),
+        technical={"captured_context": captured_facts},
+        details=tuple(details),
+    )
+
+
+def _judge_service(measurements: dict[str, Any]) -> dict[str, str] | None:
+    if measurements["source_profile"] != "retained-openai-compatible-judge-v1":
+        return None
+    # Replay has already checked every source against the same collection.
+    source = parse_json_bytes(
+        measurements["sources"][0]["content"].encode("utf-8"),
+        label="retained judge service",
+    )
+    collection = source["collection"]
+    return {
+        "service": collection["service"],
+        "base_url": collection["base_url"],
+        "endpoint_sha256": source["service_identity"]["endpoint_sha256"],
+        "model_identity_basis": "service_assertion",
+        "response_format": collection.get("response_format", "json_object"),
+    }
+
+
+def _judge_context(
+    plan: dict[str, Any],
+    scheduled_cases: int,
+    resolved_models: list[str],
+    service: dict[str, str] | None,
+    *,
+    local: bool,
+) -> tuple[tuple[str, str], ...]:
+    rows: list[tuple[str, str]] = []
+    if service is not None:
+        service_names = {
+            "vllm": "vLLM",
+            "ollama": "Ollama",
+            "lm_studio": "LM Studio",
+            "openai_compatible": "OpenAI-compatible service",
+        }
+        rows.extend(
+            (
+                ("Judge service", service_names[service["service"]]),
+                ("Judge endpoint", service["base_url"]),
+                (
+                    "Judge response format",
+                    "JSON schema"
+                    if service["response_format"] == "json_schema"
+                    else "JSON object",
+                ),
+            )
+        )
+    elif local:
+        rows.append(
+            (
+                "Judge prompt format",
+                "ChatML"
+                if plan["prompt"].get("runtime_format") == "chatml-v1"
+                else "Canonical JSON",
+            )
+        )
+    if plan["prompt"].get("reference_mode") == "per_case":
+        rows.append(
+            (
+                "Per-case references",
+                "Enabled; each judge request includes its case reference separately from the model input.",
+            )
+        )
+    return (
+        *rows,
+        (
+            "Judge provider",
+            {
+                "hf_transformers": "Hugging Face Transformers",
+                "llama_cpp": "llama.cpp",
+                "openai_compatible": "OpenAI-compatible service",
+                "openai": "OpenAI",
+                "anthropic": "Anthropic",
+                "google": "Google",
+                "openrouter": "OpenRouter",
+            }.get(plan["judge"]["provider"], plan["judge"]["provider"]),
+        ),
+        ("Requested judge", plan["judge"]["requested_model"]),
+        ("Resolved judges", ", ".join(resolved_models) or "Unavailable"),
+        (
+            "Reasoning effort",
+            plan["judge"]["config"]["reasoning_effort"] or "Not configured",
+        ),
+        ("Rubric", plan["rubric"]["text"][:TEXT_DETAIL_LIMIT]),
+        ("Judge prompt", plan["prompt"]["template"][:TEXT_DETAIL_LIMIT]),
+        ("Prompt demonstrations", str(len(plan["prompt"]["demonstrations"]))),
+        ("Prompt references", str(len(plan["prompt"]["references"]))),
+        (
+            "Scale",
+            ", ".join(
+                f"{rating['label']} = {rating['value']}"
+                for rating in plan["scale"]["ratings"]
+            ),
+        ),
+        ("Coverage", _count_label(scheduled_cases, "case")),
+    )
+
+
+def _report_assurance(
+    comparison: _Comparison, decision: str, *, local: bool, hosted: bool, signed: bool
+) -> tuple[tuple[str, str], ...]:
+    rows = [comparison.assurance]
+    if local:
+        rows.append(
+            (
+                "Judge execution evidence",
+                "Local artifact, runtime receipt, prompts and responses replayed offline. This does not rerun the judge or establish rating correctness.",
+            )
+        )
+    elif hosted:
+        rows.append(
+            (
+                "Judge service evidence",
+                "The configured endpoint, model labels, requests and responses are retained. Model labels are service assertions; the judge's model files and execution environment are not authenticated. Offline verification does not call the service again.",
+            )
+        )
+    return (
+        *rows,
+        (
+            "Authentication",
+            "Signature present; recipient signer authorization has not been performed."
+            if signed
+            else "Unsigned evidence; no signer authentication.",
+        ),
+        (
+            "Measurement and analysis replay",
+            "Completed offline against the retained plan and source records.",
+        ),
+        ("Policy result", decision_label(decision)),
+        ("Recipient acceptance", "Not performed by report."),
+    )
+
+
+def _report_identity(
+    comparison: _Comparison,
+    envelope: dict[str, Any],
+    plan: dict[str, Any],
+    service: dict[str, str] | None,
+    *,
+    local: bool,
+) -> tuple[tuple[str, str], ...]:
+    rows = list(comparison.identity)
+    if service is not None:
+        rows.append(("Judge endpoint digest", service["endpoint_sha256"]))
+    elif local:
+        rows.append(
+            (
+                "Judge artifact identity",
+                plan["judge"]["model_identity"]["weights_sha256"],
+            )
+        )
+    rows.extend(
+        (side.title() + " artifact", run["artifact_digest"])
+        for side, run in comparison.sides.items()
+        if run["artifact_digest"] is not None
+    )
+    signer = envelope["signer"]
+    return (
+        *rows,
+        ("Plan", envelope["bindings"]["plan_sha256"]),
+        ("Intended subject", envelope["intended_subject"]),
+        (
+            "Signer",
+            signer["identity"] if signer is not None else "Unsigned",
+        ),
+        (
+            "Signer key",
+            signer["public_key_sha256"] if signer is not None else "Unavailable",
+        ),
+    )
+
+
+def _next_steps(decision: str, *, signed: bool) -> tuple[str, ...]:
+    steps = []
+    if not signed:
+        steps.append(
+            "For recipient verification, republish the same retained inputs to a new evidence destination with evaluate --signing-key and the declared signer identity. Do not modify this evidence bundle."
+        )
+    if decision == "regression":
+        steps.append(
+            "Inspect the unmet bounds and retained answers with report --case-id before changing the model or prompt."
+        )
+    elif decision == "insufficient_evidence":
+        steps.append(
+            "Inspect schedule completeness, independent-unit count, interval-width checks and unresolved decision bounds. Preserve this result; declare any new collection before measuring again."
+        )
+    steps.append(
+        "Use verify with an independently maintained judge recipient policy before relying on this result."
+    )
+    return tuple(steps)
+
+
+def _judge_facts(
+    plan: dict[str, Any], measurements: dict[str, Any], *, local: bool
+) -> dict[str, Any]:
+    prompt = plan["prompt"]
+    prompt_facts: dict[str, Any] = {}
+    if prompt.get("reference_mode") == "per_case":
+        prompt_facts["reference_mode"] = "per_case"
+    if local:
+        prompt_facts["runtime_format"] = prompt.get(
+            "runtime_format", "canonical-json-v1"
+        )
+    prompt_facts.update(
+        {
+            "system_excerpt": prompt["system"][:TEXT_DETAIL_LIMIT],
+            "template_excerpt": prompt["template"][:TEXT_DETAIL_LIMIT],
+            "demonstrations": len(prompt["demonstrations"]),
+            "references": [
+                {"id": item["id"], "sha256": item["sha256"]}
+                for item in prompt["references"]
+            ],
+        }
+    )
+    resolved_models = sorted(
+        {
+            attempt["resolved_model"]
+            for trial in measurements["trials"]
+            for attempt in trial["attempts"]
+            if attempt["resolved_model"] is not None
+        }
+    )
+    return {
+        "judge": plan["judge"],
+        "prompt": prompt_facts,
+        "resolved_models": resolved_models,
+        "rubric": {
+            "sha256": plan["rubric"]["sha256"],
+            "excerpt": plan["rubric"]["text"][:TEXT_DETAIL_LIMIT],
+        },
+        "scale": plan["scale"],
+    }
+
+
+def _assurance_facts(
+    envelope: dict[str, Any], decision: str, role: str
+) -> dict[str, Any]:
+    signed = envelope["signature"] is not None
+    signer = envelope["signer"]
+    return {
         "authentication": "signature_present_not_recipient_authorized"
         if signed
         else "unsigned",
         "replay": "completed_without_recipient_authorization",
-        "policy_decision": analysis["decision"],
+        "policy_decision": decision,
         "decision_role": role,
         "recipient_acceptance": "not_performed",
         "signer_identity": signer["identity"] if signer is not None else None,
@@ -555,100 +936,58 @@ def _view(
         if signer is not None
         else None,
     }
-    local_runtime_judge = (
-        artifacts["measurements"]["source_profile"]
-        == "retained-runtime-provider-judge-v1"
+
+
+def _view(
+    publication: Any,
+    artifacts: dict[str, dict[str, Any]],
+    *,
+    case_ids: tuple[str, ...] = (),
+) -> tuple[ReportView, dict[str, Any]]:
+    plan = artifacts["plan"]
+    per_case_references = plan["prompt"].get("reference_mode") == "per_case"
+    policy = artifacts["analysis_policy"]
+    analysis = publication.analysis_result.to_dict()
+    effect = analysis["effect_interval"]
+    subject = analysis["subject_interval"]
+    counts = analysis["counts"]
+    measurements = artifacts["measurements"]
+    envelope = publication.envelope
+    signed = envelope["signature"] is not None
+    local = measurements["source_profile"] == "retained-runtime-provider-judge-v1"
+    baseline_mean = _baseline_mean(plan, measurements) if subject is not None else None
+    metric = _judge_metric(analysis, policy, baseline_mean)
+
+    available_case_ids = tuple(
+        sorted(item["case_id"] for item in plan["sampling"]["case_units"])
     )
-    compatible_service_judge = (
-        artifacts["measurements"]["source_profile"]
-        == "retained-openai-compatible-judge-v1"
+    selected_case_ids = _selected_case_ids(case_ids, available_case_ids)
+    details = _case_details(
+        artifacts, selected_case_ids, per_case_references=per_case_references
     )
-    service_context: tuple[tuple[str, str], ...] = ()
-    service_identity: tuple[tuple[str, str], ...] = ()
-    service_facts: dict[str, str] | None = None
-    if compatible_service_judge:
-        # Replay has already checked every source against the same collection.
-        source = parse_json_bytes(
-            artifacts["measurements"]["sources"][0]["content"].encode("utf-8"),
-            label="retained judge service",
+    service = _judge_service(measurements)
+    runs = {side: artifacts[f"{side}_run"] for side in ("baseline", "subject")}
+    native = artifacts.get("native_capture")
+    comparison = (
+        _native_comparison(
+            runs,
+            native["normalized_request"],
+            envelope["bindings"]["native_capture_sha256"],
         )
-        collection = source["collection"]
-        service_names = {
-            "vllm": "vLLM",
-            "ollama": "Ollama",
-            "lm_studio": "LM Studio",
-            "openai_compatible": "OpenAI-compatible service",
-        }
-        service_context = (
-            ("Judge service", service_names[collection["service"]]),
-            ("Judge endpoint", collection["base_url"]),
-            (
-                "Judge response format",
-                "JSON schema"
-                if collection.get("response_format", "json_object") == "json_schema"
-                else "JSON object",
-            ),
-        )
-        service_identity = (
-            ("Judge endpoint digest", source["service_identity"]["endpoint_sha256"]),
-        )
-        service_facts = {
-            "service": collection["service"],
-            "base_url": collection["base_url"],
-            "endpoint_sha256": source["service_identity"]["endpoint_sha256"],
-            "model_identity_basis": "service_assertion",
-            "response_format": collection.get("response_format", "json_object"),
-        }
-    resolved_models = sorted(
-        {
-            attempt["resolved_model"]
-            for trial in artifacts["measurements"]["trials"]
-            for attempt in trial["attempts"]
-            if attempt["resolved_model"] is not None
-        }
+        if native is not None
+        else _captured_comparison(runs)
     )
-    facts = {
-        "assurance": assurance,
-        "baseline": artifacts["baseline_run"]["run_id"],
-        "subject": artifacts["subject_run"]["run_id"],
-        "comparison": {
-            "baseline": {
-                "run_id": artifacts["baseline_run"]["run_id"],
-                "artifact_digest": artifacts["baseline_run"]["artifact_digest"],
-                "source": artifacts["baseline_run"]["source"],
-            },
-            "subject": {
-                "run_id": artifacts["subject_run"]["run_id"],
-                "artifact_digest": artifacts["subject_run"]["artifact_digest"],
-                "source": artifacts["subject_run"]["source"],
-            },
+
+    facts: dict[str, Any] = {
+        "assurance": _assurance_facts(
+            envelope, analysis["decision"], policy["decision_role"]
+        ),
+        **{
+            side: info.get("model_id", info["run_id"])
+            for side, info in comparison.sides.items()
         },
-        "judge": plan["judge"],
-        "prompt": {
-            **({"reference_mode": "per_case"} if per_case_references else {}),
-            **(
-                {
-                    "runtime_format": plan["prompt"].get(
-                        "runtime_format", "canonical-json-v1"
-                    )
-                }
-                if local_runtime_judge
-                else {}
-            ),
-            "system_excerpt": plan["prompt"]["system"][:TEXT_DETAIL_LIMIT],
-            "template_excerpt": plan["prompt"]["template"][:TEXT_DETAIL_LIMIT],
-            "demonstrations": len(plan["prompt"]["demonstrations"]),
-            "references": [
-                {"id": item["id"], "sha256": item["sha256"]}
-                for item in plan["prompt"]["references"]
-            ],
-        },
-        "resolved_models": resolved_models,
-        "rubric": {
-            "sha256": plan["rubric"]["sha256"],
-            "excerpt": plan["rubric"]["text"][:TEXT_DETAIL_LIMIT],
-        },
-        "scale": plan["scale"],
+        "comparison": comparison.sides,
+        **_judge_facts(plan, measurements, local=local),
         "analysis": analysis,
         "descriptive_means": {
             "baseline": baseline_mean,
@@ -664,175 +1003,29 @@ def _view(
             "case_ids": list(selected_case_ids),
         },
     }
-    if service_facts is not None:
-        facts["judge_service"] = service_facts
+    if service is not None:
+        facts["judge_service"] = service
     if per_case_references:
         facts["per_case_references"] = [
-            {
-                "case_id": case_id,
-                "reference_excerpt": baseline_rows[case_id]["expected"][
-                    :TEXT_DETAIL_LIMIT
-                ],
-            }
-            for case_id in selected_case_ids
+            {"case_id": case_id, "reference_excerpt": detail["reference_excerpt"]}
+            for case_id, detail in details
         ]
-    native = artifacts.get("native_capture")
-    native_context: list[tuple[str, str]] = []
-    native_assurance: tuple[tuple[str, str], ...] = ()
-    native_identity: list[tuple[str, str]] = []
-    captured_subjects: tuple[tuple[str, str], ...] | None = None
-    if native is not None:
-        requested = native["normalized_request"]["comparison"]
-        same_artifact = (
-            artifacts["baseline_run"]["artifact_digest"]
-            == artifacts["subject_run"]["artifact_digest"]
-        )
-        same_settings = (
-            requested["baseline"]["runtime"] == requested["subject"]["runtime"]
-        )
-        intent = (
-            ("Same artifacts" if same_artifact else "Different artifacts")
-            + "; "
-            + (
-                "same runtime settings"
-                if same_settings
-                else "different runtime settings"
-            )
-        )
-        observations = native["normalized_request"].get("observations", [])
-        facts["native_capture"] = {
-            "sha256": publication.envelope["bindings"]["native_capture_sha256"],
-            "execution_mode": native["normalized_request"]["execution"]["mode"],
-            "same_artifact": same_artifact,
-            "same_runtime_settings": same_settings,
-            "comparison_intent": intent,
-            "observations": observations,
-        }
-        native_context.append(("Comparison inputs", intent))
-        for side in ("baseline", "subject"):
-            model_id = requested[side]["artifact"]["model_id"]
-            facts[side] = model_id
-            runtime = requested[side]["runtime"]
-            runtime_digest = artifacts[f"{side}_run"]["records"][0]["context"][
-                "runtime_digest"
-            ]
-            facts["comparison"][side].update(
-                model_id=model_id,
-                runtime=runtime,
-                runtime_digest=runtime_digest,
-            )
-            native_context.append((f"{side.title()} provider", runtime["provider"]))
-            native_context.append(
-                (
-                    f"{side.title()} runtime settings",
-                    canonical_payload(runtime["settings"]).decode("utf-8"),
-                )
-            )
-            native_identity.extend(
-                (
-                    (f"{side.title()} runtime", runtime_digest),
-                    (f"{side.title()} run", artifacts[f"{side}_run"]["run_id"]),
-                )
-            )
-        native_context.append(
-            (
-                "Retained observations",
-                "; ".join(
-                    f"{item['id']} ({item['scope']}, {item['kind']})"
-                    for item in observations
-                )
-                or "None",
-            )
-        )
-        native_assurance = (
-            (
-                "Native runtime provenance",
-                "Replayed offline from retained provider reports, runtime manifests, configurations, receipts, artifact identities, and scoring observations.",
-            ),
-        )
-        native_identity.append(("Native capture", facts["native_capture"]["sha256"]))
-    else:
-        inputs = {side: artifacts[f"{side}_run"] for side in ("baseline", "subject")}
-        captured_subjects, context, changes, context_details = _captured_context(inputs)
-        native_context.extend(context)
-        native_context.extend(("Captured comparison", change) for change in changes)
-        native_identity.extend(_captured_identities(inputs))
-        details.extend(context_details)
-        captured_facts: dict[str, Any] = {"context": dict(context), "changes": changes}
-        for side, run in inputs.items():
-            facts["comparison"][side].update(
-                run_digest=run_digest(run), source_digest=run["source_digest"]
-            )
-            if "service_identity" in run:
-                service = run["service_identity"]
-                facts["comparison"][side]["service_identity"] = {
-                    key: value
-                    for key, value in service.items()
-                    if key != "configuration"
-                }
-            native_identity.append(
-                (
-                    side.title() + " source digest",
-                    run["source_digest"] or "Unavailable in captured run",
-                )
-            )
-            recorded = _captured_record_context(run["records"])
-            captured_facts[side] = recorded
-            for label, value in recorded.items():
-                details.append(
-                    (side.title() + " recorded " + label.replace("_", " "), value)
-                )
-                heading = side.title() + " recorded " + label.replace("_", " ")
-                if label == "settings":
-                    native_context.append(
-                        (
-                            heading,
-                            value.get("preview", "Mixed or incomplete across records"),
-                        )
-                    )
-                    if "digest" in value:
-                        native_identity.append((heading, value["digest"]))
-                else:
-                    native_context.append(
-                        (
-                            heading,
-                            f"{value['present_records']} of {value['included_records']} records; {value['configuration_count']} mapping configurations",
-                        )
-                    )
-                    for configuration in value["configurations"]:
-                        native_context.append(
-                            (
-                                side.title() + " projection pointer",
-                                configuration["pointer"],
-                            )
-                        )
-                        native_identity.append(
-                            (
-                                side.title() + " projection configuration",
-                                configuration["configuration_digest"],
-                            )
-                        )
-        facts["captured_context"] = captured_facts
-        native_assurance = (
-            (
-                "Captured answer provenance",
-                "Evaluator, artifact, configuration and model labels are source assertions retained with the captured runs; runtime execution has not been independently established.",
-            ),
-        )
+    facts.update(comparison.technical)
+
     view = ReportView(
         title="InvarLock bounded judge report"
-        if required
+        if metric.required
         else "InvarLock advisory judge report",
         family="Bounded judge measurement evidence"
-        if required
+        if metric.required
         else "Advisory judge measurement evidence",
         decision=analysis["decision"],
         decision_scope=(
             "Required judge comparison. A pass covers only the recorded judge requirements."
-            if required
+            if metric.required
             else "Advisory judge result. It cannot satisfy a required release check."
         ),
-        summary=explanation
+        summary=metric.explanation
         + (
             f" Across {counts['complete_units']:,} complete independent units, the subject's mean rubric score was {number(float(subject['mean']))}, "
             f"compared with {number(float(baseline_mean))} for the baseline, "
@@ -841,156 +1034,30 @@ def _view(
             else " Mean scores and a paired effect are unavailable for the incomplete schedule."
         ),
         metrics=(metric,),
-        assurance=native_assurance
-        + (
-            (
-                (
-                    "Judge execution evidence",
-                    "Local artifact, runtime receipt, prompts and responses replayed offline. This does not rerun the judge or establish rating correctness.",
-                ),
-            )
-            if local_runtime_judge
-            else ()
-        )
-        + (
-            (
-                (
-                    "Judge service evidence",
-                    "The configured endpoint, model labels, requests and responses are retained. Model labels are service assertions; the judge's model files and execution environment are not authenticated. Offline verification does not call the service again.",
-                ),
-            )
-            if compatible_service_judge
-            else ()
-        )
-        + (
-            (
-                "Authentication",
-                "Signature present; recipient signer authorization has not been performed."
-                if signed
-                else "Unsigned evidence; no signer authentication.",
-            ),
-            (
-                "Measurement and analysis replay",
-                "Completed offline against the retained plan and source records.",
-            ),
-            ("Policy result", decision_label(analysis["decision"])),
-            ("Recipient acceptance", "Not performed by report."),
+        assurance=_report_assurance(
+            comparison,
+            metric.decision,
+            local=local,
+            hosted=service is not None,
+            signed=signed,
         ),
-        subjects=captured_subjects
-        if captured_subjects is not None
-        else (("Baseline", facts["baseline"]), ("Subject", facts["subject"])),
-        context=tuple(native_context)
-        + service_context
-        + (
-            (
-                (
-                    "Judge prompt format",
-                    "ChatML"
-                    if plan["prompt"].get("runtime_format") == "chatml-v1"
-                    else "Canonical JSON",
-                ),
-            )
-            if local_runtime_judge
-            else ()
-        )
-        + (
-            (
-                (
-                    "Per-case references",
-                    "Enabled; each judge request includes its case reference separately from the model input.",
-                ),
-            )
-            if per_case_references
-            else ()
-        )
-        + (
-            (
-                "Judge provider",
-                {
-                    "hf_transformers": "Hugging Face Transformers",
-                    "llama_cpp": "llama.cpp",
-                    "openai_compatible": "OpenAI-compatible service",
-                    "openai": "OpenAI",
-                    "anthropic": "Anthropic",
-                    "google": "Google",
-                    "openrouter": "OpenRouter",
-                }.get(plan["judge"]["provider"], plan["judge"]["provider"]),
-            ),
-            ("Requested judge", plan["judge"]["requested_model"]),
-            ("Resolved judges", ", ".join(resolved_models) or "Unavailable"),
-            (
-                "Reasoning effort",
-                plan["judge"]["config"]["reasoning_effort"] or "Not configured",
-            ),
-            ("Rubric", plan["rubric"]["text"][:TEXT_DETAIL_LIMIT]),
-            ("Judge prompt", plan["prompt"]["template"][:TEXT_DETAIL_LIMIT]),
-            ("Prompt demonstrations", str(len(plan["prompt"]["demonstrations"]))),
-            ("Prompt references", str(len(plan["prompt"]["references"]))),
-            (
-                "Scale",
-                ", ".join(
-                    f"{rating['label']} = {rating['value']}"
-                    for rating in plan["scale"]["ratings"]
-                ),
-            ),
-            ("Coverage", _count_label(counts["scheduled_cases"], "case")),
+        subjects=comparison.subjects,
+        context=comparison.context
+        + _judge_context(
+            plan,
+            counts["scheduled_cases"],
+            facts["resolved_models"],
+            service,
+            local=local,
         ),
-        identity=tuple(native_identity)
-        + service_identity
-        + (
-            (
-                (
-                    "Judge artifact identity",
-                    plan["judge"]["model_identity"]["weights_sha256"],
-                ),
-            )
-            if local_runtime_judge
-            else ()
-        )
-        + tuple(
-            (side.title() + " artifact", artifacts[f"{side}_run"]["artifact_digest"])
-            for side in ("baseline", "subject")
-            if artifacts[f"{side}_run"]["artifact_digest"] is not None
-        )
-        + (
-            ("Plan", publication.envelope["bindings"]["plan_sha256"]),
-            ("Intended subject", publication.envelope["intended_subject"]),
-            (
-                "Signer",
-                signer["identity"] if signer is not None else "Unsigned",
-            ),
-            (
-                "Signer key",
-                signer["public_key_sha256"] if signer is not None else "Unavailable",
-            ),
-        ),
-        next_steps=(
-            ()
-            if signed
-            else (
-                "For recipient verification, republish the same retained inputs to a new evidence destination with evaluate --signing-key and the declared signer identity. Do not modify this evidence bundle.",
-            )
-        )
-        + (
-            (
-                "Inspect the unmet bounds and retained answers with report --case-id before changing the model or prompt.",
-            )
-            if analysis["decision"] == "regression"
-            else (
-                "Inspect schedule completeness, independent-unit count, interval-width checks and unresolved decision bounds. Preserve this result; declare any new collection before measuring again.",
-            )
-            if analysis["decision"] == "insufficient_evidence"
-            else ()
-        )
-        + (
-            "Use verify with an independently maintained judge recipient policy before relying on this result.",
-        ),
+        identity=_report_identity(comparison, envelope, plan, service, local=local),
+        next_steps=_next_steps(metric.decision, signed=signed),
         limitations=(
             analysis["estimand"],
             (
                 f"Details show the {len(selected_case_ids)} requested cases and at most {TEXT_DETAIL_LIMIT} characters per text excerpt; complete data remains in evidence."
                 if case_ids
-                else f"Details show the first {min(CASE_DETAIL_LIMIT, len(available_case_ids))} cases by case ID and at most {TEXT_DETAIL_LIMIT} characters per text excerpt; use report --case-id to select any retained case."
+                else f"Details show the first {len(selected_case_ids)} cases by case ID and at most {TEXT_DETAIL_LIMIT} characters per text excerpt; use report --case-id to select any retained case."
             ),
             (
                 "Native runtime provenance binds the captured model answers. Judge measurements do not establish immunity to prompt injection."
@@ -999,13 +1066,9 @@ def _view(
             ),
             "Verification replays retained measurements offline; it does not remeasure the evaluated service or independently establish that every judge rating is correct.",
         ),
-        details=tuple(details),
+        details=details + comparison.details,
         technical={
-            **(
-                {"native_capture": facts["native_capture"]}
-                if native is not None
-                else {"captured_context": facts["captured_context"]}
-            ),
+            **comparison.technical,
             "method": analysis["method"],
             "assumptions": analysis["assumptions"],
             "policy": policy,

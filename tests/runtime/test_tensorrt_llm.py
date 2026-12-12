@@ -28,7 +28,6 @@ from _support import (
 )
 
 from invarlock.core.runtime_provider import (
-    EvaluationInputPart,
     EvaluationRecord,
     ModelRuntimeSpec,
     RuntimeArtifactResources,
@@ -52,17 +51,7 @@ from invarlock.runtime_providers.tensorrt_llm import TensorRTLLMProvider
 from invarlock.runtime_providers.tensorrt_llm_session import (
     TensorRTLLMExecutionError,
 )
-
-
-def _text_parts(text: str) -> tuple[EvaluationInputPart, ...]:
-    return (
-        EvaluationInputPart(
-            kind="text",
-            role="prompt",
-            text=text,
-            sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
-        ),
-    )
+from tests._support_prompt import text_parts
 
 
 @pytest.fixture(autouse=True)
@@ -860,8 +849,8 @@ def test_tensorrt_llm_rejects_input_digest_and_runner_path_swap(
     invalid = EvaluationRecord(
         record_id="bad-digest",
         input_text="alpha",
-        input_parts=_text_parts("alpha"),
-        input_sha256=evaluation_input_parts_sha256(_text_parts("alpha")),
+        input_parts=text_parts("alpha"),
+        input_sha256=evaluation_input_parts_sha256(text_parts("alpha")),
     )
     object.__setattr__(invalid, "input_sha256", "0" * 64)
     with pytest.raises(ValueError, match="does not match authenticated input material"):
