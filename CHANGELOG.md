@@ -27,8 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Show how far the relevant interval bound falls inside or outside the policy
   limit in client briefs when the margin can be displayed reliably.
-- List up to 20 lost and 20 gained case IDs in client briefs for complete
-  exact-match comparisons when the counts agree with the reported scores.
+- Show matches lost and gained in client briefs for complete exact-match
+  comparisons when the totals agree with the reported scores. The HTML
+  brief lists up to 20 case IDs per group. Markdown shows the counts only.
 
 ### Fixed
 

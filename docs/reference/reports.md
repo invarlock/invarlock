@@ -27,12 +27,15 @@ produce judge analysis and verification results described in
 
 The client brief pairs the policy outcome with the owner's decision and
 verification status. Expand **Results at a glance** for the change range,
-requirements and links to the recorded checks. For complete captured literal
-matches, the brief lists up to 20 lost and 20 gained case IDs in sorted order
-when both tallies agree with the reported scores. The full review and technical report put findings before
-detailed context, with required findings first. Each result keeps its original
-number and supporting record. Counts name the unit, so readers can distinguish
-usable pairs from complete independent units.
+requirements and links to the recorded checks. For complete captured
+exact-match comparisons, the brief shows matches lost and gained when both
+totals agree with the reported scores. The HTML brief lists up to 20 case IDs
+per group in sorted order. The Markdown brief shows the counts only.
+
+The full review and technical report put findings before detailed context,
+with required findings first. Each result keeps its original number and
+supporting record. Counts name the unit, so readers can distinguish usable
+pairs from complete independent units.
 
 When a change check has a resolved outcome and the values can be distinguished
 at display precision, the report shows the relevant endpoint, threshold and
