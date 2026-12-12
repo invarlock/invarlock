@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Update the Markdown linter's `minimatch` dependency to 11.0.10 and raise
   Python `semver` to 3.1.3 in the project and Inspect AI locks.
 
+### Fixed
+
+- Use the owner's decision and the recorded policy result to label exceptions
+  in HTML briefs and reviews. A rationale alone no longer triggers the
+  “Owner exception” heading.
+
 ## [0.17.4] - 2026-11-15
 
 ### Security
