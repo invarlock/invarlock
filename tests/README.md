@@ -47,18 +47,15 @@ through `tests/integration/conftest.py`.
   including fail-closed behavior.
 - `tests/integration/` covers the offline public example, packaging isolation,
   and the opt-in container journey.
-- `tests/ci/`, `tests/docs/`, `tests/lint/`, and `tests/scripts/` protect
-  repository, documentation, example-scenario, release, and supply-chain
-  contracts.
+- `tests/ci/`, `tests/docs/`, `tests/lint/` and `tests/scripts/` cover
+  workflows, documentation, imports, release checks and supply-chain controls.
 - `tests/filesystem/` covers atomic filesystem operations.
 - Narrow `_support*.py` helpers live beside the tests that share them;
   root-level `_repo_root.py` and `_support_evidence_pack_signing.py` provide
   repository discovery and test-only signing. Tests otherwise construct their
   inputs in pytest temporary directories or use the checked-in public
   transaction under `examples/`.
-- Runtime-provider, diagnostics, and judge tests live under the consolidated
-  `tests/runtime`, `tests/diagnostics`, and `tests/judge_measurements` trees and
-  run together through `make runtime-test`.
+- `tests/diagnostics/` covers optional observations and their reporting limits.
 
 Ordinary collection tests use substituted transports; they make no paid provider
 calls. The optional Inspect SDK also has a pinned-SDK gate with mocked HTTP
@@ -93,12 +90,13 @@ Run the offline fast lane:
 make test-fast
 ```
 
-Run the complete integration subtree separately:
+Choose the suite that matches your change.
 
-```bash
-make test-integration
-make runtime-test
-```
+| Command | Scope |
+| --- | --- |
+| `make test-integration` | Integration tests under `tests/integration/` |
+| `make runtime-test` | Diagnostics, runtime, runtime providers and judge measurements |
+| `make compatibility-test` | The permanent v0.13 verification corpus |
 
 Useful trust and release checks include:
 

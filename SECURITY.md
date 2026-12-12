@@ -14,10 +14,10 @@ We actively support security updates for the following versions:
 
 ### How to Report
 
-If you discover a security vulnerability in InvarLock, please report it by:
-
-1. **Email**: Send details to [security@invarlock.dev](mailto:security@invarlock.dev) (or create a private security advisory on GitHub)
-2. **GitHub Security Advisory**: Use GitHub's private [security advisory feature](https://github.com/invarlock/invarlock/security/advisories/new)
+Report a suspected vulnerability privately by emailing
+[security@invarlock.dev](mailto:security@invarlock.dev) or opening a
+[private GitHub security advisory](https://github.com/invarlock/invarlock/security/advisories/new).
+Remove credentials, signing keys and private data from any examples or logs.
 
 ### What to Include
 

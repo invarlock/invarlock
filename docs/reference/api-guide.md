@@ -18,7 +18,7 @@ The facade deliberately groups these stable surfaces:
 
 | Surface | Exports |
 | --- | --- |
-| Client handoffs | `build_client_review`, `ClientReviewError`, `CLIENT_REVIEW_CONTEXT_FORMAT` |
+| Client handoffs | `build_client_review`, `export_client_review`, `ClientReviewError`, `CLIENT_REVIEW_CONTEXT_FORMAT`, `CLIENT_REVIEW_CONTEXT_FORMAT_V2` |
 | Transactions | `evaluate_request_file`, `verify_evidence`, `render_evidence`, native/captured receipt verification, judge verification and signed judge receipts, acceptance attestations |
 | Request | `load_evaluation_request`, `EvaluationRequest`, `EvaluationRequestError` |
 | Captured authoring | `CapturedEvaluationRequest`, `make_run`, `load_run`, `write_run`, `run_digest`, `physical_file_digest`, `freeze_case_set`, `case_set_digest`, `validate_run_case_set`, `compare_runs`, `comparison_policy_digest`, `normalize_captured_request`, `captured_request_digest`, `EvaluationRecordsError`, `DEFAULT_MAX_BOOTSTRAP_DRAWS` |
@@ -918,17 +918,6 @@ documented transaction exception, log its closed message or payload, and reject
 the transaction. A rejected verification can still have a signed receipt when
 replay completed; inspect the exception payload for `signed_receipt`.
 
-## Related documentation
-
-- [Command-line interface](cli.md) maps the same transactions to shell commands
-  and exit behavior.
-- [Public contracts](contracts.md) defines the versioned JSON objects consumed
-  and produced by the facade.
-- [Runtime providers](runtime-providers.md) specifies the provider protocol and
-  conformance obligations.
-- [Reports and receipts](reports.md) explains the trust meaning of result and
-  receipt objects.
-
 ## Client handoff packages
 
 ```python
@@ -960,3 +949,14 @@ exclusions, conditions and exception rationale. `export_client_review` validates
 package inventory and atomically publishes a fresh PDF delivery with full and
 summary archives. See [client review packages](../user-guide/client-handoff.md)
 for complete signatures, independent trust preparation and family boundaries.
+
+## Related documentation
+
+- [Command-line interface](cli.md) maps the same transactions to shell commands
+  and exit behavior.
+- [Public contracts](contracts.md) defines the versioned JSON objects consumed
+  and produced by the facade.
+- [Runtime providers](runtime-providers.md) specifies the provider protocol and
+  conformance obligations.
+- [Reports and receipts](reports.md) explains the trust meaning of result and
+  receipt objects.

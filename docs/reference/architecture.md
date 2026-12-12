@@ -1,7 +1,6 @@
 # Architecture
 
-InvarLock is an authenticated paired-evaluation engine. Its core path has three
-transactions:
+InvarLock separates paired evaluation, independent verification and reporting.
 
 > **Reference**
 >
@@ -11,11 +10,9 @@ transactions:
 >
 > **Use this page when:** Locating responsibilities, selecting an integration boundary, or inspecting where evidence-signing and verifier authority separate
 
-```bash
-invarlock evaluate request.yaml
-invarlock verify evidence/
-invarlock report evidence/
-```
+Use [the CLI reference](cli.md) to choose inputs for `invarlock evaluate`,
+`invarlock verify` and `invarlock report`. Verification needs independently
+supplied trust inputs. The evidence directory alone cannot establish acceptance.
 
 ![Native, captured and judge evaluation with separate verification and reporting](../assets/evaluation-verification-flow.svg)
 

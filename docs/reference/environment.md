@@ -238,6 +238,12 @@ also requires the scoped network opt-in for actual collection. Neither profile
 requires the Inspect SDK extra. See [local judges](judge-measurements.md#native-local-judge-collection)
 and [compatible services](judge-measurements.md#openai-compatible-judge-services).
 
+## Client review PDF export
+
+`INVARLOCK_REPORT_BROWSER_EXECUTABLE` optionally selects the installed browser
+for [PDF delivery](../user-guide/client-handoff.md). The exporter still needs
+the Playwright module. Rendering a PDF does not verify evidence.
+
 ## Security switches
 
 These variables are false unless set to `1`, `true`, `yes`, or `on`:

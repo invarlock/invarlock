@@ -6,7 +6,8 @@ labels: bug
 
 ### Description
 
-<!-- A clear and concise description of the bug. -->
+<!-- For a suspected vulnerability, use the private reporting channels in SECURITY.md.
+For other bugs, describe what failed and how it affected you. -->
 
 ### Environment
 
@@ -23,9 +24,9 @@ labels: bug
 
 ### Actual Behavior / Logs
 
-<!-- Include the full error and traceback. For evidence defects, identify the
-request, evidence bundle, or signed receipt involved, but remove secrets,
-signing keys, private artifacts, and sensitive data. -->
+<!-- Include the relevant error and traceback. Remove credentials, private paths,
+signing keys and sensitive data. For evidence defects, describe the request,
+bundle or signed receipt without uploading private artifacts. -->
 
 ### Additional Context
 

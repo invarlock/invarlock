@@ -129,9 +129,13 @@ Use Python 3.12 on Linux or macOS in a separate evaluator environment:
 
 | Evaluator | Required package or command |
 | --- | --- |
-| Inspect | `inspect-ai==0.3.254`; [image recipe](../integrations/inspect-ai/Dockerfile) |
+| Inspect | `inspect-ai==0.3.254` for [this rehearsal](native_rehearsal.py) |
 | LM Evaluation Harness | `lm-eval==0.4.12+invarlock.exactmatch.1`; [authenticated derivation](../integrations/lm-evaluation-harness/Dockerfile) |
 | Promptfoo | `promptfoo@0.121.19`; Node.js `^20.20.0` or `>=22.22.0` |
+
+The [Inspect integration image](../integrations/inspect-ai/Dockerfile) uses
+a different Inspect version. Keep the rehearsal in its own environment.
+The script checks the installed evaluator version before inference.
 
 The model environment requires Torch 2.13.0 and Transformers 5.14.1. Torch's CPU
 wheel suffix is accepted. These dependency pins are the protocol's runtime
