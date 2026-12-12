@@ -6,16 +6,21 @@ recommendation, completed decision and a dated next action. The fictional
 organization and owners are labeled in the opening. Measurements, policies,
 identities and recipient outcomes come from retained real references.
 
-Each brief leads with the owner's decision and next action, then explains what
-was tested, what happened, what it means and what remains unknown in ordinary
-language. This optional authored `summary` is kept separate from the recorded
-result. The full review retains the exact measurements and statistical methods.
+Both examples use structured context v2. Each brief pairs the policy result
+with the owner's scoped decision and next action. **Decision rationale**
+uses the optional authored `summary` to explain the most important risk or
+limitation. The full review adds the cited basis and a test record. The
+technical appendix leads with unresolved checks and retains the methods.
 The score bars use a shared scale starting at zero; exact values remain beside
 them. Each result links to its source and requirements. Suggested follow-up actions
 explain unresolved checks without changing the owner's decision or the policy.
 The HTTP example also cites two retained cases: a punctuation difference that
 changes a literal-match score and a match lost by the candidate. Their selection
-rule is explicit; these illustrations do not replace the 400-case comparison.
+rule is explicit. The author's tally across all 400 pairs shows 13 gains,
+9 losses, 11 shared matches and 367 shared misses. The change of four matches
+alone hides the losses. Expand the lost or gained matches in the HTML brief to inspect the case IDs.
+Packaging counts literal matches and checks the totals against both retained
+means. This does not replay the policy or call the model.
 
 | Example | Technical result | Fictional owner decision |
 | --- | --- | --- |
@@ -44,9 +49,9 @@ Open `output/client-review-worked/index.html`. Each example includes:
 - `review-context.json`: reusable versioned commentary input.
 - `review.html` and `review.md`: the completed client review.
 - `authored-scenario.json`: editable fictional context, separate from evidence.
-- `technical-report.html` and `.md`: current technical renderings without the
-  authored scenario. Missing business context here describes that evidence-only
-  view; it is supplied in the client review.
+- `technical-report.html` and `.md` show the technical results with the owner's
+  scope and restrictions in a separate section. The full review includes the
+  author's narrative, examples and rationale.
 - `evidence/`: the original signed pack, copied unchanged and independently
   verifiable with approved trust inputs.
 - The original receipt, public keys, source inventory and source README, plus

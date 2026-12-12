@@ -9,6 +9,95 @@ if TYPE_CHECKING:
     from invarlock.report_presentation import MetricView
 
 
+def needs_review(metric: MetricView) -> bool:
+    return metric.decision != "pass" or any(c.passed is not True for c in metric.checks)
+
+
+def change_boundary(metric: MetricView) -> tuple[tuple[str, str], ...]:
+    """Explain a recorded change check without deciding any other requirement."""
+    interval = metric.interval
+    checks = [c for c in metric.checks if c.reason_id == "change"]
+    if (
+        not interval
+        or interval.threshold is None
+        or interval.threshold_direction not in {"minimum", "maximum"}
+        or len(checks) != 1
+        or checks[0].passed is None
+        or not all(
+            math.isfinite(v)
+            for v in (
+                interval.lower,
+                interval.upper,
+                interval.threshold,
+                interval.estimate,
+            )
+        )
+        or interval.lower > interval.upper
+    ):
+        return ()
+    minimum = interval.threshold_direction == "minimum"
+    bound = interval.lower if minimum else interval.upper
+    limit = interval.threshold
+    gap = bound - limit if minimum else limit - bound
+    # Display geometry may lose precision (in particular for decimal judge gates).
+    # Do not contradict a recorded check or manufacture a tie at float precision.
+    if not math.isfinite(gap) or (gap >= 0) != checks[0].passed:
+        return ()
+    if gap == 0 and metric.scores and metric.scores.kind == "rubric":
+        return ()
+    loss = (
+        interval.unit == "ratio"
+        and interval.neutral == 1
+        and metric.scores
+        and metric.scores.kind == "loss"
+    )
+    if loss:
+        bound, limit, gap = (bound - 1) * 100, (limit - 1) * 100, gap * 100
+        if not all(math.isfinite(v) for v in (bound, limit, gap)):
+            return ()
+    unit = "%" if loss else " " + interval.unit
+    distance_unit = " pp" if loss else unit
+    endpoint = "Lower bound" if minimum else "Upper bound"
+    requirement = "Minimum" if minimum else "Maximum"
+    if loss:
+        endpoint += " on loss change"
+        requirement += " loss change"
+    values = [f"{v:+.4g}" if v else "0" for v in (bound, limit)]
+    if gap and values[0] == values[1]:
+        # Near a boundary the detailed checks retain the original precision.
+        return ()
+    return (
+        (endpoint, values[0] + unit),
+        (requirement, values[1] + unit),
+        (
+            "Inside limit" if gap > 0 else "Outside limit" if gap < 0 else "At limit",
+            f"{abs(gap):.4g}{distance_unit}",
+        ),
+    )
+
+
+def boundary_reading(metric: MetricView) -> str:
+    """Describe the interval only. Other checks can independently prevent a pass."""
+    interval = metric.interval
+    assert interval is not None and interval.threshold is not None
+    if (
+        interval.neutral is not None
+        and interval.lower <= interval.neutral <= interval.upper
+    ):
+        return "The interval includes no change"
+    if (
+        interval.threshold_direction == "maximum"
+        and interval.lower > interval.threshold
+    ) or (
+        interval.threshold_direction == "minimum"
+        and interval.upper < interval.threshold
+    ):
+        return "The entire interval is outside the limit"
+    if interval.lower < interval.threshold < interval.upper:
+        return "The interval crosses the limit"
+    return "Change against the policy limit"
+
+
 def score_scale(metric: MetricView) -> float | None:
     """Use an honest zero origin, fixed bounds where known, and no guessed units."""
     scores = metric.scores
@@ -39,7 +128,9 @@ def score_caption(metric: MetricView) -> str:
     return f"{description} {direction}"
 
 
-def range_reading(metric: MetricView) -> str:
+def range_reading(
+    metric: MetricView, *, concise: bool = False, include_requirement: bool = True
+) -> str:
     """Explain retained endpoints without assigning a population interpretation."""
     interval = metric.interval
     if interval is None:
@@ -70,13 +161,31 @@ def range_reading(metric: MetricView) -> str:
         if interval.unit == "pp"
         else f" {interval.unit}"
     )
+    if concise and interval.unit == "pp":
+        unit = " pp"
     reading = f"{'Loss change' if relative else 'Change'} range: {value(interval.lower)} to {value(interval.upper)}{unit}."
+    if concise and interval.label:
+        reading = f"{interval.label} · {value(interval.lower)} to {value(interval.upper)}{unit}."
+        if relative:
+            label = interval.label.replace(
+                "paired-schedule ratio resampling interval",
+                "paired resampling interval",
+            )
+            reading = f"{label} for loss change · {value(interval.lower)}% to {value(interval.upper)}%."
     threshold = interval.threshold
-    if threshold is not None and math.isfinite(threshold):
+    if include_requirement and threshold is not None and math.isfinite(threshold):
         if interval.threshold_direction == "minimum":
-            reading += f" Required: lower end at least {value(threshold)}{unit}."
+            reading += (
+                f" Lower bound ≥ {value(threshold)}{unit} required."
+                if concise
+                else f" Required: lower end at least {value(threshold)}{unit}."
+            )
         elif interval.threshold_direction == "maximum":
-            reading += f" Required: upper end at most {value(threshold)}{unit}."
+            reading += (
+                f" Upper bound ≤ {value(threshold)}{unit} required."
+                if concise
+                else f" Required: upper end at most {value(threshold)}{unit}."
+            )
         bound = (
             interval.lower
             if interval.threshold_direction == "minimum"
@@ -89,14 +198,16 @@ def range_reading(metric: MetricView) -> str:
             if interval.threshold_direction == "maximum"
             else False
         )
-        if failed:
+        if failed and not change_boundary(metric):
             reading += f" Failure margin: {abs(bound - threshold)!r} {interval.unit} (unrounded bound {bound!r}; requirement {threshold!r})."
     if (
         interval.neutral is not None
         and interval.lower <= interval.neutral <= interval.upper
     ):
         reading += (
-            " The range includes no change; it does not establish an improvement."
+            " No improvement established."
+            if concise
+            else " The range includes no change. It does not establish an improvement."
         )
     return reading
 
@@ -115,7 +226,9 @@ def observed_change(metric: MetricView) -> str:
         if math.isfinite(change):
             return f"{change:+.3g}% loss"
     if interval is not None and interval.unit == "pp" and metric.change.endswith(" pp"):
-        return metric.change.removesuffix(" pp") + " percentage points"
+        points = metric.change.removesuffix(" pp")
+        unit = "point" if points in {"+1", "1", "-1"} else "points"
+        return f"{points} percentage {unit}"
     return metric.change
 
 

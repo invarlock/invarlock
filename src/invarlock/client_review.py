@@ -157,9 +157,11 @@ def _view(evidence: Path) -> tuple[ReportView, str, str]:
         view, _ = judge_view(publication, artifacts)
         return view, "judge", object_sha256(publication.envelope)
     if is_captured_manifest(evidence):
+        from invarlock.report_cases import with_match_changes
+
         manifest, values, signer, _ = _load(evidence)
         return (
-            captured_view(manifest, values, signer),
+            with_match_changes(captured_view(manifest, values, signer), values),
             "captured",
             sha(canonical_json_bytes(manifest)),
         )
@@ -311,7 +313,9 @@ def build_client_review(
 
                 owner_rows = owner_context(context, view)
                 technical = replace(
-                    technical, critical_facts=generated_facts(view) + owner_rows
+                    technical,
+                    critical_facts=generated_facts(view),
+                    owner_facts=owner_rows,
                 )
                 if snapshot:
                     from invarlock.report_verification import verification_facts
@@ -346,14 +350,19 @@ def build_client_review(
                     + (("Report snapshot identity", snapshot_digest),),
                 )
                 authored = AuthoredReview(
+                    decision_state=context.get("decision_state", ""),
                     label=context.get("label", "Authored client review"),
                     byline=f"{context['byline']} · {context['review_date']}",
-                    context=owner_rows
-                    + tuple(tuple(row) for row in context["context"]),
+                    context=tuple(tuple(row) for row in context["context"]),
                     recommendation=context.get(
                         "recommendation", "No owner recommendation supplied."
                     ),
-                    decision=context.get("decision", "Pending owner decision"),
+                    decision=context.get("decision")
+                    or (
+                        "Pending owner decision"
+                        if context.get("decision_state", "pending") == "pending"
+                        else f"Owner decision: {context['decision_state']}."
+                    ),
                     basis=tuple(tuple(row) for row in context.get("basis", [])),
                     next_action=context["next_action"],
                     summary=tuple(tuple(row) for row in context.get("summary", [])),
@@ -369,7 +378,16 @@ def build_client_review(
                 )
                 for name, item in (("technical-report", technical), ("review", review)):
                     (root / f"{name}.html").write_text(
-                        render_html(item), encoding="utf-8"
+                        brief(
+                            item,
+                            digest=digest,
+                            receipt=retained_receipt is not None,
+                            html=True,
+                            full=True,
+                        )
+                        if item.review
+                        else render_html(item),
+                        encoding="utf-8",
                     )
                     (root / f"{name}.md").write_text(
                         render_markdown(item), encoding="utf-8"

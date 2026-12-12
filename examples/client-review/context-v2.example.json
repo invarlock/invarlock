@@ -4,7 +4,12 @@
   "review_date": "2026-10-29",
   "byline": "Illustrative evaluation owner",
   "label": "Synthetic context; not a real approval",
-  "context": [["Purpose", "Assess a specific baseline-to-candidate change under an agreed policy"]],
+  "context": [
+    ["Purpose", "Assess whether the candidate can replace the baseline for internal evaluation."],
+    ["Remaining risk", "The candidate could lose correct answers on critical cases even when the overall score rises."],
+    ["Monitoring and fallback", "No rollout is proposed. Before a trial, the service owner must define an error threshold, name the on-call reviewer and document how to restore the baseline."],
+    ["Reopen the review", "Review again if the model version, prompt, workload or scoring policy changes."]
+  ],
   "intended_use": "Internal evaluation of the recorded task",
   "excluded_uses": "Customer traffic and unmeasured tasks",
   "decision_conditions": "Independent recipient verification and owner review remain required",
