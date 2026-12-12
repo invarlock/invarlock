@@ -2,6 +2,7 @@
 
 import re
 from html import unescape
+from pathlib import Path
 
 import pytest
 
@@ -71,7 +72,7 @@ def test_all_blockers_precede_passes_and_keep_original_ids(reverse):
         review=AuthoredReview("Legacy", "Owner", (), "Review", "Pending", (), "Review"),
     )
     for html in (True, False):
-        text = brief(view, digest="sha256:abc", receipt=False, html=html)
+        text = brief(view, digest="sha256:abc", html=html)
         for i, m in enumerate(metrics, 1):
             if m.decision != "pass":
                 assert m.name in text
@@ -110,6 +111,40 @@ def test_multiple_unmet_requirements_all_supply_followup():
     text = suggested_action(m)
     assert "uncertainty" in text and "candidate's task quality" in text
     assert "Interval width" in text and "Subject minimum" in text
+
+
+@pytest.mark.parametrize(
+    "state", ["pending", "rejected", "accepted", "conditional", "exception"]
+)
+@pytest.mark.parametrize("policy_passed", [True, False])
+def test_owner_exception_heading_uses_decision_and_policy(
+    tmp_path, state, policy_passed
+):
+    root = Path(__file__).resolve().parents[2]
+    reference = (
+        root / "examples/hosted-service/references/mistral-7b-http"
+        if policy_passed
+        else REFERENCE
+    )
+    rationale = "An exception was proposed for a limited evaluation."
+    ctx = context(
+        tmp_path,
+        format="invarlock/client-review-context-v2",
+        intended_use="Internal evaluation",
+        excluded_uses="Customer traffic",
+        decision_conditions="Keep the recorded result.",
+        decision_state=state,
+        exception_rationale=rationale,
+    )
+    output = tmp_path / "review"
+    build_client_review(reference / "evidence", context_path=ctx, output=output)
+    expected = (
+        {"exception"} if policy_passed else {"exception", "accepted", "conditional"}
+    )
+    for name in ("brief.html", "review.html"):
+        text = (output / name).read_text()
+        assert (">Owner exception<" in text) == (state in expected)
+        assert rationale in text
 
 
 def test_structured_exception_and_generated_facts(tmp_path):
@@ -254,3 +289,38 @@ def test_recorded_case_categories_use_retained_scores_and_canonical_missingness(
     text = " ".join(v for _, v in captured_case_readings(inputs, comparison))
     assert "1 improved, 1 regressed, 1 unchanged, 1 missing" in text
     assert "Record ID 3: a retained result is missing" in text
+
+
+def test_legacy_context_does_not_turn_free_text_into_an_owner_state(tmp_path):
+    output = tmp_path / "legacy"
+    build_client_review(
+        REFERENCE / "evidence",
+        context_path=context(tmp_path, decision="Approved by owner."),
+        output=output,
+    )
+    for suffix in ("html", "md"):
+        text = (output / f"technical-report.{suffix}").read_text()
+        assert "Legacy unstructured commentary" in text
+        assert "Approved by owner." not in text
+        assert text.index("Findings to review") < text.index(
+            "Owner scope and conditions"
+        )
+
+
+def test_missing_likelihoods_do_not_count_as_pairs_of_unchanged_outputs():
+    from invarlock.report_cases import captured_case_readings
+
+    records = [{"id": "a", "output": None}, {"id": "b", "output": None}]
+    inputs = {
+        "baseline": {"records": records},
+        "subject": {"records": records},
+        "policy": {
+            "metrics": [{"name": "loss", "kind": "normalized_nll_per_utf8_byte"}]
+        },
+    }
+    comparison = {
+        "metrics": [{"name": "loss", "slice": "overall", "missing_ids": ["a"]}]
+    }
+    text = " ".join(v for _, v in captured_case_readings(inputs, comparison))
+    assert "1 paired likelihood, 1 missing" in text and "unchanged" not in text
+    assert "Record ID a: a retained result is missing" in text

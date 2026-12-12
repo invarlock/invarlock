@@ -25,11 +25,27 @@ produce judge analysis and verification results described in
 
 ## Report appearance
 
-HTML reports use a paper-style review memo: comparison identities and decision
-context, a scoped result, findings to review, limitations and the next decision,
-followed by detailed results and supporting evidence. A restrained light palette,
-readable tables and numbered results work on screen and paper. Status words
-accompany color so the result remains readable in monochrome.
+The client brief pairs the policy outcome with the owner's decision and
+verification status. Expand **Results at a glance** for the change range,
+requirements and links to the recorded checks. For complete captured
+exact-match comparisons, the brief shows matches lost and gained when both
+totals agree with the reported scores. The HTML brief lists up to 20 case IDs
+per group in sorted order. The Markdown brief shows the counts only.
+
+The full review and technical report put findings before detailed context,
+with required findings first. Each result keeps its original number and
+supporting record. Counts name the unit, so readers can distinguish usable
+pairs from complete independent units.
+
+When a change check has a resolved outcome and the values can be distinguished
+at display precision, the report shows the relevant endpoint, threshold and
+distance to the limit. The compact chart uses a separate linear scale for each
+result. The point is the observed change, the solid bar is the interval and the
+vertical markers locate the limit and, where defined, no change. Read the
+numbers when markers overlap. For loss ratios, 1.05 means a 5% increase in
+loss. The distance between percentage changes is in percentage points (pp).
+A margin describes only that bound check. An unresolved check, unavailable
+threshold or ambiguous rounding leaves the detailed checks as the reference.
 
 The paper lockup retains InvarLock's bracket-and-signal geometry with a single
 ink stroke and live-text name. It omits the app icon's tile, translucent overlays
@@ -44,13 +60,22 @@ separate stakeholder reports from full evaluation data. InvarLock applies these
 patterns to a specific baseline-to-subject change, with recorded requirements,
 supporting file locations and separate recipient verification.
 
+[LangSmith experiment comparisons](https://docs.langchain.com/langsmith/compare-experiment-results)
+show why a net score can hide losses on individual cases. Where retained scores
+permit, review gains and losses separately. For deployment decisions, the
+[NIST AI RMF Measure guidance](https://airc.nist.gov/airmf-resources/playbook/measure/)
+and [Manage guidance](https://airc.nist.gov/airmf-resources/playbook/manage/)
+inform the prompts for accountable decisions, remaining risks and monitoring.
+These prompts are voluntary and do not establish compliance.
+
 For non-specialist readers, client briefs also draw on
 [Anthropic's summary-to-system-card structure](https://www.anthropic.com/transparency),
 [Braintrust's behavioral explanations of comparison results](https://www.braintrust.dev/foundations/how-to-analyze-your-eval-results),
 and [Promptfoo's findings-to-actions structure](https://www.promptfoo.dev/docs/enterprise/remediation-reports/).
-An optional attributed summary explains the tested task, observed result, practical
-meaning and unknowns. Generated results, verification state and blockers precede lengthy authored narrative. Exact
-measurements and methods remain available in the full review and technical appendix.
+The optional **Decision rationale** explains the practical meaning of the result
+and remaining risks. Generated results, verification state and blockers precede
+lengthy commentary. The full review includes the test record. The technical
+appendix puts unresolved checks first and retains the detailed methods.
 These presentation choices do not establish comprehension; that requires testing
 with the intended readers.
 

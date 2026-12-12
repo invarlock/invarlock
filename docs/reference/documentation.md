@@ -16,20 +16,24 @@ evidence guidance, scripts, examples, tests, and GitHub contribution templates.
 
 | Command | Purpose | Network requirement |
 | --- | --- | --- |
-| `make docs-check` | Markdown lint, spelling, and strict MkDocs build | None after repository dependencies are installed |
+| `make docs-check` | Evaluator matrix, Markdown lint, spelling, public text and strict MkDocs build | None after repository dependencies are installed |
 | `make docs` | Strict static-site build | None after dependencies are installed |
 | `make docs-serve` | Local server on `127.0.0.1:8000` | None for local navigation |
 | `make docs-live-fast` | CLI surface smoke plus the documentation gate | None after dependencies are installed |
 | `make docs-external-links` | Strict site build and rendered-page link crawl | Network access to linked destinations |
 
-`docs-check` validates every maintained repository Markdown file selected by
-the Makefile, not only `docs/**/*.md`. Generated, cached, vendored, dependency,
-and temporary-run trees are deliberately excluded.
+Markdown lint, spelling and public text checks cover tracked Markdown across
+the repository. The strict build covers the MkDocs site. Check relative links
+in repository-only READMEs and examples separately.
 
-The external-link check serves the rendered site on loopback and follows its
-page navigation, including outbound URLs. Checking raw Markdown does not follow
-Markdown links. Serving the site also resolves directory links to index pages,
-instead of crawling the output directory as a file listing.
+Documentation CI also runs `npm ci` and `npm audit --audit-level=low` before
+`make docs-live-fast`. Run both npm commands when reviewing the root lock.
+The [Promptfoo SDK test](../security/dependency-audit.md#restricted-evaluator-images)
+uses a separate lock and audit.
+
+The external-link check serves the rendered site on loopback and follows
+navigation links, including outbound URLs. Directory links resolve to index
+pages as they do on the published site.
 Canonical URLs use the published `latest/` directory. The weekly documentation
 job runs this check; to run it on a branch manually:
 

@@ -1,8 +1,8 @@
 # CI integration
 
-The InvarLock evidence-gate action verifies one immutable evidence pack against
-verifier-controlled anchors, writes a separately signed receipt, renders the
-authenticated report, and uploads the review material as one workflow artifact.
+Use the InvarLock evidence gate to check a native evidence pack against
+verifier-controlled inputs. A successful check produces a signed receipt
+and an HTML report. A failed check follows a separate upload path.
 
 > **User guide**
 >
@@ -23,10 +23,10 @@ The action runs the same public transactions documented by the
    supplied artifact identities, schedule, policy, runtime digests, and
    evidence-signer fingerprint plus the normalized-request digest required for
    GGUF evidence, then writes a verifier-signed receipt.
-2. `invarlock report EVIDENCE --html PATH --explain` authenticates the bundle
-   and writes a report without changing the evidence.
-3. The action uploads the evidence directory, verification JSON, signed
-   receipt, and HTML report. It never uploads the verifier private key.
+2. Only after verification exits `0`, `invarlock report EVIDENCE --html PATH --explain`
+   renders the report without changing the evidence.
+3. The action selects the [upload contents](#outputs-and-status) by verifier
+   exit status. It never uploads the verifier private key.
 
 This action and its deployment consumer are native pack-v1 integrations.
 Captured packs and judge evidence use different trust and receipt contracts;
@@ -77,8 +77,7 @@ GitHub Actions secret. Store the expected artifact, schedule, runtime, and
 evidence-signer anchors as protected environment variables or retrieve them
 from an independently managed approval system.
 
-Pin the action to a pinned InvarLock commit rather than a mutable branch.
-Replace `PINNED_INVARLOCK_COMMIT` with its full commit SHA.
+Replace `PINNED_INVARLOCK_COMMIT` with the full SHA of the reviewed InvarLock commit.
 
 The example selects Ubuntu 26.04 explicitly to avoid an automatic operating-system
 upgrade through the moving `ubuntu-latest` label. This pins the OS release, not
@@ -209,8 +208,7 @@ reports/invarlock/
 └── verification.result.json
 ```
 
-The uploaded artifact contains those files plus the submitted evidence
-directory. Their roles remain distinct:
+A successful review uploads these files and the submitted evidence directory.
 
 | Output | Authority |
 | --- | --- |
@@ -219,20 +217,15 @@ directory. Their roles remain distinct:
 | `verification.receipt.json` | Verifier-signed decision and independent anchors |
 | `evidence.html` | Reproducible HTML report; not an acceptance record |
 
-Verification JSON is written even when the verifier returns nonzero. On exit 0,
-the action renders the report and uploads the evidence, verification JSON,
-signed receipt, and HTML. On a nonzero exit, it skips rendering and uploads only
-the verification JSON under the artifact name ending in `-verification-failure`.
-A rejection receipt may exist locally but is not included in that failure upload.
-With the default `fail-on-verify: true`, any nonzero verification result fails
-the job after artifact collection. Automation must require job success and
-validate the signed receipt; it must not infer acceptance from HTML or artifact
-upload success.
+If verification exits nonzero, the action skips rendering. Only the verification
+JSON is eligible for upload under the name ending in `-verification-failure`.
+An unsafe path layout prevents upload. A rejection receipt can exist locally
+without being included in the failure artifact.
 
-The verification action writes the signed receipt and selected review
-artifacts. Downstream systems consume the verified JSON and validate the signed
-receipt through the
-[Python API](../reference/api-guide.md#verify-a-signed-receipt).
+With the default `fail-on-verify: true`, a nonzero verifier exit fails the job
+after artifact collection. Require job success and
+[validate the signed receipt](../reference/api-guide.md#verify-a-signed-receipt)
+before deploying. An uploaded artifact alone cannot establish acceptance.
 
 ## Trust and secret handling
 

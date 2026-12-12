@@ -44,6 +44,48 @@ def captured_inputs(tmp_path):
     return path
 
 
+@pytest.mark.parametrize("attached", [False, True])
+def test_receipt_state_does_not_depend_on_display_text(tmp_path, monkeypatch, attached):
+    from invarlock import report_facts
+
+    original = report_facts.generated_facts
+
+    def reworded(view):
+        return tuple(
+            (
+                key,
+                "Recipient check pending."
+                if key == "Recipient verification"
+                else value,
+            )
+            for key, value in original(view)
+        )
+
+    monkeypatch.setattr(report_facts, "generated_facts", reworded)
+    out = tmp_path / "handoff"
+    build_client_review(
+        REFERENCE / "evidence",
+        context_path=context(tmp_path),
+        output=out,
+        retained_receipt=REFERENCE / "verification.receipt.json" if attached else None,
+    )
+    manifest = json.loads((out / "package-manifest.json").read_text())
+    assert manifest["recipient_verification"] == "not_performed"
+    assert manifest["historical_receipt"] == (
+        "unverified_attachment" if attached else "not_supplied"
+    )
+    assert not (out / "verification-snapshot.json").exists()
+    expected = (
+        "Not authenticated by packaging"
+        if attached
+        else "No historical receipt supplied."
+    )
+    for name in ("brief.html", "brief.md", "review.html"):
+        text = (out / name).read_text()
+        assert expected in text
+        assert "checked against independent expectations" not in text
+
+
 def test_public_authenticated_rejection_is_not_acceptance(tmp_path):
     inputs = captured_inputs(tmp_path)
     values = json.loads(inputs.read_text())
@@ -259,6 +301,12 @@ def test_family_receipts_keep_their_scope(
     )
     snapshot = json.loads((out / "verification-snapshot.json").read_text())
     assert snapshot["accepted"] is not reject
+    manifest = json.loads((out / "package-manifest.json").read_text())
+    assert manifest["historical_receipt"] == "authenticated_snapshot"
+    for name in ("brief.html", "brief.md", "review.html"):
+        text = (out / name).read_text()
+        assert "checked against independent expectations" in text
+        assert "Not authenticated by packaging" not in text
     if family == "evidence_set":
         assert "no signed joint attestation" in snapshot["mode"]
     assert "PRIVATE KEY" not in (out / "verification-snapshot.json").read_text()

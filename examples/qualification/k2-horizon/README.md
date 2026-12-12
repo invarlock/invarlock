@@ -13,14 +13,18 @@ and paid GPU capture, then shows how a recipient checks the captured results.
 > for CPU preparation; a reviewed, immutable runtime image and an approved
 > compute budget before GPU execution.
 
-All five configurations are **candidates, not qualified**. Separate historical
-[prompt comparisons](retained-results.md) retain completed captured studies,
-including regressions and insufficient evidence. They do not qualify the
-maintained runtime or the checkpoint-pair protocol described here. The harness
-can prepare and test this protocol on a CPU. The restricted runtime source excludes the
-optional dependency finding recorded in [runtime readiness](runtime-readiness.json).
-Do not provision GPU time until the exact image passes its build, dependency,
-and native-import checks. Actual GPU startup is the first bounded preflight.
+**All five configurations still require qualification.** You can prepare the
+protocol and test it with CPU fixtures. The [retained prompt studies](retained-results.md)
+compared prompts on the same checkpoint. They cannot qualify a checkpoint
+change or the runtime used to measure it.
+
+The [earlier readiness record](runtime-readiness.json) describes a blocked
+204-package resolution. The [maintained lock](../../../requirements/workflows/k2-campaign-py312.txt)
+has 203 packages after [removing `orjson`](source-review.md). Inspect the
+[exact image review](#finalize-the-exact-image)
+for installed Python and OS findings. A clean lock scan alone cannot authorize
+GPU use. Complete the image build, native import checks and security review
+before provisioning GPU time.
 
 This route uses SGLang's native K2 implementation to generate responses and
 InvarLock's public evaluation interface to compare the captures. A signed result
@@ -165,9 +169,11 @@ not run model inference. Keep all downloaded artifacts and the prepared context
 for later image finalization.
 
 The source helper authenticates the complete SGLang archive before extraction.
-It changes only the optional Outlines dependency and its two backend modules;
-selecting either excluded operation raises an explicit error. Native K2 code,
-reasoning parsing, and the HTTP interface retain their reviewed bytes.
+It removes the optional Outlines backend and the `orjson` dependency.
+Selecting either excluded grammar operation raises an explicit error.
+The restricted HTTP path uses a hash-pinned JSON helper. Review its
+[scope and limitations](source-review.md#source-derivation-and-runtime-gate)
+alongside the upstream and derived file hashes before relying on a build.
 
 ```bash
 curl --fail --location --output sglang-source.tar.gz \
@@ -282,7 +288,7 @@ produce a ready runtime receipt.
 ### Finalize the exact image
 
 The finalization command reconstructs the prepared inputs, checks the exact local Docker
-image ID, observes the installed 204-package lock plus SGLang and InvarLock,
+image ID, observes the installed 203-package lock plus SGLang and InvarLock,
 and runs the native CPU probe without network access, root privileges, or a
 writable image filesystem. It creates a fresh output directory and never
 replaces previous evidence. Start with the CPU observation:

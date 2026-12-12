@@ -235,9 +235,10 @@ The following source-bound canary and readiness targets are maintainer and
 runtime-release controls. Ordinary `evaluate`, `verify` and `report` use does
 not require these targets, a retained reference study, or a Git checkout.
 
-For release qualification, first use `runtime-qualification-canary` or the
-provider's `qualify-canary` target to run one representative, strictly verified
-transaction through the exact image digest. Retain that canary's evidence,
+Start with `make runtime-qualification-canary` for one representative
+transaction through the exact image digest. Follow the
+[runtime qualification steps](../user-guide/runtime-providers.md) for the
+required source, image and verifier inputs. Retain that canary's evidence,
 signed receipt, and verifier-owned trust profile. The maintained readiness and
 evidence targets reverify all three and reject a canary bound to another image.
 Changing the image digest requires a new signed canary.

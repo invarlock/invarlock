@@ -1,143 +1,105 @@
-# Runnable integrations
+# Find your integration
 
-Use these examples to compare an actual model change, connect a runtime, or
-bring an evaluator's per-record results into a signed InvarLock comparison.
-Start with the table below to choose the operation and hardware you need.
-The model examples download or create artifacts and execute real inference;
-SPDX checks a small metadata fixture, and ModelKit verifies an existing handoff.
+Already have per-case results? [Import them](../captured-results/README.md)
+without running the models again. To collect new results, choose a guide
+below and check its hardware and key requirements before starting.
 
-The launchers live in this checkout. They are not additional installed CLI
-commands. Native model examples use InvarLock runtime providers; the Harness,
-Inspect and OpenAI Evals examples execute upstream evaluators in containers and
-import their complete records through the native evidence contract. LM
-Evaluation Harness and Inspect AI also have retained signed transactions you
-can verify without running a model.
+## Work offline
 
-The evaluator transaction contracts, native adapters, and bounded result
-transfer helper are example-owned support under
-`examples/integrations/evaluator_transaction/`. They are not evaluator plugins
-or part of InvarLock's installed evaluator-neutral API. Each signed evaluator
-launcher also removes the exact temporary base and child image tags it created
-after the journey, including when a retained workspace is requested.
+- [Inspect saved evaluator runs](../evaluator-qualification/signed-transactions/README.md)
+  from LM Evaluation Harness and Inspect AI.
+- [Check a ModelKit handoff](modelkit-handoff/README.md) with
+  `python examples/integrations/modelkit_handoff.py --request recipient.json`.
+  Supply the model directories, evidence and recipient policy.
+- [Inspect an SPDX 3.0.1 AI observation](spdx-ai-observation/README.md) with
+  `make example-spdx-ai-observation`. This CPU fixture checks metadata mapping.
+  It cannot establish SPDX conformance or acceptance.
 
-For an evaluator workflow that already runs elsewhere, save its original per-case
-SDK results as JSON and use `adapter: evaluator-native-json` in the
-[captured-results journey](../captured-results/README.md). Dedicated mappings
-cover all 19 maintained ecosystems through the same evaluation, verification and
-reporting interface. Keep your evaluator environment separate; the recipient
-needs only core InvarLock, with no evaluator SDK or account. The
-[native shape recipes](../evaluator-qualification/maintained/CAPTURE.md#dedicated-native-shapes)
-show the required SDK fields, result tables and per-case wrappers.
+## Run a model or evaluator
 
-When dependencies permit co-installation, `invarlock.engine.export_evaluator_result`
-is an optional convenience for SDK objects and writes an envelope for
-`adapter: evaluator-json`. Both routes preserve the same native facts. Preserve
-independently planned IDs, actual model/source identities and metadata slices;
-optional numeric metrics require explicit recorded-score provenance.
-`capture_evaluator_run` remains the public route for explicitly mapped canonical
-records.
+These targets download or create artifacts and run real inference.
+They run from this checkout. Follow the [shared setup](#before-running-a-model-example)
+and open the guide for the full command, including required arguments.
 
-Captured comparisons can select InvarLock exact match, normalized NLL or judge
-scoring when the required facts are available. Explicit projections preserve
-structured task inputs, typed likelihoods bind actual reference measurements,
-and judge evidence retains complete calls under the declared recipe. An aggregate
-score cannot supply missing cases or establish any of these measurements.
-The [Mistral 7B sentinel](evaluator-live/references/mistral-7b-sentinel/README.md)
-retains real two-model execution across all 19 profiles and independently
-replayable results for all three scorers. The smaller
-[Harness likelihood control](../captured-results/references/harness-likelihood/README.md)
-retains six same-model CPU pairs. Both are separate from the native signed OCI
-profiles listed below.
-
-The [priority workflow reference](evaluator-live/references/priority-workflows/README.md)
-adds 64-case local comparisons, controlled HTTP-service comparisons and live judge
-stop/resume and budget checks for Inspect, Harness, Promptfoo and Langfuse. It
-preserves policy rejections and insufficient-evidence outcomes alongside the
-independently verified results.
-
-| Integration | Command | Execution |
+| Integration | Make target | What runs |
 | --- | --- | --- |
-| [Hugging Face Transformers](hf-transformers/) | `make example-hf-transformers` | Qwen3.5-0.8B checkpoint and an explicit behavioral derivative |
-| [Hugging Face vision-text](hf-vision-text/) | `make example-hf-vision-text` | Qwen2-VL 2B and 7B checkpoints on an authenticated four-color image fixture |
-| [Hugging Face PEFT](peft-lora/) | `make example-peft-lora` | Qwen3.5-0.8B LoRA training, save/reload, and merge |
-| [TorchAO](torchao-int8/) | `make example-torchao-int8` | Qwen3.5-0.8B INT8 weight-only quantization and a materialized checkpoint |
-| [GGUF with llama.cpp](gguf-llama-cpp/) | `make example-gguf-llama-cpp` | Official Qwen3.5-0.8B Q8 GGUF and an authenticated Q5 derivative |
-| [BF16-to-GGUF deployment](gguf-deployment/) | `make example-gguf-deployment` | Closed Qwen3.5 9B, Qwen3.8 27B, and Ministral 3 8B profiles executed through Transformers/CUDA and derived Q5_K_M GGUFs through llama.cpp/CPU |
-| [SPDX 3.0.1 AI observation](spdx-ai-observation/) | `make example-spdx-ai-observation` | CPU-only mapping of one canonical AI document into the existing authenticated observation boundary; no SPDX conformance or acceptance claim |
-| [ModelKit recipient handoff](modelkit-handoff/) | `python examples/integrations/modelkit_handoff.py --request recipient.json` | Offline package/content binding, evidence replay, and current recipient acceptance against actual model directories |
-| [LM Evaluation Harness](lm-evaluation-harness/) | `make example-lm-evaluation-harness` | Real upstream per-record output across compact CPU and retained CUDA profiles |
-| [Inspect AI](inspect-ai/) | `make example-inspect-ai` | Native Inspect Task/scorer execution across compact CPU and retained CUDA profiles |
-| [OpenAI Evals](openai-evals/) | `make example-openai-evals` | CPU, example-owned OpenAI Evals Match adapter; no retained signed transaction |
-| [TensorRT-LLM](tensorrt-llm/) | `make example-tensorrt-llm` | Linux, Docker, two compatible CUDA GPUs, and a Qwen3-0.6B compatibility fixture for the pinned runtime |
+| [Hugging Face Transformers](hf-transformers/README.md) | `make example-hf-transformers` | A Qwen3.5-0.8B checkpoint and a modified version |
+| [Hugging Face vision-text](hf-vision-text/README.md) | `make example-hf-vision-text` | Qwen2-VL 2B and 7B on four color images |
+| [Hugging Face PEFT](peft-lora/README.md) | `make example-peft-lora` | LoRA training, reload and merge |
+| [TorchAO](torchao-int8/README.md) | `make example-torchao-int8` | INT8 weight quantization and checkpoint comparison |
+| [GGUF with llama.cpp](gguf-llama-cpp/README.md) | `make example-gguf-llama-cpp` | Qwen3.5-0.8B Q8 and a Q5 derivative |
+| [BF16 to GGUF](gguf-deployment/README.md) | `make example-gguf-deployment` | Transformers on CUDA and llama.cpp on CPU for selected 8B, 9B and 27B profiles |
+| [TensorRT-LLM](tensorrt-llm/README.md) | `make example-tensorrt-llm` | Qwen3-0.6B engines on Linux with Docker and two compatible CUDA GPUs |
+| [LM Evaluation Harness](lm-evaluation-harness/README.md) | `make example-lm-evaluation-harness` | Per-case outputs from the upstream evaluator |
+| [Inspect AI](inspect-ai/README.md) | `make example-inspect-ai` | A native Inspect task and scorer |
+| [OpenAI Evals](openai-evals/README.md) | `make example-openai-evals` | CPU Match adapter with no retained signed transaction |
+
+## Import from an existing evaluator
+
+Use `adapter: evaluator-native-json` for [supported SDK exports](../evaluator-qualification/maintained/CAPTURE.md#dedicated-native-shapes).
+With compatible dependencies, `invarlock.engine.export_evaluator_result`
+can also convert SDK objects for `adapter: evaluator-json`. Use
+`capture_evaluator_run` for explicitly mapped records. The recipient needs
+only core InvarLock to verify the result offline.
+
+Keep the planned case IDs, actual model and source identities, slices and
+per-case records. An aggregate score alone cannot reproduce exact matches,
+reference likelihoods or judge ratings. Record the provenance of any
+additional numeric metrics.
+
+Compare the [six-pair Harness check](../captured-results/references/harness-likelihood/README.md)
+with the [two-model Mistral run](evaluator-live/references/mistral-7b-sentinel/README.md)
+across 19 evaluator profiles. The [priority workflows](evaluator-live/references/priority-workflows/README.md)
+include local and HTTP comparisons, judge budget and restart checks, policy
+rejections and insufficient-evidence outcomes.
 
 ## Before running a model example
 
-Run commands from a clean, committed repository root with Git, Make, Python 3.12
-or newer, and `uv` available. The Make targets select the repository's locked
-dependencies. You also need the container engine and hardware specified by the
-chosen page, network access for initial downloads/builds, and space for model
-snapshots and image layers. A successful package installation alone does not
-establish that the selected model fits your hardware.
+Start at a clean, committed repository root with Git, Make, Python 3.12+ and
+`uv`. Use the specified container engine and hardware. Allow network access
+for initial downloads and builds, and space for snapshots and image layers.
 
-Paths under `/secure` in the commands are placeholders. Replace them with real
-paths to Ed25519 PEM keys and a new trust-root directory outside the workspace.
-The evidence key signs the evaluation pack; the separate verifier key signs the
-recipient's replay result. Evaluator bridges also use a builder key to sign the
-runtime image identity and its matching public key to check that signature.
-Choose a new trust root and workspace for each invocation.
+Keep keys and a fresh trust directory outside the workspace. Replace the
+`/secure` placeholders with real paths to Ed25519 PEM files. Use a new workspace
+and trust directory for each run. Avoid symlinks in all path components.
+On macOS, use the resolved temporary directory because `/tmp` is a symlink.
 
-The maintained evaluator commands require caller-owned Ed25519 evidence,
-verifier, and builder key material plus a new trust-root directory. Keep the
-builder private key for image construction and provide only its public key to
-completion. Keep all keys and the trust root
-outside the transaction workspace, for example:
+- The evidence key signs the comparison. A separate verifier key signs the receipt.
+- Harness, Inspect and OpenAI Evals also need a builder key pair for the runtime
+  image. Keep the private key for image construction. Use the public key to
+  check the signature at completion.
+
+For example, the Inspect launcher takes all three key roles.
 
 ```bash
 make example-inspect-ai EXAMPLE_ARGS="--evidence-signing-key /secure/keys/evidence.pem --verifier-signing-key /secure/keys/verifier.pem --builder-signing-key /secure/keys/builder.pem --builder-public-key /secure/keys/builder-public.pem --trust-root /secure/trust/inspect-ai"
 ```
 
-Use a path whose directory components are not symlinks. On macOS, use the
-resolved system temporary directory rather than the `/tmp` alias, which is
-rejected because it is a symlink. Production keys and trust roots belong in
-the operator's protected storage.
+Keep all required arguments when adding flags to `EXAMPLE_ARGS`. For a
+specific GPU, supported checkpoint examples accept `--runtime-device cuda:1`.
+The evaluator bridges use `--device cuda:1` where supported. The signed
+evaluator commands never use `--ephemeral-trust-root`. That option is for
+disposable demonstrations on supported workers.
 
-Apply the evidence, verifier, and trust-root options to the Hugging Face, PEFT,
-TorchAO, vision-text, GGUF, and prepared TensorRT-LLM commands. The three
-signed evaluator commands additionally require the builder signing/public-key
-pair shown above. `--ephemeral-trust-root` is an
-explicit disposable-demo escape hatch for legacy workers; it is not an
-acceptance workflow and is never used by the signed evaluator bridge.
+The evaluator launchers rerun the evaluator in the inspected image at
+completion. They retain the upstream records and remove the temporary image
+tags they created, even when retaining the workspace. Their adapters live in
+`examples/integrations/evaluator_transaction/` and are separate from the
+installed Python API.
 
-Completion reruns each evaluator inside the inspected, source-bound image and
-retains the upstream per-record outputs in signed provenance. Prepared worker
-outputs are never authoritative.
-
-All maintained commands obtain or create their artifacts and complete the transaction
-from a clean committed checkout. The TensorRT-LLM showcase builds its engines
-on the selected compatible GPUs and authenticates the resulting engine identities; it does
-not assume that independently compiled engine bytes will be identical. The
-first-party runtime providers also expose conformance and real-model
-qualification commands beside their implementations in the core package.
-
-The GPU-backed checkpoint examples accept `--runtime-device cuda:1` when several
-accelerators are available. The three evaluator bridges use `--device cuda:1`
-instead. Append optional flags to the full `EXAMPLE_ARGS` value shown on each
-page; replacing it with only a workspace or device flag drops the required key
-and trust-root arguments.
+TensorRT-LLM builds engines on the selected GPUs and authenticates the resulting
+bytes. Independently compiled engines may differ.
 
 ## Check the result
 
-Successful model journeys print the workspace and the evidence, verification
-receipt, and HTML report paths. Keep the complete evidence directory immutable
-and retain the separate receipt and recipient trust inputs. The HTML report
-explains the measured comparison; the independent verification result tells you
-whether that evidence met the selected policy under those trust inputs.
+Keep the immutable evidence directory, separate receipt and reviewer trust
+inputs. The HTML report explains the result. Verification checks the evidence
+against the reviewer's expectations.
 
-An authentic comparison can fail its policy. Where an evaluator page documents
-`--allow-policy-fail`, that flag retains the rejection for inspection; it does
-not change the verdict or permit an integrity failure. If preparation or a
-worker fails, fix the reported prerequisite and use new output paths. None of
-these small fixtures establishes quality for your deployment workload.
+A comparison can fail its policy even when the evidence is authentic. Where
+supported, `--allow-policy-fail` preserves a rejection for inspection. It
+cannot override the decision or an integrity failure. After a setup or worker
+failure, fix the cause and use fresh output paths.
 
-The root `make example-evidence-handoff` command runs accepted, policy-rejected,
-and tampered evidence through separately signed verification.
+To try acceptance, policy rejection and tampering with local fixtures,
+follow the [offline handoff](../README.md#try-an-offline-handoff) instructions.

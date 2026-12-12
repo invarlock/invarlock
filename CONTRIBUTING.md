@@ -1,25 +1,13 @@
 # Contributing to InvarLock
 
-Thank you for improving InvarLock. The runtime transaction executes or imports
-paired model evaluations:
+Start with the [CPU quickstart](examples/quickstart/README.md) to verify a
+retained comparison and render a report without running a model. For existing
+evaluator exports, follow the [captured-results guide](docs/user-guide/captured-results.md).
 
-```text
-invarlock evaluate request.yaml
-invarlock verify evidence/
-invarlock report evidence/
-```
-
-The `invarlock evaluate`, `invarlock verify`, and `invarlock report` commands
-run or import native comparisons with exact-match, normalized-NLL or judge scoring,
-compare captured evaluator exports, and replay imported judge measurements.
-They apply the corresponding policy
-and verify signed evidence. Use `invarlock --help` for these workflows;
-`invarlock evaluate --help` describes controlled execution or import, including
-the optional run-mode resource profile.
-See the [captured-results guide](docs/user-guide/captured-results.md).
-Changes should make these workflows easier to understand, safer to execute,
-or easier to verify. Preserve the distinct assurance meaning of each evidence
-format.
+Keep the responsibilities of the three commands distinct. `invarlock evaluate`
+produces evidence, `invarlock verify` checks it against independent inputs and
+`invarlock report` presents the result. Preserve the assurance limits of each
+evidence format.
 
 ## Branches and release promotion
 
@@ -35,10 +23,8 @@ matching main ruleset requirement.
 
 InvarLock requires Python 3.12 or newer. Use Python 3.13 to match the main CI
 jobs; Python 3.12 has a separate minimum-version gate. Hosted Linux CI and release
-workflows select Ubuntu 26.04 explicitly. This avoids following automatic OS changes
-when GitHub [moves the `ubuntu-latest` label](https://github.blog/changelog/2026-09-17-ubuntu-26-generally-available-and-latest-migration/)
-between October 19 and November 19, 2026. The OS label does not freeze runner image
-updates or preinstalled tools.
+workflows select Ubuntu 26.04 explicitly. The OS label fixes the Ubuntu release.
+Runner images and preinstalled tools can still change.
 
 Hosted jobs use the runner's temporary directory on disk because Ubuntu 26.04 can
 mount `/tmp` as a quota-limited RAM disk; see the
@@ -68,27 +54,21 @@ uv sync --locked --group dev --group runtime-test
 npm ci
 ```
 
-Install `uv` for lock, distribution, and dependency-audit targets; CI currently
-uses version `0.13.4`. Workflow changes also require the CI-pinned `actionlint`
-version and ShellCheck on `PATH`. A newer local linter can miss issues reported
-by the pinned version.
-The exact label entry in `.github/actionlint.yaml` lets the pinned linter recognize
-Ubuntu 26.04 while its upstream runner list catches up. GitHub still selects its
-hosted image from `runs-on`.
-With Go installed:
+The bootstrap verifies and builds the hardened Accelerate wheel in
+`runtime/wheels`. Repository runtime groups use that wheel. Keep `uv` on
+`PATH` for lock, distribution and dependency checks. Maintainer tools use
+dependency groups. Published extras contain only optional product features.
+
+For workflow changes, install ShellCheck and the same `actionlint` version as
+CI. With Go installed, run the following command and add Go's binary directory
+to `PATH`.
 
 ```bash
-python -m pip install --require-hashes -r requirements/workflows/pip-bootstrap.txt
-python -m pip install uv==0.13.4
 go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
 ```
 
-The bootstrap verifies and builds the pinned hardened Accelerate wheel in
-`runtime/wheels`. Repository runtime groups use that wheel. Maintainer tools are installed through
-dependency groups; published extras contain only optional product features.
-
-Add Go's binary directory to `PATH`. These tools are not installed by the
-Python development dependency group.
+The label entry in `.github/actionlint.yaml` lets the linter recognize Ubuntu
+26.04. The workflow's `runs-on` setting selects the hosted image.
 
 For the Linux x86_64 CI dependency setup on Ubuntu 26.04, create a separate Python 3.13
 environment and run:
@@ -263,60 +243,32 @@ closures; `pip check` verifies compatibility with the other test dependencies.
 Use the matching `py312` lock for Python 3.12. The installed-SDK smoke gate
 uses a separate environment, so its execution does not contribute coverage.
 
-The complete coverage gate requires Linux descriptor execution. On another
-operating system, run the relevant portable target such as `make
-coverage-examples`, and report the full Linux result from CI separately.
-CI splits examples across seven groups balanced using retained test timings,
-alongside separate core and capacity groups, support-tooling and runtime jobs.
-Each test belongs to one group. Parallel test workers rebalance pending work
-using pytest-xdist's work-stealing scheduler; worker counts and selected cases
-remain unchanged. The required `coverage` gate combines
-all eleven successful measurements and enforces the existing domain, per-file and
-aggregate branch thresholds. Missing, failed or mismatched measurements cannot
-pass. Test timing reports are retained with each group's coverage data. Release
-promotion branches are checked through their pull requests; main/staging pushes,
-release tags and scheduled security scans retain their separate checks.
+### Reading CI results
 
-Minimum-Python tests use ten groups with the same marker policy as before.
-Their comparison group retains the integration parity paths, which the existing
-integration exclusion deselects. Coverage runs those parity cases in its own
-unrestricted group. Each Python version also requires the dedicated evaluator
-parity gate.
+The complete coverage gate needs Linux descriptor execution. On other systems,
+run a portable target such as `make coverage-examples` and report the Linux CI
+result separately. Local `make verify-fast` includes behavioral tests. In
+[standard CI](.github/workflows/ci.yml), check the jobs behind each result.
 
-The `verify-fast` CI result requires all three parallel jobs to succeed:
-`verify-checks` runs repository checks, captured-evaluation journeys and the
-50,000-record signed-recipient case without tracing; `verify-packages` runs
-distribution and installed-SDK checks; `evaluator-parity` runs all dedicated
-evaluator profiles with an isolated installed recipient. A failure,
-cancellation or skip in any job fails the aggregate. Its success is also
-required by the coverage gate. Reporting uses a separate hash-pinned core and
-coverage-tool environment, retaining every domain, per-file and branch check.
-The heavy standard-CI jobs install the same hash-pinned dependencies with the
-pinned uv installer, targeting the selected Python interpreter and compiling
-bytecode. Hardened-wheel authentication, first-party wheel builds and pip
-installation, SDK dependency checks and all validation commands remain in place.
-The uv action's cross-run cache is disabled; downloads can be reused within a job.
-Main CI and pre-commit install their pinned environments directly. They avoid
-transferring the shared multi-gigabyte pip cache, whose restore exceeded account
-egress limits and delayed jobs before their checks could start.
-Pre-commit retains its separate hook-environment cache and runs every hook.
-Python 3.13 behavioral tests run under coverage;
-the separate Python 3.12 suite checks the minimum supported interpreter. Local
-`make verify-fast` still includes its behavioral tests. Minimum-Python tests use
-the ten groups described above, with their existing marker policy, and run concurrently with
-installed-package checks and a separate Python 3.12 evaluator-parity job.
-The required `minimum-python` result rejects a failure, cancellation or skip in
-any group.
+| Required result | What must pass |
+| --- | --- |
+| `verify-fast` | `verify-checks` for repository and captured workflows, `verify-packages` for distributions and SDKs, and `evaluator-parity` for installed recipients |
+| `minimum-python` | Python 3.12 test groups, installed packages and evaluator parity |
+| `coverage` | `verify-fast`, all Python 3.13 coverage groups and the combined domain, file and branch thresholds |
 
-The release workflow runs the measured tests once. Separate supplemental tests
-cover the slow or integration-marked core cases outside routine coverage; docs,
-static checks and installed-artifact qualification remain separate gates.
-Moving fast capacity cases to their own group does not remove the slow capacity
-cases from supplemental release validation.
+A failed, cancelled or skipped prerequisite cannot satisfy its aggregate check.
+Coverage groups run disjoint tests and retain timings with the measurements.
+The minimum-Python suite filters out integration tests, while coverage runs the
+integration parity cases in their own group. Both interpreters also exercise
+the dedicated evaluator parity job.
 
-The 12,000-record capacity case remains under subprocess branch coverage. Both
-capacity cases retain the same assertions and watchdog; the large case is
-classified as slow and is also included in `make verify`.
+The 12,000-record case runs under subprocess branch coverage. The 50,000-record
+signed-recipient case runs without tracing in `verify-checks` and is marked
+slow for `make verify`. Release validation runs the measured tests once and adds
+slow and integration cases outside routine coverage.
+
+Standard CI installs the hash-pinned Python dependencies directly, with the
+cross-run uv cache disabled. Pre-commit caches its hook environments separately.
 
 Coverage includes newly added example launchers: successful execution in a
 separate smoke job does not collect their branch coverage. Add meaningful

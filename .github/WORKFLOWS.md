@@ -26,13 +26,14 @@ Workflow YAML is linted with `make workflow-lint`.
   separate SDK-free installed recipients, exercising all three scorers and both
   import routes without model or service calls. Its jobs run for capture and
   recipe changes and for shared scorer, report, contract or recipient-dependency
-  changes that can affect these journeys, or by explicit dispatch. The ordinary
-  distribution jobs also exercise all 114 native-shape
-  evaluator/scorer/import-route journeys.
+  changes that can affect these journeys, or by explicit dispatch.
+- The Python 3.12 and 3.13 parity jobs in [CI](workflows/ci.yml) check all 114
+  combinations of evaluator, scorer and import route against installed wheels.
+  Full verification and release validation also replay the retained campaigns.
 
-Python dependency caches use each job's installed workflow locks as their keys.
-When adding an installation step or locked environment, include its lockfile in
-that job's `cache-dependency-path`.
+If a job caches Python dependencies, include every workflow lockfile it
+installs in `cache-dependency-path`. Update that list when adding an
+installation step or locked environment.
 
 ## Documentation
 
@@ -49,8 +50,12 @@ that job's `cache-dependency-path`.
 ## Security and release
 
 - `codeql.yml` analyzes the complete core distribution and maintained scripts.
-- `supply-chain-pr.yml` audits the core and Hugging Face install surfaces and
-  scans the pull-request delta for secrets.
+- [`supply-chain-pr.yml`](workflows/supply-chain-pr.yml) first audits the
+  [maintained dependency locks](../docs/security/dependency-audit.md). It then
+  scans commits in the pull request for secrets and audits the installed core
+  and Hugging Face environments. If the lock audit fails, start with the
+  `supply-chain-pr-cve-audit` artifact. A skipped installation check gives no
+  result for that environment.
 - `scorecards.yml` publishes OpenSSF Scorecard results.
 - `secret-history.yml` is the scheduled full-history secret scan.
 - `main-branch-guard.yml` supplies the required `release-branch` check for every
@@ -68,9 +73,9 @@ that job's `cache-dependency-path`.
   bootstrap runs cannot publish documentation. A manual run with publication
   disabled and a candidate version exercises the Linux release gates without
   creating or moving a tag.
-  Six disjoint coverage shards run alongside artifact, integration and security
-  validation. The coverage reports are combined and enforced before a tagged
-  candidate can be attested.
+  The [release workflow](workflows/release.yml) divides the tests into
+  non-overlapping groups. It combines their coverage reports and enforces the
+  thresholds before attesting a tagged candidate.
 
 The release workflow builds, validates, attests, and publishes one Python
 distribution: `invarlock`. Judge collection, diagnostics, and all maintained
@@ -112,9 +117,9 @@ source authentication and installed-wheel procedure.
 
 ## Dependency updates
 
-Dependabot version updates target `staging/next`. Security updates opened
-against the default branch are blocked until the equivalent change has passed
-through the integration branch.
+Dependabot version updates target `staging/next`. If a security update targets
+`main`, land the equivalent fix on `staging/next` and promote it through a
+release branch. A Dependabot branch cannot pass the `release-branch` check.
 
 The Python configuration uses the `uv` ecosystem to update `pyproject.toml` and
 `uv.lock` together, following the [uv integration guide](https://docs.astral.sh/uv/guides/integration/dependabot/).

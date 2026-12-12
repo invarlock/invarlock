@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 
 from invarlock.cli.app import app
 from invarlock.client_review import ClientReviewError, build_client_review
+from invarlock.client_review_presentation import verification_guide
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = ROOT / "examples/captured-results/references/mistral-7b-likelihood"
@@ -86,8 +87,43 @@ def test_package_retains_evidence_receipt_context_and_separate_pending_decision(
     assert "invarlock verify ./evidence" in guide
     assert '--trust-profile "$TRUST_PROFILE"' in guide
     assert "outside this package" in guide
-    assert "Exit 7" in guide and "rejection" in guide
     assert "harness_model_handoff.py" not in guide
+
+
+@pytest.mark.parametrize("html", [False, True], ids=["markdown", "html"])
+@pytest.mark.parametrize(
+    ("kind", "outcome", "failure"),
+    [
+        (
+            "runtime",
+            "policy rejected the comparison",
+            "Exit 4 indicates a format error. Exit 6 indicates an integrity failure",
+        ),
+        (
+            "captured",
+            "insufficient evidence",
+            "Exit 4 indicates a structural or contract error. "
+            "Exit 6 indicates a binding or source integrity failure",
+        ),
+        ("judge", "advisory", "Exit 4 means verification failed"),
+        (
+            "evidence_set",
+            "Both components verified",
+            "Exit 4 means verification failed. Check authentication, replay and shared input identity",
+        ),
+    ],
+    ids=["runtime", "captured", "judge", "evidence_set"],
+)
+def test_verification_guide_separates_nonacceptance_from_failure(
+    kind, outcome, failure, html
+):
+    guide = verification_guide(kind, version="1.0.0", decision="pass", html=html)
+    assert "Exit 0 confirms acceptance under your inputs" in guide
+    assert "It grants no release approval" in guide
+    assert "Exit 7 means verification completed without acceptance" in guide
+    assert outcome in guide
+    assert failure in guide
+    assert "failed integrity or replay checks" not in guide
 
 
 @pytest.mark.parametrize("family", ["native", "judge", "combined"])
@@ -349,14 +385,17 @@ def test_plain_language_summary_is_attributed_escaped_and_separate_from_evidence
     for suffix in ("html", "md"):
         for name in ("brief", "review"):
             text = (output / f"{name}.{suffix}").read_text()
-            assert "Summary by the review author" in text
+            assert "Decision rationale" in text
+            assert "Summary by the review author" not in text
+            assert "In plain language" not in text
+            assert json.loads(ctx.read_text())["byline"] in text
             assert "Pending owner decision" in text
             assert "Policy not met" in text
             assert "<not production traffic>" not in text
             assert all(value in unescape(text) for _, value in summary)
         brief = (output / f"brief.{suffix}").read_text()
-        assert brief.index("Next action") < brief.index("In plain language")
-        assert brief.index("Results at a glance") < brief.index("In plain language")
+        assert brief.index("Next action") < brief.index("Decision rationale")
+        assert brief.index("Results at a glance") < brief.index("Decision rationale")
         technical = (output / f"technical-report.{suffix}").read_text()
         assert summary[1][1] not in technical
         assert "1.091" in technical and "1.05" in technical
@@ -423,7 +462,7 @@ def test_authored_summary_cannot_hide_judge_role_or_combined_requirements(
         assert "Pending owner decision" in brief
         for text in expected:
             assert text in brief
-            assert brief.index(text) < brief.index("In plain language")
+            assert brief.index(text) < brief.index("Decision rationale")
 
 
 def test_cli_rejects_mixed_output_modes_before_writing(tmp_path):

@@ -1,25 +1,39 @@
 # Prepare a client review package
 
+**What should the release owner see first?** A short brief that distinguishes
+the measured change, the policy result, what the reviewer verified and the
+owner's decision.
+
+Start with [two worked Mistral reviews](https://github.com/invarlock/invarlock/blob/main/examples/client-review/README.md).
+Under **Service handover**, a model passes its comparison and the fictional
+owner declines deployment. Under **Text completion**, the comparison itself
+fails. Both examples use saved measurements and make no model calls.
+
 > **User guide**
 >
 > **Outcome:** Deliver a decision brief, attributed review, technical appendix,
-> unchanged evidence and instructions for independent recipient verification.
+> unchanged evidence and instructions for independent verification.
 >
 > **Audience:** Evaluation engineers, client reviewers and release owners.
 >
-> **Prerequisites:** Python 3.12 or newer, a compatible InvarLock core, an existing
-> evidence directory and a separately authored review context.
+> **Prerequisites:** Python 3.12+, a compatible InvarLock core, an evidence
+> directory and a separately authored review context.
 
-The package explains a specific baseline-to-candidate change. It does not infer
-business suitability from a passing policy result or turn commentary into an
-approval. Native, captured, judge and combined evidence use their existing report
-validation. Packaging performs no model calls. Optional independent receipt expectations enable an authenticated snapshot; combined snapshots use the existing component recheck.
+To create your own package, [supply the context](#supply-the-context) and
+[build a fresh package](#build-a-fresh-package). If you received one, go to
+[recipient verification and decision](#recipient-verification-and-decision).
+
+Packaging validates native, captured, judge or combined evidence for
+rendering without running models. An attached receipt remains unverified
+unless you [authenticate a snapshot](#authenticate-a-receipt-snapshot)
+with independent expectations. Combined snapshots recheck the components.
+The release decision remains with the owner.
 
 ## Supply the context
 
 Start from the [context example](https://github.com/invarlock/invarlock/blob/main/examples/client-review/context.example.json)
-and replace its illustrative text. The JSON format is
-`invarlock/client-review-context-v1`:
+and replace its illustrative text. Save it as `review-context.json` using
+`invarlock/client-review-context-v1`.
 
 | Field | Meaning |
 | --- | --- |
@@ -32,31 +46,25 @@ and replace its illustrative text. The JSON format is
 | `basis` | Optional labeled rationale rows, distinct from recorded measurements |
 | `summary` | Optional plain-language summary: up to four labeled rows, each string at most 600 characters |
 
-Include intended use, changed inputs, business purpose, policy rationale,
-workload coverage and decision ownership. Do not invent a sample-size rationale
-or claim that an illustrative workload represents production. Commentary is plain
-text. Unknown fields, duplicate keys and invalid dates are rejected. The context
-is limited to 64 KiB, each text field to 4,000 characters and each row list to 32.
-The shorter `summary` limits above are an exception. Existing contexts without
-this optional field remain supported; their briefs explain the recorded scores,
-change range and requirements and explicitly mark the missing application-specific
-interpretation. The generated reading guide does not supply a business decision.
+In `context`, explain the intended use, what changed, why it matters and how
+the cases and thresholds were chosen. Record gaps in workload coverage.
+If the sample size has no documented rationale, say so. Name the decision
+owner and put the next step, accountable person and date in `next_action`.
 
-Write the summary for a reader who does not know the metric or statistical method.
-Use four rows: **What was tested**, **What happened**, **What this means**, and
-**What remains unknown**. Describe the task and case count, explain the score in
-ordinary words, and state the requirement and its outcome. Distinguish an observed
-decline from uncertainty that prevents a pass. A passing comparison does not by
-itself establish improvement or application suitability. Keep the intended change
-in `context`, and the accountable next step in `next_action`.
+The optional `summary` appears under **Decision rationale** in the brief and
+full review. Explain the main risk in plain language. Distinguish a measured
+decline from an interval too wide to support a pass. A pass alone establishes
+neither improvement nor suitability for deployment. Without a summary, the
+brief shows the measurements and flags the missing interpretation.
 
-The summary is attributed commentary, not automatically verified against the
-measurements. Its author must check numerical statements and limits against the
-retained evidence. It appears in both the brief and full review; exact measurements,
-methods and all recorded limitations remain in the full review and appendix.
-For concrete examples, add labeled `basis` rows citing retained record paths and
-JSON pointers. Explain how examples were selected and show counterexamples when
-available; do not use an illustration to imply a frequency or a general capability.
+The author must check commentary against the evidence. In `basis`, cite record
+paths and JSON pointers, explain how you chose examples and include available
+counterexamples. An illustration cannot establish frequency or general
+capability. The technical appendix retains the methods and source records.
+
+Use plain text. The reader rejects unknown fields, duplicate keys and invalid
+dates. The context limit is 64 KiB, with up to 4,000 characters per text field
+and 32 rows per list. The tighter `summary` limits in the table take precedence.
 
 ## Build a fresh package
 
@@ -84,7 +92,7 @@ Open `client-handoff/brief.html`. Deliver the directory or its `handoff.zip`:
 | --- | --- |
 | `brief.html`, `brief.md` | Concise owner decision, recorded result, key values, limits and next action |
 | `review.html`, `review.md` | Full attributed context and rationale with technical results |
-| `technical-report.html`, `.md` | Evidence-only rendering with all retained metric results |
+| `technical-report.html`, `.md` | All metric results and exact checks, with owner restrictions shown separately |
 | `verification.html`, `.md` | Package-local verification steps and troubleshooting |
 | `review-context.json` | Exact supplied commentary bytes |
 | `evidence/` | Every original evidence file, copied byte for byte |
@@ -96,8 +104,10 @@ The brief preserves full conditions and all blockers; omitted passing results ar
 Print the brief for a short decision record and keep the full review alongside it.
 The supported PDF exporter prints evidence and snapshot identities and explicitly requires the companion package for supporting records and replay.
 
-Each displayed result links directly to its evidence and checks in the technical
-appendix. Score bars start at zero. Accuracy uses the full 0–100% scale; judge
+Expand **Results at a glance** for score bars, policy limits and a link from each
+displayed result to its checks in the technical appendix. **Decision rationale**
+contains the author's interpretation when supplied. **Generated facts** includes
+coverage, receipt status, unresolved observations and the digests printed with the brief. Score bars start at zero. Accuracy uses the full 0–100% scale; judge
 ratings use their 0–1 rubric and are explicitly not accuracy percentages. Loss
 comparisons use the recorded NLL units and label their shared scale. Custom
 metrics and missing or unsupported values use text without an inferred scale.
@@ -119,11 +129,13 @@ package. The guide supplies commands for its evidence family and writes a new
 result and receipt to a fresh external directory. A historical receipt or a public
 key in a submitted package is not an independent trust anchor.
 
-A successful scoped verification is separate from the owner's release decision.
-An adverse result can still be authenticated evidence. Inspect integrity, replay
-and policy outcomes in the result rather than treating every nonzero exit as the
-same failure. Evidence-set results preserve the component receipts' distinct
-scopes; their aggregate result is not a new signed attestation.
+Only exit `0` confirms acceptance under your inputs. The owner still decides
+whether to release. Exit `7` means verification completed without acceptance.
+For example, a comparison can pass integrity checks and still miss a policy
+threshold. Read the JSON result and the
+[exit codes for your evidence type](../reference/cli.md#exit-and-write-behavior)
+before acting. Evidence-set results preserve each component receipt's scope.
+The aggregate result adds no new signed attestation.
 
 Retain the original evidence, context, review, new verification result and receipt,
 approved input identities and separately recorded owner decision. For full trust
@@ -195,18 +207,45 @@ an apparently valid report. This workflow performs no model inference.
 
 ## Reading layers and case selection
 
-The brief begins with separate panels for the recorded policy result, evidence
-signing, recipient verification and owner decision. The comparison and requirements
-follow, with the owner's full conditions in a distinct section. Supporting facts
-use labelled rows, and full evidence and snapshot identities remain visible at the
-end. The pine, cream, teal and copper palette follows the existing product style. Detailed score cards and
-family limitations precede the attributed narrative. Long valid context continues
-onto further pages; one or two pages is a target, never a truncation rule.
+The brief puts the policy result beside the owner's decision, recipient
+verification. Unsigned evidence carries a warning. Read the scope and exclusions before acting.
+For example, an owner can accept an engineering rehearsal and decline an
+application release in the same review. Long decisions and exceptions appear
+with the full conditions. The technical appendix separates the owner's scope
+and conditions from generated facts and omits the owner's narrative summary.
+
+For a comparison with a resolved change check, compare the interval endpoint
+with the policy limit. The distance uses unrounded values. In the hosted example
+the lower bound is about −1.444 percentage points and the minimum is −2.
+That leaves about 0.556 percentage points inside the limit. The interval
+includes zero, so the comparison does not establish improvement. Check coverage,
+precision and absolute quality requirements separately. The linked result
+retains the exact check when a rounded display could hide the difference.
+
+For a proposed release, use the
+[structured example](https://github.com/invarlock/invarlock/blob/main/examples/client-review/context-v2.example.json)
+to document the most consequential failure still possible, who monitors it,
+which observation would stop the rollout and how to restore the baseline.
+Describe which model, prompt, workload or policy changes reopen the review.
+Identify missing operational evidence explicitly. These are owner statements.
+The report does not infer a risk rating, authorize rollout or start monitoring.
+
+For complete captured comparisons using literal exact match, the brief can
+list lost and gained matches. Packaging compares each output with its retained
+reference and checks both match totals against the reported means. Only
+overall results with matching totals qualify. In the HTML brief, expand
+either count to see up to 20 case IDs in sorted order. These lists omit
+prompts and outputs. The Markdown brief shows the counts only. A changed
+match may reflect punctuation alone. This tally does not replay the policy
+or authenticate the evidence.
 
 The engineering review includes captured-case explanations selected by stable ID:
 one improved, regressed, unchanged and missing example per overall metric when
-per-case scores are retained. Otherwise it shows output changed, unchanged and
-missing categories without scoring again or inferring a quality direction. Category counts cover the retained paired run. They are not added across
+per-case scores are retained. Likelihood comparisons count paired likelihoods
+and missing records. They do not treat two absent generated answers as an
+unchanged output. Other comparisons show changed, unchanged and missing
+outputs without scoring again or inferring quality. Counts cover the retained
+paired run. They are not added across
 overlapping slices. Examples show scoring outcomes and record IDs without repeating
 raw inputs or outputs. Missing categories are stated explicitly. Attempted and
 excluded totals outside the retained runs remain unknown. Other evidence families
@@ -241,8 +280,8 @@ publish a completed delivery. It never modifies the source package or evidence.
 Deliver `delivery.zip` for the full extracted offline package, or `summary.zip`
 for the brief PDF and its inventory only. The summary identifies the withheld
 companion evidence and cannot replay it. PDFs print evidence and snapshot identities
-and contain no links into the author's checkout. Navigation labels refer to the
-companion HTML package. `delivery-inventory.json` covers the final files and
+and omit HTML navigation. The full PDF also includes the review basis when
+supplied and a test record with per-result checks and evidence paths. `delivery-inventory.json` covers the final files and
 `print-runtime.json` records browser, Node and paper configuration. Neither an
 inventory nor its containing archive claims to hash itself.
 

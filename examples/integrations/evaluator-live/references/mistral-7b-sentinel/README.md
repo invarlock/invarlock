@@ -35,11 +35,12 @@ validation scope.
 
 ## Replay without models or SDKs
 
-Use a clean environment with the core InvarLock wheel installed, without the
-`judge` extra or evaluator SDKs:
+From the repository root, use a clean environment with the core InvarLock
+wheel installed. The replay needs neither the `judge` extra nor evaluator SDKs.
 
 ```bash
-/path/to/recipient/bin/python -I replay.py
+/path/to/recipient/bin/python -I \
+  examples/integrations/evaluator-live/references/mistral-7b-sentinel/replay.py
 ```
 
 The command verifies the installed package location, blocks outbound network,

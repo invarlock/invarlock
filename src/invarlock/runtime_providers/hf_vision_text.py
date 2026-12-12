@@ -57,6 +57,7 @@ from invarlock.core.runtime_provider.types import JSONScalar
 from invarlock.runtime_provider_evidence import (
     encode_scoring_observation,
 )
+from invarlock.runtime_providers._settings import required_integer as _required_integer
 from invarlock.runtime_providers.hf_transformers import (
     hf_tokenizer_contract_sha256,
     load_hf_model_with_strict_loading_info,
@@ -131,19 +132,6 @@ def _optional_text(settings: Mapping[str, JSONScalar], name: str) -> str | None:
         return None
     if not isinstance(value, str) or not value or value != value.strip():
         raise ValueError(f"{name} must be non-empty trimmed text")
-    return value
-
-
-def _required_integer(
-    settings: Mapping[str, JSONScalar], name: str, *, positive: bool
-) -> int:
-    value = settings.get(name)
-    if isinstance(value, bool) or not isinstance(value, int):
-        label = "positive" if positive else "non-negative"
-        raise ValueError(f"{name} must be a {label} integer")
-    if (positive and value <= 0) or (not positive and value < 0):
-        label = "positive" if positive else "non-negative"
-        raise ValueError(f"{name} must be a {label} integer")
     return value
 
 

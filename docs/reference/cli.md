@@ -1,7 +1,7 @@
 # Command-line interface
 
-The public command line supports one evaluation, verification and reporting
-journey for native execution, authenticated imports, and captured results:
+Use the same three commands for native runs, authenticated imports and
+captured results. Each evidence family has its own verification inputs.
 
 > **Reference**
 >
@@ -12,15 +12,16 @@ journey for native execution, authenticated imports, and captured results:
 > **Use this page when:** Automating a transaction, selecting flags or environment fallbacks, or interpreting outputs and exit status
 
 ```text
-invarlock --help
-invarlock evaluate request.yaml
-invarlock verify evidence/
-invarlock report evidence/
+invarlock --version
+invarlock evaluate --help
+invarlock verify --help
+invarlock report --help
 ```
 
-Use `invarlock --version` for the installed version and `invarlock --help` for
-the authoritative option list. The core commands have the same transaction
-boundaries as the [Python facade](api-guide.md).
+Start with the [CPU quickstart](https://github.com/invarlock/invarlock/tree/main/examples/quickstart)
+for a complete offline example. For automation, supply the
+[verification inputs](#verify) independently of the evidence. The
+[Python facade](api-guide.md) uses the same transaction boundaries.
 
 The deterministic captured-results flow compares existing records without inference while
 retaining an explicit captured-evidence and verifier-receipt scope. See the
@@ -500,7 +501,7 @@ their own contracts. Individual rendering does not perform recipient acceptance;
 | `--review-context PATH` | With `--package` | Read separately attributed client context |
 | `--package PATH` | With `--review-context` | Publish a new client handoff directory and ZIP |
 | `--retained-receipt PATH` | No | Attach a matching historical receipt |
-| `--receipt-expectations PATH` | With retained receipt | Authenticate the snapshot using independent family-specific expectations |
+| `--receipt-expectations PATH` | Optional with `--retained-receipt` | Authenticate the snapshot using independent family-specific expectations |
 | `--json` | No | Emit one compact machine-readable rendering result instead of the text view |
 
 Package mode requires `--review-context` and `--package` together and cannot mix
@@ -590,9 +591,9 @@ bytes. Output files and directories are no-clobber by design.
 | `0` | Requested transaction completed successfully |
 | `1` | Operational write failure where the command reports one explicitly, such as an HTML output error |
 | `2` | Invalid invocation, missing trust input, request/evaluation failure, or high-level verification/report rejection |
-| `4` | Captured structural/contract rejection, or judge/evidence-set authentication or replay failure |
-| `6` | Captured authenticated binding or source-integrity rejection |
-| `7` | Completed captured policy rejection, verified but unaccepted judge/evidence-set result, or evaluation policy gate after publication |
+| `4` | Native format error, captured structural or contract error, judge or evidence-set verification failure (including mismatched shared inputs for a set) |
+| `6` | Native integrity failure or captured binding or source integrity failure |
+| `7` | Completed native or captured policy rejection, verified but unaccepted judge or evidence-set result, or evaluation policy gate after publication |
 | Other nonzero | A lower-level evidence-pack status surfaced by a transaction; reject and inspect machine output |
 
 Do not build automation that accepts a particular nonzero value. The
@@ -642,16 +643,6 @@ directory.
 See [Environment variables](environment.md) for the complete small CLI and
 runtime inventory.
 
-## Related documentation
-
-- [Environment variables](environment.md) lists supported secret, anchor, and
-  runtime inputs.
-- [Python API](api-guide.md) exposes the same transactions to embedding
-  applications.
-- [Evaluation lifecycle](lifecycle.md) explains write boundaries and retry
-  behavior.
-- [Reports and receipts](reports.md) defines JSON results and formatted reports.
-
 ## Frozen-answer judge evidence
 
 The versioned judge request uses the same `evaluate`, `verify` and `report`
@@ -670,3 +661,13 @@ packs and run `verify` with an independent composition recipient policy.
 `report` shows their metrics together. Both components must bind the same
 original runs and case set; their statistical methods retain separate meanings.
 See [evidence sets](evidence-sets.md) for commands, policies and exit codes.
+
+## Related documentation
+
+- [Environment variables](environment.md) lists supported secret, anchor, and
+  runtime inputs.
+- [Python API](api-guide.md) exposes the same transactions to embedding
+  applications.
+- [Evaluation lifecycle](lifecycle.md) explains write boundaries and retry
+  behavior.
+- [Reports and receipts](reports.md) defines JSON results and formatted reports.

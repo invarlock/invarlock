@@ -67,6 +67,7 @@ from invarlock.runtime_providers._hf_transformers_identity import (
     _sha256,
     hf_tokenizer_contract_sha256,
 )
+from invarlock.runtime_providers._settings import required_integer as _required_integer
 from invarlock.runtime_security_helpers import (
     network_allowed,
     remote_code_allowed,
@@ -139,19 +140,6 @@ def _validate_setting_values(spec: ModelRuntimeSpec) -> None:
     _optional_text(spec.settings, "immutable_revision")
     _optional_sha256(spec.settings, "checkpoint_tree_sha256")
     _optional_sha256(spec.settings, "tokenizer_metadata_sha256")
-
-
-def _required_integer(
-    settings: Mapping[str, JSONScalar], name: str, *, positive: bool
-) -> int:
-    value = settings.get(name)
-    if isinstance(value, bool) or not isinstance(value, int):
-        label = "positive" if positive else "non-negative"
-        raise ValueError(f"{name} must be a {label} integer")
-    if (positive and value <= 0) or (not positive and value < 0):
-        label = "positive" if positive else "non-negative"
-        raise ValueError(f"{name} must be a {label} integer")
-    return value
 
 
 def _strict_execution_settings(spec: ModelRuntimeSpec) -> RuntimeExecutionSettings:
@@ -1412,12 +1400,9 @@ def _hf_normalized_nll(
     target_count = int(target_ids.shape[1])
     if target_count > settings.max_output_tokens:
         raise ValueError("strict HF normalized NLL target exceeds max_output_tokens")
-    prompt_ids = [
-        int(input_ids[0, index].item()) for index in range(input_ids.shape[1])
-    ]
-    continuation_ids = [
-        int(target_ids[0, index].item()) for index in range(target_count)
-    ]
+    # Copy each row once for decoding and reuse the same target IDs for scoring.
+    prompt_ids = [int(value) for value in input_ids[0].tolist()]
+    continuation_ids = [int(value) for value in target_ids[0].tolist()]
     decoded_prompt = decode(
         prompt_ids,
         clean_up_tokenization_spaces=False,
@@ -1445,7 +1430,7 @@ def _hf_normalized_nll(
         window = history[:, -settings.context_length :]
         logits = _hf_causal_logits(model, torch, window)
         target_token = target_ids[:, target_index : target_index + 1]
-        target_id = int(target_token.item())
+        target_id = continuation_ids[target_index]
         if target_id < 0 or target_id >= logits.shape[-1]:
             raise RuntimeError("strict HF target token is outside the model vocabulary")
         value = _hf_target_logprob(logits, target_id, torch)

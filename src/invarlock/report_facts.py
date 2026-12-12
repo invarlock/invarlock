@@ -5,6 +5,14 @@ from __future__ import annotations
 from typing import Any
 
 from invarlock.report_presentation import ReportView, decision_label
+from invarlock.report_reading import needs_review
+
+
+def is_owner_exception(state: str, policy_result: str) -> bool:
+    """Only an explicit exception or acceptance outside policy is an exception."""
+    return state == "exception" or (
+        state in {"accepted", "conditional"} and policy_result != "pass"
+    )
 
 
 def owner_context(
@@ -23,7 +31,7 @@ def owner_context(
             ),
         )
     state = context["decision_state"]
-    if state in {"accepted", "conditional"} and view.decision != "pass":
+    if state != "exception" and is_owner_exception(state, view.decision):
         if not context.get("exception_rationale"):
             raise ValueError(
                 "owner acceptance with unmet or unavailable policy requires exception_rationale"
@@ -32,7 +40,9 @@ def owner_context(
     rows = [
         (
             "Owner decision state",
-            state + ". Authored statement; byline does not authenticate authority.",
+            "Recorded as "
+            + state
+            + ". Authored statement. The byline alone cannot verify authority.",
         ),
         ("Intended use", context["intended_use"]),
         ("Excluded uses", context["excluded_uses"]),
@@ -67,17 +77,11 @@ def generated_facts(view: ReportView) -> tuple[tuple[str, str], ...]:
             "Observation window",
             "Only observation windows retained with the model/service identities apply. No report date establishes freshness.",
         ),
-        (
-            "Review date",
-            view.review.byline
-            if view.review
-            else "See the separately attributed review context; not the observation date.",
-        ),
         ("Verification time", "Unavailable; no authenticated checking time supplied."),
     ]
     for i, m in sorted(
         enumerate(view.metrics, 1),
-        key=lambda item: (not item[1].required, item[1].decision == "pass"),
+        key=lambda item: (not needs_review(item[1]), not item[1].required),
     ):
         floor = {
             "absent": "No absolute minimum score is required by this policy.",
@@ -94,7 +98,7 @@ def generated_facts(view: ReportView) -> tuple[tuple[str, str], ...]:
             if c.passed is not True:
                 rows.append(
                     (
-                        f"Result {i} unmet check: {c.name}",
+                        f"Result {i} {'unavailable' if c.passed is None else 'unmet'} check: {c.name}",
                         f"{c.observed}; required {c.required}. {c.explanation}",
                     )
                 )

@@ -1,24 +1,33 @@
 # Verification failure lab
 
-This lab turns policy and trust failures into observable command behavior. It
-uses the checked-in offline example, so it exercises real signing, bundle
-integrity, policy replay, receipt signing, and report authentication without
-downloading a model.
+A failed check can mean the model missed a threshold, the evidence failed
+an integrity check or the command could not run. The exit code **and** the
+JSON result tell you which happened.
 
 > **User guide**
 >
-> **Outcome:** Reproduce an authentic report-local policy rejection plus wrong-anchor, tamper, extra-file, and receipt-authorization failures.
+> **Outcome:** Distinguish a policy rejection from a signer or runtime mismatch,
+> changed evidence, unexpected files and an unauthorized receipt signer.
 >
-> **Audience:** Verifier operators, CI authors, and maintainers validating fail-closed behavior.
+> **Audience:** Reviewers and CI authors handling failed checks.
 >
-> **Prerequisites:** A source checkout, the core package installed, a shell with `mktemp`, and permission to create a disposable working directory.
+> **Prerequisites:** A matching source checkout and installed core package,
+> Bash, `mktemp` and a writable temporary directory. No model or network
+> access is needed.
 
 ## Create a disposable valid transaction
 
+Start a fresh Bash session in the repository root. Run the Bash blocks in order
+in that session. Stop on any unexpected failure. The example uses disposable
+keys and a native evidence pack. In production, obtain the expected identities
+and policy [independently](evidence-and-verification.md#independent-verification-inputs).
+
 ```bash
+set -eu
 WORK_DIR="$(mktemp -d)"
-cp -R examples "$WORK_DIR/examples"
-cd "$WORK_DIR/examples"
+cp -R examples/{inputs,import,policy,trusted-inputs} "$WORK_DIR/"
+cp examples/{generate_keys.py,request.yaml,rejected-request.yaml} "$WORK_DIR/"
+cd "$WORK_DIR"
 
 python generate_keys.py --output-dir .keys
 invarlock evaluate request.yaml --signing-key .keys/evidence-signer.pem
@@ -30,87 +39,96 @@ SCHEDULE="$(python -c 'import json; print(json.load(open("trusted-inputs/input-d
 BASELINE_RUNTIME='sha256:1111111111111111111111111111111111111111111111111111111111111111'
 SUBJECT_RUNTIME='sha256:2222222222222222222222222222222222222222222222222222222222222222'
 
-invarlock verify artifacts/evidence \
-  --policy policy/acceptance.json \
-  --expected-baseline-artifact "$BASELINE_ARTIFACT" \
-  --expected-subject-artifact "$SUBJECT_ARTIFACT" \
-  --expected-schedule "$SCHEDULE" \
+shared_args=(
+  --policy policy/acceptance.json
+  --expected-baseline-artifact "$BASELINE_ARTIFACT"
+  --expected-subject-artifact "$SUBJECT_ARTIFACT"
+  --expected-schedule "$SCHEDULE"
+  --expected-subject-runtime "$SUBJECT_RUNTIME"
+  --verifier-signing-key .keys/verifier.pem
+  --verifier-identity failure-lab-verifier
+)
+
+invarlock verify artifacts/evidence "${shared_args[@]}" \
   --expected-baseline-runtime "$BASELINE_RUNTIME" \
-  --expected-subject-runtime "$SUBJECT_RUNTIME" \
   --expected-signer "$EVIDENCE_SIGNER_FINGERPRINT" \
-  --receipt accepted.receipt.json \
-  --verifier-signing-key .keys/verifier.pem \
-  --verifier-identity failure-lab-verifier \
-  --json
+  --receipt accepted.receipt.json --json
 ```
 
-The control verification exits `0`, reports `ok: true`, and writes a signed
-acceptance receipt outside `artifacts/evidence`. Keep this original directory
-unchanged; each failure starts from a separate copy.
+Confirm exit `0`, `ok: true` and a new `accepted.receipt.json` outside the
+evidence. Keep the control pack unchanged. Use a fresh workspace to repeat
+the lab.
+
+## Check the reason for rejection
+
+Define this helper once. It prints the command's JSON and checks both the
+[exit code](../reference/cli.md#exit-and-write-behavior) and the reason.
+A setup error such as an existing receipt must stop the exercise. The error
+fragments below identify these particular fixtures. For production automation,
+require successful verification and [inspect the structured result](evidence-and-verification.md#read-the-verification-result).
+
+```bash
+expect_rejection() {
+  local expected=$1 reason=$2 status=0 result
+  shift 2
+  result=$("$@" --json) || status=$?
+  printf '%s\n' "$result"
+  if [ "$status" -ne "$expected" ]; then
+    printf 'Expected exit %s, got %s\n' "$expected" "$status" >&2
+    return 1
+  fi
+  python -c '
+import json, sys
+
+try:
+    result = json.load(sys.stdin)
+except json.JSONDecodeError:
+    raise SystemExit("Expected a JSON result")
+reason = sys.argv[1]
+if result["ok"] is not False:
+    raise SystemExit("Expected a rejection")
+if reason == "policy":
+    if result["integrity_ok"] is not True or result["policy_verdict"] != "fail":
+        raise SystemExit("Expected intact evidence and a failed policy")
+elif not any(reason in error for error in result["errors"]):
+    raise SystemExit("Unexpected rejection reason")
+' "$reason" <<< "$result"
+}
+```
 
 ## Authentic policy rejection
 
-The second checked-in request uses the same schedule, policy, identities, and
-runtimes. Its subject answers one of 50 records incorrectly: baseline accuracy
-is 100%, candidate accuracy is 98%, and the point change is −2 percentage
-points. The paired interval lower bound is approximately −10.4954 percentage
-points, below the approved minimum of −10. The minimum count of 50 and maximum
-interval width of 20 percentage points both pass; the conservative change bound
-fails. Produce its immutable evidence, then verify it under the same anchors:
+The candidate misses one of 50 cases. Its accuracy drops from 100% to 98%.
+The paired interval's lower bound is about −10.4954 percentage points, below
+the allowed −10. The minimum count and interval width checks both pass.
 
 ```bash
 invarlock evaluate rejected-request.yaml --signing-key .keys/evidence-signer.pem
-
-if invarlock verify artifacts/rejected-evidence \
-  --policy policy/acceptance.json \
-  --expected-baseline-artifact "$BASELINE_ARTIFACT" \
-  --expected-subject-artifact "$SUBJECT_ARTIFACT" \
-  --expected-schedule "$SCHEDULE" \
+expect_rejection 7 policy invarlock verify artifacts/rejected-evidence \
+  "${shared_args[@]}" \
   --expected-baseline-runtime "$BASELINE_RUNTIME" \
-  --expected-subject-runtime "$SUBJECT_RUNTIME" \
   --expected-signer "$EVIDENCE_SIGNER_FINGERPRINT" \
-  --receipt policy-rejected.receipt.json \
-  --verifier-signing-key .keys/verifier.pem \
-  --verifier-identity failure-lab-verifier \
-  --json; then
-  echo 'unexpected policy acceptance' >&2
-  exit 1
-fi
+  --receipt policy-rejected.receipt.json
 ```
 
-Expected result: the evidence remains authentic and integrity-valid, the
-replayed policy verdict is `fail`, verification exits `7`, and
-`policy-rejected.receipt.json` is a verifier-signed rejection. This is a valid
-measurement outcome rather than an infrastructure or cryptographic failure.
-Evaluation itself exits `0` because evidence publication succeeded. Its terminal
-summary shows the recorded policy failure separately from publication; recipient
-verification has not yet occurred at that point.
+Evaluation exits `0` because it published the evidence. Verification exits
+`7` with `integrity_ok: true` and `policy_verdict: fail`. The verifier signs
+a rejection in `policy-rejected.receipt.json`.
 
 ## Wrong evidence signer anchor
 
 ```bash
 WRONG_SIGNER='sha256:0000000000000000000000000000000000000000000000000000000000000000'
-
-if invarlock verify artifacts/evidence \
-  --policy policy/acceptance.json \
-  --expected-baseline-artifact "$BASELINE_ARTIFACT" \
-  --expected-subject-artifact "$SUBJECT_ARTIFACT" \
-  --expected-schedule "$SCHEDULE" \
+expect_rejection 6 "signer mismatch" invarlock verify artifacts/evidence \
+  "${shared_args[@]}" \
   --expected-baseline-runtime "$BASELINE_RUNTIME" \
-  --expected-subject-runtime "$SUBJECT_RUNTIME" \
   --expected-signer "$WRONG_SIGNER" \
-  --receipt wrong-signer.receipt.json \
-  --verifier-signing-key .keys/verifier.pem \
-  --verifier-identity failure-lab-verifier \
-  --json; then
-  echo 'unexpected acceptance' >&2
-  exit 1
-fi
+  --receipt wrong-signer.receipt.json
 ```
 
-Expected result: nonzero verification, an explicit signer mismatch, and a
-signed rejection receipt when the transaction reached receipt issuance. The
-receipt's existence is not acceptance; its signed verdict is rejection.
+The signer differs from the required fingerprint. Verification exits `6`
+with `authenticity: mismatch`, `integrity_ok: false` and no policy verdict.
+The signed receipt records rejection.
 
 ## Changed authenticated bytes
 
@@ -118,17 +136,11 @@ receipt's existence is not acceptance; its signed verdict is rejection.
 cp -R artifacts/evidence tampered-evidence
 chmod u+w tampered-evidence/reports/evaluation.report.json
 printf '\n' >> tampered-evidence/reports/evaluation.report.json
-
-if invarlock report tampered-evidence; then
-  echo 'unexpected report success' >&2
-  exit 1
-fi
+expect_rejection 2 "checksum mismatch" invarlock report tampered-evidence
 ```
 
-Expected result: reporting rejects before rendering because the report digest
-no longer matches the closed signed inventory. Do not repair the manifest or
-checksums to follow the changed report; that would create a different unsigned
-artifact.
+Reporting stops before rendering. The changed report no longer matches
+its recorded digest. Leave the manifest and checksums intact.
 
 ## Extra file in the closed bundle
 
@@ -136,47 +148,36 @@ artifact.
 cp -R artifacts/evidence extra-file-evidence
 chmod u+w extra-file-evidence
 touch extra-file-evidence/unexpected.txt
-
-if invarlock report extra-file-evidence; then
-  echo 'unexpected report success' >&2
-  exit 1
-fi
+expect_rejection 2 "extra files" invarlock report extra-file-evidence
 ```
 
-Expected result: closed-inventory rejection. Receipts and HTML belong beside,
-not inside, the evidence directory.
+Reporting also exits `2` here, but the error identifies a file outside the
+signed inventory. Keep receipts and HTML outside the evidence directory.
 
 ## Wrong runtime anchor
 
 ```bash
 WRONG_RUNTIME='sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff'
-
-if invarlock verify artifacts/evidence \
-  --policy policy/acceptance.json \
-  --expected-baseline-artifact "$BASELINE_ARTIFACT" \
-  --expected-subject-artifact "$SUBJECT_ARTIFACT" \
-  --expected-schedule "$SCHEDULE" \
+expect_rejection 6 "baseline runtime identity does not match caller runtime anchor" \
+  invarlock verify artifacts/evidence "${shared_args[@]}" \
   --expected-baseline-runtime "$WRONG_RUNTIME" \
-  --expected-subject-runtime "$SUBJECT_RUNTIME" \
   --expected-signer "$EVIDENCE_SIGNER_FINGERPRINT" \
-  --receipt wrong-runtime.receipt.json \
-  --verifier-signing-key .keys/verifier.pem \
-  --verifier-identity failure-lab-verifier \
-  --json; then
-  echo 'unexpected acceptance' >&2
-  exit 1
-fi
+  --receipt wrong-runtime.receipt.json
 ```
 
-Expected result: integrity can remain true while external runtime acceptance
-fails. This distinction is why the verifier receives runtime anchors instead
-of copying them from the pack.
+The signer is still pinned and the pack bytes are unchanged. The recorded
+baseline runtime differs from the one the reviewer expects. Verification
+exits `6` with `integrity_ok: false`, `assurance_status: not_verified` and
+`policy_verdict: null`. The receipt records rejection. Check the independent
+runtime identity before retrying. Never copy the pack's digest into the
+reviewer's configuration to make the check pass.
 
 ## Unauthorized receipt signer
 
 The accepted receipt embeds a verifier public key, but that key does not
 self-authorize. Verify the receipt through the Python facade with a deliberately
-wrong expected verifier fingerprint:
+wrong expected verifier fingerprint. Run this Python block in the same
+working directory.
 
 ```python
 import json
@@ -208,9 +209,8 @@ assert not result.ok
 assert "receipt verifier key does not match caller expectation" in result.errors
 ```
 
-Expected result: the receipt signature may be cryptographically valid while
-authorization fails. Obtain the real expected verifier fingerprint through a
-separate trust registry before relying on a receipt.
+The receipt signature can be valid while authorization fails. Get the expected
+verifier fingerprint from a separate trust registry before relying on a receipt.
 
 ## Interpret the outcomes
 
@@ -218,9 +218,9 @@ separate trust registry before relying on a receipt.
 | --- | --- | --- | --- |
 | Exact-match regression | Yes | Yes | Reject under the independently replayed policy |
 | Wrong evidence signer anchor | Yes, for the embedded key | No under the verifier's required signer anchor | Reject |
-| Changed report bytes | No for the changed inventory | No | Reject |
+| Changed report bytes | Yes, for the original manifest | No, the report digest differs | Reject |
 | Extra file | Original signed files may be unchanged | No closed inventory | Reject |
-| Wrong runtime anchor | Yes | Yes | Reject |
+| Wrong runtime anchor | Yes, signer still pinned | No, the expected runtime differs | Reject |
 | Wrong verifier authorization | Receipt signature may be valid | Pack may be valid | Reject |
 
 Delete the disposable `WORK_DIR` after review. Never run tamper exercises on a

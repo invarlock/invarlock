@@ -224,8 +224,19 @@ python examples/hosted-service/capture.py export \
 
 Repeat with the baseline role and approved baseline capture pin if preparing the
 [core captured request](../../docs/user-guide/captured-results.md) yourself. Export
-checks physical pins, request order, timing, response facts and service identity,
-then writes a canonical run with `artifact_digest: null`. It makes no HTTP calls.
+checks the file hashes, case order and recorded timing against the protocol's
+limits. For each case it reconstructs the request body from the requested model,
+literal system and user messages, temperature, token limit, `n` and `stream`,
+then compares it with the saved request. From each successful response it reads
+the assistant's text, model label and optional revision, checking the labels
+against any expectations in the protocol. An absent revision stays unknown.
+
+The exported run records `artifact_digest: null`. With independently approved
+inputs and signer, a reviewer can authenticate the signed pack and recompute the
+paired exact-match scores and policy verdict from the retained answers and
+references, without calling the endpoint. The response labels identify what
+the service reported. Which weights it loaded, which instructions it applied
+server-side, and whether the model is safe remain outside the evidence.
 
 For the complete wheel handoff, create separate operator and recipient environments
 with the same core version. The following installs a released version matching

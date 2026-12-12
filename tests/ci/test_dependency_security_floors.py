@@ -9,7 +9,7 @@ from packaging.requirements import Requirement
 from packaging.version import Version
 
 ROOT = Path(__file__).resolve().parents[2]
-FLOORS = {"filelock": "4.2.1", "setuptools": "84.1.0"}
+FLOORS = {"filelock": "4.5.1", "setuptools": "84.1.0", "semver": "3.1.3"}
 
 
 @pytest.mark.parametrize("name,minimum", FLOORS.items())
@@ -35,7 +35,7 @@ def test_resolution_constraints_preserve_security_floors():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())
     expected = {f"{name}>={version}" for name, version in FLOORS.items()}
     for group in ("security", "precommit", "hf"):
-        assert "filelock>=4.2.1" in project["dependency-groups"][group]
+        assert f"filelock>={FLOORS['filelock']}" in project["dependency-groups"][group]
     # uv applies project constraints to hash-checked installs too, where a
     # non-exact constraint would reject an otherwise complete hashed lock.
     assert "constraint-dependencies" not in project["tool"]["uv"]

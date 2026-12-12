@@ -6,189 +6,150 @@
   alt="InvarLock"
 />
 
-<p class="invarlock-hero__kicker">Model evaluation and independent verification</p>
-
-# Evaluate model changes. Verify the evidence
+# What will you check?
 
 <p class="invarlock-hero__lead">
-Compare a candidate with a baseline under your chosen tests and policy.
-Run a supported comparison or use records from an existing evaluator, then
-produce signed evidence that a customer or internal reviewer can check offline.
+Compare a change with a baseline, verify a result someone sent you,
+or see why a release owner might decline a model that passed its tests.
 </p>
+
+<div class="invarlock-hero__actions" markdown>
+
+[CPU quickstart](https://github.com/invarlock/invarlock/tree/main/examples/quickstart) ·
+[See two worked reviews](https://github.com/invarlock/invarlock/blob/main/examples/client-review/README.md)
+
+</div>
 
 </div>
 
 ## Start with your task
 
-| You want to… | Start here | What you need |
-| --- | --- | --- |
-| See a verified result and HTML report | [CPU quickstart](https://github.com/invarlock/invarlock/tree/main/examples/quickstart) | Python 3.12+ and matching package/example files; no model or API key |
-| Compare existing evaluator outputs | [Captured results](user-guide/captured-results.md) | Paired per-case observations, source identities and a comparison policy |
-| Execute a model comparison | [Getting started](user-guide/getting-started.md) | Pinned local artifacts, evaluation data and an authorized runtime image |
-| Judge baseline and subject answers | [Judge measurements](reference/judge-measurements.md) | Frozen answers or native capture inputs, a rubric, declared units and retained calls or bounded collection |
-| Recheck a hosted service | [Hosted-service requalification](user-guide/hosted-service-requalification.md) | A harness that captures fresh service executions and their configuration |
-| Verify a delivered result | [Evidence and verification](user-guide/evidence-and-verification.md) | The evidence and independently obtained trust inputs for its workflow |
+Both examples above use saved results. After setup, you can run them offline
+without a model or API key. Use [matching package and example versions](user-guide/getting-started.md#matching-wheels-and-examples).
 
-Use the package, documentation and examples from the same source revision or
-release. The [installation convention](user-guide/getting-started.md#matching-wheels-and-examples)
-explains how to match them. Start with `invarlock --help` for installed commands.
+<div class="invarlock-path-grid" markdown>
+
+<div class="invarlock-path" markdown>
+
+### I have results
+
+[Import paired records](user-guide/captured-results.md) from your evaluator.
+Keep the output for each case so you can see where the two versions differ.
+
+Have answers and a rubric? [Choose a judge](reference/judge-measurements.md)
+or import saved ratings.
+
+</div>
+
+<div class="invarlock-path" markdown>
+
+### I need to run a comparison
+
+[Compare two local models](user-guide/getting-started.md) or
+[capture fresh responses](user-guide/hosted-service-requalification.md)
+from a hosted service. Live requests may incur charges.
+
+For a new checkpoint, prompt or runtime, [choose a workflow](user-guide/change-scenarios.md).
+
+</div>
+
+<div class="invarlock-path" markdown>
+
+### I received evidence
+
+[Verify the comparison](user-guide/evidence-and-verification.md) against the
+policy, signer and identities you approved independently.
+
+If a check fails, [identify the cause](user-guide/verification-failure-lab.md)
+before relying on the result.
+
+</div>
+
+<div class="invarlock-path" markdown>
+
+### I need a release decision
+
+[Prepare a decision brief](user-guide/client-handoff.md) that separates
+the policy result, the reviewer's checks and the owner's decision.
+
+Use the [acceptance checklist](assurance/acceptance-checklist.md) to identify
+what still needs review.
+
+</div>
+
+</div>
 
 ## Evaluate, verify, report
-
-The three commands share a workflow; the selected request determines which
-evidence and verification contract applies. For a captured deterministic
-comparison, prepare the request, keys and recipient-owned trust profile, then run:
-
-```bash
-invarlock evaluate request.yaml --signing-key signing-key.pem --preflight --json
-invarlock evaluate request.yaml --signing-key signing-key.pem
-invarlock verify evidence/ --trust-profile trust/trust-inputs.json --receipt verification.receipt.json
-invarlock report evidence/ --html report.html
-```
-
-Use the evidence destination from your request. Native runs additionally need
-runtime resources; judge receipts need the judge verifier key and identity.
-The linked task guides provide those complete family-specific examples,
-including trust-profile and signing-key preparation.
 
 <div class="invarlock-transaction" markdown>
 
 <div class="invarlock-transaction__step" markdown>
 
-<span class="invarlock-transaction__number">Transaction 01</span>
+<span class="invarlock-transaction__number">01 · Evaluator</span>
 
 ### `evaluate`
 
-Validate the request and its inputs, run or import the selected comparison,
-apply the declared policy and publish canonical evidence. Preflight checks setup without
-model or provider execution. Supported captured and frozen-answer workflows
-also allow explicit unsigned local evaluation.
+Run or import a comparison, apply your policy and sign the canonical evidence.
+Use `--preflight` to check the setup before running models.
 
 </div>
 
 <div class="invarlock-transaction__step" markdown>
 
-<span class="invarlock-transaction__number">Transaction 02</span>
+<span class="invarlock-transaction__number">02 · Reviewer</span>
 
 ### `verify`
 
-Check the submitted package against independent expectations for the policy,
-identities and signer, then reconstruct the supported analysis. Verification
-can issue a separate signed receipt. It makes no model or judge calls.
+Check the evidence and replay the analysis without new model calls.
+The reviewer can issue a separate signed verification receipt.
 
 </div>
 
 <div class="invarlock-transaction__step" markdown>
 
-<span class="invarlock-transaction__number">Transaction 03</span>
+<span class="invarlock-transaction__number">03 · Reader</span>
 
 ### `report`
 
-Explain the comparison identities, measured changes, uncertainty and every
-configured check. HTML, terminal and Markdown presentations share the result;
-JSON and JUnit support automation where available. The
-[report reference](reference/reports.md)
-explains each evidence family's integrity checks and the separate recipient
-verification step.
+Inspect the measured change, uncertainty and policy checks.
+Generating a report does not perform recipient verification.
 
 </div>
 
 </div>
 
-Commands default to readable text; use `--json` for machine-readable status.
-Use the [CLI's exit-code contract](reference/cli.md) to distinguish publication,
-recorded policy outcome and independent verification in automation.
+Check the options in your installed version.
 
-## Select a scorer and its evidence
+```bash
+invarlock evaluate --help
+invarlock verify --help
+invarlock report --help
+```
 
-| Scorer | Required facts | What the result measures |
-| --- | --- | --- |
-| `exact_match` | Paired outputs and independent references | Change in literal-answer accuracy |
-| `normalized_nll_per_utf8_byte` | Bound reference-continuation likelihoods, byte/token counts and tokenizer identities | Ratio of mean byte-normalized NLL |
-| `judge` | Frozen task text and answers, rubric, units, repetitions and retained calls | Change in bounded ratings under the declared judge profile |
-
-The native and captured entry points expose these three scorer choices.
-Native judging first retains runtime-bound answers; captured judging binds
-supplied answer records. New ratings use a selected, explicitly bounded
-collector: Inspect with its optional SDK extra, an authenticated local runtime,
-or an OpenAI-compatible service. Offline import and replay need no provider SDK
-or credentials. Per-case references are an explicit judge-profile choice and
-remain separate from the evaluated model input.
-
-Captured requests without an explicit `comparison.metric` can combine policy
-metrics and slices under the captured comparison contract. Selecting a built-in
-scorer dispatches to that scorer's evidence and statistical treatment. Native
-exact match uses its paired Newcombe interval, normalized NLL uses paired
-schedule resampling, and bounded judging uses its declared independent-unit
-analysis. These methods do not share an interchangeable confidence claim.
-
-Deterministic extensions cover normalized labels, numeric tolerances,
-structured fields and token overlap. [Evidence sets](reference/evidence-sets.md)
-combine independently verified components over the same frozen answers without
-claiming a joint confidence bound. Consult [schedule and policy](user-guide/schedule-and-policy.md),
-[captured records](reference/evaluation-records.md) and
-[judge measurements](reference/judge-measurements.md) for exact requirements.
-
-## Run here or integrate your workflow
-
-**Host-orchestrated native execution** prepares an ordered schedule from pinned local data and
-runs baseline and subject in authorized Docker or Podman images. Workers receive
-scoped artifact and support mounts; the evidence-signing key stays on the host.
-A [runtime profile](reference/cli.md#reusable-runtime-profiles) supplies reusable
-execution settings without choosing policy or signer trust. Authenticated
-provider import uses complete existing sidecars instead of rerunning answers.
-The [inline local-judge route](reference/judge-measurements.md#native-local-judge-collection)
-runs all three model roles in one already running container and has a different
-signing-key boundary.
-
-![Native comparisons, captured records and frozen answers feed evaluation, followed by independent verification and reporting](assets/evaluation-verification-flow.svg)
-
-**Captured evaluation** accepts supported Inspect AI, Harness, Promptfoo and Langfuse
-export profiles, canonical records or data prepared through the
-[Python API](reference/api-guide.md). Original per-case observations and their
-identities are required; aggregate scores cannot fill gaps. The
-[qualification matrix](reference/evaluator-qualification.md) distinguishes
-adapter support, replay authority and retained runtime demonstrations.
-
-**Hosted-service requalification** uses fresh runs collected by your harness.
-Service identity records customer-controlled configuration and observation
-windows without asserting hidden model weights. Scheduling and service calls
-belong to the collection workflow; verifying a historical package does not
-measure the service again.
-
-Hugging Face Transformers is the built-in runtime provider. Optional GGUF,
-TensorRT-LLM and vision-text providers support their declared collection
-profiles. Provider collection capabilities and the scorer applied to those
-observations are different interfaces; see [runtime providers](user-guide/runtime-providers.md).
-Optional [diagnostics](user-guide/diagnostics.md) are observation-only and do
-not determine policy acceptance.
+Follow the [signed handoff example](user-guide/captured-results.md#signed-handoff)
+for commands and keys. For automation, check the [CLI exit codes](reference/cli.md#exit-and-write-behavior)
+and [report formats](reference/reports.md).
 
 ## Understand the result
 
-A signed pack records the supported comparison and its policy result. A separate
-recipient supplies its expected identities, policy and signer trust; a signed verification
-receipt records that recipient's check. Imported observations and native
-runtime bindings retain distinct provenance claims.
+**A verified result can show a regression.** Verification checks the submitted
+evidence. The policy determines whether the measured change is acceptable for
+the tested cases. The release owner decides whether those cases and thresholds
+are enough to ship.
 
-Verification replays the retained observations without rerunning the model.
-Choose cases and requirements appropriate to the intended workload, including
-an absolute quality minimum when needed. The [assurance case](assurance/assurance-case.md)
-and [trust model](security/trust-model.md) explain the result's scope and the
-independent inputs needed to rely on it.
+For example, a policy that limits regressions can still pass a model with low
+accuracy. If the application needs a minimum score, include it when you
+[set the policy](user-guide/schedule-and-policy.md).
 
 ## Find the detailed contract
 
-| Documentation | Use it to… |
+| Question | Read |
 | --- | --- |
-| [User guides](user-guide/getting-started.md) | Complete a task, validate its output and recover from errors |
-| [Assurance notes](assurance/assurance-case.md) | Understand claims, statistical meaning, assumptions and limits |
-| [Reference](reference/cli.md) | Look up exact fields, defaults, outputs and failure behavior |
-| [Security guidance](security/best-practices.md) | Configure trust, keys, isolation and evidence handling |
-| [Runnable examples](https://github.com/invarlock/invarlock/tree/main/examples) | Exercise a specific supported integration |
-| [Public evidence](user-guide/public-evidence.md) | Inspect and publish scoped retained comparisons |
-| [Contributing](https://github.com/invarlock/invarlock/blob/main/CONTRIBUTING.md) | Run development checks and prepare a pull request |
+| What does a pass establish? | [Assurance case](assurance/assurance-case.md) · [Decision semantics](assurance/decision-semantics.md) |
+| What must I trust independently? | [Trust model](security/trust-model.md) · [Security practices](security/best-practices.md) |
+| How do I integrate InvarLock? | [Python API](reference/api-guide.md) · [Supported evaluators](reference/evaluator-qualification.md) · [Runtime providers](user-guide/runtime-providers.md) · [Examples](https://github.com/invarlock/invarlock/tree/main/examples) |
+| Where can I inspect published comparisons? | [Public evidence](user-guide/public-evidence.md#published-evidence) |
 
-InvarLock is pre-1.0. Artifact formats carry explicit versions; the Python
-embedding facade may evolve between minor releases. The
-[compatibility covenant](reference/compatibility.md) preserves historical v0.13
-evidence and receipts while leaving acceptance to current recipient policy.
+The [compatibility covenant](reference/compatibility.md) preserves verification
+and ingestion of v0.13 evidence and receipts. Acceptance follows the recipient's
+current policy. The pre-1.0 Python API may change between minor releases.

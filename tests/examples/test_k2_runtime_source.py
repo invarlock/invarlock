@@ -17,11 +17,26 @@ from examples.qualification import k2_runtime_source as runtime
 def _archive(tmp_path, monkeypatch, *, extra=None, metadata=None):
     files = {
         "python/pyproject.toml": metadata
-        or b'[project]\nname="sglang"\ndependencies=[\n  "outlines==0.1.11",\n  "torch==2.13.0",\n]\n',
+        or b'[project]\nname="sglang"\ndependencies=[\n  "outlines==0.1.11",\n  "orjson",\n  "torch==2.13.0",\n]\n',
         "python/sglang/srt/constrained/outlines_backend.py": b'"""Optional grammar."""\nimport outlines\n',
         "python/sglang/srt/constrained/outlines_jump_forward.py": b'"""Optional cache."""\nfrom outlines.caching import cache\n',
         "python/sglang/srt/models/xllm.py": b'"""Native model fixture; never executed."""\n',
     }
+    files["python/sglang/srt/utils/json_response.py"] = b"import orjson\n"
+    files["python/sglang/example.py"] = (
+        b"import orjson\nfrom fastapi.responses import ORJSONResponse, Response\nvalue = orjson.loads('[]')\n"
+    )
+    pairs = {
+        name: (
+            hashlib.sha256(files[name]).hexdigest(),
+            hashlib.sha256(runtime._change_json(name, files[name])).hexdigest(),
+        )
+        for name in (
+            "python/sglang/srt/utils/json_response.py",
+            "python/sglang/example.py",
+        )
+    }
+    monkeypatch.setattr(runtime, "_json_hashes", lambda catalog: pairs)
     if extra:
         files.update(extra)
     archive = tmp_path / "source.tar.gz"
@@ -63,7 +78,14 @@ def test_restricted_source_removes_dependency_and_rejects_optional_imports(
     ]
     assert b'"outlines' not in (output / "python/pyproject.toml").read_bytes()
     assert b'"torch==2.13.0"' in (output / "python/pyproject.toml").read_bytes()
-    assert set(manifest["changed_files"]) == set(runtime.PATCH_HASHES)
+    assert b'"orjson"' not in (output / "python/pyproject.toml").read_bytes()
+    rewritten = (output / "python/sglang/example.py").read_text()
+    assert "strict_json.loads(" in rewritten
+    assert "from fastapi.responses import Response" in rewritten
+    assert "import StrictResponse as ORJSONResponse" in rewritten
+    assert set(manifest["changed_files"]) == set(runtime.PATCH_HASHES) | set(
+        runtime._json_hashes(None)
+    )
     for index, name in enumerate(runtime.BLOCKED_MODULES):
         spec = importlib.util.spec_from_file_location(
             f"excluded_{index}", output / name
@@ -257,3 +279,53 @@ def test_archive_input_must_be_a_regular_file_without_blocking(tmp_path, kind):
     )
     assert result.returncode == 2
     assert not (tmp_path / "output").exists()
+
+
+def test_json_transformation_requires_exact_input_and_helper(tmp_path, monkeypatch):
+    archive, _ = _archive(tmp_path, monkeypatch)
+    monkeypatch.setattr(runtime, "JSON_HELPER_SHA256", "0" * 64)
+    with pytest.raises(ValueError, match="JSON helper identity"):
+        runtime.prepare(archive, tmp_path / "output")
+    pairs = runtime._json_hashes(None)
+    pairs["python/sglang/example.py"] = ("0" * 64, "1" * 64)
+    with pytest.raises(ValueError, match="reviewed file identity"):
+        runtime.prepare(archive, tmp_path / "output")
+    assert not (tmp_path / "output").exists()
+
+
+def test_missing_json_requirement_is_rejected(tmp_path, monkeypatch):
+    archive, _ = _archive(tmp_path, monkeypatch, metadata=runtime.DEPENDENCY)
+    with pytest.raises(ValueError, match="orjson dependency"):
+        runtime.prepare(archive, tmp_path / "output")
+    assert not (tmp_path / "output").exists()
+
+
+def test_json_file_pairs_bind_inventory_and_both_hashes(tmp_path, monkeypatch):
+    pairs = runtime._json_hashes(None)
+    assert len(pairs) == 27
+    catalog = json.loads(
+        (Path(runtime.__file__).parent / "k2-horizon/catalog.json").read_bytes()
+    )
+    rows = catalog["json_transformations"]
+    for candidate in [rows[:-1], rows + [rows[0]]]:
+        with pytest.raises(ValueError, match="JSON source inventory"):
+            runtime._json_hashes({**catalog, "json_transformations": candidate})
+    archive, _ = _archive(tmp_path, monkeypatch)
+    fixture = runtime._json_hashes(None)
+    path = "python/sglang/example.py"
+    fixture[path] = (fixture[path][0], "0" * 64)
+    with pytest.raises(ValueError, match="derived JSON file identity"):
+        runtime.prepare(archive, tmp_path / "output")
+    assert not (tmp_path / "output").exists()
+
+
+def test_json_http_entrypoint_uses_strict_route():
+    source = b"from fastapi.routing import APIRoute\nclass ORJSONRequest(Request): pass\napp = FastAPI()\n"
+    result = runtime._change_json(
+        "python/sglang/srt/entrypoints/http_server.py", source
+    )
+    assert b"StrictRoute as ORJSONRoute" in result
+    assert b"class ORJSONRequest" not in result
+    assert b"app = FastAPI()" in result
+    with pytest.raises(ValueError, match="unexpected JSON import"):
+        runtime._change_json("other.py", b"import orjson as alias\n")

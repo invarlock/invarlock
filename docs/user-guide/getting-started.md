@@ -1,86 +1,34 @@
-# Getting started
+# Compare two local Hugging Face models
 
-InvarLock evaluates one pinned baseline and one pinned subject on the same
-deterministically prepared schedule, applies a release-regression policy to the
-selected paired interval, publishes signed evidence, and lets a separate
-verifier replay the result.
+Run both models on the same cases and check whether prediction loss stays
+within your chosen limit. This tutorial runs inference in a container.
 
-For a first useful result without a model or container engine, run the
-[five-minute signed-evidence check](https://github.com/invarlock/invarlock/tree/main/examples/quickstart).
-It installs the core wheel, verifies retained evidence against independent
-anchors, issues a new verifier-signed receipt, and renders HTML on a regular
-CPU. Continue here when you are ready to produce evidence from your own model
-artifacts.
-
-```text
-invarlock evaluate request.yaml
-invarlock verify evidence/ ... --receipt verification.receipt.json
-invarlock report evidence/
-```
+**Want to start without a model?** The [CPU quickstart](https://github.com/invarlock/invarlock/tree/main/examples/quickstart)
+verifies a saved comparison and produces a signed receipt and an HTML report.
+If you have per-case outputs, [import existing results](captured-results.md).
+If someone sent you a signed pack, [verify their evidence](evidence-and-verification.md).
 
 > **User guide**
 >
-> **Outcome:** Prepare and run a real paired Hugging Face comparison through
-> the OCI-backed `evaluate -> verify -> report` path.
+> **Outcome:** Compare two checkpoints, sign the evidence and verify the
+> result independently.
 >
-> **Audience:** First-time operators, release decision owners, and engineers
-> integrating a model build with an evidence gate.
+> **Audience:** Engineers running a model comparison or adding it to a
+> release workflow.
 >
-> **Prerequisites:** Python 3.12 or newer; Docker or Podman; a digest-addressed
-> local InvarLock runtime image; two local SafeTensors snapshots; a pinned
-> JSONL evaluation source; and separate Ed25519 evidence-signer and verifier
-> keys.
+> **Prerequisites:** Python 3.12+, Docker or Podman, a local InvarLock runtime
+> image pinned by digest, two local SafeTensors snapshots, a pinned JSONL
+> dataset and separate Ed25519 evidence and verifier keys.
 
-To check results from an existing evaluator without preparing an OCI runtime,
-start with [Captured results](captured-results.md). Native requests support
-`exact_match`, `normalized_nll_per_utf8_byte`, and `judge`; this tutorial uses
-normalized NLL. For rubric-based grading of native answers, use the
-[judge request workflow](evaluation-request.md#judge). The same commands and SDK
-support multiple metrics and slices with explicit captured assurance. This page
-walks through native execution and its independent receipt. For periodic or
-incident-triggered hosted evaluation, follow
-[Requalify a hosted service](hosted-service-requalification.md); the capture
-harness supplies fresh executions and the core verifies their retained evidence.
+This example uses `normalized_nll_per_utf8_byte`. To compare exact answers,
+use `exact_match`. For a rubric, [configure a judge](evaluation-request.md#judge)
+or [use frozen answers](../reference/judge-measurements.md#frozen-answer-requests-and-preflight).
+For a hosted endpoint, [capture fresh responses](hosted-service-requalification.md#capture-fresh-executions)
+with your own harness.
 
-For Inspect-based hosted judge collection, install
-`python -m pip install "invarlock[judge]"` for its pinned SDKs. The native local
-and OpenAI-compatible collectors use their own runtime or service configuration
-and need no Inspect extra. Judge analysis, retained
-measurement import, verification and reporting need only the core package. See
-[judge collection](../reference/judge-measurements.md#frozen-answer-requests-and-preflight) for
-credentials, supported endpoints and collection limits.
-
-## Matching wheels and examples
-
-For a released wheel, install `invarlock` and obtain its version with
-`importlib.metadata.version("invarlock")`. The root README and
-[quickstart](https://github.com/invarlock/invarlock/tree/main/examples/quickstart)
-download the GitHub tag archive `v${INVARLOCK_VERSION}` and extract
-`invarlock-${INVARLOCK_VERSION}/examples/quickstart` and
-`invarlock-${INVARLOCK_VERSION}/examples/acceptance-handoff/golden`. Stop if that
-matching archive is unavailable; never substitute `main` or another version.
-
-For a locally built wheel, use examples from the exact checkout used for the
-build. A package version does not identify a local commit or uncommitted source.
-Copy `examples/quickstart/run.py` and `examples/acceptance-handoff/golden` to an
-empty directory outside the checkout, clear `PYTHONPATH`, and run with the
-interpreter that installed the wheel. `make install-smoke` automates
-the isolated local-build checks, including captured evaluation/recipient commands
-before optional backend dependencies are installed. Never regenerate retained evidence to
-make a recipe pass.
-
-## What each command owns
-
-| Transaction | Reads | Writes | Result |
-| --- | --- | --- | --- |
-| `evaluate` | Closed request, JSONL source, local artifacts, caller-owned OCI/runtime inputs, evidence-signing key | One no-clobber signed evidence directory | Paired comparison, interval, optional sample and side-accuracy qualification, and evaluation-time policy verdict |
-| `verify` | Untrusted evidence plus independent artifact, schedule, policy, runtime, and signer anchors; verifier identity; and verifier key | One no-clobber signed receipt outside the bundle | Independent replay and acceptance/rejection record |
-| `report` | Signature-authenticated evidence | Console text and optional no-clobber HTML | Summary of the canonical comparison |
-
-Run mode is the primary path. Import mode is available when another controlled
-execution already produced the complete provider sidecars; the final section
-uses the repository fixture to exercise that secondary path without model
-inference.
+Use [matching wheels and examples](#matching-wheels-and-examples) throughout.
+If you have complete provider sidecars from a controlled run, skip inference
+and follow the [offline import example](#secondary-offline-import-smoke).
 
 ## 1. Install the host CLI
 
@@ -471,3 +419,38 @@ Continue with:
 - [Evidence and verification](evidence-and-verification.md) for transfer and
   independent review; and
 - [Troubleshooting](troubleshooting.md) for fail-closed recovery.
+
+## Matching wheels and examples
+
+For a published wheel, follow the [quickstart](https://github.com/invarlock/invarlock/tree/main/examples/quickstart).
+It reads the installed version with `importlib.metadata.version("invarlock")`
+and downloads the GitHub archive for `v${INVARLOCK_VERSION}`. Stop if that
+archive is unavailable. Using `main` or a different release can mix incompatible
+examples and package code.
+
+For a local build, use the exact checkout that produced the wheel. Its version
+alone cannot identify the commit or local edits. Copy `examples/quickstart/run.py`
+and `examples/acceptance-handoff/golden` to an empty directory outside the
+checkout, clear `PYTHONPATH` and run with the wheel's interpreter.
+`make install-smoke` automates the check, including captured evaluation and
+recipient commands before optional backends are installed. Preserve the
+original evidence if a check fails.
+
+The core package can import saved judge ratings, verify evidence and render
+reports offline. Only Inspect-based collection needs the pinned SDKs from
+`python -m pip install "invarlock[judge]"`. Local and OpenAI-compatible
+collectors use their own runtime or service configuration. Check the
+[collection limits](../reference/judge-measurements.md#frozen-answer-requests-and-preflight)
+before requesting new ratings.
+
+## What each command owns
+
+Use fresh output paths and keep the receipt outside the evidence directory.
+
+1. `invarlock evaluate` signs the comparison, uncertainty interval, policy
+   checks and verdict with the evidence key.
+2. `invarlock verify` replays the comparison against independently approved
+   artifacts, schedule, policy, runtimes and signer. The verifier signs the
+   acceptance or rejection receipt with a separate key.
+3. `invarlock report` displays the authenticated comparison in the terminal
+   or writes an HTML report.
