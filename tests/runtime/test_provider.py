@@ -32,19 +32,9 @@ from invarlock.runtime_providers.hf_vision_text import (
     HFVisionTextScorer,
     _read_content_bytes,
 )
+from tests._support_prompt import text_parts
 
 _DIGEST = "a" * 64
-
-
-def _text_parts(text: str) -> tuple[EvaluationInputPart, ...]:
-    return (
-        EvaluationInputPart(
-            kind="text",
-            role="prompt",
-            text=text,
-            sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
-        ),
-    )
 
 
 def _png_bytes() -> bytes:
@@ -256,8 +246,8 @@ def test_vision_session_rejects_missing_binding_and_closed_use() -> None:
             EvaluationRecord(
                 record_id="record",
                 input_text="prompt",
-                input_parts=_text_parts("prompt"),
-                input_sha256=evaluation_input_parts_sha256(_text_parts("prompt")),
+                input_parts=text_parts("prompt"),
+                input_sha256=evaluation_input_parts_sha256(text_parts("prompt")),
             ),
         ),
         task="vision_text_generation",
@@ -1037,8 +1027,8 @@ def test_scorer_requires_the_pinned_framework_api_surface(
             EvaluationRecord(
                 record_id="record",
                 input_text=record_text,
-                input_parts=_text_parts(record_text),
-                input_sha256=evaluation_input_parts_sha256(_text_parts(record_text)),
+                input_parts=text_parts(record_text),
+                input_sha256=evaluation_input_parts_sha256(text_parts(record_text)),
             ),
         ),
         metric="exact_match",
@@ -1141,8 +1131,8 @@ def test_cuda_scoring_restores_deterministic_state_when_record_validation_fails(
             EvaluationRecord(
                 record_id="record",
                 input_text=record_text,
-                input_parts=_text_parts(record_text),
-                input_sha256=evaluation_input_parts_sha256(_text_parts(record_text)),
+                input_parts=text_parts(record_text),
+                input_sha256=evaluation_input_parts_sha256(text_parts(record_text)),
             ),
         ),
         metric="exact_match",
