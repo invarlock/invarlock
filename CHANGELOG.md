@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.17.5] - 2026-12-11
+## [0.17.5] - 2026-12-12
 
 ### Security
 
@@ -29,11 +29,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Full reviews distinguish the owner's decision, the policy result and receipt
   verification. Where the records permit, reports show individual gains and
   losses alongside the net change.
+- Read token IDs in batches when computing normalized negative log-likelihood
+  with Hugging Face Transformers. The scorer reuses the target IDs checked
+  during decoding and preserves the scoring formula.
 - Explain how reviewers can use saved requests and responses to replay scoring
   and check a hosted comparison. These records cannot establish the provider's
   hidden weights, internal instructions or overall model safety.
-- Simplify the guides for choosing an evaluation, preparing its runtime and
-  verifying the resulting evidence.
+- Simplify the evaluation and runtime guides. Clarify which inputs authenticate
+  a saved verification receipt and what CI uploads when verification fails.
 - Refresh pinned workflow actions, CSpell and markdownlint.
 
 ## [0.17.4] - 2026-11-15
