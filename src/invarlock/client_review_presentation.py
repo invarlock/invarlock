@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
+from typing import Literal
 
 from invarlock.report_presentation import (
     _BRAND_MARK,
@@ -416,6 +417,9 @@ def _supporting_record(view: ReportView, metrics: list[tuple[int, MetricView]]) 
 _STATUS_KEYS = {"Recorded policy result", "Recipient verification"}
 _MISSING_INTERPRETATION = "An application-specific interpretation was not supplied. Ask the review owner how these results apply to the intended use."
 _Rows = tuple[tuple[str, str], ...]
+ReceiptState = Literal[
+    "not_supplied", "unverified_attachment", "authenticated_snapshot"
+]
 
 
 @dataclass(frozen=True)
@@ -438,7 +442,12 @@ class _ClientContent:
 
 
 def brief(
-    view: ReportView, *, digest: str, receipt: bool, html: bool, full: bool = False
+    view: ReportView,
+    *,
+    digest: str,
+    html: bool,
+    receipt_state: ReceiptState = "not_supplied",
+    full: bool = False,
 ) -> str:
     """One ordered content model, with full conditions and stable result indices."""
     from invarlock.report_facts import generated_facts
@@ -449,12 +458,12 @@ def brief(
     recipient = dict(facts).get(
         "Recipient verification", "Not performed for this recipient."
     )
-    authenticated = not recipient.startswith("Not performed")
+    authenticated = receipt_state == "authenticated_snapshot"
     receipt_note = (
         "The retained receipt snapshot was checked against independent expectations. See verification-snapshot.json."
         if authenticated
         else "Not authenticated by packaging. The attached historical receipt has not been checked for this recipient."
-        if receipt
+        if receipt_state == "unverified_attachment"
         else "No historical receipt supplied."
     )
     indexed = list(enumerate(view.metrics, 1))
