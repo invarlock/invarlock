@@ -291,17 +291,19 @@ Use the matching lock and provider name for the other Python evaluators.
 Promptfoo runs the same commands with the repository Python environment and
 requires Node.js with `npm` and `npx`; its runner verifies the exact package
 version and registry integrity in `locks/promptfoo.txt`. Every output path
-must be new. The separate SDK capture gate installs the locked dependencies
-needed for its Promptfoo profile from `locks/promptfoo/package-lock.json` with
-`npm ci --omit=optional`. Unused optional integrations are outside this SDK
-test. The gate checks the top-level archive against the same registry integrity pin. The
-isolated SDK environment pins the patched `js-yaml` 5.2.2 dependency, and its
-CI gate checks the lock for current high-severity advisories. The
-differential and retained qualification records still identify the original
-Promptfoo 0.121.19 package; the SDK gate's dependency override applies only to
-its disposable test installation. The differential observation covers 34
-boundary cases, including
-explicitly unsupported inputs; it always has `authority: none` and returns
+must be new.
+
+The CI capture test uses the same Promptfoo archive in a disposable
+installation. It checks the archive against the registry integrity pin and
+audits the production dependencies in `locks/promptfoo/package-lock.json`
+for high and critical findings, excluding optional integrations. It then runs
+`npm ci` with optional dependencies and install scripts disabled.
+See `locks/promptfoo/package.json` for the dependency overrides. These apply
+only to the SDK test environment. The differential and retained records still identify
+Promptfoo 0.121.19.
+
+The differential observation covers 34 boundary cases, including
+explicitly unsupported inputs. It always has `authority: none` and returns
 exit 2 for drift. A candidate Python environment can run this observation,
 but the current qualification runner rejects a changed package/profile until
 its definition and source bindings are deliberately reviewed.

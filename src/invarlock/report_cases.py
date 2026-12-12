@@ -1,8 +1,88 @@
-"""Case explanations from retained facts only; rendering never invokes scoring."""
+"""Describe retained cases and literal matches without invoking policy replay."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
+
+from invarlock.report_presentation import MatchChanges, ReportView
+
+
+def with_match_changes(
+    view: ReportView, inputs: dict[str, dict[str, Any]]
+) -> ReportView:
+    """Add a descriptive tally only to packaged, complete literal comparisons."""
+    from invarlock.record_reporting import _binary_match_counts
+
+    eligible = {
+        m["name"]
+        for m in inputs["policy"]["metrics"]
+        if m["kind"] == "exact_match" and not m.get("configuration")
+    }
+    totals = {
+        m["name"]: (m["count"], _binary_match_counts(m))
+        for m in inputs["report"]["metrics"]
+        if m["name"] in eligible and m["slice"] == "overall" and not m["missing_ids"]
+    }
+    if not totals:
+        return view
+    left = {r["id"]: r for r in inputs["baseline"]["records"]}
+    right = {r["id"]: r for r in inputs["subject"]["records"]}
+    if (
+        left.keys() != right.keys()
+        or len(left) != len(inputs["baseline"]["records"])
+        or len(right) != len(inputs["subject"]["records"])
+    ):
+        return view
+    lost, gained, both = 0, 0, 0
+    lost_ids: list[str] = []
+    gained_ids: list[str] = []
+    for key in sorted(left):
+        a, b = left[key], right[key]
+        if (
+            a.get("error") is not None
+            or b.get("error") is not None
+            or a.get("expected") != b.get("expected")
+            or not all(
+                isinstance(v, str)
+                for v in (a.get("output"), b.get("output"), a.get("expected"))
+            )
+        ):
+            return view
+        before, after = a["output"] == a["expected"], b["output"] == b["expected"]
+        if before and after:
+            both += 1
+        elif before:
+            lost += 1
+            if len(lost_ids) < 20:
+                lost_ids.append(key)
+        elif after:
+            gained += 1
+            if len(gained_ids) < 20:
+                gained_ids.append(key)
+    expected = (len(left), (both + lost, both + gained))
+    changes = MatchChanges(lost, gained, tuple(lost_ids), tuple(gained_ids))
+    metrics = tuple(
+        replace(m, match_changes=changes)
+        if m.scope == "overall" and totals.get(m.name) == expected
+        else m
+        for m in view.metrics
+    )
+    if not any(m.match_changes for m in metrics):
+        return view
+    return replace(
+        view,
+        metrics=metrics,
+        assurance=tuple(
+            (
+                label,
+                "Packaging counted literal matches against the retained references. The policy was not replayed.",
+            )
+            if label == "Replay and scoring"
+            else (label, value)
+            for label, value in view.assurance
+        ),
+    )
 
 
 def captured_case_readings(
@@ -14,7 +94,7 @@ def captured_case_readings(
     rows = [
         (
             "Case selection",
-            "For each overall metric, show the first record in stable ID order in each available category. Improved/regressed categories require retained per-case scores; otherwise only output changed, unchanged and missing are described, without rescoring. Counts cover the complete paired run, not overlapping slices. Raw inputs and outputs remain in companion evidence.",
+            "Each example is the first record in stable ID order in its category. Counts cover each overall metric once across the retained pairs. Only recorded scores support per-case quality comparisons here. A different output alone says nothing about quality. See the companion evidence for raw inputs and outputs.",
         )
     ]
     for metric in inputs["policy"]["metrics"]:
@@ -26,9 +106,12 @@ def captured_case_readings(
                 if m["name"] == metric["name"] and m["slice"] == "overall"
             )
         )
+        likelihood = metric["kind"] == "normalized_nll_per_utf8_byte"
         categories = (
             ("improved", "regressed", "unchanged", "missing")
             if recorded
+            else ("paired likelihoods", "missing")
+            if likelihood
             else ("output changed", "unchanged", "missing")
         )
         counts = dict.fromkeys(categories, 0)
@@ -40,6 +123,9 @@ def captured_case_readings(
             if missing:
                 category = "missing"
                 detail = "a retained result is missing or errored"
+            elif likelihood:
+                category = "paired likelihoods"
+                detail = "both runs retained likelihoods for the reference continuation"
             elif recorded:
                 old, new = left["scores"][score_key], right["scores"][score_key]
                 category = (
@@ -63,8 +149,18 @@ def captured_case_readings(
             (
                 f"{metric['name']} case population",
                 f"{len(baseline)} paired records; "
-                + ", ".join(f"{n} {k}" for k, n in counts.items())
-                + ". Attempted and excluded totals outside these retained runs are unknown.",
+                + ", ".join(
+                    "1 paired likelihood"
+                    if k == "paired likelihoods" and n == 1
+                    else f"{n} {k}"
+                    for k, n in counts.items()
+                )
+                + (
+                    ". The loss comparison uses reference likelihoods. It does not compare generated answers."
+                    if likelihood
+                    else "."
+                )
+                + " Attempted and excluded totals outside these retained runs are unknown.",
             )
         )
         rows.extend(

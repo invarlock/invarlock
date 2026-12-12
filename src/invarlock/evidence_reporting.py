@@ -1263,7 +1263,14 @@ def _report_view(
             else "The interval covers the central 95% of the paired resampling distribution for subject-minus-baseline mean score change, in the displayed change units.",
             "This describes resampling of the fixed recorded schedule; it is not a population confidence interval or a claim that the sample represents production traffic.",
         )
+    from invarlock.report_presentation import MatchChanges
+
     metric = MetricView(
+        match_changes=MatchChanges(
+            paired["baseline_pass_subject_fail"], paired["baseline_fail_subject_pass"]
+        )
+        if paired
+        else None,
         quality_floor="configured"
         if report.get("side_accuracy") is not None
         else "absent",
