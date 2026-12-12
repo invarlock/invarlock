@@ -38,6 +38,15 @@ def _environment(tmp_path, monkeypatch, *, mode="good"):
             version="wrong" if mode == "version" else "fixture",
         )
     ]
+    monkeypatch.setattr(
+        probe.importlib.util,
+        "find_spec",
+        lambda name: object() if mode == "shadow" else None,
+    )
+    if mode == "orjson":
+        distributions.append(
+            SimpleNamespace(metadata={"Name": "orjson"}, version="fixture")
+        )
     if mode == "package":
         distributions.append(
             SimpleNamespace(metadata={"Name": "diskcache"}, version="fixture")
@@ -112,6 +121,8 @@ def test_cpu_probe_records_its_limited_scope(tmp_path, monkeypatch):
     [
         ("version", ValueError),
         ("package", ValueError),
+        ("orjson", ValueError),
+        ("shadow", ValueError),
         ("source", ValueError),
         ("optional_pass", ValueError),
         ("optional_error", RuntimeError),

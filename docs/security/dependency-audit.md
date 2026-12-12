@@ -72,14 +72,14 @@ recorded dependency identities unchanged.
 
 ## Regenerating patched dependency locks
 
-`requirements/security-constraints.in` keeps `filelock` at 4.2.1 or newer and
+`requirements/security-constraints.in` keeps `filelock` at 4.5.1 or newer and
 setuptools at 84.1.0 or newer when workflow and runtime locks are regenerated.
 The project groups and build requirements carry the same security floors.
 Refresh through `scripts/security/refresh_pinned_requirements.sh --write` and
 run `make lock-sync security verify` after reviewing the resolved changes.
 
 The floors address the upstream
-[`filelock` advisories](https://github.com/tox-dev/filelock/releases/tag/4.2.1) and
+[`filelock` locking fixes](https://py-filelock.readthedocs.io/en/latest/changelog.html) and
 [setuptools namespace-path advisory](https://github.com/pypa/setuptools/security/advisories/GHSA-xmj3-9gf7-h52w).
 Keep hash-checked installation checks alongside the audit: project-wide uv
 constraints also apply during installation and can reject hashed locks if
@@ -116,13 +116,20 @@ upstream wheel by SHA-256, validate its `RECORD`, apply exact expected changes,
 and regenerate `RECORD` under an explicit local package version. A changed
 upstream input fails the derivation.
 
-The LM image omits response caching, ROUGE, and NLTK; the OpenAI Evals image
-omits NLTK and the unused Snowflake connector. Selected exact-match scorer code remains unchanged. These images
+The LM image omits response caching, ROUGE and NLTK. The OpenAI Evals image
+omits LangChain, NLTK and the Snowflake connector. Both images preserve the
+selected exact-match scorer code. These images
 do not provide the removed task and metric dependencies. Their respective
 example READMEs describe the supported execution paths.
 
-The Evals lock is resolved from the authenticated `invarlock.match.2` wheel,
-prepared by `build_restricted_openai_evals_wheel.py bootstrap`. This keeps its
+The Evals lock is resolved from the authenticated `invarlock.match.3` wheel,
+prepared by `build_restricted_openai_evals_wheel.py bootstrap`. The local HF
+completion adapter runs without LangChain. Removing its requirement before
+resolution avoids pulling in LangGraph, LangSmith and `orjson`. The builder
+rejects a resolved lock that brings those dependencies back. The original
+upstream Evals wheel remains in the audit inventory.
+
+Omitting the Snowflake connector keeps the
 local Match dependencies compatible with patched `filelock`. The older Snowflake
 connector requires `filelock` below 4, while current connectors conflict with the
 protobuf range required by Evals' Gemini dependency. The maintained local Match

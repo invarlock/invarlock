@@ -176,7 +176,11 @@ def draft_plans() -> list[dict[str, Any]]:
         runtime = {
             "engine": "sglang",
             "source_commit": catalog["sglang_source_commit"],
-            "reviewed_source_files": catalog["reviewed_source_files"],
+            "reviewed_source_files": catalog["reviewed_source_files"]
+            | {
+                row["path"]: row["derived_sha256"]
+                for row in catalog["json_transformations"]
+            },
             "dtype": "bfloat16",
             "quantization": None,
             "trust_remote_code": False,

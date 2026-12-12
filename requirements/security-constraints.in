@@ -1,7 +1,7 @@
 # Security floors for every maintained workflow/runtime lock compilation.
-# filelock: GHSA-v4x8-3wr5-3wq8, GHSA-567q-5qvw-pf92, GHSA-9vhv-jxww-xfm5.
+# filelock: Unix and soft-lock fixes through 4.5.1 (GHSA-386w-3w6q-9c53, GHSA-57mc-wxv7-332q).
 # setuptools: GHSA-xmj3-9gf7-h52w.
-filelock>=4.2.1
+filelock>=4.5.1
 setuptools>=84.1.0
 # msgpack: GHSA-j586-36cw-2gc2.
 msgpack>=1.2.3

@@ -215,7 +215,12 @@ def prepare(
         ),
         **_apt_inputs(apt_bundle, expected_apt_manifest),
     }
-    for name in ("k2_runtime_source.py", "k2_runtime_build.py", "k2_runtime_apt.py"):
+    for name in (
+        "k2_runtime_source.py",
+        "k2_runtime_build.py",
+        "k2_runtime_apt.py",
+        "k2_json_response.py",
+    ):
         payloads[f"preparation/{name}"] = _read(
             ROOT / "examples/qualification" / name, 65536
         )
@@ -226,7 +231,7 @@ def prepare(
     catalog = json.loads(payloads["examples/qualification/k2-horizon/catalog.json"])
     output.mkdir(parents=True, exist_ok=False)
     try:
-        derived = source.prepare(archive, output / "source")
+        derived = source.prepare(archive, output / "source", catalog)
         for name, data in payloads.items():
             path = output / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -247,7 +252,11 @@ def prepare(
                 name: hashlib.sha256(data).hexdigest()
                 for name, data in sorted(payloads.items())
             },
-            "reviewed_source_files": catalog["reviewed_source_files"],
+            "reviewed_source_files": catalog["reviewed_source_files"]
+            | {
+                row["path"]: row["derived_sha256"]
+                for row in catalog["json_transformations"]
+            },
             "excluded_operations": derived["excluded_operations"],
             "rust_extensions": "not built; selected Python HTTP path must pass native imports and GPU preflight",
             "kernel_loading": "bundled sgl_kernel FA3, pinned FlashInfer cubin and cu130 JIT cache, network disabled during execution",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import importlib.metadata
+import importlib.util
 import json
 import os
 import platform
@@ -121,6 +122,8 @@ def inspect_native(root=Path("/usr/share/invarlock-k2")):
         raise ValueError("probe requires the declared Linux x86_64 image")
     inputs = json.loads((root / "build-inputs.json").read_text())
     packages = package_inventory(importlib.metadata.distributions())
+    if "orjson" in packages or importlib.util.find_spec("orjson") is not None:
+        raise ValueError("excluded orjson is installed")
     if {"outlines", "outlines-core", "diskcache"} & packages.keys():
         raise ValueError("excluded grammar/cache distribution is installed")
     if packages.get("sglang") != inputs["derived_distribution_version"]:
