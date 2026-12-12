@@ -67,6 +67,7 @@ from invarlock.runtime_providers._hf_transformers_identity import (
     _sha256,
     hf_tokenizer_contract_sha256,
 )
+from invarlock.runtime_providers._settings import required_integer as _required_integer
 from invarlock.runtime_security_helpers import (
     network_allowed,
     remote_code_allowed,
@@ -139,19 +140,6 @@ def _validate_setting_values(spec: ModelRuntimeSpec) -> None:
     _optional_text(spec.settings, "immutable_revision")
     _optional_sha256(spec.settings, "checkpoint_tree_sha256")
     _optional_sha256(spec.settings, "tokenizer_metadata_sha256")
-
-
-def _required_integer(
-    settings: Mapping[str, JSONScalar], name: str, *, positive: bool
-) -> int:
-    value = settings.get(name)
-    if isinstance(value, bool) or not isinstance(value, int):
-        label = "positive" if positive else "non-negative"
-        raise ValueError(f"{name} must be a {label} integer")
-    if (positive and value <= 0) or (not positive and value < 0):
-        label = "positive" if positive else "non-negative"
-        raise ValueError(f"{name} must be a {label} integer")
-    return value
 
 
 def _strict_execution_settings(spec: ModelRuntimeSpec) -> RuntimeExecutionSettings:
