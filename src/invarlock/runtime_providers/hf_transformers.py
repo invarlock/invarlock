@@ -1412,12 +1412,9 @@ def _hf_normalized_nll(
     target_count = int(target_ids.shape[1])
     if target_count > settings.max_output_tokens:
         raise ValueError("strict HF normalized NLL target exceeds max_output_tokens")
-    prompt_ids = [
-        int(input_ids[0, index].item()) for index in range(input_ids.shape[1])
-    ]
-    continuation_ids = [
-        int(target_ids[0, index].item()) for index in range(target_count)
-    ]
+    # Copy each row once for decoding and reuse the same target IDs for scoring.
+    prompt_ids = [int(value) for value in input_ids[0].tolist()]
+    continuation_ids = [int(value) for value in target_ids[0].tolist()]
     decoded_prompt = decode(
         prompt_ids,
         clean_up_tokenization_spaces=False,
@@ -1445,7 +1442,7 @@ def _hf_normalized_nll(
         window = history[:, -settings.context_length :]
         logits = _hf_causal_logits(model, torch, window)
         target_token = target_ids[:, target_index : target_index + 1]
-        target_id = int(target_token.item())
+        target_id = continuation_ids[target_index]
         if target_id < 0 or target_id >= logits.shape[-1]:
             raise RuntimeError("strict HF target token is outside the model vocabulary")
         value = _hf_target_logprob(logits, target_id, torch)

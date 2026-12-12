@@ -320,6 +320,53 @@ def test_normalized_nll_rejects_missing_and_malformed_targets() -> None:
         )
 
 
+def test_normalized_nll_scores_rolling_context_without_scalar_token_reads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    torch = provider.importlib.import_module("torch")
+    settings = _settings()
+    prompt = [0] * settings.context_length
+    target = [1, 2]
+    windows = []
+
+    def decode(ids, **_kwargs):
+        assert ids in (prompt, prompt + target)
+        return "prompt" if ids == prompt else "prompté"
+
+    def model(*, input_ids, **_kwargs):
+        windows.append(input_ids[0].tolist())
+        logits = torch.tensor([0.0, 1.0, 2.0]).expand(1, input_ids.shape[1], 3)
+        return SimpleNamespace(logits=logits)
+
+    # Reading one ID at a time can synchronize the device for every token.
+    original_item = torch.Tensor.item
+
+    def checked_item(tensor):
+        if tensor.dtype == torch.long:
+            pytest.fail("read an individual token ID")
+        return original_item(tensor)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(torch.Tensor, "item", checked_item)
+        logprob, tokens, byte_count = provider._hf_normalized_nll(
+            record=_record(expected_output="é"),
+            tokenizer_call=lambda *_args, **_kwargs: {
+                "input_ids": torch.tensor([target])
+            },
+            decode=decode,
+            model=model,
+            torch=torch,
+            input_ids=torch.tensor([prompt]),
+            device="cpu",
+            settings=settings,
+            deadline=math.inf,
+        )
+
+    assert windows == [prompt, prompt[1:] + [1]]
+    assert logprob == pytest.approx(3 - 2 * math.log(1 + math.exp(1) + math.exp(2)))
+    assert (tokens, byte_count) == (2, 2)
+
+
 def test_normalized_nll_rejects_timeout_and_out_of_vocabulary_token() -> None:
     torch = provider.importlib.import_module("torch")
     input_ids = torch.tensor([[1]])
