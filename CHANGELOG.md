@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Correct the verification lab's runtime mismatch example. A pinned signer can
+  still yield `integrity_ok: false` when the expected runtime differs. The lab
+  now checks the exit code and rejection reason so unrelated errors stop it.
 - Correct the HTML and Markdown verification guides. Exit 7 means verification
   completed without acceptance. Each guide now identifies the separate exit
   codes for verification failures.
@@ -47,6 +50,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Put the CPU quickstart and worked release decisions at the top of the
+  README and documentation. Separate offline examples from live model runs
+  and show how to run the offline handoff on macOS.
 - Separate the owner's decision, the policy result and receipt verification
   in client reviews. Show individual gains and losses alongside the net change
   when the retained records support the breakdown. Briefs and package
