@@ -8,6 +8,13 @@ from invarlock.report_presentation import ReportView, decision_label
 from invarlock.report_reading import needs_review
 
 
+def is_owner_exception(state: str, policy_result: str) -> bool:
+    """Only an explicit exception or acceptance outside policy is an exception."""
+    return state == "exception" or (
+        state in {"accepted", "conditional"} and policy_result != "pass"
+    )
+
+
 def owner_context(
     context: dict[str, Any], view: ReportView
 ) -> tuple[tuple[str, str], ...]:
@@ -24,7 +31,7 @@ def owner_context(
             ),
         )
     state = context["decision_state"]
-    if state in {"accepted", "conditional"} and view.decision != "pass":
+    if state != "exception" and is_owner_exception(state, view.decision):
         if not context.get("exception_rationale"):
             raise ValueError(
                 "owner acceptance with unmet or unavailable policy requires exception_rationale"

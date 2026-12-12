@@ -2,6 +2,7 @@
 
 import re
 from html import unescape
+from pathlib import Path
 
 import pytest
 
@@ -71,7 +72,7 @@ def test_all_blockers_precede_passes_and_keep_original_ids(reverse):
         review=AuthoredReview("Legacy", "Owner", (), "Review", "Pending", (), "Review"),
     )
     for html in (True, False):
-        text = brief(view, digest="sha256:abc", receipt=False, html=html)
+        text = brief(view, digest="sha256:abc", html=html)
         for i, m in enumerate(metrics, 1):
             if m.decision != "pass":
                 assert m.name in text
@@ -110,6 +111,40 @@ def test_multiple_unmet_requirements_all_supply_followup():
     text = suggested_action(m)
     assert "uncertainty" in text and "candidate's task quality" in text
     assert "Interval width" in text and "Subject minimum" in text
+
+
+@pytest.mark.parametrize(
+    "state", ["pending", "rejected", "accepted", "conditional", "exception"]
+)
+@pytest.mark.parametrize("policy_passed", [True, False])
+def test_owner_exception_heading_uses_decision_and_policy(
+    tmp_path, state, policy_passed
+):
+    root = Path(__file__).resolve().parents[2]
+    reference = (
+        root / "examples/hosted-service/references/mistral-7b-http"
+        if policy_passed
+        else REFERENCE
+    )
+    rationale = "An exception was proposed for a limited evaluation."
+    ctx = context(
+        tmp_path,
+        format="invarlock/client-review-context-v2",
+        intended_use="Internal evaluation",
+        excluded_uses="Customer traffic",
+        decision_conditions="Keep the recorded result.",
+        decision_state=state,
+        exception_rationale=rationale,
+    )
+    output = tmp_path / "review"
+    build_client_review(reference / "evidence", context_path=ctx, output=output)
+    expected = (
+        {"exception"} if policy_passed else {"exception", "accepted", "conditional"}
+    )
+    for name in ("brief.html", "review.html"):
+        text = (output / name).read_text()
+        assert (">Owner exception<" in text) == (state in expected)
+        assert rationale in text
 
 
 def test_structured_exception_and_generated_facts(tmp_path):

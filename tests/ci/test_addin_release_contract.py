@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import tomllib
+from datetime import date
 from pathlib import Path
 
 import yaml
@@ -59,6 +60,18 @@ def test_first_party_distribution_versions_match_core() -> None:
     } == {project["version"]}
     assert project["name"] == "invarlock"
     assert (ROOT / "packaging/README.md").is_file()
+
+
+def test_release_date_matches_both_citations() -> None:
+    citation = yaml.safe_load((ROOT / "CITATION.cff").read_text(encoding="utf-8"))
+    released = str(citation["date-released"])
+    assert date.fromisoformat(released).isoformat() == released
+    assert str(citation["preferred-citation"]["date-released"]) == released
+
+    heading = f"## [{_project()['version']}]"
+    lines = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()
+    entries = [line for line in lines if line.startswith(heading)]
+    assert entries == [f"{heading} - {released}"]
 
 
 def test_judge_extra_requires_only_supported_provider_sdks_without_enlarging_core() -> (

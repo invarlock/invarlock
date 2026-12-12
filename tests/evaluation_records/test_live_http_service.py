@@ -673,7 +673,8 @@ def test_http_service_cli_preserves_completion_and_deadline(
 
     monkeypatch.setattr(HTTP, "make_server", make)
     moments = iter([0, 100] if failure == "deadline" else [0, 1])
-    monkeypatch.setattr(HTTP.time, "monotonic", lambda: next(moments))
+    # Background threads must not consume the service's two clock readings.
+    monkeypatch.setattr(HTTP, "time", SimpleNamespace(monotonic=lambda: next(moments)))
     monkeypatch.setattr(
         "sys.argv",
         [

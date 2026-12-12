@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Use the owner's decision and the recorded policy result to label exceptions
+  in HTML briefs and reviews. A rationale alone no longer triggers the
+  “Owner exception” heading.
 - Flag failed or unavailable checks for review even when the metric passed.
   Show required findings before advisory ones.
 - Count paired likelihoods and missing results separately in captured loss
@@ -43,7 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Separate the owner's decision, the policy result and receipt verification
   in client reviews. Show individual gains and losses alongside the net change
-  when the retained records support the breakdown.
+  when the retained records support the breakdown. Briefs and package
+  manifests now use the same receipt status.
 - Read token IDs in batches when computing normalized negative log-likelihood
   with Hugging Face Transformers. The scorer reuses the target IDs checked
   during decoding and preserves the scoring formula.
