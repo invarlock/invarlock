@@ -72,7 +72,7 @@ def test_all_blockers_precede_passes_and_keep_original_ids(reverse):
         review=AuthoredReview("Legacy", "Owner", (), "Review", "Pending", (), "Review"),
     )
     for html in (True, False):
-        text = brief(view, digest="sha256:abc", receipt=False, html=html)
+        text = brief(view, digest="sha256:abc", html=html)
         for i, m in enumerate(metrics, 1):
             if m.decision != "pass":
                 assert m.name in text
