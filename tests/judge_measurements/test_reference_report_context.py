@@ -46,3 +46,26 @@ def test_reference_mode_is_visible_and_reference_disclosure_is_opt_in(
         assert "reference_excerpt" not in dict(view.details)[case_id]
         assert "gold reference" not in html + markdown + json_text
     assert "PRIVATE-TAIL" not in html + markdown + json_text
+
+
+def test_selected_references_exclude_captured_settings_and_keep_request_order(tmp_path):
+    publication, _ = _publish(tmp_path)
+    retained, artifacts = _snapshot(publication.path)
+    artifacts["plan"]["prompt"]["reference_mode"] = "per_case"
+    for side in ("baseline", "subject"):
+        for row in artifacts[f"{side}_run"]["records"]:
+            row["expected"] = "reference for " + row["id"]
+            row["context"] = {"settings": {"temperature": 0}}
+
+    requested = ("case-9", "case-1")
+    view, facts = _view(retained, artifacts, case_ids=requested)
+
+    assert facts["detail_limits"]["shown_cases"] == len(requested)
+    assert facts["detail_limits"]["case_ids"] == list(requested)
+    assert facts["per_case_references"] == [
+        {"case_id": case, "reference_excerpt": "reference for " + case}
+        for case in requested
+    ]
+    assert [name for name, _ in view.details[:2]] == list(requested)
+    assert "Baseline recorded settings" in dict(view.details[2:])
+    assert "reference for case-2" not in render_markdown(view, include_details=True)
