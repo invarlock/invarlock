@@ -225,10 +225,11 @@ The report does not infer a risk rating, authorize rollout or start monitoring.
 For complete captured comparisons using literal exact match, the brief can
 list lost and gained matches. Packaging compares each output with its retained
 reference and checks both match totals against the reported means. Only
-overall results with matching totals qualify. Expand either count to see up to
-20 case IDs in sorted order. The brief omits the prompts and outputs from these
-lists. A changed match may reflect punctuation alone. This tally does not
-replay the policy or authenticate the evidence.
+overall results with matching totals qualify. In the HTML brief, expand
+either count to see up to 20 case IDs in sorted order. These lists omit
+prompts and outputs. The Markdown brief shows the counts only. A changed
+match may reflect punctuation alone. This tally does not replay the policy
+or authenticate the evidence.
 
 The engineering review includes captured-case explanations selected by stable ID:
 one improved, regressed, unchanged and missing example per overall metric when

@@ -7,14 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.5] - 2026-12-12
+
 ### Security
 
 - Remove LangChain from the restricted Evals Match package so its CPU and CUDA
   images no longer depend on `orjson`. The native Match scorer is unchanged.
+- Replace `orjson` in the restricted K2 example with a strict JSON adapter and
+  refresh the Ubuntu package pins. The runtime image still requires separate
+  security review and GPU qualification.
 - Raise the `filelock` minimum to 4.5.1 for maintained tools and runtimes,
   including the cache locks used during model preparation.
+- Update the locked process and WebSocket dependencies used by Promptfoo
+  while keeping the evaluator version unchanged.
 - Update the Markdown linter's `minimatch` dependency to 11.0.10 and raise
   Python `semver` to 3.1.3 in the project and Inspect AI locks.
+
+### Added
+
+- Show how far the relevant interval bound falls inside or outside the policy
+  limit in client briefs when the margin can be displayed reliably.
+- Show matches lost and gained in client briefs for complete exact-match
+  comparisons when the totals agree with the reported scores. The HTML
+  brief lists up to 20 case IDs per group. Markdown shows the counts only.
 
 ### Fixed
 
@@ -24,6 +39,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Use the owner's decision and the recorded policy result to label exceptions
   in HTML briefs and reviews. A rationale alone no longer triggers the
   “Owner exception” heading.
+- Flag failed or unavailable checks for review even when the metric passed.
+  Show required findings before advisory ones.
+- Count paired likelihoods and missing results separately in captured loss
+  reports. Earlier reports could label a pair as unchanged when neither run
+  generated an answer.
+
+### Changed
+
+- Separate the owner's decision, the policy result and receipt verification
+  in client reviews. Show individual gains and losses alongside the net change
+  when the retained records support the breakdown. Briefs and package
+  manifests now use the same receipt status.
+- Read token IDs in batches when computing normalized negative log-likelihood
+  with Hugging Face Transformers. The scorer reuses the target IDs checked
+  during decoding and preserves the scoring formula.
+- Explain how reviewers can use saved requests and responses to replay scoring
+  and check a hosted comparison. These records cannot establish the provider's
+  hidden weights, internal instructions or overall model safety.
+- Simplify the evaluation and runtime guides. Clarify which inputs authenticate
+  a saved verification receipt and what CI uploads when verification fails.
+- Refresh pinned workflow actions, CSpell and markdownlint.
 
 ## [0.17.4] - 2026-11-15
 
