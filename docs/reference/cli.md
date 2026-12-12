@@ -591,9 +591,9 @@ bytes. Output files and directories are no-clobber by design.
 | `0` | Requested transaction completed successfully |
 | `1` | Operational write failure where the command reports one explicitly, such as an HTML output error |
 | `2` | Invalid invocation, missing trust input, request/evaluation failure, or high-level verification/report rejection |
-| `4` | Captured structural/contract rejection, or judge/evidence-set authentication or replay failure |
-| `6` | Captured authenticated binding or source-integrity rejection |
-| `7` | Completed captured policy rejection, verified but unaccepted judge/evidence-set result, or evaluation policy gate after publication |
+| `4` | Native format error, captured structural or contract error, judge or evidence-set verification failure (including mismatched shared inputs for a set) |
+| `6` | Native integrity failure or captured binding or source integrity failure |
+| `7` | Completed native or captured policy rejection, verified but unaccepted judge or evidence-set result, or evaluation policy gate after publication |
 | Other nonzero | A lower-level evidence-pack status surfaced by a transaction; reject and inspect machine output |
 
 Do not build automation that accepts a particular nonzero value. The
