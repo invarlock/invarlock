@@ -84,7 +84,7 @@ def test_refresh_filters_evaluator_locks_and_fails_closed(
         "    packages += 'rouge-score==0.1.2\\nnltk==3.10.3\\n'\n"
         "elif 'openai-evals-runtime' in sys.argv[3]:\n"
         "    if os.environ['MISSING_EVALUATOR_DEPENDENCY'] != '1':\n"
-        "        packages += 'evals==3.0.1.post1+invarlock.match.2\\n'\n"
+        "        packages += 'evals==3.0.1.post1+invarlock.match.3\\n'\n"
         "output.write_text(packages)\n",
         encoding="utf-8",
     )
