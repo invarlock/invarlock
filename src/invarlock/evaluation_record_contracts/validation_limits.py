@@ -6,6 +6,8 @@ from typing import Any
 
 from jsonschema.exceptions import ValidationError
 
+from invarlock._schema_diagnostics import format_schema_error
+
 
 def check_record_counts(value: Any, name: str, *, max_records: int) -> None:
     """Reject excessive known schedule lists without encoding their contents.
@@ -15,41 +17,15 @@ def check_record_counts(value: Any, name: str, *, max_records: int) -> None:
     """
     if not isinstance(value, dict):
         return
-    if name == "run":
-        targets = [("records", value.get("records"))]
-    elif name == "case_set":
-        targets = [("cases", value.get("cases"))]
-    else:
+    field = {"run": "records", "case_set": "cases"}.get(name)
+    if field is None:
         return
-    for location, records in targets:
-        if isinstance(records, list) and len(records) > max_records:
-            raise ValueError(
-                f"{location} is too long: {len(records)} records; maximum {max_records}"
-            )
-
-
-def _abbreviate(text: str, limit: int) -> str:
-    if len(text) <= limit:
-        return text
-    marker = " ... [truncated] ... "
-    head = (limit - len(marker)) // 2
-    tail = limit - len(marker) - head
-    return text[:head] + marker + text[-tail:]
+    records = value.get(field)
+    if isinstance(records, list) and len(records) > max_records:
+        raise ValueError(
+            f"{field} is too long: {len(records)} records; maximum {max_records}"
+        )
 
 
 def format_validation_error(error: ValidationError, name: str) -> str:
-    """Retain location and both ends of a schema reason in bounded output.
-
-    This bounds the returned diagnostic, not jsonschema's construction of its
-    original message. Known excessive record arrays are handled before that.
-    """
-    max_chars = 2400
-    path_limit = max_chars // 3
-    location = ""
-    for part in error.absolute_path:
-        separator = "." if location else ""
-        location = _abbreviate(
-            location + separator + _abbreviate(str(part), path_limit), path_limit
-        )
-    prefix = _abbreviate(f"invalid {name} {location}: ", max_chars // 2)
-    return prefix + _abbreviate(error.message, max_chars - len(prefix))
+    return format_schema_error(error, f"invalid {name}", root="")

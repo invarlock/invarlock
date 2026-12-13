@@ -10,8 +10,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any, Literal, cast
 
-from jsonschema import Draft202012Validator
-
+from invarlock._schema_diagnostics import schema_issue
 from invarlock.core.runtime_provider import (
     RuntimeBehavioralSchedule,
     RuntimeScoringRecord,
@@ -217,15 +216,10 @@ def sha256_digest(payload: bytes) -> str:
 
 
 def _observation_schema_errors(payload: Mapping[str, object]) -> list[str]:
-    errors = sorted(
-        Draft202012Validator(load_evidence_observation_schema()).iter_errors(payload),
-        key=lambda error: tuple(str(part) for part in error.absolute_path),
+    issue = schema_issue(
+        payload, load_evidence_observation_schema(), "observation schema failed"
     )
-    if not errors:
-        return []
-    first = errors[0]
-    path = ".".join(str(part) for part in first.absolute_path) or "<root>"
-    return [f"observation schema failed at {path}: {first.message}"]
+    return [issue] if issue else []
 
 
 def evidence_observation_bytes(
@@ -410,15 +404,10 @@ def identity_payload(role: str, identity: InputIdentity) -> dict[str, object]:
 
 
 def evaluation_request_errors(payload: Mapping[str, object]) -> list[str]:
-    errors = sorted(
-        Draft202012Validator(load_evaluation_request_schema()).iter_errors(payload),
-        key=lambda error: tuple(str(part) for part in error.absolute_path),
+    issue = schema_issue(
+        payload, load_evaluation_request_schema(), "normalized request schema failed"
     )
-    if not errors:
-        return []
-    first = errors[0]
-    path = ".".join(str(part) for part in first.absolute_path) or "<root>"
-    return [f"normalized request schema failed at {path}: {first.message}"]
+    return [issue] if issue else []
 
 
 def dataset_preparation_binding_errors(

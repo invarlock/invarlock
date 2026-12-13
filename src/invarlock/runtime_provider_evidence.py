@@ -17,8 +17,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from jsonschema import Draft202012Validator
-
+from invarlock._schema_diagnostics import schema_issue
 from invarlock.core.runtime_provider import (
     GGUFArtifactIdentity,
     HFSnapshotArtifactIdentity,
@@ -159,17 +158,9 @@ def _validated_object(
         raise RuntimeProviderEvidenceError(str(exc)) from exc
     if not isinstance(decoded, dict):
         raise RuntimeProviderEvidenceError(f"{label} must be a JSON object")
-    validator = Draft202012Validator(dict(schema))
-    errors = sorted(
-        validator.iter_errors(decoded),
-        key=lambda error: tuple(str(part) for part in error.absolute_path),
-    )
-    if errors:
-        error = errors[0]
-        path = ".".join(str(part) for part in error.absolute_path) or "<root>"
-        raise RuntimeProviderEvidenceError(
-            f"{label} schema validation failed at {path}: {error.message}"
-        )
+    issue = schema_issue(decoded, dict(schema), f"{label} schema validation failed")
+    if issue:
+        raise RuntimeProviderEvidenceError(issue)
     return cast(dict[str, object], decoded)
 
 

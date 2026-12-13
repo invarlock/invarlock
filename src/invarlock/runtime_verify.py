@@ -8,6 +8,7 @@ from pathlib import Path
 
 import jsonschema
 
+from invarlock._schema_diagnostics import abbreviate, schema_issue
 from invarlock.evidence_pack_json import (
     StrictJsonError,
     parse_json_bytes,
@@ -147,7 +148,7 @@ def _verify_loaded_report_manifest(
     try:
         jsonschema.validate(instance=manifest, schema=schema)
     except jsonschema.ValidationError as exc:
-        return [f"runtime manifest schema validation failed: {exc.message}"]
+        return [abbreviate(f"runtime manifest schema validation failed: {exc.message}")]
 
     if contract_version != expected_contract_version:
         errors.append(
@@ -313,16 +314,8 @@ def _schema_validation_errors(
     *,
     label: str,
 ) -> list[str]:
-    validator = jsonschema.Draft202012Validator(schema)
-    validation_errors = sorted(
-        validator.iter_errors(payload),
-        key=lambda error: tuple(str(part) for part in error.absolute_path),
-    )
-    if not validation_errors:
-        return []
-    error = validation_errors[0]
-    path = ".".join(str(part) for part in error.absolute_path) or "<root>"
-    return [f"{label} schema validation failed at {path}: {error.message}"]
+    issue = schema_issue(payload, schema, f"{label} schema validation failed")
+    return [issue] if issue else []
 
 
 def _read_bound_json_object(
