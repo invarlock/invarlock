@@ -6,6 +6,7 @@ import hashlib
 import math
 import os
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from pathlib import Path
 from typing import Any, cast
 from xml.etree.ElementTree import Element, SubElement, tostring
@@ -94,6 +95,10 @@ class EvidenceReportV2:
     written_outputs: dict[str, str]
     failed_output: str | None = None
     errors: tuple[str, ...] = ()
+
+    _terminal_view: ReportView | None = dataclass_field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
 
     def as_json(self) -> str:
         return canonical_json_bytes(
@@ -1612,6 +1617,7 @@ def render_evidence(
         raise EvidenceReportError(str(exc), payload=payload) from exc
     return EvidenceReportV2(
         text=text,
+        _terminal_view=view,
         kind=payload["kind"],
         pack_manifest_digest=manifest_digest,
         requested_outputs=requested,

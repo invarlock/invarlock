@@ -287,6 +287,7 @@ class MetricView:
     quality_floor: str = "unknown"
     required: bool = True
     match_changes: MatchChanges | None = None
+    count_summary: str = ""
 
     @property
     def display_name(self) -> str:
