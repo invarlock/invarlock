@@ -13,7 +13,7 @@ import stat
 import time
 import warnings
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
@@ -44,15 +44,13 @@ from invarlock.core.runtime_provider import (
     exact_match_output_text,
     runtime_execution_settings_from_mapping,
 )
-from invarlock.core.runtime_provider.behavioral_observation import (
-    runtime_scoring_records_sha256,
-)
 from invarlock.core.runtime_provider.request_bindings import (
     HF_VISION_TEXT_REQUEST_SETTINGS as _ALLOWED_SETTINGS,
 )
 from invarlock.core.runtime_provider.request_bindings import (
     HF_VISION_TEXT_REQUIRED_REQUEST_SETTINGS as _REQUIRED_SETTINGS,
 )
+from invarlock.core.runtime_provider.scoring_digests import scoring_records_sha256
 from invarlock.core.runtime_provider.types import JSONScalar
 from invarlock.runtime_provider_evidence import (
     encode_scoring_observation,
@@ -647,9 +645,7 @@ class HFVisionTextScorer:
             artifact_identity_sha256=self.artifact_identity_sha256,
             schedule_sha256=batch.schedule_sha256,
             records=frozen,
-            aggregate_source_sha256=runtime_scoring_records_sha256(
-                [asdict(record) for record in frozen]
-            ),
+            aggregate_source_sha256=scoring_records_sha256(frozen),
         )
 
 

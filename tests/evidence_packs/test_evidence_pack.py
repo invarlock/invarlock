@@ -1613,26 +1613,73 @@ def test_normalized_nll_marks_derived_perplexity_unavailable_when_incomparable(
     }
 
 
-def test_derived_perplexity_fails_closed_for_missing_and_nonfinite_facts() -> None:
-    unavailable = evidence_pack_contract._derived_perplexity_measurement(
-        baseline_records=(SimpleNamespace(token_count=None, logprob_sum=-1.0),),
-        subject_records=(SimpleNamespace(token_count=1, logprob_sum=-1.0),),
+@pytest.mark.parametrize(
+    ("tokens", "logprob", "reason"),
+    [
+        (None, -1.0, "target_token_counts_unavailable"),
+        (1, -1000.0, "derived_value_non_finite"),
+        (1, -1.7e308, "derived_value_non_finite"),
+    ],
+)
+def test_derived_perplexity_fails_closed_for_missing_and_nonfinite_facts(
+    tokens: int | None, logprob: float, reason: str
+) -> None:
+    record = SimpleNamespace(token_count=tokens, logprob_sum=logprob)
+    result = evidence_pack_contract._derived_perplexity_measurement(
+        baseline_records=(record, record),
+        subject_records=(record, record),
         baseline_tokenizer_sha256="a" * 64,
         subject_tokenizer_sha256="a" * 64,
     )
-    assert unavailable["reason"] == "target_token_counts_unavailable"
+    assert result["status"] == "unavailable"
+    assert result["reason"] == reason
 
-    overflow = evidence_pack_contract._derived_perplexity_measurement(
-        baseline_records=(SimpleNamespace(token_count=1, logprob_sum=-1000.0),),
-        subject_records=(SimpleNamespace(token_count=1, logprob_sum=-1000.0),),
-        baseline_tokenizer_sha256="a" * 64,
-        subject_tokenizer_sha256="a" * 64,
+
+def test_score_overflow_is_reported_as_an_evidence_error() -> None:
+    with pytest.raises(EvidencePackError, match="finite number"):
+        evidence_pack_contract._finite_number(10**400, label="score")
+
+
+@pytest.mark.parametrize(
+    ("metric", "baseline", "subject"),
+    [
+        ("normalized_nll_per_utf8_byte", [1.7e308, 1.7e308], [1.0, 1.0]),
+        ("normalized_nll_per_utf8_byte", [1e-320], [1.0]),
+        ("exact_match", [1.7e308, 1.7e308], [0.0, 0.0]),
+        ("exact_match", [1.7e308], [0.0]),
+    ],
+)
+def test_comparison_must_fit_finite_range(
+    metric: str, baseline: list[float], subject: list[float]
+) -> None:
+    with pytest.raises(EvidencePackError, match="finite numeric range"):
+        evidence_pack_contract._comparison_value(metric, baseline, subject)
+
+
+@pytest.mark.parametrize(
+    ("metric", "expected"),
+    [
+        ("normalized_nll_per_utf8_byte", (0.535866724738676, 2.2105263157894735)),
+        ("custom", (-28.83214285714285, 30.71428571428571)),
+    ],
+)
+def test_fixed_schedule_keeps_paired_draws_and_percentiles(
+    metric: str, expected: tuple[float, float]
+) -> None:
+    # Pin both endpoints independently of the shared native and captured code.
+    assert (
+        evidence_pack_contract._paired_resampling_interval(
+            metric=metric,
+            baseline_scores=[0.01, 0.75, 0.65, 0.98, 0.32, 0.4, 0.11],
+            subject_scores=[0.1, 0.66, 0.1, 0.5, 0.5, 0.5, 0.86],
+            schedule_sha256="a7" * 32,
+        )
+        == expected
     )
-    assert overflow["reason"] == "derived_value_non_finite"
 
 
 def test_comparison_math_and_derived_contract_reject_invalid_boundaries() -> None:
-    assert evidence_pack_contract._percentile([0.5], 0.95) == 0.5
+    assert evidence_pack_contract._ordered_percentile([0.5], 0.95) == 0.5
     with pytest.raises(EvidencePackError, match="schedule_sha256 is invalid"):
         evidence_pack_contract._paired_resampling_interval(
             metric="exact_match",

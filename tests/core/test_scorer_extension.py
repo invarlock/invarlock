@@ -771,8 +771,9 @@ def test_registry_rejects_nondeterministic_or_exceptional_replay(
 
 
 def test_result_rejects_nonfinite_values_and_unbound_aggregate_source() -> None:
-    with pytest.raises(ScorerExtensionError, match="finite number"):
-        ScorerRecordResult(record_id="row", input_sha256=_DIGEST_A, value=float("nan"))
+    for value in (float("nan"), 10**400):
+        with pytest.raises(ScorerExtensionError, match="finite number"):
+            ScorerRecordResult(record_id="row", input_sha256=_DIGEST_A, value=value)
 
     result = _valid_replay(_request())
     with pytest.raises(ScorerExtensionError, match="between zero and one"):

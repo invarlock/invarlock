@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import copy
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
+from dataclasses import asdict, replace
 from typing import cast
 
 import pytest
@@ -11,12 +11,20 @@ import pytest
 from invarlock.core.runtime_provider import (
     EvaluationBatch,
     EvaluationRecord,
+    RuntimeScoringRecord,
+    ScoringObservation,
     behavioral_observation,
     evaluation_input_parts_sha256,
+    runtime_scoring_records_sha256,
 )
 from invarlock.core.runtime_provider.behavioral_observation import (
+    RuntimeBehavioralMetricResult,
     RuntimeBehavioralObservationError,
     verify_runtime_behavioral_observation,
+)
+from invarlock.core.runtime_provider.scoring_digests import (
+    scoring_observation_sha256,
+    scoring_records_sha256,
 )
 from tests._support_prompt import text_parts
 
@@ -25,9 +33,9 @@ def _sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _records_sha256(records: Sequence[Mapping[str, object]]) -> str:
+def _canonical_digest(value: object) -> str:
     encoded = json.dumps(
-        records,
+        value,
         ensure_ascii=False,
         allow_nan=False,
         sort_keys=True,
@@ -99,18 +107,63 @@ def _payload(records: list[dict[str, object]] | None = None) -> dict[str, object
         "artifact_identity_sha256": _sha256("artifact"),
         "schedule_sha256": _batch().schedule_sha256,
         "records": records,
-        "aggregate_source_sha256": _records_sha256(records),
+        "aggregate_source_sha256": _canonical_digest(records),
     }
 
 
-def test_verifier_recomputes_exact_match_from_record_facts() -> None:
-    result = verify_runtime_behavioral_observation(
-        _payload(),
+def _verify(
+    payload: Mapping[str, object], *, metric: str = "exact_match"
+) -> RuntimeBehavioralMetricResult:
+    return verify_runtime_behavioral_observation(
+        payload,
         expected_provider_name="llama_cpp",
         expected_artifact_identity_sha256=_sha256("artifact"),
-        expected_batch=_batch(),
-        metric="exact_match",
+        expected_batch=_batch(metric),
+        metric=metric,
     )
+
+
+def test_invalid_record_after_a_complete_group_still_fails() -> None:
+    rows = _records() * 16 + [
+        _record(_batch().records[0], output="A", logprob_sum=float("nan"))
+    ]
+    with pytest.raises(ValueError):
+        runtime_scoring_records_sha256(rows)
+
+
+@pytest.mark.parametrize("size", [0, 1, 32, 33, 65])
+def test_record_digest_matches_complete_canonical_array(size: int) -> None:
+    template = _batch().records[0]
+    rows = [
+        {
+            **_record(template, output=f'café "{i}"\n🚀', logprob_sum=-0.0),
+            "record_id": str(i),
+        }
+        for i in range(size)
+    ]
+    records = tuple(RuntimeScoringRecord(**row) for row in rows)
+    expected = _canonical_digest(rows)
+    assert scoring_records_sha256(records) == expected
+    assert runtime_scoring_records_sha256(rows) == expected
+
+
+def test_observation_digest_binds_metadata_and_original_record_order() -> None:
+    records = tuple(RuntimeScoringRecord(**row) for row in _records())
+    observation = ScoringObservation(
+        provider_name="llama_cpp",
+        artifact_identity_sha256=_sha256("artifact"),
+        schedule_sha256=_sha256("schedule"),
+        records=records,
+        aggregate_source_sha256=scoring_records_sha256(records),
+    )
+    assert scoring_observation_sha256(observation) == _canonical_digest(
+        asdict(observation)
+    )
+    assert scoring_records_sha256(records[::-1]) != observation.aggregate_source_sha256
+
+
+def test_verifier_recomputes_exact_match_from_record_facts() -> None:
+    result = _verify(_payload())
 
     assert result.metric == "exact_match"
     assert result.value == 0.5
@@ -125,13 +178,7 @@ def test_verifier_recomputes_normalized_nll_from_record_facts() -> None:
     records[1].update(logprob_sum=-2.0, token_count=1, utf8_byte_count=1)
     payload = _payload(records)
 
-    result = verify_runtime_behavioral_observation(
-        payload,
-        expected_provider_name="llama_cpp",
-        expected_artifact_identity_sha256=_sha256("artifact"),
-        expected_batch=_batch("normalized_nll_per_utf8_byte"),
-        metric="normalized_nll_per_utf8_byte",
-    )
+    result = _verify(payload, metric="normalized_nll_per_utf8_byte")
 
     assert result.metric == "normalized_nll_per_utf8_byte"
     assert result.value == 1.5
@@ -171,13 +218,7 @@ def test_replay_rejects_authenticated_facts_unsuitable_for_metric(
     records[0].update(changes)
 
     with pytest.raises(RuntimeBehavioralObservationError, match=reason):
-        verify_runtime_behavioral_observation(
-            _payload(records),
-            expected_provider_name="llama_cpp",
-            expected_artifact_identity_sha256=_sha256("artifact"),
-            expected_batch=_batch(metric),
-            metric=metric,
-        )
+        _verify(_payload(records), metric=metric)
 
 
 def test_verifier_rejects_metric_that_disagrees_with_batch() -> None:
@@ -198,13 +239,7 @@ def test_exact_match_does_not_normalize_output(output: str) -> None:
     records[0]["output_sha256"] = _sha256(output)
     payload = _payload(records)
 
-    result = verify_runtime_behavioral_observation(
-        payload,
-        expected_provider_name="llama_cpp",
-        expected_artifact_identity_sha256=_sha256("artifact"),
-        expected_batch=_batch(),
-        metric="exact_match",
-    )
+    result = _verify(payload)
 
     assert result.correct_records == 0
     assert result.value == 0.0
@@ -225,13 +260,7 @@ def test_verifier_rejects_binding_drift(
     payload[field] = replacement
 
     with pytest.raises(RuntimeBehavioralObservationError, match=message):
-        verify_runtime_behavioral_observation(
-            payload,
-            expected_provider_name="llama_cpp",
-            expected_artifact_identity_sha256=_sha256("artifact"),
-            expected_batch=_batch(),
-            metric="exact_match",
-        )
+        _verify(payload)
 
 
 def test_verifier_requires_exact_ordered_record_pairing() -> None:
@@ -239,13 +268,7 @@ def test_verifier_requires_exact_ordered_record_pairing() -> None:
     payload = _payload(records)
 
     with pytest.raises(RuntimeBehavioralObservationError, match="pairing"):
-        verify_runtime_behavioral_observation(
-            payload,
-            expected_provider_name="llama_cpp",
-            expected_artifact_identity_sha256=_sha256("artifact"),
-            expected_batch=_batch(),
-            metric="exact_match",
-        )
+        _verify(payload)
 
 
 def test_verifier_rejects_duplicate_record_ids_before_aggregation() -> None:
@@ -254,13 +277,7 @@ def test_verifier_rejects_duplicate_record_ids_before_aggregation() -> None:
     payload = _payload(records)
 
     with pytest.raises(RuntimeBehavioralObservationError, match="duplicate"):
-        verify_runtime_behavioral_observation(
-            payload,
-            expected_provider_name="llama_cpp",
-            expected_artifact_identity_sha256=_sha256("artifact"),
-            expected_batch=_batch(),
-            metric="exact_match",
-        )
+        _verify(payload)
 
 
 def test_verifier_rejects_backend_error_records() -> None:
@@ -279,13 +296,7 @@ def test_verifier_rejects_backend_error_records() -> None:
     payload = _payload(records)
 
     with pytest.raises(RuntimeBehavioralObservationError, match="backend_error"):
-        verify_runtime_behavioral_observation(
-            payload,
-            expected_provider_name="llama_cpp",
-            expected_artifact_identity_sha256=_sha256("artifact"),
-            expected_batch=_batch(),
-            metric="exact_match",
-        )
+        _verify(payload)
 
 
 def test_verifier_rejects_output_hash_tampering() -> None:
@@ -294,13 +305,7 @@ def test_verifier_rejects_output_hash_tampering() -> None:
     payload = _payload(records)
 
     with pytest.raises(RuntimeBehavioralObservationError, match="output_sha256"):
-        verify_runtime_behavioral_observation(
-            payload,
-            expected_provider_name="llama_cpp",
-            expected_artifact_identity_sha256=_sha256("artifact"),
-            expected_batch=_batch(),
-            metric="exact_match",
-        )
+        _verify(payload)
 
 
 def test_record_fact_boundary_rejects_nontext_output_before_hashing() -> None:
@@ -310,7 +315,7 @@ def test_record_fact_boundary_rejects_nontext_output_before_hashing() -> None:
     with pytest.raises(RuntimeBehavioralObservationError, match="invalid output text"):
         behavioral_observation._require_authentic_record_facts(  # noqa: SLF001
             records,
-            aggregate_source_sha256=_records_sha256(records),
+            aggregate_source_sha256=_canonical_digest(records),
         )
 
 
@@ -319,28 +324,28 @@ def test_verifier_rejects_aggregate_source_tampering() -> None:
     payload["aggregate_source_sha256"] = "d" * 64
 
     with pytest.raises(RuntimeBehavioralObservationError, match="aggregate_source"):
-        verify_runtime_behavioral_observation(
-            payload,
-            expected_provider_name="llama_cpp",
-            expected_artifact_identity_sha256=_sha256("artifact"),
-            expected_batch=_batch(),
-            metric="exact_match",
-        )
+        _verify(payload)
 
 
-def test_verifier_rejects_non_finite_record_facts() -> None:
+@pytest.mark.parametrize(
+    "logprob", [float("nan"), -(10**400)], ids=["nan", "oversized-integer"]
+)
+def test_verifier_rejects_non_finite_record_facts(logprob: float) -> None:
     records = _records()
     payload = _payload(records)
-    records[0]["logprob_sum"] = float("nan")
+    records[0]["logprob_sum"] = logprob
 
     with pytest.raises(RuntimeBehavioralObservationError, match="finite"):
-        verify_runtime_behavioral_observation(
-            payload,
-            expected_provider_name="llama_cpp",
-            expected_artifact_identity_sha256=_sha256("artifact"),
-            expected_batch=_batch(),
-            metric="exact_match",
-        )
+        _verify(payload)
+
+
+def test_replay_rejects_overflow_when_combining_finite_likelihoods() -> None:
+    records = _records()
+    for record, size in zip(records, (5, 1), strict=True):
+        record.update(logprob_sum=-1.7e308, utf8_byte_count=size)
+    metric = "normalized_nll_per_utf8_byte"
+    with pytest.raises(RuntimeBehavioralObservationError, match="finite"):
+        _verify(_payload(records), metric=metric)
 
 
 def test_verifier_rejects_provider_supplied_aggregate_values() -> None:
@@ -348,47 +353,16 @@ def test_verifier_rejects_provider_supplied_aggregate_values() -> None:
     payload["exact_match"] = 1.0
 
     with pytest.raises(RuntimeBehavioralObservationError, match="schema"):
-        verify_runtime_behavioral_observation(
-            payload,
-            expected_provider_name="llama_cpp",
-            expected_artifact_identity_sha256=_sha256("artifact"),
-            expected_batch=_batch(),
-            metric="exact_match",
-        )
+        _verify(payload)
 
 
 def test_verifier_rejects_unbound_expected_inputs_and_answers() -> None:
-    batch = _batch()
-    bad_hash_batch = EvaluationBatch(
-        schedule_sha256=batch.schedule_sha256,
-        records=(
-            EvaluationRecord(
-                record_id=batch.records[0].record_id,
-                input_text=batch.records[0].input_text,
-                input_parts=text_parts(batch.records[0].input_text),
-                input_sha256=evaluation_input_parts_sha256(
-                    text_parts(batch.records[0].input_text)
-                ),
-                expected_output=batch.records[0].expected_output,
-            ),
-            batch.records[1],
-        ),
-    )
+    bad_hash_batch = _batch()
     object.__setattr__(bad_hash_batch.records[0], "input_sha256", "a" * 64)
-    missing_answer_batch = EvaluationBatch(
-        schedule_sha256=batch.schedule_sha256,
-        records=(
-            copy.deepcopy(batch.records[0]),
-            EvaluationRecord(
-                record_id=batch.records[1].record_id,
-                input_text=batch.records[1].input_text,
-                input_parts=text_parts(batch.records[1].input_text),
-                input_sha256=evaluation_input_parts_sha256(
-                    text_parts(batch.records[1].input_text)
-                ),
-                expected_output=None,
-            ),
-        ),
+    batch = _batch()
+    first, second = batch.records
+    missing_answer_batch = replace(
+        batch, records=(first, replace(second, expected_output=None))
     )
 
     with pytest.raises(RuntimeBehavioralObservationError, match="input_sha256"):
@@ -450,10 +424,4 @@ def test_verifier_rejects_noncanonical_expected_bindings() -> None:
 
 def test_verifier_rejects_non_object_payload_before_schema_validation() -> None:
     with pytest.raises(RuntimeBehavioralObservationError, match="must be an object"):
-        verify_runtime_behavioral_observation(
-            cast(Mapping[str, object], []),
-            expected_provider_name="llama_cpp",
-            expected_artifact_identity_sha256=_sha256("artifact"),
-            expected_batch=_batch(),
-            metric="exact_match",
-        )
+        _verify(cast(Mapping[str, object], []))

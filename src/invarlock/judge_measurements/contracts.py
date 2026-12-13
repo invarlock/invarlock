@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import asdict
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
@@ -23,9 +22,7 @@ from invarlock.core.runtime_provider import (
     artifact_identity_sha256,
     evaluation_input_parts_sha256,
 )
-from invarlock.core.runtime_provider.behavioral_observation import (
-    runtime_scoring_records_sha256,
-)
+from invarlock.core.runtime_provider.scoring_digests import scoring_records_sha256
 from invarlock.evaluation_comparison.comparison import _check_run
 from invarlock.evaluation_records.cases import validate_run_case_set
 from invarlock.evaluation_records.io import run_digest
@@ -1475,9 +1472,7 @@ def _runtime_provider_source_errors(
     plan_digest = _sha256(canonical_payload(plan))
     if observation.schedule_sha256 != plan_digest:
         errors.append("retained runtime judge observation differs from the plan")
-    aggregate = runtime_scoring_records_sha256(
-        [cast(dict[str, object], asdict(record)) for record in observation.records]
-    )
+    aggregate = scoring_records_sha256(observation.records)
     if observation.aggregate_source_sha256 != aggregate:
         errors.append("retained runtime judge observation aggregate is invalid")
 

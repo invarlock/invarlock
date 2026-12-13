@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import re
 import shutil
@@ -14,7 +13,7 @@ import tempfile
 import threading
 from collections.abc import Sequence
 from contextlib import ExitStack
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from invarlock._bounded_subprocess import communicate_bounded
@@ -33,6 +32,10 @@ from invarlock.core.runtime_provider import (
     artifact_identity_sha256,
     evaluation_input_parts_sha256,
     exact_match_output_text,
+)
+from invarlock.core.runtime_provider.scoring_digests import (
+    scoring_observation_sha256,
+    scoring_records_sha256,
 )
 from invarlock.runtime_providers.gguf_identity import read_gguf_artifact_identity
 
@@ -520,28 +523,6 @@ def inspect_llama_cpp_backend(
         _close_backend_resources(resources, operation="inspection")
 
 
-def _records_sha256(records: tuple[RuntimeScoringRecord, ...]) -> str:
-    encoded = json.dumps(
-        [asdict(record) for record in records],
-        ensure_ascii=False,
-        allow_nan=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-    return hashlib.sha256(encoded).hexdigest()
-
-
-def _observation_sha256(observation: ScoringObservation) -> str:
-    encoded = json.dumps(
-        asdict(observation),
-        ensure_ascii=False,
-        allow_nan=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-    return hashlib.sha256(encoded).hexdigest()
-
-
 def _extract_generated_output(output: bytes) -> str:
     """Return byte-exact generated text without llama.cpp control framing.
 
@@ -779,9 +760,9 @@ class LlamaCppSession:
                 artifact_identity_sha256=self._artifact_identity_sha256,
                 schedule_sha256=batch.schedule_sha256,
                 records=records,
-                aggregate_source_sha256=_records_sha256(records),
+                aggregate_source_sha256=scoring_records_sha256(records),
             )
-            self._latest_observation_sha256 = _observation_sha256(observation)
+            self._latest_observation_sha256 = scoring_observation_sha256(observation)
             return observation
 
     def runtime_receipt(self) -> RuntimeProviderReceipt:

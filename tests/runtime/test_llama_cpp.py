@@ -27,6 +27,7 @@ from invarlock.core.runtime_provider import (
 from invarlock.core.runtime_provider.behavioral_observation import (
     runtime_scoring_records_sha256,
 )
+from invarlock.runtime_provider_evidence import encode_scoring_observation
 from invarlock.runtime_providers import llama_cpp as llama_cpp
 from invarlock.runtime_providers import llama_cpp_session as llama_cpp_session
 from invarlock.runtime_providers.gguf_identity import read_gguf_artifact_identity
@@ -957,15 +958,7 @@ def test_llama_cpp_scores_in_order_and_emits_bound_receipt(tmp_path: Path) -> No
     assert receipt.device.driver_version is None
     assert (
         receipt.scoring_observation_sha256
-        == hashlib.sha256(
-            json.dumps(
-                asdict(observation),
-                ensure_ascii=False,
-                allow_nan=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            ).encode("utf-8")
-        ).hexdigest()
+        == hashlib.sha256(encode_scoring_observation(observation)).hexdigest()
     )
     session.close()
     session.close()

@@ -136,6 +136,9 @@ def test_unknown_contract_and_noncanonical_json_fail_closed(tmp_path: Path) -> N
         (qualification._objects, [None], "must be an array of objects"),
         (qualification._string, 1, "must be a string"),
         (qualification._number, True, "must be a number"),
+        pytest.param(
+            qualification._number, 10**400, "must be a number", id="oversized-score"
+        ),
     ],
 )
 def test_internal_type_guards_fail_closed(

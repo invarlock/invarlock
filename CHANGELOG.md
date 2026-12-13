@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Report out-of-range runtime scores and likelihood totals as validation
+  errors. Mark optional perplexity unavailable if its arithmetic overflows.
 - Identify invalid trust-profile and hosted service fields without repeating
   rejected values in their schema errors. Keep long validation messages short
   enough to show the field and the reason for rejection.
@@ -39,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Hash scoring records in small batches and reuse the draw numbers for
+  paired intervals. Record order, hashes and interval calculations stay the same.
 - Stream files into handoff, summary and delivery ZIPs to keep memory use
   low when packaging large evidence files.
 - Build case summaries without sorting the retained records for each metric.
