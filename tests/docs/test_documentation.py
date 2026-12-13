@@ -187,11 +187,11 @@ def test_readme_leads_with_a_runnable_workflow_and_scoped_capabilities() -> None
     readme = _read("README.md")
     headings = (
         "## Quickstart",
-        "## What can you use it for?",
-        "## One workflow: evaluate, verify, report",
+        "## Read the report",
+        "## How it works",
+        "## Choose a workflow",
         "## Choose a scorer",
-        "## Keep your evaluator or run the comparison here",
-        "## Inspect real retained examples",
+        "## Worked example",
         "## What verification establishes",
         "## Documentation and contributing",
     )
@@ -201,13 +201,23 @@ def test_readme_leads_with_a_runnable_workflow_and_scoped_capabilities() -> None
     quickstart = readme[positions[0] : positions[1]]
     assert "python -m pip install ." in quickstart
     assert "python examples/quickstart/run.py" in quickstart
-    assert "--fixture examples/acceptance-handoff/golden" in quickstart
+    assert "--fixture examples/acceptance-handoff/golden" in " ".join(
+        quickstart.replace("\\\n", " ").split()
+    )
     assert "makes no new model calls" in quickstart
 
-    scorers = readme[positions[3] : positions[4]]
+    preview = readme[positions[1] : positions[2]]
+    assert 'src="docs/assets/quickstart-report.png"' in preview
+    assert "verification.receipt.json" in preview and "evidence.html" in preview
+    assert "Mistral" not in readme[: positions[1]]
+    worked = readme[positions[5] : positions[6]]
+    assert "Mistral" in worked and "**Release decision**" in worked
+    assert "examples/client-review/build.py" in worked
+
+    scorers = readme[positions[4] : positions[5]]
     for metric in ("exact_match", "normalized_nll_per_utf8_byte", "judge"):
         assert f"(`{metric}`)" in scorers
-    integrations = readme[positions[4] : positions[5]]
+    integrations = readme[positions[3] : positions[4]]
     assert "An aggregate score cannot substitute" in integrations
     assert "Verifying old evidence does not measure" in integrations
     boundary = " ".join(readme[positions[6] : positions[7]].split())

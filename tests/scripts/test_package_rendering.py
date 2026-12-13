@@ -20,6 +20,7 @@ def _core_description(version="1.2.3"):
         '<p align="center">\n'
         f'  <img src="{base}/invarlock-logo.svg" alt="InvarLock">\n'
         "</p>\n\n# Release\n\n"
+        f"![Report]({base}/quickstart-report.png)\n\n"
         f"![Workflow]({base}/evaluation-verification-flow.svg)\n"
     )
 
@@ -74,7 +75,7 @@ def test_actual_archive_descriptions_render_images_and_unicode(tmp_path):
     assert "Café" in result
     images = rendering._Images()
     images.feed(result)
-    assert len(images.sources) == 2
+    assert len(images.sources) == 3
     assert all("/v1.2.3/" in source for source in images.sources)
 
 
@@ -86,7 +87,14 @@ def test_original_indented_logo_regression_fails(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "change", ["missing_logo", "missing_workflow", "wrong_version", "wrong_host"]
+    "change",
+    [
+        "missing_logo",
+        "missing_workflow",
+        "missing_report",
+        "wrong_version",
+        "wrong_host",
+    ],
 )
 def test_missing_or_incorrect_image_sources_fail(tmp_path, change):
     description = _core_description()
@@ -98,6 +106,8 @@ def test_missing_or_incorrect_image_sources_fail(tmp_path, change):
         description = "\n".join(
             line for line in description.splitlines() if "![Workflow]" not in line
         )
+    elif change == "missing_report":
+        description = description.replace("![Report]", "[Report]")
     elif change == "wrong_version":
         description = description.replace("/v1.2.3/", "/v1.2.2/")
     else:

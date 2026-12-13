@@ -63,8 +63,9 @@ its policy set no minimum accuracy and the change stayed within tolerance.
 
 ## Terms used in the examples
 
-The **baseline** is the version you compare against. The **subject** is the
-proposed change. A **pair** contains both versions' results on one case.
+The **baseline** is the version you compare against. Reports call the proposed
+change the **candidate**. Requests and evidence use `subject` for that same
+version. A **pair** contains both versions' results on one case.
 The **policy** sets the requirements before you evaluate the results.
 
 A **fixture** supplies example data. The guide for each example identifies

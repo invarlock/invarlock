@@ -1,8 +1,8 @@
 # Prepare a client review package
 
-**What should the release owner see first?** A short brief that distinguishes
-the measured change, the policy result, what the reviewer verified and the
-owner's decision.
+Open **Release decision** for the owner's decision and next action.
+**Policy check** shows the measured change and limits. **Verification**
+explains how to check the evidence independently.
 
 Start with [two worked Mistral reviews](https://github.com/invarlock/invarlock/blob/main/examples/client-review/README.md).
 In **Service handover**, the model passes its comparison and the release
@@ -125,7 +125,7 @@ signer authority or client acceptance. The delivery exporter creates a separate 
 
 ## Recipient verification and decision
 
-Extract the ZIP, read `verification.html`, and obtain approved trust inputs from
+Extract the ZIP, open **Verification** (`verification.html`), and obtain approved trust inputs from
 an independent source. Keep trust profiles and private verifier keys outside the
 package. The guide supplies commands for its evidence family and writes a new
 result and receipt to a fresh external directory. A historical receipt or a public

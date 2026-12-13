@@ -97,7 +97,7 @@ outside the tree. It remains host-only and is never mounted into a model worker.
 
 Each selected JSONL line must be a JSON object. For example:
 
-```json
+```jsonl
 {"case_id":"release/001","prompt":"Return the capital of France.","expected":"Paris"}
 {"case_id":"release/002","prompt":"Complete: 2 + 2 =","expected":"4"}
 ```
@@ -310,10 +310,10 @@ invarlock report release-check/evidence/release-001/ \
   --explain
 ```
 
-The report leads with **Policy satisfied** or **Policy not met** and identifies
-the baseline and subject. It shows both side means, the point comparison, the
-selected paired interval, and every configured metric, count, precision and
-side-accuracy check. HTML details expand to show exact values and bindings.
+The terminal summary leads with the recorded policy result. Compare the
+baseline and candidate scores, observed change and paired interval. Use
+`--explain` for the full checks and evidence bindings, or expand the details
+in `release-check/evidence.html`.
 `report` checks the embedded evidence signature and bundle integrity before
 rendering. Retain the signed receipt from step 5 as the independent verification
 record.

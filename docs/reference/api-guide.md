@@ -271,7 +271,7 @@ keywords entirely. The selected facade parameters are not an exhaustive listing
 of internal implementation controls.
 
 ```python
-evaluate_request_file(
+def evaluate_request_file(
     request_path: Path | EvaluationRequest | CapturedEvaluationRequest,
     *,
     signing_key_path: Path | None,
@@ -281,9 +281,9 @@ evaluate_request_file(
     scorer_registry: ScorerExtensionRegistry | None = None,
     unsigned: bool = False,
     max_bootstrap_draws: int | None = DEFAULT_MAX_BOOTSTRAP_DRAWS,
-) -> EvaluationTransactionResult | CapturedEvaluationTransactionResult | JudgeWorkflowResult
+) -> EvaluationTransactionResult | CapturedEvaluationTransactionResult | JudgeWorkflowResult: ...
 
-preflight_evaluation_request(
+def preflight_evaluation_request(
     request_path: Path | EvaluationRequest | CapturedEvaluationRequest,
     *,
     signing_key_path: Path | None,
@@ -292,9 +292,9 @@ preflight_evaluation_request(
     resource_resolver: RuntimeResourceResolver | None = None,
     unsigned: bool = False,
     max_bootstrap_draws: int | None = DEFAULT_MAX_BOOTSTRAP_DRAWS,
-) -> EvaluationPreflightResult | CapturedEvaluationPreflightResult | JudgeWorkflowResult
+) -> EvaluationPreflightResult | CapturedEvaluationPreflightResult | JudgeWorkflowResult: ...
 
-load_evaluation_request(
+def load_evaluation_request(
     path: str | Path,
     *,
     provider_resolver: ProviderResolver | None = None,
@@ -302,9 +302,9 @@ load_evaluation_request(
     baseline_run: str | Path | None = None,
     subject_run: str | Path | None = None,
     output: str | Path | None = None,
-) -> EvaluationRequest | CapturedEvaluationRequest
+) -> EvaluationRequest | CapturedEvaluationRequest: ...
 
-verify_evidence(
+def verify_evidence(
     evidence_path: Path,
     *,
     policy_path: Path | None,
@@ -322,9 +322,9 @@ verify_evidence(
     scorer_registry: ScorerExtensionRegistry | None = None,
     policy_bytes: bytes | None = None,
     verifier_signing_key_bytes: bytes | None = None,
-) -> EvidenceVerification
+) -> EvidenceVerification: ...
 
-render_evidence(
+def render_evidence(
     evidence_path: Path,
     *,
     html_path: Path | None = None,
@@ -332,7 +332,7 @@ render_evidence(
     markdown_path: Path | None = None,
     junit_path: Path | None = None,
     case_ids: tuple[str, ...] = (),
-) -> EvidenceReportV2
+) -> EvidenceReportV2: ...
 ```
 
 Native deterministic requests return native results. Native judge evaluation
@@ -662,13 +662,13 @@ generic results importer:
 The high-level signatures are:
 
 ```python
-load_external_scoring_records_jsonl(
+def load_external_scoring_records_jsonl(
     path: str | Path,
     *,
     schedule: RuntimeBehavioralSchedule,
-) -> tuple[RuntimeScoringRecord, ...]
+) -> tuple[RuntimeScoringRecord, ...]: ...
 
-write_runtime_import_side(
+def write_runtime_import_side(
     directory: str | Path,
     *,
     role: Literal["baseline", "subject"],
@@ -684,9 +684,9 @@ write_runtime_import_side(
     runtime_image_ref: str,
     runtime_image_digest: str,
     generated_at_utc: str,
-) -> RuntimeImportSideEvidence
+) -> RuntimeImportSideEvidence: ...
 
-write_runtime_import_paired_records(
+def write_runtime_import_paired_records(
     path: str | Path,
     *,
     schedule: RuntimeBehavioralSchedule,
@@ -695,7 +695,7 @@ write_runtime_import_paired_records(
     subject: RuntimeImportSideEvidence,
     scorer_binding: ScorerExtensionBinding | None = None,
     scorer_registry: ScorerExtensionRegistry | None = None,
-) -> RuntimeImportPairedRecords
+) -> RuntimeImportPairedRecords: ...
 ```
 
 The timestamp is explicit so identical inputs produce identical files. The
@@ -757,7 +757,7 @@ verification = verify_evidence(
 ```
 
 `verify_signed_verification_receipt` is the stable downstream receipt reader.
-It accepts the receipt and pack paths plus independently supplied policy,
+For native packs, supply the receipt and pack paths plus the independent policy,
 baseline and subject artifact-identity digests, canonical schedule digest,
 baseline and subject runtime digests, expected evidence signer, expected
 verifier identity, expected verifier fingerprint, and the optional normalized-
@@ -771,7 +771,7 @@ closed failure details. `require_signed` defaults to true and should remain true
 for evidence-pack v1 acceptance.
 
 ```python
-verify_signed_verification_receipt(
+def verify_signed_verification_receipt(
     receipt_path: Path,
     pack_dir: Path,
     *,
@@ -785,8 +785,14 @@ verify_signed_verification_receipt(
     expected_trust_profile_digest: str | None = None,
     expected_request_digest: str | None = None,
     require_signed: bool = True,
-) -> ReceiptVerification
+) -> ReceiptVerification: ...
 ```
+
+For a captured receipt, omit the three native arguments
+`expected_artifact_digests`, `expected_schedule_digest` and
+`expected_runtime_digests` entirely. Pass `expected_run_digests` with both
+`baseline` and `subject` plus the required `expected_request_digest`.
+See the [captured call requirements](#function-signatures).
 
 There is no separate receipt-verification CLI command. Applications and
 automation use this Python facade when consuming a receipt issued by another
