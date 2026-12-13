@@ -1163,6 +1163,7 @@ def render_judge_evidence(
         )
         return JudgeEvidenceReport(
             text=text,
+            _terminal_view=view,
             kind="judge",
             pack_manifest_digest=object_sha256(publication.envelope),
             requested_outputs=requested,

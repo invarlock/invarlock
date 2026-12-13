@@ -295,6 +295,7 @@ class MetricView:
     quality_floor: str = "unknown"
     required: bool = True
     match_changes: MatchChanges | None = None
+    count_summary: str = ""
 
     @property
     def display_name(self) -> str:
@@ -395,43 +396,59 @@ def _metric_identifier_details(view: ReportView) -> tuple[tuple[str, Any], ...]:
     )
 
 
+@dataclass(frozen=True)
+class _PolicyOutcome:
+    """Keep the visible label, explanation and visual cue in agreement."""
+
+    label: str
+    reading: str
+    tone: str
+
+
+_UNAVAILABLE = _PolicyOutcome(
+    "Decision unavailable",
+    "The recorded outcome is unavailable. Establish it before drawing a conclusion.",
+    "unavailable",
+)
+_UNMET = _PolicyOutcome(
+    "Policy not met",
+    "The comparison did not meet its recorded requirements. The detailed checks "
+    "explain whether scores, uncertainty or missing results prevented a pass.",
+    "fail",
+)
+_POLICY_OUTCOMES = {
+    "pass": _PolicyOutcome(
+        "Policy satisfied",
+        "The comparison passed its recorded checks. This alone does not establish "
+        "an improvement or suitability for release.",
+        "pass",
+    ),
+    "fail": _UNMET,
+    "regression": _UNMET,
+    "insufficient_evidence": _PolicyOutcome(
+        "More evidence needed",
+        "The available evidence is insufficient to meet the recorded requirements. "
+        "More evidence is needed before drawing a conclusion.",
+        "insufficient",
+    ),
+}
+
+
 def decision_label(value: str) -> str:
-    return {
-        "pass": "Policy satisfied",
-        "fail": "Policy not met",
-        "regression": "Policy not met",
-        "insufficient_evidence": "More evidence needed",
-    }.get(value, "Decision unavailable")
+    return _POLICY_OUTCOMES.get(value, _UNAVAILABLE).label
 
 
 def decision_reading(value: str) -> str:
-    """Explain the recorded status without inferring improvement or approval."""
-    return {
-        "pass": "The comparison passed its recorded checks. This alone does not establish an improvement or suitability for release.",
-        "fail": "The comparison did not meet its recorded requirements. The detailed checks explain whether scores, uncertainty or missing results prevented a pass.",
-        "regression": "The comparison did not meet its recorded requirements. The detailed checks explain whether scores, uncertainty or missing results prevented a pass.",
-        "insufficient_evidence": "The available evidence is insufficient to meet the recorded requirements. More evidence is needed before drawing a conclusion.",
-    }.get(
-        value,
-        "The recorded outcome is unavailable. Establish it before drawing a conclusion.",
-    )
+    return _POLICY_OUTCOMES.get(value, _UNAVAILABLE).reading
+
+
+def _tone(value: str) -> str:
+    return _POLICY_OUTCOMES.get(value, _UNAVAILABLE).tone
 
 
 def number(value: float, *, signed: bool = False) -> str:
     """Round display values only; exact values stay in the source artifact."""
     return format(value, "+.4g" if signed and value != 0 else ".4g")
-
-
-def _tone(value: str) -> str:
-    return (
-        "pass"
-        if value == "pass"
-        else "insufficient"
-        if value == "insufficient_evidence"
-        else "fail"
-        if value in {"fail", "regression"}
-        else "unavailable"
-    )
 
 
 def _status(check: CheckView) -> str:
@@ -828,8 +845,6 @@ h1,h2,h3,h4,h5,p{margin-top:0}h1,h2,h3,h4,h5,p,li,dd{overflow-wrap:anywhere}h1{f
 .limits{color:var(--muted);font-size:14px;margin:24px 0}.limits h2{font-size:18px;margin-bottom:8px}.limits li+li{margin-top:6px}
 details{border:1px solid var(--line);border-radius:8px;background:var(--paper);margin:10px 0}summary{overflow-wrap:anywhere;padding:14px 18px;font-size:14px;font-weight:650;cursor:pointer}details .detail-content{padding:0 18px 18px}pre{font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f6f2;border-radius:6px;padding:14px;max-height:480px;overflow:auto}code{overflow-wrap:anywhere}.footer{color:var(--muted);font-size:13px;margin-top:26px;border-top:1px solid var(--line);padding-top:16px}
 a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:3px solid #277b91;outline-offset:4px}a,[tabindex]{scroll-margin-top:20px}.metric-group:target,.metric:target{border-color:#277b91}
-.metric-group>.section-heading h3{font-size:22px;margin:0}.metric-group>.section-heading>a{font-size:13px}.results-overview{margin:18px 0}.results-overview .section-heading p{max-width:48ch}.overview-scroll{border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:4px 16px}.overview-table{margin:12px 0;min-width:840px}.overview-table a,.overview-table .scope{display:block}.overview-table .badge{white-space:normal}.overview-table tbody th{font-size:14px}.overview-table td{font-variant-numeric:tabular-nums}.overview-checks{margin:0;padding-left:16px}.overview-checks li+li{margin-top:4px}
-.metric-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:18px 0}.metric-navigation{min-width:0;display:flex;flex-wrap:wrap;gap:8px}.metric-navigation a{max-width:100%;overflow-wrap:anywhere;display:block;padding:9px 14px;border:1px solid var(--line);border-radius:8px;background:var(--paper);font-weight:650;text-decoration:none}.metric-navigation a:hover{border-color:#277b91;background:#eaf3f7}.metric-navigation span{display:block;color:var(--muted);font-size:13px;font-weight:400}.metric-navigation [role="tab"][aria-selected="true"]{border-color:#145d7b;background:#e4f1f7;box-shadow:inset 0 -3px #145d7b}.metric-display-toggle{font:inherit;font-size:13px;border:1px solid var(--line);border-radius:7px;background:var(--paper);color:#145d7b;padding:9px 12px;cursor:pointer}.metric-display-toggle:focus-visible{outline:3px solid #277b91;outline-offset:4px}
 .report-heading{margin:24px 0 14px}.report-heading h1{font-size:43px;font-weight:620;letter-spacing:-.04em;margin-bottom:6px}.report-heading>p:last-child{margin:0;color:var(--muted);font-size:15px}.review-context h2{font-size:14px;color:var(--muted);margin-bottom:10px}
 .review-subjects{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:0 0 16px}.review-subjects>div{min-width:0;border-left:2px solid var(--line);padding-left:14px}.review-subjects dt{font-size:12px;font-weight:650;color:var(--muted);margin-bottom:4px}.review-subjects dd{font-size:16px;font-weight:600;margin:0;overflow-wrap:anywhere}.context-status{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;list-style:none;padding:0;margin:0 0 12px;font-size:12px;color:var(--muted)}.context-status li{padding:10px 12px;background:#f5f6f2;border-radius:3px}.hero .verdict h2{font-size:32px;letter-spacing:-.03em;line-height:1.2;margin:0 0 14px}.interpretation-note{font-size:12px;color:var(--muted);max-width:90ch;margin:0 0 24px}.findings{border:0;padding:12px 0}.findings p:last-child{margin:12px 0 0;font-size:13px}.next-steps{background:#eef6f4;padding:20px 24px;border:0;border-radius:8px}.next-steps h3{font-size:13px;text-transform:uppercase;letter-spacing:.06em;margin-top:18px}.limits{border:0;border-top:1px solid var(--line);padding:20px 0}.section-heading>h2{font-size:24px}.metric-heading h3,.metric-heading h4{font-size:23px}.metric{border-top:3px solid var(--ink)}
 @media screen and (max-width:650px){main{padding:20px 18px 40px;margin:0;border-top:0}.review-subjects{grid-template-columns:1fr!important}.report-heading h1{font-size:34px!important}.context-status{grid-template-columns:1fr!important}.hero .verdict h2{font-size:26px!important}.hero{grid-template-columns:1fr;gap:22px;padding:16px 0 0}.assurance{border:0;padding:0}.assurance dl>div{grid-template-columns:1fr 1.8fr}h1{font-size:29px}.metric,.panel{padding:16px 0}.next-steps{padding:16px}.values{grid-template-columns:repeat(2,minmax(0,1fr))}.value:nth-child(2){border-right:0}.value:nth-child(-n+2){border-bottom:1px solid var(--line)}.value dd{font-size:20px}.columns,.subjects{grid-template-columns:1fr}.family{max-width:160px}.section-heading{display:block}.section-heading p{margin-top:5px}.metric-heading{gap:8px;flex-direction:column}th,td{padding:10px 8px}.context-list{grid-template-columns:1fr}.context-list dd{margin-bottom:6px}.comparison-table{font-size:13px}.comparison-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.comparison-table,.comparison-table tbody,.comparison-table tr,.comparison-table th,.comparison-table td{display:block;width:100%}.comparison-table th:first-child{width:100%}.comparison-table tbody tr{padding:10px 12px;border-bottom:1px solid var(--line)}.comparison-table tbody th,.comparison-table tbody td{padding:5px 0;border:0}.comparison-table .different-label{display:inline;margin-left:8px}.side-label{display:block;font-size:11px;color:var(--muted);font-weight:500;margin-bottom:2px}.checks-table{min-width:0}.checks-table caption{display:block;width:100%}.checks-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.checks-table,.checks-table tbody,.checks-table tbody tr,.checks-table tbody th,.checks-table tbody td{display:block;width:100%}.checks-table th[scope="row"]{width:100%}.checks-table tbody tr{padding:12px 0;border-bottom:1px solid var(--line)}.checks-table tbody th,.checks-table tbody td{border:0;padding:5px 0}.checks-table tbody td{display:grid;grid-template-columns:90px minmax(0,1fr);white-space:normal;overflow-wrap:anywhere}.check-label{display:block;font-weight:400;color:var(--muted)}.interval{margin-inline:0}}
@@ -1256,12 +1271,12 @@ def _review_context_html(view: ReportView) -> str:
             if view.subjects
             else ""
         )
-        + '<ul class="context-status">'
+        + '<details><summary>Decision scope and ownership</summary><div class="detail-content"><ul class="context-status">'
         + "".join(
             f"<li>{item}</li>"
             for item in (() if view.critical_facts else _DECISION_CONTEXT)
         )
-        + '</ul><p class="scope">The recorded task, cases and requirements define the evaluated scope. A policy result does not supply a business recommendation.</p></section>'
+        + '</ul><p class="scope">The recorded task, cases and requirements define the evaluated scope. A policy result does not supply a business recommendation.</p></div></details></section>'
         + f'<p class="change-summary"><strong>Change context.</strong> {escape(_change_summary(view))}</p>'
     )
 
@@ -1323,6 +1338,21 @@ nav.package{margin-bottom:18px}
 .appendix-title{display:flex;align-items:baseline;gap:6px 20px;justify-content:space-between;flex-wrap:wrap}
 .appendix-title h1{margin:0;font-size:clamp(26px,4vw,36px)}
 .appendix-title b{font-size:18px}
+@media screen{
+  .appendix-title+.scope{margin:10px 0 12px;font-size:14px}
+  details.subjects{border-top:1px solid var(--line)}
+  .subjects summary{font-size:14px}
+  .metric-lead .values{border-radius:6px;background:#eef1fa}
+  .metric-lead .value dt{font-weight:560}
+  .metric-lead .value dd{font-size:24px;font-variant-numeric:tabular-nums}
+  .metric-lead .metric-heading{margin:0}
+  .checks-table td{font-variant-numeric:tabular-nums}
+  .checks-table td:last-child{font-weight:600}
+  .checks-table .check-detail{font-weight:400}
+}
+.check-jump{display:inline-block;font-weight:600;font-size:14px;text-underline-offset:3px;padding:6px 0}
+#decision-checks{scroll-margin-top:18px}
+@media print{.check-jump{display:none}}
 .appendix-title .pass{color:var(--teal)}.appendix-title .fail{color:var(--red)}
 .subject-pair{margin:12px 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 28px}
 .subject-pair dt{color:var(--muted);font-size:13px}
@@ -1355,11 +1385,17 @@ def _appendix_header(view: ReportView) -> str:
     )
     parts = [
         f'<div class="appendix-title"><h1>Technical appendix</h1><b class="{_tone(view.decision)}">{decision_label(view.decision)}</b></div>',
-        '<dl class="subject-pair">',
-        *(f"<div><dt>{e(k)}</dt><dd>{e(v)}</dd></div>" for k, v in view.subjects),
-        "</dl>",
         f'<p class="scope"><strong>Recipient verification</strong> · {e(verification)}</p>',
     ]
+    if view.subjects:
+        parts.append(
+            '<details class="subjects"><summary>Baseline and candidate identities</summary>'
+            '<div class="detail-content"><dl class="subject-pair">'
+            + "".join(
+                f"<div><dt>{e(k)}</dt><dd>{e(v)}</dd></div>" for k, v in view.subjects
+            )
+            + "</dl></div></details>"
+        )
     if view.decision_scope:
         parts.append(f"<p>{e(view.decision_scope)}</p>")
     if len(view.metrics) != 1:
@@ -1376,6 +1412,10 @@ def _appendix_header(view: ReportView) -> str:
         parts.append(
             '<h2 class="visually-hidden" id="results-and-requirements">Findings to review</h2>'
         )
+        if view.metrics[0].checks:
+            parts.append(
+                '<a class="check-jump" href="#decision-checks">Inspect decision checks</a>'
+            )
     return "".join(parts)
 
 
@@ -1408,33 +1448,202 @@ def _appendix_support(view: ReportView) -> str:
     )
 
 
-def _standalone_intro(view: ReportView) -> str:
+_MULTI_RESULT_STYLE = """
+.metric-group>.section-heading h3{font-size:22px;margin:0}.metric-group>.section-heading>a{font-size:13px}.results-overview{margin:18px 0}.results-overview .section-heading p{max-width:48ch}.overview-scroll{border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:4px 16px}.overview-table{margin:12px 0;min-width:840px}.overview-table a,.overview-table .scope{display:block}.overview-table .badge{white-space:normal}.overview-table tbody th{font-size:14px}.overview-table td{font-variant-numeric:tabular-nums}.overview-checks{margin:0;padding-left:16px}.overview-checks li+li{margin-top:4px}
+.metric-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:18px 0}.metric-navigation{min-width:0;display:flex;flex-wrap:wrap;gap:8px}.metric-navigation a{max-width:100%;overflow-wrap:anywhere;display:block;padding:9px 14px;border:1px solid var(--line);border-radius:8px;background:var(--paper);font-weight:650;text-decoration:none}.metric-navigation a:hover{border-color:#277b91;background:#eaf3f7}.metric-navigation span{display:block;color:var(--muted);font-size:13px;font-weight:400}.metric-navigation [role="tab"][aria-selected="true"]{border-color:#145d7b;background:#e4f1f7;box-shadow:inset 0 -3px #145d7b}.metric-display-toggle{font:inherit;font-size:13px;border:1px solid var(--line);border-radius:7px;background:var(--paper);color:#145d7b;padding:9px 12px;cursor:pointer}.metric-display-toggle:focus-visible{outline:3px solid #277b91;outline-offset:4px}
+"""
+
+
+_STANDALONE_STYLE = """
+@media screen{
+  .report-heading{display:flex;align-items:baseline;justify-content:space-between;gap:4px 18px;flex-wrap:wrap;margin:22px 0 4px}
+  .report-heading h1{font-size:clamp(1.35rem,3vw,1.75rem)!important;margin:0}
+  .report-heading>p:last-child{font-size:13px}
+  .interpretation-note{max-width:none;margin-bottom:0}
+  .hero{margin:18px 0 26px;border-bottom:1px solid var(--line);padding-bottom:20px;align-items:start}
+  .hero .eyebrow{margin:0 0 4px}
+  .hero .verdict h2{font-size:clamp(1.9rem,3.5vw,2.6rem)!important;line-height:1.12;margin-bottom:14px}
+  .hero .decision-summary{font-size:15px;color:var(--ink)}
+  .hero .result-reading{color:var(--muted);font-size:14px}
+  .hero .assurance{border:0;padding:0 0 0 12px}
+  .hero .assurance h2,.review-context h2{font-size:16px;color:var(--ink)}
+  .hero .assurance dl>div{display:block;font-size:14px;line-height:1.45;padding:12px 0}
+  .hero .assurance dt{font-size:13px;font-weight:600;margin-bottom:3px;overflow-wrap:anywhere}
+  .hero .assurance .recipient-status{background:#eef6f3;border:0;padding:14px 16px}
+  .hero .review-action{border:0;padding:0;margin:0 0 20px;font-size:15px}
+  .hero .review-action strong{display:block;margin-bottom:4px}
+  .reading-label{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;justify-content:space-between;margin:16px 0 10px}
+  .reading-label span{color:var(--muted);font-size:13px}
+  .scores-at-a-glance{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 0;gap:12px;font-variant-numeric:tabular-nums}
+  .scores-at-a-glance dt{font-size:13px;color:var(--muted)}
+  .scores-at-a-glance dd{font-size:clamp(1.1rem,2.2vw,1.6rem);font-weight:620;letter-spacing:-.03em;margin:0;line-height:1.35}
+  .scores-at-a-glance small{font-size:12px;display:block;font-weight:450;letter-spacing:0;color:var(--muted)}
+  .hero .boundary{margin:14px 0;border-radius:6px;padding:16px 20px}
+  .hero .boundary-track{margin:9px 0}
+  .hero .boundary-key{gap:6px 14px}
+  .hero .change-boundary{margin-top:12px;padding-top:10px}
+  .hero .change-boundary dd{font-size:17px}
+  .hero .decision-notes{border:0;padding:0;margin:12px 0}
+  .hero .decision-notes summary{font-size:14px;padding:3px 0}
+  .hero .decision-notes .detail-content{padding:10px 0}
+  .report-jumps{display:flex;gap:0 20px;flex-wrap:wrap;font-size:14px;font-weight:600}
+  .report-jumps a{padding:6px 0;text-underline-offset:.21em}
+  .review-context .context-status{display:block;margin:12px 0;border-left:2px solid var(--line)}
+  .review-context .context-status li{background:transparent;padding:2px 0 2px 14px;font-size:13px}
+}
+@media screen and (max-width:800px){
+  .hero{grid-template-columns:minmax(0,1fr);gap:16px}
+  .hero .assurance{padding:0}
+  .hero .boundary{padding:14px}
+  .report-jumps{gap:0 14px}
+}
+@media print{.report-jumps,.reading-label,.scores-at-a-glance{display:none}}
+"""
+
+
+def _metric_values(metric: MetricView, *, compact: bool) -> str:
     e = escape
-    multiple_results = len(view.metrics) > 1
-    parts = [
-        f'<div class="report-heading"><h1>{e(view.title) if view.review else "Model change review"}</h1><p>{"Client review" if view.review else e(view.title)}</p></div>',
-        f'<p class="interpretation-note">{_interpretation_note(view)}</p>',
-        _review_context_html(view),
-        f'<section class="hero {_tone(view.decision)}" aria-labelledby="decision"><div class="verdict"><p class="eyebrow">Recorded policy result</p><h2 id="decision">{e(decision_label(view.decision))}</h2><p class="result-reading">{e(decision_reading(view.decision))}</p><p class="decision-summary">{_summary_html(view)}</p>',
-    ]
-    if multiple_results:
+    parts = []
+    if compact:
         parts.append(
-            f'<div class="summary-row"><span class="pill">{len(view.metrics)} metric / scope results</span></div>'
+            '<details><summary>Score details</summary><div class="detail-content">'
         )
     parts.append(
-        f'<p class="review-action"><strong>{"Owner recommendation" if view.review else "Review action"}.</strong> {e(view.review.recommendation) if view.review else _review_action(view)}</p>'
+        f'<p class="metric-explanation">{e(metric.explanation)}</p><dl class="values">'
     )
+    change_detail = (
+        _interval_summary(metric.interval, compact=True) if metric.interval else ""
+    )
+    for name, value, detail in [
+        ("Baseline", metric.baseline, metric.baseline_detail),
+        ("Subject", metric.candidate, metric.candidate_detail),
+        ("Change", metric.change, change_detail),
+        (metric.count_label, metric.count, metric.count_detail),
+    ]:
+        sublabel = f"<small>{e(detail)}</small>" if detail else ""
+        parts.append(
+            f'<div class="value"><dt>{e(name)}</dt><dd>{e(value)}{sublabel}</dd></div>'
+        )
+    parts.append("</dl>")
+
+    if compact:
+        parts.append("</div></details>")
+    return "".join(parts)
+
+
+def _opening_scores(metric: MetricView) -> str:
+    """Keep the named measure and units alongside the policy boundary."""
+
+    def score(label: str, value: str, detail: str = "") -> str:
+        if value.endswith(" nats / byte") and not detail:
+            value, detail = value.removesuffix(" nats / byte"), "nats / byte"
+        note = f"<small>{escape(detail)}</small>" if detail else ""
+        return f"<div><dt>{label}</dt><dd>{escape(value)}{note}</dd></div>"
+
+    role = "Required" if metric.required else "Advisory"
+    heading = (
+        f'<p class="reading-label"><strong>{escape(metric.display_name)}</strong>'
+        f"<span>{role} · {escape(metric.count_label)} {escape(metric.count)}</span></p>"
+    )
+    if (
+        metric.scores
+        and metric.scores.baseline is None
+        and metric.scores.candidate is None
+        and metric.interval is None
+    ):
+        return heading
+    return (
+        heading
+        + '<dl class="scores-at-a-glance">'
+        + score("Baseline", metric.baseline, metric.baseline_detail)
+        + score("Candidate", metric.candidate, metric.candidate_detail)
+        + score("Change", metric.change)
+        + "</dl>"
+    )
+
+
+def _standalone_intro(view: ReportView) -> str:
+    e = escape
+    parts = [
+        f'<div class="report-heading"><h1>{e(view.title) if view.review else "Model change review"}</h1><p>{"Client review" if view.review else e(view.title)}</p></div>',
+        f'<p class="interpretation-note">{_interpretation_note(view)}</p>'
+        if view.review
+        else '<p class="interpretation-note">Generated interpretation. Recipient verification and release approval are separate.</p>',
+        _review_context_html(view) if view.review else "",
+        f'<section class="hero {_tone(view.decision)}" aria-labelledby="decision"><div class="verdict"><p class="eyebrow">Recorded policy result</p><h2 id="decision">{e(decision_label(view.decision))}</h2>',
+    ]
+    explanation = f'<p class="decision-summary">{_summary_html(view)}</p>'
+    if (
+        not view.metrics
+        or not view.summary
+        or view.decision
+        not in {
+            "fail",
+            "regression",
+            "insufficient_evidence",
+        }
+    ):
+        explanation = (
+            f'<p class="result-reading">{e(decision_reading(view.decision))}</p>'
+            + explanation
+        )
+    if len(view.metrics) == 1:
+        metric = view.metrics[0]
+        boundary = _boundary_html(metric)
+        parts.append(_opening_scores(metric))
+        parts.append(boundary)
+        # Only condense the narrative when the decision has a visible numeric
+        # explanation. Keep missing data, exceptions and other blockers open.
+        if (
+            boundary
+            and view.decision == metric.decision == "pass"
+            and metric.required
+            and not view.decision_scope
+            and not view.review
+            and all(check.passed is True for check in metric.checks)
+        ):
+            caveat = (
+                '<p class="scope">No minimum accuracy required.</p>'
+                if metric.quality_floor == "absent"
+                and metric.scores
+                and metric.scores.kind == "accuracy"
+                else ""
+            )
+            explanation = (
+                caveat
+                + '<details class="decision-notes"><summary>How to read this result</summary>'
+                f'<div class="detail-content">{explanation}</div></details>'
+            )
+    parts.append(explanation)
+    if view.metrics:
+        parts.append(
+            '<nav class="report-jumps" aria-label="Report sections">'
+            '<a href="#results-and-requirements">Inspect checks</a>'
+            '<a href="#review-context">View context</a></nav>'
+        )
+    parts.append('</div><aside class="assurance" aria-labelledby="assurance-heading">')
     parts.append(
-        '</div><aside class="assurance" aria-labelledby="assurance-heading"><h2 id="assurance-heading">What was checked</h2><dl>'
+        f'<p class="review-action"><strong>{"Owner recommendation" if view.review else "Review action"}</strong> {e(view.review.recommendation) if view.review else _review_action(view)}</p>'
     )
-    for name, value in view.assurance:
-        parts.append(f"<div><dt>{e(name)}</dt><dd>{e(value)}</dd></div>")
+    parts.append('<h2 id="assurance-heading">What was checked</h2><dl>')
+    # Keep the trust boundary visible when the columns stack on small screens.
+    recipient_labels = {
+        "Independent recipient acceptance",
+        "Independent recipient verification",
+        "Recipient acceptance",
+        "Recipient verification",
+    }
+    for name, value in sorted(
+        view.assurance, key=lambda row: row[0] not in recipient_labels
+    ):
+        style = ' class="recipient-status"' if name in recipient_labels else ""
+        parts.append(f"<div{style}><dt>{e(name)}</dt><dd>{e(value)}</dd></div>")
     parts.append("</dl>")
     if not view.assurance:
         parts.append(f"<p>{_MISSING_ASSURANCE}</p>")
     parts.append("</aside></section>")
-    if len(view.metrics) == 1:
-        parts.append(_boundary_html(view.metrics[0]))
+    if not view.review:
+        parts.append(_review_context_html(view))
     parts.append(_review_details_html(view))
     support = [
         f'<section class="panel next-steps"><h2>Decision follow-up</h2><p>{e(view.review.next_action)}</p>'
@@ -1464,11 +1673,17 @@ def _standalone_intro(view: ReportView) -> str:
             + "</div></details>"
         )
     if view.subjects or view.context or view.changes:
-        parts.append(_comparison_context(view))
+        parts.append(
+            '<details><summary>Compare recorded fields and changes</summary><div class="detail-content">'
+            + _comparison_context(view)
+            + "</div></details>"
+        )
     return "".join(parts)
 
 
-def _decision_checks(metric: MetricView, *, unresolved_first: bool) -> str:
+def _decision_checks(
+    metric: MetricView, *, unresolved_first: bool, linked: bool = False
+) -> str:
     e = escape
     parts = []
     ordered = (
@@ -1477,8 +1692,9 @@ def _decision_checks(metric: MetricView, *, unresolved_first: bool) -> str:
         else metric.checks
     )
     if metric.checks:
+        target = ' id="decision-checks"' if linked else ""
         parts.append(
-            '<div class="scroll" tabindex="0" role="region" aria-label="Decision checks"><table class="checks-table"><caption>Decision checks</caption><thead><tr><th scope="col">Check</th><th scope="col">Observed</th><th scope="col">Required</th><th scope="col">Result</th></tr></thead><tbody>'
+            f'<div{target} class="scroll" tabindex="0" role="region" aria-label="Decision checks"><table class="checks-table"><caption>Decision checks</caption><thead><tr><th scope="col">Check</th><th scope="col">Observed</th><th scope="col">Required</th><th scope="col">Result</th></tr></thead><tbody>'
         )
     for check in ordered:
         tone = (
@@ -1513,7 +1729,9 @@ def render_html(view: ReportView) -> str:
     for result_index, metric in enumerate(view.metrics, 1):
         groups.setdefault(metric.name, []).append((result_index, metric))
     appendix = bool(view.handoff_links and not view.review)
-    style = _CSS + (_APPENDIX_STYLE if appendix else "")
+    style = _CSS + (_APPENDIX_STYLE if appendix else _STANDALONE_STYLE)
+    if multiple_results:
+        style += _MULTI_RESULT_STYLE
     tabs_enabled = len(groups) > 1
     script_policy = f" script-src 'sha256-{_METRIC_TABS_HASH}';" if tabs_enabled else ""
     parts = [
@@ -1583,32 +1801,31 @@ def render_html(view: ReportView) -> str:
                 and metric.decision == view.decision
             ):
                 badge = ""
+            compact = (
+                not multiple_results
+                and not appendix
+                and metric.required
+                and metric.decision == view.decision == "pass"
+                and all(check.passed is True for check in metric.checks)
+            )
             parts.append(
-                f'<section id="metric-result-{result_index}" tabindex="-1" class="metric {_tone(metric.decision)}"><div class="metric-lead"><div class="metric-heading"><div>{heading}<p class="scope">{context}</p></div>{badge}</div><p class="metric-explanation">{e(metric.explanation)}</p><dl class="values">'
+                f'<section id="metric-result-{result_index}" tabindex="-1" class="metric {_tone(metric.decision)}"><div class="metric-lead"><div class="metric-heading"><div>{heading}<p class="scope">{context}</p></div>{badge}</div>'
             )
-            change_detail = (
-                _interval_summary(metric.interval, compact=True)
-                if metric.interval
-                else ""
-            )
-            for name, value, detail in [
-                ("Baseline", metric.baseline, metric.baseline_detail),
-                ("Subject", metric.candidate, metric.candidate_detail),
-                ("Change", metric.change, change_detail),
-                (metric.count_label, metric.count, metric.count_detail),
-            ]:
-                sublabel = f"<small>{e(detail)}</small>" if detail else ""
-                parts.append(
-                    f'<div class="value"><dt>{e(name)}</dt><dd>{e(value)}{sublabel}</dd></div>'
-                )
-            parts.append("</dl></div>")
+            parts.append(_metric_values(metric, compact=compact))
+            parts.append("</div>")
             if not appendix:
                 if multiple_results:
                     parts.append(_boundary_html(metric, plot=False))
                 if metric.interval:
                     parts.append(_interval(metric.interval))
                     parts.append(_interval_reading_html(metric.interval))
-            parts.append(_decision_checks(metric, unresolved_first=appendix))
+            parts.append(
+                _decision_checks(
+                    metric,
+                    unresolved_first=appendix,
+                    linked=appendix and not multiple_results,
+                )
+            )
             parts.append(
                 f'<p class="scope">Result {result_index} · Supporting record: {_record_link(metric.evidence_source)}</p>'
             )

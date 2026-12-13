@@ -317,6 +317,7 @@ def render_evidence_set(
         )
         return EvidenceSetReport(
             text=text,
+            _terminal_view=view,
             kind="evidence_set",
             pack_manifest_digest=digest,
             requested_outputs=requested,

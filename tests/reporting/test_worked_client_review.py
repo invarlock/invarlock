@@ -66,6 +66,17 @@ def test_worked_examples_keep_original_evidence_and_populate_the_review(tmp_path
             if name == "likelihood-adverse":
                 assert "400 unchanged" not in technical
                 assert "400 paired likelihoods" in technical
+        full = (destination / "review.html").read_text()
+        assert "<summary>Test record and decision checks</summary>" in full
+        assert ('<details class="support print-open" open>' in full) == (
+            name == "likelihood-adverse"
+        )
+        appendix = (destination / "technical-report.html").read_text()
+        assert "<summary>Baseline and candidate identities</summary>" in appendix
+        assert appendix.count('id="decision-checks"') == 1
+        assert appendix.index('href="#decision-checks"') < appendix.index(
+            'id="decision-checks"'
+        )
         html_brief = (destination / "brief.html").read_text()
         brief_md = (destination / "brief.md").read_text()
         assert brief_md.index("Recipient verification") < brief_md.index(

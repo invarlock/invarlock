@@ -22,8 +22,11 @@ def test_context_layout_is_optional_and_precedes_results(subjects, context, chan
         context=(("Task", "routing"),) if context else (),
         changes=("System instruction added.",) if changes else (),
     )
+    from invarlock.report_presentation import decision_reading
+
     for render in (render_html, render_markdown):
         output = render(view)
+        assert decision_reading(view.decision) in output
         assert ("What was compared" in output) == any((subjects, context, changes))
         assert ("Recorded changes" in output) == changes
         if subjects:
@@ -108,3 +111,53 @@ def test_expanded_json_cannot_emit_terminal_controls():
     markdown = render_markdown(view, include_details=True)
     assert control not in markdown
     assert "safe\\u009b2JFAKE_PASS" in markdown
+
+
+@pytest.mark.parametrize(
+    "outcome", ["pass", "regression", "insufficient_evidence", "unknown"]
+)
+def test_standalone_opening_prioritizes_outcome_and_assurance_over_empty_context(
+    outcome,
+):
+    from invarlock.report_presentation import MetricView, decision_label
+
+    view = ReportView(
+        "Comparison",
+        "Captured",
+        outcome,
+        "Saved summary",
+        (MetricView("Quality", "All", outcome, "1", "1", "0", "1", "Reason"),),
+        (("Inventory", "Checked locally"), ("Recipient verification", "Not performed")),
+        subjects=(("Baseline", "Model A"),),
+    )
+    html = render_html(view)
+    assert html.index('id="decision">' + decision_label(outcome)) < html.index(
+        "What was checked"
+    )
+    assert (
+        html.index("Not performed") < html.index("Model A") < html.index("Not supplied")
+    )
+    for target in ("review-context", "results-and-requirements"):
+        assert f'href="#{target}"' in html
+        assert html.count(f'id="{target}"') == 1
+    assert html.index("Not performed") < html.index("Checked locally")
+
+
+def test_opening_exposes_scores_and_limits_before_optional_explanation(tmp_path):
+    from pathlib import Path
+
+    from invarlock.evidence_reporting import render_evidence
+
+    output = tmp_path / "review.html"
+    pack = (
+        Path(__file__).resolve().parents[2]
+        / "examples/acceptance-handoff/golden/evidence"
+    )
+    render_evidence(pack, html_path=output)
+    html = output.read_text()
+    start = html.index('<dl class="scores-at-a-glance">')
+    end = html.index('<details class="decision-notes">')
+    for label in ("Baseline", "Candidate", "Change", "Lower bound", "Inside limit"):
+        assert label in html[start:end]
+    assert "What was checked" in html[end:]
+    assert html.count('<figure class="boundary ') == 1
