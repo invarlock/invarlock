@@ -55,18 +55,26 @@ def print_summary(console: Console, view: ReportView) -> None:
         boundary = change_boundary(metric)
         for label, value in boundary:
             line(f"{label}: {value}")
-        if needs_review(metric):
-            if not view.summary.startswith(metric.explanation):
-                line(metric.explanation)
-            for check in metric.checks:
-                if check.passed is not True:
-                    state = "Unavailable" if check.passed is None else "Not met"
-                    if boundary and check.reason_id == "change":
-                        line(f"{state} · {check.name}")
-                        continue
-                    line(
-                        f"{state} · {check.name} — {check.observed} (required {check.required})"
-                    )
+        # A rounded point estimate cannot describe the independent unit and
+        # precision gates for a judge. Preserve both bounds even when they pass.
+        rubric = metric.scores is not None and metric.scores.kind == "rubric"
+        if rubric:
+            for note in metric.notes:
+                line(note)
+        if (rubric or needs_review(metric)) and not view.summary.startswith(
+            metric.explanation
+        ):
+            line(metric.explanation)
+        for check in metric.checks:
+            if check.passed is True and not rubric:
+                continue
+            state = {True: "Met", False: "Not met", None: "Unavailable"}[check.passed]
+            if not rubric and boundary and check.reason_id == "change":
+                line(f"{state} · {check.name}")
+                continue
+            line(
+                f"{state} · {check.name} — {check.observed} (required {check.required})"
+            )
     console.print()
     line(f"Next step: {_review_action(view)}", bold=True)
     line("Use --explain for the full report and evidence bindings.")
