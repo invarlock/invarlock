@@ -392,6 +392,46 @@ def test_decision_plot_keeps_the_limit_and_falls_back_when_geometry_is_ambiguous
     assert 'class="plot ' not in missing and "No change range is available" in missing
 
 
+def test_retained_match_map_accounts_for_every_pair_and_bounds_output():
+    from invarlock.client_review_presentation import _case_grid, _quick_result
+
+    view, _, _ = _view(
+        ROOT / "examples/hosted-service/references/mistral-7b-http/evidence"
+    )
+    m = view.metrics[0]
+    changes = m.match_changes
+    assert changes and (changes.both_matched, changes.both_missed) == (11, 367)
+    html = _quick_result(m, multiple=False)
+    assert '<details class="policy-detail print-open">' in html
+    assert html.index("An improvement remains uncertain.") < html.index(
+        "See the interval"
+    )
+    assert html.index("See the interval") < html.index("Inside limit")
+    assert "-1.444" in html and "+3.526" in html
+    blocked = _quick_result(replace(m, decision="fail"), multiple=False)
+    assert 'class="policy-detail' not in blocked and 'class="plot ' in blocked
+    assert "Both matched" in html and "Both missed" in html
+    assert 'class="tiles" aria-hidden="true"' in html
+    for category, count in (
+        ("lost", 9),
+        ("gained", 13),
+        ("shared", 11),
+        ("missed", 367),
+    ):
+        assert f'<span class="{category}">' + "<i></i>" * count + "</span>" in html
+    large = replace(m, match_changes=replace(changes, both_missed=1000000))
+    text = _quick_result(large, multiple=False)
+    assert "1,000,000" in text and 'class="tiles"' not in text
+    assert len(text) < len(html)
+    assert 'class="tiles"' not in _case_grid(replace(m, match_changes=None))
+
+
+def test_native_pair_counts_come_from_the_retained_contingency_table():
+    view, _, _ = _view(ROOT / "examples/acceptance-handoff/golden/evidence")
+    pairs = view.metrics[0].match_changes
+    assert pairs and (pairs.both_matched, pairs.both_missed) == (50, 0)
+
+
 def test_maximum_limit_shades_high_values_and_keeps_other_blockers():
     from invarlock.client_review_presentation import _quick_result
 

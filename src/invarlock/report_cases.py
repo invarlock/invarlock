@@ -61,7 +61,14 @@ def with_match_changes(
             if len(gained_ids) < 20:
                 gained_ids.append(key)
     expected = (len(left), (both + lost, both + gained))
-    changes = MatchChanges(lost, gained, tuple(lost_ids), tuple(gained_ids))
+    changes = MatchChanges(
+        lost,
+        gained,
+        tuple(lost_ids),
+        tuple(gained_ids),
+        both_matched=both,
+        both_missed=len(left) - both - lost - gained,
+    )
     metrics = tuple(
         replace(m, match_changes=changes)
         if m.scope == "overall" and totals.get(m.name) == expected

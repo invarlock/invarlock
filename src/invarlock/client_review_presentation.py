@@ -73,6 +73,34 @@ h1{font:normal clamp(32px,5vw,56px)/1.08 var(--serif);letter-spacing:-.045em;tex
     .pairs{justify-content:space-between}
     .pairs .balance{width:100%;order:-1;margin-top:8px}
   }
+  .case-map{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:24px;align-items:center;margin:14px 0}
+  .case-map .pairs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 10px;align-items:baseline}
+  .case-map .pairs details[open]{grid-column:1/-1}
+  .case-map .pairs ol{columns:1}
+  @media(max-width:360px){.case-map .pairs summary{font-size:13px}.case-map .pairs{gap:4px 6px}}
+  .case-map .pairs>span:before,.case-map .pairs summary:before{content:"";display:inline-block;width:10px;height:10px;margin-right:6px;background:var(--tile);border-radius:1px}
+  .case-map .pairs>:first-child{--tile:var(--fail)}
+  .case-map .pairs>:nth-child(2),.case-map .pairs>:nth-child(2) summary{--tile:var(--pass);color:var(--pass)}
+  .case-map .pairs>:nth-child(3){--tile:#6b6faa}
+  .case-map .pairs>:nth-child(4){--tile:#536572}
+  .case-grid{padding:14px 18px 10px;background:var(--graph);color:white;border-radius:2px}
+  .case-grid figcaption{font-size:12px;color:#cedae2;margin-top:6px}
+  .tiles{display:grid;grid-template-rows:repeat(var(--rows),auto);grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;max-width:var(--size)}
+  .tiles span{display:contents}
+  .tiles i{aspect-ratio:1;background:var(--tile);border-radius:1.5px}
+  .tiles .lost{--tile:#ff9768}.tiles .gained{--tile:#65ecc1}
+  .tiles .shared{--tile:#a8baff}.tiles .missed{--tile:#617684}
+  .case-map:has(.pairs>:is(:hover,:focus-within)) .tiles i{opacity:.2}
+  .case-map:not(:has(.pairs>:hover)):has(.pairs>:first-child:focus-within) .lost i,
+  .case-map:not(:has(.pairs>:hover)):has(.pairs>:nth-child(2):focus-within) .gained i,
+  .case-map:has(.pairs>:first-child:hover) .lost i,
+  .case-map:has(.pairs>:nth-child(2):hover) .gained i,
+  .case-map:has(.pairs>:nth-child(3):hover) .shared i,
+  .case-map:has(.pairs>:nth-child(4):hover) .missed i{opacity:1}
+  .policy-detail{margin:8px 0}
+  .policy-detail summary{padding:4px 0}
+  @media(max-width:820px){.case-map{grid-template-columns:minmax(0,1fr);gap:10px;margin:8px 0 12px}}
+  @media(forced-colors:active){.case-grid{display:none}.case-map{display:block}}
   .recipient+section{padding-top:16px}
 }
 h2{font-size:19px;letter-spacing:-.02em;margin:18px 0 6px}
@@ -132,7 +160,7 @@ nav,.line,.pairs,.tools,.subhead{display:flex;align-items:baseline;flex-wrap:wra
   .outcomes dd{font-size:15px}
   @media(max-width:600px){.outcomes div{grid-template-columns:1fr;gap:4px}.recipient strong{display:block}}
 }
-@media print{.support>summary{display:none}.recipient{font-size:9pt}.outcomes dt{font-weight:bold}.outcomes div{break-inside:avoid;margin:8px 0}}
+@media print{.case-grid,.policy-detail>summary,.support>summary{display:none}.recipient{font-size:9pt}.outcomes dt{font-weight:bold}.outcomes div{break-inside:avoid;margin:8px 0}}
 .scope,.minor,footer{color:var(--muted);font-size:13px}
 nav{font-size:14px}
 .pass{color:var(--pass)}.fail{color:var(--fail)}.unavailable,.insufficient{color:#834e05}
@@ -319,6 +347,12 @@ def _case_links(metric: MetricView) -> str:
             + "".join(f"<li>{escape(key)}</li>" for key in ids)
             + "</ol></details>"
         )
+    if changes.both_matched is not None and changes.both_missed is not None:
+        links += [
+            f"<span>Both matched <strong>{changes.both_matched:,}</strong></span>",
+            f"<span>Both missed <strong>{changes.both_missed:,}</strong></span>",
+        ]
+        return '<div class="pairs">' + "".join(links) + "</div>"
     # Give the two counts the same scale, with zero at the midpoint.
     largest = max(changes.lost, changes.gained)
     if largest:
@@ -329,6 +363,38 @@ def _case_links(metric: MetricView) -> str:
             f'<i style="width:{changes.gained / largest * 50:.4f}%"></i></span>',
         )
     return '<div class="pairs">' + "".join(links) + "</div>"
+
+
+def _case_grid(metric: MetricView) -> str:
+    """Show one square per paired case, never a sample or a rounded percentage."""
+    changes = metric.match_changes
+    if (
+        not changes
+        or changes.both_matched is None
+        or changes.both_missed is None
+        or not (changes.lost or changes.gained)
+    ):
+        return ""
+    groups = (
+        ("lost", changes.lost),
+        ("gained", changes.gained),
+        ("shared", changes.both_matched),
+        ("missed", changes.both_missed),
+    )
+    total = sum(count for _, count in groups)
+    # At most 40 columns by 10 rows so the marks remain distinct on a phone.
+    if not 0 < total <= 400:
+        return ""
+    rows = math.ceil(total / 40)
+    tiles = "".join(
+        f'<span class="{category}">' + "<i></i>" * count + "</span>"
+        for category, count in groups
+    )
+    return (
+        '<figure class="case-grid"><div class="tiles" aria-hidden="true" '
+        f'style="--rows:{rows};--size:{math.ceil(total / rows) * 13}px">{tiles}</div>'
+        "<figcaption>One square per case, grouped by outcome.</figcaption></figure>"
+    )
 
 
 def _change_plot(
@@ -447,21 +513,49 @@ def _quick_result(metric: MetricView, *, multiple: bool) -> str:
             )
     if needs_review(metric) and not checks and not change_failure:
         checks.append(e(metric.explanation))
+    score_pair = (
+        '<dl class="scores">'
+        + score("Baseline", metric.baseline, metric.baseline_detail)
+        + score("Candidate", metric.candidate, metric.candidate_detail)
+        + "</dl>"
+    )
+    links = _case_links(metric)
+    grid = _case_grid(metric)
+    policy_detail = ""
+    if grid:
+        comparison = f'<div class="case-map"><div>{score_pair}{links}</div>{grid}</div>'
+        links = ""
+        interval = metric.interval
+        if labelled and interval and not needs_review(metric):
+            policy_detail = (
+                '<details class="policy-detail print-open">'
+                "<summary>See the interval and policy limit</summary>"
+                f'<div>{plot}<p class="readout">{e(_interval_summary(interval))}</p></div></details>'
+            )
+            reading = (
+                "An improvement remains uncertain."
+                if interval.neutral is not None
+                and interval.lower <= interval.neutral <= interval.upper
+                else ""
+            )
+        else:
+            comparison += plot
+    else:
+        comparison = f'<div class="comparison">{score_pair}{plot}</div>'
     return (
         f'<article><div class="test"><div class="line"><div><strong>{e(label)}</strong>'
         f"<small>{e(metric.count_label)} {e(metric.count)}</small></div>"
         f'<b class="{tone}"><span class="paper policy-label">Recorded policy result</span>{heading}</b></div>'
-        '<div class="comparison"><dl class="scores">'
-        + score("Baseline", metric.baseline, metric.baseline_detail)
-        + score("Candidate", metric.candidate, metric.candidate_detail)
-        + f'</dl>{plot}</div><p class="readout">{lead}{e(reading)} {e(direction)} {floor}</p>'
+        + comparison
+        + f'<p class="readout">{lead}{e(reading)} {e(direction)} {floor}</p>'
+        + policy_detail
         + (
             f'<p class="readout">{e(margin)}</p>'
             if margin and not change_failure
             else ""
         )
         + "".join(f'<p class="exception">{check}</p>' for check in checks)
-        + _case_links(metric)
+        + links
         + "</div></article>"
     )
 
@@ -745,11 +839,15 @@ def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -
             clean(range_reading(m)),
             "",
         ]
-        if m.match_changes:
-            lines += [
-                f"- Matches lost: {m.match_changes.lost:,} · Matches gained: {m.match_changes.gained:,}",
-                "",
-            ]
+        if pairs := m.match_changes:
+            lines.append(
+                f"- Matches lost: {pairs.lost:,} · Matches gained: {pairs.gained:,}"
+            )
+            if pairs.both_matched is not None and pairs.both_missed is not None:
+                lines.append(
+                    f"- Both matched: {pairs.both_matched:,} · Both missed: {pairs.both_missed:,}"
+                )
+            lines.append("")
         if needs_review(m):
             lines += [f"**Suggested follow-up:** {clean(suggested_action(m))}", ""]
         lines += [

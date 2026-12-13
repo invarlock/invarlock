@@ -272,6 +272,8 @@ class MatchChanges:
     gained: int
     lost_ids: tuple[str, ...] = ()
     gained_ids: tuple[str, ...] = ()
+    both_matched: int | None = None
+    both_missed: int | None = None
 
 
 @dataclass(frozen=True)

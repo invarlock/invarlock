@@ -16,7 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   verification in client briefs, detailed reviews and verification guides.
   Pair short, structured decisions with the next action. Show the scope
   first for exceptions. Show the interval against the policy limit and
-  compare matches lost and gained on a common scale when counts are available.
+  show which outcomes changed or stayed the same. For complete exact-match
+  comparisons with changes and up to 400 pairs, each square represents one case.
 - Surface unresolved captured results first in the terminal. Group scores
   and bounds by available width and use `--explain` for the full comparison.
   Help and verification errors point to the next command or missing inputs.

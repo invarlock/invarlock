@@ -1272,7 +1272,10 @@ def _report_view(
 
     metric = MetricView(
         match_changes=MatchChanges(
-            paired["baseline_pass_subject_fail"], paired["baseline_fail_subject_pass"]
+            paired["baseline_pass_subject_fail"],
+            paired["baseline_fail_subject_pass"],
+            both_matched=paired["both_pass"],
+            both_missed=paired["both_fail"],
         )
         if paired
         else None,

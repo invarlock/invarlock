@@ -207,8 +207,9 @@ an apparently valid report. This workflow performs no model inference.
 
 ## Reading layers and case selection
 
-The brief puts the policy result beside the owner's decision, recipient
-verification. Unsigned evidence carries a warning. Read the scope and exclusions before acting.
+Start with the owner’s decision and next action. Check the scope and
+exclusions before acting. The recorded policy result and recipient verification
+appear separately. Unsigned evidence carries a warning.
 For example, an owner can accept an engineering rehearsal and decline an
 application release in the same review. Long decisions and exceptions appear
 with the full conditions. The technical appendix separates the owner's scope
@@ -233,11 +234,21 @@ The report does not infer a risk rating, authorize rollout or start monitoring.
 For complete captured comparisons using literal exact match, the brief can
 list lost and gained matches. Packaging compares each output with its retained
 reference and checks both match totals against the reported means. Only
-overall results with matching totals qualify. In the HTML brief, expand
-either count to see up to 20 case IDs in sorted order. These lists omit
-prompts and outputs. The Markdown brief shows the counts only. A changed
-match may reflect punctuation alone. This tally does not replay the policy
-or authenticate the evidence.
+overall results with matching totals qualify. Expand a gain or loss count
+to see up to 20 case IDs in sorted order, without the prompts or outputs.
+A changed match may reflect punctuation alone. This tally does not replay
+the policy or authenticate the evidence.
+
+When complete paired counts are available, the brief shows how often both
+models matched or both missed. For up to 400 pairs with at least one change,
+the HTML brief and review group one square per case by outcome. Position
+does not identify a case. Larger comparisons keep the counts without sampling.
+Markdown and print retain the counts.
+
+For a passing result with a grid and a resolved change limit, expand
+**See the interval and policy limit** to inspect the estimate and bounds.
+Unresolved checks stay visible. The technical appendix gives the method
+and the underlying requirements.
 
 The engineering review includes captured-case explanations selected by stable ID:
 one improved, regressed, unchanged and missing example per overall metric when
