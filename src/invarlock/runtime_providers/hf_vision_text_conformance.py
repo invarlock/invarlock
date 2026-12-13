@@ -5,13 +5,11 @@ from __future__ import annotations
 import hashlib
 import importlib
 import io
-import json
 import tempfile
 from pathlib import Path
 from typing import cast
 
 from invarlock.core.runtime_provider import (
-    INVARLOCK_RUNTIME_PROVIDER_ABI,
     EvaluationInputPart,
     ModelRuntimeSpec,
     RuntimeArtifactResources,
@@ -19,6 +17,7 @@ from invarlock.core.runtime_provider import (
     build_runtime_behavioral_schedule_from_material,
 )
 
+from ._conformance import check_provider, print_result
 from .hf_vision_text import HFVisionTextProvider
 
 
@@ -96,25 +95,9 @@ def _exercise_host_input_preflight(provider: HFVisionTextProvider) -> None:
         provider.validate_evaluation_inputs(spec, resources, schedule)
 
 
-def conformance_payload() -> dict[str, object]:
-    """Return provider identity and ABI conformance without loading backends."""
-
-    candidate: object = HFVisionTextProvider()
-    errors: list[str] = []
-    if not isinstance(candidate, RuntimeProvider):
-        errors.append("provider does not implement RuntimeProvider")
-        return {
-            "abi_version": None,
-            "errors": errors,
-            "format_version": "invarlock/runtime-provider-conformance-v1",
-            "ok": False,
-            "provider": None,
-        }
+def _vision_checks(candidate: RuntimeProvider) -> list[str]:
     provider = cast(HFVisionTextProvider, candidate)
-    if provider.name != "hf_vision_text":
-        errors.append("provider name must be hf_vision_text")
-    if provider.abi_version != INVARLOCK_RUNTIME_PROVIDER_ABI:
-        errors.append("provider ABI does not match the installed core")
+    errors: list[str] = []
     capabilities = provider.capabilities()
     if capabilities.tasks != ("vision_text_generation",):
         errors.append("provider must expose only vision_text_generation")
@@ -124,19 +107,16 @@ def conformance_payload() -> dict[str, object]:
         _exercise_host_input_preflight(provider)
     except (ImportError, OSError, RuntimeError, TypeError, ValueError) as exc:
         errors.append(f"host input preflight failed: {exc}")
-    return {
-        "abi_version": provider.abi_version,
-        "errors": errors,
-        "format_version": "invarlock/runtime-provider-conformance-v1",
-        "ok": not errors,
-        "provider": provider.name,
-    }
+    return errors
+
+
+def conformance_payload() -> dict[str, object]:
+    """Return a machine-readable provider ABI conformance result."""
+    return check_provider(HFVisionTextProvider(), "hf_vision_text", _vision_checks)
 
 
 def main() -> int:
-    payload = conformance_payload()
-    print(json.dumps(payload, sort_keys=True, separators=(",", ":")))
-    return 0 if payload["ok"] else 1
+    return print_result(conformance_payload())
 
 
 __all__ = ["conformance_payload", "main"]
