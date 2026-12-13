@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import stat
 import tempfile
@@ -18,6 +17,7 @@ from invarlock.evidence_pack_json import (
     copy_regular_file_snapshot,
     load_json_object,
 )
+from invarlock.filesystem.hashing import file_hash
 
 MAX_PACK_SNAPSHOT_ENTRIES = 256
 MAX_PACK_SNAPSHOT_FILES = 128
@@ -80,11 +80,6 @@ def _parse_json_once(path: Path, *, label: str) -> tuple[Any | None, str | None]
         return None, str(exc)
 
 
-def _sha256_path(path: Path) -> str:
-    with path.open("rb") as handle:
-        return hashlib.file_digest(handle, "sha256").hexdigest()
-
-
 def _capture_entry(
     source_path: Path,
     *,
@@ -109,7 +104,7 @@ def _capture_entry(
             label=f"evidence-pack file {relative_path}",
             max_bytes=max_bytes,
         )
-        digest = _sha256_path(snapshot_path)
+        digest = file_hash(snapshot_path)
     except (OSError, StrictJsonError):
         return None, f"unable to snapshot input safely: {relative_path}"
     after = _identity(source_path)
@@ -201,7 +196,7 @@ class ImmutableFileSnapshot:
             if _identity(path) == entry.snapshot_identity:
                 continue
             try:
-                digest = _sha256_path(path)
+                digest = file_hash(path)
             except OSError:
                 errors.append(f"{self.label} materialized file became unreadable")
                 continue
@@ -223,7 +218,7 @@ class ImmutableFileSnapshot:
                     raise RuntimeError(
                         f"immutable snapshot file became unsafe: {relative_path}"
                     )
-                if _sha256_path(snapshot_path) != expected_digest:
+                if file_hash(snapshot_path) != expected_digest:
                     raise RuntimeError(
                         f"immutable snapshot digest changed: {relative_path}"
                     )

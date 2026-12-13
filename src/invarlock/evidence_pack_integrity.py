@@ -15,6 +15,7 @@ from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from invarlock import evidence_pack_json as evidence_pack_json_mod
 from invarlock.ed25519 import verify_ed25519_signature
+from invarlock.filesystem.hashing import file_hash
 
 MANIFEST_SIGNATURE_FILENAME = "manifest.signature.json"
 EVIDENCE_PACK_SIGNATURE_FORMAT = "invarlock/evidence-pack-signature-v1"
@@ -42,11 +43,6 @@ def _json_load_error_types() -> tuple[type[BaseException], ...]:
 
 def _sha256_bytes(payload: bytes) -> str:
     return hashlib.sha256(payload).hexdigest()
-
-
-def _sha256_path_hex(path: Path) -> str:
-    with path.open("rb") as handle:
-        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
 def _normalize_pack_path(pack_dir: Path, rel_path: str) -> Path | None:
@@ -160,7 +156,7 @@ def verify_checksums(pack_dir: Path) -> tuple[list[str], set[str]]:
         if not resolved.is_file():
             errors.append(f"checksums entry missing from pack: {rel_path}")
             continue
-        actual = _sha256_path_hex(resolved)
+        actual = file_hash(resolved)
         if actual != digest:
             errors.append(
                 f"checksum mismatch for {rel_path} (expected {digest}, got {actual})"

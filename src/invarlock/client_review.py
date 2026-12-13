@@ -11,8 +11,9 @@ from typing import Any
 
 from invarlock import __version__
 from invarlock.captured_contracts import read_file
-from invarlock.client_review_files import copy_evidence, file_hash, require_unchanged
+from invarlock.client_review_files import copy_evidence, require_unchanged
 from invarlock.evidence_pack_json import parse_json_bytes
+from invarlock.filesystem.hashing import file_hash, file_inventory
 from invarlock.filesystem.paths import pinned_directory
 from invarlock.filesystem.staged_directory import staged_directory
 from invarlock.report_presentation import (
@@ -475,11 +476,7 @@ def build_client_review(
                     "Preserved supporting source documents may retain links to their original repository location.\n",
                     encoding="utf-8",
                 )
-                files = {
-                    str(p.relative_to(root)): file_hash(p)
-                    for p in sorted(root.rglob("*"))
-                    if p.is_file()
-                }
+                files = file_inventory(root)
                 _json(
                     root / "package-manifest.json",
                     {
