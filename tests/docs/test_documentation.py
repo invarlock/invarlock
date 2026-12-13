@@ -10,6 +10,7 @@ import symtable
 import sys
 import tomllib
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import jsonschema
 import markdown
@@ -172,7 +173,7 @@ def test_readme_repository_resources_are_relative_and_exist() -> None:
     assert relative_urls
     for url in relative_urls:
         assert not url.startswith("/"), url
-        assert REPO_ROOT.joinpath(url.split("#", 1)[0]).exists(), url
+        assert REPO_ROOT.joinpath(urlsplit(url).path).exists(), url
 
 
 def test_readme_links_to_the_schema_valid_public_request() -> None:
@@ -180,7 +181,15 @@ def test_readme_links_to_the_schema_valid_public_request() -> None:
     request_url = "[import request](examples/request.yaml)"
 
     assert request_url in readme
-    assert "omits `--runtime-image` and `--runtime-image-digest`" in readme
+    guide = "docs/user-guide/getting-started.md"
+    assert f"({guide}#secondary-offline-import-smoke)" in readme
+    example = (
+        _read(guide)
+        .split("## Secondary offline import smoke", 1)[1]
+        .split("\n## ", 1)[0]
+    )
+    assert "invarlock evaluate request.yaml" in example
+    assert "--runtime-image" not in example
     request = yaml.safe_load(_read("examples/request.yaml"))
     schema = json.loads(_read("contracts/evaluation_request.schema.json"))
     jsonschema.Draft202012Validator(schema).validate(request)
@@ -188,42 +197,40 @@ def test_readme_links_to_the_schema_valid_public_request() -> None:
 
 def test_readme_leads_with_a_runnable_workflow_and_scoped_capabilities() -> None:
     readme = _read("README.md")
-    headings = (
-        "## Quickstart",
-        "## Read the report",
-        "## How it works",
-        "## Choose a workflow",
-        "## Choose a scorer",
-        "## Worked example",
-        "## What verification establishes",
-        "## Documentation and contributing",
-    )
-    positions = [readme.index(heading) for heading in headings]
-    assert positions == sorted(positions)
-
-    quickstart = readme[positions[0] : positions[1]]
+    intro, quickstart = readme.split("## Quickstart", 1)
+    quickstart, preview = quickstart.split("## Read the report", 1)
+    preview, rest = preview.split("## Worked example", 1)
+    worked, workflows = rest.split("## Choose a workflow", 1)
+    assert "git clone" in quickstart and "cd invarlock" in quickstart
     assert "python -m pip install ." in quickstart
-    assert "python examples/quickstart/run.py" in quickstart
-    assert "--fixture examples/acceptance-handoff/golden" in " ".join(
+    assert "cd examples\npython quickstart/run.py" in quickstart
+    assert "--fixture acceptance-handoff/golden" in " ".join(
         quickstart.replace("\\\n", " ").split()
     )
     assert "makes no new model calls" in quickstart
-
-    preview = readme[positions[1] : positions[2]]
+    assert (
+        "PASS signed evidence verified" in quickstart and "Decision: pass" in quickstart
+    )
     assert 'src="docs/assets/quickstart-report.png"' in preview
     assert "verification.receipt.json" in preview and "evidence.html" in preview
-    assert "Mistral" not in readme[: positions[1]]
-    worked = readme[positions[5] : positions[6]]
+    assert "Mistral" not in intro + quickstart + preview
     assert "Mistral" in worked and "**Release decision**" in worked
-    assert "examples/client-review/build.py" in worked
-
-    scorers = readme[positions[4] : positions[5]]
+    assert "cd client-review\npython build.py" in worked
+    assert "docs/assets/mistral-review.mp4?raw=true" in worked
+    demo = worked.split("<details>", 1)[1].split("</details>", 1)[0]
+    assert 'src="docs/assets/mistral-review.gif"' in demo
+    assert (
+        "docs/user-guide/captured-results.md#use-the-three-built-in-scorers"
+        in workflows
+    )
+    guide = _read("docs/user-guide/captured-results.md")
     for metric in ("exact_match", "normalized_nll_per_utf8_byte", "judge"):
-        assert f"(`{metric}`)" in scorers
-    integrations = readme[positions[3] : positions[4]]
-    assert "An aggregate score cannot substitute" in integrations
-    assert "Verifying old evidence does not measure" in integrations
-    boundary = " ".join(readme[positions[6] : positions[7]].split())
+        assert f"`{metric}`" in guide
+    assert "An aggregate score cannot substitute" in workflows
+    assert "Verifying old evidence does not measure" in workflows
+    boundary = " ".join(
+        workflows.split("## What verification establishes", 1)[1].split()
+    )
     assert "without rerunning the original model" in boundary
     assert "recipient's current policy" in boundary
     assert "v0.13 evidence and receipts remain verifiable and ingestible" in boundary
@@ -234,7 +241,8 @@ def test_readme_first_run_commands_track_checked_in_surfaces() -> None:
     makefile = _read("Makefile")
     evidence_root = REPO_ROOT / "public_evidence/evidence/mistral-7b-weight-scale-hf"
 
-    assert "python run.py --fixture golden" in readme
+    assert "(examples/quickstart/README.md)" in readme
+    assert "python run.py --fixture golden" in _read("examples/quickstart/README.md")
     assert "\nexample-quickstart:" in makefile
     assert REPO_ROOT.joinpath("examples/quickstart/run.py").is_file()
     assert REPO_ROOT.joinpath(
@@ -579,20 +587,15 @@ def test_example_request_conforms_to_the_closed_schema_surface() -> None:
 
 
 def test_released_quickstarts_match_installed_version_without_branch_fallback() -> None:
-    for path in ("README.md", "examples/quickstart/README.md"):
-        text = _read(path)
-        assert (
-            'from importlib.metadata import version; print(version("invarlock"))'
-            in text
-        )
-        assert 'archive/refs/tags/v${INVARLOCK_VERSION}.tar.gz" &&' in text
-        assert "invarlock-${INVARLOCK_VERSION}/examples/quickstart" in text
-        assert (
-            "invarlock-${INVARLOCK_VERSION}/examples/acceptance-handoff/golden" in text
-        )
-        assert "archive/refs/heads/" not in text
-        assert "invarlock==0.15.0" not in text
-        assert "local build" in text.lower()
+    assert "archive/refs/heads/" not in _read("README.md")
+    text = _read("examples/quickstart/README.md")
+    assert 'from importlib.metadata import version; print(version("invarlock"))' in text
+    assert 'archive/refs/tags/v${INVARLOCK_VERSION}.tar.gz" &&' in text
+    assert "invarlock-${INVARLOCK_VERSION}/examples/quickstart" in text
+    assert "invarlock-${INVARLOCK_VERSION}/examples/acceptance-handoff/golden" in text
+    assert "archive/refs/heads/" not in text
+    assert "invarlock==0.15.0" not in text
+    assert "local build" in text.lower()
 
 
 def test_captured_guide_describes_the_actual_trust_and_json_cutover() -> None:

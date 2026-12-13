@@ -92,6 +92,7 @@ def _render(description: str, spec: DistributionValidationSpec) -> str:
         for filename in (
             "invarlock-logo.svg",
             "quickstart-report.png",
+            "mistral-review.gif",
             "evaluation-verification-flow.svg",
         ):
             expected = (
