@@ -4,7 +4,7 @@ import base64
 import hashlib
 import json
 import math
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -195,13 +195,7 @@ def _side_evidence(
         required_extra=None,
         required_image=None,
     )
-    observation_bytes = json.dumps(
-        asdict(observation),
-        ensure_ascii=False,
-        allow_nan=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
+    observation_bytes = canonical_json_bytes(asdict(observation), newline=False)
     receipt = RuntimeProviderReceipt(
         plugin=RuntimeProviderPluginIdentity(
             name="llama_cpp",
@@ -1365,7 +1359,19 @@ def test_resigned_request_model_id_swap_is_rejected(tmp_path: Path) -> None:
     assert "request model_id" in " ".join(result.payload["errors"])
 
 
-def test_runtime_side_report_must_bind_same_observation(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ("receipt", "receipt scoring_observation_sha256"),
+        ("schedule", "does not bind the canonical schedule"),
+        ("aggregate", "aggregate_source_sha256 is invalid"),
+        ("order", "record order does not match"),
+        ("report", "side report does not bind"),
+    ],
+)
+def test_each_runtime_binding_is_checked_independently(
+    tmp_path: Path, change: str, reason: str
+) -> None:
     schedule = _schedule()
     side = _side_evidence(
         tmp_path / "side",
@@ -1374,24 +1380,37 @@ def test_runtime_side_report_must_bind_same_observation(tmp_path: Path) -> None:
         artifact_marker="c",
         outputs=("A", "B"),
     )
-    bad_report = json.loads(side.run_report)
-    bad_report["schedule_sha256"] = "0" * 64
-    bad_side = RuntimeSideEvidence(
-        **{
-            **asdict(side),
-            "run_report": (
-                json.dumps(bad_report, sort_keys=True, separators=(",", ":")) + "\n"
-            ).encode("utf-8"),
-        }
+    observation = json.loads(side.scoring_observation)
+    report = json.loads(side.run_report)
+    receipt = json.loads(side.provider_receipt)
+    if change == "schedule":
+        observation["schedule_sha256"] = "0" * 64
+    elif change == "aggregate":
+        observation["aggregate_source_sha256"] = "0" * 64
+    elif change == "order":
+        observation["records"].reverse()
+        observation["aggregate_source_sha256"] = runtime_scoring_records_sha256(
+            observation["records"]
+        )
+    elif change == "report":
+        report["schedule_sha256"] = "0" * 64
+
+    # Bind the outer files to the edited observation so each check is reached.
+    encoded = canonical_json_bytes(observation, newline=False)
+    digest = hashlib.sha256(encoded).hexdigest()
+    report["scoring_observation_sha256"] = digest
+    receipt["scoring_observation_sha256"] = "0" * 64 if change == "receipt" else digest
+    edited = replace(
+        side,
+        scoring_observation=encoded,
+        run_report=canonical_json_bytes(report),
+        provider_receipt=canonical_json_bytes(receipt, newline=False),
     )
-
-    with pytest.raises(EvidencePackError, match="does not bind"):
-        from invarlock.evidence_pack import derive_paired_records
-
+    with pytest.raises(EvidencePackError, match=reason):
         derive_paired_records(
             schedule=schedule,
             metric="exact_match",
-            baseline=bad_side,
+            baseline=edited,
             subject=side,
             baseline_identity_digest=sha256_digest(side.artifact_identity),
             subject_identity_digest=sha256_digest(side.artifact_identity),
