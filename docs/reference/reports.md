@@ -101,9 +101,13 @@ those fields using clearly labeled fictional organizations and owners around rea
 retained comparisons. Their primary reviews contain completed decisions; missing
 context remains appropriate for evidence-only views and missing-data test cases.
 
-The result heading names the recorded policy result; its explanation states what
-led to it before the chart. A passing description identifies the satisfied interval
-requirements instead of repeating the heading. A failed bound can mean the observed
+For a single metric, read the baseline, candidate and change together. Compare
+the relevant end of the interval with the policy limit. Where the chart explains
+a pass, open **How to read this result** for the full explanation. The test record
+in the full client review opens automatically for unresolved findings and remains
+in the printed review.
+
+A failed bound can mean the observed
 change exceeded the allowance or that uncertainty prevented establishing the
 required result. Too few records, a wide interval or an unmet absolute score
 requirement can also prevent a pass. Judge reports distinguish adverse results

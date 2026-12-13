@@ -14,11 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Show the recorded result, relevant bounds, checks and next action in
   `invarlock report`. Use `--explain` for full detail. Verification errors
   direct readers to independently approved inputs.
-- Lead standalone HTML reports with the policy result and recipient
-  verification status, with links to the comparison and its requirements.
-- Put recipient status near the owner decision in client reviews. Link to
-  the decision checks and distinguish nonacceptance from verification
-  errors in the recipient guide.
+- Show scores and policy bounds together in single-metric HTML reports.
+  Keep the full explanation available alongside the recorded result.
+- Put recipient status near the owner decision in client reviews and expand
+  unresolved checks. The verification guide distinguishes completed checks
+  without acceptance from verification errors.
 - Align Markdown summaries with the report opening, improve keyboard focus
   in high contrast, and request document tags and bookmarks for PDF exports.
 

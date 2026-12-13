@@ -1692,7 +1692,7 @@ def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
         _interpretation_note(view),
         "",
     ]
-    context = [
+    decision_context = [
         "## Decision context",
         "",
         *(f"- **{clean(label)}:** {clean(value)}" for label, value in view.subjects),
@@ -1717,7 +1717,7 @@ def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
         "",
     ]
     if view.review:
-        lines += context
+        lines += decision_context
     lines += [
         f"**Recorded policy result: {decision_label(view.decision)}**",
         "",
@@ -1744,7 +1744,7 @@ def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
         lines.append(_MISSING_ASSURANCE)
     lines.append("")
     if not view.review:
-        lines += context
+        lines += decision_context
 
     findings, note = _findings(view)
     lines += ["## Findings to review", "", note, ""]
