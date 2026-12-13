@@ -312,10 +312,7 @@ def build_client_review(
                 (root / "review-context.json").write_bytes(raw_context)
                 _json(root / "original-file-hashes.json", original_hashes)
                 links: tuple[tuple[str, str], ...] = (
-                    ("Decision brief", "brief.html"),
-                    ("Full review", "review.html"),
-                    ("Technical appendix", "technical-report.html"),
-                    ("Verify this package", "verification.html"),
+                    ("Release decision", "brief.html"),
                 )
                 answers = next(
                     (
@@ -327,7 +324,12 @@ def build_client_review(
                 )
                 if answers:
                     links += (("Changed answers", "changes.html"),)
-                links += (("Policy check", "policy.html"),)
+                links += (
+                    ("Policy check", "policy.html"),
+                    ("Verification", "verification.html"),
+                    ("Full review", "review.html"),
+                    ("Technical appendix", "technical-report.html"),
+                )
                 if receipt_state != "not_supplied":
                     links += (
                         (
@@ -340,6 +342,10 @@ def build_client_review(
                 technical = replace(
                     view,
                     handoff_links=links,
+                    subjects=tuple(
+                        ("Candidate" if key == "Subject" else key, value)
+                        for key, value in view.subjects
+                    ),
                     metrics=tuple(
                         replace(m, evidence_source="evidence/" + m.evidence_source)
                         for m in view.metrics

@@ -87,5 +87,7 @@ def test_native_nll_summary_states_ratio_without_repeating_its_unit():
     assert view.technical is report
     for output in (render_html(view), render_markdown(view)):
         rendered = unescape(re.sub(r"<[^>]+>", "", output))
-        assert "subject scored 2.2 nats / byte, compared with 2 nats / byte" in rendered
-        assert "a subject-to-baseline ratio of 1.1." in rendered
+        assert (
+            "candidate scored 2.2 nats / byte, compared with 2 nats / byte" in rendered
+        )
+        assert "a candidate-to-baseline ratio of 1.1." in rendered
