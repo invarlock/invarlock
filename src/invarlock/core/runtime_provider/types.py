@@ -14,6 +14,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Literal, TypeAliasType
 
+from invarlock._numeric import finite_float
+
 RUNTIME_PROVIDER_ABI_VERSION = "1"
 RUNTIME_PROVIDER_CAPABILITIES_FORMAT = "runtime-provider-capabilities-v1"
 MODEL_ARTIFACT_IDENTITY_FORMAT = "invarlock/model-artifact-identity-v1"
@@ -533,11 +535,7 @@ class RuntimeScoringRecord:
         _require_optional_sha256(self.output_sha256, field_name="output_sha256")
         if (self.output_text is None) != (self.output_sha256 is None):
             raise ValueError("output_text and output_sha256 must be present together")
-        if self.logprob_sum is not None and (
-            isinstance(self.logprob_sum, bool)
-            or not isinstance(self.logprob_sum, (int, float))
-            or not math.isfinite(float(self.logprob_sum))
-        ):
+        if self.logprob_sum is not None and finite_float(self.logprob_sum) is None:
             raise ValueError("logprob_sum must be finite")
         if self.token_count is not None:
             _require_nonnegative_int(self.token_count, field_name="token_count")

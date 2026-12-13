@@ -32,6 +32,7 @@ from typing import Any, Protocol, cast
 
 from jsonschema import Draft202012Validator
 
+from invarlock._numeric import finite_float
 from invarlock._schema_diagnostics import schema_issue
 from invarlock.runtime_security import third_party_plugins_allowed
 
@@ -115,10 +116,8 @@ def _require_name_tuple(
 
 
 def _finite_number(value: object, *, field_name: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ScorerExtensionError(f"{field_name} must be a finite number")
-    normalized = float(value)
-    if not math.isfinite(normalized):
+    normalized = finite_float(value)
+    if normalized is None:
         raise ScorerExtensionError(f"{field_name} must be a finite number")
     return 0.0 if normalized == 0.0 else normalized
 

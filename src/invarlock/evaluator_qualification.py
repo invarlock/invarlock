@@ -17,6 +17,7 @@ from typing import Literal, cast
 
 from jsonschema import Draft202012Validator
 
+from invarlock._numeric import finite_float
 from invarlock._schema_diagnostics import abbreviate
 from invarlock.core.runtime_provider import RuntimeScoringRecord
 from invarlock.core.scorer_extension import ScorerExtensionBinding
@@ -118,9 +119,10 @@ def _string(value: object, *, field: str) -> str:
 
 
 def _number(value: object, *, field: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    number = finite_float(value)
+    if number is None:
         raise EvaluatorQualificationError(f"{field} must be a number")
-    return float(value)
+    return number
 
 
 def _bare_digest(value: str) -> str:

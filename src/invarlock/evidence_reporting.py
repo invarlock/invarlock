@@ -14,6 +14,7 @@ from xml.etree.ElementTree import Element, SubElement, tostring
 from jsonschema import Draft202012Validator
 
 from invarlock import evidence_pack_integrity as integrity
+from invarlock._numeric import finite_float
 from invarlock._schema_diagnostics import format_schema_error
 from invarlock.core.scorer_extension import (
     ScorerExtensionError,
@@ -473,8 +474,8 @@ def _signature_verified_report(
 def _number(value: object, *, field: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise EvidenceReportError(f"canonical report {field} must be a number")
-    result = float(value)
-    if not math.isfinite(result):
+    result = finite_float(value)
+    if result is None:
         raise EvidenceReportError(f"canonical report {field} must be finite")
     return result
 

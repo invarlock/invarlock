@@ -26,6 +26,7 @@ from invarlock.core.runtime_provider import (
 from invarlock.core.runtime_provider.behavioral_observation import (
     runtime_scoring_records_sha256,
 )
+from invarlock.runtime_provider_evidence import encode_scoring_observation
 from invarlock.runtime_providers import (
     _tensorrt_llm_execution as tensorrt_llm_execution,
 )
@@ -624,15 +625,7 @@ def test_tensorrt_llm_scores_in_order_and_emits_bound_receipt(
     assert receipt.device.cuda_runtime_version == "12.8"
     assert (
         receipt.scoring_observation_sha256
-        == hashlib.sha256(
-            json.dumps(
-                asdict(observation),
-                ensure_ascii=False,
-                allow_nan=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            ).encode()
-        ).hexdigest()
+        == hashlib.sha256(encode_scoring_observation(observation)).hexdigest()
     )
     session.close()
     session.close()

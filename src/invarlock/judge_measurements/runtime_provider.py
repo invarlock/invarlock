@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
@@ -18,9 +18,7 @@ from invarlock.core.runtime_provider import (
     artifact_identity_sha256,
     evaluation_input_parts_sha256,
 )
-from invarlock.core.runtime_provider.behavioral_observation import (
-    runtime_scoring_records_sha256,
-)
+from invarlock.core.runtime_provider.scoring_digests import scoring_records_sha256
 from invarlock.evidence_pack_json import parse_json_bytes, read_regular_file_bytes
 from invarlock.filesystem.atomic_file import write_file_no_replace
 from invarlock.judge_measurement_types import JudgeMeasurementPlan, JudgeMeasurements
@@ -883,12 +881,7 @@ def collect_runtime_provider(
                 raise RuntimeProviderJudgeError(
                     "runtime judge observation differs from the plan"
                 )
-            aggregate = runtime_scoring_records_sha256(
-                [
-                    cast(dict[str, object], asdict(record))
-                    for record in observation.records
-                ]
-            )
+            aggregate = scoring_records_sha256(observation.records)
             if observation.aggregate_source_sha256 != aggregate:
                 raise RuntimeProviderJudgeError(
                     "runtime judge observation aggregate digest is invalid"

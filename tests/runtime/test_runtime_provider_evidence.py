@@ -23,6 +23,7 @@ from invarlock.core.runtime_provider import (
     TensorRTLLMArtifactIdentity,
     artifact_identity_sha256,
     canonical_artifact_identity_json,
+    runtime_scoring_records_sha256,
 )
 from invarlock.filesystem import atomic_file
 from invarlock.runtime_provider_evidence import (
@@ -89,23 +90,22 @@ def _observation(
         output_text=output,
         output_sha256=_sha256(output.encode("utf-8")),
     )
-    records_payload = [asdict(record)]
-    aggregate = _sha256(
-        json.dumps(
-            records_payload,
-            ensure_ascii=False,
-            allow_nan=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
-    )
     return ScoringObservation(
         provider_name=provider_name,
         artifact_identity_sha256=artifact_identity_sha256(artifact),
         schedule_sha256="6" * 64,
         records=(record,),
-        aggregate_source_sha256=aggregate,
+        aggregate_source_sha256=runtime_scoring_records_sha256([asdict(record)]),
     )
+
+
+def test_observation_rejects_log_probability_outside_float_range() -> None:
+    payload = asdict(_observation(_artifact()))
+    payload["records"][0].update(
+        logprob_sum=-(10**400), token_count=1, utf8_byte_count=1
+    )
+    with pytest.raises(RuntimeProviderEvidenceError, match="finite"):
+        decode_scoring_observation(json.dumps(payload).encode())
 
 
 def _receipt(

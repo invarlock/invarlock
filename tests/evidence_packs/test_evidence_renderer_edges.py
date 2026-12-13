@@ -280,6 +280,10 @@ def _replace_nll_comparison_with_exact_kind(value: dict[str, object]) -> None:
             "comparison.value must be a number",
         ),
         (
+            lambda value: value["comparison"].update(value=10**400),
+            "comparison.value must be finite",
+        ),
+        (
             lambda value: value["comparison"].update(value=float("inf")),
             "comparison.value must be finite",
         ),
