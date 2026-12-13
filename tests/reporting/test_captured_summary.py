@@ -22,7 +22,7 @@ def test_single_metric_summary_includes_values_interval_and_bound_requirements()
     view = record_reporting._view(comparison, snapshot)
     metric = view.metrics[0]
     assert (
-        f"the subject's {metric.display_name} was {metric.candidate}, compared with {metric.baseline} for the baseline, a change of {metric.change}."
+        f"the candidate's {metric.display_name} was {metric.candidate}, compared with {metric.baseline} for the baseline, a change of {metric.change}."
         in view.summary
     )
     assert "The 95% interval for the change runs from" in view.summary
@@ -222,10 +222,10 @@ def test_nll_summary_describes_ratio_without_calling_it_a_delta(scope):
     summary = record_reporting._captured_summary(metrics, comparison)
     assert "Across 1 usable pair" in summary
     assert (
-        "the subject's NLL was 1.5 nats / byte, compared with 2 nats / byte for the baseline"
+        "the candidate's NLL was 1.5 nats / byte, compared with 2 nats / byte for the baseline"
         in summary
     )
-    assert "a subject-to-baseline ratio of 0.75" in summary
+    assert "a candidate-to-baseline ratio of 0.75" in summary
     assert "The 95% interval for the ratio runs from" in summary
     assert "at or below 1.1." in summary
     assert "a change of 0.75" not in summary
@@ -356,7 +356,7 @@ def test_nll_opening_explains_failed_bound_instead_of_repeating_status(
     summary = record_reporting._captured_summary(metrics, comparison)
     assert summary.startswith(expected)
     assert "The policy was not met" not in summary
-    assert "subject-to-baseline ratio of" in summary
+    assert "candidate-to-baseline ratio of" in summary
     assert comparison == before
 
 

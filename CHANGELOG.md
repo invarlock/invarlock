@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scope and recipient status. Show the scope first for exceptions.
   Keep the case distribution in the full review. The verification guide
   separates the receipt status from the recorded policy result.
+- Use the same navigation and current-page indicator across review pages.
+  Label the model under comparison as the candidate in score tables.
 - Surface unresolved captured results first in the terminal. Group scores
   and bounds by available width and use `--explain` for the full comparison.
   Help and verification errors point to the next command or missing inputs.

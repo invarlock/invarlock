@@ -1152,9 +1152,9 @@ def _native_policy_summary(
             return "The comparison did not establish the improvement required by the policy."
         if comparison["kind"] == "normalized_nll_ratio":
             return (
-                "The observed subject-to-baseline NLL ratio was within the limit, but its uncertainty interval extended beyond it."
+                "The observed candidate-to-baseline NLL ratio was within the limit, but its uncertainty interval extended beyond it."
                 if value <= comparison["maximum"]
-                else "The observed subject-to-baseline NLL ratio exceeded the policy limit."
+                else "The observed candidate-to-baseline NLL ratio exceeded the policy limit."
             )
         return (
             "The comparison did not establish the score change required by the policy."
@@ -1163,7 +1163,7 @@ def _native_policy_summary(
         "Record count": "There were too few paired records to meet the policy requirement.",
         "Interval width": "The uncertainty interval was wider than the policy permits.",
         "Baseline accuracy": "The baseline accuracy was below the required minimum.",
-        "Candidate accuracy": "The subject accuracy was below the required minimum.",
+        "Candidate accuracy": "The candidate accuracy was below the required minimum.",
     }
     return next(
         explanations[check.name] for check in checks[1:] if check.passed is False
@@ -1255,17 +1255,17 @@ def _report_view(
     if exact:
         assert paired is not None
         basis = (
-            f"Baseline and subject are paired on the same {report['record_count']:,} cases. Newcombe hybrid score uses their paired match outcomes to form a nominal 95% confidence interval for the accuracy change.",
+            f"Baseline and candidate are paired on the same {report['record_count']:,} cases. Newcombe hybrid score uses their paired match outcomes to form a nominal 95% confidence interval for the accuracy change.",
             f"Both matched: {paired['both_pass']:,}; baseline only: {paired['baseline_pass_subject_fail']:,}; subject only: {paired['baseline_fail_subject_pass']:,}; neither matched: {paired['both_fail']:,}.",
-            "Change is subject accuracy minus baseline accuracy in percentage points, not relative percent change. The 95% confidence level describes the interval method, not the share of correct answers.",
-            "This exact-match method uses a fixed 95% confidence level; the allowed-loss threshold is a separate policy choice. Under suitable sampling and independent-pair assumptions, the method aims for intervals to cover the underlying accuracy difference in about 95% of repeated studies. This is not the probability that the subject exceeds the allowed loss, and these cases are not automatically representative of production.",
+            "Change is candidate accuracy minus baseline accuracy in percentage points, not relative percent change. The 95% confidence level describes the interval method, not the share of correct answers.",
+            "This exact-match method uses a fixed 95% confidence level; the allowed-loss threshold is a separate policy choice. Under suitable sampling and independent-pair assumptions, the method aims for intervals to cover the underlying accuracy difference in about 95% of repeated studies. This is not the probability that the candidate exceeds the allowed loss, and these cases are not automatically representative of production.",
         )
     else:
         basis = (
             f"The declared percentile method resamples the same {report['record_count']:,} paired records with replacement, keeping each baseline and subject result together. Its retained resampling count is {uncertainty['replicates']:,}.",
-            "The interval covers the central 95% of the paired resampling distribution for the subject-to-baseline mean NLL ratio. Each side's NLL uses nats per expected UTF-8 byte."
+            "The interval covers the central 95% of the paired resampling distribution for the candidate-to-baseline mean NLL ratio. Each side's NLL uses nats per expected UTF-8 byte."
             if ratio
-            else "The interval covers the central 95% of the paired resampling distribution for subject-minus-baseline mean score change, in the displayed change units.",
+            else "The interval covers the central 95% of the paired resampling distribution for candidate-minus-baseline mean score change, in the displayed change units.",
             "This describes resampling of the fixed recorded schedule; it is not a population confidence interval or a claim that the sample represents production traffic.",
         )
     from invarlock.report_presentation import MatchChanges
@@ -1324,10 +1324,10 @@ def _report_view(
         f"Accuracy changed from {metric.baseline} to {metric.candidate}, a change of {metric.change}."
         if exact
         else (
-            f" Across {metric.count} paired records, the subject scored {metric.candidate}, "
+            f" Across {metric.count} paired records, the candidate scored {metric.candidate}, "
             f"compared with {metric.baseline} for the baseline, "
             + (
-                f"a subject-to-baseline ratio of {number(comparison['value'])}."
+                f"a candidate-to-baseline ratio of {number(comparison['value'])}."
                 if ratio
                 else f"a change of {metric.change}."
             )

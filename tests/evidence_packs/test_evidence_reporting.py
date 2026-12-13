@@ -290,7 +290,7 @@ def test_render_markdown_from_complete_evidence_signed_pack(
     assert result.requested_outputs == result.written_outputs == {}
     assert "### Artifact: Differs" in result.text
     assert "**Baseline:** fixture://baseline" in result.text
-    assert "**Subject:** fixture://subject" in result.text
+    assert "**Candidate:** fixture://subject" in result.text
 
 
 def test_render_html_is_self_contained_and_no_clobber(tmp_path: Path) -> None:

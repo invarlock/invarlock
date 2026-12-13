@@ -572,4 +572,4 @@ def test_markdown_commentary_cannot_inject_html_or_links(tmp_path):
     brief = (tmp_path / "handoff/brief.md").read_text()
     assert "<script>" not in brief and "[approve]" not in brief
     assert "\n# false heading" not in brief and "`code`" not in brief
-    assert "[Verify this package](verification.html)" in brief
+    assert "[Verification](verification.html)" in brief

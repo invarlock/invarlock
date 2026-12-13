@@ -67,16 +67,16 @@ def build(output: Path) -> dict[str, dict[str, str]]:
         f"<section><p>{escape(scenario['label'])}</p>"
         f'<h2><a href="{name}/brief.html">{escape(scenario["decision"])}</a></h2>'
         f'<nav aria-label="{escape(name)}">'
-        f'<a href="{name}/brief.html">Decision brief</a>'
+        f'<a href="{name}/brief.html">Release decision</a>'
         + (
             f'<a href="{name}/changes.html">Changed answers</a>'
             if (output / name / "changes.html").is_file()
             else ""
         )
         + f'<a href="{name}/policy.html">Policy check</a>'
+        f'<a href="{name}/verification.html">Verification</a>'
         f'<a href="{name}/review.html">Full review</a>'
         f'<a href="{name}/technical-report.html">Technical appendix</a>'
-        f'<a href="{name}/verification.html">Verification</a>'
         f'<a href="{name}.zip">Package ZIP</a></nav></section>'
         for name, scenario in scenarios.items()
     )

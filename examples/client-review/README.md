@@ -15,7 +15,7 @@ repository root. Choose a new output directory. The example makes no model calls
 python examples/client-review/build.py --output output/client-review-worked
 ```
 
-Open `output/client-review-worked/index.html` and choose **Decision brief**
+Open `output/client-review-worked/index.html` and choose **Release decision**
 under either heading.
 
 | Review | Recorded outcome | Example decision |

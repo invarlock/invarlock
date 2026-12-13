@@ -108,7 +108,7 @@ def test_captured_summaries_use_display_labels_but_junit_keeps_raw_names():
     comparison["metrics"][0]["slice"] = "west_coast"
     original = deepcopy(comparison)
     view = _view("grounded_qa-judge-quality")
-    assert "subject's Grounded QA judge quality" in _captured_summary(
+    assert "candidate's Grounded QA judge quality" in _captured_summary(
         view.metrics, comparison
     )
     assert "within the West coast slice" in _captured_summary(view.metrics, comparison)

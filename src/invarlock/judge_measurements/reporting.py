@@ -1027,7 +1027,7 @@ def _view(
         ),
         summary=metric.explanation
         + (
-            f" Across {counts['complete_units']:,} complete independent units, the subject's mean rubric score was {number(float(subject['mean']))}, "
+            f" Across {counts['complete_units']:,} complete independent units, the candidate's mean rubric score was {number(float(subject['mean']))}, "
             f"compared with {number(float(baseline_mean))} for the baseline, "
             f"a change of {number(float(effect['mean']), signed=True)} score points."
             if effect is not None and subject is not None and baseline_mean is not None
