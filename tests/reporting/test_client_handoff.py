@@ -283,8 +283,8 @@ def test_invalid_signed_pack_and_copy_changes_never_publish(tmp_path, monkeypatc
     shutil.copytree(REFERENCE / "evidence", source)
     original_view = module._view
 
-    def changed_view(evidence):
-        view = original_view(evidence)
+    def changed_view(evidence, **options):
+        view = original_view(evidence, **options)
         (source / "checksums.sha256").write_text("changed concurrently")
         return view
 

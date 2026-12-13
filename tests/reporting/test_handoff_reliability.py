@@ -38,10 +38,11 @@ def test_restrictions_and_packaged_sources_survive(tmp_path):
     out = tmp_path / "package"
     build_client_review(REFERENCE / "evidence", context_path=ctx, output=out)
     for name in ("brief.html", "brief.md", "review.html", "review.md"):
-        assert restriction in visible((out / name).read_text())
-        assert "NO CUSTOMER USE FROM AUTHORED COMPARISON." in visible(
-            (out / name).read_text()
-        )
+        text = (out / name).read_text()
+        assert restriction in visible(text)
+        assert "NO CUSTOMER USE FROM AUTHORED COMPARISON." in visible(text)
+        if name.endswith(".html"):
+            assert text.index(restriction) < text.index('class="action"')
     assert "Excluded use" in (out / "brief.html").read_text()
     assert (
         "evidence/reports/evaluation.report.json#/metrics/0"
@@ -145,6 +146,12 @@ def test_owner_exception_heading_uses_decision_and_policy(
         text = (output / name).read_text()
         assert (">Owner exception<" in text) == (state in expected)
         assert rationale in text
+        if state in expected:
+            assert (
+                text.index("Owner decision")
+                < text.index("Customer traffic")
+                < text.index('class="action"')
+            )
 
 
 def test_structured_exception_and_generated_facts(tmp_path):

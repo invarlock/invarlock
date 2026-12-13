@@ -10,12 +10,15 @@ from invarlock.report_facts import is_owner_exception
 from invarlock.report_presentation import (
     _BRAND_MARK,
     _REVIEW_STYLE,
+    MatchChanges,
     MetricView,
     ReportView,
     _boundary_html,
+    _check_groups,
     _handoff_links,
     _interval_summary,
     _record_link,
+    _score_parts,
     _status,
     _tone,
     decision_label,
@@ -25,6 +28,7 @@ from invarlock.report_presentation import (
 from invarlock.report_reading import (
     change_boundary,
     needs_review,
+    observation,
     observed_change,
     range_reading,
     score_caption,
@@ -35,14 +39,71 @@ from invarlock.report_reading import (
 _STYLE = (
     _REVIEW_STYLE
     + """
-:root{color-scheme:light;--ink:#192640;--muted:#526079;--line:#d4dbea;--accent:#4435b7;--mist:#f1f3ff;--pass:#046752;--fail:#aa3724;--teal:var(--accent)}
+:root{--teal:var(--accent)}
 *{box-sizing:border-box}
-body{margin:0;color:var(--ink);background:white;font:16px/1.5 system-ui,sans-serif}
-main{max-width:940px;margin:auto;padding:32px 44px;overflow-wrap:anywhere}
-header.masthead{margin-bottom:26px;font-size:20px}
+body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1080px;margin:auto;padding:32px 44px;overflow-wrap:anywhere}
+header.masthead{margin-bottom:22px;font-size:20px}
 .mark{color:var(--accent)}
 h1,h2,p,dl,dd,figure{margin:0}
-h1{font-size:clamp(30px,4vw,44px);line-height:1.12;font-weight:635;letter-spacing:-.045em;text-wrap:balance}
+h1{font:normal clamp(32px,5vw,56px)/1.08 var(--serif);letter-spacing:-.045em;text-wrap:balance}
+@media screen{
+  main h1+nav{margin:16px 0 26px}
+  main h1~section:not([aria-label]){border-top:1px solid var(--line);margin:22px 0;padding-top:4px}
+  main h1~section:not([aria-label]) p{max-width:72ch}
+  main h1~section:not([aria-label]) pre{color:white;background:var(--graph);line-height:1.65}
+  main .single .scores dd{font-family:var(--serif);font-weight:400;letter-spacing:-.045em}
+  main .single .scores small{font:13px/1.5 system-ui,sans-serif;letter-spacing:0}
+  main>header.masthead{margin-bottom:12px}
+  main>nav{font-size:13px;margin:0 0 18px;gap:4px 18px}
+  .decision{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:5%;align-items:center;margin:28px 0 22px}
+  .decision h1{font-size:clamp(32px,4.15vw,54px)}
+  .decision .subhead{display:block;margin:10px 0 0}
+  .decision .subhead span{display:block}
+  .decision .action{border-left-width:2px;padding:4px 0 4px 20px;margin:0;font-size:16px}
+  main>.action{padding:14px 0 0;border:0;border-top:1px solid var(--ink)}
+  main .action strong{margin-bottom:4px;font:600 12px/1.4 var(--mono);letter-spacing:.04em;text-transform:uppercase}
+  main .pairs summary{padding:4px 0;text-underline-offset:4px;text-decoration:underline}
+  main .pairs details:first-child summary{color:var(--fail)}
+  .pairs .balance{display:block;align-self:center;position:relative;height:9px;width:164px}
+  .balance:before{content:"";position:absolute;left:50%;top:-3px;height:15px;border-left:1px solid var(--ink);z-index:1}
+  .balance i{position:absolute;right:50%;height:100%;background:var(--fail)}
+  .balance i+i{left:50%;right:auto;background:var(--link)}
+  .pairs:has(details[open]) .balance{display:none}
+  @media(max-width:600px){
+    .pairs{justify-content:space-between}
+    .pairs .balance{width:100%;order:-1;margin-top:8px}
+  }
+  .case-map{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:24px;align-items:center;margin:14px 0}
+  .case-map .pairs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 10px;align-items:baseline}
+  .case-map .pairs details[open]{grid-column:1/-1}
+  .case-map .pairs ol{columns:1}
+  @media(max-width:360px){.case-map .pairs summary{font-size:13px}.case-map .pairs{gap:4px 6px}}
+  .case-map .pairs>span:before,.case-map .pairs summary:before{content:"";display:inline-block;width:10px;height:10px;margin-right:6px;background:var(--tile);border-radius:1px}
+  .case-map .pairs>:first-child{--tile:var(--fail)}
+  .case-map .pairs>:nth-child(2),.case-map .pairs>:nth-child(2) summary{--tile:var(--pass);color:var(--pass)}
+  .case-map .pairs>:nth-child(3){--tile:#6b6faa}
+  .case-map .pairs>:nth-child(4){--tile:#536572}
+  .case-grid{padding:14px 18px 10px;background:var(--graph);color:white;border-radius:2px}
+  .case-grid figcaption{font-size:12px;color:#cedae2;margin-top:6px}
+  .tiles{display:grid;grid-template-rows:repeat(var(--rows),auto);grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;max-width:var(--size)}
+  .tiles span{display:contents}
+  .tiles i{aspect-ratio:1;background:var(--tile);border-radius:1.5px}
+  .tiles .lost{--tile:#ff9768}.tiles .gained{--tile:#65ecc1}
+  .tiles .shared{--tile:#a8baff}.tiles .missed{--tile:#617684}
+  .case-map:has(.pairs>:is(:hover,:focus-within)) .tiles i{opacity:.2}
+  .case-map:not(:has(.pairs>:hover)):has(.pairs>:first-child:focus-within) .lost i,
+  .case-map:not(:has(.pairs>:hover)):has(.pairs>:nth-child(2):focus-within) .gained i,
+  .case-map:has(.pairs>:first-child:hover) .lost i,
+  .case-map:has(.pairs>:nth-child(2):hover) .gained i,
+  .case-map:has(.pairs>:nth-child(3):hover) .shared i,
+  .case-map:has(.pairs>:nth-child(4):hover) .missed i{opacity:1}
+  .policy-detail{margin:8px 0}
+  .policy-detail summary{padding:4px 0}
+  @media(max-width:820px){.case-map{grid-template-columns:minmax(0,1fr);gap:10px;margin:8px 0 12px}}
+  @media(forced-colors:active){.case-grid{display:none}.case-map{display:block}}
+  .recipient+section{padding-top:16px}
+}
 h2{font-size:19px;letter-spacing:-.02em;margin:18px 0 6px}
 p+p{margin-top:6px}
 a,summary{color:var(--accent);text-underline-offset:4px}
@@ -53,35 +114,45 @@ nav,.line,.pairs,.tools,.subhead{display:flex;align-items:baseline;flex-wrap:wra
 .line,.subhead{justify-content:space-between}
 .subhead{color:var(--muted);margin:10px 0 24px;font-size:14px}
 @media screen{
-  main{max-width:1010px}
   .subhead{margin-bottom:14px}
   .single .test{background:transparent;padding:0;border-radius:0}
   .single .test .line strong{font-size:19px}
-  .single .comparison{background:#192941;color:white;border-radius:6px;padding:21px 24px;gap:32px;font-variant-numeric:tabular-nums}
-  .single .comparison :is(dt,small){color:#d2ddeb}
-  .single .comparison dd{font-size:clamp(1.6rem,3vw,2.2rem)}
-  .single .plot{--signal:#82ebcf}
+  .single article{margin:6px 0 14px}
+  .single .line{border-bottom:1px solid var(--ink);padding-bottom:10px;margin-bottom:14px}
+  .single .scores{padding:0 12px;border-left:1px solid var(--line)}
+  .single .scores div+div{padding-left:18px;border-left:1px solid var(--line)}
+  .single .scores dd{font-size:clamp(31px,3.8vw,42px)}
+  .single .plot{--signal:#8af2d0;background:var(--graph);color:white;padding:18px 22px;border-radius:2px}
   .single .plot.outside{--signal:#ffb694}
+  .single .axis{background:#41525f}
+  .single .axis .excluded{background:repeating-linear-gradient(120deg,#674336 0 3px,#93644c 3px 5px)}
   .single .axis .threshold{border-color:#fff}
   .single .axis .origin{border-color:#d2ddeb}
-  .single .axis .point{border-color:#192941}
-  .single .text-change{color:#fff}
-  .single .readout{font-size:14px}
-  .single .pairs{margin-bottom:0}
+  .single .axis .point{border-color:var(--graph)}
+  .single .readout{font-size:14px;line-height:1.4}
+  .single .pairs{margin-top:6px}
   main>.entry{padding:8px 0;border-top:1px solid var(--line)}
   .tools nav{border-top:1px solid var(--line);width:100%;margin-top:6px;padding-top:14px}
   .support{border-top:1px solid var(--line);padding:14px 0}
   .support>summary{font-size:16px}
   .support .record,.support .basis{margin:8px 0}
   .support .record h2,.support .basis h2{display:none}
-  @media(max-width:760px){
-    .single .comparison{margin:12px 0;padding:16px}
-    .single .plot{margin:24px 0 0}
+  @media(max-width:820px){
+    .decision{display:block;margin:14px 0}
+    .decision h1{font-size:clamp(29px,7vw,42px)}
+    .decision .action{margin-top:14px;font-size:15px;padding:0 0 0 12px}
+    .decision .subhead{font-size:13px;margin:6px 0}
+    main .recipient{padding:9px 10px;font-size:13px}
+    .recipient+section{padding-top:8px}
+    .single .comparison{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin:9px 0}
+    .single .plot{padding:12px 18px;gap:11px;margin:0}
+    .single .line{margin-bottom:8px;padding-bottom:6px}
+    .single .test .line small{display:inline;margin-left:8px}
     .single .test .line{font-size:14px}
     .single .test .line strong{font-size:16px}
     main>.entry{margin:0}
   }
-  .recipient{display:flex;align-items:baseline;justify-content:space-between;gap:4px 20px;flex-wrap:wrap;padding:10px 0;border-block:1px solid var(--line);font-size:14px}
+  .recipient{display:flex;align-items:baseline;justify-content:space-between;gap:4px 20px;flex-wrap:wrap;padding:10px 14px;background:var(--mist);font-size:14px}
   .recipient strong{display:inline-block;margin-right:6px}
   .recipient a{font-weight:560}
   .outcomes{margin:12px 0 18px}
@@ -90,7 +161,7 @@ nav,.line,.pairs,.tools,.subhead{display:flex;align-items:baseline;flex-wrap:wra
   .outcomes dd{font-size:15px}
   @media(max-width:600px){.outcomes div{grid-template-columns:1fr;gap:4px}.recipient strong{display:block}}
 }
-@media print{.support>summary{display:none}.recipient{font-size:9pt}.outcomes dt{font-weight:bold}.outcomes div{break-inside:avoid;margin:8px 0}}
+@media print{.case-grid,.policy-detail>summary,.support>summary{display:none}.recipient{font-size:9pt}.outcomes dt{font-weight:bold}.outcomes div{break-inside:avoid;margin:8px 0}}
 .scope,.minor,footer{color:var(--muted);font-size:13px}
 nav{font-size:14px}
 .pass{color:var(--pass)}.fail{color:var(--fail)}.unavailable,.insufficient{color:#834e05}
@@ -104,19 +175,23 @@ article{margin:16px 0 20px;font-variant-numeric:tabular-nums}
 .scores dt,.scores small{display:block;font-size:13px;color:var(--muted);font-weight:450;letter-spacing:0}
 .scores dd{font-size:clamp(21px,3vw,31px);font-weight:620;line-height:1.35;letter-spacing:-.03em}
 .scores small{margin-top:2px}
-.plot{display:grid;gap:15px;min-width:0;--signal:var(--accent);font-size:13px}
+.plot{display:grid;gap:12px;min-width:0;--signal:var(--accent);font-size:13px}
 .plot.outside{--signal:var(--fail)}
-.axis{position:relative;height:2px;background:#b9bfd6}
+.axis{position:relative;height:10px;background:#dde1ea}
+.axis .excluded{height:100%;background:repeating-linear-gradient(120deg,#ebc6b7 0 3px,#bf9482 3px 5px)}
 .axis i{display:block;position:absolute;top:50%;transform:translateY(-50%)}
-.axis .threshold{height:18px;border-left:2px solid var(--ink)}
+.axis .threshold{height:22px;z-index:1;border-left:2px solid var(--ink)}
 .axis .origin{height:16px;border-left:1px dashed var(--muted)}
-.axis .interval{background:var(--signal);height:6px;border-radius:4px}
-.axis .point{width:14px;height:14px;transform:translate(-50%,-50%);border:2px solid white;border-radius:50%;background:var(--signal)}
-.plot b,.plot span{position:relative;max-width:100%;width:max-content;line-height:1.2}
+.axis .interval{background:var(--signal);height:100%}
+.axis .point{width:16px;height:16px;transform:translate(-50%,-50%);border:2px solid white;border-radius:50%;background:var(--signal)}
+.plot .labels{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:3px 10px;line-height:1.3}
+.plot .labels:last-child strong{color:var(--signal)}
+.balance{display:none}
 .plot b{color:var(--signal);font-size:16px}
 .text-change{font-size:19px;color:var(--accent);font-weight:620}
 .readout{text-wrap:pretty;font-size:13px;color:#344464}
-.readout strong{margin-left:8px}.exception{margin-top:8px;color:var(--fail);font-size:14px}
+.readout strong{color:var(--ink)}
+.exception{text-wrap:pretty;margin-top:8px;color:var(--fail);font-size:14px}
 .pairs{font-size:14px;margin:9px 0 0;gap:6px 18px}
 .pairs ol{columns:2;padding-left:24px}
 .pairs li{break-inside:avoid;padding:3px}
@@ -140,7 +215,6 @@ pre{padding:14px;background:var(--mist);white-space:pre-wrap;overflow-wrap:anywh
 .identity{font:12px/1.45 ui-monospace,monospace;overflow-wrap:anywhere}
 .identity-block strong{display:block;margin-top:6px}
 .paper{display:none}
-header+nav{margin:-10px 0 22px}
 h3{font-size:16px;margin:22px 0 8px}
 .record,.basis{margin-top:28px}.record,li{font-size:14px}
 .record table{width:100%;table-layout:fixed;border-collapse:collapse;margin:12px 0;text-align:left}
@@ -194,16 +268,68 @@ h3{font-size:11pt;margin:14px 0 5px}
 .print-open>div{display:block!important}
 summary::marker{content:""}a{color:inherit}
 }
+h1 em{font-style:normal;color:var(--accent)}
+main>p.scope+h1{margin-top:10px}
+.lead{font-size:18px;line-height:1.45;margin:14px 0 24px;color:var(--muted)}
+@media screen{
+  main>nav.views{align-items:stretch;gap:0 24px;border-bottom:1px solid var(--line);margin:0 0 21px;font-size:14px}
+  nav.views a{padding:7px 0 10px;border-bottom:3px solid transparent;color:var(--muted);text-decoration:none}
+  nav.views a:hover{color:var(--ink);text-decoration:underline}
+  nav.views a[aria-current]{color:var(--ink);font-weight:650;border-color:var(--accent)}
+  main .owner-scores .scores,.verify-state>section{color:white;background:var(--graph);padding:20px 24px;border:0;border-radius:4px}
+  main .owner-scores .scores dt,main .owner-scores .scores small{color:#dbe4e7}
+  .owner-scores .scores div+div{border-color:#58707b}
+  .owner-scores .scores dd{font-size:clamp(34px,4vw,48px)}
+  .owner-scores .pairs{margin:12px 0 0}
+  .owner-scores .pairs>span{font-size:13px}
+  .misses{font:normal clamp(25px,2.5vw,34px)/1.15 var(--serif);letter-spacing:-.035em;text-wrap:balance}
+  .misses+p{font-size:16px;color:var(--muted);margin:10px 0}
+  main .verify-state{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:5%;align-items:start;margin:22px 0}
+  .verify-state h2{margin-top:0}
+  .verify-state a[href="#inputs"]{color:var(--signal)}
+  .verify-state .fact-row{grid-template-columns:minmax(100px,1fr) minmax(0,3fr)}
+  .verify-state .fact-row:first-child{padding-top:0}
+  .policy-results .test .plot{gap:14px}
+  .policy-results .axis{margin:21px 0 26px;height:5px}
+  .policy-results .axis .threshold{height:36px;border-color:#ffc094}
+  .policy-results .axis .origin{height:36px;z-index:1}
+  .policy-results .axis .interval:before,.policy-results .axis .interval:after{content:"";position:absolute;height:15px;top:-5px;border-left:2px solid var(--signal)}
+  .policy-results .axis .interval:before{left:0}.policy-results .axis .interval:after{right:0}
+  .policy-results .axis .point{z-index:2}
+  .axis .key{position:absolute;transform:translateX(-50%);white-space:nowrap;font-weight:550;font-size:12px}
+  .axis .key.cut{bottom:calc(100% + 19px);color:#ffc094}
+  .axis .key.zero{top:calc(100% + 19px)}
+  .policy-results .test{border-top:1px solid var(--line);margin-top:20px;padding-top:16px}
+  .policy-results .test .line{border:0;margin-bottom:0}
+  .policy-results .test .readout{font-size:16px}
+  .policy-results .scope{margin-bottom:12px}
+  @media(forced-colors:active){.policy-results .axis .point,.policy-results .axis .interval{background:CanvasText}}
+  @media(max-width:820px){
+    main .verify-state{grid-template-columns:minmax(0,1fr);gap:14px}
+    main>nav.views{gap:0 16px;margin-bottom:14px}
+    .lead{font-size:16px}
+    main .owner-scores .scores{padding:14px 18px}
+  }
+  @media(max-width:610px){
+    main>nav.views{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 4px;padding-bottom:6px}
+    nav.views a{text-align:center;padding:7px 2px;border:0;font-size:13px}
+    nav.views a[aria-current]{background:var(--graph);color:white;border-radius:3px}
+    .verify-state .fact-row{grid-template-columns:minmax(0,1fr);gap:3px}
+    .misses+p{font-size:15px}
+  }
+  @media(forced-colors:active){nav.views a[aria-current]{border:2px solid Highlight}}
+}
+@media print{.views,.axis .key{display:none}.verify-state,.misses{font-size:9pt}.verify-state a[href="#inputs"]{display:none}}
 """
 )
 
 
-def _document(title: str, body: str) -> str:
+def _document(title: str, body: str, *, style: str = "") -> str:
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">"
-        f"<title>{escape(title)}</title><style>{_STYLE}</style></head><body><main>{body}</main></body></html>\n"
+        f"<title>{escape(title)}</title><style>{_STYLE}{style}</style></head><body><main>{body}</main></body></html>\n"
     )
 
 
@@ -274,11 +400,58 @@ def _case_links(metric: MetricView) -> str:
             + "".join(f"<li>{escape(key)}</li>" for key in ids)
             + "</ol></details>"
         )
+    if changes.both_matched is not None and changes.both_missed is not None:
+        links += [
+            f"<span>Both matched <strong>{changes.both_matched:,}</strong></span>",
+            f"<span>Both missed <strong>{changes.both_missed:,}</strong></span>",
+        ]
+        return '<div class="pairs">' + "".join(links) + "</div>"
+    # Give the two counts the same scale, with zero at the midpoint.
+    largest = max(changes.lost, changes.gained)
+    if largest:
+        links.insert(
+            1,
+            '<span class="balance" aria-hidden="true">'
+            f'<i style="width:{changes.lost / largest * 50:.4f}%"></i>'
+            f'<i style="width:{changes.gained / largest * 50:.4f}%"></i></span>',
+        )
     return '<div class="pairs">' + "".join(links) + "</div>"
 
 
+def _case_grid(metric: MetricView) -> str:
+    """Show one square per paired case, never a sample or a rounded percentage."""
+    changes = metric.match_changes
+    if (
+        not changes
+        or changes.both_matched is None
+        or changes.both_missed is None
+        or not (changes.lost or changes.gained)
+    ):
+        return ""
+    groups = (
+        ("lost", changes.lost),
+        ("gained", changes.gained),
+        ("shared", changes.both_matched),
+        ("missed", changes.both_missed),
+    )
+    total = sum(count for _, count in groups)
+    # At most 40 columns by 10 rows so the marks remain distinct on a phone.
+    if not 0 < total <= 400:
+        return ""
+    rows = math.ceil(total / 40)
+    tiles = "".join(
+        f'<span class="{category}">' + "<i></i>" * count + "</span>"
+        for category, count in groups
+    )
+    return (
+        '<figure class="case-grid"><div class="tiles" aria-hidden="true" '
+        f'style="--rows:{rows};--size:{math.ceil(total / rows) * 13}px">{tiles}</div>'
+        "<figcaption>One square per case, grouped by outcome.</figcaption></figure>"
+    )
+
+
 def _change_plot(
-    metric: MetricView, boundary: tuple[tuple[str, str], ...]
+    metric: MetricView, boundary: tuple[tuple[str, str], ...], *, annotate: bool = False
 ) -> tuple[str, bool]:
     """Label the observation and policy limit on the same linear scale."""
     interval = metric.interval
@@ -302,33 +475,46 @@ def _change_plot(
     def pct(value: float) -> float:
         return 6 + 88 * ((value - start) / span)
 
-    def anchor(value: float) -> str:
-        # Align the text box proportionally to leave room at both edges.
-        pos = pct(value)
-        return f"left:{pos:.4f}%;transform:translateX(-{pos:.4f}%)"
-
+    minimum = interval.threshold_direction == "minimum"
+    cut = pct(interval.threshold)
+    excluded = (
+        f"left:0;right:{100 - cut:.4f}%" if minimum else f"left:{cut:.4f}%;right:0"
+    )
     origin = (
         f'<i class="origin" style="left:{pct(interval.neutral):.4f}%"></i>'
         if interval.neutral is not None and interval.threshold != interval.neutral
         else ""
     )
-    tone = (
-        "outside"
-        if any(c.reason_id == "change" and c.passed is False for c in metric.checks)
-        else "inside"
+    failed = next(
+        (c for c in metric.checks if c.reason_id == "change" and c.passed is False),
+        None,
     )
-    limit_name = "Minimum" if interval.threshold_direction == "minimum" else "Maximum"
+    labels = ""
+    if annotate:
+        labels = f'<span class="key cut" style="left:clamp(2em,{cut:.4f}%,100% - 2em)">Limit</span>'
+        if origin and interval.neutral is not None:
+            labels += f'<span class="key zero" style="left:clamp(3em,{pct(interval.neutral):.4f}%,100% - 3em)">No change</span>'
+    tone = "outside" if failed else "inside"
+    limit_name = "Minimum" if minimum else "Maximum"
+    reference = failed.name if failed else " ".join(boundary[0])
     return (
-        f'<div class="plot {tone}"><b style="{anchor(interval.estimate)}">{escape(observation)}</b>'
-        f'<div class="axis" aria-hidden="true">{origin}'
-        f'<i class="threshold" style="left:{pct(interval.threshold):.4f}%"></i>'
+        f'<div class="plot {tone}"><div class="labels"><b>{escape(observation)}</b>'
+        f"<span>{limit_name} {escape(boundary[1][1])}</span></div>"
+        f'<div class="axis" aria-hidden="true"><i class="excluded" style="{excluded}"></i>{origin}{labels}'
+        f'<i class="threshold" style="left:{cut:.4f}%"></i>'
         f'<i class="interval" style="left:{pct(interval.lower):.4f}%;width:{pct(interval.upper) - pct(interval.lower):.4f}%"></i>'
         f'<i class="point" style="left:{pct(interval.estimate):.4f}%"></i></div>'
-        f'<span style="{anchor(interval.threshold)}">{limit_name} {escape(boundary[1][1])}</span></div>'
+        f'<div class="labels"><span>{escape(reference)}</span>'
+        f"<strong>{escape(' '.join(boundary[-1]))}</strong></div></div>"
     ), True
 
 
-def _quick_result(metric: MetricView, *, multiple: bool) -> str:
+def _quick_result(
+    metric: MetricView,
+    *,
+    multiple: bool,
+    mode: Literal["owner", "review", "policy"] = "review",
+) -> str:
     e = escape
     role = "Required" if metric.required else "Advisory"
     tone = _tone(metric.decision)
@@ -341,19 +527,16 @@ def _quick_result(metric: MetricView, *, multiple: bool) -> str:
         heading = f"{role} · {heading}"
 
     def score(label: str, value: str, detail: str) -> str:
-        if (
-            scores
-            and scores.kind == "loss"
-            and value.endswith(" nats / byte")
-            and not detail
-        ):
-            value, detail = value.removesuffix(" nats / byte"), "nats / byte"
+        if scores and scores.kind == "loss":
+            value, detail = _score_parts(value, detail)
         return (
             f"<div><dt>{label}</dt><dd>{e(value)}<small>{e(detail)}</small></dd></div>"
         )
 
+    headline = observation(metric) if not multiple else ""
+    lead = f"<strong>{e(headline)}</strong> " if headline else ""
     boundary = change_boundary(metric)
-    plot, labelled = _change_plot(metric, boundary)
+    plot, labelled = _change_plot(metric, boundary, annotate=mode == "policy")
     reading = range_reading(metric, concise=True, include_requirement=not labelled)
     direction = (
         {"lower": "Lower is better.", "higher": "Higher is better."}.get(
@@ -376,34 +559,96 @@ def _quick_result(metric: MetricView, *, multiple: bool) -> str:
         floor = "An absolute score requirement also applies."
     else:
         floor = "Absolute score requirement unknown."
-    margin = " ".join(boundary[-1]) if boundary else ""
+    margin = " ".join(boundary[-1]) if boundary and not labelled else ""
     checks = []
+    change_failure = False
     for c in metric.checks:
         if c.passed is True:
             continue
-        if c.reason_id == "change" and margin and c.passed is False:
-            checks.append(f"<strong>{e(c.name)}</strong> · {e(margin)}")
+        if c.reason_id == "change" and boundary and c.passed is False:
+            change_failure = True
+            # A labelled plot already names the failed check and its margin.
+            if not labelled:
+                checks.append(f"<strong>{e(c.name)}</strong> · {e(margin)}")
         else:
             checks.append(
                 f"<strong>{e(c.name)}</strong> · {'Unavailable' if c.passed is None else 'Not met'} · {e(c.observed)} · Required {e(c.required)}"
             )
-    if needs_review(metric) and not checks:
+    if needs_review(metric) and not checks and not change_failure:
         checks.append(e(metric.explanation))
+    score_pair = (
+        '<dl class="scores">'
+        + score("Baseline", metric.baseline, metric.baseline_detail)
+        + score("Candidate", metric.candidate, metric.candidate_detail)
+        + "</dl>"
+    )
+    links = "" if mode == "policy" else _case_links(metric)
+    grid = _case_grid(metric) if mode == "review" else ""
+    changes = metric.match_changes
+    policy_detail = ""
+    owner_summary = (
+        mode == "owner"
+        and not multiple
+        and changes is not None
+        and bool(changes.groups)
+    )
+    if owner_summary and changes:
+        assert changes.both_missed is not None and changes.both_matched is not None
+        missed = changes.both_missed + changes.lost
+        total = missed + changes.both_matched + changes.gained
+        explanation = ""
+        if metric.quality_floor == "absent" and floor:
+            rule = ""
+            if (
+                boundary
+                and metric.interval
+                and metric.interval.threshold_direction == "minimum"
+                and metric.interval.unit == "pp"
+                and metric.interval.threshold is not None
+                and metric.interval.threshold < 0
+            ):
+                points = abs(metric.interval.threshold)
+                unit = "point" if points == 1 else "points"
+                rule = f"The policy allows a decline of up to {points:.4g} percentage {unit}. "
+            explanation = f"<p>{rule}{floor}</p>"
+            floor = ""
+        comparison = (
+            f'<div class="comparison owner-scores">{score_pair}<div>'
+            f'<p class="misses">The candidate missed {missed:,} of {total:,}.</p>'
+            f'{explanation}<a class="screen-only" href="changes.html">Inspect changed answers</a></div></div>'
+        )
+    elif grid:
+        comparison = f'<div class="case-map"><div>{score_pair}{links}</div>{grid}</div>'
+        links = ""
+    else:
+        comparison = f'<div class="comparison">{score_pair}{plot}</div>'
+    if grid or owner_summary:
+        interval = metric.interval
+        if labelled and interval and not needs_review(metric):
+            policy_detail = (
+                '<details class="policy-detail print-open">'
+                "<summary>See the interval and policy limit</summary>"
+                f'<div>{plot}<p class="readout">{e(_interval_summary(interval))}</p></div></details>'
+            )
+            reading = (
+                "An improvement remains uncertain." if _includes_neutral(metric) else ""
+            )
+        else:
+            comparison += plot
     return (
         f'<article><div class="test"><div class="line"><div><strong>{e(label)}</strong>'
         f"<small>{e(metric.count_label)} {e(metric.count)}</small></div>"
         f'<b class="{tone}"><span class="paper policy-label">Recorded policy result</span>{heading}</b></div>'
-        '<div class="comparison"><dl class="scores">'
-        + score("Baseline", metric.baseline, metric.baseline_detail)
-        + score("Candidate", metric.candidate, metric.candidate_detail)
-        + f'</dl>{plot}</div><p class="readout">{e(reading)} {e(direction)} {floor}</p>'
+        + comparison
+        + f'<p class="readout">{lead}{e(reading)} {e(direction)} {floor}</p>'
+        + policy_detail
         + (
-            f'<p class="readout paper">{e(margin)}</p>'
-            if margin and boundary[-1][0] != "Outside limit"
+            f'<p class="readout">{e(margin)}</p>'
+            if margin and not change_failure
             else ""
         )
         + "".join(f'<p class="exception">{check}</p>' for check in checks)
-        + _case_links(metric)
+        + links
         + "</div></article>"
     )
 
@@ -428,7 +673,14 @@ def _metric_detail(metric: MetricView) -> str:
 
 def _supporting_record(view: ReportView, metrics: list[tuple[int, MetricView]]) -> str:
     """Keep exact checks with their evidence pointers, even in detached print."""
-    parts = ['<section class="record"><h2>Test record</h2>', _rows(view.subjects)]
+    expanded = any(needs_review(metric) for _, metric in metrics)
+    parts = [
+        '<details class="support print-open"'
+        + (" open" if expanded else "")
+        + "><summary>Test record and decision checks</summary><div>"
+        '<section class="record"><h2>Test record</h2>',
+        _rows(view.subjects),
+    ]
     for index, metric in metrics:
         parts.append(
             f"<h3>Result {index} / {escape(metric.display_name)} / {escape(metric.display_scope)}</h3>"
@@ -439,23 +691,33 @@ def _supporting_record(view: ReportView, metrics: list[tuple[int, MetricView]]) 
         margin = change_boundary(metric)
         if margin:
             parts.append(f"<p>{escape(' '.join(margin[-1]))}</p>")
-        if metric.checks:
+        for label, checks in _check_groups(metric.checks):
+            if label and expanded:
+                parts.append(
+                    f'<details class="print-open"><summary>{label}</summary><div>'
+                )
             parts.append(
                 '<table><thead><tr><th scope="col">Check</th><th scope="col">Observed</th><th scope="col">Required</th><th scope="col">Result</th></tr></thead><tbody>'
             )
-            for check in metric.checks:
+            for check in checks:
                 parts.append(
                     f'<tr><th scope="row">{escape(check.name)}</th><td>{escape(check.observed)}</td>'
                     f"<td>{escape(check.required)}</td><td>{_status(check)}</td></tr>"
                 )
             parts.append("</tbody></table>")
-        else:
+            if label and expanded:
+                parts.append("</div></details>")
+        if not metric.checks:
             parts.append("<p>No individual checks supplied.</p>")
         parts.append(f'<p class="scope">{_record_link(metric.evidence_source)}</p>')
         parts.append(
             f'<p class="screen-only"><a href="technical-report.html#metric-result-{index}">Inspect result {index} in the technical appendix</a></p>'
         )
-    parts.append("<h3>What was checked</h3>" + _rows(view.assurance) + "</section>")
+    parts.append(
+        "<h3>What was checked</h3>"
+        + _rows(view.assurance)
+        + "</section></div></details>"
+    )
     return "".join(parts)
 
 
@@ -512,8 +774,7 @@ def brief(
         else "No historical receipt supplied."
     )
     indexed = list(enumerate(view.metrics, 1))
-    blockers = [(i, m) for i, m in indexed if needs_review(m)]
-    blockers.sort(key=lambda pair: not pair[1].required)
+    blockers = sorted(((i, m) for i, m in indexed if needs_review(m)), key=_priority)
     others = [(i, m) for i, m in indexed if not needs_review(m)]
     metrics = blockers + (others if full else others[: max(0, 6 - len(blockers))])
     more = (
@@ -609,6 +870,11 @@ def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -
         for k, v in content.essentials
         if k in _STATUS_KEYS
     ]
+    if len(view.metrics) == 1 and (lead := observation(view.metrics[0])):
+        lines += [
+            "",
+            f"**{clean(lead)}** {clean(range_reading(view.metrics[0], concise=True, include_requirement=False))}",
+        ]
     if short_decision:
         lines += ["", "## Owner decision", "", decision]
     requirements = [
@@ -665,11 +931,15 @@ def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -
             clean(range_reading(m)),
             "",
         ]
-        if m.match_changes:
-            lines += [
-                f"- Matches lost: {m.match_changes.lost:,} · Matches gained: {m.match_changes.gained:,}",
-                "",
-            ]
+        if pairs := m.match_changes:
+            lines.append(
+                f"- Matches lost: {pairs.lost:,} · Matches gained: {pairs.gained:,}"
+            )
+            if pairs.both_matched is not None and pairs.both_missed is not None:
+                lines.append(
+                    f"- Both matched: {pairs.both_matched:,} · Both missed: {pairs.both_missed:,}"
+                )
+            lines.append("")
         if needs_review(m):
             lines += [f"**Suggested follow-up:** {clean(suggested_action(m))}", ""]
         lines += [
@@ -752,7 +1022,10 @@ def _client_html(
         policy += "<p>No metric results supplied.</p>"
     if view.decision_scope:
         policy += f"<p>{e(view.decision_scope)}</p>"
-    results = "".join(_quick_result(m, multiple=not single) for _, m in content.metrics)
+    results = "".join(
+        _quick_result(m, multiple=not single, mode="review" if full else "owner")
+        for _, m in content.metrics
+    )
 
     def entries(rows: tuple[tuple[str, str], ...]) -> str:
         return "".join(
@@ -814,6 +1087,8 @@ def _client_html(
             "review.html",
             "technical-report.html",
             "verification.html",
+            "changes.html",
+            "policy.html",
         ),
     )
     fact_details = (
@@ -842,11 +1117,7 @@ def _client_html(
                 if review.basis
                 else ""
             )
-            + '<details class="support print-open"'
-            + (" open" if any(needs_review(m) for _, m in content.metrics) else "")
-            + "><summary>Test record and decision checks</summary><div>"
             + _supporting_record(view, content.metrics)
-            + "</div></details>"
             + "<h2>Scope and limitations</h2>"
             + limit_list
             + '<div class="tools">'
@@ -877,18 +1148,31 @@ def _client_html(
             + rationale
             + "</section>"
         )
+    action = (
+        f'<div class="action"><strong>Next action</strong>{e(review.next_action)}</div>'
+    )
+    # A long decision, an exception or unstructured conditions may be the
+    # only place that describes what the owner actually authorized.
+    heading = (
+        f'<h1>{e(title)}</h1><div class="subhead"><span>{e(subtitle)}</span>'
+        f"<span>{e(review.byline)}</span></div>"
+    )
+    follow_up = entries(conditions)
+    if use_headline and content.structured:
+        heading = f'<div class="decision"><div>{heading}</div>{action}</div>'
+    else:
+        follow_up += action
     body = (
         f'<header class="masthead">{_BRAND_MARK}InvarLock<span class="family">{e(review.label)}</span></header>'
-        + (nav if full else "")
-        + f'<h1>{e(title)}</h1><div class="subhead"><span>{e(subtitle)}</span><span>{e(review.byline)}</span></div>'
+        + (nav if full else _navigation(view, "brief.html"))
+        + heading
         + verification
         + f'<section aria-label="Recorded policy result" class="{"single" if single else "multi"}">'
         + policy
         + results
         + (f'<p class="scope">{content.more}</p>' if content.more else "")
         + "</section>"
-        + entries(conditions)
-        + f'<div class="action"><strong>Next action</strong>{e(review.next_action)}</div>'
+        + follow_up
         + supporting
         + '<footer class="identity-block paper">Use the companion package for the original evidence and verification instructions.'
         + identities
@@ -898,7 +1182,139 @@ def _client_html(
     return _document(f"{document} · {view.title}", body)
 
 
-def verification_guide(kind: str, *, version: str, decision: str, html: bool) -> str:
+def _navigation(view: ReportView, current: str) -> str:
+    pages = (
+        ("brief.html", "Release decision"),
+        ("changes.html", "Changed answers"),
+        ("policy.html", "Policy check"),
+        ("verification.html", "Verification"),
+    )
+    destinations = {target for _, target in view.handoff_links}
+    links = []
+    for target, label in pages:
+        if target in destinations:
+            active = ' aria-current="page"' if target == current else ""
+            links.append(f'<a href="{target}"{active}>{label}</a>')
+    return (
+        '<nav class="views" aria-label="Review views">' + "".join(links) + "</nav>"
+        if links
+        else ""
+    )
+
+
+def _page_start(view: ReportView, current: str, label: str) -> str:
+    return (
+        f'<header class="masthead">{_BRAND_MARK}InvarLock<span class="family">{label}</span></header>'
+        + _navigation(view, current)
+        + f'<p class="scope">{escape(view.title)}</p>'
+    )
+
+
+def _page_end() -> str:
+    return '<nav class="tools"><a href="review.html">Full review</a><a href="technical-report.html">Technical appendix</a></nav>'
+
+
+def answer_page(view: ReportView, changes: MatchChanges) -> str:
+    from invarlock.client_review_answers import ANSWER_STYLE, answer_matrix
+
+    return _document(
+        "Changed answers · " + view.title,
+        _page_start(view, "changes.html", "Changed answers")
+        + answer_matrix(changes)
+        + _page_end(),
+        style=ANSWER_STYLE,
+    )
+
+
+def _includes_neutral(metric: MetricView) -> bool:
+    i = metric.interval
+    return i is not None and i.neutral is not None and i.lower <= i.neutral <= i.upper
+
+
+def policy_page(view: ReportView) -> str:
+    """Show the original requirement, uncertainty and coverage for every result."""
+    heading = escape(decision_label(view.decision))
+    if len(view.metrics) == 1:
+        metric = view.metrics[0]
+        if (
+            view.decision == "pass"
+            and metric.required
+            and not needs_review(metric)
+            and change_boundary(metric)
+            and _includes_neutral(metric)
+        ):
+            heading = "The change cleared the limit. <em>An improvement remains uncertain.</em>"
+    body = (
+        _page_start(view, "policy.html", "Recorded policy")
+        + f"<h1>{heading}</h1>"
+        + (
+            f'<p class="lead">{escape(view.decision_scope)}</p>'
+            if view.decision_scope
+            else ""
+        )
+        + '<section class="single policy-results" aria-label="Recorded policy result">'
+    )
+    if not view.metrics:
+        body += f"<p>{escape(view.summary)}</p><p>No metric results supplied.</p>"
+    for index, m in sorted(enumerate(view.metrics, 1), key=_priority):
+        body += (
+            _quick_result(m, multiple=len(view.metrics) > 1, mode="policy")
+            + f'<p class="scope">{escape(m.count_detail)}</p>'
+            + f'<p class="screen-only"><a href="technical-report.html#metric-result-{index}">Inspect result {index} and its checks</a></p>'
+        )
+    body += "</section>" + _page_end()
+    return _document("Policy check · " + view.title, body)
+
+
+def _priority(pair: tuple[int, MetricView]) -> int:
+    m = pair[1]
+    return (0 if m.required else 1) if needs_review(m) else 2
+
+
+def _verification_status(view: ReportView) -> str:
+    status = dict(view.critical_facts)["Recipient verification"]
+    receipt = next(
+        (
+            (label, url)
+            for label, url in view.handoff_links
+            if url == "verification.receipt.json"
+        ),
+        None,
+    )
+    attachment = (
+        f'<a href="verification.receipt.json">{escape(receipt[0])}</a>'
+        if receipt
+        else "No historical receipt supplied."
+    )
+    checks = tuple(
+        (k, v)
+        for k, v in view.assurance
+        if k
+        in {
+            "Signing",
+            "Replay and scoring",
+            "Bundle integrity",
+            "Receipt authentication time",
+        }
+    )
+    return (
+        '<div class="verify-state"><section><h2>Recipient verification</h2>'
+        f'<p>{escape(status)}</p><p><a href="#inputs">Check with independent inputs</a></p></section>'
+        "<div>"
+        + _rows(checks)
+        + f'<dl class="fact-row"><dt>Receipt</dt><dd>{attachment}</dd></dl>'
+        + f'<dl class="fact-row"><dt>Recorded policy</dt><dd>{escape(decision_label(view.decision))}</dd></dl></div></div>'
+    )
+
+
+def verification_guide(
+    kind: str,
+    *,
+    version: str,
+    decision: str,
+    html: bool,
+    view: ReportView | None = None,
+) -> str:
     profiles = {
         "runtime": "Native trust-inputs profile: approved policy, evidence signer, baseline and subject artifact identities, schedule, runtime identities, and request digest when required. The profile contains your verifier identity and private-key path.",
         "captured": "Captured trust-inputs-v2 profile: approved policy, evidence signer, complete baseline and subject run digests and request digest. The profile contains your verifier identity and private-key path.",
@@ -1006,12 +1422,20 @@ def verification_guide(kind: str, *, version: str, decision: str, html: bool) ->
             )
             + "\n"
         )
-    body = f'<header class="masthead">{_BRAND_MARK}InvarLock<span class="family">Recipient guide</span></header><h1>Verify this client package</h1><nav><a href="brief.html">Decision brief</a><a href="review.html">Full review</a><a href="verification.md">Plain-text commands</a></nav>'
+    body = (
+        _page_start(view, "verification.html", "Recipient guide")
+        if view
+        else f'<header class="masthead">{_BRAND_MARK}InvarLock<span class="family">Recipient guide</span></header>'
+    ) + "<h1>Verify this client package</h1>"
+    if view:
+        body += _verification_status(view)
+    body += '<nav><a href="brief.html">Decision brief</a><a href="review.html">Full review</a><a href="verification.md">Plain-text commands</a></nav>'
     for title, text, code in sections:
         if not title[0].isdigit():
             body += f'<details class="print-open"><summary>{escape(title)}</summary><div>{escape(text)}</div></details>'
             continue
-        body += f"<section><h2>{escape(title)}</h2>"
+        anchor = ' id="inputs"' if title.startswith("2.") else ""
+        body += f"<section{anchor}><h2>{escape(title)}</h2>"
         if title == result_heading:
             body += f'<p>{escape(recorded)}</p><dl class="outcomes">'
             body += "".join(

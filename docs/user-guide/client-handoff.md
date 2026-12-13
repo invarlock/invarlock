@@ -5,9 +5,9 @@ the measured change, the policy result, what the reviewer verified and the
 owner's decision.
 
 Start with [two worked Mistral reviews](https://github.com/invarlock/invarlock/blob/main/examples/client-review/README.md).
-Under **Service handover**, a model passes its comparison and the fictional
-owner declines deployment. Under **Text completion**, the comparison itself
-fails. Both examples use saved measurements and make no model calls.
+In **Service handover**, the model passes its comparison and the release
+manager declines deployment. In **Text completion**, the comparison itself
+fails. You can build both packages without making model calls.
 
 > **User guide**
 >
@@ -32,13 +32,13 @@ The release decision remains with the owner.
 ## Supply the context
 
 Start from the [context example](https://github.com/invarlock/invarlock/blob/main/examples/client-review/context.example.json)
-and replace its illustrative text. Save it as `review-context.json` using
+and replace the sample text. Save it as `review-context.json` using
 `invarlock/client-review-context-v1`.
 
 | Field | Meaning |
 | --- | --- |
 | `format`, `title` | Format identifier and client-facing review title |
-| `review_date`, `byline` | Date as `YYYY-MM-DD`, and author or accountable team |
+| `review_date`, `byline` | Date as `YYYY-MM-DD`, and author, role or accountable team |
 | `context` | Nonempty list of two-string rows: label and explanation |
 | `next_action` | Named follow-up, owner and timing |
 | `label` | Optional attribution label; defaults to authored client review |
@@ -91,6 +91,8 @@ Open `client-handoff/brief.html`. Deliver the directory or its `handoff.zip`:
 | File | Purpose |
 | --- | --- |
 | `brief.html`, `brief.md` | Concise owner decision, recorded result, key values, limits and next action |
+| `changes.html` | Changed literal matches, when available, grouped by gain, loss and punctuation |
+| `policy.html` | All results, uncertainty intervals, policy limits and links to the original checks |
 | `review.html`, `review.md` | Full attributed context and rationale with technical results |
 | `technical-report.html`, `.md` | All metric results and exact checks, with owner restrictions shown separately |
 | `verification.html`, `.md` | Package-local verification steps and troubleshooting |
@@ -207,8 +209,9 @@ an apparently valid report. This workflow performs no model inference.
 
 ## Reading layers and case selection
 
-The brief puts the policy result beside the owner's decision, recipient
-verification. Unsigned evidence carries a warning. Read the scope and exclusions before acting.
+Start with the owner’s decision and next action. Check the scope and
+exclusions before acting. The recorded policy result and recipient verification
+appear separately. Unsigned evidence carries a warning.
 For example, an owner can accept an engineering rehearsal and decline an
 application release in the same review. Long decisions and exceptions appear
 with the full conditions. The technical appendix separates the owner's scope
@@ -233,11 +236,31 @@ The report does not infer a risk rating, authorize rollout or start monitoring.
 For complete captured comparisons using literal exact match, the brief can
 list lost and gained matches. Packaging compares each output with its retained
 reference and checks both match totals against the reported means. Only
-overall results with matching totals qualify. In the HTML brief, expand
-either count to see up to 20 case IDs in sorted order. These lists omit
-prompts and outputs. The Markdown brief shows the counts only. A changed
-match may reflect punctuation alone. This tally does not replay the policy
-or authenticate the evidence.
+overall results with matching totals qualify. Expand a gain or loss count
+to see up to 20 case IDs in sorted order, without the prompts or outputs.
+A changed match may reflect punctuation alone. This tally does not replay
+the policy or authenticate the evidence.
+
+Open **Changed answers** for complete literal comparisons with at least one
+gain or loss. Each nonzero count opens up to 20 cases per group, sorted by ID.
+The punctuation group contains scored answers that differ only in trailing
+Unicode punctuation and share a nonempty stem. All counts use the original
+literal scoring rule. The full review keeps the outcome grid for small
+comparisons with changes and at most 400 pairs.
+
+By default, this page shows IDs only. Add `--include-scored-answers` to the
+package command only when the expected, baseline and candidate text is cleared
+for sharing. The page omits all three fields for a case if any exceeds 160
+characters. The option changes the HTML and snapshot identity. The accompanying
+evidence always contains the original records, so restrict access to the ZIP
+regardless of this setting.
+
+Open **Policy check** for all results, starting with unmet or unresolved
+requirements. The dot marks the estimated change, the band shows the interval
+and the solid line marks the policy limit. When available, the dashed line
+marks no change. Follow the result link to inspect the exact checks.
+**Verification** separates the recorded decision from the recipient's check
+and explains how to verify with independent inputs.
 
 The engineering review includes captured-case explanations selected by stable ID:
 one improved, regressed, unchanged and missing example per overall metric when
@@ -289,8 +312,8 @@ inventory nor its containing archive claims to hash itself.
 
 Renderer identity covers the installed Python sources, templates and contract
 resources, not just the package builder. Deterministic HTML, Markdown and ZIP
-outputs repeat byte-for-byte with identical renderer, evidence, context and
-verification snapshot. A new receipt check changes its recorded local check time.
+outputs repeat byte-for-byte with identical renderer, evidence, context, answer display
+setting and verification snapshot. A new receipt check changes its recorded local check time.
 PDF bytes can vary with browser metadata and timestamps: retain their exact hashes
 and compare extracted content when testing repeat exports. No byte reproducibility
 claim is made for PDFs across environments.

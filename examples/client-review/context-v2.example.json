@@ -1,9 +1,9 @@
 {
   "format": "invarlock/client-review-context-v2",
-  "title": "Illustrative model change review",
+  "title": "Model change review",
   "review_date": "2026-10-29",
-  "byline": "Illustrative evaluation owner",
-  "label": "Synthetic context; not a real approval",
+  "byline": "Evaluation owner",
+  "label": "Internal evaluation",
   "context": [
     ["Purpose", "Assess whether the candidate can replace the baseline for internal evaluation."],
     ["Remaining risk", "The candidate could lose correct answers on critical cases even when the overall score rises."],

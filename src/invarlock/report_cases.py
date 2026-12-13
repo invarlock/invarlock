@@ -2,14 +2,25 @@
 
 from __future__ import annotations
 
+import unicodedata
 from dataclasses import replace
 from typing import Any
 
-from invarlock.report_presentation import MatchChanges, ReportView
+from invarlock.report_presentation import AnswerGroup, MatchChanges, ReportView
+
+
+def _stem(text: str) -> str:
+    end = len(text)
+    while end and unicodedata.category(text[end - 1]).startswith("P"):
+        end -= 1
+    return text[:end]
 
 
 def with_match_changes(
-    view: ReportView, inputs: dict[str, dict[str, Any]]
+    view: ReportView,
+    inputs: dict[str, dict[str, Any]],
+    *,
+    include_scored_answers: bool = False,
 ) -> ReportView:
     """Add a descriptive tally only to packaged, complete literal comparisons."""
     from invarlock.record_reporting import _binary_match_counts
@@ -34,7 +45,12 @@ def with_match_changes(
         or len(right) != len(inputs["subject"]["records"])
     ):
         return view
-    lost, gained, both = 0, 0, 0
+    # Partition changed cases only. This never normalizes the actual scoring inputs.
+    counts = {(gain, punct): 0 for punct in (True, False) for gain in (True, False)}
+    examples: dict[tuple[bool, bool], list[tuple[str, tuple[str, str, str] | None]]] = {
+        key: [] for key in counts
+    }
+    both = 0
     lost_ids: list[str] = []
     gained_ids: list[str] = []
     for key in sorted(left):
@@ -52,16 +68,35 @@ def with_match_changes(
         before, after = a["output"] == a["expected"], b["output"] == b["expected"]
         if before and after:
             both += 1
-        elif before:
-            lost += 1
-            if len(lost_ids) < 20:
-                lost_ids.append(key)
-        elif after:
-            gained += 1
-            if len(gained_ids) < 20:
-                gained_ids.append(key)
+        elif before != after:
+            ids = gained_ids if after else lost_ids
+            if len(ids) < 20:
+                ids.append(key)
+            common = _stem(a["output"])
+            group = (after, bool(common) and common == _stem(b["output"]))
+            counts[group] += 1
+            if len(examples[group]) < 20:
+                fields = (a["expected"], a["output"], b["output"])
+                # Never truncate an answer into an apparent match.
+                reveal = include_scored_answers and all(len(t) <= 160 for t in fields)
+                examples[group].append((key, fields if reveal else None))
+    gained = counts[True, True] + counts[True, False]
+    lost = counts[False, True] + counts[False, False]
     expected = (len(left), (both + lost, both + gained))
-    changes = MatchChanges(lost, gained, tuple(lost_ids), tuple(gained_ids))
+    changes = MatchChanges(
+        lost,
+        gained,
+        tuple(lost_ids),
+        tuple(gained_ids),
+        both_matched=both,
+        both_missed=len(left) - both - lost - gained,
+        groups=tuple(
+            AnswerGroup(gain, punct, n, tuple(examples[gain, punct]))
+            for (gain, punct), n in counts.items()
+        )
+        if lost or gained
+        else (),
+    )
     metrics = tuple(
         replace(m, match_changes=changes)
         if m.scope == "overall" and totals.get(m.name) == expected

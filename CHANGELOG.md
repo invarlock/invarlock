@@ -9,18 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Use shared wording for satisfied, unmet, inconclusive and unavailable
-  policy results across report views.
-- Show the recorded result, relevant bounds, checks and next action in
-  `invarlock report`. Use `--explain` for full detail. Verification errors
-  direct readers to independently approved inputs.
-- Show scores and policy bounds together in single-metric HTML reports.
-  Keep the full explanation available alongside the recorded result.
-- Put recipient status near the owner decision in client reviews and expand
-  unresolved checks. The verification guide distinguishes completed checks
-  without acceptance from verification errors.
-- Align Markdown summaries with the report opening, improve keyboard focus
-  in high contrast, and request document tags and bookmarks for PDF exports.
+- Lead model change reports with the observed difference, uncertainty
+  interval and distance to the policy limit. Keep unresolved checks visible
+  and let readers expand passed checks or print them with the report.
+- Identify the release manager by role across the service handover and text
+  completion examples. Use the task name in each report heading and keep
+  the explanation of the examples in their README.
+- Give release owners a shorter decision brief with the next action,
+  scope and recipient status. Show the scope first for exceptions.
+  Keep the case distribution in the full review. The verification guide
+  separates the receipt status from the recorded policy result.
+- Surface unresolved captured results first in the terminal. Group scores
+  and bounds by available width and use `--explain` for the full comparison.
+  Help and verification errors point to the next command or missing inputs.
+- Align Markdown, HTML and printable reports. Improve keyboard focus in
+  high contrast and request document tags and bookmarks for PDF exports.
+- Open the package and documentation guides with a worked example of a
+  change that passed its policy and was declined for release.
 
 ## [0.17.5] - 2026-12-12
 
@@ -45,6 +50,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Show matches lost and gained in client briefs for complete exact-match
   comparisons when the totals agree with the reported scores. The HTML
   brief lists up to 20 case IDs per group. Markdown shows the counts only.
+- Add a policy check page with labeled limits, uncertainty intervals and
+  links to the checks behind each result.
+- Add an interactive comparison of gained and lost literal matches in
+  captured handoffs. Inspect punctuation changes separately. Case IDs are
+  shown by default. Use `--include-scored-answers` with `report --package`
+  to include short answers cleared for sharing.
 
 ### Fixed
 
