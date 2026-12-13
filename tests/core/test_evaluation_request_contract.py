@@ -841,8 +841,9 @@ def test_request_selects_exactly_one_text_scorer_extension(tmp_path: Path) -> No
     assert request.comparison.scorer_extension.scorer_id == "example.casefold_exact"
 
     comparison["metric"] = "exact_match"
-    with pytest.raises(EvaluationRequestError, match="not valid under any"):
+    with pytest.raises(EvaluationRequestError, match="not valid under any") as caught:
         load_evaluation_request(_write_request(tmp_path / "both.yaml", payload))
+    assert "models/baseline" not in str(caught.value)
 
     comparison.pop("metric")
     comparison.pop("scorer_extension")
@@ -1181,24 +1182,29 @@ def _captured_payload() -> dict[str, object]:
     }
 
 
-def test_captured_request_dispatches_without_provider_resolution(
-    tmp_path: Path,
-) -> None:
+@pytest.fixture
+def captured_root(tmp_path: Path) -> Path:
     (tmp_path / "inputs").mkdir()
     (tmp_path / "inputs/run.json").write_text("{}\n", encoding="utf-8")
     (tmp_path / "inputs/subject.json").write_text("{}\n", encoding="utf-8")
     (tmp_path / "policy.json").write_text("{}\n", encoding="utf-8")
+    return tmp_path
+
+
+def test_captured_request_dispatches_without_provider_resolution(
+    captured_root: Path,
+) -> None:
 
     request = load_evaluation_request(
-        _write_request(tmp_path / "request.yaml", _captured_payload())
+        _write_request(captured_root / "request.yaml", _captured_payload())
     )
 
     assert isinstance(request, CapturedEvaluationRequest)
     assert request.execution_mode == "captured"
-    assert request.baseline.path == tmp_path / "inputs/run.json"
-    assert request.subject.path == tmp_path / "inputs/subject.json"
-    assert request.policy == tmp_path / "policy.json"
-    assert request.evidence == tmp_path / "artifacts/evidence"
+    assert request.baseline.path == captured_root / "inputs/run.json"
+    assert request.subject.path == captured_root / "inputs/subject.json"
+    assert request.policy == captured_root / "policy.json"
+    assert request.evidence == captured_root / "artifacts/evidence"
 
 
 @pytest.mark.parametrize(
@@ -1210,12 +1216,8 @@ def test_captured_request_dispatches_without_provider_resolution(
     ],
 )
 def test_captured_request_rejects_unknown_modes_and_fields(
-    tmp_path: Path, path: tuple[str, ...], value: object
+    captured_root: Path, path: tuple[str, ...], value: object
 ) -> None:
-    (tmp_path / "inputs").mkdir()
-    (tmp_path / "inputs/run.json").write_text("{}\n", encoding="utf-8")
-    (tmp_path / "inputs/subject.json").write_text("{}\n", encoding="utf-8")
-    (tmp_path / "policy.json").write_text("{}\n", encoding="utf-8")
     payload = _captured_payload()
     cursor: object = payload
     for key in path[:-1]:
@@ -1225,19 +1227,15 @@ def test_captured_request_rejects_unknown_modes_and_fields(
     cursor[path[-1]] = value
 
     with pytest.raises(EvaluationRequestError, match="does not match"):
-        load_evaluation_request(_write_request(tmp_path / "request.yaml", payload))
+        load_evaluation_request(_write_request(captured_root / "request.yaml", payload))
 
 
 @pytest.mark.parametrize(
     "reference", ["../outside.json", "/outside.json", "inputs/../outside.json"]
 )
 def test_captured_request_rejects_paths_that_escape_request_root(
-    tmp_path: Path, reference: str
+    captured_root: Path, reference: str
 ) -> None:
-    (tmp_path / "inputs").mkdir()
-    (tmp_path / "inputs/run.json").write_text("{}\n", encoding="utf-8")
-    (tmp_path / "inputs/subject.json").write_text("{}\n", encoding="utf-8")
-    (tmp_path / "policy.json").write_text("{}\n", encoding="utf-8")
     payload = _captured_payload()
     comparison = payload["comparison"]
     assert isinstance(comparison, dict)
@@ -1246,7 +1244,7 @@ def test_captured_request_rejects_paths_that_escape_request_root(
     baseline["path"] = reference
 
     with pytest.raises(EvaluationRequestError):
-        load_evaluation_request(_write_request(tmp_path / "request.yaml", payload))
+        load_evaluation_request(_write_request(captured_root / "request.yaml", payload))
 
 
 @pytest.mark.parametrize(
@@ -1297,3 +1295,22 @@ def test_native_judge_signer_has_same_closed_identity_as_its_envelope(tmp_path):
     _write_request(request_path, payload)
     with pytest.raises(EvaluationRequestError):
         load_evaluation_request(request_path)
+
+
+@pytest.mark.parametrize("captured", [False, True], ids=["run", "captured"])
+@pytest.mark.parametrize(
+    "replace_invalid", [False, True], ids=["invalid-override", "invalid-original"]
+)
+def test_schema_checks_authored_and_overridden_output_paths(
+    tmp_path, captured, replace_invalid
+):
+    payload = _captured_payload() if captured else _request_payload()
+    oversized = "x" * 5000
+    payload["output"] = {"evidence": oversized if replace_invalid else "result"}
+    override = tmp_path / ("result" if replace_invalid else oversized)
+    path = _write_request(tmp_path / "request.yaml", payload)
+    with pytest.raises(EvaluationRequestError, match="does not match") as caught:
+        load_evaluation_request(path, output=override)
+    message = str(caught.value)
+    assert "output.evidence" in message
+    assert len(message) <= 2400
