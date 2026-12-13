@@ -10,6 +10,9 @@ MKDOCS := $(PYTHON) -m mkdocs
 PYTEST_WORKERS ?= 0
 TEST_EXCLUDES ?=
 LIVE_EXAMPLE_TESTS := $(wildcard tests/evaluation_records/test_live_*.py)
+WORKED_REVIEW_TESTS := \
+	tests/reporting/test_worked_client_review.py::test_worked_examples_keep_original_evidence_and_populate_the_review \
+	tests/reporting/test_report_delivery.py::test_export_publishes_complete_archives_and_preserves_source
 COVERAGE_ARTIFACT_DIR ?= artifacts/coverage
 COVERAGE_COMBINED_FILE ?= $(CURDIR)/.coverage.combined
 OPA ?= opa
@@ -273,7 +276,8 @@ coverage-release-report:  ## Enforce retained release coverage measurements
 coverage-examples:  ## Enforce branch-aware coverage for example launchers
 	COVERAGE_FILE=$(COVERAGE_EXAMPLES_FILE) $(PYTHON) -m coverage erase
 	COVERAGE_FILE=$(COVERAGE_EXAMPLES_FILE) PYTHONPATH=src:. $(PYTEST) $(PYTEST_WORKER_ARGS) -q \
-		tests/examples tests/integration/test_evaluator_parity.py tests/evaluation_records/test_sdk_capture.py tests/evaluation_records/test_live_*.py \
+		tests/examples $(WORKED_REVIEW_TESTS) tests/integration/test_evaluator_parity.py \
+		tests/evaluation_records/test_sdk_capture.py $(LIVE_EXAMPLE_TESTS) \
 		--cov=examples \
 		--cov-config=scripts/examples.coveragerc \
 		--cov-branch \
@@ -674,7 +678,7 @@ docs-serve:  ## Serve documentation locally
 
 docs-examples:  ## Exercise offline documentation with local inputs and temporary keys
 	PYTHONPATH=src:. $(PYTEST) $(PYTEST_WORKER_ARGS) -q \
-		tests/docs/offline tests/docs/test_hosted_*commands.py \
+		tests/docs/offline $(WORKED_REVIEW_TESTS) tests/docs/test_hosted_*commands.py \
 		tests/docs/test_receipt_examples.py tests/docs/test_verification_failure_lab.py
 
 docs-live-fast: cli-smoke-core docs-check  ## Check documented command surface and docs build

@@ -103,6 +103,9 @@ def test_example_launchers_have_an_individual_branch_coverage_ratchet() -> None:
     block = MAKE.target("coverage-examples").text
     report = MAKE.target("coverage-examples-report").text
     assert "tests/examples" in block
+    # The worked report launchers are exercised outside tests/examples.
+    assert "$(WORKED_REVIEW_TESTS)" in block
+    assert "$(WORKED_REVIEW_TESTS)" in MAKE.target("docs-examples").text
     assert "--cov=examples" in block
     assert "--cov-config=scripts/examples.coveragerc" in block
     config = (ROOT / "scripts" / "examples.coveragerc").read_text(encoding="utf-8")

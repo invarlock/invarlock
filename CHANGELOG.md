@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Keep evaluator qualification JSON readable when an observation-only result
   fails the authority requirement. The command still exits 3.
+- Include the worked report builder and exporter in local example coverage.
 - Correct the schedule digest and Langfuse receipt command. Show when the
   example grader fails preflight and how to preserve retained source IDs.
 - Show the interval bound used to calculate how far a failed comparison
