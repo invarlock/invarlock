@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import shutil
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+from invarlock.filesystem.hashing import file_hash
 
 
 def identity(value: object) -> str:
@@ -22,11 +26,11 @@ def identity(value: object) -> str:
 def renderer_identity(source_root: Path | None = None) -> dict[str, str]:
     root = source_root or Path(__file__).parent
     return {
-        p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+        p.relative_to(root).as_posix(): file_hash(p)
         for p in sorted(root.rglob("*"))
-        if p.is_file()
-        and p.suffix in {".py", ".cjs", ".json"}
+        if p.suffix in {".py", ".cjs", ".json"}
         and "__pycache__" not in p.parts
+        and p.is_file()
     }
 
 
@@ -36,4 +40,8 @@ def write_archive(root: Path, output: Path, names: list[str]) -> None:
             entry = ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
             entry.compress_type = ZIP_DEFLATED
             entry.external_attr = 0o100644 << 16
-            archive.writestr(entry, (root / name).read_bytes())
+            with (root / name).open("rb") as source:
+                # Let zipfile choose ZIP64 before it writes the member header.
+                entry.file_size = os.fstat(source.fileno()).st_size
+                with archive.open(entry, "w") as target:
+                    shutil.copyfileobj(source, target, length=64 * 1024)

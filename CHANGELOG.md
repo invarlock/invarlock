@@ -7,14 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- Build case summaries without sorting the retained records for each metric.
-  Each example still shows the smallest record ID in its category.
-- Use the same name and ABI checks across the three provider conformance
-  commands. K2 image preparation now uses one bounded file reader for
-  build inputs and package metadata.
-
 ## [0.17.6] - 2026-12-13
 
 ### Added
@@ -47,6 +39,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Stream files into handoff, summary and delivery ZIPs to keep memory use
+  low when packaging large evidence files.
+- Build case summaries without sorting the retained records for each metric.
+  Each example still shows the smallest record ID in its category.
+- Use the same name and ABI checks across the three provider conformance
+  commands. K2 image preparation now uses one bounded file reader for
+  build inputs and package metadata.
 - Lead model change reports with the observed difference, uncertainty
   interval and distance to the policy limit. Keep unresolved checks visible
   and let readers expand passed checks or print them with the report.

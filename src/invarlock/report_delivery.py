@@ -7,7 +7,8 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from invarlock.client_review_files import copy_evidence, file_hash, require_unchanged
+from invarlock.client_review_files import copy_evidence, require_unchanged
+from invarlock.filesystem.hashing import file_hash, file_inventory
 from invarlock.filesystem.paths import pinned_directory
 from invarlock.filesystem.staged_directory import staged_directory
 from invarlock.report_provenance import write_archive
@@ -60,11 +61,7 @@ def export_client_review(
                 raise ValueError("package inventory is stale or incomplete")
             _print(root, browser_module, paper)
             # The snapshot and exact PDF hashes bind a distribution copy; no self-hashing claim.
-            hashes = {
-                p.relative_to(stage.path).as_posix(): file_hash(p)
-                for p in sorted(stage.path.rglob("*"))
-                if p.is_file()
-            }
+            hashes = file_inventory(stage.path)
             summary = {
                 "format": "invarlock/summary-delivery-v1",
                 "evidence_statement_sha256": manifest["evidence_statement_sha256"],
