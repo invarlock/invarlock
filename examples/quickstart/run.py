@@ -289,9 +289,13 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     print("PASS signed evidence verified")
     print("Decision: pass")
+    print()
+    print("Keep the signed receipt as the record of this check.")
     print(f"Signed verifier receipt: {outputs['receipt']}")
     print(f"Verification result: {outputs['verification']}")
-    print(f"HTML report: {outputs['report']}")
+    print()
+    print("The HTML report does not read the receipt.")
+    print(f"Open the comparison: {outputs['report']}")
     return 0
 
 

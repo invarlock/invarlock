@@ -142,6 +142,14 @@ def test_owner_exception_heading_uses_decision_and_policy(
     expected = (
         {"exception"} if policy_passed else {"exception", "accepted", "conditional"}
     )
+    markdown = (output / "brief.md").read_text()
+    if state in expected:
+        assert (
+            markdown.index("Recipient verification")
+            < markdown.index("Customer traffic")
+            < markdown.index(rationale)
+            < markdown.index("**Next action:**")
+        )
     for name in ("brief.html", "review.html"):
         text = (output / name).read_text()
         assert (">Owner exception<" in text) == (state in expected)

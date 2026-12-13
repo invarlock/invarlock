@@ -23,6 +23,10 @@ from invarlock.report_presentation import (
 )
 from invarlock.report_publication import validate_report_destinations
 
+SHARING_NOTICE = (
+    "handoff.zip contains the original evidence, even when reports show only case IDs. "
+    "Share it only with authorized recipients."
+)
 CONTEXT_FORMAT = "invarlock/client-review-context-v1"
 CONTEXT_FORMAT_V2 = "invarlock/client-review-context-v2"
 CONTEXT_LIMIT = 64 * 1024
@@ -458,6 +462,7 @@ def build_client_review(
                         encoding="utf-8",
                     )
                 (root / "README.txt").write_text(
+                    f"{SHARING_NOTICE}\n\n"
                     "Start with brief.html (decision brief), then review.html and technical-report.html.\n"
                     "Open policy.html for limits and checks. When present, changes.html lists changed matches.\n"
                     "Follow verification.html or verification.md from this extracted directory.\n"

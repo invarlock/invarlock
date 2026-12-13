@@ -41,9 +41,10 @@ The successful command prints `Decision: pass` and writes:
 - `verification.receipt.json`, the newly signed independent receipt; and
 - `evidence.html`, the HTML report.
 
-Open `evidence.html` in your browser. The report presents the comparison and its
-policy result; `verification.receipt.json` is the separate signed record of the
-verification you just performed.
+Open `evidence.html` to review the comparison. The report does not read
+`verification.receipt.json`, so its verification reminder also appears after
+a successful check. Keep the signed receipt and the JSON result together.
+Another recipient should verify the evidence with their own trusted inputs.
 
 ## Use your own evidence
 

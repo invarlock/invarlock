@@ -1224,7 +1224,7 @@ def _interpretation_note(view: ReportView) -> str:
 
 def _review_action(view: ReportView) -> str:
     if view.decision == "pass":
-        return "Confirm the intended use and verify the evidence independently."
+        return "Confirm the intended use. Verify independently if you have not already."
     if view.decision in {"fail", "regression"}:
         return "Review the unmet requirements before considering release."
     if view.decision == "insufficient_evidence":

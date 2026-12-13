@@ -111,12 +111,14 @@ def test_worked_examples_keep_original_evidence_and_populate_the_review(tmp_path
             else:
                 assert "<summary>Passed checks" not in page
         brief_md = (destination / "brief.md").read_text()
-        assert brief_md.index("Recipient verification") < brief_md.index(
-            scenario["decision"]
+        assert (
+            brief_md.index(scenario["decision"])
+            < brief_md.index(scenario["next_action"])
+            < brief_md.index("Recorded policy result")
+            < brief_md.index("Recipient verification")
+            < brief_md.index("## Results at a glance")
         )
-        assert brief_md.index(scenario["decision"]) < brief_md.index(
-            "## Results at a glance"
-        )
+        assert brief_md.count(scenario["next_action"]) == 1
         assert brief_md.count(scenario["decision"]) == 1
         if name == "hosted-pass":
             assert "<summary>9 matches lost</summary>" in html_brief

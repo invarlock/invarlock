@@ -490,9 +490,10 @@ def _change_plot(
             labels += f'<span class="key zero" style="left:clamp(3em,{pct(interval.neutral):.4f}%,100% - 3em)">No change</span>'
     tone = "outside" if failed else "inside"
     limit_name = "Minimum" if minimum else "Maximum"
-    reference = failed.name if failed else " ".join(boundary[0])
+    reference = " ".join(boundary[0])
+    check = f' role="group" aria-label="{escape(failed.name)}"' if failed else ""
     return (
-        f'<div class="plot {tone}"><div class="labels"><b>{escape(observation)}</b>'
+        f'<div class="plot {tone}"{check}><div class="labels"><b>{escape(observation)}</b>'
         f"<span>{limit_name} {escape(boundary[1][1])}</span></div>"
         f'<div class="axis" aria-hidden="true"><i class="excluded" style="{excluded}"></i>{origin}{labels}'
         f'<i class="threshold" style="left:{cut:.4f}%"></i>'
@@ -845,20 +846,24 @@ def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -
     assert review is not None
 
     clean = markdown_text
-    short_decision = len(review.decision) <= 160 and not is_owner_exception(
-        review.decision_state, view.decision
+    # Keep unbounded commentary and exceptions behind the recorded checks and scope.
+    lead_with_owner = (
+        content.structured
+        and len(review.decision) <= 160
+        and len(review.next_action) <= 160
+        and not is_owner_exception(review.decision_state, view.decision)
     )
     decision = clean(review.decision)
     lines = [
-        f"# Decision brief · {clean(view.title)}",
+        f"# Decision brief · {clean(review.label)}",
         "",
-        clean(review.label),
-        "",
-        clean(review.byline),
-        "",
-        "## Generated facts",
+        f"{clean(view.title)} · {clean(review.byline)}",
         "",
     ]
+    action = f"**Next action:** {clean(review.next_action)}"
+    if lead_with_owner:
+        lines += [f"**Owner decision:** {decision}", "", action, ""]
+    lines += ["## Generated facts", ""]
     lines += [
         f"- **{clean(k)}:** {clean(v)}"
         for k, v in content.essentials
@@ -869,8 +874,6 @@ def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -
             "",
             f"**{clean(lead)}** {clean(range_reading(view.metrics[0], concise=True, include_requirement=False))}",
         ]
-    if short_decision:
-        lines += ["", "## Owner decision", "", decision]
     requirements = [
         f"- **{clean(k)}:** {clean(v)}"
         for k, v in content.essentials
@@ -887,7 +890,7 @@ def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -
     lines += [
         "",
         "## Scope and conditions"
-        if short_decision
+        if lead_with_owner
         else "## Intended use and owner decision",
         "",
     ]
@@ -897,9 +900,8 @@ def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -
         if k == "Owner decision state"
     ]
     lines += [f"- **{clean(k)}:** {clean(v)}" for k, v in content.conditions]
-    if not short_decision:
-        lines.append(f"- **Owner decision:** {decision}")
-    lines.append(f"- **Next action:** {clean(review.next_action)}")
+    if not lead_with_owner:
+        lines += [f"- **Owner decision:** {decision}", f"- {action}"]
     lines += ["", "## Results at a glance", ""]
     if content.more:
         lines += [content.more, ""]
