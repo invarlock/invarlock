@@ -1304,6 +1304,9 @@ nav.package{margin-bottom:18px}
 .appendix-title{display:flex;align-items:baseline;gap:6px 20px;justify-content:space-between;flex-wrap:wrap}
 .appendix-title h1{margin:0;font-size:clamp(26px,4vw,36px)}
 .appendix-title b{font-size:18px}
+.check-jump{display:inline-block;font-weight:600;font-size:14px;text-underline-offset:3px;padding:6px 0}
+#decision-checks{scroll-margin-top:18px}
+@media print{.check-jump{display:none}}
 .appendix-title .pass{color:var(--teal)}.appendix-title .fail{color:var(--red)}
 .subject-pair{margin:12px 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 28px}
 .subject-pair dt{color:var(--muted);font-size:13px}
@@ -1357,6 +1360,10 @@ def _appendix_header(view: ReportView) -> str:
         parts.append(
             '<h2 class="visually-hidden" id="results-and-requirements">Findings to review</h2>'
         )
+        if view.metrics[0].checks:
+            parts.append(
+                '<a class="check-jump" href="#decision-checks">Inspect decision checks</a>'
+            )
     return "".join(parts)
 
 
@@ -1449,7 +1456,9 @@ def _standalone_intro(view: ReportView) -> str:
     return "".join(parts)
 
 
-def _decision_checks(metric: MetricView, *, unresolved_first: bool) -> str:
+def _decision_checks(
+    metric: MetricView, *, unresolved_first: bool, linked: bool = False
+) -> str:
     e = escape
     parts = []
     ordered = (
@@ -1458,8 +1467,9 @@ def _decision_checks(metric: MetricView, *, unresolved_first: bool) -> str:
         else metric.checks
     )
     if metric.checks:
+        target = ' id="decision-checks"' if linked else ""
         parts.append(
-            '<div class="scroll" tabindex="0" role="region" aria-label="Decision checks"><table class="checks-table"><caption>Decision checks</caption><thead><tr><th scope="col">Check</th><th scope="col">Observed</th><th scope="col">Required</th><th scope="col">Result</th></tr></thead><tbody>'
+            f'<div{target} class="scroll" tabindex="0" role="region" aria-label="Decision checks"><table class="checks-table"><caption>Decision checks</caption><thead><tr><th scope="col">Check</th><th scope="col">Observed</th><th scope="col">Required</th><th scope="col">Result</th></tr></thead><tbody>'
         )
     for check in ordered:
         tone = (
@@ -1589,7 +1599,13 @@ def render_html(view: ReportView) -> str:
                 if metric.interval:
                     parts.append(_interval(metric.interval))
                     parts.append(_interval_reading_html(metric.interval))
-            parts.append(_decision_checks(metric, unresolved_first=appendix))
+            parts.append(
+                _decision_checks(
+                    metric,
+                    unresolved_first=appendix,
+                    linked=appendix and not multiple_results,
+                )
+            )
             parts.append(
                 f'<p class="scope">Result {result_index} · Supporting record: {_record_link(metric.evidence_source)}</p>'
             )

@@ -66,6 +66,11 @@ def test_worked_examples_keep_original_evidence_and_populate_the_review(tmp_path
             if name == "likelihood-adverse":
                 assert "400 unchanged" not in technical
                 assert "400 paired likelihoods" in technical
+        appendix = (destination / "technical-report.html").read_text()
+        assert appendix.count('id="decision-checks"') == 1
+        assert appendix.index('href="#decision-checks"') < appendix.index(
+            'id="decision-checks"'
+        )
         html_brief = (destination / "brief.html").read_text()
         if name == "hosted-pass":
             assert "<summary>9 matches lost</summary>" in html_brief
