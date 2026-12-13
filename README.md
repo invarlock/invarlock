@@ -12,7 +12,7 @@
   </picture>
 </p>
 
-<p align="center"><strong>A model passed at 6% accuracy. Would you ship it?</strong></p>
+<p align="center"><strong>Regression testing and independent verification for model changes.</strong></p>
 
 <p align="center">
   <a href="https://github.com/invarlock/invarlock/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/invarlock/invarlock/ci.yml?branch=main&label=CI&logo=github&labelColor=18150f" /></a>
@@ -22,42 +22,30 @@
   <a href="https://www.python.org/downloads/release/python-3120/"><img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-1f3a7a?logo=python&logoColor=f4efe3&labelColor=18150f" /></a>
 </p>
 
-**InvarLock compares a model, prompt or runtime change against your release
-criteria.** Reviewers can check the signed evidence offline without your API
-keys or another model run.
+Compare a model, prompt or runtime change with a baseline on the same cases.
+InvarLock checks your release criteria. Reviewers can verify signed results
+offline without your API keys or another model run.
 
-| [Mistral comparison](examples/hosted-service/references/mistral-7b-http/README.md) | Baseline | Candidate | Change |
-| --- | ---: | ---: | ---: |
-| Exact matches | 20 / 400 | 24 / 400 | 13 gained, 9 lost |
-| Accuracy | 5% | 6% | +1 percentage point |
-
-The policy limited regressions but set no minimum accuracy. The change passed.
-In the [worked review](examples/client-review/README.md), the release manager
-accepted a rehearsal and declined deployment.
+[Report preview](#read-the-report) · [Docs](docs/README.md) · [Examples](examples/README.md)
 
 ## Quickstart
 
-Verify a sample comparison on your CPU. This example makes no new model calls
-and needs no GPU or API key. Start in the repository root with Python 3.12+
-and a POSIX shell.
+Run from the repository root with Python 3.12+ and a POSIX shell.
+This CPU example makes no new model calls and needs no API key.
 
 ```bash
 python -m venv .venv
 . .venv/bin/activate
 python -m pip install .
 python examples/quickstart/run.py \
-  --fixture examples/acceptance-handoff/golden
+  --fixture \
+  examples/acceptance-handoff/golden
 ```
 
 ```text
 PASS signed evidence verified
 Decision: pass
 ```
-
-Open `invarlock-quickstart-output/evidence.html` to review the comparison.
-Keep `verification.receipt.json` in the same folder as the signed record of
-this check. The report does not read the receipt. The demo uses a one-time
-verifier key. To repeat it, add `--output another-check` with a fresh directory name.
 
 <details>
 <summary>Using a published wheel?</summary>
@@ -83,17 +71,27 @@ python run.py --fixture golden
 
 </details>
 
-## What can you use it for?
+## Read the report
 
-| Your goal | Start here |
-| --- | --- |
-| Test a fine-tune, quantization or runtime change | [Compare two versions](docs/user-guide/change-scenarios.md) |
-| Check a change using results you already have | [Import per-case records](docs/user-guide/captured-results.md) |
-| Recheck a hosted model after an update | [Capture fresh responses](docs/user-guide/hosted-service-requalification.md) |
-| Give a release owner a decision brief | [Prepare a handoff](docs/user-guide/client-handoff.md) |
-| Verify evidence someone sent you | [Set your own trust inputs](docs/user-guide/evidence-and-verification.md) |
+Open `invarlock-quickstart-output/evidence.html`. Both versions matched all
+50 answers. The lower bound of the 95% confidence interval stayed above the
+policy limit of −10 percentage points.
 
-## One workflow: evaluate, verify, report
+<p align="center">
+  <img
+    src="docs/assets/quickstart-report.png"
+    alt="Quickstart report. Both versions scored 50 out of 50. The 95% interval spans −7.135 to +7.135 percentage points, within the regression limit."
+    width="536"
+  />
+</p>
+
+Keep `verification.receipt.json` as the signed record of this check.
+The report does not read the receipt. The demo uses a one-time verifier
+key. To repeat it, add `--output another-check` with a fresh directory name.
+
+<a id="one-workflow-evaluate-verify-report"></a>
+
+## How it works
 
 <p align="center">
   <img
@@ -116,38 +114,61 @@ the evaluator and reviewer use separate keys.
 
 For CI, check the [exit codes](docs/reference/cli.md#exit-and-write-behavior).
 
-## Choose a scorer
+<a id="what-can-you-use-it-for"></a>
+<a id="keep-your-evaluator-or-run-the-comparison-here"></a>
 
-| If you have… | Use |
-| --- | --- |
-| An expected answer for each case | Exact match (`exact_match`) |
-| Reference log probabilities, UTF-8 byte counts and tokenizer metadata | Normalized log loss (`normalized_nll_per_utf8_byte`) |
-| Saved answers and a rubric | [Bounded judge ratings](docs/reference/judge-measurements.md) (`judge`) |
+## Choose a workflow
 
-## Keep your evaluator or run the comparison here
-
-- **Import results** from [supported evaluators](docs/reference/evaluator-qualification.md).
-  An aggregate score cannot substitute for paired records.
-- **Run models locally** with a [pinned runtime image](docs/user-guide/getting-started.md).
+- **Compare two versions.** [Test a fine-tune, quantization or runtime change](docs/user-guide/change-scenarios.md)
+  with a [pinned runtime image](docs/user-guide/getting-started.md).
+- **Use your evaluator.** [Import paired records](docs/user-guide/captured-results.md)
+  from a [supported evaluator](docs/reference/evaluator-qualification.md).
+  An aggregate score cannot substitute for per-case results.
   With complete provider sidecars, the [import request](examples/request.yaml)
   omits `--runtime-image` and `--runtime-image-digest`.
-- **Check a hosted service** using saved requests, responses, identities and
-  timestamps. Reviewers can inspect each exchange and replay the scoring.
-  Verifying old evidence does not measure the service again. The records
-  cannot establish hidden weights, internal instructions or overall model safety.
+- **Recheck a hosted model.** [Capture fresh responses](docs/user-guide/hosted-service-requalification.md)
+  after an update. Verifying old evidence does not measure the service again.
+- **Share a decision.** [Prepare a handoff](docs/user-guide/client-handoff.md)
+  for a release owner or [verify one you received](docs/user-guide/evidence-and-verification.md)
+  with your own trust inputs.
 
-## Inspect real retained examples
+## Choose a scorer
 
-To see which matches changed in the Mistral example, build the decision briefs
-offline from the same checkout.
+- **Expected answers** use exact match (`exact_match`).
+- **Reference log probabilities** use normalized log loss
+  (`normalized_nll_per_utf8_byte`). Supply UTF-8 byte counts and tokenizer metadata.
+- **Saved answers and a rubric** support
+  [bounded judge ratings](docs/reference/judge-measurements.md) (`judge`).
+
+<a id="inspect-real-retained-examples"></a>
+
+## Worked example
+
+A [Mistral service comparison](examples/hosted-service/references/mistral-7b-http/README.md)
+used 400 paired cases. It scored the first field of each answer literally,
+including punctuation.
+
+| Exact matches | Count |
+| --- | ---: |
+| Baseline | 20 of 400 (5%) |
+| Candidate | 24 of 400 (6%) |
+| Gained | 13 |
+| Lost | 9 |
+
+The comparison passed because the policy limited regressions and set no
+minimum accuracy. In the [worked review](examples/client-review/README.md),
+the release manager accepted the rehearsal and declined deployment.
+
+Build the reviews offline from the repository root.
 
 ```bash
-python examples/client-review/build.py --output output/client-review-worked
+python examples/client-review/build.py \
+  --output output/client-review-worked
 ```
 
 Open `output/client-review-worked/index.html`. Under **Service handover**,
-choose **Decision brief** to see the policy result, verification status and
-owner's decision.
+choose **Release decision** for the owner's rationale or **Changed answers**
+to inspect the gains and losses.
 
 - [Native model and runtime comparisons](public_evidence)
 - [Evaluator handoffs](examples/evaluator-qualification/signed-transactions/README.md)
@@ -159,6 +180,10 @@ The reviewer checks the signer, expected inputs and policy, then replays the
 supported analysis without rerunning the original model. **A verified result
 can still show a regression.** A pass covers only the tested cases and thresholds.
 The release owner decides whether that is enough to ship.
+
+For hosted models, reviewers can inspect saved requests and responses and
+replay the scoring. Those records cannot establish the provider's hidden
+weights, internal instructions or overall model safety.
 
 Under the [compatibility policy](docs/reference/compatibility.md),
 v0.13 evidence and receipts remain verifiable and ingestible.

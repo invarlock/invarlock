@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "invarlock"
 version = "0.17.6"
-description = "Paired model release-regression evaluation with independently verifiable evidence"
+description = "Regression testing for model, prompt and runtime changes with independently verifiable results"
 authors = [{ name = "InvarLock Team", email = "oss@invarlock.dev" }]
 maintainers = [{ name = "InvarLock Maintainers", email = "support@invarlock.dev" }]
 license = "Apache-2.0"

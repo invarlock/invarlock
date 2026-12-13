@@ -502,13 +502,15 @@ their own contracts. Individual rendering does not perform recipient acceptance;
 | `--review-context PATH` | With `--package` | Read separately attributed client context |
 | `--package PATH` | With `--review-context` | Publish a new client handoff directory and ZIP |
 | `--retained-receipt PATH` | No | Attach a matching historical receipt |
-| `--include-scored-answers` | Optional with `--package` | Show short expected, baseline and candidate answers on the changed matches page. Use only for text cleared for sharing. |
+| `--include-scored-answers` | Optional with `--package` | Show short expected, baseline and candidate answers on **Changed answers**. Use only for text cleared for sharing. |
 | `--receipt-expectations PATH` | Optional with `--retained-receipt` | Authenticate the snapshot using independent family-specific expectations |
 | `--json` | No | Emit one compact machine-readable rendering result instead of the text view |
 
 Package mode requires `--review-context` and `--package` together and cannot mix
 with individual report outputs, `--explain` or `--case-id`. It publishes a complete
-new directory only after preparation and source checks. With `--json`, success
+new directory only after preparation and source checks. The ZIP includes the
+original evidence even when **Changed answers** shows only case IDs. Review
+the original records before sharing the archive. With `--json`, success
 returns `invarlock/client-review-package-v1`, `ok`, `kind`, `output`, `brief`,
 `archive`, `evidence_statement_sha256` and `recipient_verification` (`not_performed`,
 `authenticated_acceptance` or `authenticated_rejection`). Successful rendering
@@ -539,7 +541,7 @@ text/Markdown view produced by `--explain`. Selection changes presentation only;
 the report still replays the complete retained measurement set. Other evidence
 formats reject this option.
 
-Captured text, HTML and Markdown reports include the baseline and subject run
+The expanded captured text view (`--explain`), HTML and Markdown include both run
 IDs, complete-run digests, attributed artifact digests and evaluator source
 identities in their technical details. The comparison context also shows the
 recorded model, workflow, dataset and prompt metadata when supplied. These

@@ -41,8 +41,10 @@ The successful command prints `Decision: pass` and writes:
 - `verification.receipt.json`, the newly signed independent receipt; and
 - `evidence.html`, the HTML report.
 
-Open `evidence.html` to review the comparison. The report does not read
-`verification.receipt.json`, so its verification reminder also appears after
+Open `evidence.html` to review the comparison. Both versions matched all 50
+answers. Compare the lower bound of the interval with the regression limit.
+
+The report does not read `verification.receipt.json`, so its reminder also appears after
 a successful check. Keep the signed receipt and the JSON result together.
 Another recipient should verify the evidence with their own trusted inputs.
 

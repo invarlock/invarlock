@@ -243,8 +243,9 @@ Validate the verifier fingerprint independently before relying on the receipt.
 
 ### Validate a received receipt
 
-Receipt verifiers can verify the verifier signature and all caller-owned
-bindings without adding a fourth CLI command:
+Use the Python API to authenticate the receipt against your own trust inputs.
+This example covers a native v1 receipt issued without a trust profile.
+For v2 or a trust profile, include the additional digests described below.
 
 ```python
 from pathlib import Path
@@ -269,9 +270,8 @@ verification = verify_signed_verification_receipt(
     expected_verifier_fingerprint="sha256:" + "4" * 64,
 )
 
-if not verification.ok:
-    raise SystemExit("; ".join(verification.errors))
-assert verification.statement is not None
+if not verification.ok or verification.statement is None:
+    raise RuntimeError(verification.errors)
 if not verification.statement["verdict"]["ok"]:
     raise SystemExit("authenticated receipt records a rejection")
 ```

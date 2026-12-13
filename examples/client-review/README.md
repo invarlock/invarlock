@@ -1,4 +1,6 @@
-# Would you ship either change?
+<a id="would-you-ship-either-change"></a>
+
+# Review two Mistral model changes
 
 One Mistral comparison failed its policy. The other passed with only 24 exact
 matches in 400 cases. The release manager declined both changes.
@@ -25,9 +27,9 @@ under either heading.
 
 ## Look past the average
 
-In **Service handover**, expand the gained and lost matches. The candidate
-gained 13 matches and lost 9. Both versions matched on 11 cases and missed
-on 367. The net gain of four conceals the losses.
+In **Service handover**, open **Full review** to see the case breakdown.
+The candidate gained 13 matches and lost 9. Both versions matched on 11
+cases and missed on 367. The net gain of four conceals the losses.
 
 Open **Changed answers** and select **11** in the Gained column.
 In these 11 cases, only trailing punctuation changed. Select **7** in the
@@ -44,7 +46,9 @@ before measurement. The sample may not represent a production workload.
 
 ## Read the package
 
-Start with the brief and use the other files to check the reasoning.
+Start with **Release decision**. Use **Policy check** to inspect the limits
+and **Verification** to repeat the check with independently approved inputs.
+The HTML pages link to each other and work offline.
 
 | File | What to look for |
 | --- | --- |

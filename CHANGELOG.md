@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   example grader fails preflight and how to preserve retained source IDs.
 - Show the interval bound used to calculate how far a failed comparison
   exceeded its policy limit in the decision brief, full review and policy chart.
+- Fix missing imports and paths in the Python examples for loading a request
+  and verifying a native evidence pack with a trust profile.
+- Run receipt checks even under optimized Python in the verification examples.
+  Report a verified but inconclusive judge decision separately from replay errors.
 
 ### Changed
 
@@ -53,8 +57,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are concise and the scope is explicit. Show restrictions before exceptions.
 - Improve keyboard focus in high contrast and request document tags and
   bookmarks for PDF exports.
-- Open the package and documentation guides with a worked example of a
-  change that passed its policy and was declined for release.
+- Put the offline quickstart and its report preview first on GitHub, PyPI
+  and the documentation home page. Show the 400-case Mistral comparison
+  separately from the 50-case verification example.
 - Clarify which quickstart file records verification and why the standalone
   comparison report still reminds readers to verify independently.
 
