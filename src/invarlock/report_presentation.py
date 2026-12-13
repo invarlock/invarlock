@@ -1389,13 +1389,42 @@ def _appendix_support(view: ReportView) -> str:
     )
 
 
+_STANDALONE_STYLE = """
+.report-jumps{display:flex;gap:4px 20px;flex-wrap:wrap;margin-top:12px;font-size:14px;font-weight:600}
+.report-jumps a{display:inline-block;padding:8px 0;text-underline-offset:.21em}
+@media screen{
+  .report-heading{margin:24px 0 10px}
+  .report-heading h1{font-size:clamp(1.6rem,3vw,2.2rem)!important}
+  .hero{margin:18px 0 26px;border-bottom:1px solid var(--line);padding-bottom:20px;align-items:start}
+  .hero .eyebrow{margin:0 0 4px}
+  .hero .verdict h2{font-size:clamp(1.9rem,3.5vw,2.6rem)!important;line-height:1.12;margin-bottom:14px}
+  .hero .decision-summary{color:var(--ink)}
+  .hero .result-reading{color:var(--muted);font-size:14px}
+  .hero .assurance{background:#f4f7f6;border:0;padding:18px 20px}
+  .hero .assurance h2,.review-context h2{font-size:16px;color:var(--ink)}
+  .hero .assurance dl>div{font-size:13px;line-height:1.5;padding:10px 0}
+  .hero .assurance dt{font-weight:600}
+  .review-context .context-status{display:block;margin:12px 0;border-left:2px solid var(--line)}
+  .review-context .context-status li{background:transparent;padding:2px 0 2px 14px;font-size:13px}
+}
+@media screen and (max-width:650px){
+  .hero{gap:12px}
+  .hero .assurance{padding:14px}
+  .hero .assurance dl>div{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+  .hero .assurance dt{overflow-wrap:anywhere}
+  .report-jumps{gap:0 14px}
+}
+@media print{.report-jumps{display:none}}
+"""
+
+
 def _standalone_intro(view: ReportView) -> str:
     e = escape
     multiple_results = len(view.metrics) > 1
     parts = [
         f'<div class="report-heading"><h1>{e(view.title) if view.review else "Model change review"}</h1><p>{"Client review" if view.review else e(view.title)}</p></div>',
         f'<p class="interpretation-note">{_interpretation_note(view)}</p>',
-        _review_context_html(view),
+        _review_context_html(view) if view.review else "",
         f'<section class="hero {_tone(view.decision)}" aria-labelledby="decision"><div class="verdict"><p class="eyebrow">Recorded policy result</p><h2 id="decision">{e(decision_label(view.decision))}</h2><p class="result-reading">{e(decision_reading(view.decision))}</p><p class="decision-summary">{_summary_html(view)}</p>',
     ]
     if multiple_results:
@@ -1405,15 +1434,32 @@ def _standalone_intro(view: ReportView) -> str:
     parts.append(
         f'<p class="review-action"><strong>{"Owner recommendation" if view.review else "Review action"}.</strong> {e(view.review.recommendation) if view.review else _review_action(view)}</p>'
     )
+    if view.metrics:
+        parts.append(
+            '<nav class="report-jumps" aria-label="Report sections">'
+            '<a href="#results-and-requirements">Inspect results and requirements</a>'
+            '<a href="#review-context">View context</a></nav>'
+        )
     parts.append(
         '</div><aside class="assurance" aria-labelledby="assurance-heading"><h2 id="assurance-heading">What was checked</h2><dl>'
     )
-    for name, value in view.assurance:
+    # Keep the trust boundary visible when the columns stack on small screens.
+    recipient_labels = {
+        "Independent recipient acceptance",
+        "Independent recipient verification",
+        "Recipient acceptance",
+        "Recipient verification",
+    }
+    for name, value in sorted(
+        view.assurance, key=lambda row: row[0] not in recipient_labels
+    ):
         parts.append(f"<div><dt>{e(name)}</dt><dd>{e(value)}</dd></div>")
     parts.append("</dl>")
     if not view.assurance:
         parts.append(f"<p>{_MISSING_ASSURANCE}</p>")
     parts.append("</aside></section>")
+    if not view.review:
+        parts.append(_review_context_html(view))
     if len(view.metrics) == 1:
         parts.append(_boundary_html(view.metrics[0]))
     parts.append(_review_details_html(view))
@@ -1494,7 +1540,7 @@ def render_html(view: ReportView) -> str:
     for result_index, metric in enumerate(view.metrics, 1):
         groups.setdefault(metric.name, []).append((result_index, metric))
     appendix = bool(view.handoff_links and not view.review)
-    style = _CSS + (_APPENDIX_STYLE if appendix else "")
+    style = _CSS + (_APPENDIX_STYLE if appendix else _STANDALONE_STYLE)
     tabs_enabled = len(groups) > 1
     script_policy = f" script-src 'sha256-{_METRIC_TABS_HASH}';" if tabs_enabled else ""
     parts = [

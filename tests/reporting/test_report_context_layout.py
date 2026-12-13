@@ -103,3 +103,33 @@ def test_expanded_json_cannot_emit_terminal_controls():
     markdown = render_markdown(view, include_details=True)
     assert control not in markdown
     assert "safe\\u009b2JFAKE_PASS" in markdown
+
+
+@pytest.mark.parametrize(
+    "outcome", ["pass", "regression", "insufficient_evidence", "unknown"]
+)
+def test_standalone_opening_prioritizes_outcome_and_assurance_over_empty_context(
+    outcome,
+):
+    from invarlock.report_presentation import MetricView, decision_label
+
+    view = ReportView(
+        "Comparison",
+        "Captured",
+        outcome,
+        "Saved summary",
+        (MetricView("Quality", "All", outcome, "1", "1", "0", "1", "Reason"),),
+        (("Inventory", "Checked locally"), ("Recipient verification", "Not performed")),
+        subjects=(("Baseline", "Model A"),),
+    )
+    html = render_html(view)
+    assert html.index('id="decision">' + decision_label(outcome)) < html.index(
+        "What was checked"
+    )
+    assert (
+        html.index("Not performed") < html.index("Model A") < html.index("Not supplied")
+    )
+    for target in ("review-context", "results-and-requirements"):
+        assert f'href="#{target}"' in html
+        assert html.count(f'id="{target}"') == 1
+    assert html.index("Not performed") < html.index("Checked locally")
