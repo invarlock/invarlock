@@ -11,8 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
 
-from jsonschema import Draft202012Validator
-
+from invarlock._schema_diagnostics import field_issue, first_schema_error
 from invarlock.evidence_pack_json import (
     StrictJsonError,
     parse_json_bytes,
@@ -231,15 +230,10 @@ def load_trust_inputs(
         schema = (
             load_trust_inputs_v2_schema() if captured else load_trust_inputs_schema()
         )
-        errors = sorted(
-            Draft202012Validator(schema).iter_errors(payload),
-            key=lambda error: tuple(str(part) for part in error.absolute_path),
-        )
-        if errors:
-            first = errors[0]
-            location = ".".join(str(part) for part in first.absolute_path) or "<root>"
+        error = first_schema_error(payload, schema)
+        if error is not None:
             raise TrustInputsError(
-                f"trust-input profile schema failed at {location}: {first.message}"
+                field_issue(error, "trust-input profile schema failed")
             )
 
         policy = payload["policy"]

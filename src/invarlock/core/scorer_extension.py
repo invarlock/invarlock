@@ -32,6 +32,7 @@ from typing import Any, Protocol, cast
 
 from jsonschema import Draft202012Validator
 
+from invarlock._schema_diagnostics import schema_issue
 from invarlock.runtime_security import third_party_plugins_allowed
 
 SCORER_EXTENSION_ENTRY_POINT_GROUP = "invarlock.scorers"
@@ -877,17 +878,13 @@ class ScorerExtensionRegistry:
                 "scorer configuration schema must describe a JSON object"
             )
         configuration = _thaw_json(binding.configuration)
-        errors = sorted(
-            Draft202012Validator(schema_payload).iter_errors(configuration),
-            key=lambda error: tuple(str(part) for part in error.absolute_path),
+        issue = schema_issue(
+            configuration,
+            schema_payload,
+            "scorer configuration violates its bound schema",
         )
-        if errors:
-            error = errors[0]
-            path = ".".join(str(part) for part in error.absolute_path) or "<root>"
-            raise ScorerExtensionError(
-                f"scorer configuration violates its bound schema at {path}: "
-                f"{error.message}"
-            )
+        if issue:
+            raise ScorerExtensionError(issue)
 
     @staticmethod
     def _validate_request(loaded: _LoadedScorer, request: ScorerReplayRequest) -> None:

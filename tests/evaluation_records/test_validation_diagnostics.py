@@ -193,3 +193,18 @@ def test_production_schema_error_is_bounded(monkeypatch):
     assert len(message) <= 2400
     assert message.startswith("invalid run records.0.output: reason-start")
     assert message.endswith("reason-end")
+
+
+def test_first_issue_preserves_path_order_and_ties():
+    from invarlock._schema_diagnostics import schema_issue
+
+    # The validator visits z first. Two rules then fail at the same earlier path.
+    schema = {
+        "properties": {
+            "z": {"type": "integer"},
+            "a": {"type": "array", "items": {"minLength": 3, "pattern": "^ab"}},
+        }
+    }
+    value = {"z": None, "a": ["x"]}
+    assert schema_issue(value, schema, "record") == "record at a.0: 'x' is too short"
+    assert schema_issue({"z": 1, "a": ["abc"]}, schema, "record") is None

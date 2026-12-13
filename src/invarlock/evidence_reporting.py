@@ -14,6 +14,7 @@ from xml.etree.ElementTree import Element, SubElement, tostring
 from jsonschema import Draft202012Validator
 
 from invarlock import evidence_pack_integrity as integrity
+from invarlock._schema_diagnostics import format_schema_error
 from invarlock.core.scorer_extension import (
     ScorerExtensionError,
     decode_scorer_binding,
@@ -134,9 +135,7 @@ def _manifest_schema_errors(manifest: dict[str, Any]) -> list[str]:
         key=lambda error: tuple(str(part) for part in error.absolute_path),
     )
     return [
-        "evidence manifest schema failed at "
-        + (".".join(str(part) for part in error.absolute_path) or "<root>")
-        + f": {error.message}"
+        format_schema_error(error, "evidence manifest schema failed at")
         for error in errors
     ]
 

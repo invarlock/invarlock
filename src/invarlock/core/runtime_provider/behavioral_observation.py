@@ -15,8 +15,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, TypeAliasType, TypeGuard, cast
 
-from jsonschema import Draft202012Validator
-
+from invarlock._schema_diagnostics import schema_issue
 from invarlock.public_contracts import load_runtime_scoring_observation_schema
 
 from .types import EvaluationBatch, evaluation_input_parts_sha256
@@ -74,16 +73,11 @@ def runtime_scoring_records_sha256(
 
 
 def _schema_error(payload: Mapping[str, object]) -> str | None:
-    validator = Draft202012Validator(load_runtime_scoring_observation_schema())
-    errors = sorted(
-        validator.iter_errors(dict(payload)),
-        key=lambda error: tuple(str(part) for part in error.absolute_path),
+    return schema_issue(
+        dict(payload),
+        load_runtime_scoring_observation_schema(),
+        "scoring observation schema violation",
     )
-    if not errors:
-        return None
-    error = errors[0]
-    path = ".".join(str(part) for part in error.absolute_path) or "<root>"
-    return f"scoring observation schema violation at {path}: {error.message}"
 
 
 def _require_expected_bindings(

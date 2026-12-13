@@ -7,6 +7,7 @@ import math
 import os
 import re
 import stat
+from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -16,6 +17,12 @@ from typing import Any, Literal, TypeAliasType, cast
 import jsonschema
 import yaml
 
+from invarlock._schema_diagnostics import (
+    MAX_DIAGNOSTIC_CHARS,
+    abbreviate,
+    field_issue,
+    first_schema_error,
+)
 from invarlock.core.runtime_provider import (
     INVARLOCK_RUNTIME_PROVIDER_ABI,
     ModelRuntimeSpec,
@@ -357,46 +364,45 @@ def _reject_include_directives(value: Any) -> None:
             pending.extend((path, child) for child in current)
 
 
-def _schema_error_message(error: jsonschema.ValidationError) -> str:
-    pending = [error]
-    details: list[str] = []
+def _schema_error_message(error: jsonschema.ValidationError, filename: str) -> str:
+    label = f"request does not match {filename}"
+    if "service_identity" in error.absolute_path:
+        return field_issue(error, label)
+    pending = deque([error])
+    details: dict[str, None] = {}
+    prefix = f"{label}: "
+    length = len(prefix)
     while pending:
-        candidate = pending.pop(0)
-        path = ".".join(str(component) for component in candidate.absolute_path)
-        prefix = f"{path}: " if path else ""
-        details.append(prefix + candidate.message)
+        candidate = pending.popleft()
+        path = ".".join(map(str, candidate.absolute_path))
+        # Report the rule instead of reproducing a whole comparison object.
+        match candidate.validator, candidate.validator_value:
+            case ("anyOf" | "oneOf", _) if candidate.context:
+                reason = "not valid under any of the allowed alternatives"
+            case ("not", {"required": fields}):
+                reason = "incompatible fields: " + ", ".join(fields)
+            case _:
+                reason = abbreviate(candidate.message)
+        detail = f"{path}: {reason}" if path else reason
+        if detail not in details:
+            length += len(detail) + (2 if details else 0)
+            details[detail] = None
+            if length > MAX_DIAGNOSTIC_CHARS:
+                break
         pending.extend(candidate.context)
-    return "; ".join(dict.fromkeys(details))
+    return abbreviate(prefix + "; ".join(details))
 
 
-def _validate_schema(value: Any) -> dict[str, Any]:
-    schema = load_evaluation_request_schema()
-    validator = jsonschema.Draft202012Validator(schema)
-    errors = sorted(
-        validator.iter_errors(value),
-        key=lambda error: tuple(str(component) for component in error.absolute_path),
-    )
-    if errors:
-        raise EvaluationRequestError(
-            "request does not match evaluation_request.schema.json: "
-            + _schema_error_message(errors[0])
-        )
-    return cast(dict[str, Any], value)
-
-
-def _validate_captured_schema(value: Any) -> dict[str, Any]:
-    validator = jsonschema.Draft202012Validator(
-        load_captured_evaluation_request_schema()
-    )
-    errors = sorted(
-        validator.iter_errors(value),
-        key=lambda error: tuple(str(component) for component in error.absolute_path),
-    )
-    if errors:
-        raise EvaluationRequestError(
-            "request does not match evaluation_request_v2.schema.json: "
-            + _schema_error_message(errors[0])
-        )
+def _validate_schema(value: Any, *, captured: bool = False) -> dict[str, Any]:
+    if captured:
+        schema = load_captured_evaluation_request_schema()
+        filename = "evaluation_request_v2.schema.json"
+    else:
+        schema = load_evaluation_request_schema()
+        filename = "evaluation_request.schema.json"
+    error = first_schema_error(value, schema)
+    if error is not None:
+        raise EvaluationRequestError(_schema_error_message(error, filename))
     return cast(dict[str, Any], value)
 
 
@@ -701,12 +707,10 @@ def _judge_model_payload(model: ComparisonSideRequest, *, root: Path) -> dict[st
         },
     }
     definition = load_evaluation_request_schema()
-    errors = list(
-        jsonschema.Draft202012Validator(
-            {"$ref": "#/$defs/comparisonSide", "$defs": definition["$defs"]}
-        ).iter_errors(value)
+    validator = jsonschema.Draft202012Validator(
+        {"$ref": "#/$defs/comparisonSide", "$defs": definition["$defs"]}
     )
-    if errors:
+    if not validator.is_valid(value):
         raise EvaluationRequestError(
             "judge model binding does not match the closed schema"
         )
@@ -1025,12 +1029,10 @@ def _validate_judge_workspace_inputs(
         ) from exc
     definition = load_evaluation_request_schema()
     judge_value = {"workspace": reference, "signer_identity": judge.signer_identity}
-    errors = list(
-        jsonschema.Draft202012Validator(
-            {"$ref": "#/$defs/judgeCollection", "$defs": definition["$defs"]}
-        ).iter_errors(judge_value)
+    validator = jsonschema.Draft202012Validator(
+        {"$ref": "#/$defs/judgeCollection", "$defs": definition["$defs"]}
     )
-    if errors:
+    if not validator.is_valid(judge_value):
         raise EvaluationRequestError("native judge configuration is invalid")
     _build_judge_request(
         judge_value, root=request.root, evidence_reference=evidence_reference
@@ -1192,25 +1194,24 @@ def load_evaluation_request(
     if not isinstance(value, dict):
         raise EvaluationRequestError("request must be a YAML object")
     format_version = value.get("format_version")
-    if format_version == CAPTURED_EVALUATION_REQUEST_FORMAT_VERSION:
-        validated = _validate_captured_schema(value)
-    elif format_version == EVALUATION_REQUEST_FORMAT:
-        validated = _validate_schema(value)
-        if baseline_run is not None or subject_run is not None:
-            raise EvaluationRequestError("run overrides require a captured request")
-    else:
+    is_captured = format_version == CAPTURED_EVALUATION_REQUEST_FORMAT_VERSION
+    if not is_captured and format_version != EVALUATION_REQUEST_FORMAT:
         raise EvaluationRequestError(
             f"unsupported evaluation request format {format_version!r}"
         )
+    validated = _validate_schema(value, captured=is_captured)
+    if not is_captured and (baseline_run is not None or subject_run is not None):
+        raise EvaluationRequestError("run overrides require a captured request")
     # Shape and authored path syntax are checked before superseded references are
     # replaced. Overrides are caller-relative, never request-relative.
     _reference_parts(validated["output"]["evidence"], label="output.evidence")
-    if format_version == CAPTURED_EVALUATION_REQUEST_FORMAT_VERSION:
+    if is_captured:
         for side in ("baseline", "subject"):
             _reference_parts(
                 validated["comparison"][side]["path"], label=f"comparison.{side}.path"
             )
         _reference_parts(validated["comparison"]["policy"], label="comparison.policy")
+    overridden = False
     for override, target, key in (
         (baseline_run, validated["comparison"].get("baseline"), "path"),
         (subject_run, validated["comparison"].get("subject"), "path"),
@@ -1227,9 +1228,12 @@ def load_evaluation_request(
             ) from exc
         _reference_parts(reference, label="override")
         target[key] = reference
-    if format_version == CAPTURED_EVALUATION_REQUEST_FORMAT_VERSION:
+        overridden = True
+    if overridden:
+        _validate_schema(validated, captured=is_captured)
+    if is_captured:
         captured = _build_captured_request(
-            _validate_captured_schema(validated),
+            validated,
             root=root,
             provider_resolver=provider_resolver or _default_provider_resolver,
         )
@@ -1248,7 +1252,7 @@ def load_evaluation_request(
             )
         return captured
     request = _build_request(
-        _validate_schema(validated),
+        validated,
         root=root,
         provider_resolver=provider_resolver or _default_provider_resolver,
     )

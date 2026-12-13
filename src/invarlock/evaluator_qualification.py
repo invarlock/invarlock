@@ -17,6 +17,7 @@ from typing import Literal, cast
 
 from jsonschema import Draft202012Validator
 
+from invarlock._schema_diagnostics import abbreviate
 from invarlock.core.runtime_provider import RuntimeScoringRecord
 from invarlock.core.scorer_extension import ScorerExtensionBinding
 from invarlock.evidence_pack_contract import canonical_json_bytes
@@ -62,15 +63,15 @@ def _schema_error(
     *,
     schema: Mapping[str, object],
 ) -> str | None:
-    errors = sorted(
+    first = min(
         Draft202012Validator(schema).iter_errors(value),
         key=lambda error: (list(error.absolute_path), error.message),
+        default=None,
     )
-    if not errors:
+    if first is None:
         return None
-    first = errors[0]
     path = ".".join(str(part) for part in first.absolute_path)
-    return f"{path}: {first.message}" if path else first.message
+    return abbreviate(f"{path}: {first.message}" if path else first.message)
 
 
 def _load_closed_json(

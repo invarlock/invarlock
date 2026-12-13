@@ -24,6 +24,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
+from invarlock._schema_diagnostics import abbreviate
 from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
 from invarlock.ed25519 import verify_ed25519_signature
 from invarlock.evidence_pack_integrity import public_key_fingerprint
@@ -401,7 +402,7 @@ def _artifact(
         )
     except jsonschema.ValidationError as exc:
         raise AcceptanceAttestationError(
-            f"artifact identity is invalid: {exc.message}"
+            abbreviate(f"artifact identity is invalid: {exc.message}")
         ) from exc
     artifact_format = identity.get("artifact_format")
     if artifact_format == "hf_snapshot":
@@ -671,7 +672,7 @@ def write_acceptance_attestation(
         )
     except jsonschema.ValidationError as exc:
         raise AcceptanceAttestationError(
-            f"acceptance predicate is invalid: {exc.message}"
+            abbreviate(f"acceptance predicate is invalid: {exc.message}")
         ) from exc
     subject_digest = subject["artifact_digest"].removeprefix("sha256:")
     statement = {
@@ -1182,7 +1183,9 @@ def verify_acceptance_attestation(
         jsonschema.ValidationError,
     ) as exc:
         message = (
-            exc.message if isinstance(exc, jsonschema.ValidationError) else str(exc)
+            abbreviate(exc.message)
+            if isinstance(exc, jsonschema.ValidationError)
+            else str(exc)
         )
         errors.append(message)
     verdict = _technical_verdict(predicate)

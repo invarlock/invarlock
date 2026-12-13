@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
+from invarlock._schema_diagnostics import field_issue
 from invarlock.evaluation_record_contracts.contracts import (
     EvaluationRecordsError,
     _canonical_chunks,
@@ -27,7 +28,7 @@ def validate_service_identity(identity: Mapping[str, Any]) -> None:
 
     error = next(Draft202012Validator(schema).iter_errors(identity), None)
     if error is not None:
-        raise EvaluationRecordsError(f"invalid service_identity: {error.message}")
+        raise EvaluationRecordsError(field_issue(error, "invalid service_identity"))
     size = 0
     for chunk in _canonical_chunks(identity):
         size += len(chunk)

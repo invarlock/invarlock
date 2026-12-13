@@ -159,34 +159,30 @@ def test_profile_can_replay_with_an_authenticated_public_key_override(
 
 
 @pytest.mark.parametrize(
-    ("mutation", "message"),
+    ("section", "field", "value", "location"),
     [
-        (lambda value: value.update(extra=True), "schema failed"),
-        (
-            lambda value: value["policy"].update(path="../policy.json"),
-            "schema failed",
-        ),
-        (
-            lambda value: value["anchors"].update(schedule_digest="sha256:bad"),
-            "schema failed",
-        ),
-        (
-            lambda value: value["anchors"].update(request_digest="sha256:bad"),
-            "schema failed",
-        ),
+        (None, "extra", True, "<root>"),
+        ("policy", "path", "../policy.json", "policy.path"),
+        ("anchors", "schedule_digest", "sha256:bad", "anchors.schedule_digest"),
+        ("anchors", "request_digest", "sha256:bad", "anchors.request_digest"),
+        ("verifier", "signing_key_path", "private marker", "verifier.signing_key_path"),
     ],
 )
-def test_profile_rejects_unknown_traversal_and_invalid_anchors(
-    tmp_path: Path, mutation: object, message: str
+def test_profile_schema_errors_identify_fields_without_echoing_values(
+    tmp_path: Path, section, field, value, location
 ) -> None:
     trust_root, payload = _material(tmp_path)
-    assert callable(mutation)
-    mutation(payload)
+    target = payload if section is None else payload[section]
+    assert isinstance(target, dict)
+    target[field] = value
     profile = trust_root / "trust.json"
     profile.write_text(json.dumps(payload), encoding="utf-8")
 
-    with pytest.raises(TrustInputsError, match=message):
+    with pytest.raises(TrustInputsError, match="schema failed") as caught:
         load_trust_inputs(profile)
+    message = str(caught.value)
+    assert location in message
+    assert (field if section is None else str(value)) not in message
 
 
 def test_profile_rejects_duplicate_json_symlinks_and_missing_files(
