@@ -2,6 +2,7 @@
 
 import json
 import runpy
+import shutil
 import sys
 from pathlib import Path
 from zipfile import ZipFile
@@ -10,13 +11,65 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from invarlock.client_review import build_client_review
+from invarlock import report_delivery
+from invarlock.client_review import ClientReviewError, build_client_review
+from invarlock.report_provenance import renderer_identity, write_archive
 from tests.reporting.test_client_handoff import REFERENCE, context, inventory
 
 
-def test_renderer_identity_covers_helpers_and_package_is_repeatable(tmp_path):
-    from invarlock.report_provenance import renderer_identity
+@pytest.fixture(scope="module")
+def original_package(tmp_path_factory):
+    root = tmp_path_factory.mktemp("original")
+    package = root / "package"
+    build_client_review(
+        REFERENCE / "evidence", context_path=context(root), output=package
+    )
+    return package
 
+
+@pytest.fixture
+def package(original_package, tmp_path):
+    # Tampering tests must never share the files they modify.
+    return shutil.copytree(original_package, tmp_path / "package")
+
+
+def assert_export_rejected(package, error, message):
+    output = package.parent / "delivery"
+    with pytest.raises(error, match=message):
+        report_delivery.export_client_review(
+            package, output=output, browser_module=Path("/unused")
+        )
+    assert not output.exists()
+    assert not list(output.parent.glob(".report-delivery-*"))
+
+
+def test_archive_streams_members_and_selects_zip64_from_their_size(
+    tmp_path, monkeypatch
+):
+    import zipfile
+
+    # Exercise the large-file path without a multi-gigabyte fixture.
+    monkeypatch.setattr(zipfile, "ZIP64_LIMIT", 1024 * 1024)
+    payload = b"evidence" * 150_000
+    source = tmp_path / "record"
+    source.write_bytes(payload)
+    output = tmp_path / "handoff.zip"
+    with source.open("rb") as stream, monkeypatch.context() as patch:
+        read = stream.read
+
+        def bounded_read(size=-1):
+            assert 0 < size < len(payload)
+            return read(size)
+
+        patch.setattr(stream, "read", bounded_read)
+        patch.setattr(Path, "open", lambda path, mode: stream)
+        write_archive(tmp_path, output, [source.name])
+
+    with ZipFile(output) as archive:
+        assert archive.read(source.name) == payload
+
+
+def test_renderer_identity_covers_helpers_and_package_is_repeatable(tmp_path):
     source = tmp_path / "renderer"
     source.mkdir()
     (source / "builder.py").write_text("version = 1")
@@ -39,30 +92,16 @@ def test_renderer_identity_covers_helpers_and_package_is_repeatable(tmp_path):
     assert manifest["snapshot_sha256"] in (tmp_path / "one/brief.html").read_text()
 
 
-def test_export_failure_never_publishes_complete_delivery(tmp_path, monkeypatch):
-    import invarlock.report_delivery as module
-    from invarlock.report_delivery import export_client_review
-
-    package = tmp_path / "package"
-    build_client_review(
-        REFERENCE / "evidence", context_path=context(tmp_path), output=package
-    )
+def test_export_failure_never_publishes_complete_delivery(package, monkeypatch):
 
     def interrupted(*args, **kwargs):
         raise RuntimeError("interrupted export")
 
-    monkeypatch.setattr(module, "_print", interrupted)
-    with pytest.raises(RuntimeError, match="interrupted"):
-        export_client_review(
-            package, output=tmp_path / "delivery", browser_module=Path("/unused")
-        )
-    assert not (tmp_path / "delivery").exists()
-    assert not list(tmp_path.glob(".report-delivery-*"))
+    monkeypatch.setattr(report_delivery, "_print", interrupted)
+    assert_export_rejected(package, RuntimeError, "interrupted")
 
 
 def test_private_key_attachment_rejected_and_sensitive_output_not_in_brief(tmp_path):
-    from invarlock.client_review import ClientReviewError
-
     key = tmp_path / "secret.pem"
     key.write_bytes(
         Ed25519PrivateKey.generate().private_bytes(
@@ -93,31 +132,15 @@ def test_private_key_attachment_rejected_and_sensitive_output_not_in_brief(tmp_p
     )
 
 
-def test_stale_delivery_inventory_is_rejected(tmp_path):
-    from invarlock.report_delivery import export_client_review
-
-    package = tmp_path / "package"
-    build_client_review(
-        REFERENCE / "evidence", context_path=context(tmp_path), output=package
-    )
+def test_stale_delivery_inventory_is_rejected(package):
     (package / "brief.html").write_text("changed")
-    with pytest.raises(ValueError, match="stale or incomplete"):
-        export_client_review(
-            package, output=tmp_path / "delivery", browser_module=Path("/unused")
-        )
-    assert not (tmp_path / "delivery").exists()
+    assert_export_rejected(package, ValueError, "stale or incomplete")
 
 
 @pytest.mark.parametrize("paper", ["A4", "Letter"])
 def test_export_publishes_complete_archives_and_preserves_source(
-    tmp_path, monkeypatch, capsys, paper
+    package, tmp_path, monkeypatch, capsys, paper
 ):
-    import invarlock.report_delivery as module
-
-    package = tmp_path / "package"
-    build_client_review(
-        REFERENCE / "evidence", context_path=context(tmp_path), output=package
-    )
     before = inventory(package)
     browser = tmp_path / "browser-module"
 
@@ -131,7 +154,7 @@ def test_export_publishes_complete_archives_and_preserves_source(
         for name in ("brief", "review", "technical-report"):
             (root / f"{name}.pdf").write_bytes(f"fixture PDF: {name}, {paper}".encode())
 
-    monkeypatch.setattr(module.subprocess, "run", render)
+    monkeypatch.setattr(report_delivery.subprocess, "run", render)
     output = tmp_path / "delivery"
     command = Path(__file__).resolve().parents[2] / "examples/client-review/export.py"
     runpy.run_path(str(command))
@@ -172,55 +195,31 @@ def test_export_publishes_complete_archives_and_preserves_source(
 
 
 @pytest.mark.parametrize("name", ["/outside", "../outside", "nested/../../outside"])
-def test_export_rejects_inventory_path_escape_before_rendering(tmp_path, name):
-    from invarlock.report_delivery import export_client_review
-
-    package = tmp_path / "package"
-    build_client_review(
-        REFERENCE / "evidence", context_path=context(tmp_path), output=package
-    )
+def test_export_rejects_inventory_path_escape_before_rendering(package, name):
     path = package / "package-manifest.json"
     manifest = json.loads(path.read_text())
     manifest["files"][name] = "0" * 64
     path.write_text(json.dumps(manifest))
-    with pytest.raises(ValueError, match="unsafe package inventory"):
-        export_client_review(
-            package, output=tmp_path / "delivery", browser_module=Path("/unused")
-        )
-    assert not (tmp_path / "delivery").exists()
-    assert not list(tmp_path.glob(".report-delivery-*"))
+    assert_export_rejected(package, ValueError, "unsafe package inventory")
 
 
 @pytest.mark.parametrize("target", ["staged-package", "source-package"])
 def test_renderer_cannot_publish_after_original_input_changes(
-    tmp_path, monkeypatch, target
+    package, monkeypatch, target
 ):
-    import invarlock.report_delivery as module
-
-    package = tmp_path / "package"
-    build_client_review(
-        REFERENCE / "evidence", context_path=context(tmp_path), output=package
-    )
 
     def render(root, *_args):
         (root / "brief.pdf").write_bytes(b"fixture PDF")
         changed = root if target == "staged-package" else package
         (changed / "brief.html").write_text("modified during rendering")
 
-    monkeypatch.setattr(module, "_print", render)
-    with pytest.raises(ValueError, match="changed during"):
-        module.export_client_review(
-            package, output=tmp_path / "delivery", browser_module=Path("/unused")
-        )
-    assert not (tmp_path / "delivery").exists()
-    assert not list(tmp_path.glob(".report-delivery-*"))
+    monkeypatch.setattr(report_delivery, "_print", render)
+    assert_export_rejected(package, ValueError, "changed during")
 
 
 def test_unsupported_paper_never_creates_a_delivery(tmp_path):
-    from invarlock.report_delivery import export_client_review
-
     with pytest.raises(ValueError, match="supported paper sizes"):
-        export_client_review(
+        report_delivery.export_client_review(
             tmp_path / "missing-package",
             output=tmp_path / "delivery",
             browser_module=Path("/unused"),
