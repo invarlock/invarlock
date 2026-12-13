@@ -6,7 +6,7 @@ from typing import Any
 
 from jsonschema.exceptions import ValidationError
 
-from invarlock._schema_diagnostics import format_schema_error
+from invarlock._schema_diagnostics import field_issue, format_schema_error
 
 
 def check_record_counts(value: Any, name: str, *, max_records: int) -> None:
@@ -28,4 +28,6 @@ def check_record_counts(value: Any, name: str, *, max_records: int) -> None:
 
 
 def format_validation_error(error: ValidationError, name: str) -> str:
+    if "service_identity" in error.absolute_path:
+        return field_issue(error, f"invalid {name}")
     return format_schema_error(error, f"invalid {name}", root="")

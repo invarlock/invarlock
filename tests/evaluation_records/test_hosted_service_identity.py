@@ -304,6 +304,27 @@ def test_descriptor_size_limit_and_standalone_helpers_fail_closed():
             evaluated_subject_digest(run)
 
 
+def _hosted_request(descriptor):
+    source = {
+        "adapter": "jsonl",
+        "source": {"name": "evaluator", "version": "1"},
+        "run_id": "run",
+        "artifact_digest": None,
+        "service_identity": descriptor,
+    }
+    authored = {
+        "format_version": "invarlock/evaluation-request-v2",
+        "execution": {"mode": "captured"},
+        "comparison": {
+            side: {"path": side + ".jsonl", **source}
+            for side in ("baseline", "subject")
+        },
+        "output": {"evidence": "evidence"},
+    }
+    authored["comparison"]["policy"] = "policy.json"
+    return authored, source
+
+
 def test_multiline_declared_configuration_roundtrips_external_request():
     from invarlock.captured_normalization import normalize_captured_request
     from tests.evaluation_comparison.test_likelihood import policy
@@ -315,24 +336,8 @@ def test_multiline_declared_configuration_roundtrips_external_request():
     }
     descriptor["configuration_digest"] = digest(descriptor["configuration"])
     raw = json.dumps(row()).encode()
-    source = {
-        "adapter": "jsonl",
-        "source": {"name": "evaluator", "version": "1"},
-        "run_id": "run",
-        "artifact_digest": None,
-        "service_identity": descriptor,
-    }
+    authored, source = _hosted_request(descriptor)
     run = _parse_run_bytes(raw, **source)
-    authored = {
-        "format_version": "invarlock/evaluation-request-v2",
-        "execution": {"mode": "captured"},
-        "comparison": {
-            side: {"path": side + ".jsonl", **source}
-            for side in ("baseline", "subject")
-        },
-        "output": {"evidence": "evidence"},
-    }
-    authored["comparison"]["policy"] = "policy.json"
     normalized = normalize_captured_request(
         authored, baseline=run, subject=run, policy=policy()
     )
@@ -356,11 +361,34 @@ def test_public_subject_digest_helper_never_falls_back_from_invalid_hosted_ident
         )
 
 
-def test_invalid_service_descriptor_identifies_field_without_repeating_input():
+@pytest.mark.parametrize("entry", ["descriptor", "run", "request", "normalization"])
+def test_invalid_service_descriptor_identifies_field_without_repeating_input(
+    tmp_path, entry
+):
+    from invarlock.captured_normalization import normalize_captured_request
+    from invarlock.core.evaluation_request import (
+        EvaluationRequestError,
+        load_evaluation_request,
+    )
     from invarlock.engine import validate_service_identity
+    from tests.evaluation_comparison.test_likelihood import policy
 
     descriptor = identity()
     descriptor["configuration_digest"] = "private marker"
-    with pytest.raises(EvaluationRecordsError, match="configuration_digest") as caught:
-        validate_service_identity(descriptor)
+    authored, _ = _hosted_request(descriptor)
+    run = hosted()
+    error = EvaluationRequestError if entry == "request" else EvaluationRecordsError
+    with pytest.raises(error, match="configuration_digest") as caught:
+        if entry == "descriptor":
+            validate_service_identity(descriptor)
+        elif entry == "run":
+            _check_run({**run, "service_identity": descriptor})
+        elif entry == "request":
+            path = tmp_path / "request.yaml"
+            path.write_text(json.dumps(authored))
+            load_evaluation_request(path)
+        else:
+            normalize_captured_request(
+                authored, baseline=run, subject=run, policy=policy()
+            )
     assert "private marker" not in str(caught.value)

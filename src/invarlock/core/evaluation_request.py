@@ -20,6 +20,7 @@ import yaml
 from invarlock._schema_diagnostics import (
     MAX_DIAGNOSTIC_CHARS,
     abbreviate,
+    field_issue,
     first_schema_error,
 )
 from invarlock.core.runtime_provider import (
@@ -364,9 +365,12 @@ def _reject_include_directives(value: Any) -> None:
 
 
 def _schema_error_message(error: jsonschema.ValidationError, filename: str) -> str:
+    label = f"request does not match {filename}"
+    if "service_identity" in error.absolute_path:
+        return field_issue(error, label)
     pending = deque([error])
     details: dict[str, None] = {}
-    prefix = f"request does not match {filename}: "
+    prefix = f"{label}: "
     length = len(prefix)
     while pending:
         candidate = pending.popleft()
