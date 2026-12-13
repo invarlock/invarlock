@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   high contrast and request document tags and bookmarks for PDF exports.
 - Open the package and documentation guides with a worked example of a
   change that passed its policy and was declined for release.
+- Clarify which quickstart file records verification and why the standalone
+  comparison report still reminds readers to verify independently.
 
 ## [0.17.5] - 2026-12-12
 
