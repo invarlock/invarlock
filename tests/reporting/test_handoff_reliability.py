@@ -277,14 +277,14 @@ def test_recorded_case_categories_use_retained_scores_and_canonical_missingness(
 
     left = [
         {"id": str(i), "scores": {"quality": v}, "output": "same", "error": None}
-        for i, v in enumerate([0, 1, 1, 0])
+        for i, v in enumerate([0, 1, 1, 0, 0])
     ]
     right = [
         {"id": str(i), "scores": {"quality": v}, "output": "same", "error": None}
-        for i, v in enumerate([1, 0, 1, 0])
+        for i, v in enumerate([1, 0, 1, 0, 2])
     ]
     inputs = {
-        "baseline": {"records": left},
+        "baseline": {"records": left[::-1]},
         "subject": {"records": right},
         "policy": {
             "metrics": [
@@ -299,10 +299,18 @@ def test_recorded_case_categories_use_retained_scores_and_canonical_missingness(
         },
     }
     comparison = {
-        "metrics": [{"name": "quality", "slice": "overall", "missing_ids": ["3"]}]
+        "metrics": [
+            {"name": "quality", "slice": "subset", "missing_ids": ["0"]},
+            {"name": "quality", "slice": "overall", "missing_ids": ["3"]},
+        ]
     }
     text = " ".join(v for _, v in captured_case_readings(inputs, comparison))
-    assert "1 improved, 1 regressed, 1 unchanged, 1 missing" in text
+    assert "2 improved, 1 regressed, 1 unchanged, 1 missing" in text
+    assert (
+        "Record ID 0: retained baseline score 0; retained candidate score 1 score."
+        in text
+    )
+    assert "Record ID 4:" not in text
     assert "Record ID 3: a retained result is missing" in text
 
 

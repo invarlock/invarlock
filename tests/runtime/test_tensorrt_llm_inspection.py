@@ -1,32 +1,26 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
-from _support import (
-    _BACKEND_BUILD_SHA256,
-    _BACKEND_VERSION,
-    _IMAGE_DIGEST,
-    _REQUIRES_POSIX_PINNING,
-    _runtime_inputs,
-    _write_fake_vendor_python,
-)
 
-from invarlock.runtime_providers import (
-    _tensorrt_llm_execution as tensorrt_llm_execution,
-)
 from invarlock.runtime_providers import (
     _tensorrt_llm_inspection as tensorrt_llm_inspection,
 )
-from invarlock.runtime_providers import tensorrt_llm as tensorrt_llm_provider
 from invarlock.runtime_providers import tensorrt_llm_session as tensorrt_llm_session
 from invarlock.runtime_providers.tensorrt_llm import TensorRTLLMProvider
 from invarlock.runtime_providers.tensorrt_llm_session import (
     TensorRTLLMExecutionError,
+)
+from tests.runtime._support import (
+    _BACKEND_BUILD_SHA256,
+    _BACKEND_VERSION,
+    _REQUIRES_POSIX_PINNING,
+    _configure_tensorrt_boundary,
+    _runtime_inputs,
 )
 
 
@@ -34,50 +28,7 @@ from invarlock.runtime_providers.tensorrt_llm_session import (
 def _authenticated_container_boundary(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv("INVARLOCK_RUNTIME_IMAGE_DIGEST", _IMAGE_DIGEST)
-    monkeypatch.setenv("INVARLOCK_RUNTIME_IMAGE", f"invarlock-runtime@{_IMAGE_DIGEST}")
-    monkeypatch.setattr(
-        tensorrt_llm_provider,
-        "strict_container_boundary_present",
-        lambda: True,
-    )
-    vendor_python = tmp_path / "private-vendor-python"
-    _write_fake_vendor_python(vendor_python)
-    monkeypatch.setattr(tensorrt_llm_execution, "_VENDOR_PYTHON", vendor_python)
-    monkeypatch.setattr(
-        tensorrt_llm_execution,
-        "_REQUIRED_EXECUTABLE_OWNER",
-        (os.getuid(), os.getgid()),
-    )
-    monkeypatch.setattr(
-        tensorrt_llm_execution,
-        "_OFFICIAL_RUNNER_PATH",
-        tmp_path / "private-tensorrt-runner",
-        raising=False,
-    )
-    monkeypatch.setattr(
-        tensorrt_llm_execution,
-        "_require_readonly_descriptor",
-        lambda *_args, **_kwargs: None,
-        raising=False,
-    )
-    monkeypatch.setattr(
-        tensorrt_llm_execution,
-        "_descriptor_mount_id",
-        lambda _descriptor: 533,
-        raising=False,
-    )
-    monkeypatch.setattr(
-        tensorrt_llm_execution,
-        "_require_restricted_process_status",
-        lambda: None,
-        raising=False,
-    )
-    monkeypatch.setattr(
-        tensorrt_llm_session,
-        "_require_isolated_network_namespace",
-        lambda: None,
-    )
+    _configure_tensorrt_boundary(monkeypatch, tmp_path)
 
 
 @_REQUIRES_POSIX_PINNING

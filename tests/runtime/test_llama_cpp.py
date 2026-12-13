@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import struct
 import sys
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -37,6 +36,7 @@ from invarlock.runtime_providers.llama_cpp import (
 )
 from invarlock.runtime_providers.llama_cpp_session import LlamaCppExecutionError
 from tests._support_prompt import text_parts
+from tests.runtime._support import _gguf_fixture
 
 _IMAGE_DIGEST = "sha256:" + "a" * 64
 _BACKEND_VERSION = "version: 4242 (test) built with TestCompiler for TestOS"
@@ -78,34 +78,6 @@ def _authenticated_test_container(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(llama_cpp, "strict_container_boundary_present", lambda: True)
     monkeypatch.setattr(llama_cpp, "_require_isolated_network_namespace", lambda: None)
     monkeypatch.setattr(llama_cpp, "_observe_linux_cpu", _authenticated_test_cpu)
-
-
-def _string(value: str) -> bytes:
-    encoded = value.encode("utf-8")
-    return struct.pack("<Q", len(encoded)) + encoded
-
-
-def _metadata(key: str, value_type: int, value: bytes) -> bytes:
-    return _string(key) + struct.pack("<I", value_type) + value
-
-
-def _gguf_fixture() -> bytes:
-    metadata = [
-        _metadata("general.architecture", 8, _string("llama")),
-        _metadata("general.alignment", 4, struct.pack("<I", 32)),
-        _metadata("tokenizer.ggml.model", 8, _string("llama")),
-        _metadata(
-            "tokenizer.ggml.tokens",
-            9,
-            struct.pack("<IQ", 8, 2) + _string("a") + _string("b"),
-        ),
-    ]
-    tensor = _string("token_embd.weight") + struct.pack("<IQQIQ", 2, 2, 2, 0, 0)
-    header = (
-        b"GGUF" + struct.pack("<IQQ", 3, 1, len(metadata)) + b"".join(metadata) + tensor
-    )
-    padding = b"\x00" * ((32 - len(header) % 32) % 32)
-    return header + padding + b"\x00" * 16
 
 
 def _write_fake_llama_completion(path: Path) -> None:

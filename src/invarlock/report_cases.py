@@ -132,15 +132,14 @@ def captured_case_readings(
             "Each example is the first record in stable ID order in its category. Counts cover each overall metric once across the retained pairs. Only recorded scores support per-case quality comparisons here. A different output alone says nothing about quality. See the companion evidence for raw inputs and outputs.",
         )
     ]
+    overall: dict[str, list[str]] = {}
+    for row in comparison["metrics"]:
+        if row["slice"] == "overall":
+            overall.setdefault(row["name"], row["missing_ids"])
     for metric in inputs["policy"]["metrics"]:
         recorded = metric["kind"] == "recorded"
-        missing_ids = set(
-            next(
-                m["missing_ids"]
-                for m in comparison["metrics"]
-                if m["name"] == metric["name"] and m["slice"] == "overall"
-            )
-        )
+        score_key = metric.get("score_key")
+        missing_ids = set(overall[metric["name"]])
         likelihood = metric["kind"] == "normalized_nll_per_utf8_byte"
         categories = (
             ("improved", "regressed", "unchanged", "missing")
@@ -150,36 +149,31 @@ def captured_case_readings(
             else ("output changed", "unchanged", "missing")
         )
         counts = dict.fromkeys(categories, 0)
-        examples: dict[str, str] = {}
-        for key in sorted(baseline):
-            left, right = baseline[key], candidate[key]
-            score_key = metric.get("score_key")
-            missing = key in missing_ids
-            if missing:
+        first: dict[str, str] = {}
+        for key, left in baseline.items():
+            right = candidate[key]
+            if key in missing_ids:
                 category = "missing"
-                detail = "a retained result is missing or errored"
             elif likelihood:
                 category = "paired likelihoods"
-                detail = "both runs retained likelihoods for the reference continuation"
             elif recorded:
                 old, new = left["scores"][score_key], right["scores"][score_key]
-                category = (
-                    "unchanged"
-                    if old == new
-                    else "improved"
-                    if (new > old) == (metric["direction"] == "higher")
-                    else "regressed"
-                )
-                detail = f"retained baseline score {old}; retained candidate score {new} {metric['unit']}"
+                if old == new:
+                    category = "unchanged"
+                elif (new > old) == (metric["direction"] == "higher"):
+                    category = "improved"
+                else:
+                    category = "regressed"
             else:
                 category = (
                     "unchanged"
                     if left["output"] == right["output"]
                     else "output changed"
                 )
-                detail = "retained output comparison only; task-score direction is not inferred"
             counts[category] += 1
-            examples.setdefault(category, f"Record ID {key}: {detail}.")
+            # The smallest ID is independent of input order. Format only those examples.
+            if category not in first or key < first[category]:
+                first[category] = key
         rows.append(
             (
                 f"{metric['name']} case population",
@@ -198,13 +192,23 @@ def captured_case_readings(
                 + " Attempted and excluded totals outside these retained runs are unknown.",
             )
         )
-        rows.extend(
-            (
-                f"{metric['name']}: {category}",
-                examples.get(
-                    category, "No cases in this category in the retained population."
-                ),
-            )
-            for category in categories
-        )
+        for category in categories:
+            label = f"{metric['name']}: {category}"
+            if category not in first:
+                rows.append(
+                    (label, "No cases in this category in the retained population.")
+                )
+                continue
+            key = first[category]
+            if category == "missing":
+                detail = "a retained result is missing or errored"
+            elif likelihood:
+                detail = "both runs retained likelihoods for the reference continuation"
+            elif recorded:
+                old = baseline[key]["scores"][score_key]
+                new = candidate[key]["scores"][score_key]
+                detail = f"retained baseline score {old}; retained candidate score {new} {metric['unit']}"
+            else:
+                detail = "retained output comparison only; task-score direction is not inferred"
+            rows.append((label, f"Record ID {key}: {detail}."))
     return tuple(rows)

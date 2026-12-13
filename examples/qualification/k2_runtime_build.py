@@ -7,10 +7,8 @@ import hashlib
 import io
 import json
 import lzma
-import os
 import re
 import shutil
-import stat
 import subprocess
 import zipfile
 from email.parser import BytesParser
@@ -29,25 +27,8 @@ PIP_WHEEL = "pip-26.2.2-py3-none-any.whl"
 PIP_WHEEL_SHA256 = "fd7f4dfa8190e014013b9f08f3e973f4e4c26ffd179a204895533a7254813a70"
 
 
-def _read(path, limit):
-    descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
-    try:
-        stream = os.fdopen(descriptor, "rb")
-    except BaseException:
-        os.close(descriptor)
-        raise
-    with stream:
-        info = os.fstat(stream.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
-            raise ValueError("build input is not a bounded regular file")
-        data = stream.read(limit + 1)
-    if len(data) > limit:
-        raise ValueError("build input exceeds size bound")
-    return data
-
-
 def _apt_inputs(bundle, expected):
-    manifest = _read(bundle / "deb-artifacts.sha256", 1024 * 1024)
+    manifest = apt.read_input(bundle / "deb-artifacts.sha256", 1024 * 1024)
     if hashlib.sha256(manifest).hexdigest() != expected:
         raise ValueError(
             "OS artifact manifest differs from the independent expected identity"
@@ -64,7 +45,7 @@ def _apt_inputs(bundle, expected):
         key = f"apt/debs/{name}"
         if key in payloads:
             raise ValueError("OS artifact manifest repeats a package path")
-        data = _read(bundle / "debs" / name, 256 * 1024 * 1024)
+        data = apt.read_input(bundle / "debs" / name, 256 * 1024 * 1024)
         total += len(data)
         if (
             total > 2 * 1024 * 1024 * 1024
@@ -92,13 +73,13 @@ def _apt_inputs(bundle, expected):
             "release_sha256"
         ]
     for name, expected_digest in expected_files.items():
-        data = _read(bundle / name, 64 * 1024 * 1024)
+        data = apt.read_input(bundle / name, 64 * 1024 * 1024)
         if hashlib.sha256(data).hexdigest() != expected_digest:
             raise ValueError(
                 "authenticated OS metadata changed before context preparation"
             )
         payloads["apt/" + name] = data
-    payloads["apt/repository-metadata/ubuntu.sources"] = _read(
+    payloads["apt/repository-metadata/ubuntu.sources"] = apt.read_input(
         bundle / "repository-metadata/ubuntu.sources", 65536
     )
     payloads["apt/package-verification.json"] = (
@@ -127,7 +108,7 @@ def _pip_inputs(path, lock):
         raise ValueError(
             "pip bootstrap requires the exact official universal wheel name"
         )
-    wheel = _read(path, 4 * 1024 * 1024)
+    wheel = apt.read_input(path, 4 * 1024 * 1024)
     if hashlib.sha256(wheel).hexdigest() != PIP_WHEEL_SHA256:
         raise ValueError("pip bootstrap wheel identity differs")
     return {
@@ -195,22 +176,22 @@ def prepare(
 ):
     if not re.fullmatch(r"[0-9a-f]{64}", expected_core_wheel):
         raise ValueError("expected core wheel must be an independently supplied SHA256")
-    wheel = _read(core_wheel, 32 * 1024 * 1024)
+    wheel = apt.read_input(core_wheel, 32 * 1024 * 1024)
     if hashlib.sha256(wheel).hexdigest() != expected_core_wheel:
         raise ValueError("candidate core wheel identity differs")
     version = _core_version(core_wheel.name, wheel)
-    lock = _read(LOCK, 1024 * 1024)
+    lock = apt.read_input(LOCK, 1024 * 1024)
     payloads = {
-        "Dockerfile": _read(RUNTIME / "Dockerfile", 65536),
+        "Dockerfile": apt.read_input(RUNTIME / "Dockerfile", 65536),
         "requirements.txt": lock,
-        "native_probe.py": _read(
+        "native_probe.py": apt.read_input(
             ROOT / "examples/qualification/k2_native_probe.py", 65536
         ),
         f"core/{core_wheel.name}": wheel,
-        "os-security-pins.txt": _read(RUNTIME / "os-security-pins.txt", 65536),
+        "os-security-pins.txt": apt.read_input(RUNTIME / "os-security-pins.txt", 65536),
         **_pip_inputs(pip_wheel, lock),
         **expat.prepared_inputs(expat_bundle),
-        "expat/build.py": _read(
+        "expat/build.py": apt.read_input(
             ROOT / "examples/qualification/k2_runtime_expat.py", 65536
         ),
         **_apt_inputs(apt_bundle, expected_apt_manifest),
@@ -221,11 +202,11 @@ def prepare(
         "k2_runtime_apt.py",
         "k2_json_response.py",
     ):
-        payloads[f"preparation/{name}"] = _read(
+        payloads[f"preparation/{name}"] = apt.read_input(
             ROOT / "examples/qualification" / name, 65536
         )
     for relative in ("k2_campaign.py", "k2_producer.py", "k2-horizon/catalog.json"):
-        payloads[f"examples/qualification/{relative}"] = _read(
+        payloads[f"examples/qualification/{relative}"] = apt.read_input(
             ROOT / "examples/qualification" / relative, 1024 * 1024
         )
     catalog = json.loads(payloads["examples/qualification/k2-horizon/catalog.json"])
