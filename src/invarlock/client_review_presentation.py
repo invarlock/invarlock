@@ -64,6 +64,15 @@ h1{font:normal clamp(32px,5vw,56px)/1.08 var(--serif);letter-spacing:-.045em;tex
   main .action strong{margin-bottom:4px;font:600 12px/1.4 var(--mono);letter-spacing:.04em;text-transform:uppercase}
   main .pairs summary{padding:4px 0;text-underline-offset:4px;text-decoration:underline}
   main .pairs details:first-child summary{color:var(--fail)}
+  .pairs .balance{display:block;align-self:center;position:relative;height:9px;width:164px}
+  .balance:before{content:"";position:absolute;left:50%;top:-3px;height:15px;border-left:1px solid var(--ink);z-index:1}
+  .balance i{position:absolute;right:50%;height:100%;background:var(--fail)}
+  .balance i+i{left:50%;right:auto;background:var(--link)}
+  .pairs:has(details[open]) .balance{display:none}
+  @media(max-width:600px){
+    .pairs{justify-content:space-between}
+    .pairs .balance{width:100%;order:-1;margin-top:8px}
+  }
   .recipient+section{padding-top:16px}
 }
 h2{font-size:19px;letter-spacing:-.02em;margin:18px 0 6px}
@@ -86,6 +95,8 @@ nav,.line,.pairs,.tools,.subhead{display:flex;align-items:baseline;flex-wrap:wra
   .single .scores dd{font-size:clamp(31px,3.8vw,42px)}
   .single .plot{--signal:#8af2d0;background:var(--graph);color:white;padding:18px 22px;border-radius:2px}
   .single .plot.outside{--signal:#ffb694}
+  .single .axis{background:#41525f}
+  .single .axis .excluded{background:repeating-linear-gradient(120deg,#674336 0 3px,#93644c 3px 5px)}
   .single .axis .threshold{border-color:#fff}
   .single .axis .origin{border-color:#d2ddeb}
   .single .axis .point{border-color:var(--graph)}
@@ -135,15 +146,18 @@ article{margin:16px 0 20px;font-variant-numeric:tabular-nums}
 .scores dt,.scores small{display:block;font-size:13px;color:var(--muted);font-weight:450;letter-spacing:0}
 .scores dd{font-size:clamp(21px,3vw,31px);font-weight:620;line-height:1.35;letter-spacing:-.03em}
 .scores small{margin-top:2px}
-.plot{display:grid;gap:15px;min-width:0;--signal:var(--accent);font-size:13px}
+.plot{display:grid;gap:12px;min-width:0;--signal:var(--accent);font-size:13px}
 .plot.outside{--signal:var(--fail)}
-.axis{position:relative;height:2px;background:#b9bfd6}
+.axis{position:relative;height:10px;background:#dde1ea}
+.axis .excluded{height:100%;background:repeating-linear-gradient(120deg,#ebc6b7 0 3px,#bf9482 3px 5px)}
 .axis i{display:block;position:absolute;top:50%;transform:translateY(-50%)}
-.axis .threshold{height:18px;border-left:2px solid var(--ink)}
+.axis .threshold{height:22px;z-index:1;border-left:2px solid var(--ink)}
 .axis .origin{height:16px;border-left:1px dashed var(--muted)}
-.axis .interval{background:var(--signal);height:6px;border-radius:4px}
-.axis .point{width:14px;height:14px;transform:translate(-50%,-50%);border:2px solid white;border-radius:50%;background:var(--signal)}
-.plot b,.plot span{position:relative;max-width:100%;width:max-content;line-height:1.2}
+.axis .interval{background:var(--signal);height:100%}
+.axis .point{width:16px;height:16px;transform:translate(-50%,-50%);border:2px solid white;border-radius:50%;background:var(--signal)}
+.plot .labels{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:3px 10px;line-height:1.3}
+.plot .labels:last-child strong{color:var(--signal)}
+.balance{display:none}
 .plot b{color:var(--signal);font-size:16px}
 .text-change{font-size:19px;color:var(--accent);font-weight:620}
 .readout{text-wrap:pretty;font-size:13px;color:#344464}
@@ -305,6 +319,15 @@ def _case_links(metric: MetricView) -> str:
             + "".join(f"<li>{escape(key)}</li>" for key in ids)
             + "</ol></details>"
         )
+    # Give the two counts the same scale, with zero at the midpoint.
+    largest = max(changes.lost, changes.gained)
+    if largest:
+        links.insert(
+            1,
+            '<span class="balance" aria-hidden="true">'
+            f'<i style="width:{changes.lost / largest * 50:.4f}%"></i>'
+            f'<i style="width:{changes.gained / largest * 50:.4f}%"></i></span>',
+        )
     return '<div class="pairs">' + "".join(links) + "</div>"
 
 
@@ -333,29 +356,32 @@ def _change_plot(
     def pct(value: float) -> float:
         return 6 + 88 * ((value - start) / span)
 
-    def anchor(value: float) -> str:
-        # Align the text box proportionally to leave room at both edges.
-        pos = pct(value)
-        return f"left:{pos:.4f}%;transform:translateX(-{pos:.4f}%)"
-
+    minimum = interval.threshold_direction == "minimum"
+    cut = pct(interval.threshold)
+    excluded = (
+        f"left:0;right:{100 - cut:.4f}%" if minimum else f"left:{cut:.4f}%;right:0"
+    )
     origin = (
         f'<i class="origin" style="left:{pct(interval.neutral):.4f}%"></i>'
         if interval.neutral is not None and interval.threshold != interval.neutral
         else ""
     )
-    tone = (
-        "outside"
-        if any(c.reason_id == "change" and c.passed is False for c in metric.checks)
-        else "inside"
+    failed = next(
+        (c for c in metric.checks if c.reason_id == "change" and c.passed is False),
+        None,
     )
-    limit_name = "Minimum" if interval.threshold_direction == "minimum" else "Maximum"
+    tone = "outside" if failed else "inside"
+    limit_name = "Minimum" if minimum else "Maximum"
+    reference = failed.name if failed else " ".join(boundary[0])
     return (
-        f'<div class="plot {tone}"><b style="{anchor(interval.estimate)}">{escape(observation)}</b>'
-        f'<div class="axis" aria-hidden="true">{origin}'
-        f'<i class="threshold" style="left:{pct(interval.threshold):.4f}%"></i>'
+        f'<div class="plot {tone}"><div class="labels"><b>{escape(observation)}</b>'
+        f"<span>{limit_name} {escape(boundary[1][1])}</span></div>"
+        f'<div class="axis" aria-hidden="true"><i class="excluded" style="{excluded}"></i>{origin}'
+        f'<i class="threshold" style="left:{cut:.4f}%"></i>'
         f'<i class="interval" style="left:{pct(interval.lower):.4f}%;width:{pct(interval.upper) - pct(interval.lower):.4f}%"></i>'
         f'<i class="point" style="left:{pct(interval.estimate):.4f}%"></i></div>'
-        f'<span style="{anchor(interval.threshold)}">{limit_name} {escape(boundary[1][1])}</span></div>'
+        f'<div class="labels"><span>{escape(reference)}</span>'
+        f"<strong>{escape(' '.join(boundary[-1]))}</strong></div></div>"
     ), True
 
 
@@ -404,18 +430,22 @@ def _quick_result(metric: MetricView, *, multiple: bool) -> str:
         floor = "An absolute score requirement also applies."
     else:
         floor = "Absolute score requirement unknown."
-    margin = " ".join(boundary[-1]) if boundary else ""
+    margin = " ".join(boundary[-1]) if boundary and not labelled else ""
     checks = []
+    change_failure = False
     for c in metric.checks:
         if c.passed is True:
             continue
-        if c.reason_id == "change" and margin and c.passed is False:
-            checks.append(f"<strong>{e(c.name)}</strong> · {e(margin)}")
+        if c.reason_id == "change" and boundary and c.passed is False:
+            change_failure = True
+            # A labelled plot already names the failed check and its margin.
+            if not labelled:
+                checks.append(f"<strong>{e(c.name)}</strong> · {e(margin)}")
         else:
             checks.append(
                 f"<strong>{e(c.name)}</strong> · {'Unavailable' if c.passed is None else 'Not met'} · {e(c.observed)} · Required {e(c.required)}"
             )
-    if needs_review(metric) and not checks:
+    if needs_review(metric) and not checks and not change_failure:
         checks.append(e(metric.explanation))
     return (
         f'<article><div class="test"><div class="line"><div><strong>{e(label)}</strong>'
@@ -426,8 +456,8 @@ def _quick_result(metric: MetricView, *, multiple: bool) -> str:
         + score("Candidate", metric.candidate, metric.candidate_detail)
         + f'</dl>{plot}</div><p class="readout">{lead}{e(reading)} {e(direction)} {floor}</p>'
         + (
-            f'<p class="readout paper">{e(margin)}</p>'
-            if margin and boundary[-1][0] != "Outside limit"
+            f'<p class="readout">{e(margin)}</p>'
+            if margin and not change_failure
             else ""
         )
         + "".join(f'<p class="exception">{check}</p>' for check in checks)

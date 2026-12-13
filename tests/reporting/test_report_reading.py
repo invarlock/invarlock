@@ -374,6 +374,9 @@ def test_decision_plot_keeps_the_limit_and_falls_back_when_geometry_is_ambiguous
     result = _quick_result(value, multiple=False)
     assert 'class="plot inside"' in result
     assert "Minimum -2 pp" in result and "Change +1 pp" in result
+    assert 'class="excluded" style="left:0;right:94.0000%"' in result
+    assert "Lower bound -1.444 pp" in result
+    assert result.count("Inside limit 0.556 pp") == 1
     assert "No improvement established" in result
 
     near = replace(
@@ -387,6 +390,42 @@ def test_decision_plot_keeps_the_limit_and_falls_back_when_geometry_is_ambiguous
     assert "Failure margin" in result and "-2.0000001" in result
     missing = _quick_result(replace(value, interval=None), multiple=False)
     assert 'class="plot ' not in missing and "No change range is available" in missing
+
+
+def test_maximum_limit_shades_high_values_and_keeps_other_blockers():
+    from invarlock.client_review_presentation import _quick_result
+
+    value = metric(
+        decision="fail",
+        interval=IntervalView(1, 4, 3, 2, "Paired interval", "pp", "maximum", 0),
+        checks=(
+            CheckView("Allowed change", "4", "<= 2", False),
+            CheckView("Minimum count", "400", ">= 500", False),
+        ),
+    )
+    result = _quick_result(value, multiple=False)
+    assert 'class="excluded" style="left:50.0000%;right:0"' in result
+    assert "Maximum +2 pp" in result and "Allowed change" in result
+    assert result.count("Outside limit 2 pp") == 1
+    assert "Minimum count" in result and "Not met" in result
+
+
+@pytest.mark.parametrize(
+    ("lost", "gained", "widths"),
+    [(9, 13, (34.6154, 50)), (5, 0, (50, 0)), (0, 2, (0, 50)), (0, 0, None)],
+)
+def test_match_bars_use_one_scale_for_both_sides(lost, gained, widths):
+    from invarlock.client_review_presentation import _case_links
+    from invarlock.report_presentation import MatchChanges
+
+    result = _case_links(metric(match_changes=MatchChanges(lost, gained)))
+    assert f"{lost} matches lost" in result and f"{gained} matches gained" in result
+    if widths:
+        assert 'class="balance" aria-hidden="true"' in result
+        assert f"width:{widths[0]:.4f}%" in result
+        assert f"width:{widths[1]:.4f}%" in result
+    else:
+        assert 'class="balance"' not in result
 
 
 def test_limit_without_a_neutral_reference_and_zero_span():
