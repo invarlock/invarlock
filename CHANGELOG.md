@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add a policy check page with labeled limits, uncertainty intervals and
+  links to the checks behind each result.
+- Add an interactive comparison of gained and lost literal matches in
+  captured handoffs. Inspect punctuation changes separately. Case IDs are
+  shown by default. Use `--include-scored-answers` with `report --package`
+  to include short answers cleared for sharing.
+
+### Fixed
+
+- Show the interval bound used to calculate how far a failed comparison
+  exceeded its policy limit in the decision brief, full review and policy chart.
+
 ### Changed
 
 - Lead model change reports with the observed difference, uncertainty
@@ -50,12 +64,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Show matches lost and gained in client briefs for complete exact-match
   comparisons when the totals agree with the reported scores. The HTML
   brief lists up to 20 case IDs per group. Markdown shows the counts only.
-- Add a policy check page with labeled limits, uncertainty intervals and
-  links to the checks behind each result.
-- Add an interactive comparison of gained and lost literal matches in
-  captured handoffs. Inspect punctuation changes separately. Case IDs are
-  shown by default. Use `--include-scored-answers` with `report --package`
-  to include short answers cleared for sharing.
 
 ### Fixed
 
