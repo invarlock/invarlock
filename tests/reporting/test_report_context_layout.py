@@ -133,3 +133,23 @@ def test_standalone_opening_prioritizes_outcome_and_assurance_over_empty_context
         assert f'href="#{target}"' in html
         assert html.count(f'id="{target}"') == 1
     assert html.index("Not performed") < html.index("Checked locally")
+
+
+def test_opening_exposes_scores_and_limits_before_optional_explanation(tmp_path):
+    from pathlib import Path
+
+    from invarlock.evidence_reporting import render_evidence
+
+    output = tmp_path / "review.html"
+    pack = (
+        Path(__file__).resolve().parents[2]
+        / "examples/acceptance-handoff/golden/evidence"
+    )
+    render_evidence(pack, html_path=output)
+    html = output.read_text()
+    start = html.index('<dl class="scores-at-a-glance">')
+    end = html.index('<details class="decision-notes">')
+    for label in ("Baseline", "Candidate", "Change", "Lower bound", "Inside limit"):
+        assert label in html[start:end]
+    assert "What was checked" in html[end:]
+    assert html.count('<figure class="boundary ') == 1
