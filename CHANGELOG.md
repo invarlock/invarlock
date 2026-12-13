@@ -67,9 +67,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are concise and the scope is explicit. Show restrictions before exceptions.
 - Improve keyboard focus in high contrast and request document tags and
   bookmarks for PDF exports.
-- Put the offline quickstart and its report preview first on GitHub, PyPI
-  and the documentation home page. Show the 400-case Mistral comparison
-  separately from the 50-case verification example.
+- Start the README and PyPI guide with a complete checkout and a 50-case
+  offline check. Explain the difference between verifying evidence and
+  passing policy beside the output. Preview the report in both guides
+  and on the documentation home page.
+- Show how four extra exact matches hid nine losses in a separate 400-case
+  Mistral review. Expand the animation or download the video to inspect
+  punctuation changes and missed answers.
 - Clarify which quickstart file records verification and why the standalone
   comparison report still reminds readers to verify independently.
 - Skip a second schema check when an evaluation request has no overrides.

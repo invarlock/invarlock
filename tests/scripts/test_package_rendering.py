@@ -21,6 +21,7 @@ def _core_description(version="1.2.3"):
         f'  <img src="{base}/invarlock-logo.svg" alt="InvarLock">\n'
         "</p>\n\n# Release\n\n"
         f"![Report]({base}/quickstart-report.png)\n\n"
+        f"![Demo]({base}/mistral-review.gif)\n\n"
         f"![Workflow]({base}/evaluation-verification-flow.svg)\n"
     )
 
@@ -75,7 +76,7 @@ def test_actual_archive_descriptions_render_images_and_unicode(tmp_path):
     assert "Café" in result
     images = rendering._Images()
     images.feed(result)
-    assert len(images.sources) == 3
+    assert len(images.sources) == 4
     assert all("/v1.2.3/" in source for source in images.sources)
 
 
@@ -92,6 +93,7 @@ def test_original_indented_logo_regression_fails(tmp_path):
         "missing_logo",
         "missing_workflow",
         "missing_report",
+        "missing_demo",
         "wrong_version",
         "wrong_host",
     ],
@@ -106,6 +108,8 @@ def test_missing_or_incorrect_image_sources_fail(tmp_path, change):
         description = "\n".join(
             line for line in description.splitlines() if "![Workflow]" not in line
         )
+    elif change == "missing_demo":
+        description = description.replace("![Demo]", "[Demo]")
     elif change == "missing_report":
         description = description.replace("![Report]", "[Report]")
     elif change == "wrong_version":
