@@ -354,3 +354,13 @@ def test_public_subject_digest_helper_never_falls_back_from_invalid_hosted_ident
         evaluated_subject_digest(
             {"artifact_digest": artifact, "service_identity": identity()}
         )
+
+
+def test_invalid_service_descriptor_identifies_field_without_repeating_input():
+    from invarlock.engine import validate_service_identity
+
+    descriptor = identity()
+    descriptor["configuration_digest"] = "private marker"
+    with pytest.raises(EvaluationRecordsError, match="configuration_digest") as caught:
+        validate_service_identity(descriptor)
+    assert "private marker" not in str(caught.value)

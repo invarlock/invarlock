@@ -8,6 +8,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
+from invarlock._schema_diagnostics import field_issue
 from invarlock.core.scoring import MetricError, validate_configuration
 from invarlock.evaluation_record_contracts.contracts import (
     EvaluationRecordsError,
@@ -57,7 +58,7 @@ def _validate_request(value: dict[str, Any], *, normalized: bool) -> None:
     )
     error = next(Draft202012Validator(schema).iter_errors(value), None)
     if error is not None:
-        raise EvaluationRecordsError(f"invalid captured request: {error.message}")
+        raise EvaluationRecordsError(field_issue(error, "invalid captured request"))
     from invarlock.evaluation_records.identity import validate_service_identity
 
     for side in ("baseline", "subject"):
