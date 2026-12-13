@@ -78,6 +78,14 @@ def test_worked_examples_keep_original_evidence_and_populate_the_review(tmp_path
             'id="decision-checks"'
         )
         html_brief = (destination / "brief.html").read_text()
+        brief_md = (destination / "brief.md").read_text()
+        assert brief_md.index("Recipient verification") < brief_md.index(
+            scenario["decision"]
+        )
+        assert brief_md.index(scenario["decision"]) < brief_md.index(
+            "## Results at a glance"
+        )
+        assert brief_md.count(scenario["decision"]) == 1
         if name == "hosted-pass":
             assert "<summary>9 matches lost</summary>" in html_brief
             assert "<summary>13 matches gained</summary>" in html_brief
@@ -153,6 +161,18 @@ def test_worked_review_context_survives_actual_print(tmp_path, name, paper):
         text=True,
         timeout=60,
     )
+    for filename in (pdf, root / "brief.pdf"):
+        subprocess.run(
+            [
+                pdf_python,
+                "-c",
+                "from pypdf import PdfReader; import sys; doc = PdfReader(sys.argv[1]); "
+                "assert doc.trailer['/Root']['/StructTreeRoot']; assert doc.outline",
+                str(filename),
+            ],
+            check=True,
+            timeout=30,
+        )
     result = subprocess.run(
         [
             pdf_python,

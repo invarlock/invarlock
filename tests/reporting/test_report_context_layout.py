@@ -31,6 +31,11 @@ def test_context_layout_is_optional_and_precedes_results(subjects, context, chan
         assert ("Recorded changes" in output) == changes
         if subjects:
             assert "model-a" in output
+            if render is render_markdown:
+                assert output.index("Recorded policy result") < output.index(
+                    "What was checked"
+                )
+                assert output.index("Not performed") < output.index("model-a")
         if context:
             assert "routing" in output
         if changes:

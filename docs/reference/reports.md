@@ -81,10 +81,11 @@ with the intended readers.
 
 ## Reading a report for a release review
 
-The evidence-only report starts with **Decision context**, including the compared
-identities. When no authored review is provided, intended use, business context,
-decision owner and recommendation are explicitly marked as not supplied. The
-renderer does not infer them from technical provenance or a passing result.
+Start with the **Recorded policy result** and **What was checked**. A passing
+result alone establishes neither recipient acceptance nor release approval.
+Use **Decision context** to identify the compared artifacts and recorded changes.
+When there is no authored review, the report marks missing business context,
+decision owner and recommendation as not supplied.
 
 A client handover supplies that context as separately attributed commentary.
 The shared presentation view can include an `AuthoredReview`: a label, author,
@@ -100,9 +101,13 @@ those fields using clearly labeled fictional organizations and owners around rea
 retained comparisons. Their primary reviews contain completed decisions; missing
 context remains appropriate for evidence-only views and missing-data test cases.
 
-The result heading names the recorded policy result; its explanation states what
-led to it before the chart. A passing description identifies the satisfied interval
-requirements instead of repeating the heading. A failed bound can mean the observed
+For a single metric, read the baseline, candidate and change together. Compare
+the relevant end of the interval with the policy limit. Where the chart explains
+a pass, open **How to read this result** for the full explanation. The test record
+in the full client review opens automatically for unresolved findings and remains
+in the printed review.
+
+A failed bound can mean the observed
 change exceeded the allowance or that uncertainty prevented establishing the
 required result. Too few records, a wide interval or an unmet absolute score
 requirement can also prevent a pass. Judge reports distinguish adverse results

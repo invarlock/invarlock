@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import re
 from dataclasses import dataclass
 from typing import Literal
 
@@ -21,6 +20,7 @@ from invarlock.report_presentation import (
     _tone,
     decision_label,
     escape,
+    markdown_text,
 )
 from invarlock.report_reading import (
     change_boundary,
@@ -137,7 +137,7 @@ details[open]>summary{margin-bottom:10px}
 .score-row strong{text-align:right}.track{height:9px;background:var(--mist)}.bar{display:block;height:100%;background:#76819b}.bar.candidate{background:var(--accent)}
 .score-detail{font-size:12px;font-weight:400;color:var(--muted)}
 pre{padding:14px;background:var(--mist);white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
-.identity{font:11px/1.45 ui-monospace,monospace}
+.identity{font:12px/1.45 ui-monospace,monospace;overflow-wrap:anywhere}
 .identity-block strong{display:block;margin-top:6px}
 .paper{display:none}
 header+nav{margin:-10px 0 22px}
@@ -176,7 +176,12 @@ nav,.tools,.pairs ol,.pairs .scope,.screen-only{display:none!important}
 .entry,.fact-row{grid-template-columns:130px minmax(0,1fr);gap:10px;padding:4px 0;break-inside:avoid}
 .action{font-size:11pt;break-inside:avoid;margin:18px 0}
 .identity-block{margin-top:18px;border-top:1px solid var(--line);padding-top:9px;break-inside:avoid}
-.identity{font-size:7.5pt}.scope,footer{font-size:8.5pt}
+.identity{font-size:8.5pt}.scope,footer{font-size:9pt}
+.identity-block strong{break-after:avoid}
+.test,.record table{border:1px solid var(--line)}
+.record thead{display:table-header-group}
+.record tr,.record caption{break-inside:avoid}
+p,li{widows:2;orphans:2}
 h1,h2,h3,summary{break-after:avoid}
 h3{font-size:11pt;margin:14px 0 5px}
 .record,.basis{break-before:page;margin-top:0}
@@ -584,16 +589,13 @@ def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -
     review = view.review
     assert review is not None
 
-    def clean(value: str) -> str:
-        value = escape(value, quote=False).replace("\n", " ").replace("\r", " ")
-        for ch in "|\\`*[]()":
-            value = value.replace(ch, f"&#{ord(ch)};")
-        return re.sub(r"(?<!\w)_|_(?!\w)", "&#95;", value)
-
+    clean = markdown_text
+    short_decision = len(review.decision) <= 160 and not is_owner_exception(
+        review.decision_state, view.decision
+    )
+    decision = clean(review.decision)
     lines = [
-        f"# {clean(view.title)}",
-        "",
-        "Decision brief",
+        f"# Decision brief · {clean(view.title)}",
         "",
         clean(review.label),
         "",
@@ -605,25 +607,39 @@ def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -
     lines += [
         f"- **{clean(k)}:** {clean(v)}"
         for k, v in content.essentials
-        if k in _STATUS_KEYS or (k.startswith("Result ") and " check:" in k)
+        if k in _STATUS_KEYS
+    ]
+    if short_decision:
+        lines += ["", "## Owner decision", "", decision]
+    requirements = [
+        f"- **{clean(k)}:** {clean(v)}"
+        for k, v in content.essentials
+        if k.startswith("Result ") and " check:" in k
     ]
     if len(view.metrics) == 1:
-        lines += [
+        requirements += [
             f"- **{clean(k)}** {clean(v)}" for k, v in change_boundary(view.metrics[0])
         ]
+    if requirements:
+        lines += ["", "## Requirements", "", *requirements]
     if view.decision_scope:
         lines += ["", clean(view.decision_scope)]
-    lines += ["", "## Intended use and owner decision", ""]
+    lines += [
+        "",
+        "## Scope and conditions"
+        if short_decision
+        else "## Intended use and owner decision",
+        "",
+    ]
     lines += [
         f"- **{clean(k)}:** {clean(v)}"
         for k, v in view.owner_facts
         if k == "Owner decision state"
     ]
     lines += [f"- **{clean(k)}:** {clean(v)}" for k, v in content.conditions]
-    lines += [
-        f"- **Owner decision:** {clean(review.decision)}",
-        f"- **Next action:** {clean(review.next_action)}",
-    ]
+    if not short_decision:
+        lines.append(f"- **Owner decision:** {decision}")
+    lines.append(f"- **Next action:** {clean(review.next_action)}")
     lines += ["", "## Results at a glance", ""]
     if content.more:
         lines += [content.more, ""]

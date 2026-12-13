@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Use shared wording for satisfied, unmet, inconclusive and unavailable
+  policy results across report views.
+- Show the recorded result, relevant bounds, checks and next action in
+  `invarlock report`. Use `--explain` for full detail. Verification errors
+  direct readers to independently approved inputs.
+- Show scores and policy bounds together in single-metric HTML reports.
+  Keep the full explanation available alongside the recorded result.
+- Put recipient status near the owner decision in client reviews and expand
+  unresolved checks. The verification guide distinguishes completed checks
+  without acceptance from verification errors.
+- Align Markdown summaries with the report opening, improve keyboard focus
+  in high contrast, and request document tags and bookmarks for PDF exports.
+
 ## [0.17.5] - 2026-12-12
 
 ### Security

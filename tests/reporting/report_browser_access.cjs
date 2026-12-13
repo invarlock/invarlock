@@ -20,6 +20,9 @@ const assert = require('node:assert/strict');
       assert(await tabs.nth(selected).evaluate(node => node === document.activeElement));
       assert.equal(await page.locator('.metric-group:visible').count(), 1);
     }
+    await page.emulateMedia({ forcedColors: 'active' });
+    assert(await tabs.nth(0).evaluate(node => getComputedStyle(node).outlineStyle !== 'none'));
+    await page.emulateMedia({ forcedColors: 'none' });
     // A finding must reveal and focus its result even when its tab was hidden.
     await page.locator('.findings a[href="#metric-result-3"]').focus();
     await page.keyboard.press('Enter');

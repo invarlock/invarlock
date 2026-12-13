@@ -279,9 +279,11 @@ publish a completed delivery. It never modifies the source package or evidence.
 
 Deliver `delivery.zip` for the full extracted offline package, or `summary.zip`
 for the brief PDF and its inventory only. The summary identifies the withheld
-companion evidence and cannot replay it. PDFs print evidence and snapshot identities
-and omit HTML navigation. The full PDF also includes the review basis when
-supplied and a test record with per-result checks and evidence paths. `delivery-inventory.json` covers the final files and
+companion evidence and cannot replay it. The exporter requests tagged PDFs and
+heading bookmarks from Chromium. Check the reading order in your PDF reader.
+Both PDFs show evidence and snapshot identities and omit HTML navigation.
+The full PDF includes the review basis when supplied and a test record with
+per-result checks and evidence paths. `delivery-inventory.json` covers the final files and
 `print-runtime.json` records browser, Node and paper configuration. Neither an
 inventory nor its containing archive claims to hash itself.
 
