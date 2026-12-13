@@ -27,6 +27,7 @@ from invarlock.report_presentation import (
 from invarlock.report_reading import (
     change_boundary,
     needs_review,
+    observation,
     observed_change,
     range_reading,
     score_caption,
@@ -37,14 +38,30 @@ from invarlock.report_reading import (
 _STYLE = (
     _REVIEW_STYLE
     + """
-:root{color-scheme:light;--ink:#192640;--muted:#526079;--line:#d4dbea;--accent:#4435b7;--mist:#f1f3ff;--pass:#046752;--fail:#aa3724;--teal:var(--accent)}
+:root{--teal:var(--accent)}
 *{box-sizing:border-box}
-body{margin:0;color:var(--ink);background:white;font:16px/1.5 system-ui,sans-serif}
-main{max-width:940px;margin:auto;padding:32px 44px;overflow-wrap:anywhere}
-header.masthead{margin-bottom:26px;font-size:20px}
+body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1024px;margin:auto;padding:32px 44px;overflow-wrap:anywhere}
+header.masthead{margin-bottom:22px;font-size:20px}
 .mark{color:var(--accent)}
 h1,h2,p,dl,dd,figure{margin:0}
-h1{font-size:clamp(30px,4vw,44px);line-height:1.12;font-weight:635;letter-spacing:-.045em;text-wrap:balance}
+h1{font:normal clamp(32px,5vw,56px)/1.08 var(--serif);letter-spacing:-.045em;text-wrap:balance}
+@media screen{
+  main h1+nav{margin:16px 0 26px}
+  main h1~section:not([aria-label]){border-top:1px solid var(--line);margin:22px 0;padding-top:4px}
+  main h1~section:not([aria-label]) p{max-width:72ch}
+  main h1~section:not([aria-label]) pre{color:white;background:var(--graph);line-height:1.65}
+  main .single .scores dd{font-family:var(--serif);font-weight:400;letter-spacing:-.045em}
+  main .single .scores small{font:13px/1.5 system-ui,sans-serif;letter-spacing:0}
+  main .action{padding:14px 0 0;border:0;border-top:1px solid var(--ink)}
+  main .action strong{margin-bottom:4px;font:600 12px/1.4 var(--mono);letter-spacing:.04em;text-transform:uppercase}
+  main .pairs summary{padding:4px 0;text-underline-offset:4px;text-decoration:underline}
+  main .pairs details:first-child summary{color:var(--fail)}
+  main .recipient{border-top:1px solid var(--line);border-bottom:0;padding:12px 0}
+  main .recipient+section{border-top:1px solid var(--ink);padding-top:16px}
+  main .metric-observation{font:normal clamp(23px,3.5vw,33px)/1.15 var(--serif);margin:12px 0;color:var(--accent);letter-spacing:-.02em}
+}
+@media print{.metric-observation{font:12pt/1.2 var(--serif);margin:3pt 0}}
 h2{font-size:19px;letter-spacing:-.02em;margin:18px 0 6px}
 p+p{margin-top:6px}
 a,summary{color:var(--accent);text-underline-offset:4px}
@@ -59,14 +76,14 @@ nav,.line,.pairs,.tools,.subhead{display:flex;align-items:baseline;flex-wrap:wra
   .subhead{margin-bottom:14px}
   .single .test{background:transparent;padding:0;border-radius:0}
   .single .test .line strong{font-size:19px}
-  .single .comparison{background:#192941;color:white;border-radius:6px;padding:21px 24px;gap:32px;font-variant-numeric:tabular-nums}
+  .single .comparison{background:var(--graph);color:white;border-radius:2px;padding:21px 24px;gap:32px;font-variant-numeric:tabular-nums}
   .single .comparison :is(dt,small){color:#d2ddeb}
   .single .comparison dd{font-size:clamp(1.6rem,3vw,2.2rem)}
-  .single .plot{--signal:#82ebcf}
+  .single .plot{--signal:#8af2d0}
   .single .plot.outside{--signal:#ffb694}
   .single .axis .threshold{border-color:#fff}
   .single .axis .origin{border-color:#d2ddeb}
-  .single .axis .point{border-color:#192941}
+  .single .axis .point{border-color:var(--graph)}
   .single .text-change{color:#fff}
   .single .readout{font-size:14px}
   .single .pairs{margin-bottom:0}
@@ -349,6 +366,8 @@ def _quick_result(metric: MetricView, *, multiple: bool) -> str:
             f"<div><dt>{label}</dt><dd>{e(value)}<small>{e(detail)}</small></dd></div>"
         )
 
+    headline = observation(metric) if not multiple else ""
+    lead = f'<p class="metric-observation">{e(headline)}</p>' if headline else ""
     boundary = change_boundary(metric)
     plot, labelled = _change_plot(metric, boundary)
     reading = range_reading(metric, concise=True, include_requirement=not labelled)
@@ -390,7 +409,8 @@ def _quick_result(metric: MetricView, *, multiple: bool) -> str:
         f'<article><div class="test"><div class="line"><div><strong>{e(label)}</strong>'
         f"<small>{e(metric.count_label)} {e(metric.count)}</small></div>"
         f'<b class="{tone}"><span class="paper policy-label">Recorded policy result</span>{heading}</b></div>'
-        '<div class="comparison"><dl class="scores">'
+        + lead
+        + '<div class="comparison"><dl class="scores">'
         + score("Baseline", metric.baseline, metric.baseline_detail)
         + score("Candidate", metric.candidate, metric.candidate_detail)
         + f'</dl>{plot}</div><p class="readout">{e(reading)} {e(direction)} {floor}</p>'
@@ -623,6 +643,11 @@ def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -
         for k, v in content.essentials
         if k in _STATUS_KEYS
     ]
+    if len(view.metrics) == 1 and (lead := observation(view.metrics[0])):
+        lines += [
+            "",
+            f"**{clean(lead)}** {clean(range_reading(view.metrics[0], concise=True, include_requirement=False))}",
+        ]
     if short_decision:
         lines += ["", "## Owner decision", "", decision]
     requirements = [

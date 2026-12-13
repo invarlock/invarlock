@@ -22,7 +22,9 @@ def test_report_opens_with_policy_and_keeps_the_complete_file(tmp_path):
     assert result.stdout.startswith("Recorded policy result: Policy satisfied")
     assert "InvarLock comparison report" in result.stdout
     assert "release approval" in result.stdout
-    assert "Inside limit" in result.stdout
+    lead = "Both scored 50 out of 50."
+    assert result.stdout.index(lead) < result.stdout.index("Inside limit")
+    assert md.read_text().index(lead) < md.read_text().index("Inside limit")
     assert "Next step" in result.stdout
     assert "--explain" in result.stdout
     assert "Evidence identities" not in result.stdout
@@ -85,3 +87,30 @@ def test_narrow_terminal_keeps_each_label_with_its_score():
     out = StringIO()
     print_summary(Console(file=out, width=32), view)
     assert "Baseline 80%\nCandidate 88%\nChange +8 pp" in out.getvalue()
+
+
+def test_captured_terminal_sorts_unresolved_first_without_mutating_records(monkeypatch):
+    from importlib import import_module
+
+    cli = import_module("invarlock.cli.app")
+    out = StringIO()
+    monkeypatch.setattr(cli, "console", Console(file=out, width=80, color_system=None))
+    metrics = tuple(
+        {
+            "name": name,
+            "slice": "overall",
+            "decision": decision,
+            "usable_count": 10,
+            "missing_count": 0,
+            "reasons": [],
+        }
+        for name, decision in (
+            ("Steady", "pass"),
+            ("Adverse", "regression"),
+            ("Sparse", "insufficient_evidence"),
+        )
+    )
+    cli._print_captured_metrics(metrics)
+    result = out.getvalue()
+    assert result.index("Adverse") < result.index("Sparse") < result.index("Steady")
+    assert metrics[0]["name"] == "Steady"

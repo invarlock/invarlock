@@ -12,18 +12,23 @@ from invarlock.report_presentation import (
     decision_label,
     terminal_text,
 )
-from invarlock.report_reading import can_summarize_change, change_boundary, needs_review
+from invarlock.report_reading import (
+    can_summarize_change,
+    change_boundary,
+    needs_review,
+    observation,
+)
 
 
 def print_summary(console: Console, view: ReportView) -> None:
     """Summarize existing facts without deriving acceptance from a score."""
 
-    def line(value: str, *, bold: bool = False) -> None:
+    def line(value: str, *, bold: bool = False, color: str = "") -> None:
         console.print(
             terminal_text(value),
             markup=False,
             highlight=False,
-            style="bold" if bold else None,
+            style=("bold " + color).strip() if bold else color or None,
         )
 
     def comparison(*items: str, bold: bool = False) -> None:
@@ -35,11 +40,11 @@ def print_summary(console: Console, view: ReportView) -> None:
                 line(item, bold=bold)
 
     line(
-        f"Recorded policy result: {decision_label(view.decision)} · {view.title}",
+        f"Recorded policy result: {decision_label(view.decision)}",
         bold=True,
-    )
-    line(
-        "Recipient acceptance and release approval are not established by this report."
+        color={"pass": "cyan", "fail": "red", "regression": "red"}.get(
+            view.decision, "yellow"
+        ),
     )
     if view.decision_scope:
         line(view.decision_scope)
@@ -61,10 +66,14 @@ def print_summary(console: Console, view: ReportView) -> None:
     for index, metric in ordered:
         role = "required" if metric.required else "advisory"
         console.print()
-        line(
-            f"{index}. {metric.display_name} / {metric.display_scope} ({role})",
-            bold=True,
-        )
+        if compact and (lead := observation(metric)):
+            line(lead, bold=True)
+            line(f"{metric.display_name} · {metric.display_scope} ({role})")
+        else:
+            line(
+                f"{index}. {metric.display_name} / {metric.display_scope} ({role})",
+                bold=True,
+            )
         if len(ordered) > 1 or metric.decision != view.decision:
             line(decision_label(metric.decision))
         comparison(
@@ -73,8 +82,11 @@ def print_summary(console: Console, view: ReportView) -> None:
             f"Change {metric.change}",
         )
         line(metric.count_summary or f"{metric.count_label}: {metric.count}")
+        pairs = metric.match_changes
+        if pairs and (pairs.lost or pairs.gained):
+            line(f"Matches lost {pairs.lost:,}   Gained {pairs.gained:,}")
         if metric.interval:
-            line(_interval_summary(metric.interval))
+            line(_interval_summary(metric.interval, compact=compact))
         boundary = change_boundary(metric)
         if boundary:
             comparison(*(f"{label}: {value}" for label, value in boundary), bold=True)
@@ -102,11 +114,14 @@ def print_summary(console: Console, view: ReportView) -> None:
             )
     console.print()
     line(f"Next step: {_review_action(view)}", bold=True)
-    line("Use --explain for the full report and evidence bindings.")
+    line("Use --explain for checks, methods and evidence bindings.")
     console.print()
+    line(view.title, bold=True)
+    line("This report grants no recipient acceptance or release approval.")
     for label, value in view.assurance:
+        if compact and label in {"Pack format", "Recorded policy result"}:
+            continue
         line(f"{label}: {value}")
     for label, value in view.identity:
         if label in {"Comparison", "Evidence signer"}:
-            line(f"{label}:")
-            line(value)
+            comparison(f"{label}:", value)

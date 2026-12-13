@@ -161,6 +161,10 @@ def test_opening_exposes_scores_and_limits_before_optional_explanation(tmp_path)
         assert label in html[start:end]
     assert "What was checked" in html[end:]
     assert html.count('<figure class="boundary ') == 1
+    assert html.index("Both scored 50 out of 50.") < start
+    assert "This alone does not establish" not in html
+    assert "Recipient" in html or "recipient" in html
+    assert "release" in html[:start]
 
 
 @pytest.mark.parametrize("appendix", [False, True])
@@ -199,6 +203,9 @@ def test_only_passed_checks_are_folded_and_all_values_remain_available(appendix)
     assert "<summary>Passed checks (1)</summary>" in passed
     assert "Pair count</th>" in passed.split("</details>")[0]
     assert html.count('id="decision-checks"') == int(appendix)
+    if appendix:
+        assert "1 of 3 checks passed · 1 failed · 1 unavailable" in visible
+        assert visible.index("1 unavailable") < visible.index('href="#decision-checks"')
 
 
 def test_only_a_fully_explained_change_failure_can_fold_its_score_narrative():

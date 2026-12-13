@@ -568,7 +568,11 @@ required values and the signed receipt location. Diagnostic text is rendered
 literally, including brackets in signer fingerprints and paths.
 
 `report` opens with the recorded policy result, then shows the metrics, checks
-that need attention and a next step. Use `--explain` for the full terminal
+that need attention and a next step. For a single supported comparison, the
+opening describes the observed difference. Match counts can move in both
+directions even when accuracy stays the same. A loss increase is worse.
+The interval and the configured limit explain the change check. Other
+requirements can still prevent a pass. Use `--explain` for the full terminal
 report with detailed evidence bindings. Selecting cases with `--case-id`
 also keeps the detailed presentation. The concise terminal view does not
 shorten exported Markdown, HTML or JUnit files. A successful render says

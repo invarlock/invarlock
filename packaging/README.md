@@ -6,7 +6,7 @@
     />
 </p>
 
-<p align="center"><strong>The score went up. Would you ship it?</strong></p>
+<p align="center"><strong>A model passed at 6% accuracy. Would you ship it?</strong></p>
 
 <p align="center">
   <a href="https://github.com/invarlock/invarlock/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/invarlock/invarlock/ci.yml?branch=main&label=CI&logo=github&labelColor=18150f" /></a>
@@ -16,17 +16,18 @@
   <a href="https://www.python.org/downloads/release/python-3120/"><img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-1f3a7a?logo=python&logoColor=f4efe3&labelColor=18150f" /></a>
 </p>
 
-**InvarLock checks whether a model, prompt or runtime change meets your
-release criteria.** Compare it with a baseline on the same test cases.
-Reviewers can verify the signed evidence offline without your API keys
-or another model run.
+**InvarLock compares a model, prompt or runtime change against your release
+criteria.** Reviewers can check the signed evidence offline without your API
+keys or another model run.
 
-In a [Mistral comparison](https://github.com/invarlock/invarlock/blob/v0.17.5/examples/hosted-service/references/mistral-7b-http/README.md),
-exact matches rose from 20 to 24 out of 400. The new model **gained 13 matches
-and lost 9**. It passed at 6% under a policy that limited regressions but set
-no minimum score. In the
-[worked review](https://github.com/invarlock/invarlock/blob/v0.17.5/examples/client-review/README.md), the fictional release owner
-declined to ship.
+| [Mistral comparison](https://github.com/invarlock/invarlock/blob/v0.17.5/examples/hosted-service/references/mistral-7b-http/README.md) | Baseline | Candidate | Change |
+| --- | ---: | ---: | ---: |
+| Exact matches | 20 / 400 | 24 / 400 | 13 gained, 9 lost |
+| Accuracy | 5% | 6% | +1 percentage point |
+
+The policy limited regressions but set no minimum accuracy. The change passed.
+In the [worked review](https://github.com/invarlock/invarlock/blob/v0.17.5/examples/client-review/README.md), the fictional owner
+accepted a rehearsal and declined release.
 
 ## Quickstart
 

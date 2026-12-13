@@ -448,3 +448,92 @@ def test_empty_review_and_missing_check_details_preserve_uncertainty_and_scope()
     assert "No individual checks supplied." in full
     assert "No change range is available" in full
     assert "Policy satisfied" not in full
+
+
+@pytest.mark.parametrize(
+    ("lost", "gained", "expected"),
+    [
+        (9, 13, "4 more matches."),
+        (2, 1, "1 fewer match."),
+        (2, 2, "The match count held steady."),
+    ],
+)
+def test_describe_observed_turnover_without_claiming_improvement(
+    lost, gained, expected
+):
+    from invarlock.report_presentation import MatchChanges
+    from invarlock.report_reading import observation
+
+    value = metric(
+        scores=ScoreView("accuracy", 0.05, (20 + gained - lost) / 400, "higher"),
+        interval=IntervalView(
+            -1.444,
+            3.526,
+            (gained - lost) / 4,
+            -2,
+            "Paired interval",
+            "pp",
+            "minimum",
+            0,
+        ),
+        checks=(CheckView("Allowed change", "-1.444", ">= -2", True),),
+        match_changes=MatchChanges(lost, gained),
+    )
+    assert observation(value) == expected
+    assert observation(replace(value, checks=())) == ""
+    assert observation(replace(value, scores=None)) == ""
+    assert (
+        observation(replace(value, scores=ScoreView("rubric", 0.5, 0.7, "higher")))
+        == ""
+    )
+    assert (
+        observation(replace(value, scores=ScoreView("accuracy", 0.5, None, "higher")))
+        == ""
+    )
+
+
+@pytest.mark.parametrize(
+    ("estimate", "expected"),
+    [
+        (1.08, "Prediction loss rose 8%."),
+        (0.95, "Prediction loss fell 5%."),
+        (1, "No change in measured loss."),
+        (-1, ""),
+    ],
+)
+def test_loss_reading_requires_a_relative_scale(estimate, expected):
+    from invarlock.report_reading import observation
+
+    interval = IntervalView(
+        0.92, 1.09, estimate, 1.05, "Resampling interval", "ratio", "maximum", 1
+    )
+    value = metric(
+        scores=ScoreView("loss", 0.5, 0.5 * estimate, "lower"),
+        interval=interval,
+        checks=(CheckView("Maximum NLL ratio", "1.09", "<= 1.05", False),),
+    )
+    assert observation(value) == expected
+    assert observation(replace(value, interval=replace(interval, neutral=None))) == ""
+
+
+@pytest.mark.parametrize(
+    ("estimate", "expected"),
+    [
+        (1, "Accuracy rose 1 pp."),
+        (-0.3, "Accuracy fell 0.3 pp."),
+        (0, "No change in measured accuracy."),
+    ],
+)
+def test_accuracy_headline_never_infers_match_totals_from_displayed_percentages(
+    estimate, expected
+):
+    from invarlock.report_reading import observation
+
+    value = metric(
+        scores=ScoreView("accuracy", 0.05, 0.05 + estimate / 100, "higher"),
+        interval=IntervalView(
+            -1.44, 3.53, estimate, -2, "Paired interval", "pp", "minimum", 0
+        ),
+        checks=(CheckView("Allowed change", "-1.44", ">= -2", True),),
+    )
+    assert observation(value) == expected

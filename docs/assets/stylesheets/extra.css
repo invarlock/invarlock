@@ -1,13 +1,13 @@
 :root {
-  --invarlock-pine: #172b25;
-  --invarlock-pine-deep: #0d1714;
-  --invarlock-cream: #f3eadc;
-  --invarlock-structure: #33453d;
+  --invarlock-pine: #142631;
+  --invarlock-pine-deep: #0d1922;
+  --invarlock-cream: #fcf9f3;
+  --invarlock-structure: #3a4d59;
   --invarlock-muted: #8a9a90;
-  --invarlock-teal: #5fcaac;
+  --invarlock-teal: #8af2d0;
   --invarlock-teal-deep: #0f7669;
-  --invarlock-copper: #b56a3d;
-  --invarlock-focus-ring: rgba(95, 202, 172, 0.48);
+  --invarlock-copper: #ffbc83;
+  --invarlock-focus-ring: #8af2d0;
 }
 
 [data-md-color-scheme="slate"] {
@@ -25,18 +25,18 @@
   --md-code-hl-name-color: var(--invarlock-cream);
   --md-code-hl-string-color: var(--invarlock-teal);
   --md-footer-bg-color: var(--invarlock-pine);
-  --md-footer-bg-color--dark: #09110f;
-  --md-admonition-bg-color: rgba(23, 43, 37, 0.78);
+  --md-footer-bg-color--dark: #0a141c;
+  --md-admonition-bg-color: rgba(20, 38, 49, 0.8);
 }
 
 body {
   color: var(--invarlock-cream);
-  background: linear-gradient(180deg, var(--invarlock-pine) 0%, var(--invarlock-pine-deep) 22rem);
+  background: var(--invarlock-pine-deep);
 }
 
 .md-header,
 .md-tabs {
-  background: linear-gradient(90deg, var(--invarlock-pine), var(--invarlock-pine-deep));
+  background: var(--invarlock-pine);
   border-bottom: 1px solid var(--invarlock-structure);
   box-shadow: none;
 }
@@ -92,6 +92,8 @@ body {
 
 .md-typeset h1 {
   border-bottom: 1px solid var(--invarlock-structure);
+  font: normal clamp(1.7rem, 4vw, 2.25rem)/1.12 Georgia, serif;
+  letter-spacing: -0.035em;
   padding-bottom: 0.4rem;
 }
 
@@ -171,65 +173,78 @@ mark {
 
 .invarlock-hero {
   border-bottom: 1px solid var(--invarlock-structure);
-  margin: 0 0 2.2rem;
-  padding: 1.2rem 0 2.1rem;
-  text-align: center;
+  margin-bottom: 1.75rem;
+  padding: 0 0 1.25rem;
 }
 
-.invarlock-hero__mark {
-  display: block;
-  height: auto;
-  margin: 0 auto 1.2rem;
-  max-width: min(31rem, 82%);
+.invarlock-hero .invarlock-hero__kicker {
+  color: var(--invarlock-teal);
+  font: 600 0.65rem/1.5 ui-monospace, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .invarlock-hero h1 {
   border: 0;
-  font-size: clamp(2rem, 5vw, 3rem);
-  letter-spacing: -0.045em;
-  line-height: 1.05;
-  margin: 0 auto 0.8rem;
-  max-width: 22ch;
+  font-size: clamp(1.85rem, 4.4vw, 2.75rem);
+  margin: 0.4rem 0 1.05rem;
   padding: 0;
+  text-wrap: balance;
 }
 
-.invarlock-hero__kicker {
-  color: var(--invarlock-teal);
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.15em;
-  margin-bottom: 0.7rem;
-  text-transform: uppercase;
+.invarlock-example {
+  background: var(--invarlock-cream);
+  color: #231f25;
+  padding: clamp(0.7rem, 3vw, 1.2rem);
 }
 
-.invarlock-hero__lead {
-  color: var(--md-default-fg-color--light);
-  font-size: 1.05rem;
-  line-height: 1.65;
-  margin: 0 auto 1.35rem;
-  max-width: 50rem;
+.md-typeset .invarlock-example dl {
+  display: grid;
+  gap: 0.35rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
-.invarlock-hero__actions {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.7rem;
-  justify-content: center;
+.md-typeset .invarlock-example dt {
+  font-size: 0.66rem;
+  font-weight: 550;
+  margin: 0;
+}
+
+.md-typeset .invarlock-example dd {
+  font: normal clamp(1.4rem, 4vw, 2.1rem)/1.25 Georgia, serif;
+  margin: 0.2rem 0 0;
+}
+
+.invarlock-example dl div:last-child dd {
+  color: #942640;
+}
+
+.md-typeset .invarlock-example p {
+  border-top: 1px solid #d9cfc6;
+  font-size: 0.72rem;
+  margin: 0.6rem 0 0;
+  padding-top: 0.55rem;
+}
+
+.invarlock-hero__actions a {
+  display: inline-block;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.19em;
 }
 
 .invarlock-path-grid {
   display: grid;
-  gap: 1rem;
+  gap: 0.6rem 1.6rem;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin: 1.25rem 0 2rem;
 }
 
 .invarlock-path {
-  background: linear-gradient(145deg, rgba(23, 43, 37, 0.88), rgba(13, 23, 20, 0.9));
-  border: 1px solid var(--invarlock-structure);
-  border-radius: 0.7rem;
-  padding: 1.2rem 1.25rem;
+  border-top: 1px solid var(--invarlock-structure);
+  padding: 0.8rem 0;
 }
 
 .invarlock-path h3 {

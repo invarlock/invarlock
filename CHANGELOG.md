@@ -9,21 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Use shared wording for satisfied, unmet, inconclusive and unavailable
-  policy results across report views.
-- Group scores and limits by terminal width in `invarlock report`. Show
-  the result and next action without repeating a simple comparison in
-  prose. Use `--explain` for full detail. Verification errors direct
-  readers to independently approved inputs.
-- Show scores, policy bounds and the next action together in single-metric
-  HTML reports. Keep failed and unresolved checks visible. Expand passed
-  checks and comparison details on demand or print them with the report.
-- Put recipient status near the owner decision in client reviews. Show
-  the measured bound, requirement and gap together in the technical
-  appendix. The verification guide distinguishes completed checks without
-  acceptance from verification errors.
-- Align Markdown summaries with the report opening, improve keyboard focus
-  in high contrast, and request document tags and bookmarks for PDF exports.
+- Lead model change reports with the observed difference, uncertainty
+  interval and distance to the policy limit. Keep unresolved checks visible
+  and let readers expand passed checks or print them with the report.
+- Separate the owner's decision, recorded policy result and recipient
+  verification in client briefs, detailed reviews and verification guides.
+  Show gains and losses together when paired match counts are available.
+- Surface unresolved captured results first in the terminal. Group scores
+  and bounds by available width and use `--explain` for the full comparison.
+  Help and verification errors point to the next command or missing inputs.
+- Align Markdown, HTML and printable reports. Improve keyboard focus in
+  high contrast and request document tags and bookmarks for PDF exports.
+- Open the package and documentation guides with a worked example of a
+  change that passed its policy and was declined for release.
 
 ## [0.17.5] - 2026-12-12
 

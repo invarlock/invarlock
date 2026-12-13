@@ -254,6 +254,43 @@ def observed_change(metric: MetricView) -> str:
     return metric.change
 
 
+def observation(metric: MetricView) -> str:
+    """Describe one observed effect. Never infer a verdict from rounded scores."""
+    scores, interval = metric.scores, metric.interval
+    if (
+        not scores
+        or not interval
+        or score_scale(metric) is None
+        or not change_boundary(metric)
+    ):
+        return ""
+    if scores.kind == "loss" and interval.unit == "ratio" and interval.neutral == 1:
+        delta = (interval.estimate - 1) * 100
+        if not math.isfinite(delta) or interval.estimate < 0:
+            return ""
+        if not delta:
+            return "No change in measured loss."
+        verb = "rose" if delta > 0 else "fell"
+        return f"Prediction loss {verb} {abs(delta):.3g}%."
+    if scores.kind != "accuracy" or interval.unit != "pp" or interval.neutral != 0:
+        return ""
+    pairs = metric.match_changes
+    if pairs:
+        net = pairs.gained - pairs.lost
+        if net:
+            direction = "more" if net > 0 else "fewer"
+            noun = "match" if abs(net) == 1 else "matches"
+            return f"{abs(net):,} {direction} {noun}."
+        if pairs.lost:
+            return "The match count held steady."
+        if scores.baseline == scores.candidate == 1:
+            return f"Both scored {metric.count} out of {metric.count}."
+    if not interval.estimate:
+        return "No change in measured accuracy."
+    verb = "rose" if interval.estimate > 0 else "fell"
+    return f"Accuracy {verb} {abs(interval.estimate):.4g} pp."
+
+
 def check_reason(name: str) -> str:
     """Translate legacy display labels once, before deriving guidance."""
     return {

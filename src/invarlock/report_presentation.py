@@ -413,23 +413,20 @@ _UNAVAILABLE = _PolicyOutcome(
 )
 _UNMET = _PolicyOutcome(
     "Policy not met",
-    "The comparison did not meet its recorded requirements. The detailed checks "
-    "explain whether scores, uncertainty or missing results prevented a pass.",
+    "Inspect the unmet checks before considering release.",
     "fail",
 )
 _POLICY_OUTCOMES = {
     "pass": _PolicyOutcome(
         "Policy satisfied",
-        "The comparison passed its recorded checks. This alone does not establish "
-        "an improvement or suitability for release.",
+        "The recorded checks passed. Release approval is separate.",
         "pass",
     ),
     "fail": _UNMET,
     "regression": _UNMET,
     "insufficient_evidence": _PolicyOutcome(
         "More evidence needed",
-        "The available evidence is insufficient to meet the recorded requirements. "
-        "More evidence is needed before drawing a conclusion.",
+        "The recorded evidence cannot support a conclusion yet.",
         "insufficient",
     ),
 }
@@ -686,6 +683,35 @@ def _interval(view: IntervalView) -> str:
 
 
 _REVIEW_STYLE = """
+:root{color-scheme:light;--ink:#231f25;--muted:#62585a;--line:#d9cfc6;--paper:#fcf9f3;--canvas:var(--paper);
+  --accent:#942640;--mist:#f3eee7;--pass:#00634c;--fail:#a22d1b;--graph:#10212c;
+  --signal:#8af2d0;--limit:#ffbc83;--faint:#c0d3dd;--link:#204e94;
+  --serif:Georgia,"Times New Roman",serif;--mono:ui-monospace,monospace
+}
+@media screen{
+  .masthead .mark{color:var(--accent)}
+  main .masthead .family{font:12px/1.45 var(--mono);letter-spacing:.045em;text-transform:uppercase}
+  main .masthead{padding-bottom:16px;border-bottom:1px solid var(--ink)}
+  main a,main summary{color:var(--link);text-underline-offset:.22em}
+  main thead{background:#eaf0f9;color:#182f52}
+  table{font-variant-numeric:tabular-nums}
+  main td:last-child{font-weight:650}
+  main .checks-table tr:has(.check-fail){background:#fff0e5}
+  main .checks-table tr:has(.check-unknown){background:#fff5cc}
+  .opening-comparison{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:4%;align-items:center;margin:14px 0}
+  .opening-comparison>div:only-child{grid-column:1/-1}
+  .observation{font:normal clamp(2rem,3.75vw,3.7rem)/1.05 var(--serif);letter-spacing:-.045em;text-wrap:balance;margin:0 0 20px}
+  .turnover{font-weight:600;color:var(--accent)}
+}
+@media screen and (max-width:850px){
+  .opening-comparison{grid-template-columns:minmax(0,1fr);gap:4px}
+  .observation{font-size:clamp(2rem,8vw,2.85rem);margin-bottom:12px}
+  main .masthead .family{font-size:11px}
+}
+@media print{
+  .observation{font:18pt/1.1 var(--serif);margin:6pt 0}
+  .turnover{font-size:10pt}
+}
 @media screen{
   main :is(a,button,summary,[tabindex]):focus-visible{outline:3px solid currentColor;outline-offset:4px}
   main :is(summary,button,nav a){min-height:24px;scroll-margin-block:1.5rem}
@@ -703,7 +729,8 @@ _REVIEW_STYLE = """
 nav.package{display:flex;flex-wrap:wrap;gap:6px 20px;padding:14px 0;margin:0 0 24px;border-bottom:1px solid var(--line);font-size:13px}
 nav.package a{color:var(--muted);text-decoration:none}
 nav.package a:hover,nav.package a:focus-visible{text-decoration:underline;color:var(--teal)}
-.boundary{--graph:#123b39;--signal:#83e4cc;--limit:#ffc38e;--faint:#d2e4e0;background:var(--graph);color:white;padding:20px 24px;border-radius:10px;margin:18px 0;break-inside:avoid;font-variant-numeric:tabular-nums;line-height:1.35}
+.boundary.outside{--signal:var(--limit)}
+.boundary{background:var(--graph);color:white;padding:20px 24px;border-radius:2px;margin:18px 0;break-inside:avoid;font-variant-numeric:tabular-nums;line-height:1.35}
 .boundary figcaption{display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:space-between;font-size:13px;overflow-wrap:anywhere}
 .boundary figcaption span{color:var(--faint)}
 .boundary-track{position:relative;height:36px;margin:16px 0;background:linear-gradient(#ffffff38,#ffffff38) center/100% 1px no-repeat}
@@ -822,23 +849,21 @@ _CSS = (
     _REVIEW_STYLE
     + """
 .allowed-key{width:16px;height:10px;background:var(--allowed);border:1px solid var(--neutral)}
-:root{color-scheme:light;--ink:#172b25;--muted:#52665d;--line:#d5ded8;--paper:#fff;--canvas:#edf2f3;--teal:#0f7669;--red:#9b3542;--amber:#826219;--range:#315b91;--allowed:#edf4ed;--neutral:#7b8779}
+:root{--teal:var(--pass);--red:var(--fail);--amber:#826219;--range:#315b91;--allowed:#edf4ed;--neutral:#7b8779}
 *{box-sizing:border-box}
 body{margin:0;background:var(--canvas);color:var(--ink);font:15px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-a{color:#145d7b}main{max-width:1120px;margin:32px auto;background:var(--paper);padding:36px 48px 48px;box-shadow:0 8px 40px #20251f08}
+a{color:#145d7b}main{max-width:1120px;margin:0 auto;background:var(--paper);padding:32px 48px 48px}
 h1,h2,h3,h4,h5,p{margin-top:0}h1,h2,h3,h4,h5,p,li,dd{overflow-wrap:anywhere}h1{font-size:36px;line-height:1.15;letter-spacing:-.03em;margin-bottom:14px}h2{font-size:18px;line-height:1.3;letter-spacing:-.02em;margin-bottom:0}h3,h4{font-size:20px;line-height:1.3;margin-bottom:10px}
-.hero{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr);gap:32px;margin:22px 0 18px;border-top:1px solid var(--line);padding-top:22px}
+.hero{margin:18px 0 26px;border-top:1px solid var(--line);padding-top:22px}
 .hero .verdict h2{color:var(--teal)}.hero.fail .verdict h2{color:var(--red)}.hero.insufficient .verdict h2{color:var(--amber)}.hero.unavailable .verdict h2{color:var(--muted)}
-.verdict{min-width:0}.decision-summary{max-width:65ch;margin-bottom:0;overflow-wrap:anywhere;font-size:16px;color:var(--muted)}.decision-summary strong{color:var(--ink);font-weight:650}.hero .eyebrow{margin-bottom:10px}
-.assurance{min-width:0;border-left:1px solid var(--line);padding-left:22px}.assurance h2{font-size:13px;margin:0 0 10px;color:var(--muted)}.assurance dl{margin:0}.assurance dl>div{display:grid;grid-template-columns:minmax(90px,1fr) minmax(0,1.8fr);gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:12px}.assurance dl>div:last-child{border:0}.assurance dt{color:var(--muted)}.assurance dd{margin:0;overflow-wrap:anywhere}.next-steps{margin-top:22px}
+.verdict{min-width:0}.decision-summary{max-width:65ch;margin-bottom:0;overflow-wrap:anywhere;font-size:16px;color:var(--muted)}.decision-summary strong{color:var(--ink);font-weight:650}
+.assurance{min-width:0}.assurance h2{font-size:13px;margin:0 0 10px;color:var(--muted)}.assurance dl{margin:0}.assurance dl>div{padding:8px 0;border-bottom:1px solid var(--line);font-size:12px}.assurance dl>div:last-child{border:0}.assurance dt{color:var(--muted)}.assurance dd{margin:0;overflow-wrap:anywhere}.next-steps{margin-top:22px}
 .eyebrow{margin-bottom:10px}
 .eyebrow{font-size:13px;font-weight:550;color:var(--muted)}
-.summary-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.pill{font-size:13px;font-weight:650;padding:4px 10px;border-radius:6px;background:#eef3f6;color:var(--muted)}
 .badge{display:inline-block;font-size:13px;font-weight:700;border:1px solid currentColor;border-radius:5px;padding:2px 8px;white-space:nowrap}
 .pass .badge,.badge.pass{color:var(--teal);background:#eef8f4}.fail .badge,.badge.fail{color:var(--red);background:#fff1f2}.insufficient .badge,.badge.insufficient{color:var(--amber);background:#fff8e6}
 .panel,.metric{border-top:1px solid var(--line);padding:20px 0}.panel{margin:14px 0}.panel h2{font-size:20px;margin-bottom:12px}.metric{margin-bottom:24px}
 .section-heading{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin:24px 0 12px}.section-heading p{font-size:13px;color:var(--muted);margin:0}
-.subjects{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:0}.subjects div{min-width:0}.subjects dt{font-size:13px;font-weight:650;color:var(--muted)}.subjects dd{margin:3px 0 0;overflow-wrap:anywhere}
 .comparison-table{table-layout:fixed;margin-top:0}.comparison-table th:first-child{width:23%}.comparison-table td{width:38.5%;overflow-wrap:anywhere}.comparison-table .different{background:#edf6f4}.side-label{display:none}.different-label{display:block;font-size:12px;font-weight:400;color:#315e76}
 .shared-context{border:0;border-top:1px solid var(--line);border-radius:0;margin:12px 0 0;background:transparent}.shared-context summary{padding:12px 0}.shared-context .detail-content{padding:0}
 .context-list{display:grid;grid-template-columns:minmax(120px,1fr) 3fr;gap:8px 18px;margin:0}.context-list dt{font-weight:650;font-size:13px}.context-list dd{margin:0;overflow-wrap:anywhere;font-size:14px}
@@ -850,19 +875,19 @@ h1,h2,h3,h4,h5,p{margin-top:0}h1,h2,h3,h4,h5,p,li,dd{overflow-wrap:anywhere}h1{f
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px;margin-top:16px}caption{text-align:left;font-weight:650;padding:0 0 8px}th{text-align:left;color:var(--muted);font-size:13px;font-weight:650}th,td{padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:top}th:first-child,td:first-child{padding-left:0}td:last-child,th:last-child{padding-right:0}tbody tr:last-child td,tbody tr:last-child th{border-bottom:0}
 .interval-reading{margin:18px 0;font-size:14px}.interval-reading h4,.interval-reading h5{font-size:14px;margin:0 0 10px}.interval-reading dl{display:grid;grid-template-columns:100px minmax(0,1fr);gap:10px 16px;margin:0}.interval-reading dt{font-weight:650}.interval-reading dd{margin:0;color:var(--muted)}.interval-basis{margin:16px 0}.interval-basis p{font-size:14px;line-height:1.6}@media(max-width:600px){.interval-reading dl{grid-template-columns:1fr;gap:5px}.interval-reading dd+dt{margin-top:8px}}
 .check-label{display:none}.context-heading{font-size:14px;margin:14px 0 8px}.checks-table td{white-space:normal;overflow-wrap:anywhere}.checks-table td:last-child{white-space:nowrap;overflow-wrap:normal}.checks-table th[scope="row"]{width:48%}.check-detail{display:block;font-size:13px;font-weight:400;margin-top:4px;color:var(--muted)}.check-fail{color:var(--red);font-weight:650}.check-pass{color:var(--teal)}.check-unknown{color:var(--amber)}.notes{font-size:13px;color:var(--muted);padding-left:20px;margin-bottom:0}.notes li+li{margin-top:6px}
-.columns{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:24px}.panel dl{margin:0}.panel dt{font-size:13px;font-weight:650;margin-top:10px}.panel dt:first-child{margin-top:0}.panel dd{margin:3px 0 0;color:var(--muted);font-size:14px;overflow-wrap:anywhere}.panel ol,.panel ul{padding-left:20px;font-size:14px;margin:0}.panel li+li{margin-top:8px}
+.panel dl{margin:0}.panel dt{font-size:13px;font-weight:650;margin-top:10px}.panel dt:first-child{margin-top:0}.panel dd{margin:3px 0 0;color:var(--muted);font-size:14px;overflow-wrap:anywhere}.panel ol,.panel ul{padding-left:20px;font-size:14px;margin:0}.panel li+li{margin-top:8px}
 .limits{color:var(--muted);font-size:14px;margin:24px 0}.limits h2{font-size:18px;margin-bottom:8px}.limits li+li{margin-top:6px}
 details{border:1px solid var(--line);border-radius:8px;background:var(--paper);margin:10px 0}summary{overflow-wrap:anywhere;padding:14px 18px;font-size:14px;font-weight:650;cursor:pointer}details .detail-content{padding:0 18px 18px}pre{font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f6f2;border-radius:6px;padding:14px;max-height:480px;overflow:auto}code{overflow-wrap:anywhere}.footer{color:var(--muted);font-size:13px;margin-top:26px;border-top:1px solid var(--line);padding-top:16px}
 a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:3px solid #277b91;outline-offset:4px}a,[tabindex]{scroll-margin-top:20px}.metric-group:target,.metric:target{border-color:#277b91}
-.report-heading{margin:24px 0 14px}.report-heading h1{font-size:43px;font-weight:620;letter-spacing:-.04em;margin-bottom:6px}.report-heading>p:last-child{margin:0;color:var(--muted);font-size:15px}.review-context h2{font-size:14px;color:var(--muted);margin-bottom:10px}
+.report-heading{margin:24px 0 14px}.report-heading h1{font-size:24px;margin:0}.report-heading>p:last-child{margin:0;color:var(--muted);font-size:15px}.review-context h2{font-size:14px;color:var(--muted);margin-bottom:10px}
 .review-subjects{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:0 0 16px}.review-subjects>div{min-width:0;border-left:2px solid var(--line);padding-left:14px}.review-subjects dt{font-size:12px;font-weight:650;color:var(--muted);margin-bottom:4px}.review-subjects dd{font-size:16px;font-weight:600;margin:0;overflow-wrap:anywhere}.context-status{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;list-style:none;padding:0;margin:0 0 12px;font-size:12px;color:var(--muted)}.context-status li{padding:10px 12px;background:#f5f6f2;border-radius:3px}.hero .verdict h2{font-size:32px;letter-spacing:-.03em;line-height:1.2;margin:0 0 14px}.interpretation-note{font-size:12px;color:var(--muted);max-width:90ch;margin:0 0 24px}.findings{border:0;padding:12px 0}.findings p:last-child{margin:12px 0 0;font-size:13px}.next-steps{background:#eef6f4;padding:20px 24px;border:0;border-radius:8px}.next-steps h3{font-size:13px;text-transform:uppercase;letter-spacing:.06em;margin-top:18px}.limits{border:0;border-top:1px solid var(--line);padding:20px 0}.section-heading>h2{font-size:24px}.metric-heading h3,.metric-heading h4{font-size:23px}.metric{border-top:3px solid var(--ink)}
-@media screen and (max-width:650px){main{padding:20px 18px 40px;margin:0;border-top:0}.review-subjects{grid-template-columns:1fr!important}.report-heading h1{font-size:34px!important}.context-status{grid-template-columns:1fr!important}.hero .verdict h2{font-size:26px!important}.hero{grid-template-columns:1fr;gap:22px;padding:16px 0 0}.assurance{border:0;padding:0}.assurance dl>div{grid-template-columns:1fr 1.8fr}h1{font-size:29px}.metric,.panel{padding:16px 0}.next-steps{padding:16px}.values{grid-template-columns:repeat(2,minmax(0,1fr))}.value:nth-child(2){border-right:0}.value:nth-child(-n+2){border-bottom:1px solid var(--line)}.value dd{font-size:20px}.columns,.subjects{grid-template-columns:1fr}.family{max-width:160px}.section-heading{display:block}.section-heading p{margin-top:5px}.metric-heading{gap:8px;flex-direction:column}th,td{padding:10px 8px}.context-list{grid-template-columns:1fr}.context-list dd{margin-bottom:6px}.comparison-table{font-size:13px}.comparison-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.comparison-table,.comparison-table tbody,.comparison-table tr,.comparison-table th,.comparison-table td{display:block;width:100%}.comparison-table th:first-child{width:100%}.comparison-table tbody tr{padding:10px 12px;border-bottom:1px solid var(--line)}.comparison-table tbody th,.comparison-table tbody td{padding:5px 0;border:0}.comparison-table .different-label{display:inline;margin-left:8px}.side-label{display:block;font-size:11px;color:var(--muted);font-weight:500;margin-bottom:2px}.checks-table{min-width:0}.checks-table caption{display:block;width:100%}.checks-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.checks-table,.checks-table tbody,.checks-table tbody tr,.checks-table tbody th,.checks-table tbody td{display:block;width:100%}.checks-table th[scope="row"]{width:100%}.checks-table tbody tr{padding:12px 0;border-bottom:1px solid var(--line)}.checks-table tbody th,.checks-table tbody td{border:0;padding:5px 0}.checks-table tbody td{display:grid;grid-template-columns:90px minmax(0,1fr);white-space:normal;overflow-wrap:anywhere}.check-label{display:block;font-weight:400;color:var(--muted)}.interval{margin-inline:0}}
+@media screen and (max-width:650px){main{padding:20px 18px 40px;margin:0;border-top:0}.review-subjects{grid-template-columns:1fr!important}.context-status{grid-template-columns:1fr!important}.assurance{border:0;padding:0}h1{font-size:29px}.metric,.panel{padding:16px 0}.next-steps{padding:16px}.values{grid-template-columns:repeat(2,minmax(0,1fr))}.value:nth-child(2){border-right:0}.value:nth-child(-n+2){border-bottom:1px solid var(--line)}.value dd{font-size:20px}.family{max-width:160px}.section-heading{display:block}.section-heading p{margin-top:5px}.metric-heading{gap:8px;flex-direction:column}th,td{padding:10px 8px}.context-list{grid-template-columns:1fr}.context-list dd{margin-bottom:6px}.comparison-table{font-size:13px}.comparison-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.comparison-table,.comparison-table tbody,.comparison-table tr,.comparison-table th,.comparison-table td{display:block;width:100%}.comparison-table th:first-child{width:100%}.comparison-table tbody tr{padding:10px 12px;border-bottom:1px solid var(--line)}.comparison-table tbody th,.comparison-table tbody td{padding:5px 0;border:0}.comparison-table .different-label{display:inline;margin-left:8px}.side-label{display:block;font-size:11px;color:var(--muted);font-weight:500;margin-bottom:2px}.checks-table{min-width:0}.checks-table caption{display:block;width:100%}.checks-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.checks-table,.checks-table tbody,.checks-table tbody tr,.checks-table tbody th,.checks-table tbody td{display:block;width:100%}.checks-table th[scope="row"]{width:100%}.checks-table tbody tr{padding:12px 0;border-bottom:1px solid var(--line)}.checks-table tbody th,.checks-table tbody td{border:0;padding:5px 0}.checks-table tbody td{display:grid;grid-template-columns:90px minmax(0,1fr);white-space:normal;overflow-wrap:anywhere}.check-label{display:block;font-weight:400;color:var(--muted)}.interval{margin-inline:0}}
 .unavailable .badge,.badge.unavailable{color:var(--muted);background:#f5f6f2}
-.change-summary{font-size:14px;margin:14px 0 0}.review-action{font-size:14px;margin:16px 0 0;padding-left:16px;border-left:3px solid var(--ink)}.result-counts{font-size:13px;font-weight:650;font-variant-numeric:tabular-nums}.finding-status{font-size:12px;font-weight:700;display:block;margin-bottom:3px}.finding-status.fail{color:var(--red)}.finding-status.insufficient{color:var(--amber)}.finding-status.unavailable{color:var(--muted)}
+.change-summary{font-size:14px;margin:14px 0 0}.review-action{font-size:15px;margin:14px 0}.result-counts{font-size:13px;font-weight:650;font-variant-numeric:tabular-nums}.finding-status{font-size:12px;font-weight:700;display:block;margin-bottom:3px}.finding-status.fail{color:var(--red)}.finding-status.insufficient{color:var(--amber)}.finding-status.unavailable{color:var(--muted)}
 @page{margin:14mm;@bottom-left{content:"InvarLock · Model change review";font:8pt sans-serif;color:#62695e}@bottom-right{content:"Page " counter(page) " of " counter(pages);font:8pt sans-serif;color:#62695e}}
 .identity-list>div{margin-bottom:10px;break-inside:avoid}.identity-list dt{font-size:12px;font-weight:650}.identity-list dd{margin:3px 0 0;font-size:12px;overflow-wrap:anywhere}
 .fact-record{display:grid;grid-template-columns:180px minmax(0,1fr);gap:16px;padding:10px 0;margin:0;border-bottom:1px solid var(--line);font-size:13px}.fact-record dt{font-weight:650}.fact-record dd{margin:0}@media(max-width:600px){.fact-record{display:block}.fact-record dd{margin-top:5px}}
-@media print{.fact-record{display:grid;grid-template-columns:140px minmax(0,1fr);font-size:8pt;padding:5px 0;break-inside:avoid}p{break-inside:avoid}*:focus{outline:none!important}.report-heading{padding:16px 0 12px;margin-bottom:12px}.report-heading h1{font-size:25pt}.report-heading .eyebrow{margin-bottom:6px}.interpretation-note{font-size:9pt;margin-bottom:14px}.review-context h2{margin-bottom:10px}.review-subjects{margin-bottom:10px}.review-subjects dd{font-size:10pt}.context-status{gap:8px;margin-bottom:8px}.context-status li{padding:6px 8px}.change-summary{font-size:10pt;margin-top:8px}.decision-summary{font-size:10pt}.hero .verdict h2{font-size:19pt;margin-bottom:10px}.review-action{font-size:10pt;margin-bottom:12px}.findings{padding:12px 0}.interval-reading h5{break-after:avoid}.interval-reading dt,.interval-reading dd{break-inside:avoid}.metric-lead{break-inside:avoid}.metric-explanation,caption,thead{break-after:avoid}.metric .checks-table{break-inside:avoid;font-size:9pt}body{background:white;font-size:10pt}main{max-width:none;padding:0;margin:0;box-shadow:none;border-top:0}.hero{display:block;margin-top:12px;padding:10px 0;break-inside:auto}.verdict{break-inside:avoid}.assurance{margin-top:12px;padding:0;border:0}.assurance dl>div{grid-template-columns:140px 1fr;padding:6px 0;break-inside:avoid}h1{font-size:25pt}.metric,.panel{padding:15px}.columns{display:block}.panel{margin:12px 0}details{break-inside:auto}details::details-content{display:block!important;content-visibility:visible!important;height:auto!important}details>.detail-content{display:block!important}details.evidence-detail:not([open])::details-content{display:none!important;content-visibility:hidden!important}details.evidence-detail:not([open])>.detail-content{display:none!important}summary{break-after:avoid}details>summary::marker{content:""}pre{max-height:none}.footer{font-size:9pt}.scroll{overflow:visible}a{color:inherit}.metric-group[hidden]{display:block!important}.metric-navigation,.metric-display-toggle,.metric-group>.section-heading>a{display:none}.overview-table,.checks-table{min-width:0;font-size:8pt;table-layout:fixed}.overview-table th{font-size:8pt}.overview-scroll{padding:0;border:0}.overview-table th,.overview-table td{padding:6px 4px}.overview-table .badge{font-size:8pt}.section-heading,.metric-heading,h2,h3,h4{break-after:avoid}tr,.interval{break-inside:avoid}.review-context,.findings,.limits,.next-steps,.notes{break-inside:auto}details.evidence-detail:not([open])>summary::after{content:" — available in HTML and original evidence";font-weight:400;font-size:9pt;color:var(--muted)}.checks-table td{white-space:normal}}
+@media print{.fact-record{display:grid;grid-template-columns:140px minmax(0,1fr);font-size:8pt;padding:5px 0;break-inside:avoid}p{break-inside:avoid}*:focus{outline:none!important}.report-heading{padding:16px 0 12px;margin-bottom:12px}.report-heading h1{font-size:25pt}.report-heading .eyebrow{margin-bottom:6px}.interpretation-note{font-size:9pt;margin-bottom:14px}.review-context h2{margin-bottom:10px}.review-subjects{margin-bottom:10px}.review-subjects dd{font-size:10pt}.context-status{gap:8px;margin-bottom:8px}.context-status li{padding:6px 8px}.change-summary{font-size:10pt;margin-top:8px}.decision-summary{font-size:10pt}.hero .verdict h2{font-size:19pt;margin-bottom:10px}.review-action{font-size:10pt;margin-bottom:12px}.findings{padding:12px 0}.interval-reading h5{break-after:avoid}.interval-reading dt,.interval-reading dd{break-inside:avoid}.metric-lead{break-inside:avoid}.metric-explanation,caption,thead{break-after:avoid}.metric .checks-table{break-inside:avoid;font-size:9pt}body{background:white;font-size:10pt}main{max-width:none;padding:0;margin:0;box-shadow:none;border-top:0}.hero{display:block;margin-top:12px;padding:10px 0;break-inside:auto}.verdict{break-inside:avoid}.assurance{margin-top:12px;padding:0;border:0}.assurance dl>div{grid-template-columns:140px 1fr;padding:6px 0;break-inside:avoid}h1{font-size:25pt}.metric,.panel{padding:15px}.panel{margin:12px 0}details{break-inside:auto}details::details-content{display:block!important;content-visibility:visible!important;height:auto!important}details>.detail-content{display:block!important}details.evidence-detail:not([open])::details-content{display:none!important;content-visibility:hidden!important}details.evidence-detail:not([open])>.detail-content{display:none!important}summary{break-after:avoid}details>summary::marker{content:""}pre{max-height:none}.footer{font-size:9pt}.scroll{overflow:visible}a{color:inherit}.metric-group[hidden]{display:block!important}.metric-navigation,.metric-display-toggle,.metric-group>.section-heading>a{display:none}.overview-table,.checks-table{min-width:0;font-size:8pt;table-layout:fixed}.overview-table th{font-size:8pt}.overview-scroll{padding:0;border:0}.overview-table th,.overview-table td{padding:6px 4px}.overview-table .badge{font-size:8pt}.section-heading,.metric-heading,h2,h3,h4{break-after:avoid}tr,.interval{break-inside:avoid}.review-context,.findings,.limits,.next-steps,.notes{break-inside:auto}details.evidence-detail:not([open])>summary::after{content:" — available in HTML and original evidence";font-weight:400;font-size:9pt;color:var(--muted)}.checks-table td{white-space:normal}}
 """
 )
 
@@ -1160,11 +1185,9 @@ def _interpretation_note(view: ReportView) -> str:
 
 def _review_action(view: ReportView) -> str:
     if view.decision == "pass":
-        return "Confirm the intended use and complete recipient verification before recording a release decision."
+        return "Confirm the intended use and verify the evidence independently."
     if view.decision in {"fail", "regression"}:
-        return (
-            "Review the unmet requirements and their causes before considering release."
-        )
+        return "Review the unmet requirements before considering release."
     if view.decision == "insufficient_evidence":
         return "Resolve the missing or insufficient evidence before drawing a release conclusion."
     return "Establish the recorded outcome and evidence coverage before drawing a release conclusion."
@@ -1209,7 +1232,7 @@ def _findings(view: ReportView) -> tuple[list[tuple[int, MetricView]], str]:
             else f"{len(findings)} of {len(view.metrics)} metric / scope results need review."
         )
     elif view.metrics:
-        note = "No failed or unresolved metric results are recorded. This describes only the evaluated scope and requirements."
+        note = "No failed or unresolved metric results are recorded."
     else:
         note = "Metric results are unavailable in this view."
     return findings, note
@@ -1341,14 +1364,14 @@ def _review_details_html(view: ReportView, *, include_findings: bool = True) -> 
 
 
 _APPENDIX_STYLE = """
-:root{--ink:#192640;--muted:#526079;--line:#d4dbea;--canvas:white;--teal:#046752;--red:#aa3724}
+:root{--ink:#14223a;--muted:#495a75;--line:#cdd7e4;--paper:#fafbff;--accent:var(--link)}
 main{max-width:1024px;box-shadow:none;margin:0 auto;overflow-wrap:anywhere}
-a,.mark,summary,nav.package a{color:#4435b7}
+a,.mark,summary,nav.package a{color:var(--link)}
 nav.package{margin-bottom:18px}
 .appendix-title{display:flex;align-items:baseline;gap:6px 20px;justify-content:space-between;flex-wrap:wrap}
 .appendix-title h1{margin:0;font-size:clamp(26px,4vw,36px)}
 .appendix-title b{font-size:18px}
-.metric-lead .boundary{--graph:#192941;--faint:#d2ddeb;margin:0;border-radius:0 0 6px 6px;padding:12px}
+.metric-lead .boundary{margin:0;border-radius:0;padding:12px}
 .metric-lead .change-boundary{margin:0;padding:0;border:0}
 .metric-lead .values:has(+.boundary){border-bottom-right-radius:0;border-bottom-left-radius:0}
 @media screen{
@@ -1356,12 +1379,14 @@ nav.package{margin-bottom:18px}
   .appendix-title+.scope{margin:6px 0 8px;font-size:14px}
   details.subjects{border-top:1px solid var(--line)}
   .subjects summary{font-size:14px;padding:8px 0}
-  .check-jump+.metric{margin-top:10px}
+  .check-overview{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:2px 16px;padding:12px 0;border-bottom:2px solid var(--ink)}
+  .check-overview strong{font:600 15px/1.45 var(--mono)}
+  .check-overview+.metric{margin-top:18px}
   .metric-lead .metric-heading>div{display:flex;flex-wrap:wrap;gap:0 14px;align-items:baseline}
   .metric-lead .metric-explanation{margin:6px 0 12px}
-  .metric-lead .values{border-radius:6px;background:#eef1fa}
+  .metric-lead .values{border-radius:0;background:#eaf0f9}
   .metric-lead .value dt{font-weight:560}
-  .metric-lead .value dd{font-size:24px;font-variant-numeric:tabular-nums}
+  .metric-lead .value dd{font-size:clamp(20px,3vw,28px);font-variant-numeric:tabular-nums}
   .metric-lead .metric-heading{margin:0}
   .checks-table td{font-variant-numeric:tabular-nums}
   .checks-table td:last-child{font-weight:600}
@@ -1429,9 +1454,20 @@ def _appendix_header(view: ReportView) -> str:
         parts.append(
             '<h2 class="visually-hidden" id="results-and-requirements">Findings to review</h2>'
         )
-        if view.metrics[0].checks:
+        checks = view.metrics[0].checks
+        if checks:
+            passed = sum(c.passed is True for c in checks)
+            missing = sum(c.passed is None for c in checks)
+            failed = len(checks) - passed - missing
+            counts = [f"{passed} of {len(checks)} checks passed"]
+            if failed:
+                counts.append(f"{failed} failed")
+            if missing:
+                counts.append(f"{missing} unavailable")
             parts.append(
-                '<a class="check-jump" href="#decision-checks">Inspect decision checks</a>'
+                '<div class="check-overview"><strong>'
+                + " · ".join(counts)
+                + '</strong><a class="check-jump" href="#decision-checks">Inspect decision checks</a></div>'
             )
     return "".join(parts)
 
@@ -1479,47 +1515,48 @@ _MULTI_RESULT_STYLE = """
 
 _STANDALONE_STYLE = """
 @media screen{
-  .report-heading{display:flex;align-items:baseline;justify-content:space-between;gap:4px 18px;flex-wrap:wrap;margin:22px 0 4px}
-  .report-heading h1{font-size:clamp(1.35rem,3vw,1.75rem)!important;margin:0}
+  .report-heading{display:flex;align-items:baseline;justify-content:space-between;gap:4px 18px;flex-wrap:wrap;margin:16px 0 4px}
+
   .report-heading>p:last-child{font-size:13px}
   .interpretation-note{max-width:none;margin-bottom:0}
-  .hero{margin:18px 0 26px;border-bottom:1px solid var(--line);padding-bottom:20px;align-items:start}
-  .hero .eyebrow{margin:0 0 4px}
-  .hero .verdict h2{font-size:clamp(1.9rem,3.5vw,2.6rem)!important;line-height:1.12;margin-bottom:14px}
-  .hero .decision-summary{font-size:15px;color:var(--ink)}
-  .hero .result-reading{color:var(--muted);font-size:14px}
-  .hero .assurance{border:0;padding:0 0 0 12px}
-  .hero .assurance h2,.review-context h2{font-size:16px;color:var(--ink)}
-  .hero .assurance dl>div{display:block;font-size:14px;line-height:1.45;padding:12px 0}
+  .hero{border-bottom:1px solid var(--line);padding-bottom:20px}
+  .hero .eyebrow{display:inline;margin-right:10px;font-weight:500}
+  .hero .verdict h2{display:inline;font-size:1.25rem;line-height:1.25}
+  .hero .verdict:not(:has(.observation)) h2{display:block;font:normal clamp(2rem,4.2vw,3.25rem)/1.15 var(--serif);margin:6px 0 12px}
+  .hero .assurance dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:0 22px}
+
+
+  .hero .assurance{border-top:1px solid var(--line);padding:16px 0 0;margin-top:14px}
+  .hero .assurance h2{font-size:16px}
+  .hero .assurance dl>div{font-size:14px;line-height:1.45;padding:12px 0}
   .hero .assurance dt{font-size:13px;font-weight:600;margin-bottom:3px;overflow-wrap:anywhere}
-  .hero .assurance .recipient-status{background:#eef6f3;border:0;padding:14px 16px}
-  .hero .review-action{border:0;padding:0;margin:0 0 20px;font-size:15px}
-  .hero .review-action strong{display:block;margin-bottom:4px}
-  .hero .verdict .review-action{margin:14px 0;padding-left:14px;border-left:3px solid var(--teal)}
-  .hero .verdict .review-action strong{font-size:13px;margin-bottom:2px}
+  .hero .assurance .recipient-status>div{border-bottom:1px solid var(--line)}
+
+  .hero .review-action strong{font-size:13px;margin-right:10px;color:var(--accent)}
+  .hero .verdict .review-action{margin:12px 0;padding-top:14px;border-top:1px solid var(--ink)}
+
   .reading-label{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;justify-content:space-between;margin:16px 0 10px}
   .reading-label span{color:var(--muted);font-size:13px}
   .scores-at-a-glance{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 0;gap:12px;font-variant-numeric:tabular-nums}
   .scores-at-a-glance dt{font-size:13px;color:var(--muted)}
-  .scores-at-a-glance dd{font-size:clamp(1.1rem,2.2vw,1.6rem);font-weight:620;letter-spacing:-.03em;margin:0;line-height:1.35}
-  .scores-at-a-glance small{font-size:12px;display:block;font-weight:450;letter-spacing:0;color:var(--muted)}
-  .hero .boundary{margin:14px 0;border-radius:6px;padding:16px 20px}
-  .hero .boundary-track{margin:9px 0}
-  .hero .boundary-key{gap:6px 14px}
+  .scores-at-a-glance dd{font:normal clamp(1.35rem,2.6vw,2.4rem)/1.25 var(--serif);letter-spacing:-.04em;margin:2px 0}
+  .scores-at-a-glance div:last-child dd{color:var(--accent)}
+  .scores-at-a-glance small{font:12px/1.5 system-ui,sans-serif;display:block;font-weight:450;letter-spacing:0;color:var(--muted)}
+  .hero .boundary{margin:0}
   .hero .change-boundary{margin-top:12px;padding-top:10px}
   .hero .change-boundary dd{font-size:17px}
-  .hero .decision-notes{border:0;padding:0;margin:12px 0}
-  .hero .decision-notes summary{font-size:14px;padding:3px 0}
-  .hero .decision-notes .detail-content{padding:10px 0}
+  .decision-notes{border:0;background:none;margin:0}
+  .decision-notes summary{padding:6px 0}
   .report-jumps{display:flex;gap:0 20px;flex-wrap:wrap;font-size:14px;font-weight:600}
   .report-jumps a{padding:6px 0;text-underline-offset:.21em}
-  .review-context .context-status{display:block;margin:12px 0;border-left:2px solid var(--line)}
-  .review-context .context-status li{background:transparent;padding:2px 0 2px 14px;font-size:13px}
+
 }
 @media screen and (max-width:800px){
-  .hero{grid-template-columns:minmax(0,1fr);gap:16px}
-  .hero .assurance{padding:0}
+
+
   .hero .boundary{padding:14px}
+  .hero .scores-at-a-glance{gap:8px}
+  .hero .scores-at-a-glance dd{font-size:clamp(1.15rem,5.85vw,1.9rem)}
   .report-jumps{gap:0 14px}
 }
 @media print{.report-jumps,.reading-label,.scores-at-a-glance{display:none}}
@@ -1593,19 +1630,41 @@ def _opening_scores(metric: MetricView) -> str:
     )
 
 
+def _opening_comparison(metric: MetricView, *, compact: bool) -> str:
+    from invarlock.report_reading import observation
+
+    lead = observation(metric) if compact else ""
+    headline = f'<p class="observation">{escape(lead)}</p>' if lead else ""
+    pairs = metric.match_changes
+    turnover = (
+        f'<p class="turnover">Matches lost {pairs.lost:,} · Gained {pairs.gained:,}</p>'
+        if pairs and (pairs.lost or pairs.gained)
+        else ""
+    )
+    return (
+        '<div class="opening-comparison"><div>'
+        + headline
+        + _opening_scores(metric)
+        + turnover
+        + "</div>"
+        + _boundary_html(metric)
+        + "</div>"
+    )
+
+
 def _standalone_intro(view: ReportView, *, compact: bool) -> str:
     e = escape
     parts = [
         f'<div class="report-heading"><h1>{e(view.title) if view.review else "Model change review"}</h1><p>{"Client review" if view.review else e(view.title)}</p></div>',
         f'<p class="interpretation-note">{_interpretation_note(view)}</p>'
         if view.review
-        else '<p class="interpretation-note">Generated interpretation. Recipient verification and release approval are separate.</p>',
+        else '<p class="interpretation-note">Generated interpretation · Verify evidence and decide on release separately.</p>',
         _review_context_html(view) if view.review else "",
         f'<section class="hero {_tone(view.decision)}" aria-labelledby="decision"><div class="verdict"><p class="eyebrow">Recorded policy result</p><h2 id="decision">{e(decision_label(view.decision))}</h2>',
     ]
     action = f'<p class="review-action"><strong>{"Owner recommendation" if view.review else "Review action"}</strong> {e(view.review.recommendation) if view.review else _review_action(view)}</p>'
     explanation = f'<p class="decision-summary">{_summary_html(view)}</p>'
-    if (
+    if not compact and (
         not view.metrics
         or not view.summary
         or view.decision
@@ -1621,8 +1680,7 @@ def _standalone_intro(view: ReportView, *, compact: bool) -> str:
         )
     if len(view.metrics) == 1:
         metric = view.metrics[0]
-        parts.append(_opening_scores(metric))
-        parts.append(_boundary_html(metric))
+        parts.append(_opening_comparison(metric, compact=compact))
         if compact:
             if view.decision != "pass":
                 parts.append(f'<p class="result-reading">{e(metric.explanation)}</p>')
@@ -1634,7 +1692,7 @@ def _standalone_intro(view: ReportView, *, compact: bool) -> str:
                 parts.append('<p class="scope">No minimum accuracy required.</p>')
             parts.append(action)
             explanation = (
-                '<details class="decision-notes"><summary>How to read this result</summary>'
+                '<details class="decision-notes"><summary>Comparison summary</summary>'
                 f'<div class="detail-content">{explanation}</div></details>'
             )
     parts.append(explanation)
@@ -1647,7 +1705,7 @@ def _standalone_intro(view: ReportView, *, compact: bool) -> str:
     parts.append('</div><aside class="assurance" aria-labelledby="assurance-heading">')
     if not compact:
         parts.append(action)
-    parts.append('<h2 id="assurance-heading">What was checked</h2><dl>')
+    parts.append('<h2 id="assurance-heading">What was checked</h2>')
     # Keep the trust boundary visible when the columns stack on small screens.
     recipient_labels = {
         "Independent recipient acceptance",
@@ -1655,12 +1713,16 @@ def _standalone_intro(view: ReportView, *, compact: bool) -> str:
         "Recipient acceptance",
         "Recipient verification",
     }
-    for name, value in sorted(
-        view.assurance, key=lambda row: row[0] not in recipient_labels
-    ):
-        style = ' class="recipient-status"' if name in recipient_labels else ""
-        parts.append(f"<div{style}><dt>{e(name)}</dt><dd>{e(value)}</dd></div>")
-    parts.append("</dl>")
+    for recipient in (True, False):
+        rows = [
+            (k, v) for k, v in view.assurance if (k in recipient_labels) == recipient
+        ]
+        if not rows:
+            continue
+        # Keep unsigned, unavailable and failed checks in view, including on phones.
+        parts.append('<dl class="recipient-status">' if recipient else "<dl>")
+        parts.extend(f"<div><dt>{e(k)}</dt><dd>{e(v)}</dd></div>" for k, v in rows)
+        parts.append("</dl>")
     if not view.assurance:
         parts.append(f"<p>{_MISSING_ASSURANCE}</p>")
     parts.append("</aside></section>")
@@ -1928,9 +1990,16 @@ def render_html(view: ReportView) -> str:
 
 
 def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
-    from invarlock.report_reading import change_boundary, suggested_action
+    from invarlock.report_reading import (
+        can_summarize_change,
+        change_boundary,
+        observation,
+        range_reading,
+        suggested_action,
+    )
 
     clean = markdown_text
+    lead = observation(view.metrics[0]) if can_summarize_change(view) else ""
     lines = [
         f"# {clean(view.title)}",
         "",
@@ -1967,10 +2036,20 @@ def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
     lines += [
         f"**Recorded policy result: {decision_label(view.decision)}**",
         "",
-        decision_reading(view.decision),
-        "",
-        clean(view.summary),
-        "",
+        *(
+            [
+                f"**{clean(lead)}**",
+                "",
+                clean(
+                    range_reading(
+                        view.metrics[0], concise=True, include_requirement=False
+                    )
+                ),
+                "",
+            ]
+            if lead
+            else [decision_reading(view.decision), "", clean(view.summary), ""]
+        ),
         *(
             [
                 f"- **{clean(k)}** {clean(v)}"
@@ -2053,6 +2132,8 @@ def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
         if view.changes:
             lines += ["", "### Recorded changes", ""]
             lines.extend(f"- {clean(change)}" for change in view.changes)
+    if lead:
+        lines += ["", "## Comparison summary", "", clean(view.summary), ""]
     for result_index, metric in enumerate(view.metrics, 1):
         lines += [
             "",

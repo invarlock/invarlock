@@ -1,22 +1,29 @@
 <div class="invarlock-hero" markdown>
 
-<img
-  class="invarlock-hero__mark"
-  src="assets/invarlock-logo-dark.svg"
-  alt="InvarLock"
-/>
+<span id="what-will-you-check" class="invarlock-hero__kicker">Model change review</span>
 
-# What will you check?
+# Would you ship this change?
 
-<p class="invarlock-hero__lead">
-Compare a change with a baseline, verify a result someone sent you,
-or see why a release owner might decline a model that passed its tests.
-</p>
+<div class="invarlock-example">
+
+<dl>
+<div><dt>Baseline</dt><dd>5%</dd></div>
+<div><dt>Candidate</dt><dd>6%</dd></div>
+<div><dt>Exact matches</dt><dd>+4</dd></div>
+</dl>
+
+<p>13 gained · 9 lost · 400 paired cases</p>
+
+</div>
+
+The candidate passed the policy at 6% accuracy. The policy limited the drop
+from baseline but set no minimum score. The fictional release owner declined
+to ship it.
 
 <div class="invarlock-hero__actions" markdown>
 
-[CPU quickstart](https://github.com/invarlock/invarlock/tree/main/examples/quickstart) ·
-[See two worked reviews](https://github.com/invarlock/invarlock/blob/main/examples/client-review/README.md)
+[Read the worked review](https://github.com/invarlock/invarlock/blob/main/examples/client-review/README.md) ·
+[Try the CPU quickstart](https://github.com/invarlock/invarlock/tree/main/examples/quickstart)
 
 </div>
 
