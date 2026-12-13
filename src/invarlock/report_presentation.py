@@ -287,6 +287,7 @@ class MetricView:
     quality_floor: str = "unknown"
     required: bool = True
     match_changes: MatchChanges | None = None
+    count_summary: str = ""
 
     @property
     def display_name(self) -> str:
@@ -387,43 +388,59 @@ def _metric_identifier_details(view: ReportView) -> tuple[tuple[str, Any], ...]:
     )
 
 
+@dataclass(frozen=True)
+class _PolicyOutcome:
+    """Keep the visible label, explanation and visual cue in agreement."""
+
+    label: str
+    reading: str
+    tone: str
+
+
+_UNAVAILABLE = _PolicyOutcome(
+    "Decision unavailable",
+    "The recorded outcome is unavailable. Establish it before drawing a conclusion.",
+    "unavailable",
+)
+_UNMET = _PolicyOutcome(
+    "Policy not met",
+    "The comparison did not meet its recorded requirements. The detailed checks "
+    "explain whether scores, uncertainty or missing results prevented a pass.",
+    "fail",
+)
+_POLICY_OUTCOMES = {
+    "pass": _PolicyOutcome(
+        "Policy satisfied",
+        "The comparison passed its recorded checks. This alone does not establish "
+        "an improvement or suitability for release.",
+        "pass",
+    ),
+    "fail": _UNMET,
+    "regression": _UNMET,
+    "insufficient_evidence": _PolicyOutcome(
+        "More evidence needed",
+        "The available evidence is insufficient to meet the recorded requirements. "
+        "More evidence is needed before drawing a conclusion.",
+        "insufficient",
+    ),
+}
+
+
 def decision_label(value: str) -> str:
-    return {
-        "pass": "Policy satisfied",
-        "fail": "Policy not met",
-        "regression": "Policy not met",
-        "insufficient_evidence": "More evidence needed",
-    }.get(value, "Decision unavailable")
+    return _POLICY_OUTCOMES.get(value, _UNAVAILABLE).label
 
 
 def decision_reading(value: str) -> str:
-    """Explain the recorded status without inferring improvement or approval."""
-    return {
-        "pass": "The comparison passed its recorded checks. This alone does not establish an improvement or suitability for release.",
-        "fail": "The comparison did not meet its recorded requirements. The detailed checks explain whether scores, uncertainty or missing results prevented a pass.",
-        "regression": "The comparison did not meet its recorded requirements. The detailed checks explain whether scores, uncertainty or missing results prevented a pass.",
-        "insufficient_evidence": "The available evidence is insufficient to meet the recorded requirements. More evidence is needed before drawing a conclusion.",
-    }.get(
-        value,
-        "The recorded outcome is unavailable. Establish it before drawing a conclusion.",
-    )
+    return _POLICY_OUTCOMES.get(value, _UNAVAILABLE).reading
+
+
+def _tone(value: str) -> str:
+    return _POLICY_OUTCOMES.get(value, _UNAVAILABLE).tone
 
 
 def number(value: float, *, signed: bool = False) -> str:
     """Round display values only; exact values stay in the source artifact."""
     return format(value, "+.4g" if signed and value != 0 else ".4g")
-
-
-def _tone(value: str) -> str:
-    return (
-        "pass"
-        if value == "pass"
-        else "insufficient"
-        if value == "insufficient_evidence"
-        else "fail"
-        if value in {"fail", "regression"}
-        else "unavailable"
-    )
 
 
 def _status(check: CheckView) -> str:

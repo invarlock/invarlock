@@ -819,6 +819,7 @@ def _metric_views(
             if policy is None
             else "The retained comparison does not include an explanation for this result."
         )
+        count_summary = f"{complete:,} usable pairs; {missing:,} missing results; {m['count']:,} included pairs."
         notes = [
             "Higher values are better."
             if m["direction"] == "higher"
@@ -828,7 +829,7 @@ def _metric_views(
             else "Recorded scoring basis: expected and output values, scored when the comparison was created."
             if m["scoring_assurance"] == "recomputed"
             else "Recorded scoring basis: external measurements or judgments, aggregated when the comparison was created.",
-            f"{complete:,} usable pairs; {missing:,} missing results; {m['count']:,} included pairs. Counts in overlapping slices must not be added together.",
+            f"{count_summary} Counts in overlapping slices must not be added together.",
         ]
         counts = _binary_match_counts(m) if binary else None
         if counts is not None:
@@ -879,6 +880,7 @@ def _metric_views(
                 candidate_detail=f"{counts[1]:,} of {m['count']:,} matched"
                 if counts is not None
                 else "",
+                count_summary=count_summary,
                 count_detail=(
                     f"{missing:,} missing · {m['count']:,} included"
                     + (f" · ≥ {policy['minimum_count']:,} required" if policy else "")
