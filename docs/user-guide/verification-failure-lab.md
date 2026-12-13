@@ -205,8 +205,9 @@ result = verify_signed_verification_receipt(
     expected_verifier_identity="failure-lab-verifier",
     expected_verifier_fingerprint="sha256:" + "0" * 64,
 )
-assert not result.ok
-assert "receipt verifier key does not match caller expectation" in result.errors
+expected = "receipt verifier key does not match caller expectation"
+if result.ok or expected not in result.errors:
+    raise SystemExit(f"Expected a verifier key mismatch, got {result.errors}")
 ```
 
 The receipt signature can be valid while authorization fails. Get the expected

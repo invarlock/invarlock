@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import ast
+import builtins
 import json
 import re
 import shlex
 import subprocess
+import symtable
 import sys
 import tomllib
 from pathlib import Path
@@ -187,11 +190,11 @@ def test_readme_leads_with_a_runnable_workflow_and_scoped_capabilities() -> None
     readme = _read("README.md")
     headings = (
         "## Quickstart",
-        "## What can you use it for?",
-        "## One workflow: evaluate, verify, report",
+        "## Read the report",
+        "## How it works",
+        "## Choose a workflow",
         "## Choose a scorer",
-        "## Keep your evaluator or run the comparison here",
-        "## Inspect real retained examples",
+        "## Worked example",
         "## What verification establishes",
         "## Documentation and contributing",
     )
@@ -201,13 +204,23 @@ def test_readme_leads_with_a_runnable_workflow_and_scoped_capabilities() -> None
     quickstart = readme[positions[0] : positions[1]]
     assert "python -m pip install ." in quickstart
     assert "python examples/quickstart/run.py" in quickstart
-    assert "--fixture examples/acceptance-handoff/golden" in quickstart
+    assert "--fixture examples/acceptance-handoff/golden" in " ".join(
+        quickstart.replace("\\\n", " ").split()
+    )
     assert "makes no new model calls" in quickstart
 
-    scorers = readme[positions[3] : positions[4]]
+    preview = readme[positions[1] : positions[2]]
+    assert 'src="docs/assets/quickstart-report.png"' in preview
+    assert "verification.receipt.json" in preview and "evidence.html" in preview
+    assert "Mistral" not in readme[: positions[1]]
+    worked = readme[positions[5] : positions[6]]
+    assert "Mistral" in worked and "**Release decision**" in worked
+    assert "examples/client-review/build.py" in worked
+
+    scorers = readme[positions[4] : positions[5]]
     for metric in ("exact_match", "normalized_nll_per_utf8_byte", "judge"):
         assert f"(`{metric}`)" in scorers
-    integrations = readme[positions[4] : positions[5]]
+    integrations = readme[positions[3] : positions[4]]
     assert "An aggregate score cannot substitute" in integrations
     assert "Verifying old evidence does not measure" in integrations
     boundary = " ".join(readme[positions[6] : positions[7]].split())
@@ -714,6 +727,44 @@ def test_preflight_docs_name_current_format_and_pending_precision() -> None:
     assert "invarlock/evaluation-preflight-v2" in text
     assert "pending_execution" in text
     assert "invarlock/evaluation-preflight-v1" not in text
+
+
+def test_api_guide_examples_define_their_own_inputs_and_imports() -> None:
+    guide = _read("docs/reference/api-guide.md")
+    for block in MarkdownIt("commonmark").parse(guide):
+        if block.type != "fence" or block.info != "python":
+            continue
+        # Signature listings use type names from the surrounding reference.
+        if block.content.lstrip().startswith("def "):
+            continue
+        table = symtable.symtable(block.content, "api-guide.md", "exec")
+        missing = {
+            symbol.get_name()
+            for symbol in table.get_symbols()
+            if symbol.is_referenced()
+            and not symbol.is_imported()
+            and not symbol.is_assigned()
+            and not hasattr(builtins, symbol.get_name())
+        }
+        assert not missing, (block.map, missing)
+
+
+def test_receipt_examples_keep_checks_under_optimized_python() -> None:
+    for guide in (
+        "reference/api-guide.md",
+        "user-guide/evidence-and-verification.md",
+        "user-guide/key-management.md",
+        "user-guide/verification-failure-lab.md",
+    ):
+        for block in MarkdownIt("commonmark").parse(_read(f"docs/{guide}")):
+            if block.type != "fence" or block.info != "python":
+                continue
+            if "verify_signed_" in block.content:
+                tree = ast.parse(block.content)
+                assert not any(isinstance(n, ast.Assert) for n in ast.walk(tree)), (
+                    guide,
+                    block.map,
+                )
 
 
 def test_receipt_reader_example_does_not_self_authorize_the_verifier() -> None:

@@ -174,9 +174,11 @@ then record an HTTPS URL and independently computed SHA-256 in the corresponding
 artifact summary's `external_asset` object:
 
 ```json
-"external_asset": {
-  "sha256": "sha256:VERIFIED_ARCHIVE_DIGEST",
-  "url": "https://github.com/OWNER/REPOSITORY/releases/download/TAG/ASSET"
+{
+  "external_asset": {
+    "sha256": "sha256:VERIFIED_ARCHIVE_DIGEST",
+    "url": "https://github.com/OWNER/REPOSITORY/releases/download/TAG/ASSET"
+  }
 }
 ```
 
