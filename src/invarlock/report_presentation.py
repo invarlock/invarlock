@@ -1512,11 +1512,16 @@ def _standalone_intro(view: ReportView) -> str:
         f'<section class="hero {_tone(view.decision)}" aria-labelledby="decision"><div class="verdict"><p class="eyebrow">Recorded policy result</p><h2 id="decision">{e(decision_label(view.decision))}</h2>',
     ]
     explanation = f'<p class="decision-summary">{_summary_html(view)}</p>'
-    if not view.summary or view.decision not in {
-        "fail",
-        "regression",
-        "insufficient_evidence",
-    }:
+    if (
+        not view.metrics
+        or not view.summary
+        or view.decision
+        not in {
+            "fail",
+            "regression",
+            "insufficient_evidence",
+        }
+    ):
         explanation = (
             f'<p class="result-reading">{e(decision_reading(view.decision))}</p>'
             + explanation

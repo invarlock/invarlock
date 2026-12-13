@@ -22,8 +22,11 @@ def test_context_layout_is_optional_and_precedes_results(subjects, context, chan
         context=(("Task", "routing"),) if context else (),
         changes=("System instruction added.",) if changes else (),
     )
+    from invarlock.report_presentation import decision_reading
+
     for render in (render_html, render_markdown):
         output = render(view)
+        assert decision_reading(view.decision) in output
         assert ("What was compared" in output) == any((subjects, context, changes))
         assert ("Recorded changes" in output) == changes
         if subjects:
