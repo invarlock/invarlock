@@ -1,8 +1,8 @@
 {
   "likelihood-adverse": {
     "reference": "examples/captured-results/references/mistral-7b-likelihood",
-    "label": "Fictional decision based on retained measurements",
-    "byline": "Maya Chen, Rowan Editorial",
+    "label": "Text completion",
+    "byline": "Release manager",
     "context": [
       [
         "Change under review",
@@ -14,7 +14,7 @@
       ],
       [
         "Risk and fallback",
-        "Higher prediction loss could affect completion quality. The test does not measure editing effort. Maya Chen will include human review of suggestions in the next proposal."
+        "Higher prediction loss could affect completion quality. The test does not measure editing effort. The next proposal will include human review of suggestions."
       ]
     ],
     "recommendation": "Retain the current checkpoint and assess instruction following separately.",
@@ -26,7 +26,7 @@
       ],
       [
         "Why these requirements",
-        "The owner allowed up to 5% higher loss for this preliminary check. The policy required all 400 pairs and a ratio interval no wider than 0.10. The policy predates measurement. The business rationale is illustrative. See evidence/inputs/policy.json#/metrics/0."
+        "The owner allowed up to 5% higher loss for this preliminary check. The policy required all 400 pairs and a ratio interval no wider than 0.10. The policy predates measurement. See evidence/inputs/policy.json#/metrics/0."
       ],
       [
         "Recipient result",
@@ -34,14 +34,10 @@
       ],
       [
         "Decision scope",
-        "The completed fictional decision applies to this checkpoint replacement for plain-text completion. It leaves instruction-following quality, production representativeness, latency, cost and safety to a separate assessment. This review makes no new numerical claims about those properties."
-      ],
-      [
-        "Authorship",
-        "Rowan Editorial and its decision owner are fictional. The measurements and policy come from the retained comparison."
+        "This decision covers plain-text completion only. Instruction following, production workload coverage, latency, cost and safety require separate assessment."
       ]
     ],
-    "next_action": "Maya Chen will propose a separate instruction-following evaluation by 30 October 2026.",
+    "next_action": "The release manager will propose a separate instruction-following evaluation by 30 October 2026.",
     "summary": [
       [
         "Reason",
@@ -59,8 +55,8 @@
   },
   "hosted-pass": {
     "reference": "examples/hosted-service/references/mistral-7b-http",
-    "label": "Fictional decision based on retained measurements",
-    "byline": "Eli Morgan, Rowan Editorial",
+    "label": "Service handover",
+    "byline": "Release manager",
     "context": [
       [
         "Change under review",
@@ -84,7 +80,7 @@
       ],
       [
         "Why these requirements",
-        "The owner allowed a two-point drop in accuracy for this rehearsal. All 400 pairs were required, with an interval no wider than 10 percentage points. The policy predates measurement. The business rationale is illustrative. See evidence/inputs/policy.json#/metrics/0."
+        "The owner allowed a two-point drop in accuracy for this rehearsal. All 400 pairs were required, with an interval no wider than 10 percentage points. The policy predates measurement. See evidence/inputs/policy.json#/metrics/0."
       ],
       [
         "Recipient result",
@@ -93,10 +89,6 @@
       [
         "Decision scope",
         "The observed gain is 1 percentage point with a paired 95% interval of approximately −1.444 to 3.526 points. The owner makes no claim of a demonstrated quality improvement. The service's literal first-field scoring is not standard LAMBADA accuracy; low absolute scores and the inherited subset selection limit application conclusions."
-      ],
-      [
-        "Authorship",
-        "Rowan Editorial and its decision owner are fictional. The measurements and policy come from the retained comparison."
       ],
       [
         "How examples were selected",
@@ -115,7 +107,7 @@
         "Literal matches across evidence/records/baseline.json and evidence/records/subject.json show 13 gains, 9 losses, 11 shared matches and 367 shared misses."
       ]
     ],
-    "next_action": "By 30 October 2026, Eli Morgan will review the nine losses and propose a minimum accuracy.",
+    "next_action": "The release manager will review the nine losses and propose a minimum accuracy by 30 October 2026.",
     "summary": [
       [
         "Quality risk",

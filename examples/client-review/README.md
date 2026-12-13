@@ -1,8 +1,10 @@
 # Would you ship either change?
 
 One Mistral comparison failed its policy. The other passed with only 24 exact
-matches in 400 cases. These examples show why a release owner might decline
-both changes. **The measurements are real. The business decisions are fictional.**
+matches in 400 cases. The release manager declined both changes.
+
+The measurements and policy checks come from retained evidence. The release
+decisions and follow-up actions are illustrative.
 
 ## Build the complete packages
 
@@ -37,9 +39,8 @@ The worked example opts into displaying short scored answers for the public
 handover data. Packages built with the CLI show case IDs by default.
 The loss comparison has no generated answers to compare.
 
-Both comparisons use an existing 400-passage LAMBADA subset. The thresholds
-predate measurement. The fictional owners' explanations came later and
-cannot establish that this sample represents a production workload.
+Both comparisons use the same 400 LAMBADA passages and thresholds set
+before measurement. The sample may not represent a production workload.
 
 ## Read the package
 
@@ -54,9 +55,10 @@ Start with the brief and use the other files to check the reasoning.
 | `technical-report.html` | Unresolved checks, methods and measurements, separate from the owner's restrictions |
 | `verification.html` | How to verify the original evidence with independently approved inputs |
 
-The brief, review, technical appendix and verification instructions also have Markdown copies. `review-context.json` contains structured
-context v2. Edit `authored-scenario.json` to change the fictional context.
-The optional `summary` supplies the decision rationale.
+The brief, review, technical appendix and verification instructions also have
+Markdown copies. The builder writes structured context v2 to `review-context.json`
+and copies each source entry to `authored-scenario.json`. To change a decision
+or its rationale, edit `scenarios.json` and rebuild in a fresh directory.
 
 The ZIP contains the unchanged `evidence/` directory, historical receipt,
 public keys, source inventory, source README and available original reports.
@@ -71,7 +73,7 @@ release approval.
 ## Use your own evidence and context
 
 Copy `examples/client-review/context.example.json` to `context.json`, replace the
-illustrative text and point the command at your evidence directory.
+sample text and point the command at your evidence directory.
 
 ```bash
 invarlock report /path/to/evidence --review-context context.json \

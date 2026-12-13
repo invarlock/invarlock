@@ -26,8 +26,8 @@ keys or another model run.
 | Accuracy | 5% | 6% | +1 percentage point |
 
 The policy limited regressions but set no minimum accuracy. The change passed.
-In the [worked review](https://github.com/invarlock/invarlock/blob/v0.17.5/examples/client-review/README.md), the fictional owner
-accepted a rehearsal and declined release.
+In the [worked review](https://github.com/invarlock/invarlock/blob/v0.17.5/examples/client-review/README.md), the release manager
+accepted a rehearsal and declined deployment.
 
 ## Quickstart
 

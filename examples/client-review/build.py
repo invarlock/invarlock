@@ -64,7 +64,7 @@ def build(output: Path) -> dict[str, dict[str, str]]:
         )
         shutil.copyfile(destination / "handoff.zip", output / f"{name}.zip")
     links = "".join(
-        f"<section><p>{'Text completion' if name == 'likelihood-adverse' else 'Service handover'}</p>"
+        f"<section><p>{escape(scenario['label'])}</p>"
         f'<h2><a href="{name}/brief.html">{escape(scenario["decision"])}</a></h2>'
         f'<nav aria-label="{escape(name)}">'
         f'<a href="{name}/brief.html">Decision brief</a>'
@@ -92,7 +92,7 @@ p{color:#62585a;margin:0}section{padding:28px 0;border-top:1px solid #231f25;mar
 nav{display:flex;flex-wrap:wrap;gap:10px 22px;font-size:14px}section p,b{color:#942640;font:600 13px/1.6 ui-monospace,monospace;letter-spacing:.05em;text-transform:uppercase}a{color:#204e94;text-underline-offset:4px}
 a:hover{text-decoration:underline}a:focus-visible{outline:3px solid #204e94;outline-offset:4px}
 </style><main><b>InvarLock</b><h1>Model change reviews</h1>
-<p>Start with the owner’s decision. Inspect the checks or download the evidence for offline verification. Both decisions are fictional and use retained measurements.</p>"""
+<p>Start with the release decision. Inspect the checks or download the evidence for offline verification.</p>"""
         + links
         + "</main></html>\n"
     )

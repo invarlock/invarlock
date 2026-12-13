@@ -17,8 +17,7 @@
 </div>
 
 The candidate passed the policy at 6% accuracy. The policy limited the drop
-from baseline but set no minimum score. The fictional release owner declined
-to ship it.
+from baseline but set no minimum score. The release manager declined deployment.
 
 <div class="invarlock-hero__actions" markdown>
 

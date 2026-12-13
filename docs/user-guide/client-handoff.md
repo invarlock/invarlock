@@ -5,9 +5,9 @@ the measured change, the policy result, what the reviewer verified and the
 owner's decision.
 
 Start with [two worked Mistral reviews](https://github.com/invarlock/invarlock/blob/main/examples/client-review/README.md).
-Under **Service handover**, a model passes its comparison and the fictional
-owner declines deployment. Under **Text completion**, the comparison itself
-fails. Both examples use saved measurements and make no model calls.
+In **Service handover**, the model passes its comparison and the release
+manager declines deployment. In **Text completion**, the comparison itself
+fails. You can build both packages without making model calls.
 
 > **User guide**
 >
@@ -32,13 +32,13 @@ The release decision remains with the owner.
 ## Supply the context
 
 Start from the [context example](https://github.com/invarlock/invarlock/blob/main/examples/client-review/context.example.json)
-and replace its illustrative text. Save it as `review-context.json` using
+and replace the sample text. Save it as `review-context.json` using
 `invarlock/client-review-context-v1`.
 
 | Field | Meaning |
 | --- | --- |
 | `format`, `title` | Format identifier and client-facing review title |
-| `review_date`, `byline` | Date as `YYYY-MM-DD`, and author or accountable team |
+| `review_date`, `byline` | Date as `YYYY-MM-DD`, and author, role or accountable team |
 | `context` | Nonempty list of two-string rows: label and explanation |
 | `next_action` | Named follow-up, owner and timing |
 | `label` | Optional attribution label; defaults to authored client review |

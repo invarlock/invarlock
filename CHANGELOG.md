@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Lead model change reports with the observed difference, uncertainty
   interval and distance to the policy limit. Keep unresolved checks visible
   and let readers expand passed checks or print them with the report.
+- Identify the release manager by role across the service handover and text
+  completion examples. Use the task name in each report heading and keep
+  the explanation of the examples in their README.
 - Give release owners a shorter decision brief with the next action,
   scope and recipient status. Show the scope first for exceptions.
   Keep the case distribution in the full review. The verification guide

@@ -96,10 +96,9 @@ the versioned context and generate a decision brief, full review, technical
 appendix and recipient guide. See [client review packages](../user-guide/client-handoff.md).
 This workflow does not change signed evidence or act as an approval system.
 
-The [completed worked examples](https://github.com/invarlock/invarlock/blob/main/examples/client-review/README.md) choose all
-those fields using clearly labeled fictional organizations and owners around real
-retained comparisons. Their primary reviews contain completed decisions; missing
-context remains appropriate for evidence-only views and missing-data test cases.
+The [worked reviews](https://github.com/invarlock/invarlock/blob/main/examples/client-review/README.md)
+show how a release manager records a decision, its scope and the next action.
+Evidence-only reports can leave the decision pending.
 
 For a single metric, read the baseline, candidate and change together. Compare
 the relevant end of the interval with the policy limit. Where the chart explains

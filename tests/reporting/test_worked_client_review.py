@@ -20,8 +20,17 @@ def test_worked_examples_keep_original_evidence_and_populate_the_review(tmp_path
     output = tmp_path / "worked"
     inventories = build(output)
     scenarios = json.loads((EXAMPLE / "scenarios.json").read_text())
+    index = (output / "index.html").read_text()
     for name, scenario in scenarios.items():
         destination = output / name
+        assert scenario["byline"] == "Release manager"
+        assert scenario["label"] in index
+        assert "release manager" in scenario["next_action"]
+        assert "Authorship" not in dict(scenario["basis"])
+        for filename in ("review-context.json", "authored-scenario.json"):
+            context = json.loads((destination / filename).read_text())
+            assert context["byline"] == scenario["byline"]
+            assert context["label"] == scenario["label"]
         source = ROOT / scenario["reference"]
         original_files = [p for p in (source / "evidence").rglob("*") if p.is_file()]
         for original in original_files:
@@ -41,6 +50,7 @@ def test_worked_examples_keep_original_evidence_and_populate_the_review(tmp_path
         for suffix in ("html", "md"):
             review = (destination / f"review.{suffix}").read_text()
             assert scenario["label"] in review
+            assert scenario["byline"] in review
             assert scenario["decision"] in review
             assert "Decision owner and recommendation: Not supplied" not in review
             assert "Organizational approval: Not recorded by this report" not in review
@@ -49,6 +59,9 @@ def test_worked_examples_keep_original_evidence_and_populate_the_review(tmp_path
             from html import unescape
 
             brief = (destination / f"brief.{suffix}").read_text()
+            assert scenario["byline"] in brief
+            assert scenario["label"] in brief
+            assert scenario["next_action"] in brief
             for _, value in scenario["summary"]:
                 assert value in unescape(review)
                 assert value in unescape(brief)
