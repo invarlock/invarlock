@@ -38,8 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Surface unresolved captured results first in the terminal. Group scores
   and bounds by available width and use `--explain` for the full comparison.
   Help and verification errors point to the next command or missing inputs.
-- Align Markdown, HTML and printable reports. Improve keyboard focus in
-  high contrast and request document tags and bookmarks for PDF exports.
+- Lead Markdown briefs with the owner's decision and next action when both
+  are concise and the scope is explicit. Show restrictions before exceptions.
+- Improve keyboard focus in high contrast and request document tags and
+  bookmarks for PDF exports.
 - Open the package and documentation guides with a worked example of a
   change that passed its policy and was declined for release.
 - Clarify which quickstart file records verification and why the standalone
