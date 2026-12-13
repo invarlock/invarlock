@@ -446,6 +446,7 @@ def test_maximum_limit_shades_high_values_and_keeps_other_blockers():
     result = _quick_result(value, multiple=False)
     assert 'class="excluded" style="left:50.0000%;right:0"' in result
     assert "Maximum +2 pp" in result and "Allowed change" in result
+    assert "Upper bound +4 pp" in result
     assert result.count("Outside limit 2 pp") == 1
     assert "Minimum count" in result and "Not met" in result
 
