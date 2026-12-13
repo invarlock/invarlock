@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Identify invalid trust-profile and hosted service fields without repeating
+  rejected values in their schema errors. Keep long validation messages short
+  enough to show the field and the reason for rejection.
 - Keep evaluator qualification JSON readable when an observation-only result
   fails the authority requirement. The command still exits 3.
 - Include the worked report builder and exporter in local example coverage.
@@ -70,6 +73,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   separately from the 50-case verification example.
 - Clarify which quickstart file records verification and why the standalone
   comparison report still reminds readers to verify independently.
+- Skip a second schema check when an evaluation request has no overrides.
+  Check both the original and the effective request when an override is supplied.
 
 ## [0.17.5] - 2026-12-12
 
