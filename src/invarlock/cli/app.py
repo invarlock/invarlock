@@ -32,8 +32,8 @@ app = typer.Typer(
     help=(
         "Evaluate, independently verify, and report on release evidence.\n"
         "\n"
-        "  Evaluate: invarlock evaluate request.yaml\n"
-        "  invarlock verify evidence/\n"
+        "  invarlock evaluate request.yaml\n"
+        "  invarlock verify evidence/ --trust-profile PROFILE\n"
         "  invarlock report evidence/"
     ),
 )
@@ -927,7 +927,7 @@ def evaluate(  # noqa: C901
 
 @app.command(
     name="verify",
-    help="Independently verify retained evidence offline against caller-supplied trust anchors. This does not collect new model outputs or remeasure a service.",
+    help="Independently verify retained evidence offline. Supply --trust-profile or individual trust anchors. This does not collect new model outputs or remeasure a service.",
 )
 def verify(
     ctx: typer.Context,
@@ -1161,9 +1161,15 @@ def verify(
                 console.print(
                     "Evidence integrity: not verified; no acceptance established"
                 )
+            elif exc.exit_code == 2 and policy is None and trust_profile is None:
+                console.print(
+                    "Verification could not complete. Use --trust-profile with an "
+                    "independently approved profile, or supply --policy and the "
+                    "expected identities. See invarlock verify --help."
+                )
             else:
                 console.print(
-                    "Verification could not complete; check the required inputs and receipt destination."
+                    "Verification could not complete. Check the required inputs and receipt destination."
                 )
             for detail in exc.details:
                 console.print(_terminal_text(detail))
@@ -1208,7 +1214,7 @@ def verify(
 
 @app.command(
     name="report",
-    help="Summarize an evidence pack in the terminal and optionally write an HTML report.",
+    help="Read the recorded policy result and checks. Use --explain for full details or --html to share a report.",
 )
 def report(
     evidence: Path = typer.Argument(
@@ -1238,7 +1244,7 @@ def report(
     explain: bool = typer.Option(
         False,
         "--explain",
-        help="Include a concise explanation of the decision and evidence bindings.",
+        help="Show the full comparison, checks and evidence bindings.",
         rich_help_panel="Output and workflow",
     ),
     case_id: list[str] | None = typer.Option(
@@ -1391,7 +1397,12 @@ def report(
     if json_out:
         _echo_json(result.as_json())
     else:
-        console.print(Markdown(result.text))
+        if explain or case_id or result._terminal_view is None:
+            console.print(Markdown(result.text))
+        else:
+            from invarlock.cli.report_summary import print_summary
+
+            print_summary(console, result._terminal_view)
         for name, destination in result.written_outputs.items():
             console.print(
                 f"{_terminal_text(name.upper())} {_terminal_text(destination)}",
