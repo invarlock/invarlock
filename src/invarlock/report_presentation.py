@@ -1304,6 +1304,18 @@ nav.package{margin-bottom:18px}
 .appendix-title{display:flex;align-items:baseline;gap:6px 20px;justify-content:space-between;flex-wrap:wrap}
 .appendix-title h1{margin:0;font-size:clamp(26px,4vw,36px)}
 .appendix-title b{font-size:18px}
+@media screen{
+  .appendix-title+.scope{margin:10px 0 12px;font-size:14px}
+  details.subjects{border-top:1px solid var(--line)}
+  .subjects summary{font-size:14px}
+  .metric-lead .values{border-radius:6px;background:#eef1fa}
+  .metric-lead .value dt{font-weight:560}
+  .metric-lead .value dd{font-size:24px;font-variant-numeric:tabular-nums}
+  .metric-lead .metric-heading{margin:0}
+  .checks-table td{font-variant-numeric:tabular-nums}
+  .checks-table td:last-child{font-weight:600}
+  .checks-table .check-detail{font-weight:400}
+}
 .check-jump{display:inline-block;font-weight:600;font-size:14px;text-underline-offset:3px;padding:6px 0}
 #decision-checks{scroll-margin-top:18px}
 @media print{.check-jump{display:none}}
@@ -1339,11 +1351,17 @@ def _appendix_header(view: ReportView) -> str:
     )
     parts = [
         f'<div class="appendix-title"><h1>Technical appendix</h1><b class="{_tone(view.decision)}">{decision_label(view.decision)}</b></div>',
-        '<dl class="subject-pair">',
-        *(f"<div><dt>{e(k)}</dt><dd>{e(v)}</dd></div>" for k, v in view.subjects),
-        "</dl>",
         f'<p class="scope"><strong>Recipient verification</strong> · {e(verification)}</p>',
     ]
+    if view.subjects:
+        parts.append(
+            '<details class="subjects"><summary>Baseline and candidate identities</summary>'
+            '<div class="detail-content"><dl class="subject-pair">'
+            + "".join(
+                f"<div><dt>{e(k)}</dt><dd>{e(v)}</dd></div>" for k, v in view.subjects
+            )
+            + "</dl></div></details>"
+        )
     if view.decision_scope:
         parts.append(f"<p>{e(view.decision_scope)}</p>")
     if len(view.metrics) != 1:

@@ -53,7 +53,34 @@ nav,.line,.pairs,.tools,.subhead{display:flex;align-items:baseline;flex-wrap:wra
 .line,.subhead{justify-content:space-between}
 .subhead{color:var(--muted);margin:10px 0 24px;font-size:14px}
 @media screen{
+  main{max-width:1010px}
   .subhead{margin-bottom:14px}
+  .single .test{background:transparent;padding:0;border-radius:0}
+  .single .test .line strong{font-size:19px}
+  .single .comparison{background:#192941;color:white;border-radius:6px;padding:21px 24px;gap:32px;font-variant-numeric:tabular-nums}
+  .single .comparison :is(dt,small){color:#d2ddeb}
+  .single .comparison dd{font-size:clamp(1.6rem,3vw,2.2rem)}
+  .single .plot{--signal:#82ebcf}
+  .single .plot.outside{--signal:#ffb694}
+  .single .axis .threshold{border-color:#fff}
+  .single .axis .origin{border-color:#d2ddeb}
+  .single .axis .point{border-color:#192941}
+  .single .text-change{color:#fff}
+  .single .readout{font-size:14px}
+  .single .pairs{margin-bottom:0}
+  main>.entry{padding:8px 0;border-top:1px solid var(--line)}
+  .tools nav{border-top:1px solid var(--line);width:100%;margin-top:6px;padding-top:14px}
+  .support{border-top:1px solid var(--line);padding:14px 0}
+  .support>summary{font-size:16px}
+  .support .record,.support .basis{margin:8px 0}
+  .support .record h2,.support .basis h2{display:none}
+  @media(max-width:760px){
+    .single .comparison{margin:12px 0;padding:16px}
+    .single .plot{margin:24px 0 0}
+    .single .test .line{font-size:14px}
+    .single .test .line strong{font-size:16px}
+    main>.entry{margin:0}
+  }
   .recipient{display:flex;align-items:baseline;justify-content:space-between;gap:4px 20px;flex-wrap:wrap;padding:10px 0;border-block:1px solid var(--line);font-size:14px}
   .recipient strong{display:inline-block;margin-right:6px}
   .recipient a{font-weight:560}
@@ -63,7 +90,7 @@ nav,.line,.pairs,.tools,.subhead{display:flex;align-items:baseline;flex-wrap:wra
   .outcomes dd{font-size:15px}
   @media(max-width:600px){.outcomes div{grid-template-columns:1fr;gap:4px}.recipient strong{display:block}}
 }
-@media print{.recipient{font-size:9pt}.outcomes dt{font-weight:bold}.outcomes div{break-inside:avoid;margin:8px 0}}
+@media print{.support>summary{display:none}.recipient{font-size:9pt}.outcomes dt{font-weight:bold}.outcomes div{break-inside:avoid;margin:8px 0}}
 .scope,.minor,footer{color:var(--muted);font-size:13px}
 nav{font-size:14px}
 .pass{color:var(--pass)}.fail{color:var(--fail)}.unavailable,.insufficient{color:#834e05}
@@ -792,14 +819,19 @@ def _client_html(
             + rationale
             + _rows(content.owner_detail)
             + (
-                '<section class="basis"><h2>Review basis</h2>'
+                '<details class="support print-open"><summary>Review basis</summary>'
+                '<div><section class="basis"><h2>Review basis</h2>'
                 + _rows(review.basis)
-                + "</section>"
+                + "</section></div></details>"
                 if review.basis
                 else ""
             )
+            + '<details class="support print-open"'
+            + (" open" if any(needs_review(m) for _, m in content.metrics) else "")
+            + "><summary>Test record and decision checks</summary><div>"
             + _supporting_record(view, content.metrics)
-            + "<h3>Scope and limitations</h3>"
+            + "</div></details>"
+            + "<h2>Scope and limitations</h2>"
             + limit_list
             + '<div class="tools">'
             + fact_details
