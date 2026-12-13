@@ -81,10 +81,11 @@ with the intended readers.
 
 ## Reading a report for a release review
 
-The evidence-only report starts with **Decision context**, including the compared
-identities. When no authored review is provided, intended use, business context,
-decision owner and recommendation are explicitly marked as not supplied. The
-renderer does not infer them from technical provenance or a passing result.
+Start with the **Recorded policy result** and **What was checked**. A passing
+result alone establishes neither recipient acceptance nor release approval.
+Use **Decision context** to identify the compared artifacts and recorded changes.
+When there is no authored review, the report marks missing business context,
+decision owner and recommendation as not supplied.
 
 A client handover supplies that context as separately attributed commentary.
 The shared presentation view can include an `AuthoredReview`: a label, author,

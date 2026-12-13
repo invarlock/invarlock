@@ -45,6 +45,14 @@ def escape(value: str, quote: bool = True) -> str:
     return html_escape(visible, quote=quote)
 
 
+def markdown_text(value: str) -> str:
+    """Keep untrusted fields on one line and out of Markdown syntax."""
+    value = escape(value, quote=False).replace("\n", " ").replace("\r", " ")
+    for ch in "|\\`*[]()":
+        value = value.replace(ch, f"&#{ord(ch)};")
+    return re.sub(r"(?<!\w)_|_(?!\w)", "&#95;", value)
+
+
 def xml_text(value: str) -> str:
     """Render controls visibly and replace characters forbidden by XML 1.0."""
     return "".join(
@@ -660,6 +668,17 @@ def _interval(view: IntervalView) -> str:
 
 
 _REVIEW_STYLE = """
+@media screen{
+  main :is(a,button,summary,[tabindex]):focus-visible{outline:3px solid currentColor;outline-offset:4px}
+  main :is(summary,button,nav a){min-height:24px;scroll-margin-block:1.5rem}
+  main :is(summary,button,nav a):focus-visible{text-decoration:underline;text-underline-offset:.22em}
+  main :is(h2,h3,[id]):target{scroll-margin-top:1.5rem}
+}
+@media screen and (forced-colors:active){
+  main :is(a,button,summary,[tabindex]):focus-visible{outline-color:Highlight}
+  main :is(.axis,.boundary-track){border-bottom:1px solid CanvasText}
+  main :is(.axis,.boundary-track) i{outline:1px solid CanvasText}
+}
 .masthead{display:flex;align-items:center;white-space:nowrap;gap:9px;font-weight:700;font-size:17px;letter-spacing:-.03em}
 .masthead .mark{flex:none;width:30px;height:30px}
 .masthead .family{min-width:0;white-space:normal;margin-left:auto;text-align:right;color:var(--muted);font-size:13px;font-weight:500;letter-spacing:0;overflow-wrap:anywhere}
@@ -1665,19 +1684,16 @@ def render_html(view: ReportView) -> str:
 def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
     from invarlock.report_reading import change_boundary, suggested_action
 
-    def clean(value: str) -> str:
-        value = escape(value, quote=False).replace("\n", " ").replace("\r", " ")
-        for ch in "|\\`*[]()":
-            value = value.replace(ch, f"&#{ord(ch)};")
-        return re.sub(r"(?<!\w)_|_(?!\w)", "&#95;", value)
-
+    clean = markdown_text
     lines = [
         f"# {clean(view.title)}",
         "",
         *([_handoff_links(view, markdown=True), ""] if view.handoff_links else []),
-        "## Decision context",
-        "",
         _interpretation_note(view),
+        "",
+    ]
+    context = [
+        "## Decision context",
         "",
         *(f"- **{clean(label)}:** {clean(value)}" for label, value in view.subjects),
         "",
@@ -1699,6 +1715,10 @@ def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
         "",
         f"**Change context:** {clean(_change_summary(view))}",
         "",
+    ]
+    if view.review:
+        lines += context
+    lines += [
         f"**Recorded policy result: {decision_label(view.decision)}**",
         "",
         decision_reading(view.decision),
@@ -1718,6 +1738,14 @@ def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
         "",
     ]
 
+    lines += ["## What was checked", ""]
+    lines.extend(f"- **{clean(k)}:** {clean(v)}" for k, v in view.assurance)
+    if not view.assurance:
+        lines.append(_MISSING_ASSURANCE)
+    lines.append("")
+    if not view.review:
+        lines += context
+
     findings, note = _findings(view)
     lines += ["## Findings to review", "", note, ""]
     if view.metrics:
@@ -1731,10 +1759,6 @@ def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
         "Supporting evidence: the numbered results and decision checks below.",
         "",
     ]
-    lines += ["", "## What was checked", ""]
-    lines.extend(f"- **{clean(k)}:** {clean(v)}" for k, v in view.assurance)
-    if not view.assurance:
-        lines += [_MISSING_ASSURANCE, ""]
     for heading, rows in _review_sections(view):
         lines += ["", f"## {heading}", ""]
         lines.extend(f"- **{clean(k)}:** {clean(v)}" for k, v in rows)
