@@ -360,7 +360,11 @@ class ReportView:
 
 
 def _handoff_links(
-    view: ReportView, *, markdown: bool = False, omit: tuple[str, ...] = ()
+    view: ReportView,
+    *,
+    markdown: bool = False,
+    omit: tuple[str, ...] = (),
+    current: str = "",
 ) -> str:
     links = []
     for label, target in view.handoff_links:
@@ -368,12 +372,20 @@ def _handoff_links(
             raise ValueError("handoff links must name local package files")
         if target in omit:
             continue
+        active = ' aria-current="page"' if target == current else ""
         links.append(
             f"[{escape(label)}]({target})"
             if markdown
-            else f'<a href="{target}">{escape(label)}</a>'
+            else f'<a href="{target}"{active}>{escape(label)}</a>'
         )
     return (" · " if markdown else "").join(links)
+
+
+def _review_navigation(view: ReportView, current: str) -> str:
+    links = _handoff_links(view, omit=("verification.receipt.json",), current=current)
+    return (
+        f'<nav class="views" aria-label="Review views">{links}</nav>' if links else ""
+    )
 
 
 def _record_link(source: str) -> str:
@@ -492,11 +504,11 @@ def _interval_summary(view: IntervalView, *, compact: bool = False) -> str:
 
 def _interval_reading(view: IntervalView) -> tuple[tuple[str, str], ...]:
     """Explain geometry and endpoint rules without recalculating a verdict."""
-    change = "The marker shows the observed change between subject and baseline."
+    change = "The marker shows the observed change between candidate and baseline."
     if view.unit == "pp":
-        change += " A change in percentage points (pp) is the subject percentage minus the baseline percentage."
+        change += " A change in percentage points (pp) is the candidate percentage minus the baseline percentage."
     elif view.unit == "ratio":
-        change += " A ratio divides the subject value by the baseline value; 1 means no change."
+        change += " A ratio divides the candidate value by the baseline value; 1 means no change."
     reading = [
         ("Change", change),
         (
@@ -695,6 +707,24 @@ def _interval(view: IntervalView) -> str:
     )
 
 
+_REVIEW_NAV_STYLE = """
+@media screen{
+  main>nav.views{display:flex;flex-wrap:wrap;align-items:stretch;gap:0 24px;border-bottom:1px solid var(--line);margin:0 0 21px;font-size:14px}
+  nav.views a{padding:7px 0 10px;border-bottom:3px solid transparent;color:var(--muted);text-decoration:none}
+  nav.views a:hover{color:var(--ink);text-decoration:underline}
+  nav.views a[aria-current]{color:var(--ink);font-weight:650;border-color:var(--accent)}
+  @media(max-width:850px){
+    main>nav.views{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px 4px;padding-bottom:6px;margin-bottom:14px}
+    nav.views a{text-align:center;padding:7px 2px;border:0;font-size:13px}
+    nav.views a[aria-current]{background:var(--graph);color:white;border-radius:3px}
+  }
+  @media(max-width:610px){main>nav.views{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media(forced-colors:active){nav.views a[aria-current]{border:2px solid Highlight}}
+}
+@media print{nav.views{display:none}}
+"""
+
+
 _REVIEW_STYLE = """
 :root{color-scheme:light;--ink:#231f25;--muted:#62585a;--line:#d9cfc6;--paper:#fcf9f3;--canvas:var(--paper);
   --accent:#942640;--mist:#f3eee7;--pass:#00634c;--fail:#a22d1b;--graph:#10212c;
@@ -739,9 +769,6 @@ _REVIEW_STYLE = """
 .masthead{display:flex;align-items:center;white-space:nowrap;gap:9px;font-weight:700;font-size:17px;letter-spacing:-.03em}
 .masthead .mark{flex:none;width:30px;height:30px}
 .masthead .family{min-width:0;white-space:normal;margin-left:auto;text-align:right;color:var(--muted);font-size:13px;font-weight:500;letter-spacing:0;overflow-wrap:anywhere}
-nav.package{display:flex;flex-wrap:wrap;gap:6px 20px;padding:14px 0;margin:0 0 24px;border-bottom:1px solid var(--line);font-size:13px}
-nav.package a{color:var(--muted);text-decoration:none}
-nav.package a:hover,nav.package a:focus-visible{text-decoration:underline;color:var(--teal)}
 .boundary.outside{--signal:var(--limit)}
 .boundary{background:var(--graph);color:white;padding:20px 24px;border-radius:2px;margin:18px 0;break-inside:avoid;font-variant-numeric:tabular-nums;line-height:1.35}
 .boundary figcaption{display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:space-between;font-size:13px;overflow-wrap:anywhere}
@@ -773,7 +800,6 @@ dl.change-boundary{display:block}
 }
 @media print{
 .masthead{font-size:11pt}.masthead .mark{width:22px;height:22px}
-nav.package{margin-bottom:8px;padding:6px 0;font-size:8pt}
 .boundary{padding:8px 12px;margin:8px 0;print-color-adjust:exact;-webkit-print-color-adjust:exact}
 .boundary-track{margin:2px 0;transform:scaleY(.8)}
 .boundary figcaption,.boundary-key,.change-boundary dt{font-size:8pt}
@@ -1052,7 +1078,7 @@ def _comparison_context(view: ReportView) -> str:
     ]
     if rows:
         parts.append(
-            '<table class="comparison-table"><thead><tr><th scope="col">Recorded field</th><th scope="col">Baseline</th><th scope="col">Subject</th></tr></thead><tbody>'
+            '<table class="comparison-table"><thead><tr><th scope="col">Recorded field</th><th scope="col">Baseline</th><th scope="col">Candidate</th></tr></thead><tbody>'
         )
         for label, baseline, subject, changed in rows:
             style = ' class="different"' if changed else ""
@@ -1060,7 +1086,7 @@ def _comparison_context(view: ReportView) -> str:
                 '<span class="different-label">Differs</span>' if changed else ""
             )
             parts.append(
-                f'<tr{style}><th scope="row">{escape(label)}{annotation}</th><td data-side="Baseline"><span class="side-label" aria-hidden="true">Baseline</span>{escape(baseline)}</td><td data-side="Subject"><span class="side-label" aria-hidden="true">Subject</span>{escape(subject)}</td></tr>'
+                f'<tr{style}><th scope="row">{escape(label)}{annotation}</th><td data-side="Baseline"><span class="side-label" aria-hidden="true">Baseline</span>{escape(baseline)}</td><td data-side="Subject"><span class="side-label" aria-hidden="true">Candidate</span>{escape(subject)}</td></tr>'
             )
         parts.append("</tbody></table>")
     if context.matching or context.additional:
@@ -1379,8 +1405,7 @@ def _review_details_html(view: ReportView, *, include_findings: bool = True) -> 
 _APPENDIX_STYLE = """
 :root{--ink:#14223a;--muted:#495a75;--line:#cdd7e4;--paper:#fafbff;--accent:var(--link)}
 main{max-width:1024px;box-shadow:none;margin:0 auto;overflow-wrap:anywhere}
-a,.mark,summary,nav.package a{color:var(--link)}
-nav.package{margin-bottom:18px}
+a,.mark,summary{color:var(--link)}
 .appendix-title{display:flex;align-items:baseline;gap:6px 20px;justify-content:space-between;flex-wrap:wrap}
 .appendix-title h1{margin:0;font-size:clamp(26px,4vw,36px)}
 .appendix-title b{font-size:18px}
@@ -1388,7 +1413,6 @@ nav.package{margin-bottom:18px}
 .metric-lead .change-boundary{margin:0;padding:0;border:0}
 .metric-lead .values:has(+.boundary){border-bottom-right-radius:0;border-bottom-left-radius:0}
 @media screen{
-  nav.package{margin-bottom:12px;padding:8px 0}
   .appendix-title+.scope{margin:6px 0 8px;font-size:14px}
   details.subjects{border-top:1px solid var(--line)}
   .subjects summary{font-size:14px;padding:8px 0}
@@ -1428,7 +1452,7 @@ details .detail-content{padding:0 0 14px}
 .scope{margin:6px 0}
 .follow-up{font-size:14px;max-width:78ch}
 @media screen and (max-width:650px){.subject-pair{grid-template-columns:1fr}.checks-table th,.checks-table td{padding:6px 0}}
-@media print{.value dd{font-size:12pt}.value small{font-size:8pt}nav.package{display:none}}
+@media print{.value dd{font-size:12pt}.value small{font-size:8pt}}
 """
 
 
@@ -1442,6 +1466,9 @@ def _appendix_header(view: ReportView) -> str:
         f'<div class="appendix-title"><h1>Technical appendix</h1><b class="{_tone(view.decision)}">{decision_label(view.decision)}</b></div>',
         f'<p class="scope"><strong>Recipient verification</strong> · {e(verification)}</p>',
     ]
+    for label, target in view.handoff_links:
+        if target == "verification.receipt.json":
+            parts.append(f'<p class="scope"><a href="{target}">{e(label)}</a></p>')
     if view.subjects:
         parts.append(
             '<details class="subjects"><summary>Baseline and candidate identities</summary>'
@@ -1597,7 +1624,7 @@ def _metric_values(metric: MetricView, *, compact: bool) -> str:
     )
     for name, value, detail in [
         ("Baseline", metric.baseline, metric.baseline_detail),
-        ("Subject", metric.candidate, metric.candidate_detail),
+        ("Candidate", metric.candidate, metric.candidate_detail),
         ("Change", metric.change, change_detail),
         (metric.count_label, metric.count, metric.count_detail),
     ]:
@@ -1849,6 +1876,8 @@ def render_html(view: ReportView) -> str:
         groups.setdefault(metric.name, []).append((result_index, metric))
     appendix = bool(view.handoff_links and not view.review)
     style = _CSS + (_APPENDIX_STYLE if appendix else _STANDALONE_STYLE)
+    if view.handoff_links:
+        style += _REVIEW_NAV_STYLE
     if multiple_results:
         style += _MULTI_RESULT_STYLE
     tabs_enabled = len(groups) > 1
@@ -1859,13 +1888,9 @@ def render_html(view: ReportView) -> str:
         f"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none';{script_policy}\">",
         f"<title>{e(decision_label(view.decision))} · {e(view.title)}</title><style>{style}</style></head><body><main>",
         f'<header class="masthead">{_BRAND_MARK} InvarLock<span class="family">{e(view.family)}</span></header>',
-        (
-            '<nav class="package" aria-label="Review package">'
-            + _handoff_links(view, omit=("technical-report.html",) if appendix else ())
-            + "</nav>"
-        )
-        if view.handoff_links
-        else "",
+        _review_navigation(
+            view, "technical-report.html" if appendix else "review.html"
+        ),
     ]
     compact = not appendix and can_summarize_change(view)
     if appendix:
@@ -2131,7 +2156,7 @@ def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
                 f"### {clean(label)}: {difference}",
                 "",
                 f"- **Baseline:** {clean(baseline)}",
-                f"- **Subject:** {clean(subject)}",
+                f"- **Candidate:** {clean(subject)}",
             ]
         for heading, entries in (
             ("Matching displayed fields", context.matching),
@@ -2154,7 +2179,7 @@ def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
             "",
             f"**{decision_label(metric.decision)}**. {clean(metric.explanation)}",
             "",
-            f"| Baseline | Subject | Change | {clean(metric.count_label)} |",
+            f"| Baseline | Candidate | Change | {clean(metric.count_label)} |",
             "| --- | --- | --- | --- |",
             "| "
             + " | ".join(
@@ -2168,7 +2193,7 @@ def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
         ]
         for label, detail in (
             ("Baseline", metric.baseline_detail),
-            ("Subject", metric.candidate_detail),
+            ("Candidate", metric.candidate_detail),
             (metric.count_label, metric.count_detail),
         ):
             if detail:

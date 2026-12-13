@@ -55,7 +55,7 @@ def test_native_nll_basis_is_fixed_schedule_resampling_of_a_ratio():
     )
     assert "same 2 paired records" in interval.basis[0]
     assert "resampling count is 2,048" in interval.basis[0]
-    assert "subject-to-baseline mean NLL ratio" in interval.basis[1]
+    assert "candidate-to-baseline mean NLL ratio" in interval.basis[1]
     assert "not a population confidence interval" in interval.basis[2]
     assert report == before
 

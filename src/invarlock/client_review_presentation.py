@@ -9,6 +9,7 @@ from typing import Literal
 from invarlock.report_facts import is_owner_exception
 from invarlock.report_presentation import (
     _BRAND_MARK,
+    _REVIEW_NAV_STYLE,
     _REVIEW_STYLE,
     MatchChanges,
     MetricView,
@@ -18,6 +19,7 @@ from invarlock.report_presentation import (
     _handoff_links,
     _interval_summary,
     _record_link,
+    _review_navigation,
     _score_parts,
     _status,
     _tone,
@@ -38,6 +40,7 @@ from invarlock.report_reading import (
 
 _STYLE = (
     _REVIEW_STYLE
+    + _REVIEW_NAV_STYLE
     + """
 :root{--teal:var(--accent)}
 *{box-sizing:border-box}
@@ -272,10 +275,6 @@ h1 em{font-style:normal;color:var(--accent)}
 main>p.scope+h1{margin-top:10px}
 .lead{font-size:18px;line-height:1.45;margin:14px 0 24px;color:var(--muted)}
 @media screen{
-  main>nav.views{align-items:stretch;gap:0 24px;border-bottom:1px solid var(--line);margin:0 0 21px;font-size:14px}
-  nav.views a{padding:7px 0 10px;border-bottom:3px solid transparent;color:var(--muted);text-decoration:none}
-  nav.views a:hover{color:var(--ink);text-decoration:underline}
-  nav.views a[aria-current]{color:var(--ink);font-weight:650;border-color:var(--accent)}
   main .owner-scores .scores,.verify-state>section{color:white;background:var(--graph);padding:20px 24px;border:0;border-radius:4px}
   main .owner-scores .scores dt,main .owner-scores .scores small{color:#dbe4e7}
   .owner-scores .scores div+div{border-color:#58707b}
@@ -306,20 +305,15 @@ main>p.scope+h1{margin-top:10px}
   @media(forced-colors:active){.policy-results .axis .point,.policy-results .axis .interval{background:CanvasText}}
   @media(max-width:820px){
     main .verify-state{grid-template-columns:minmax(0,1fr);gap:14px}
-    main>nav.views{gap:0 16px;margin-bottom:14px}
     .lead{font-size:16px}
     main .owner-scores .scores{padding:14px 18px}
   }
   @media(max-width:610px){
-    main>nav.views{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 4px;padding-bottom:6px}
-    nav.views a{text-align:center;padding:7px 2px;border:0;font-size:13px}
-    nav.views a[aria-current]{background:var(--graph);color:white;border-radius:3px}
     .verify-state .fact-row{grid-template-columns:minmax(0,1fr);gap:3px}
     .misses+p{font-size:15px}
   }
-  @media(forced-colors:active){nav.views a[aria-current]{border:2px solid Highlight}}
 }
-@media print{.views,.axis .key{display:none}.verify-state,.misses{font-size:9pt}.verify-state a[href="#inputs"]{display:none}}
+@media print{.axis .key{display:none}.verify-state,.misses{font-size:9pt}.verify-state a[href="#inputs"]{display:none}}
 """
 )
 
@@ -1164,7 +1158,7 @@ def _client_html(
         follow_up += action
     body = (
         f'<header class="masthead">{_BRAND_MARK}InvarLock<span class="family">{e(review.label)}</span></header>'
-        + (nav if full else _navigation(view, "brief.html"))
+        + _review_navigation(view, "review.html" if full else "brief.html")
         + heading
         + verification
         + f'<section aria-label="Recorded policy result" class="{"single" if single else "multi"}">'
@@ -1178,34 +1172,14 @@ def _client_html(
         + identities
         + "</footer>"
     )
-    document = "Full review" if full else "Decision brief"
+    document = "Full review" if full else "Release decision"
     return _document(f"{document} · {view.title}", body)
-
-
-def _navigation(view: ReportView, current: str) -> str:
-    pages = (
-        ("brief.html", "Release decision"),
-        ("changes.html", "Changed answers"),
-        ("policy.html", "Policy check"),
-        ("verification.html", "Verification"),
-    )
-    destinations = {target for _, target in view.handoff_links}
-    links = []
-    for target, label in pages:
-        if target in destinations:
-            active = ' aria-current="page"' if target == current else ""
-            links.append(f'<a href="{target}"{active}>{label}</a>')
-    return (
-        '<nav class="views" aria-label="Review views">' + "".join(links) + "</nav>"
-        if links
-        else ""
-    )
 
 
 def _page_start(view: ReportView, current: str, label: str) -> str:
     return (
         f'<header class="masthead">{_BRAND_MARK}InvarLock<span class="family">{label}</span></header>'
-        + _navigation(view, current)
+        + _review_navigation(view, current)
         + f'<p class="scope">{escape(view.title)}</p>'
     )
 
@@ -1429,7 +1403,7 @@ def verification_guide(
     ) + "<h1>Verify this client package</h1>"
     if view:
         body += _verification_status(view)
-    body += '<nav><a href="brief.html">Decision brief</a><a href="review.html">Full review</a><a href="verification.md">Plain-text commands</a></nav>'
+    body += '<nav><a href="verification.md">Plain-text commands</a></nav>'
     for title, text, code in sections:
         if not title[0].isdigit():
             body += f'<details class="print-open"><summary>{escape(title)}</summary><div>{escape(text)}</div></details>'

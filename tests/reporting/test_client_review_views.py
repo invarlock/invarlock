@@ -15,6 +15,38 @@ HOSTED = ROOT / "examples/hosted-service/references/mistral-7b-http"
 CONTEXT = ROOT / "examples/client-review/context.example.json"
 
 
+@pytest.mark.parametrize("with_changes", [False, True])
+def test_every_review_page_keeps_the_same_navigation_and_current_page(
+    tmp_path, with_changes
+):
+    ref = (
+        HOSTED
+        if with_changes
+        else ROOT / "examples/captured-results/references/mistral-7b-likelihood"
+    )
+    out = tmp_path / "review"
+    build_client_review(ref / "evidence", output=out, context_path=CONTEXT)
+    pages = [
+        ("brief", "Release decision"),
+        ("policy", "Policy check"),
+        ("verification", "Verification"),
+        ("review", "Full review"),
+        ("technical-report", "Technical appendix"),
+    ]
+    if with_changes:
+        pages.insert(1, ("changes", "Changed answers"))
+    for current, _ in pages:
+        page = (out / f"{current}.html").read_text()
+        nav = page.split('aria-label="Review views">', 1)[1].split("</nav>", 1)[0]
+        expected = []
+        for target, label in pages:
+            active = ' aria-current="page"' if current == target else ""
+            expected.append(f'<a href="{target}.html"{active}>{label}</a>')
+        assert nav == "".join(expected)
+    assert "<dt>Candidate</dt>" in (out / "technical-report.html").read_text()
+    assert "| Baseline | Candidate |" in (out / "technical-report.md").read_text()
+
+
 @pytest.mark.parametrize("reveal", [False, True])
 def test_scored_answers_require_an_explicit_package_option(tmp_path, reveal):
     out = tmp_path / "review"

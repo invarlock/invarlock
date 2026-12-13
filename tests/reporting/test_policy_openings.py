@@ -139,7 +139,7 @@ def test_exact_openings_cover_success_loss_uncertainty_and_required_improvement(
         (
             [(1, 0)] * 2,
             {"minimum_side_accuracy": 0.5},
-            "The subject accuracy was below",
+            "The candidate accuracy was below",
         ),
     ],
 )
@@ -165,25 +165,25 @@ def test_other_failed_requirements_are_not_described_as_comparison_regression(
             [(2, 2.4)] * 2,
             1.1,
             "fail",
-            "The observed subject-to-baseline NLL ratio exceeded the policy limit.",
+            "The observed candidate-to-baseline NLL ratio exceeded the policy limit.",
         ),
         (
             [(2, 1), (2, 3)],
             1.1,
             "fail",
-            "The observed subject-to-baseline NLL ratio was within the limit, but its uncertainty interval extended beyond it.",
+            "The observed candidate-to-baseline NLL ratio was within the limit, but its uncertainty interval extended beyond it.",
         ),
         (
             [(2, 1.8)] * 2,
             0.8,
             "fail",
-            "The observed subject-to-baseline NLL ratio exceeded the policy limit.",
+            "The observed candidate-to-baseline NLL ratio exceeded the policy limit.",
         ),
         (
             [(2, 1), (2, 2)],
             0.8,
             "fail",
-            "The observed subject-to-baseline NLL ratio was within the limit, but its uncertainty interval extended beyond it.",
+            "The observed candidate-to-baseline NLL ratio was within the limit, but its uncertainty interval extended beyond it.",
         ),
         (
             [(2, 1)] * 2,
