@@ -496,7 +496,7 @@ their own contracts. Individual rendering does not perform recipient acceptance;
 | `--html PATH` | No | Write a new self-contained HTML report outside the pack |
 | `--markdown PATH` | No | Write Markdown outside the pack |
 | `--junit PATH` | No | Write recorded policy checks as JUnit XML outside the pack |
-| `--explain` | No | Add a concise explanation of the decision and evidence bindings |
+| `--explain` | No | Show the full comparison, checks and evidence bindings |
 | `--case-id ID` | No | Select one retained judge case for detailed inspection; repeat for up to 50 cases |
 | `--review-context PATH` | With `--package` | Read separately attributed client context |
 | `--package PATH` | With `--review-context` | Publish a new client handoff directory and ZIP |
@@ -567,7 +567,12 @@ input failures. On policy rejection, it shows failed checks with observed and
 required values and the signed receipt location. Diagnostic text is rendered
 literally, including brackets in signer fingerprints and paths.
 
-`report` renders Markdown as terminal content and can write self-contained HTML.
+`report` opens with the recorded policy result, then shows the metrics, checks
+that need attention and a next step. Use `--explain` for the full terminal
+report with detailed evidence bindings. Selecting cases with `--case-id`
+also keeps the detailed presentation. The concise terminal view does not
+shorten exported Markdown, HTML or JUnit files. A successful render says
+nothing about recipient acceptance or release approval.
 Its `--json` mode emits a rendering result object on success or an application
 error object with `ok: false` and `errors` on failure. Native evaluate and verify
 JSON contracts are unchanged; captured evaluation and verification use v2 result

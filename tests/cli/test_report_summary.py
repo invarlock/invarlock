@@ -1,0 +1,58 @@
+"""Keep recorded outcomes, independent trust and release decisions distinct."""
+
+from io import StringIO
+from pathlib import Path
+
+from rich.console import Console
+from typer.testing import CliRunner
+
+from invarlock.cli import app
+from invarlock.cli.report_summary import print_summary
+from invarlock.report_presentation import MetricView, ReportView
+
+PACK = (
+    Path(__file__).resolve().parents[2] / "examples/acceptance-handoff/golden/evidence"
+)
+
+
+def test_report_opens_with_policy_and_keeps_the_complete_file(tmp_path):
+    md = tmp_path / "report.md"
+    result = CliRunner().invoke(app, ["report", str(PACK), "--markdown", str(md)])
+    assert result.exit_code == 0, result.output
+    assert result.stdout.startswith("Recorded policy result: Policy satisfied")
+    assert "release approval" in result.stdout
+    assert "Inside limit" in result.stdout
+    assert "Next step" in result.stdout
+    assert "--explain" in result.stdout
+    assert "Evidence identities" not in result.stdout
+    assert "Evidence identities" in md.read_text()
+
+
+def test_verify_without_anchors_suggests_independent_inputs():
+    result = CliRunner().invoke(app, ["verify", str(PACK)])
+    assert result.exit_code == 2
+    assert "independent policy is required" in result.stdout
+    assert "--trust-profile" in result.stdout and "--policy" in result.stdout
+    assert "PASS" not in result.stdout
+
+
+def test_summary_prioritizes_unresolved_results_and_neutralizes_controls():
+    out = StringIO()
+    scores = tuple(
+        MetricView("Accuracy", "overall", state, "1", "1", "0", "1", "review")
+        for state in ("pass", "fail")
+    )
+    view = ReportView(
+        "Title",
+        "Family",
+        "fail",
+        "Summary\nPASS\x1b[32m",
+        scores,
+        (),
+        decision_scope="Component checks only",
+    )
+    print_summary(Console(file=out, width=80), view)
+    text = out.getvalue()
+    assert text.index("2. Accuracy") < text.index("1. Accuracy")
+    assert r"Summary\u000aPASS\u001b[32m" in text
+    assert "Component checks only" in text
