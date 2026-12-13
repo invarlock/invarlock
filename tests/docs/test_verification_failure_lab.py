@@ -1,15 +1,12 @@
 """Run the verification failure lab as written, including unexpected errors."""
 
 import json
-import os
 import re
-import subprocess
-import sys
-from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
+from tests.docs.offline.commands import ROOT, invoke
+
 GUIDE = ROOT / "docs/user-guide/verification-failure-lab.md"
 
 
@@ -25,22 +22,7 @@ def lab_commands():
 
 
 def run_lab(commands, tmp_path):
-    # Keep one shell for the documented variables. Use the checkout's CLI even
-    # when a different version of the console script is installed.
-    script = "\n".join(['invarlock() { python -m invarlock "$@"; }', *commands])
-    return subprocess.run(
-        ["bash", "-eu", "-c", script],
-        cwd=ROOT,
-        env={
-            "PATH": str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"],
-            "PYTHONPATH": str(ROOT / "src"),
-            "TMPDIR": str(tmp_path.resolve()),
-            "LANG": "C.UTF-8",
-        },
-        text=True,
-        capture_output=True,
-        timeout=90,
-    )
+    return invoke(tmp_path, *commands, cwd=ROOT)
 
 
 def test_failure_lab_commands(lab_commands, tmp_path):

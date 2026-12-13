@@ -39,7 +39,8 @@ def test_cli_qualifies_custom_export_and_writes_result(tmp_path: Path) -> None:
     assert json.loads(output.read_text(encoding="utf-8")) == payload
 
 
-def test_cli_can_require_verdict_authority(tmp_path: Path) -> None:
+@pytest.mark.parametrize("json_out", [False, True])
+def test_cli_can_require_verdict_authority(tmp_path: Path, json_out: bool) -> None:
     profile, schedule, export, raw = qualification_fixture(
         tmp_path,
         mode="observation_only",
@@ -54,11 +55,16 @@ def test_cli_can_require_verdict_authority(tmp_path: Path) -> None:
             str(export),
             str(raw),
             "--require-verdict-authority",
+            *(["--json"] if json_out else []),
         ],
     )
 
     assert result.exit_code == 3
-    assert "observation-only" in result.stdout
+    if json_out:
+        assert json.loads(result.stdout)["authority"] == "observation_only"
+        assert "observation-only" in result.stderr
+    else:
+        assert "observation-only" in result.stdout
 
 
 def test_cli_prints_verdict_authority_summary(tmp_path: Path) -> None:

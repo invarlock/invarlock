@@ -64,14 +64,16 @@ complete hosted-service identity if the model weights are unavailable. Preserve
 the original source bytes; InvarLock binds their digest into the normalized run.
 
 ```bash
-invarlock evaluate request.yaml
-invarlock verify evidence/ --trust-profile recipient.json
+invarlock evaluate request.yaml --signing-key signer.pem
+invarlock verify evidence/ --trust-profile recipient.json \
+  --receipt verification.receipt.json
 invarlock report evidence/ --html report.html
 ```
 
-Use the [captured request guide](../../../docs/user-guide/captured-results.md)
-to supply the selected policy, signing key and independently approved recipient
-inputs. Exporting a run does not choose those requirements for the recipient.
+The operator signs with `signer.pem`. The recipient supplies a separate
+verifier key, policy and approved digests through
+[`recipient.json`](../../../docs/user-guide/captured-results.md#signed-handoff).
+Keep the signed receipt outside `evidence/` and use a new path for each check.
 Import, verification and reporting run offline without a Langfuse SDK or account.
 
 ## What the reference establishes

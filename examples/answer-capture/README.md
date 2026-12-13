@@ -149,7 +149,9 @@ an explicit mapping from each case to its statistical unit. Cases from the same
 source or conversation should share a unit; do not invent independence by
 assigning each related row a different unit.
 
-This command uses the committed offline templates for a wiring check:
+Use the bundled one-case fixture to prepare the inputs. The helper checks
+the recorded attempts against the frozen answers. It binds both runs, the case
+set and the rendered judge requests without changing the rubric or thresholds.
 
 ```bash
 python -m examples.answer_capture_judge \
@@ -159,16 +161,19 @@ python -m examples.answer_capture_judge \
   --units examples/answer-capture/units.json \
   --collection examples/judge-measurements/collection.json \
   --directory captured-judge-inputs
-invarlock evaluate captured-judge-inputs/request.json --preflight
 ```
 
-The helper checks retained attempts/results against the frozen answers, binds
-both exact run digests, case membership, answer hashes and rendered judge
-requests, and writes a new directory. It preserves the template's rubric,
-model, repetitions, sampling basis and policy thresholds. It does not lower
-minimum sample requirements to make a small capture pass. The one-case fixture
-is intentionally too small to meet its policy. Preparation and preflight can
-succeed, but they do not establish a passing comparison.
+The offline exercise ends here. The plan has two trials, one per answer.
+No measurements have been collected and there is no quality decision.
+
+To see why this fixture cannot start live collection, run the following
+preflight separately. Expect exit code `2` and the message
+`configured collection requires a supported provider`. The synthetic grader
+`example-judge` has no provider. Preflight makes no calls and writes no evidence.
+
+```bash
+invarlock evaluate captured-judge-inputs/request.json --preflight --json
+```
 
 For actual work, review those templates and units before preparation. Then use
 the [judge collection example](../judge-measurements/README.md) with the generated
