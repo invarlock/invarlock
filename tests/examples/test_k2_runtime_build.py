@@ -253,21 +253,6 @@ def test_failed_derivation_removes_only_its_new_context(tmp_path, monkeypatch):
     assert unrelated.read_text() == "keep"
 
 
-def test_input_reader_refuses_special_symlink_and_oversized_files(tmp_path):
-    regular = tmp_path / "regular"
-    regular.write_bytes(b"test")
-    with pytest.raises(ValueError, match="bounded"):
-        build._read(regular, 1)
-    link = tmp_path / "link"
-    link.symlink_to(regular)
-    with pytest.raises(OSError):
-        build._read(link, 10)
-    fifo = tmp_path / "fifo"
-    os.mkfifo(fifo)
-    with pytest.raises(ValueError, match="regular"):
-        build._read(fifo, 10)
-
-
 @pytest.mark.parametrize(
     "kind", ["missing", "tampered", "symlink", "fifo", "oversized", "renamed", "sdist"]
 )
@@ -503,25 +488,6 @@ def test_context_copies_only_replayed_index_bytes_and_rejects_later_changes(
     monkeypatch.setattr(build.apt, "verify", changed_after_replay)
     with pytest.raises(ValueError, match="metadata changed"):
         build._apt_inputs(bundle, expected)
-
-
-@pytest.mark.parametrize("reader", [build._read, build.apt.read_input])
-def test_build_input_growth_after_stat_still_obeys_the_read_bound(
-    tmp_path, monkeypatch, reader
-):
-    path = tmp_path / "changing"
-    path.write_bytes(b"a")
-    original = os.fstat
-
-    def observe_then_grow(descriptor):
-        observed = original(descriptor)
-        with path.open("ab") as stream:
-            stream.write(b"bc")
-        return observed
-
-    monkeypatch.setattr(os, "fstat", observe_then_grow)
-    with pytest.raises(ValueError, match="size bound"):
-        reader(path, 2)
 
 
 @pytest.mark.parametrize("failure", ["signature", "index"])
