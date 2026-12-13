@@ -74,6 +74,12 @@ def test_failed_likelihood_has_no_invented_answers(tmp_path):
     assert "changes.html" not in policy
     assert "Maximum NLL ratio" in policy and "Outside limit" in policy
     assert "4.806 pp" in policy and "Policy not met" in policy
+    for name in ("brief", "review", "policy"):
+        page = (out / f"{name}.html").read_text()
+        chart = page.split('class="plot outside"', 1)[1].split("</article>", 1)[0]
+        assert 'aria-label="Maximum NLL ratio"' in chart
+        assert "Upper bound on loss change +9.806%" in chart
+        assert "Maximum +5%" in chart and "Outside limit 4.806 pp" in chart
     guide = (out / "verification.html").read_text()
     assert "unverified attachment" in guide and "Policy not met" in guide
 
