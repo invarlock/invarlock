@@ -173,3 +173,27 @@ def test_answer_flag_cannot_publish_in_standalone_mode():
         app, ["report", str(HOSTED / "evidence"), "--include-scored-answers"]
     )
     assert result.exit_code == 2 and "--package" in result.output
+
+
+@pytest.mark.parametrize("reveal", [False, True])
+def test_sharing_warning_follows_the_evidence_not_the_answer_display(tmp_path, reveal):
+    result = CliRunner().invoke(
+        app,
+        [
+            "report",
+            str(HOSTED / "evidence"),
+            "--package",
+            str(tmp_path / "handoff"),
+            "--review-context",
+            str(CONTEXT),
+            *(["--include-scored-answers"] if reveal else []),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    with ZipFile(tmp_path / "handoff/handoff.zip") as z:
+        assert b"ultrasound" in z.read("evidence/records/subject.json")
+        assert (b"ultrasound" in z.read("changes.html")) == reveal
+        for text in (result.output, z.read("README.txt").decode()):
+            message = " ".join(text.split())
+            assert "handoff.zip contains the original evidence" in message
+            assert "authorized recipients" in message

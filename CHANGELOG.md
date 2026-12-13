@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Lead model change reports with the observed difference, uncertainty
   interval and distance to the policy limit. Keep unresolved checks visible
   and let readers expand passed checks or print them with the report.
+- Warn senders in the terminal and package README that the handoff ZIP
+  retains the original evidence even when the report shows only case IDs.
 - Identify the release manager by role across the service handover and text
   completion examples. Use the task name in each report heading and keep
   the explanation of the examples in their README.

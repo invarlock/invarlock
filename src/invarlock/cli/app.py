@@ -1301,7 +1301,11 @@ def report(
         value is not None
         for value in (review_context, package, retained_receipt, receipt_expectations)
     ):
-        from invarlock.client_review import ClientReviewError, build_client_review
+        from invarlock.client_review import (
+            SHARING_NOTICE,
+            ClientReviewError,
+            build_client_review,
+        )
 
         try:
             if review_context is None or package is None:
@@ -1350,6 +1354,7 @@ def report(
             console.print(
                 "Open brief.html for the decision or verification.html to check the evidence."
             )
+            console.print(SHARING_NOTICE, style="bold")
         return
 
     from invarlock.evidence_reporting import (
