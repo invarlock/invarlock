@@ -82,17 +82,22 @@ def _record(
     }
 
 
-def _payload() -> dict[str, object]:
+def _records() -> list[dict[str, object]]:
     batch = _batch()
-    records = [
+    return [
         _record(batch.records[0], output="Paris"),
         _record(batch.records[1], output="B"),
     ]
+
+
+def _payload(records: list[dict[str, object]] | None = None) -> dict[str, object]:
+    if records is None:
+        records = _records()
     return {
         "format_version": "invarlock/runtime-scoring-observation-v1",
         "provider_name": "llama_cpp",
         "artifact_identity_sha256": _sha256("artifact"),
-        "schedule_sha256": batch.schedule_sha256,
+        "schedule_sha256": _batch().schedule_sha256,
         "records": records,
         "aggregate_source_sha256": _records_sha256(records),
     }
@@ -115,15 +120,10 @@ def test_verifier_recomputes_exact_match_from_record_facts() -> None:
 
 
 def test_verifier_recomputes_normalized_nll_from_record_facts() -> None:
-    payload = _payload()
-    records = copy.deepcopy(payload["records"])
-    assert isinstance(records, list)
-    assert isinstance(records[0], dict)
-    assert isinstance(records[1], dict)
+    records = _records()
     records[0].update(logprob_sum=-5.0, token_count=2, utf8_byte_count=5)
     records[1].update(logprob_sum=-2.0, token_count=1, utf8_byte_count=1)
-    payload["records"] = records
-    payload["aggregate_source_sha256"] = _records_sha256(records)
+    payload = _payload(records)
 
     result = verify_runtime_behavioral_observation(
         payload,
@@ -139,22 +139,44 @@ def test_verifier_recomputes_normalized_nll_from_record_facts() -> None:
     assert result.total_records == 2
 
 
-def test_normalized_nll_rejects_provider_controlled_byte_denominator() -> None:
-    payload = _payload()
-    records = copy.deepcopy(payload["records"])
-    assert isinstance(records, list)
-    assert isinstance(records[0], dict)
-    records[0].update(logprob_sum=-1.0, token_count=1, utf8_byte_count=4)
-    payload["records"] = records
-    payload["aggregate_source_sha256"] = _records_sha256(records)
+@pytest.mark.parametrize(
+    ("metric", "changes", "reason"),
+    [
+        (
+            "exact_match",
+            {"output_text": None, "output_sha256": None},
+            "no output for exact-match replay",
+        ),
+        (
+            "normalized_nll_per_utf8_byte",
+            {"logprob_sum": None, "token_count": None, "utf8_byte_count": None},
+            "lacks normalized NLL facts",
+        ),
+        (
+            "normalized_nll_per_utf8_byte",
+            {"utf8_byte_count": 4},
+            "utf8_byte_count does not match expected_output",
+        ),
+        (
+            "normalized_nll_per_utf8_byte",
+            {"logprob_sum": 1.0, "utf8_byte_count": 5},
+            "invalid normalized NLL",
+        ),
+    ],
+)
+def test_replay_rejects_authenticated_facts_unsuitable_for_metric(
+    metric: str, changes: dict[str, object], reason: str
+) -> None:
+    records = _records()
+    records[0].update(changes)
 
-    with pytest.raises(RuntimeBehavioralObservationError, match="utf8_byte_count"):
+    with pytest.raises(RuntimeBehavioralObservationError, match=reason):
         verify_runtime_behavioral_observation(
-            payload,
+            _payload(records),
             expected_provider_name="llama_cpp",
             expected_artifact_identity_sha256=_sha256("artifact"),
-            expected_batch=_batch("normalized_nll_per_utf8_byte"),
-            metric="normalized_nll_per_utf8_byte",
+            expected_batch=_batch(metric),
+            metric=metric,
         )
 
 
@@ -171,14 +193,10 @@ def test_verifier_rejects_metric_that_disagrees_with_batch() -> None:
 
 @pytest.mark.parametrize("output", ["paris", " Paris", "Paris\n"])
 def test_exact_match_does_not_normalize_output(output: str) -> None:
-    payload = _payload()
-    records = copy.deepcopy(payload["records"])
-    assert isinstance(records, list)
-    assert isinstance(records[0], dict)
+    records = _records()
     records[0]["output_text"] = output
     records[0]["output_sha256"] = _sha256(output)
-    payload["records"] = records
-    payload["aggregate_source_sha256"] = _records_sha256(records)
+    payload = _payload(records)
 
     result = verify_runtime_behavioral_observation(
         payload,
@@ -217,12 +235,8 @@ def test_verifier_rejects_binding_drift(
 
 
 def test_verifier_requires_exact_ordered_record_pairing() -> None:
-    payload = _payload()
-    raw_records = payload["records"]
-    assert isinstance(raw_records, list)
-    records = list(reversed(raw_records))
-    payload["records"] = records
-    payload["aggregate_source_sha256"] = _records_sha256(records)
+    records = list(reversed(_records()))
+    payload = _payload(records)
 
     with pytest.raises(RuntimeBehavioralObservationError, match="pairing"):
         verify_runtime_behavioral_observation(
@@ -235,14 +249,9 @@ def test_verifier_requires_exact_ordered_record_pairing() -> None:
 
 
 def test_verifier_rejects_duplicate_record_ids_before_aggregation() -> None:
-    payload = _payload()
-    records = copy.deepcopy(payload["records"])
-    assert isinstance(records, list)
-    assert isinstance(records[1], dict)
-    assert isinstance(records[0], dict)
+    records = _records()
     records[1]["record_id"] = records[0]["record_id"]
-    payload["records"] = records
-    payload["aggregate_source_sha256"] = _records_sha256(records)
+    payload = _payload(records)
 
     with pytest.raises(RuntimeBehavioralObservationError, match="duplicate"):
         verify_runtime_behavioral_observation(
@@ -255,10 +264,7 @@ def test_verifier_rejects_duplicate_record_ids_before_aggregation() -> None:
 
 
 def test_verifier_rejects_backend_error_records() -> None:
-    payload = _payload()
-    records = copy.deepcopy(payload["records"])
-    assert isinstance(records, list)
-    assert isinstance(records[0], dict)
+    records = _records()
     records[0].update(
         {
             "status": "error",
@@ -270,8 +276,7 @@ def test_verifier_rejects_backend_error_records() -> None:
             "error_code": "backend_error",
         }
     )
-    payload["records"] = records
-    payload["aggregate_source_sha256"] = _records_sha256(records)
+    payload = _payload(records)
 
     with pytest.raises(RuntimeBehavioralObservationError, match="backend_error"):
         verify_runtime_behavioral_observation(
@@ -284,13 +289,9 @@ def test_verifier_rejects_backend_error_records() -> None:
 
 
 def test_verifier_rejects_output_hash_tampering() -> None:
-    payload = _payload()
-    records = copy.deepcopy(payload["records"])
-    assert isinstance(records, list)
-    assert isinstance(records[0], dict)
+    records = _records()
     records[0]["output_sha256"] = "d" * 64
-    payload["records"] = records
-    payload["aggregate_source_sha256"] = _records_sha256(records)
+    payload = _payload(records)
 
     with pytest.raises(RuntimeBehavioralObservationError, match="output_sha256"):
         verify_runtime_behavioral_observation(
@@ -303,7 +304,7 @@ def test_verifier_rejects_output_hash_tampering() -> None:
 
 
 def test_record_fact_boundary_rejects_nontext_output_before_hashing() -> None:
-    records = cast(list[dict[str, object]], copy.deepcopy(_payload()["records"]))
+    records = _records()
     records[0]["output_text"] = 7
 
     with pytest.raises(RuntimeBehavioralObservationError, match="invalid output text"):
@@ -328,12 +329,9 @@ def test_verifier_rejects_aggregate_source_tampering() -> None:
 
 
 def test_verifier_rejects_non_finite_record_facts() -> None:
-    payload = _payload()
-    records = copy.deepcopy(payload["records"])
-    assert isinstance(records, list)
-    assert isinstance(records[0], dict)
+    records = _records()
+    payload = _payload(records)
     records[0]["logprob_sum"] = float("nan")
-    payload["records"] = records
 
     with pytest.raises(RuntimeBehavioralObservationError, match="finite"):
         verify_runtime_behavioral_observation(
