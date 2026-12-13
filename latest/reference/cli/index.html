@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Paired model release-regression evaluation with independently verifiable evidence">
+        <meta name="description" content="Regression testing for model, prompt and runtime changes with independently verifiable results">
       
       
       
@@ -516,7 +516,7 @@
   <span class="md-ellipsis">
     
   
-    Client review packages
+    Client handoff
   
 
     
@@ -2933,6 +2933,7 @@ signed and internally consistent pack can have <code>integrity_ok: true</code>,
 receipts</a> for the complete field matrix.</p>
 <h2 id="report"><code>report</code><a class="headerlink" href="#report" title="Permanent link">&para;</a></h2>
 <div class="codehilite"><pre><span></span><code>invarlock report EVIDENCE [--html report.html] [--markdown report.md] [--junit results.xml] [--explain] [--case-id ID]... [--json]
+invarlock report EVIDENCE --package DIR --review-context FILE [--retained-receipt FILE [--receipt-expectations FILE]] [--include-scored-answers] [--json]
 </code></pre></div>
 
 <p>For native and captured directory packs, <code>report</code> checks the closed inventory,
@@ -2972,7 +2973,7 @@ their own contracts. Individual rendering does not perform recipient acceptance;
 <tr>
 <td><code>--explain</code></td>
 <td>No</td>
-<td>Add a concise explanation of the decision and evidence bindings</td>
+<td>Show the full comparison, checks and evidence bindings</td>
 </tr>
 <tr>
 <td><code>--case-id ID</code></td>
@@ -2995,6 +2996,11 @@ their own contracts. Individual rendering does not perform recipient acceptance;
 <td>Attach a matching historical receipt</td>
 </tr>
 <tr>
+<td><code>--include-scored-answers</code></td>
+<td>Optional with <code>--package</code></td>
+<td>Show short expected, baseline and candidate answers on <strong>Changed answers</strong>. Use only for text cleared for sharing.</td>
+</tr>
+<tr>
 <td><code>--receipt-expectations PATH</code></td>
 <td>Optional with <code>--retained-receipt</code></td>
 <td>Authenticate the snapshot using independent family-specific expectations</td>
@@ -3008,7 +3014,9 @@ their own contracts. Individual rendering does not perform recipient acceptance;
 </table>
 <p>Package mode requires <code>--review-context</code> and <code>--package</code> together and cannot mix
 with individual report outputs, <code>--explain</code> or <code>--case-id</code>. It publishes a complete
-new directory only after preparation and source checks. With <code>--json</code>, success
+new directory only after preparation and source checks. The ZIP includes the
+original evidence even when <strong>Changed answers</strong> shows only case IDs. Review
+the original records before sharing the archive. With <code>--json</code>, success
 returns <code>invarlock/client-review-package-v1</code>, <code>ok</code>, <code>kind</code>, <code>output</code>, <code>brief</code>,
 <code>archive</code>, <code>evidence_statement_sha256</code> and <code>recipient_verification</code> (<code>not_performed</code>,
 <code>authenticated_acceptance</code> or <code>authenticated_rejection</code>). Successful rendering
@@ -3035,7 +3043,7 @@ Unsigned captured reports remain explicitly local, without independent assurance
 text/Markdown view produced by <code>--explain</code>. Selection changes presentation only;
 the report still replays the complete retained measurement set. Other evidence
 formats reject this option.</p>
-<p>Captured text, HTML and Markdown reports include the baseline and subject run
+<p>The expanded captured text view (<code>--explain</code>), HTML and Markdown include both run
 IDs, complete-run digests, attributed artifact digests and evaluator source
 identities in their technical details. The comparison context also shows the
 recorded model, workflow, dataset and prompt metadata when supplied. These
@@ -3059,7 +3067,16 @@ destination and number of validated checks, without execution or publication.</p
 input failures. On policy rejection, it shows failed checks with observed and
 required values and the signed receipt location. Diagnostic text is rendered
 literally, including brackets in signer fingerprints and paths.</p>
-<p><code>report</code> renders Markdown as terminal content and can write self-contained HTML.
+<p><code>report</code> opens with the recorded policy result, then shows the metrics, checks
+that need attention and a next step. For a single supported comparison, the
+opening describes the observed difference. Match counts can move in both
+directions even when accuracy stays the same. A loss increase is worse.
+The interval and the configured limit explain the change check. Other
+requirements can still prevent a pass. Use <code>--explain</code> for the full terminal
+report with detailed evidence bindings. Selecting cases with <code>--case-id</code>
+also keeps the detailed presentation. The concise terminal view does not
+shorten exported Markdown, HTML or JUnit files. A successful render says
+nothing about recipient acceptance or release approval.
 Its <code>--json</code> mode emits a rendering result object on success or an application
 error object with <code>ok: false</code> and <code>errors</code> on failure. Native evaluate and verify
 JSON contracts are unchanged; captured evaluation and verification use v2 result

@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Paired model release-regression evaluation with independently verifiable evidence">
+        <meta name="description" content="Regression testing for model, prompt and runtime changes with independently verifiable results">
       
       
       
@@ -516,7 +516,7 @@
   <span class="md-ellipsis">
     
   
-    Client review packages
+    Client handoff
   
 
     
@@ -2499,11 +2499,11 @@ hosted wheel, and reruns the CLI, diagnostics,
 provider-conformance, and entry-point smoke.</p>
 <p>A successful upload does not check presentation. Extract the description from
 both the wheel and source archive, confirm their parity, and render the exact
-text with the PyPI Markdown renderer before tagging. Check that the logo and
-workflow diagram are image elements, rather than escaped HTML code. Inspect the
-actual version-specific TestPyPI pages for those images, headings, tables, code
-and release links, then repeat the page check on production. Record these manual
-checks separately from CI; the workflow does not enforce the visual review.</p>
+text with the PyPI Markdown renderer before tagging. The release check requires exactly
+one image element for each of the logo, quickstart report and workflow diagram,
+with URLs pinned to the candidate tag. Inspect the version-specific TestPyPI
+page for those images, headings, tables, code and release links. Repeat on
+production and record the visual checks separately from CI.</p>
 <p>Check the distribution's trusted publisher and matching GitHub environment on
 both indexes before dispatch. TestPyPI registration is separate from production
 registration.

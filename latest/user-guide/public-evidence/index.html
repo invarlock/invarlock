@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Paired model release-regression evaluation with independently verifiable evidence">
+        <meta name="description" content="Regression testing for model, prompt and runtime changes with independently verifiable results">
       
       
       
@@ -519,7 +519,7 @@
   <span class="md-ellipsis">
     
   
-    Client review packages
+    Client handoff
   
 
     
@@ -2397,9 +2397,11 @@ file counts, and hashes are checked against each local carrier.</p>
 evidence directory and signed receipt. Publish the archive as a release asset,
 then record an HTTPS URL and independently computed SHA-256 in the corresponding
 artifact summary's <code>external_asset</code> object:</p>
-<div class="codehilite"><pre><span></span><code><span class="nt">&quot;external_asset&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">  </span><span class="nt">&quot;sha256&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;sha256:VERIFIED_ARCHIVE_DIGEST&quot;</span><span class="p">,</span>
-<span class="w">  </span><span class="nt">&quot;url&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;https://github.com/OWNER/REPOSITORY/releases/download/TAG/ASSET&quot;</span>
+<div class="codehilite"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">&quot;external_asset&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">&quot;sha256&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;sha256:VERIFIED_ARCHIVE_DIGEST&quot;</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;url&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;https://github.com/OWNER/REPOSITORY/releases/download/TAG/ASSET&quot;</span>
+<span class="w">  </span><span class="p">}</span>
 <span class="p">}</span>
 </code></pre></div>
 

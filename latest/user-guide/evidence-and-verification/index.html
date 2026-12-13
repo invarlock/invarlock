@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Paired model release-regression evaluation with independently verifiable evidence">
+        <meta name="description" content="Regression testing for model, prompt and runtime changes with independently verifiable results">
       
       
       
@@ -519,7 +519,7 @@
   <span class="md-ellipsis">
     
   
-    Client review packages
+    Client handoff
   
 
     
@@ -2451,12 +2451,14 @@ trusted key registry or authenticated handoff, never from the submitted bundle.<
 <li>an independent Ed25519 verifier key; and</li>
 <li>a stable verifier identity.</li>
 </ol>
-<p>Example:</p>
+<p>Run this example from <code>examples/</code> after signing the bundled import. The
+artifact and schedule digests come from <code>trusted-inputs/input-digests.json</code>.
+Set <code>EVIDENCE_SIGNER_FINGERPRINT</code> from the signer's trusted public key.</p>
 <div class="codehilite"><pre><span></span><code>invarlock<span class="w"> </span>verify<span class="w"> </span>artifacts/evidence/<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--policy<span class="w"> </span>policy/acceptance.json<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--expected-baseline-artifact<span class="w"> </span>sha256:a42368dfc967f48cebd2e05805e0d6f3467be592257c1e4a41608f405872557e<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--expected-subject-artifact<span class="w"> </span>sha256:d5581534ea53bc92c68c48aa69ea2f9bd316d300074f46cdbdc3cdd3d67d3e37<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--expected-schedule<span class="w"> </span>sha256:ac60be37db4b0b6d8cc607822ca0a9d7bfe42c42b976015c4aace9226073b2ea<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--expected-schedule<span class="w"> </span>sha256:adf6af826b0a72ee32a9d5a156144d716afe93bb280a763a56076f1554e223bf<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--expected-baseline-runtime<span class="w"> </span>sha256:1111111111111111111111111111111111111111111111111111111111111111<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--expected-subject-runtime<span class="w"> </span>sha256:2222222222222222222222222222222222222222222222222222222222222222<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--expected-signer<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$EVIDENCE_SIGNER_FINGERPRINT</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
@@ -2623,8 +2625,9 @@ already exist. It is written read-only. A failed verification can still produce
 a valid receipt that records the rejection; the command then exits nonzero.
 Validate the verifier fingerprint independently before relying on the receipt.</p>
 <h3 id="validate-a-received-receipt">Validate a received receipt<a class="headerlink" href="#validate-a-received-receipt" title="Permanent link">&para;</a></h3>
-<p>Receipt verifiers can verify the verifier signature and all caller-owned
-bindings without adding a fourth CLI command:</p>
+<p>Use the Python API to authenticate the receipt against your own trust inputs.
+This example covers a native v1 receipt issued without a trust profile.
+For v2 or a trust profile, include the additional digests described below.</p>
 <div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">verify_signed_verification_receipt</span>
@@ -2647,9 +2650,8 @@ bindings without adding a fourth CLI command:</p>
     <span class="n">expected_verifier_fingerprint</span><span class="o">=</span><span class="s2">&quot;sha256:&quot;</span> <span class="o">+</span> <span class="s2">&quot;4&quot;</span> <span class="o">*</span> <span class="mi">64</span><span class="p">,</span>
 <span class="p">)</span>
 
-<span class="k">if</span> <span class="ow">not</span> <span class="n">verification</span><span class="o">.</span><span class="n">ok</span><span class="p">:</span>
-    <span class="k">raise</span> <span class="ne">SystemExit</span><span class="p">(</span><span class="s2">&quot;; &quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">verification</span><span class="o">.</span><span class="n">errors</span><span class="p">))</span>
-<span class="k">assert</span> <span class="n">verification</span><span class="o">.</span><span class="n">statement</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+<span class="k">if</span> <span class="ow">not</span> <span class="n">verification</span><span class="o">.</span><span class="n">ok</span> <span class="ow">or</span> <span class="n">verification</span><span class="o">.</span><span class="n">statement</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="n">verification</span><span class="o">.</span><span class="n">errors</span><span class="p">)</span>
 <span class="k">if</span> <span class="ow">not</span> <span class="n">verification</span><span class="o">.</span><span class="n">statement</span><span class="p">[</span><span class="s2">&quot;verdict&quot;</span><span class="p">][</span><span class="s2">&quot;ok&quot;</span><span class="p">]:</span>
     <span class="k">raise</span> <span class="ne">SystemExit</span><span class="p">(</span><span class="s2">&quot;authenticated receipt records a rejection&quot;</span><span class="p">)</span>
 </code></pre></div>

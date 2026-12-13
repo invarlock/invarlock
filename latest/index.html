@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Paired model release-regression evaluation with independently verifiable evidence">
+        <meta name="description" content="Regression testing for model, prompt and runtime changes with independently verifiable results">
       
       
       
@@ -76,7 +76,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#what-will-you-check" class="md-skip">
+        <a href="#check-a-model-change" class="md-skip">
           Skip to content
         </a>
       
@@ -521,6 +521,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Understand the result">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#when-a-passing-result-is-insufficient" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a passing result is insufficient
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -694,7 +711,7 @@
   <span class="md-ellipsis">
     
   
-    Client review packages
+    Client handoff
   
 
     
@@ -2220,6 +2237,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Understand the result">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#when-a-passing-result-is-insufficient" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a passing result is insufficient
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2254,24 +2288,20 @@
 
 
 <div class="invarlock-hero">
-<p><img
-  class="invarlock-hero__mark"
-  src="assets/invarlock-logo-dark.svg"
-  alt="InvarLock"
-/></p>
-<h1 id="what-will-you-check">What will you check?<a class="headerlink" href="#what-will-you-check" title="Permanent link">&para;</a></h1>
-<p class="invarlock-hero__lead">
-Compare a change with a baseline, verify a result someone sent you,
-or see why a release owner might decline a model that passed its tests.
-</p>
+<p><span id="what-will-you-check" class="invarlock-hero__kicker">Model change review</span></p>
+<h1 id="check-a-model-change">Check a model change<a class="headerlink" href="#check-a-model-change" title="Permanent link">&para;</a></h1>
+<p>Compare a candidate with a baseline on the same cases. Test your release
+criteria, then share signed evidence that another reviewer can check offline.</p>
 <div class="invarlock-hero__actions">
-<p><a href="https://github.com/invarlock/invarlock/tree/main/examples/quickstart">CPU quickstart</a> ·
-<a href="https://github.com/invarlock/invarlock/blob/main/examples/client-review/README.md">See two worked reviews</a></p>
+<p><a href="https://github.com/invarlock/invarlock/tree/main/examples/quickstart">Run the CPU quickstart</a> ·
+<a href="assets/quickstart-report.png">Preview the report</a></p>
 </div>
+<p>The quickstart verifies 50 saved pairs and writes an HTML report and a
+signed receipt. It needs no model, GPU or API key.</p>
 </div>
 <h2 id="start-with-your-task">Start with your task<a class="headerlink" href="#start-with-your-task" title="Permanent link">&para;</a></h2>
-<p>Both examples above use saved results. After setup, you can run them offline
-without a model or API key. Use <a href="user-guide/getting-started/#matching-wheels-and-examples">matching package and example versions</a>.</p>
+<p>Use <a href="user-guide/getting-started/#matching-wheels-and-examples">matching package and example versions</a>
+when running an example from a checkout or release archive.</p>
 <div class="invarlock-path-grid">
 <div class="invarlock-path">
 <h3 id="i-have-results">I have results<a class="headerlink" href="#i-have-results" title="Permanent link">&para;</a></h3>
@@ -2337,8 +2367,26 @@ and <a href="reference/reports/">report formats</a>.</p>
 evidence. The policy determines whether the measured change is acceptable for
 the tested cases. The release owner decides whether those cases and thresholds
 are enough to ship.</p>
-<p>For example, a policy that limits regressions can still pass a model with low
-accuracy. If the application needs a minimum score, include it when you
+<p><span id="would-you-ship-this-change"></span></p>
+<h3 id="when-a-passing-result-is-insufficient">When a passing result is insufficient<a class="headerlink" href="#when-a-passing-result-is-insufficient" title="Permanent link">&para;</a></h3>
+<p>In a separate <a href="https://github.com/invarlock/invarlock/blob/main/examples/hosted-service/references/mistral-7b-http/README.md">Mistral service comparison</a>,
+the candidate matched four more answers overall.</p>
+<div class="invarlock-example">
+
+<dl>
+<div><dt>Baseline</dt><dd>5%</dd></div>
+<div><dt>Candidate</dt><dd>6%</dd></div>
+<div><dt>Exact matches</dt><dd>+4</dd></div>
+</dl>
+
+<p>13 gained · 9 lost · 400 paired cases</p>
+
+</div>
+
+<p>The policy limited regressions but set no minimum accuracy. In the
+<a href="https://github.com/invarlock/invarlock/blob/main/examples/client-review/README.md">worked review</a>,
+the release manager accepted a rehearsal and declined deployment.
+If your application needs a minimum score, include it when you
 <a href="user-guide/schedule-and-policy/">set the policy</a>.</p>
 <h2 id="find-the-detailed-contract">Find the detailed contract<a class="headerlink" href="#find-the-detailed-contract" title="Permanent link">&para;</a></h2>
 <table>

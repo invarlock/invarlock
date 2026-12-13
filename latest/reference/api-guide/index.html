@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Paired model release-regression evaluation with independently verifiable evidence">
+        <meta name="description" content="Regression testing for model, prompt and runtime changes with independently verifiable results">
       
       
       
@@ -516,7 +516,7 @@
   <span class="md-ellipsis">
     
   
-    Client review packages
+    Client handoff
   
 
     
@@ -2584,6 +2584,9 @@ The helper does not authenticate supplied outcomes or estimate rerun risk.</p>
 It is an example rather than an exported <code>invarlock.engine</code> function; use the
 matching source checkout and validate the inputs through their normal workflow.</p>
 <h2 id="transactions">Transactions<a class="headerlink" href="#transactions" title="Permanent link">&para;</a></h2>
+<p>This example follows a passing native comparison. If the policy rejects
+the change, <code>verify_evidence</code> can write a signed rejection receipt and then
+raise <code>EvidenceVerificationError</code> before the report is rendered.</p>
 <div class="codehilite"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 
@@ -2664,7 +2667,10 @@ matching source checkout and validate the inputs through their normal workflow.<
     <span class="n">expected_verifier_identity</span><span class="o">=</span><span class="s2">&quot;release-verifier&quot;</span><span class="p">,</span>
     <span class="n">expected_verifier_fingerprint</span><span class="o">=</span><span class="n">verifier_fingerprint</span><span class="p">,</span>
 <span class="p">)</span>
-<span class="k">assert</span> <span class="n">receipt_check</span><span class="o">.</span><span class="n">ok</span>
+<span class="k">if</span> <span class="ow">not</span> <span class="n">receipt_check</span><span class="o">.</span><span class="n">ok</span> <span class="ow">or</span> <span class="n">receipt_check</span><span class="o">.</span><span class="n">statement</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="n">receipt_check</span><span class="o">.</span><span class="n">errors</span><span class="p">)</span>
+<span class="k">if</span> <span class="ow">not</span> <span class="n">receipt_check</span><span class="o">.</span><span class="n">statement</span><span class="p">[</span><span class="s2">&quot;verdict&quot;</span><span class="p">][</span><span class="s2">&quot;ok&quot;</span><span class="p">]:</span>
+    <span class="k">raise</span> <span class="ne">SystemExit</span><span class="p">(</span><span class="s2">&quot;Verified receipt records a policy rejection&quot;</span><span class="p">)</span>
 </code></pre></div>
 
 <p>Replace the illustrative anchors with independently approved values. Before a
@@ -2793,7 +2799,7 @@ Captured arguments and omission rules follow the block. The <code>None</code> de
 shown here describe native calls; captured callers must omit those native
 keywords entirely. The selected facade parameters are not an exhaustive listing
 of internal implementation controls.</p>
-<div class="codehilite"><pre><span></span><code><span class="n">evaluate_request_file</span><span class="p">(</span>
+<div class="codehilite"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">evaluate_request_file</span><span class="p">(</span>
     <span class="n">request_path</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="n">EvaluationRequest</span> <span class="o">|</span> <span class="n">CapturedEvaluationRequest</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">signing_key_path</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
@@ -2803,9 +2809,9 @@ of internal implementation controls.</p>
     <span class="n">scorer_registry</span><span class="p">:</span> <span class="n">ScorerExtensionRegistry</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">unsigned</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">max_bootstrap_draws</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">DEFAULT_MAX_BOOTSTRAP_DRAWS</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">EvaluationTransactionResult</span> <span class="o">|</span> <span class="n">CapturedEvaluationTransactionResult</span> <span class="o">|</span> <span class="n">JudgeWorkflowResult</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">EvaluationTransactionResult</span> <span class="o">|</span> <span class="n">CapturedEvaluationTransactionResult</span> <span class="o">|</span> <span class="n">JudgeWorkflowResult</span><span class="p">:</span> <span class="o">...</span>
 
-<span class="n">preflight_evaluation_request</span><span class="p">(</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">preflight_evaluation_request</span><span class="p">(</span>
     <span class="n">request_path</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="n">EvaluationRequest</span> <span class="o">|</span> <span class="n">CapturedEvaluationRequest</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">signing_key_path</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
@@ -2814,9 +2820,9 @@ of internal implementation controls.</p>
     <span class="n">resource_resolver</span><span class="p">:</span> <span class="n">RuntimeResourceResolver</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">unsigned</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">max_bootstrap_draws</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">DEFAULT_MAX_BOOTSTRAP_DRAWS</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">EvaluationPreflightResult</span> <span class="o">|</span> <span class="n">CapturedEvaluationPreflightResult</span> <span class="o">|</span> <span class="n">JudgeWorkflowResult</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">EvaluationPreflightResult</span> <span class="o">|</span> <span class="n">CapturedEvaluationPreflightResult</span> <span class="o">|</span> <span class="n">JudgeWorkflowResult</span><span class="p">:</span> <span class="o">...</span>
 
-<span class="n">load_evaluation_request</span><span class="p">(</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">load_evaluation_request</span><span class="p">(</span>
     <span class="n">path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">provider_resolver</span><span class="p">:</span> <span class="n">ProviderResolver</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -2824,9 +2830,9 @@ of internal implementation controls.</p>
     <span class="n">baseline_run</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">subject_run</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">output</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">EvaluationRequest</span> <span class="o">|</span> <span class="n">CapturedEvaluationRequest</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">EvaluationRequest</span> <span class="o">|</span> <span class="n">CapturedEvaluationRequest</span><span class="p">:</span> <span class="o">...</span>
 
-<span class="n">verify_evidence</span><span class="p">(</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">verify_evidence</span><span class="p">(</span>
     <span class="n">evidence_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">policy_path</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
@@ -2844,9 +2850,9 @@ of internal implementation controls.</p>
     <span class="n">scorer_registry</span><span class="p">:</span> <span class="n">ScorerExtensionRegistry</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">policy_bytes</span><span class="p">:</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">verifier_signing_key_bytes</span><span class="p">:</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">EvidenceVerification</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">EvidenceVerification</span><span class="p">:</span> <span class="o">...</span>
 
-<span class="n">render_evidence</span><span class="p">(</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">render_evidence</span><span class="p">(</span>
     <span class="n">evidence_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">html_path</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -2854,7 +2860,7 @@ of internal implementation controls.</p>
     <span class="n">markdown_path</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">junit_path</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">case_ids</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">EvidenceReportV2</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">EvidenceReportV2</span><span class="p">:</span> <span class="o">...</span>
 </code></pre></div>
 
 <p>Native deterministic requests return native results. Native judge evaluation
@@ -2936,7 +2942,11 @@ pinned scorer through this registry and replays it deterministically.</p>
 without enabling third-party discovery. The core CLI supplies this registry
 automatically. Bindings still pin the scorer's version and configuration schema.</p>
 <h2 id="request-loading">Request loading<a class="headerlink" href="#request-loading" title="Permanent link">&para;</a></h2>
-<div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_evaluation_request</span>
+<p>From <code>examples/</code> in a source checkout, load the bundled request without
+running either model.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_evaluation_request</span>
 
 <span class="n">request</span> <span class="o">=</span> <span class="n">load_evaluation_request</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="s2">&quot;request.yaml&quot;</span><span class="p">))</span>
 </code></pre></div>
@@ -3182,13 +3192,13 @@ generic results importer:</p>
   verified sides. It never accepts caller-supplied scores.</li>
 </ul>
 <p>The high-level signatures are:</p>
-<div class="codehilite"><pre><span></span><code><span class="n">load_external_scoring_records_jsonl</span><span class="p">(</span>
+<div class="codehilite"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">load_external_scoring_records_jsonl</span><span class="p">(</span>
     <span class="n">path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">schedule</span><span class="p">:</span> <span class="n">RuntimeBehavioralSchedule</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">RuntimeScoringRecord</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">RuntimeScoringRecord</span><span class="p">,</span> <span class="o">...</span><span class="p">]:</span> <span class="o">...</span>
 
-<span class="n">write_runtime_import_side</span><span class="p">(</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">write_runtime_import_side</span><span class="p">(</span>
     <span class="n">directory</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">role</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;baseline&quot;</span><span class="p">,</span> <span class="s2">&quot;subject&quot;</span><span class="p">],</span>
@@ -3204,9 +3214,9 @@ generic results importer:</p>
     <span class="n">runtime_image_ref</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">runtime_image_digest</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">generated_at_utc</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RuntimeImportSideEvidence</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RuntimeImportSideEvidence</span><span class="p">:</span> <span class="o">...</span>
 
-<span class="n">write_runtime_import_paired_records</span><span class="p">(</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">write_runtime_import_paired_records</span><span class="p">(</span>
     <span class="n">path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">schedule</span><span class="p">:</span> <span class="n">RuntimeBehavioralSchedule</span><span class="p">,</span>
@@ -3215,7 +3225,7 @@ generic results importer:</p>
     <span class="n">subject</span><span class="p">:</span> <span class="n">RuntimeImportSideEvidence</span><span class="p">,</span>
     <span class="n">scorer_binding</span><span class="p">:</span> <span class="n">ScorerExtensionBinding</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">scorer_registry</span><span class="p">:</span> <span class="n">ScorerExtensionRegistry</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RuntimeImportPairedRecords</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RuntimeImportPairedRecords</span><span class="p">:</span> <span class="o">...</span>
 </code></pre></div>
 
 <p>The timestamp is explicit so identical inputs produce identical files. The
@@ -3242,13 +3252,16 @@ through descriptor-relative reads, their display paths, normalized anchors,
 scorer authorization, and the formatting-independent profile digest. Unsafe
 paths, symlinks, duplicate JSON members, unknown fields, and missing files
 raise <code>TrustInputsError</code> before verification.</p>
-<p>Pass the captured <code>policy_bytes</code> and <code>verifier_signing_key_bytes</code> to
-<code>verify_evidence</code>; do not reopen the display paths after loading the profile.
-This keeps verification and receipt signing bound to the exact bytes that were
-accepted during the profile read:</p>
-<div class="codehilite"><pre><span></span><code><span class="n">trust</span> <span class="o">=</span> <span class="n">load_trust_inputs</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="s2">&quot;trust/trust-inputs.json&quot;</span><span class="p">))</span>
+<p>For a native pack in <code>evidence/</code>, keep the verifier's own profile in
+<code>trust/trust-inputs.json</code>. Pass the policy and key bytes read with that profile
+to <code>verify_evidence</code>. Reopening the display paths could read different files.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">ScorerExtensionRegistry</span><span class="p">,</span> <span class="n">load_trust_inputs</span><span class="p">,</span> <span class="n">verify_evidence</span>
+
+<span class="n">trust</span> <span class="o">=</span> <span class="n">load_trust_inputs</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="s2">&quot;trust/trust-inputs.json&quot;</span><span class="p">))</span>
 <span class="n">verification</span> <span class="o">=</span> <span class="n">verify_evidence</span><span class="p">(</span>
-    <span class="n">evidence_path</span><span class="p">,</span>
+    <span class="n">Path</span><span class="p">(</span><span class="s2">&quot;evidence&quot;</span><span class="p">),</span>
     <span class="n">policy_path</span><span class="o">=</span><span class="n">trust</span><span class="o">.</span><span class="n">policy_path</span><span class="p">,</span>
     <span class="n">policy_bytes</span><span class="o">=</span><span class="n">trust</span><span class="o">.</span><span class="n">policy_bytes</span><span class="p">,</span>
     <span class="n">expected_baseline_artifact</span><span class="o">=</span><span class="n">trust</span><span class="o">.</span><span class="n">expected_artifact_digests</span><span class="p">[</span><span class="s2">&quot;baseline&quot;</span><span class="p">],</span>
@@ -3270,7 +3283,7 @@ accepted during the profile read:</p>
 </code></pre></div>
 
 <p><code>verify_signed_verification_receipt</code> is the stable downstream receipt reader.
-It accepts the receipt and pack paths plus independently supplied policy,
+For native packs, supply the receipt and pack paths plus the independent policy,
 baseline and subject artifact-identity digests, canonical schedule digest,
 baseline and subject runtime digests, expected evidence signer, expected
 verifier identity, expected verifier fingerprint, and the optional normalized-
@@ -3281,7 +3294,7 @@ binding with those caller-owned values and the supplied pack manifest.</p>
 <code>signed</code> reports whether a signed envelope was present, while <code>errors</code> contains
 closed failure details. <code>require_signed</code> defaults to true and should remain true
 for evidence-pack v1 acceptance.</p>
-<div class="codehilite"><pre><span></span><code><span class="n">verify_signed_verification_receipt</span><span class="p">(</span>
+<div class="codehilite"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">verify_signed_verification_receipt</span><span class="p">(</span>
     <span class="n">receipt_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span>
     <span class="n">pack_dir</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
@@ -3295,9 +3308,14 @@ for evidence-pack v1 acceptance.</p>
     <span class="n">expected_trust_profile_digest</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">expected_request_digest</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">require_signed</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ReceiptVerification</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ReceiptVerification</span><span class="p">:</span> <span class="o">...</span>
 </code></pre></div>
 
+<p>For a captured receipt, omit the three native arguments
+<code>expected_artifact_digests</code>, <code>expected_schedule_digest</code> and
+<code>expected_runtime_digests</code> entirely. Pass <code>expected_run_digests</code> with both
+<code>baseline</code> and <code>subject</code> plus the required <code>expected_request_digest</code>.
+See the <a href="#function-signatures">captured call requirements</a>.</p>
 <p>There is no separate receipt-verification CLI command. Applications and
 automation use this Python facade when consuming a receipt issued by another
 verifier.</p>
@@ -3358,16 +3376,24 @@ is an unsigned local result rather than a signed receipt.</p>
     <span class="n">expected_verifier_fingerprint</span><span class="o">=</span><span class="n">fingerprint</span><span class="p">,</span>
     <span class="n">expected_recipient_policy_sha256</span><span class="o">=</span><span class="n">local</span><span class="o">.</span><span class="n">recipient_policy_sha256</span><span class="p">,</span>
 <span class="p">)</span>
-<span class="k">assert</span> <span class="n">authenticated</span><span class="o">.</span><span class="n">ok</span>
-<span class="k">assert</span> <span class="n">replay_signed_judge_verification_receipt</span><span class="p">(</span>
+<span class="k">if</span> <span class="ow">not</span> <span class="n">authenticated</span><span class="o">.</span><span class="n">ok</span><span class="p">:</span>
+    <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="n">authenticated</span><span class="o">.</span><span class="n">errors</span><span class="p">)</span>
+
+<span class="n">replayed</span> <span class="o">=</span> <span class="n">replay_signed_judge_verification_receipt</span><span class="p">(</span>
     <span class="n">receipt</span><span class="p">,</span>
     <span class="n">evidence_path</span><span class="o">=</span><span class="n">evidence</span><span class="p">,</span>
     <span class="n">recipient_policy_path</span><span class="o">=</span><span class="n">policy</span><span class="p">,</span>
     <span class="n">expected_verifier_identity</span><span class="o">=</span><span class="s2">&quot;release-verifier&quot;</span><span class="p">,</span>
     <span class="n">expected_verifier_fingerprint</span><span class="o">=</span><span class="n">fingerprint</span><span class="p">,</span>
-<span class="p">)</span><span class="o">.</span><span class="n">accepted</span>
+<span class="p">)</span>
+<span class="k">if</span> <span class="ow">not</span> <span class="n">replayed</span><span class="o">.</span><span class="n">verified</span><span class="p">:</span>
+    <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="n">replayed</span><span class="o">.</span><span class="n">errors</span><span class="p">)</span>
+<span class="k">if</span> <span class="ow">not</span> <span class="n">replayed</span><span class="o">.</span><span class="n">accepted</span><span class="p">:</span>
+    <span class="k">raise</span> <span class="ne">SystemExit</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Verified judge decision was </span><span class="si">{</span><span class="n">replayed</span><span class="o">.</span><span class="n">decision</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
 </code></pre></div>
 
+<p>This example requires acceptance. An authentic receipt can replay to
+<code>insufficient_evidence</code>, so the example checks the decision separately.</p>
 <p>These APIs preserve <code>bounded-judge-fixed-benchmark-v1</code>. Receipt authentication
 does not establish that the benchmark represents deployment traffic or that the
 judge is correct outside the retained rubric and cases.</p>

@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Paired model release-regression evaluation with independently verifiable evidence">
+        <meta name="description" content="Regression testing for model, prompt and runtime changes with independently verifiable results">
       
       
       
@@ -519,7 +519,7 @@
   <span class="md-ellipsis">
     
   
-    Client review packages
+    Client handoff
   
 
     
@@ -2298,8 +2298,8 @@ old model.”</p>
 </code></pre></div>
 
 <p>Each selected line is one JSON object:</p>
-<div class="codehilite"><pre><span></span><code><span class="p">{</span><span class="nt">&quot;case_id&quot;</span><span class="p">:</span><span class="s2">&quot;release/001&quot;</span><span class="p">,</span><span class="nt">&quot;prompt&quot;</span><span class="p">:</span><span class="s2">&quot;Return A&quot;</span><span class="p">,</span><span class="nt">&quot;expected&quot;</span><span class="p">:</span><span class="s2">&quot;A&quot;</span><span class="p">}</span>
-<span class="p">{</span><span class="nt">&quot;case_id&quot;</span><span class="p">:</span><span class="s2">&quot;release/002&quot;</span><span class="p">,</span><span class="nt">&quot;prompt&quot;</span><span class="p">:</span><span class="s2">&quot;Return B&quot;</span><span class="p">,</span><span class="nt">&quot;expected&quot;</span><span class="p">:</span><span class="s2">&quot;B&quot;</span><span class="p">}</span>
+<div class="codehilite"><pre><span></span><code>{&quot;case_id&quot;:&quot;release/001&quot;,&quot;prompt&quot;:&quot;Return A&quot;,&quot;expected&quot;:&quot;A&quot;}
+{&quot;case_id&quot;:&quot;release/002&quot;,&quot;prompt&quot;:&quot;Return B&quot;,&quot;expected&quot;:&quot;B&quot;}
 </code></pre></div>
 
 <p>InvarLock verifies the source SHA-256 before parsing, preserves line order,

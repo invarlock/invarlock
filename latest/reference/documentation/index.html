@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Paired model release-regression evaluation with independently verifiable evidence">
+        <meta name="description" content="Regression testing for model, prompt and runtime changes with independently verifiable results">
       
       
       
@@ -516,7 +516,7 @@
   <span class="md-ellipsis">
     
   
-    Client review packages
+    Client handoff
   
 
     
@@ -2128,6 +2128,11 @@ evidence guidance, scripts, examples, tests, and GitHub contribution templates.<
 <td>None after repository dependencies are installed</td>
 </tr>
 <tr>
+<td><code>make docs-examples</code></td>
+<td>Run selected CLI and Python examples with development dependencies</td>
+<td>Local fixtures and loopback only</td>
+</tr>
+<tr>
 <td><code>make docs</code></td>
 <td>Strict static-site build</td>
 <td>None after dependencies are installed</td>
@@ -2152,6 +2157,14 @@ evidence guidance, scripts, examples, tests, and GitHub contribution templates.<
 <p>Markdown lint, spelling and public text checks cover tracked Markdown across
 the repository. The strict build covers the MkDocs site. Check relative links
 in repository-only READMEs and examples separately.</p>
+<p>Run <code>make docs-examples</code> from the repository root after changing a command,
+fixture or expected result. The tests read selected blocks directly from the
+guides, use disposable keys and check reports and receipts. They also check
+expected nonzero exits, including an authenticated but inconclusive decision.
+The core coverage job runs these tests on pull requests.</p>
+<p>Keep live collection, package installation, deployment and model downloads
+out of this suite. For a mixed example, select only its offline steps. The
+<a href="../release-verification/">distribution checks</a> cover installed consumers.</p>
 <p>Documentation CI also runs <code>npm ci</code> and <code>npm audit --audit-level=low</code> before
 <code>make docs-live-fast</code>. Run both npm commands when reviewing the root lock.
 The <a href="../../security/dependency-audit/#restricted-evaluator-images">Promptfoo SDK test</a>

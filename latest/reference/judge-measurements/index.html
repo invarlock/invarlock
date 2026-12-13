@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Paired model release-regression evaluation with independently verifiable evidence">
+        <meta name="description" content="Regression testing for model, prompt and runtime changes with independently verifiable results">
       
       
       
@@ -516,7 +516,7 @@
   <span class="md-ellipsis">
     
   
-    Client review packages
+    Client handoff
   
 
     
@@ -2358,13 +2358,14 @@ string through a JSON pointer rooted at <code>/input</code> or <code>/context</c
 messages are never implicitly joined or converted to text. Projection settings,
 the original input and context, and their hashes remain in the signed records;
 offline replay checks them before pairing or judging.</p>
-<p>The public Python preparation and import interfaces are:</p>
+<p>Use the source ID recorded in the retained trials. Renaming the shard in
+the input mapping breaks the link to its trial positions.</p>
 <div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">import_judge_sources</span><span class="p">,</span> <span class="n">prepare_evaluator_judge</span>
 
 <span class="c1"># recipe, baseline and subject are already loaded, reviewed JSON objects.</span>
 <span class="n">plan</span><span class="p">,</span> <span class="n">analysis_policy</span> <span class="o">=</span> <span class="n">prepare_evaluator_judge</span><span class="p">(</span><span class="n">recipe</span><span class="p">,</span> <span class="n">baseline</span><span class="p">,</span> <span class="n">subject</span><span class="p">)</span>
 <span class="n">measurements</span> <span class="o">=</span> <span class="n">import_judge_sources</span><span class="p">(</span>
-    <span class="p">{</span><span class="s2">&quot;source-1&quot;</span><span class="p">:</span> <span class="n">retained_source_bytes</span><span class="p">},</span>
+    <span class="p">{</span><span class="n">source_id</span><span class="p">:</span> <span class="n">retained_source_bytes</span><span class="p">},</span>
     <span class="n">plan</span><span class="o">=</span><span class="n">plan</span><span class="p">,</span>
     <span class="n">baseline_run</span><span class="o">=</span><span class="n">baseline</span><span class="p">,</span>
     <span class="n">subject_run</span><span class="o">=</span><span class="n">subject</span><span class="p">,</span>

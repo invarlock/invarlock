@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Paired model release-regression evaluation with independently verifiable evidence">
+        <meta name="description" content="Regression testing for model, prompt and runtime changes with independently verifiable results">
       
       
       
@@ -516,7 +516,7 @@
   <span class="md-ellipsis">
     
   
-    Client review packages
+    Client handoff
   
 
     
@@ -3064,6 +3064,9 @@ with a CLI flag. <code>--require-verdict-authority</code> instead rejects it.</p
 <span class="w">  </span>--require-verdict-authority<span class="w"> </span>--json
 </code></pre></div>
 
+<p>A valid observation-only export still produces a result. With
+<code>--require-verdict-authority</code>, the command exits <code>3</code> for that result. In
+JSON mode, stdout contains one JSON document and stderr explains the rejection.</p>
 <p>The runner can call a Python SDK, spawn a proprietary CLI, or call an API. That
 transport is outside the core contract. Do not put credentials, endpoint URLs
 with secrets, request headers, or private paths in retained public artifacts.

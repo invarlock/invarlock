@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Paired model release-regression evaluation with independently verifiable evidence">
+        <meta name="description" content="Regression testing for model, prompt and runtime changes with independently verifiable results">
       
       
       
@@ -27,7 +27,7 @@
     
     
       
-        <title>Client review packages - InvarLock Documentation</title>
+        <title>Client handoff - InvarLock Documentation</title>
       
     
     
@@ -111,7 +111,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Client review packages
+              Client handoff
             
           </span>
         </div>
@@ -528,7 +528,7 @@
   <span class="md-ellipsis">
     
   
-    Client review packages
+    Client handoff
   
 
     
@@ -546,7 +546,7 @@
   <span class="md-ellipsis">
     
   
-    Client review packages
+    Client handoff
   
 
     
@@ -2147,13 +2147,13 @@
 
 
 <h1 id="prepare-a-client-review-package">Prepare a client review package<a class="headerlink" href="#prepare-a-client-review-package" title="Permanent link">&para;</a></h1>
-<p><strong>What should the release owner see first?</strong> A short brief that distinguishes
-the measured change, the policy result, what the reviewer verified and the
-owner's decision.</p>
+<p>Open <strong>Release decision</strong> for the owner's decision and next action.
+<strong>Policy check</strong> shows the measured change and limits. <strong>Verification</strong>
+explains how to check the evidence independently.</p>
 <p>Start with <a href="https://github.com/invarlock/invarlock/blob/main/examples/client-review/README.md">two worked Mistral reviews</a>.
-Under <strong>Service handover</strong>, a model passes its comparison and the fictional
-owner declines deployment. Under <strong>Text completion</strong>, the comparison itself
-fails. Both examples use saved measurements and make no model calls.</p>
+In <strong>Service handover</strong>, the model passes its comparison and the release
+manager declines deployment. In <strong>Text completion</strong>, the comparison itself
+fails. You can build both packages without making model calls.</p>
 <blockquote>
 <p><strong>User guide</strong></p>
 <p><strong>Outcome:</strong> Deliver a decision brief, attributed review, technical appendix,
@@ -2172,7 +2172,7 @@ with independent expectations. Combined snapshots recheck the components.
 The release decision remains with the owner.</p>
 <h2 id="supply-the-context">Supply the context<a class="headerlink" href="#supply-the-context" title="Permanent link">&para;</a></h2>
 <p>Start from the <a href="https://github.com/invarlock/invarlock/blob/main/examples/client-review/context.example.json">context example</a>
-and replace its illustrative text. Save it as <code>review-context.json</code> using
+and replace the sample text. Save it as <code>review-context.json</code> using
 <code>invarlock/client-review-context-v1</code>.</p>
 <table>
 <thead>
@@ -2188,7 +2188,7 @@ and replace its illustrative text. Save it as <code>review-context.json</code> u
 </tr>
 <tr>
 <td><code>review_date</code>, <code>byline</code></td>
-<td>Date as <code>YYYY-MM-DD</code>, and author or accountable team</td>
+<td>Date as <code>YYYY-MM-DD</code>, and author, role or accountable team</td>
 </tr>
 <tr>
 <td><code>context</code></td>
@@ -2262,6 +2262,14 @@ be combined with package mode.</p>
 <td>Concise owner decision, recorded result, key values, limits and next action</td>
 </tr>
 <tr>
+<td><code>changes.html</code></td>
+<td>Changed literal matches, when available, grouped by gain, loss and punctuation</td>
+</tr>
+<tr>
+<td><code>policy.html</code></td>
+<td>All results, uncertainty intervals, policy limits and links to the original checks</td>
+</tr>
+<tr>
 <td><code>review.html</code>, <code>review.md</code></td>
 <td>Full attributed context and rationale with technical results</td>
 </tr>
@@ -2314,7 +2322,7 @@ The brief and full review retain family-specific limits.
 Unsigned inventories identify bytes relative to an inventory; they do not establish
 signer authority or client acceptance. The delivery exporter creates a separate inventory and archive covering the PDFs; it preserves the original package inventory unchanged.</p>
 <h2 id="recipient-verification-and-decision">Recipient verification and decision<a class="headerlink" href="#recipient-verification-and-decision" title="Permanent link">&para;</a></h2>
-<p>Extract the ZIP, read <code>verification.html</code>, and obtain approved trust inputs from
+<p>Extract the ZIP, open <strong>Verification</strong> (<code>verification.html</code>), and obtain approved trust inputs from
 an independent source. Keep trust profiles and private verifier keys outside the
 package. The guide supplies commands for its evidence family and writes a new
 result and receipt to a fresh external directory. A historical receipt or a public
@@ -2384,8 +2392,9 @@ in the JSON output to distinguish them. Without expectations, a supplied receipt
 remains an unverified attachment. Invalid evidence is rejected rather than given
 an apparently valid report. This workflow performs no model inference.</p>
 <h2 id="reading-layers-and-case-selection">Reading layers and case selection<a class="headerlink" href="#reading-layers-and-case-selection" title="Permanent link">&para;</a></h2>
-<p>The brief puts the policy result beside the owner's decision, recipient
-verification. Unsigned evidence carries a warning. Read the scope and exclusions before acting.
+<p>Start with the owner’s decision and next action. Check the scope and
+exclusions before acting. The recorded policy result and recipient verification
+appear separately. Unsigned evidence carries a warning.
 For example, an owner can accept an engineering rehearsal and decline an
 application release in the same review. Long decisions and exceptions appear
 with the full conditions. The technical appendix separates the owner's scope
@@ -2407,11 +2416,31 @@ The report does not infer a risk rating, authorize rollout or start monitoring.<
 <p>For complete captured comparisons using literal exact match, the brief can
 list lost and gained matches. Packaging compares each output with its retained
 reference and checks both match totals against the reported means. Only
-overall results with matching totals qualify. In the HTML brief, expand
-either count to see up to 20 case IDs in sorted order. These lists omit
-prompts and outputs. The Markdown brief shows the counts only. A changed
-match may reflect punctuation alone. This tally does not replay the policy
-or authenticate the evidence.</p>
+overall results with matching totals qualify. Expand a gain or loss count
+to see up to 20 case IDs in sorted order, without the prompts or outputs.
+A changed match may reflect punctuation alone. This tally does not replay
+the policy or authenticate the evidence.</p>
+<p>Open <strong>Changed answers</strong> for complete literal comparisons with at least one
+gain or loss. Each nonzero count opens up to 20 cases per group, sorted by ID.
+The punctuation group contains scored answers that differ only in trailing
+Unicode punctuation and share a nonempty stem. All counts use the original
+literal scoring rule. The full review keeps the outcome grid for small
+comparisons with changes and at most 400 pairs.</p>
+<p>By default, this page shows IDs only. Add <code>--include-scored-answers</code> to the
+package command only when the expected, baseline and candidate text is cleared
+for sharing. The page omits all three fields for a case if any exceeds 160
+characters. The option changes the HTML and snapshot identity. The accompanying
+evidence always contains the original records, so restrict access to the ZIP
+regardless of this setting.</p>
+<p>Open <strong>Policy check</strong> for all results, starting with unmet or unresolved
+requirements. The dot marks the estimated change, the band shows the interval
+and the solid line marks the policy limit. When available, the dashed line
+marks no change. The margin compares the lower bound with a minimum or the
+upper bound with a maximum. For example, a loss increase of 9.12% with an
+upper bound of 9.806% exceeds a 5% limit by 4.806 percentage points.
+Follow the result link to inspect the exact checks.
+<strong>Verification</strong> separates the recorded decision from the recipient's check
+and explains how to verify with independent inputs.</p>
 <p>The engineering review includes captured-case explanations selected by stable ID:
 one improved, regressed, unchanged and missing example per overall metric when
 per-case scores are retained. Likelihood comparisons count paired likelihoods
@@ -2447,15 +2476,17 @@ staged directory. A missing browser, stale inventory or interrupted export canno
 publish a completed delivery. It never modifies the source package or evidence.</p>
 <p>Deliver <code>delivery.zip</code> for the full extracted offline package, or <code>summary.zip</code>
 for the brief PDF and its inventory only. The summary identifies the withheld
-companion evidence and cannot replay it. PDFs print evidence and snapshot identities
-and omit HTML navigation. The full PDF also includes the review basis when
-supplied and a test record with per-result checks and evidence paths. <code>delivery-inventory.json</code> covers the final files and
+companion evidence and cannot replay it. The exporter requests tagged PDFs and
+heading bookmarks from Chromium. Check the reading order in your PDF reader.
+Both PDFs show evidence and snapshot identities and omit HTML navigation.
+The full PDF includes the review basis when supplied and a test record with
+per-result checks and evidence paths. <code>delivery-inventory.json</code> covers the final files and
 <code>print-runtime.json</code> records browser, Node and paper configuration. Neither an
 inventory nor its containing archive claims to hash itself.</p>
 <p>Renderer identity covers the installed Python sources, templates and contract
 resources, not just the package builder. Deterministic HTML, Markdown and ZIP
-outputs repeat byte-for-byte with identical renderer, evidence, context and
-verification snapshot. A new receipt check changes its recorded local check time.
+outputs repeat byte-for-byte with identical renderer, evidence, context, answer display
+setting and verification snapshot. A new receipt check changes its recorded local check time.
 PDF bytes can vary with browser metadata and timestamps: retain their exact hashes
 and compare extracted content when testing repeat exports. No byte reproducibility
 claim is made for PDFs across environments.</p>
