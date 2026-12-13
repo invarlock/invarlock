@@ -89,7 +89,12 @@ def _render(description: str, spec: DistributionValidationSpec) -> str:
     if spec.distribution_name == "invarlock":
         images = _Images()
         images.feed(rendered)
-        for filename in ("invarlock-logo.svg", "evaluation-verification-flow.svg"):
+        for filename in (
+            "invarlock-logo.svg",
+            "quickstart-report.png",
+            "mistral-review.gif",
+            "evaluation-verification-flow.svg",
+        ):
             expected = (
                 "https://raw.githubusercontent.com/invarlock/invarlock/"
                 f"v{spec.version}/docs/assets/{filename}"

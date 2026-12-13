@@ -117,14 +117,16 @@ The verifier supplies all acceptance authority from outside the evidence:
 10. an independent Ed25519 verifier key; and
 11. a stable verifier identity.
 
-Example:
+Run this example from `examples/` after signing the bundled import. The
+artifact and schedule digests come from `trusted-inputs/input-digests.json`.
+Set `EVIDENCE_SIGNER_FINGERPRINT` from the signer's trusted public key.
 
 ```bash
 invarlock verify artifacts/evidence/ \
   --policy policy/acceptance.json \
   --expected-baseline-artifact sha256:a42368dfc967f48cebd2e05805e0d6f3467be592257c1e4a41608f405872557e \
   --expected-subject-artifact sha256:d5581534ea53bc92c68c48aa69ea2f9bd316d300074f46cdbdc3cdd3d67d3e37 \
-  --expected-schedule sha256:ac60be37db4b0b6d8cc607822ca0a9d7bfe42c42b976015c4aace9226073b2ea \
+  --expected-schedule sha256:adf6af826b0a72ee32a9d5a156144d716afe93bb280a763a56076f1554e223bf \
   --expected-baseline-runtime sha256:1111111111111111111111111111111111111111111111111111111111111111 \
   --expected-subject-runtime sha256:2222222222222222222222222222222222222222222222222222222222222222 \
   --expected-signer "$EVIDENCE_SIGNER_FINGERPRINT" \
@@ -241,8 +243,9 @@ Validate the verifier fingerprint independently before relying on the receipt.
 
 ### Validate a received receipt
 
-Receipt verifiers can verify the verifier signature and all caller-owned
-bindings without adding a fourth CLI command:
+Use the Python API to authenticate the receipt against your own trust inputs.
+This example covers a native v1 receipt issued without a trust profile.
+For v2 or a trust profile, include the additional digests described below.
 
 ```python
 from pathlib import Path
@@ -267,9 +270,8 @@ verification = verify_signed_verification_receipt(
     expected_verifier_fingerprint="sha256:" + "4" * 64,
 )
 
-if not verification.ok:
-    raise SystemExit("; ".join(verification.errors))
-assert verification.statement is not None
+if not verification.ok or verification.statement is None:
+    raise RuntimeError(verification.errors)
 if not verification.statement["verdict"]["ok"]:
     raise SystemExit("authenticated receipt records a rejection")
 ```

@@ -110,6 +110,10 @@ def test_public_authenticated_rejection_is_not_acceptance(tmp_path):
     )
     assert r.exit_code == 0, r.stdout
     assert json.loads(r.stdout)["recipient_verification"] == "authenticated_rejection"
+    guide = (out / "verification.html").read_text()
+    assert "Authenticated historical rejection" in guide
+    assert "Not performed for this recipient" not in guide
+    assert "Receipt authentication time" in guide
     snap = json.loads((out / "verification-snapshot.json").read_text())
     assert snap["authentic"] and not snap["accepted"]
     for name in [

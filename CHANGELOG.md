@@ -7,6 +7,82 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.6] - 2026-12-13
+
+### Added
+
+- Add `make docs-examples` to run offline CLI and Python examples from the
+  guides and check their decisions, signed receipts and reports.
+- Add a policy check page with labeled limits, uncertainty intervals and
+  links to the checks behind each result.
+- Add an interactive comparison of gained and lost literal matches in
+  captured handoffs. Inspect punctuation changes separately. Case IDs are
+  shown by default. Use `--include-scored-answers` with `report --package`
+  to include short answers cleared for sharing.
+
+### Fixed
+
+- Report out-of-range runtime scores and likelihood totals as validation
+  errors. Mark optional perplexity unavailable if its arithmetic overflows.
+- Identify invalid trust-profile and hosted service fields without repeating
+  rejected values in their schema errors. Keep long validation messages short
+  enough to show the field and the reason for rejection.
+- Keep evaluator qualification JSON readable when an observation-only result
+  fails the authority requirement. The command still exits 3.
+- Include the worked report builder and exporter in local example coverage.
+- Correct the schedule digest and Langfuse receipt command. Show when the
+  example grader fails preflight and how to preserve retained source IDs.
+- Show the interval bound used to calculate how far a failed comparison
+  exceeded its policy limit in the decision brief, full review and policy chart.
+- Fix missing imports and paths in the Python examples for loading a request
+  and verifying a native evidence pack with a trust profile.
+- Run receipt checks even under optimized Python in the verification examples.
+  Report a verified but inconclusive judge decision separately from replay errors.
+
+### Changed
+
+- Hash scoring records in small batches and reuse the draw numbers for
+  paired intervals. Record order, hashes and interval calculations stay the same.
+- Stream files into handoff, summary and delivery ZIPs to keep memory use
+  low when packaging large evidence files.
+- Build case summaries without sorting the retained records for each metric.
+  Each example still shows the smallest record ID in its category.
+- Use the same name and ABI checks across the three provider conformance
+  commands. K2 image preparation now uses one bounded file reader for
+  build inputs and package metadata.
+- Lead model change reports with the observed difference, uncertainty
+  interval and distance to the policy limit. Keep unresolved checks visible
+  and let readers expand passed checks or print them with the report.
+- Warn senders in the terminal and package README that the handoff ZIP
+  retains the original evidence even when the report shows only case IDs.
+- Identify the release manager by role across the service handover and text
+  completion examples. Use the task name in each report heading and keep
+  the explanation of the examples in their README.
+- Give release owners a shorter decision brief with the next action,
+  scope and recipient status. Show the scope first for exceptions.
+  Keep the case distribution in the full review. The verification guide
+  separates the receipt status from the recorded policy result.
+- Use the same navigation and current-page indicator across review pages.
+  Label the model under comparison as the candidate in score tables.
+- Surface unresolved captured results first in the terminal. Group scores
+  and bounds by available width and use `--explain` for the full comparison.
+  Help and verification errors point to the next command or missing inputs.
+- Lead Markdown briefs with the owner's decision and next action when both
+  are concise and the scope is explicit. Show restrictions before exceptions.
+- Improve keyboard focus in high contrast and request document tags and
+  bookmarks for PDF exports.
+- Start the README and PyPI guide with a complete checkout and a 50-case
+  offline check. Explain the difference between verifying evidence and
+  passing policy beside the output. Preview the report in both guides
+  and on the documentation home page.
+- Show how four extra exact matches hid nine losses in a separate 400-case
+  Mistral review. Expand the animation or download the video to inspect
+  punctuation changes and missed answers.
+- Clarify which quickstart file records verification and why the standalone
+  comparison report still reminds readers to verify independently.
+- Skip a second schema check when an evaluation request has no overrides.
+  Check both the original and the effective request when an override is supplied.
+
 ## [0.17.5] - 2026-12-12
 
 ### Security

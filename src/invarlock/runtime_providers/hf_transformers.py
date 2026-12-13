@@ -13,7 +13,7 @@ import math
 import re
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
@@ -41,15 +41,13 @@ from invarlock.core.runtime_provider import (
     artifact_identity_sha256,
     exact_match_output_text,
 )
-from invarlock.core.runtime_provider.behavioral_observation import (
-    runtime_scoring_records_sha256,
-)
 from invarlock.core.runtime_provider.request_bindings import (
     HF_TRANSFORMERS_REQUEST_SETTINGS as _ALLOWED_SETTINGS,
 )
 from invarlock.core.runtime_provider.request_bindings import (
     HF_TRANSFORMERS_REQUIRED_REQUEST_SETTINGS as _REQUIRED_RECEIPT_SETTINGS,
 )
+from invarlock.core.runtime_provider.scoring_digests import scoring_records_sha256
 from invarlock.core.runtime_provider.types import (
     JSONScalar,
     RuntimeScorer,
@@ -1626,9 +1624,7 @@ class HFTransformersCausalScorer:
                 deterministic_enabled,
                 warn_only=deterministic_warn_only,
             )
-        aggregate_source_sha256 = runtime_scoring_records_sha256(
-            [cast(dict[str, object], asdict(record)) for record in records]
-        )
+        aggregate_source_sha256 = scoring_records_sha256(records)
         return ScoringObservation(
             provider_name=HFTransformersProvider.name,
             artifact_identity_sha256=self.artifact_identity_sha256,

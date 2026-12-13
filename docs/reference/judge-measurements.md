@@ -161,7 +161,8 @@ messages are never implicitly joined or converted to text. Projection settings,
 the original input and context, and their hashes remain in the signed records;
 offline replay checks them before pairing or judging.
 
-The public Python preparation and import interfaces are:
+Use the source ID recorded in the retained trials. Renaming the shard in
+the input mapping breaks the link to its trial positions.
 
 ```python
 from invarlock.engine import import_judge_sources, prepare_evaluator_judge
@@ -169,7 +170,7 @@ from invarlock.engine import import_judge_sources, prepare_evaluator_judge
 # recipe, baseline and subject are already loaded, reviewed JSON objects.
 plan, analysis_policy = prepare_evaluator_judge(recipe, baseline, subject)
 measurements = import_judge_sources(
-    {"source-1": retained_source_bytes},
+    {source_id: retained_source_bytes},
     plan=plan,
     baseline_run=baseline,
     subject_run=subject,

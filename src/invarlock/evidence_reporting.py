@@ -6,6 +6,7 @@ import hashlib
 import math
 import os
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from pathlib import Path
 from typing import Any, cast
 from xml.etree.ElementTree import Element, SubElement, tostring
@@ -13,6 +14,8 @@ from xml.etree.ElementTree import Element, SubElement, tostring
 from jsonschema import Draft202012Validator
 
 from invarlock import evidence_pack_integrity as integrity
+from invarlock._numeric import finite_float
+from invarlock._schema_diagnostics import format_schema_error
 from invarlock.core.scorer_extension import (
     ScorerExtensionError,
     decode_scorer_binding,
@@ -95,6 +98,10 @@ class EvidenceReportV2:
     failed_output: str | None = None
     errors: tuple[str, ...] = ()
 
+    _terminal_view: ReportView | None = dataclass_field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
+
     def as_json(self) -> str:
         return canonical_json_bytes(
             {
@@ -129,9 +136,7 @@ def _manifest_schema_errors(manifest: dict[str, Any]) -> list[str]:
         key=lambda error: tuple(str(part) for part in error.absolute_path),
     )
     return [
-        "evidence manifest schema failed at "
-        + (".".join(str(part) for part in error.absolute_path) or "<root>")
-        + f": {error.message}"
+        format_schema_error(error, "evidence manifest schema failed at")
         for error in errors
     ]
 
@@ -469,8 +474,8 @@ def _signature_verified_report(
 def _number(value: object, *, field: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise EvidenceReportError(f"canonical report {field} must be a number")
-    result = float(value)
-    if not math.isfinite(result):
+    result = finite_float(value)
+    if result is None:
         raise EvidenceReportError(f"canonical report {field} must be finite")
     return result
 
@@ -1147,9 +1152,9 @@ def _native_policy_summary(
             return "The comparison did not establish the improvement required by the policy."
         if comparison["kind"] == "normalized_nll_ratio":
             return (
-                "The observed subject-to-baseline NLL ratio was within the limit, but its uncertainty interval extended beyond it."
+                "The observed candidate-to-baseline NLL ratio was within the limit, but its uncertainty interval extended beyond it."
                 if value <= comparison["maximum"]
-                else "The observed subject-to-baseline NLL ratio exceeded the policy limit."
+                else "The observed candidate-to-baseline NLL ratio exceeded the policy limit."
             )
         return (
             "The comparison did not establish the score change required by the policy."
@@ -1158,7 +1163,7 @@ def _native_policy_summary(
         "Record count": "There were too few paired records to meet the policy requirement.",
         "Interval width": "The uncertainty interval was wider than the policy permits.",
         "Baseline accuracy": "The baseline accuracy was below the required minimum.",
-        "Candidate accuracy": "The subject accuracy was below the required minimum.",
+        "Candidate accuracy": "The candidate accuracy was below the required minimum.",
     }
     return next(
         explanations[check.name] for check in checks[1:] if check.passed is False
@@ -1250,24 +1255,27 @@ def _report_view(
     if exact:
         assert paired is not None
         basis = (
-            f"Baseline and subject are paired on the same {report['record_count']:,} cases. Newcombe hybrid score uses their paired match outcomes to form a nominal 95% confidence interval for the accuracy change.",
+            f"Baseline and candidate are paired on the same {report['record_count']:,} cases. Newcombe hybrid score uses their paired match outcomes to form a nominal 95% confidence interval for the accuracy change.",
             f"Both matched: {paired['both_pass']:,}; baseline only: {paired['baseline_pass_subject_fail']:,}; subject only: {paired['baseline_fail_subject_pass']:,}; neither matched: {paired['both_fail']:,}.",
-            "Change is subject accuracy minus baseline accuracy in percentage points, not relative percent change. The 95% confidence level describes the interval method, not the share of correct answers.",
-            "This exact-match method uses a fixed 95% confidence level; the allowed-loss threshold is a separate policy choice. Under suitable sampling and independent-pair assumptions, the method aims for intervals to cover the underlying accuracy difference in about 95% of repeated studies. This is not the probability that the subject exceeds the allowed loss, and these cases are not automatically representative of production.",
+            "Change is candidate accuracy minus baseline accuracy in percentage points, not relative percent change. The 95% confidence level describes the interval method, not the share of correct answers.",
+            "This exact-match method uses a fixed 95% confidence level; the allowed-loss threshold is a separate policy choice. Under suitable sampling and independent-pair assumptions, the method aims for intervals to cover the underlying accuracy difference in about 95% of repeated studies. This is not the probability that the candidate exceeds the allowed loss, and these cases are not automatically representative of production.",
         )
     else:
         basis = (
             f"The declared percentile method resamples the same {report['record_count']:,} paired records with replacement, keeping each baseline and subject result together. Its retained resampling count is {uncertainty['replicates']:,}.",
-            "The interval covers the central 95% of the paired resampling distribution for the subject-to-baseline mean NLL ratio. Each side's NLL uses nats per expected UTF-8 byte."
+            "The interval covers the central 95% of the paired resampling distribution for the candidate-to-baseline mean NLL ratio. Each side's NLL uses nats per expected UTF-8 byte."
             if ratio
-            else "The interval covers the central 95% of the paired resampling distribution for subject-minus-baseline mean score change, in the displayed change units.",
+            else "The interval covers the central 95% of the paired resampling distribution for candidate-minus-baseline mean score change, in the displayed change units.",
             "This describes resampling of the fixed recorded schedule; it is not a population confidence interval or a claim that the sample represents production traffic.",
         )
     from invarlock.report_presentation import MatchChanges
 
     metric = MetricView(
         match_changes=MatchChanges(
-            paired["baseline_pass_subject_fail"], paired["baseline_fail_subject_pass"]
+            paired["baseline_pass_subject_fail"],
+            paired["baseline_fail_subject_pass"],
+            both_matched=paired["both_pass"],
+            both_missed=paired["both_fail"],
         )
         if paired
         else None,
@@ -1316,10 +1324,10 @@ def _report_view(
         f"Accuracy changed from {metric.baseline} to {metric.candidate}, a change of {metric.change}."
         if exact
         else (
-            f" Across {metric.count} paired records, the subject scored {metric.candidate}, "
+            f" Across {metric.count} paired records, the candidate scored {metric.candidate}, "
             f"compared with {metric.baseline} for the baseline, "
             + (
-                f"a subject-to-baseline ratio of {number(comparison['value'])}."
+                f"a candidate-to-baseline ratio of {number(comparison['value'])}."
                 if ratio
                 else f"a change of {metric.change}."
             )
@@ -1612,6 +1620,7 @@ def render_evidence(
         raise EvidenceReportError(str(exc), payload=payload) from exc
     return EvidenceReportV2(
         text=text,
+        _terminal_view=view,
         kind=payload["kind"],
         pack_manifest_digest=manifest_digest,
         requested_outputs=requested,

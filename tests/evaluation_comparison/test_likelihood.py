@@ -88,6 +88,15 @@ def test_rejects_malformed_or_unbound_likelihood(key, value):
         run([record])
 
 
+def test_artifact_run_rejects_service_bound_likelihood():
+    record = row()
+    record["likelihood"].update(
+        artifact_digest=None, service_identity_digest=digest("service")
+    )
+    with pytest.raises(EvaluationRecordsError, match="service identity cannot replace"):
+        run([record])
+
+
 def test_native_ratio_interval_and_captured_assurance():
     baseline = run([row("a", -4), row("b", -8)])
     subject = run([row("a", -3), row("b", -6)])
@@ -230,7 +239,9 @@ def test_overflow_means_fail_closed():
 
 
 def test_ratio_overflow_fails_closed():
-    with pytest.raises(EvaluationRecordsError, match="finite numeric range"):
+    with pytest.raises(
+        EvaluationRecordsError, match="captured normalized NLL: .*finite numeric range"
+    ):
         compare_runs(
             run([row(logprob=-1e-320)]), run([row(logprob=-1.7e308)]), policy()
         )

@@ -10,22 +10,6 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
-from _support import (
-    _BACKEND_BUILD_SHA256,
-    _BACKEND_VERSION,
-    _IMAGE_DIGEST,
-    _REQUIRES_POSIX_PINNING,
-    _batch,
-    _bundle,
-    _linux_process_state_is_running,
-    _parse_linux_process_stat,
-    _process_diagnostic,
-    _process_is_running,
-    _record,
-    _runtime_inputs,
-    _write_fake_runner,
-    _write_fake_vendor_python,
-)
 
 from invarlock.core.runtime_provider import (
     EvaluationRecord,
@@ -42,6 +26,7 @@ from invarlock.core.runtime_provider import (
 from invarlock.core.runtime_provider.behavioral_observation import (
     runtime_scoring_records_sha256,
 )
+from invarlock.runtime_provider_evidence import encode_scoring_observation
 from invarlock.runtime_providers import (
     _tensorrt_llm_execution as tensorrt_llm_execution,
 )
@@ -52,56 +37,29 @@ from invarlock.runtime_providers.tensorrt_llm_session import (
     TensorRTLLMExecutionError,
 )
 from tests._support_prompt import text_parts
+from tests.runtime._support import (
+    _BACKEND_BUILD_SHA256,
+    _BACKEND_VERSION,
+    _IMAGE_DIGEST,
+    _REQUIRES_POSIX_PINNING,
+    _batch,
+    _bundle,
+    _configure_tensorrt_boundary,
+    _linux_process_state_is_running,
+    _parse_linux_process_stat,
+    _process_diagnostic,
+    _process_is_running,
+    _record,
+    _runtime_inputs,
+    _write_fake_runner,
+)
 
 
 @pytest.fixture(autouse=True)
 def _authenticated_container_boundary(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv("INVARLOCK_RUNTIME_IMAGE_DIGEST", _IMAGE_DIGEST)
-    monkeypatch.setenv("INVARLOCK_RUNTIME_IMAGE", f"invarlock-runtime@{_IMAGE_DIGEST}")
-    monkeypatch.setattr(
-        tensorrt_llm_provider,
-        "strict_container_boundary_present",
-        lambda: True,
-    )
-    vendor_python = tmp_path / "private-vendor-python"
-    _write_fake_vendor_python(vendor_python)
-    monkeypatch.setattr(tensorrt_llm_execution, "_VENDOR_PYTHON", vendor_python)
-    monkeypatch.setattr(
-        tensorrt_llm_execution,
-        "_REQUIRED_EXECUTABLE_OWNER",
-        (os.getuid(), os.getgid()),
-    )
-    monkeypatch.setattr(
-        tensorrt_llm_execution,
-        "_OFFICIAL_RUNNER_PATH",
-        tmp_path / "private-tensorrt-runner",
-        raising=False,
-    )
-    monkeypatch.setattr(
-        tensorrt_llm_execution,
-        "_require_readonly_descriptor",
-        lambda *_args, **_kwargs: None,
-        raising=False,
-    )
-    monkeypatch.setattr(
-        tensorrt_llm_execution,
-        "_descriptor_mount_id",
-        lambda _descriptor: 533,
-        raising=False,
-    )
-    monkeypatch.setattr(
-        tensorrt_llm_execution,
-        "_require_restricted_process_status",
-        lambda: None,
-        raising=False,
-    )
-    monkeypatch.setattr(
-        tensorrt_llm_session,
-        "_require_isolated_network_namespace",
-        lambda: None,
-    )
+    _configure_tensorrt_boundary(monkeypatch, tmp_path)
 
 
 def test_tensorrt_llm_closed_environment_pins_vendor_runtime(
@@ -667,15 +625,7 @@ def test_tensorrt_llm_scores_in_order_and_emits_bound_receipt(
     assert receipt.device.cuda_runtime_version == "12.8"
     assert (
         receipt.scoring_observation_sha256
-        == hashlib.sha256(
-            json.dumps(
-                asdict(observation),
-                ensure_ascii=False,
-                allow_nan=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            ).encode()
-        ).hexdigest()
+        == hashlib.sha256(encode_scoring_observation(observation)).hexdigest()
     )
     session.close()
     session.close()

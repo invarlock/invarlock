@@ -19,7 +19,6 @@ from examples.integrations import modelkit_handoff, trust_material
 from examples.qualification import (
     k2_campaign,
     k2_runtime_apt,
-    k2_runtime_build,
     k2_runtime_finalize,
     k2_runtime_source,
 )
@@ -43,7 +42,6 @@ def _assert_closed(descriptors):
     [
         "native",
         "source",
-        "build",
         "apt",
         "snapshot",
         "blob",
@@ -75,8 +73,6 @@ def test_stream_creation_failure_releases_owned_descriptor(
         action = partial(native.read, source)
     elif reader == "source":
         action = partial(k2_runtime_source.prepare, source, tmp_path / "output")
-    elif reader == "build":
-        action = partial(k2_runtime_build._read, source, 100)
     elif reader == "apt":
         action = partial(k2_runtime_apt.read_input, source, 100)
     elif reader == "snapshot":

@@ -8,9 +8,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from jsonschema import Draft202012Validator
-
 from invarlock import evidence_pack_integrity as integrity
+from invarlock._schema_diagnostics import schema_issue
 from invarlock.core.runtime_provider import (
     GGUFArtifactIdentity,
     HFSnapshotArtifactIdentity,
@@ -174,15 +173,8 @@ def _validate_manifest(payload: object) -> list[str]:
             f"unsupported manifest format {manifest_format!r}; expected "
             f"{EVIDENCE_PACK_FORMAT!r}"
         ]
-    schema_errors = sorted(
-        Draft202012Validator(load_evidence_pack_schema()).iter_errors(payload),
-        key=lambda error: tuple(str(part) for part in error.absolute_path),
-    )
-    errors: list[str] = []
-    if schema_errors:
-        first = schema_errors[0]
-        location = ".".join(str(part) for part in first.absolute_path) or "<root>"
-        errors.append(f"manifest schema failed at {location}: {first.message}")
+    issue = schema_issue(payload, load_evidence_pack_schema(), "manifest schema failed")
+    errors = [issue] if issue else []
     expected_fields = {
         "format",
         "comparison_id",

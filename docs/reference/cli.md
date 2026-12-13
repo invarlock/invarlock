@@ -482,6 +482,7 @@ receipts](reports.md#verification-result) for the complete field matrix.
 
 ```text
 invarlock report EVIDENCE [--html report.html] [--markdown report.md] [--junit results.xml] [--explain] [--case-id ID]... [--json]
+invarlock report EVIDENCE --package DIR --review-context FILE [--retained-receipt FILE [--receipt-expectations FILE]] [--include-scored-answers] [--json]
 ```
 
 For native and captured directory packs, `report` checks the closed inventory,
@@ -496,17 +497,20 @@ their own contracts. Individual rendering does not perform recipient acceptance;
 | `--html PATH` | No | Write a new self-contained HTML report outside the pack |
 | `--markdown PATH` | No | Write Markdown outside the pack |
 | `--junit PATH` | No | Write recorded policy checks as JUnit XML outside the pack |
-| `--explain` | No | Add a concise explanation of the decision and evidence bindings |
+| `--explain` | No | Show the full comparison, checks and evidence bindings |
 | `--case-id ID` | No | Select one retained judge case for detailed inspection; repeat for up to 50 cases |
 | `--review-context PATH` | With `--package` | Read separately attributed client context |
 | `--package PATH` | With `--review-context` | Publish a new client handoff directory and ZIP |
 | `--retained-receipt PATH` | No | Attach a matching historical receipt |
+| `--include-scored-answers` | Optional with `--package` | Show short expected, baseline and candidate answers on **Changed answers**. Use only for text cleared for sharing. |
 | `--receipt-expectations PATH` | Optional with `--retained-receipt` | Authenticate the snapshot using independent family-specific expectations |
 | `--json` | No | Emit one compact machine-readable rendering result instead of the text view |
 
 Package mode requires `--review-context` and `--package` together and cannot mix
 with individual report outputs, `--explain` or `--case-id`. It publishes a complete
-new directory only after preparation and source checks. With `--json`, success
+new directory only after preparation and source checks. The ZIP includes the
+original evidence even when **Changed answers** shows only case IDs. Review
+the original records before sharing the archive. With `--json`, success
 returns `invarlock/client-review-package-v1`, `ok`, `kind`, `output`, `brief`,
 `archive`, `evidence_statement_sha256` and `recipient_verification` (`not_performed`,
 `authenticated_acceptance` or `authenticated_rejection`). Successful rendering
@@ -537,7 +541,7 @@ text/Markdown view produced by `--explain`. Selection changes presentation only;
 the report still replays the complete retained measurement set. Other evidence
 formats reject this option.
 
-Captured text, HTML and Markdown reports include the baseline and subject run
+The expanded captured text view (`--explain`), HTML and Markdown include both run
 IDs, complete-run digests, attributed artifact digests and evaluator source
 identities in their technical details. The comparison context also shows the
 recorded model, workflow, dataset and prompt metadata when supplied. These
@@ -567,7 +571,16 @@ input failures. On policy rejection, it shows failed checks with observed and
 required values and the signed receipt location. Diagnostic text is rendered
 literally, including brackets in signer fingerprints and paths.
 
-`report` renders Markdown as terminal content and can write self-contained HTML.
+`report` opens with the recorded policy result, then shows the metrics, checks
+that need attention and a next step. For a single supported comparison, the
+opening describes the observed difference. Match counts can move in both
+directions even when accuracy stays the same. A loss increase is worse.
+The interval and the configured limit explain the change check. Other
+requirements can still prevent a pass. Use `--explain` for the full terminal
+report with detailed evidence bindings. Selecting cases with `--case-id`
+also keeps the detailed presentation. The concise terminal view does not
+shorten exported Markdown, HTML or JUnit files. A successful render says
+nothing about recipient acceptance or release approval.
 Its `--json` mode emits a rendering result object on success or an application
 error object with `ok: false` and `errors` on failure. Native evaluate and verify
 JSON contracts are unchanged; captured evaluation and verification use v2 result

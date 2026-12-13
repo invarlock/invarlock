@@ -24,6 +24,22 @@ def _identity(value: os.stat_result) -> tuple[int, ...]:
     )
 
 
+def _copy_file(descriptor: int, destination: Path, size: int) -> str:
+    """Hash exactly the bytes copied, rejecting growth and short reads."""
+    digest = hashlib.sha256()
+    remaining = size
+    with destination.open("xb") as output:
+        while chunk := os.read(descriptor, min(64 * 1024, remaining + 1)):
+            remaining -= len(chunk)
+            if remaining < 0:
+                raise ValueError("evidence grew while copying")
+            output.write(chunk)
+            digest.update(chunk)
+    if remaining:
+        raise ValueError("evidence shrank while copying")
+    return digest.hexdigest()
+
+
 def _walk(
     root: int, target: Path | None
 ) -> tuple[dict[str, tuple[int, ...]], dict[str, str]]:
@@ -44,42 +60,39 @@ def _walk(
                 raise ValueError("evidence filename is not portable in a handoff")
             member = f"{relative}/{name}" if relative else name
             expected = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
-            if not (stat.S_ISREG(expected.st_mode) or stat.S_ISDIR(expected.st_mode)):
+            expected_identity = _identity(expected)
+            is_directory = stat.S_ISDIR(expected.st_mode)
+            if not (stat.S_ISREG(expected.st_mode) or is_directory):
                 raise ValueError(
                     "evidence must contain only regular files and directories"
                 )
-            flags = _FLAGS | (os.O_DIRECTORY if stat.S_ISDIR(expected.st_mode) else 0)
+            flags = _FLAGS | (os.O_DIRECTORY if is_directory else 0)
             child = os.open(name, flags, dir_fd=descriptor)
             try:
-                if _identity(os.fstat(child)) != _identity(expected):
+                if _identity(os.fstat(child)) != expected_identity:
                     raise ValueError("evidence changed before copying")
-                if stat.S_ISDIR(expected.st_mode):
+                if is_directory:
                     if target is not None:
                         (target / member).mkdir()
                     visit(child, member, depth + 1)
                 else:
-                    entries[member] = _identity(expected)
+                    entries[member] = expected_identity
                     total += expected.st_size
                     if total > MAX_BYTES:
                         raise ValueError(
                             "evidence exceeds the 2 GiB handoff copy limit"
                         )
                     if target is not None:
-                        digest = hashlib.sha256()
-                        remaining = expected.st_size
-                        with (target / member).open("xb") as output:
-                            while chunk := os.read(child, min(65536, remaining + 1)):
-                                remaining -= len(chunk)
-                                if remaining < 0:
-                                    raise ValueError("evidence grew while copying")
-                                output.write(chunk)
-                                digest.update(chunk)
-                        if remaining:
-                            raise ValueError("evidence shrank while copying")
-                        hashes[member] = digest.hexdigest()
-                if _identity(os.fstat(child)) != _identity(expected) or _identity(
-                    os.stat(name, dir_fd=descriptor, follow_symlinks=False)
-                ) != _identity(expected):
+                        hashes[member] = _copy_file(
+                            child, target / member, expected.st_size
+                        )
+                if (
+                    _identity(os.fstat(child)) != expected_identity
+                    or _identity(
+                        os.stat(name, dir_fd=descriptor, follow_symlinks=False)
+                    )
+                    != expected_identity
+                ):
                     raise ValueError("evidence changed while copying")
             finally:
                 os.close(child)
@@ -101,8 +114,3 @@ def copy_evidence(
 def require_unchanged(root: int, expected: dict[str, tuple[int, ...]]) -> None:
     if _walk(root, None)[0] != expected:
         raise ValueError("evidence changed during handoff preparation")
-
-
-def file_hash(path: Path) -> str:
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()

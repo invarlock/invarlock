@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -27,8 +27,8 @@ from invarlock.core.runtime_provider import (
     RuntimeScoringRecord,
     ScoringObservation,
     artifact_identity_sha256,
-    runtime_scoring_records_sha256,
 )
+from invarlock.core.runtime_provider.scoring_digests import scoring_records_sha256
 from invarlock.core.scorer_extension import (
     ScorerExtensionBinding,
     ScorerExtensionRegistry,
@@ -257,9 +257,7 @@ def build_runtime_import_observation(
         artifact_identity_sha256=artifact_identity_sha256(artifact_identity),
         schedule_sha256=schedule.schedule_sha256,
         records=records,
-        aggregate_source_sha256=runtime_scoring_records_sha256(
-            [asdict(record) for record in records]
-        ),
+        aggregate_source_sha256=scoring_records_sha256(records),
     )
 
 

@@ -81,28 +81,35 @@ with the intended readers.
 
 ## Reading a report for a release review
 
-The evidence-only report starts with **Decision context**, including the compared
-identities. When no authored review is provided, intended use, business context,
-decision owner and recommendation are explicitly marked as not supplied. The
-renderer does not infer them from technical provenance or a passing result.
+Start with the **Recorded policy result** and **What was checked**. A passing
+result alone establishes neither recipient acceptance nor release approval.
+Use **Decision context** to identify the compared artifacts and recorded changes.
+When there is no authored review, the report marks missing business context,
+decision owner and recommendation as not supplied.
 
 A client handover supplies that context as separately attributed commentary.
 The shared presentation view can include an `AuthoredReview`: a label, author,
 context, recommendation, decision, rationale and next action. It appears in both
 HTML and Markdown without changing the technical result, evidence or receipt.
-Use `invarlock report --review-context context.json --package handoff` to supply
+Use `invarlock report evidence/ --review-context context.json --package handoff` to supply
 the versioned context and generate a decision brief, full review, technical
-appendix and recipient guide. See [client review packages](../user-guide/client-handoff.md).
+appendix, policy page and verification guide. A complete literal comparison
+with gains or losses also includes **Changed answers**. See
+[client review packages](../user-guide/client-handoff.md).
 This workflow does not change signed evidence or act as an approval system.
 
-The [completed worked examples](https://github.com/invarlock/invarlock/blob/main/examples/client-review/README.md) choose all
-those fields using clearly labeled fictional organizations and owners around real
-retained comparisons. Their primary reviews contain completed decisions; missing
-context remains appropriate for evidence-only views and missing-data test cases.
+The [worked reviews](https://github.com/invarlock/invarlock/blob/main/examples/client-review/README.md)
+show how a release manager records a decision, its scope and the next action.
+Evidence-only reports can leave the decision pending.
 
-The result heading names the recorded policy result; its explanation states what
-led to it before the chart. A passing description identifies the satisfied interval
-requirements instead of repeating the heading. A failed bound can mean the observed
+For a single metric, read the baseline, candidate and change together. Compare
+the relevant end of the interval with the policy limit. In a standalone HTML
+report, expand **Comparison summary** when the explanation is collapsed.
+In a client package, open **Policy check** to review the limits and follow
+the links to individual checks. **Full review** opens the test record for
+unresolved findings and includes it in print.
+
+A failed bound can mean the observed
 change exceeded the allowance or that uncertainty prevented establishing the
 required result. Too few records, a wide interval or an unmet absolute score
 requirement can also prevent a pass. Judge reports distinguish adverse results
@@ -679,12 +686,12 @@ and historical bytes remain unchanged.
 
 ## Console and HTML reports
 
-Render a controlled evaluation bundle for inspection:
+Use a fresh path for each output. The renderer refuses to overwrite files.
 
 ```bash
 invarlock report evidence/ --html comparison.html
 invarlock report evidence/ --explain
-invarlock report evidence/ --html comparison.html --json
+invarlock report evidence/ --html report.html --junit results.xml --json
 ```
 
 `invarlock report` checks the closed inventory, checksums, canonical JSON and
@@ -694,8 +701,9 @@ file must be outside the evidence pack. Rendering preserves every bundle byte.
 `--json` emits a rendering result object, including the HTML path when requested;
 it does not turn the report into an independent acceptance receipt.
 
-Native and captured report calls return `invarlock/evidence-report-v2` for every
-output selection, including console-only and HTML-only rendering:
+For native and captured evidence, `--json` returns `invarlock/evidence-report-v2`
+for every output selection. The last command above produces a result like
+this for captured evidence.
 
 ```json
 {
@@ -720,20 +728,16 @@ regression as failure and insufficient evidence as error.
 
 ### Read the result and its requirements
 
-After the decision context, the report shows **Policy satisfied**, **Policy not
-met** or **More evidence needed**, the recorded verdict and its explanation.
-HTML places the assurance checks
-beside the verdict, with signature validation and independent recipient
-acceptance kept separate. Each metric shows baseline and
-candidate values, change, observed pair count, an interval and the configured
-requirements. The interval diagram labels its scale, the policy boundary and the no-change
-reference: zero for a difference and one for a ratio. Shading marks only the
-region meeting the change requirement. Labels identify the interval endpoints,
-estimate, policy limit and neutral reference; axis ticks use rounded steps in
-the displayed units. Separate count, precision and absolute
-score requirements still apply. The table shows which numerical checks passed
-or were not met. Exact recorded values remain
-available in the evidence and technical details.
+The opening shows the recorded policy result. Read the baseline and candidate
+scores, observed change and pair count together. The [quickstart report](../assets/quickstart-report.png)
+shows a zero change with an interval wide enough to include both losses and
+gains. The lower bound still clears the configured regression limit.
+
+Use **Inspect checks** to review the recorded requirements and **View context**
+to identify the comparison in a standalone report. When a chart is available,
+compare the interval endpoint with the limit. The no-change reference is zero
+for a difference and one for a ratio. Count, precision and absolute score
+checks still apply. The evidence and technical details retain exact values.
 
 For captured comparisons, the technical details identify both recorded runs,
 their complete-run digests, attributed artifact digests and evaluator
@@ -815,7 +819,7 @@ recover record context without the associated evidence.
 ### Compare multiple metrics and scopes
 
 Reports with multiple results include an expandable overview of every metric
-and scope. It shows the baseline, subject, change, observed pair count, decision
+and scope. It shows the baseline, candidate, change, observed pair count, decision
 and any failed or unavailable checks. The overall verdict and result counts
 remain visible when choosing a metric; selecting one result does not change
 the overall decision. The overview opens automatically if any result fails or

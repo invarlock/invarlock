@@ -74,7 +74,7 @@ dataset:
 
 Each selected line is one JSON object:
 
-```json
+```jsonl
 {"case_id":"release/001","prompt":"Return A","expected":"A"}
 {"case_id":"release/002","prompt":"Return B","expected":"B"}
 ```

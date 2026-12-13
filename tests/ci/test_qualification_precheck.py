@@ -166,9 +166,13 @@ def test_qualification_precheck_requires_and_matches_gguf_request_anchor(
             },
             "baseline runtime digest",
         ),
+        ({"ok": False}, "not successful"),
+        ({"artifact_digests": None}, "artifact digests are missing"),
+        ({"providers": None}, "runtime providers are invalid"),
+        ({"runtime_image_digests": None}, "runtime image digests are missing"),
     ],
 )
-def test_qualification_precheck_rejects_trust_mismatch_before_execution(
+def test_qualification_precheck_rejects_invalid_preflight_before_execution(
     tmp_path: Path,
     mutation: dict[str, object],
     message: str,
@@ -229,32 +233,6 @@ def test_qualification_precheck_expands_referenced_policy_and_verifier_key(
     assert second["trust_profile_digest"] == first["trust_profile_digest"]
     assert second["policy_digest"] != first["policy_digest"]
     assert second["verifier_fingerprint"] != first["verifier_fingerprint"]
-
-
-@pytest.mark.parametrize(
-    ("mutation", "message"),
-    (
-        ({"ok": False}, "not successful"),
-        ({"artifact_digests": None}, "artifact digests are missing"),
-        ({"providers": None}, "runtime providers are invalid"),
-        ({"runtime_image_digests": None}, "runtime image digests are missing"),
-    ),
-)
-def test_qualification_precheck_rejects_missing_preflight_units(
-    tmp_path: Path,
-    mutation: dict[str, object],
-    message: str,
-) -> None:
-    profile, policy = _trust_profile(tmp_path)
-    preflight = _preflight(policy)
-    preflight.update(mutation)
-
-    with pytest.raises(ValueError, match=message):
-        validate(
-            preflight=preflight,
-            trust_profile=profile,
-            receipt=tmp_path / "receipt.json",
-        )
 
 
 def test_qualification_precheck_main_emits_validated_json(

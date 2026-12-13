@@ -20,6 +20,9 @@ const assert = require('node:assert/strict');
       assert(await tabs.nth(selected).evaluate(node => node === document.activeElement));
       assert.equal(await page.locator('.metric-group:visible').count(), 1);
     }
+    await page.emulateMedia({ forcedColors: 'active' });
+    assert(await tabs.nth(0).evaluate(node => getComputedStyle(node).outlineStyle !== 'none'));
+    await page.emulateMedia({ forcedColors: 'none' });
     // A finding must reveal and focus its result even when its tab was hidden.
     await page.locator('.findings a[href="#metric-result-3"]').focus();
     await page.keyboard.press('Enter');
@@ -79,6 +82,13 @@ const assert = require('node:assert/strict');
     assert.equal(await plain.locator('.metric-display-toggle:visible').count(), 0);
     assert.equal(await plain.locator('.interval svg[role="img"][aria-label]').count(), 3);
     await plain.emulateMedia({ forcedColors: 'active' });
+    const passed = plain.locator('details.passed-checks').first();
+    assert(!(await passed.locator('table').isVisible()));
+    await passed.locator('summary').focus();
+    await plain.keyboard.press('Enter');
+    assert(await passed.locator('table').isVisible());
+    await plain.keyboard.press('Space');
+    assert(!(await passed.locator('table').isVisible()));
     for (const label of ['Policy satisfied', 'Policy not met', 'More evidence needed']) {
       assert(await plain.locator('.metric .badge').filter({ hasText: label }).first().isVisible());
     }

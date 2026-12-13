@@ -1,8 +1,12 @@
-# Would you ship either change?
+<a id="would-you-ship-either-change"></a>
+
+# Review two Mistral model changes
 
 One Mistral comparison failed its policy. The other passed with only 24 exact
-matches in 400 cases. These examples show why a release owner might decline
-both changes. **The measurements are real. The business decisions are fictional.**
+matches in 400 cases. The release manager declined both changes.
+
+The measurements and policy checks come from retained evidence. The release
+decisions and follow-up actions are illustrative.
 
 ## Build the complete packages
 
@@ -13,7 +17,7 @@ repository root. Choose a new output directory. The example makes no model calls
 python examples/client-review/build.py --output output/client-review-worked
 ```
 
-Open `output/client-review-worked/index.html` and choose **Decision brief**
+Open `output/client-review-worked/index.html` and choose **Release decision**
 under either heading.
 
 | Review | Recorded outcome | Example decision |
@@ -23,33 +27,42 @@ under either heading.
 
 ## Look past the average
 
-In **Service handover**, expand the gained and lost matches. The candidate
-gained 13 matches and lost 9. Both versions matched on 11 cases and missed
-on 367. The net gain of four conceals the losses.
+In **Service handover**, open **Full review** to see the case breakdown.
+The candidate gained 13 matches and lost 9. Both versions matched on 11
+cases and missed on 367. The net gain of four conceals the losses.
 
-The brief shows how punctuation can change a literal match and identifies a
-case the candidate lost. The full review explains how the examples were
-selected. The builder counts matches and checks both totals against the
-saved means. It does not replay the policy.
+Open **Changed answers** and select **11** in the Gained column.
+In these 11 cases, only trailing punctuation changed. Select **7** in the
+Lost column to see where the word itself changed. The builder checks the
+match totals against the saved means. Grouping the cases leaves the recorded
+scores unchanged.
 
-Both comparisons use an existing 400-passage LAMBADA subset. The thresholds
-predate measurement. The fictional owners' explanations came later and
-cannot establish that this sample represents a production workload.
+The worked example opts into displaying short scored answers for the public
+handover data. Packages built with the CLI show case IDs by default.
+The loss comparison has no generated answers to compare.
+
+Both comparisons use the same 400 LAMBADA passages and thresholds set
+before measurement. The sample may not represent a production workload.
 
 ## Read the package
 
-Start with the brief and use the other files to check the reasoning.
+Start with **Release decision**. Use **Policy check** to inspect the limits
+and **Verification** to repeat the check with independently approved inputs.
+The HTML pages link to each other and work offline.
 
 | File | What to look for |
 | --- | --- |
 | `brief.html` | Policy result, verification status, decision rationale and next action |
+| `changes.html` | Changed answers and highlighted differences in the service handover |
+| `policy.html` | How the interval compares with the policy limit and where to inspect each check |
 | `review.html` | Full review with examples and the author's rationale |
 | `technical-report.html` | Unresolved checks, methods and measurements, separate from the owner's restrictions |
 | `verification.html` | How to verify the original evidence with independently approved inputs |
 
-Each page has a Markdown copy. `review-context.json` contains structured
-context v2. Edit `authored-scenario.json` to change the fictional context.
-The optional `summary` supplies the decision rationale.
+The brief, review, technical appendix and verification instructions also have
+Markdown copies. The builder writes structured context v2 to `review-context.json`
+and copies each source entry to `authored-scenario.json`. To change a decision
+or its rationale, edit `scenarios.json` and rebuild in a fresh directory.
 
 The ZIP contains the unchanged `evidence/` directory, historical receipt,
 public keys, source inventory, source README and available original reports.
@@ -64,7 +77,7 @@ release approval.
 ## Use your own evidence and context
 
 Copy `examples/client-review/context.example.json` to `context.json`, replace the
-illustrative text and point the command at your evidence directory.
+sample text and point the command at your evidence directory.
 
 ```bash
 invarlock report /path/to/evidence --review-context context.json \

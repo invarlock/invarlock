@@ -32,6 +32,8 @@ from typing import Any, Protocol, cast
 
 from jsonschema import Draft202012Validator
 
+from invarlock._numeric import finite_float
+from invarlock._schema_diagnostics import schema_issue
 from invarlock.runtime_security import third_party_plugins_allowed
 
 SCORER_EXTENSION_ENTRY_POINT_GROUP = "invarlock.scorers"
@@ -114,10 +116,8 @@ def _require_name_tuple(
 
 
 def _finite_number(value: object, *, field_name: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ScorerExtensionError(f"{field_name} must be a finite number")
-    normalized = float(value)
-    if not math.isfinite(normalized):
+    normalized = finite_float(value)
+    if normalized is None:
         raise ScorerExtensionError(f"{field_name} must be a finite number")
     return 0.0 if normalized == 0.0 else normalized
 
@@ -877,17 +877,13 @@ class ScorerExtensionRegistry:
                 "scorer configuration schema must describe a JSON object"
             )
         configuration = _thaw_json(binding.configuration)
-        errors = sorted(
-            Draft202012Validator(schema_payload).iter_errors(configuration),
-            key=lambda error: tuple(str(part) for part in error.absolute_path),
+        issue = schema_issue(
+            configuration,
+            schema_payload,
+            "scorer configuration violates its bound schema",
         )
-        if errors:
-            error = errors[0]
-            path = ".".join(str(part) for part in error.absolute_path) or "<root>"
-            raise ScorerExtensionError(
-                f"scorer configuration violates its bound schema at {path}: "
-                f"{error.message}"
-            )
+        if issue:
+            raise ScorerExtensionError(issue)
 
     @staticmethod
     def _validate_request(loaded: _LoadedScorer, request: ScorerReplayRequest) -> None:

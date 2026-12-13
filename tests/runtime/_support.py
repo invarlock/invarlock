@@ -5,6 +5,7 @@ import json
 import os
 import shlex
 import stat
+import struct
 import sys
 from pathlib import Path
 
@@ -22,6 +23,8 @@ from invarlock.core.runtime_provider import (
 from invarlock.runtime_providers import (
     _tensorrt_llm_execution as tensorrt_llm_execution,
 )
+from invarlock.runtime_providers import tensorrt_llm as tensorrt_llm_provider
+from invarlock.runtime_providers import tensorrt_llm_session as tensorrt_llm_session
 from invarlock.runtime_providers.tensorrt_llm import TensorRTLLMRuntimeBindings
 from invarlock.runtime_providers.tensorrt_llm_identity import (
     read_tensorrt_llm_artifact_identity,
@@ -210,6 +213,58 @@ def _write_fake_vendor_python(path: Path) -> None:
     path.chmod(0o700)
 
 
+def _configure_tensorrt_boundary(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    *,
+    runner_name: str = "private-tensorrt-runner",
+) -> None:
+    monkeypatch.setenv("INVARLOCK_RUNTIME_IMAGE_DIGEST", _IMAGE_DIGEST)
+    monkeypatch.setenv("INVARLOCK_RUNTIME_IMAGE", f"invarlock-runtime@{_IMAGE_DIGEST}")
+    monkeypatch.setattr(
+        tensorrt_llm_provider,
+        "strict_container_boundary_present",
+        lambda: True,
+    )
+    vendor_python = tmp_path / "private-vendor-python"
+    _write_fake_vendor_python(vendor_python)
+    monkeypatch.setattr(tensorrt_llm_execution, "_VENDOR_PYTHON", vendor_python)
+    monkeypatch.setattr(
+        tensorrt_llm_execution,
+        "_REQUIRED_EXECUTABLE_OWNER",
+        (os.getuid(), os.getgid()),
+    )
+    monkeypatch.setattr(
+        tensorrt_llm_execution,
+        "_OFFICIAL_RUNNER_PATH",
+        tmp_path / runner_name,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        tensorrt_llm_execution,
+        "_require_readonly_descriptor",
+        lambda *_args, **_kwargs: None,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        tensorrt_llm_execution,
+        "_descriptor_mount_id",
+        lambda _descriptor: 533,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        tensorrt_llm_execution,
+        "_require_restricted_process_status",
+        lambda: None,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        tensorrt_llm_session,
+        "_require_isolated_network_namespace",
+        lambda: None,
+    )
+
+
 def _runtime_inputs(
     tmp_path: Path,
 ) -> tuple[ModelRuntimeSpec, TensorRTLLMRuntimeBindings, RuntimeExecutionContext]:
@@ -361,3 +416,31 @@ def _process_diagnostic(pid: int) -> str:
         f"pid={pid}; state={state}; process_group={process_group}; "
         f"start_time={start_time}"
     )
+
+
+def _string(value: str) -> bytes:
+    encoded = value.encode("utf-8")
+    return struct.pack("<Q", len(encoded)) + encoded
+
+
+def _metadata(key: str, value_type: int, value: bytes) -> bytes:
+    return _string(key) + struct.pack("<I", value_type) + value
+
+
+def _gguf_fixture() -> bytes:
+    metadata = [
+        _metadata("general.architecture", 8, _string("llama")),
+        _metadata("general.alignment", 4, struct.pack("<I", 32)),
+        _metadata("tokenizer.ggml.model", 8, _string("llama")),
+        _metadata(
+            "tokenizer.ggml.tokens",
+            9,
+            struct.pack("<IQ", 8, 2) + _string("a") + _string("b"),
+        ),
+    ]
+    tensor = _string("token_embd.weight") + struct.pack("<IQQIQ", 2, 2, 2, 0, 0)
+    header = (
+        b"GGUF" + struct.pack("<IQQ", 3, 1, len(metadata)) + b"".join(metadata) + tensor
+    )
+    padding = b"\x00" * ((32 - len(header) % 32) % 32)
+    return header + padding + b"\x00" * 16

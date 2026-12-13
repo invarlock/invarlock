@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import lzma
+import os
 from pathlib import Path
 
 import pytest
@@ -198,10 +199,9 @@ def test_decompression_and_signed_size_limits_stop_oversized_inputs(
 
 
 def test_regular_file_reader_rejects_links_fifos_and_large_inputs(tmp_path):
-    import os
-
     regular = tmp_path / "regular"
     regular.write_bytes(b"too large")
+    assert apt.read_input(regular, 9) == b"too large"
     with pytest.raises(ValueError, match="bounded"):
         apt.read_input(regular, 1)
     link = tmp_path / "link"
@@ -212,6 +212,24 @@ def test_regular_file_reader_rejects_links_fifos_and_large_inputs(tmp_path):
     os.mkfifo(fifo)
     with pytest.raises(ValueError, match="regular"):
         apt.read_input(fifo, 100)
+
+
+def test_build_input_growth_after_stat_still_obeys_the_read_bound(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "changing"
+    path.write_bytes(b"a")
+    original = os.fstat
+
+    def observe_then_grow(descriptor):
+        observed = original(descriptor)
+        with path.open("ab") as stream:
+            stream.write(b"bc")
+        return observed
+
+    monkeypatch.setattr(os, "fstat", observe_then_grow)
+    with pytest.raises(ValueError, match="size bound"):
+        apt.read_input(path, 2)
 
 
 def test_record_without_final_blank_line_and_malformed_hash_entry():

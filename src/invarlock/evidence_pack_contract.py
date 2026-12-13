@@ -10,13 +10,14 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any, Literal, cast
 
-from jsonschema import Draft202012Validator
-
+from invarlock._numeric import finite_float
+from invarlock._schema_diagnostics import schema_issue
 from invarlock.core.runtime_provider import (
     RuntimeBehavioralSchedule,
     RuntimeScoringRecord,
     canonical_runtime_behavioral_schedule_json,
 )
+from invarlock.core.runtime_provider.scoring_digests import scoring_records_sha256
 from invarlock.core.schedule_preparation import validate_local_dataset_preparation
 from invarlock.core.scorer_extension import (
     SCORER_REPLAY_OUTPUT_KIND,
@@ -217,15 +218,10 @@ def sha256_digest(payload: bytes) -> str:
 
 
 def _observation_schema_errors(payload: Mapping[str, object]) -> list[str]:
-    errors = sorted(
-        Draft202012Validator(load_evidence_observation_schema()).iter_errors(payload),
-        key=lambda error: tuple(str(part) for part in error.absolute_path),
+    issue = schema_issue(
+        payload, load_evidence_observation_schema(), "observation schema failed"
     )
-    if not errors:
-        return []
-    first = errors[0]
-    path = ".".join(str(part) for part in first.absolute_path) or "<root>"
-    return [f"observation schema failed at {path}: {first.message}"]
+    return [issue] if issue else []
 
 
 def evidence_observation_bytes(
@@ -410,15 +406,10 @@ def identity_payload(role: str, identity: InputIdentity) -> dict[str, object]:
 
 
 def evaluation_request_errors(payload: Mapping[str, object]) -> list[str]:
-    errors = sorted(
-        Draft202012Validator(load_evaluation_request_schema()).iter_errors(payload),
-        key=lambda error: tuple(str(part) for part in error.absolute_path),
+    issue = schema_issue(
+        payload, load_evaluation_request_schema(), "normalized request schema failed"
     )
-    if not errors:
-        return []
-    first = errors[0]
-    path = ".".join(str(part) for part in first.absolute_path) or "<root>"
-    return [f"normalized request schema failed at {path}: {first.message}"]
+    return [issue] if issue else []
 
 
 def dataset_preparation_binding_errors(
@@ -583,9 +574,9 @@ def _derived_perplexity_measurement(
         baseline_logprobs.append(float(baseline.logprob_sum))
         subject_logprobs.append(float(subject.logprob_sum))
         total_tokens += baseline.token_count
-    baseline_nll = -math.fsum(baseline_logprobs) / total_tokens
-    subject_nll = -math.fsum(subject_logprobs) / total_tokens
     try:
+        baseline_nll = -math.fsum(baseline_logprobs) / total_tokens
+        subject_nll = -math.fsum(subject_logprobs) / total_tokens
         baseline_perplexity = math.exp(baseline_nll)
         subject_perplexity = math.exp(subject_nll)
         ratio = math.exp(subject_nll - baseline_nll)
@@ -685,11 +676,7 @@ def derive_paired_records(
                 f"{side} observation does not bind the canonical schedule"
             )
         _validate_observation_records(observation.records, side=side)
-        aggregate = hashlib.sha256(
-            canonical_json_bytes(
-                [asdict(record) for record in observation.records], newline=False
-            )
-        ).hexdigest()
+        aggregate = scoring_records_sha256(observation.records)
         if observation.aggregate_source_sha256 != aggregate:
             raise EvidencePackError(
                 f"{side} observation aggregate_source_sha256 is invalid"
@@ -859,12 +846,28 @@ def derive_paired_records(
 
 
 def _finite_number(value: object, *, label: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise EvidencePackError(f"{label} must be a finite number")
-    result = float(value)
-    if not math.isfinite(result):
+    result = finite_float(value)
+    if result is None:
         raise EvidencePackError(f"{label} must be a finite number")
     return result
+
+
+def _score_mean(scores: Sequence[float]) -> float:
+    try:
+        return math.fsum(scores) / len(scores)
+    except OverflowError as exc:
+        raise EvidencePackError("score total exceeded finite numeric range") from exc
+
+
+def _mean_ratio(baseline: float, subject: float) -> float:
+    if baseline <= 0:
+        raise EvidencePackError(
+            "normalized NLL baseline mean must be greater than zero"
+        )
+    ratio = subject / baseline
+    if not math.isfinite(ratio):
+        raise EvidencePackError("normalized NLL ratio exceeded finite numeric range")
+    return ratio
 
 
 def _comparison_value(
@@ -872,27 +875,22 @@ def _comparison_value(
     baseline_scores: Sequence[float],
     subject_scores: Sequence[float],
 ) -> float:
-    if metric != "normalized_nll_per_utf8_byte":
-        return (
-            math.fsum(
-                subject - baseline
-                for baseline, subject in zip(
-                    baseline_scores, subject_scores, strict=True
-                )
-            )
-            / len(baseline_scores)
-            * 100.0
-        )
-    baseline_mean = math.fsum(baseline_scores) / len(baseline_scores)
-    if baseline_mean <= 0:
-        raise EvidencePackError(
-            "normalized NLL baseline mean must be greater than zero"
-        )
-    return (math.fsum(subject_scores) / len(subject_scores)) / baseline_mean
+    if metric == "normalized_nll_per_utf8_byte":
+        return _mean_ratio(_score_mean(baseline_scores), _score_mean(subject_scores))
+    differences = (
+        subject - baseline
+        for baseline, subject in zip(baseline_scores, subject_scores, strict=True)
+    )
+    try:
+        delta = math.fsum(differences) / len(baseline_scores) * 100.0
+    except (OverflowError, ValueError) as exc:
+        raise EvidencePackError("score delta exceeded finite numeric range") from exc
+    if not math.isfinite(delta):
+        raise EvidencePackError("score delta exceeded finite numeric range")
+    return delta
 
 
-def _percentile(values: Sequence[float], quantile: float) -> float:
-    ordered = sorted(values)
+def _ordered_percentile(ordered: Sequence[float], quantile: float) -> float:
     position = (len(ordered) - 1) * quantile
     lower = math.floor(position)
     upper = math.ceil(position)
@@ -924,23 +922,23 @@ def _paired_resampling_interval(
         value = _comparison_value(metric, baseline_scores, subject_scores)
         return value, value
     seed = bytes.fromhex(schedule_sha256)
+    draws = tuple(draw.to_bytes(8, "big") for draw in range(count))
     distribution: list[float] = []
     for replicate in range(PAIRED_INTERVAL_REPLICATES):
-        indexes = []
-        for draw in range(count):
-            digest = hashlib.sha256(
-                seed + replicate.to_bytes(8, "big") + draw.to_bytes(8, "big")
-            ).digest()
-            indexes.append(int.from_bytes(digest[:8], "big") % count)
-        distribution.append(
-            _comparison_value(
-                metric,
-                [baseline_scores[index] for index in indexes],
-                [subject_scores[index] for index in indexes],
-            )
-        )
+        prefix = seed + replicate.to_bytes(8, "big")
+        baseline_sample = []
+        subject_sample = []
+        for draw in draws:
+            digest = hashlib.sha256(prefix + draw).digest()
+            index = int.from_bytes(digest[:8], "big") % count
+            baseline_sample.append(baseline_scores[index])
+            subject_sample.append(subject_scores[index])
+        distribution.append(_comparison_value(metric, baseline_sample, subject_sample))
+    distribution.sort()
     alpha = (1.0 - PAIRED_INTERVAL_CONFIDENCE) / 2.0
-    return _percentile(distribution, alpha), _percentile(distribution, 1.0 - alpha)
+    return _ordered_percentile(distribution, alpha), _ordered_percentile(
+        distribution, 1.0 - alpha
+    )
 
 
 def _resolved_metric_policy(
@@ -1287,9 +1285,13 @@ def build_comparison_report(
             )
         if "weight" in record:
             raise EvidencePackError(f"paired record {index} weight is invalid")
-    baseline_mean = math.fsum(baseline_scores) / len(baseline_scores)
-    subject_mean = math.fsum(subject_scores) / len(subject_scores)
-    value = _comparison_value(metric, baseline_scores, subject_scores)
+    baseline_mean = _score_mean(baseline_scores)
+    subject_mean = _score_mean(subject_scores)
+    value = (
+        _mean_ratio(baseline_mean, subject_mean)
+        if metric == "normalized_nll_per_utf8_byte"
+        else _comparison_value(metric, baseline_scores, subject_scores)
+    )
     schedule_sha256 = paired_records.get("schedule_sha256")
     if not isinstance(schedule_sha256, str):
         raise EvidencePackError("paired records schedule_sha256 is invalid")

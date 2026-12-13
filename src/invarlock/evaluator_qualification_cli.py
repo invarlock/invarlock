@@ -114,7 +114,7 @@ def qualify(
             f"({', '.join(_terminal_text(code) for code in result.reason_codes)})"
         )
     if require_verdict_authority and result.authority != "verdict_authority":
-        console.print("FAIL valid result is observation-only")
+        typer.echo("FAIL valid result is observation-only", err=json_out)
         raise typer.Exit(3)
 
 

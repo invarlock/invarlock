@@ -7,45 +7,41 @@
     <img
       src="docs/assets/invarlock-logo.svg"
       alt="InvarLock"
-      width="420"
+      width="320"
     />
   </picture>
 </p>
 
-<p align="center"><strong>The score went up. Would you ship it?</strong></p>
+<p align="center"><strong>Test model changes. Verify results offline.</strong></p>
 
 <p align="center">
   <a href="https://github.com/invarlock/invarlock/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/invarlock/invarlock/ci.yml?branch=main&label=CI&logo=github&labelColor=18150f" /></a>
   <a href="https://pypi.org/project/invarlock/"><img alt="PyPI" src="https://img.shields.io/pypi/v/invarlock?label=PyPI&logo=pypi&labelColor=18150f&color=1f3a7a" /></a>
-  <a href="https://invarlock.github.io/invarlock/"><img alt="Docs" src="https://img.shields.io/badge/docs-quickstart-1f3a7a?labelColor=18150f" /></a>
-  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-1f3a7a?labelColor=18150f" /></a>
   <a href="https://www.python.org/downloads/release/python-3120/"><img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-1f3a7a?logo=python&logoColor=f4efe3&labelColor=18150f" /></a>
 </p>
 
-**InvarLock checks whether a model, prompt or runtime change meets your
-release criteria.** Compare it with a baseline on the same test cases.
-Reviewers can verify the signed evidence offline without your API keys
-or another model run.
+Compare a model, prompt or runtime change with a baseline on the same cases.
+Share signed results so reviewers can check for regressions without API keys or another model run.
 
-In a [Mistral comparison](examples/hosted-service/references/mistral-7b-http/README.md),
-exact matches rose from 20 to 24 out of 400. The new model **gained 13 matches
-and lost 9**. It passed at 6% under a policy that limited regressions but set
-no minimum score. In the
-[worked review](examples/client-review/README.md), the fictional release owner
-declined to ship.
+[Report preview](#read-the-report) · [12-second demo](#worked-example) · [Docs](docs/README.md)
 
 ## Quickstart
 
-Verify a sample comparison on your CPU. This example makes no new model calls
-and needs no GPU or API key. Start in the repository root with Python 3.12+
-and a POSIX shell.
+Verify 50 saved pairs. This CPU example makes no new model calls.
+Use Git, Python 3.12+ and a POSIX shell.
 
 ```bash
+repo=invarlock/invarlock
+git clone --depth 1 \
+  "https://github.com/$repo"
+cd invarlock
 python -m venv .venv
 . .venv/bin/activate
 python -m pip install .
-python examples/quickstart/run.py \
-  --fixture examples/acceptance-handoff/golden
+cd examples
+python quickstart/run.py \
+  --fixture \
+  acceptance-handoff/golden
 ```
 
 ```text
@@ -53,46 +49,105 @@ PASS signed evidence verified
 Decision: pass
 ```
 
-Open `invarlock-quickstart-output/evidence.html` for the report. The same
-directory holds the verification result and a new signed receipt. The demo uses
-a one-time verifier key. To repeat the check, add `--output another-check`
-with a fresh directory name.
+`PASS` confirms the signature and replay. `Decision: pass` means the comparison
+met its policy. **Verified evidence can also show a regression.**
+
+These commands clone the default branch. For a published wheel, use the
+[matching examples](examples/quickstart/README.md).
+
+## Read the report
+
+Open `invarlock-quickstart-output/evidence.html` from `examples/`. Both versions matched all
+50 answers. The lower bound of the 95% confidence interval stayed above the
+regression limit of −10 percentage points.
+
+<p align="center">
+  <img
+    src="docs/assets/quickstart-report.png"
+    alt="Quickstart report. Both versions scored 50 out of 50. The 95% interval spans −7.135 to +7.135 percentage points, within the regression limit."
+    width="536"
+  />
+</p>
+
+Keep `verification.receipt.json` as the signed record. The HTML report does
+not read the receipt. The demo uses a one-time verifier key. To repeat the
+check, add `--output another-check` with a fresh directory name.
+
+<a id="inspect-real-retained-examples"></a>
+
+## Worked example
+
+**Four extra matches hid nine losses.** In a separate [Mistral comparison](examples/hosted-service/references/mistral-7b-http/README.md),
+exact matches rose from 20 to 24 across 400 cases. The scorer compared the
+first field of each answer literally. In 11 of the 13 gains, only trailing
+punctuation changed.
 
 <details>
-<summary>Using a published wheel?</summary>
+<summary>Watch the review · 12 seconds</summary>
 
-Start in an empty directory with `curl` and `tar`. If the
-[matching archive](docs/user-guide/getting-started.md#matching-wheels-and-examples)
-is unavailable, stop. For a local build, use the exact checkout that built it.
-
-```bash
-python -m venv .venv
-. .venv/bin/activate
-python -m pip install invarlock
-INVARLOCK_VERSION="$(python -c 'from importlib.metadata import version; print(version("invarlock"))')"
-
-curl -fsSLO \
-  "https://github.com/invarlock/invarlock/archive/refs/tags/v${INVARLOCK_VERSION}.tar.gz" &&
-tar -xzf "v${INVARLOCK_VERSION}.tar.gz" --strip-components=3 \
-  "invarlock-${INVARLOCK_VERSION}/examples/quickstart" \
-  "invarlock-${INVARLOCK_VERSION}/examples/acceptance-handoff/golden" &&
-
-python run.py --fixture golden
-```
+<p align="center">
+  <img
+    src="docs/assets/mistral-review.gif"
+    alt="The reviewer inspects 11 punctuation-only gains, including a dropped period after ultrasound, then seven losses where the word changed, including bird to window."
+    width="520"
+  />
+</p>
 
 </details>
 
-## What can you use it for?
+[Download the video (MP4)](docs/assets/mistral-review.mp4?raw=true) · [Inspect the cases](examples/client-review/README.md#look-past-the-average)
 
-| Your goal | Start here |
-| --- | --- |
-| Test a fine-tune, quantization or runtime change | [Compare two versions](docs/user-guide/change-scenarios.md) |
-| Check a change using results you already have | [Import per-case records](docs/user-guide/captured-results.md) |
-| Recheck a hosted model after an update | [Capture fresh responses](docs/user-guide/hosted-service-requalification.md) |
-| Give a release owner a decision brief | [Prepare a handoff](docs/user-guide/client-handoff.md) |
-| Verify evidence someone sent you | [Set your own trust inputs](docs/user-guide/evidence-and-verification.md) |
+The comparison met its regression limit, but the policy set no minimum accuracy.
+In the worked review, the release manager accepted the rehearsal and declined
+deployment.
 
-## One workflow: evaluate, verify, report
+<details>
+<summary>Rebuild the review offline</summary>
+
+Use the checkout that contains this example. Start in `examples/`.
+
+```bash
+cd client-review
+python build.py \
+  --output ../../output/demo
+```
+
+Open `output/demo/index.html` from the repository root.
+Under **Service handover**, choose
+**Changed answers** to inspect the cases or **Release decision** for the rationale.
+
+</details>
+
+<a id="what-can-you-use-it-for"></a>
+<a id="keep-your-evaluator-or-run-the-comparison-here"></a>
+
+## Choose a workflow
+
+- **I have results.** [Import paired records](docs/user-guide/captured-results.md)
+  from [Promptfoo, Inspect AI or another supported evaluator](docs/reference/evaluator-qualification.md).
+  An aggregate score cannot substitute for per-case results.
+- **I need a comparison.** [Test two versions](docs/user-guide/change-scenarios.md)
+  or [capture fresh hosted responses](docs/user-guide/hosted-service-requalification.md).
+  Verifying old evidence does not measure the service again.
+- **I need a release decision.** [Prepare a handoff](docs/user-guide/client-handoff.md)
+  or [verify one you received](docs/user-guide/evidence-and-verification.md)
+  with your own trusted inputs.
+
+<a id="one-workflow-evaluate-verify-report"></a>
+
+## How it works
+
+In a [signed handoff](docs/user-guide/captured-results.md#signed-handoff),
+the evaluator and reviewer use separate keys.
+
+1. `invarlock evaluate` checks the comparison against your
+   [policy](docs/user-guide/schedule-and-policy.md) and signs the evidence.
+2. `invarlock verify` replays the checks using the reviewer's independently
+   approved inputs and can issue a signed receipt.
+3. `invarlock report` shows what changed, the uncertainty and which checks passed.
+
+<details>
+<summary>See the workflow and input requirements</summary>
 
 <p align="center">
   <img
@@ -102,62 +157,26 @@ python run.py --fixture golden
   />
 </p>
 
-In a [signed handoff](docs/user-guide/captured-results.md#signed-handoff),
-the evaluator and reviewer use separate keys.
+[Open the full-size diagram](docs/assets/evaluation-verification-flow.svg)
 
-1. `invarlock evaluate` checks the comparison against your
-   [policy](docs/user-guide/schedule-and-policy.md), accounts for uncertainty
-   and signs the evidence.
-2. `invarlock verify` checks the evidence against the reviewer's independently
-   approved inputs and can issue a signed receipt.
-3. `invarlock report` shows the measured change, uncertainty and checks
-   that passed or failed.
+<a id="choose-a-scorer"></a>
 
-For CI, check the [exit codes](docs/reference/cli.md#exit-and-write-behavior).
+[Choose a scorer](docs/user-guide/captured-results.md#use-the-three-built-in-scorers)
+for expected answers, reference log probabilities or saved answers with a rubric.
+For complete provider sidecars, see the [offline import example](docs/user-guide/getting-started.md#secondary-offline-import-smoke)
+and its [import request](examples/request.yaml).
 
-## Choose a scorer
-
-| If you have… | Use |
-| --- | --- |
-| An expected answer for each case | Exact match (`exact_match`) |
-| Reference log probabilities, UTF-8 byte counts and tokenizer metadata | Normalized log loss (`normalized_nll_per_utf8_byte`) |
-| Saved answers and a rubric | [Bounded judge ratings](docs/reference/judge-measurements.md) (`judge`) |
-
-## Keep your evaluator or run the comparison here
-
-- **Import results** from [supported evaluators](docs/reference/evaluator-qualification.md).
-  An aggregate score cannot substitute for paired records.
-- **Run models locally** with a [pinned runtime image](docs/user-guide/getting-started.md).
-  With complete provider sidecars, the [import request](examples/request.yaml)
-  omits `--runtime-image` and `--runtime-image-digest`.
-- **Check a hosted service** using saved requests, responses, identities and
-  timestamps. Reviewers can inspect each exchange and replay the scoring.
-  Verifying old evidence does not measure the service again. The records
-  cannot establish hidden weights, internal instructions or overall model safety.
-
-## Inspect real retained examples
-
-To see which matches changed in the Mistral example, build the decision briefs
-offline from the same checkout.
-
-```bash
-python examples/client-review/build.py --output output/client-review-worked
-```
-
-Open `output/client-review-worked/index.html`. Under **Service handover**,
-choose **Decision brief** to see the policy result, verification status and
-owner's decision.
-
-- [Native model and runtime comparisons](public_evidence)
-- [Evaluator handoffs](examples/evaluator-qualification/signed-transactions/README.md)
-- [10,260 saved judge ratings](examples/judge-measurements/references/k2-32b-luna-xhigh-heldout/README.md)
+</details>
 
 ## What verification establishes
 
-The reviewer checks the signer, expected inputs and policy, then replays the
-supported analysis without rerunning the original model. **A verified result
-can still show a regression.** A pass covers only the tested cases and thresholds.
-The release owner decides whether that is enough to ship.
+Reviewers can check the signer, expected inputs and policy without rerunning the original model.
+A pass covers only the tested cases and thresholds. The release owner decides
+whether that is enough to ship.
+
+For hosted models, reviewers can inspect saved requests and responses and
+replay the scoring. Those records cannot establish the provider's hidden
+weights, internal instructions or overall model safety.
 
 Under the [compatibility policy](docs/reference/compatibility.md),
 v0.13 evidence and receipts remain verifiable and ingestible.
@@ -165,7 +184,11 @@ Acceptance uses the recipient's current policy.
 
 ## Documentation and contributing
 
-[Getting started](docs/user-guide/getting-started.md) · [Examples](examples) ·
-[CLI](docs/reference/cli.md) · [Python API](docs/reference/api-guide.md) ·
+[Getting started](docs/user-guide/getting-started.md) · [Examples](examples/README.md) ·
+[CLI and exit codes](docs/reference/cli.md#exit-and-write-behavior) · [Python API](docs/reference/api-guide.md) ·
 [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) ·
 [Security](SECURITY.md) · [Apache-2.0](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+[Native model and runtime comparisons](public_evidence) ·
+[Evaluator handoffs](examples/evaluator-qualification/signed-transactions/README.md) ·
+[10,260 saved judge ratings](examples/judge-measurements/references/k2-32b-luna-xhigh-heldout/README.md)

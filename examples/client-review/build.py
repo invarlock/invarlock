@@ -57,19 +57,26 @@ def build(output: Path) -> dict[str, dict[str, str]]:
                 output=destination,
                 retained_receipt=reference / "verification.receipt.json",
                 supporting_files=attachments,
+                include_scored_answers=name == "hosted-pass",
             )
         inventory[name] = json.loads(
             (destination / "original-file-hashes.json").read_text()
         )
         shutil.copyfile(destination / "handoff.zip", output / f"{name}.zip")
     links = "".join(
-        f"<section><p>{'Text completion' if name == 'likelihood-adverse' else 'Service handover'}</p>"
+        f"<section><p>{escape(scenario['label'])}</p>"
         f'<h2><a href="{name}/brief.html">{escape(scenario["decision"])}</a></h2>'
         f'<nav aria-label="{escape(name)}">'
-        f'<a href="{name}/brief.html">Decision brief</a>'
+        f'<a href="{name}/brief.html">Release decision</a>'
+        + (
+            f'<a href="{name}/changes.html">Changed answers</a>'
+            if (output / name / "changes.html").is_file()
+            else ""
+        )
+        + f'<a href="{name}/policy.html">Policy check</a>'
+        f'<a href="{name}/verification.html">Verification</a>'
         f'<a href="{name}/review.html">Full review</a>'
         f'<a href="{name}/technical-report.html">Technical appendix</a>'
-        f'<a href="{name}/verification.html">Verification</a>'
         f'<a href="{name}.zip">Package ZIP</a></nav></section>'
         for name, scenario in scenarios.items()
     )
@@ -78,14 +85,14 @@ def build(output: Path) -> dict[str, dict[str, str]]:
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>InvarLock client review examples</title>
 <style>
-body{font:16px/1.5 system-ui;max-width:800px;margin:5vh auto;padding:24px;color:#192640}
-h1,h2{line-height:1.15;letter-spacing:-.035em}h1{font-size:clamp(32px,6vw,44px);margin:36px 0 10px}
+body{font:16px/1.5 system-ui;max-width:900px;margin:3vh auto;padding:20px;color:#231f25;background:#fcf9f3;overflow-wrap:anywhere}
+h1,h2{font:normal 1em/1.13 Georgia,serif;letter-spacing:-.035em}h1{font-size:clamp(36px,6vw,60px);margin:36px 0 10px}
 h2{font-size:clamp(24px,4vw,32px);margin:6px 0 20px}h2 a{color:inherit;text-decoration:none}
-p{color:#526079;margin:0}section{padding:28px 0;border-top:1px solid #d4dbea;margin-top:24px}
-nav{display:flex;flex-wrap:wrap;gap:10px 22px;font-size:14px}a,b{color:#4435b7;text-underline-offset:4px}
-a:hover{text-decoration:underline}a:focus-visible{outline:3px solid #4435b7;outline-offset:4px}
+p{color:#62585a;margin:0}section{padding:28px 0;border-top:1px solid #231f25;margin-top:24px}
+nav{display:flex;flex-wrap:wrap;gap:10px 22px;font-size:14px}section p,b{color:#942640;font:600 13px/1.6 ui-monospace,monospace;letter-spacing:.05em;text-transform:uppercase}a{color:#204e94;text-underline-offset:4px}
+a:hover{text-decoration:underline}a:focus-visible{outline:3px solid #204e94;outline-offset:4px}
 </style><main><b>InvarLock</b><h1>Model change reviews</h1>
-<p>Two comparisons using retained measurements and fictional owner decisions.</p>"""
+<p>Start with the release decision. Inspect the checks or download the evidence for offline verification.</p>"""
         + links
         + "</main></html>\n"
     )

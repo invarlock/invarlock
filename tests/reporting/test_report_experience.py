@@ -103,6 +103,11 @@ def test_missing_count_is_not_observed_count_and_preview_stays_bounded():
     assert view.technical["metrics"][0]["missing_count"] == 40
     assert len(view.technical["metrics"][0]["missing_ids_preview"]) == 20
     assert view.technical["metrics"][0]["missing_ids_preview_is_complete"] is False
+    html = render_html(pack_json(value, "report"), evidence=value)
+    opening = html.split('<aside class="assurance"', 1)[0]
+    assert 'class="scores-at-a-glance"' not in opening
+    assert "missing a baseline or subject result" in opening
+    assert "Usable pairs 0" in opening
     for renderer in (render_html, render_markdown):
         result = renderer(pack_json(value, "report"), evidence=value)
         assert "40 missing results" in result

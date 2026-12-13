@@ -8,17 +8,17 @@ metric without consuming any provider-supplied aggregate value.
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, TypeAliasType, TypeGuard, cast
 
-from jsonschema import Draft202012Validator
-
+from invarlock._numeric import finite_float
+from invarlock._schema_diagnostics import schema_issue
 from invarlock.public_contracts import load_runtime_scoring_observation_schema
 
+from .scoring_digests import record_mappings_sha256
 from .types import EvaluationBatch, evaluation_input_parts_sha256
 
 RuntimeBehavioralMetric = TypeAliasType(  # noqa: UP040
@@ -63,27 +63,15 @@ def runtime_scoring_records_sha256(
     they emitted, but the verifier remains the sole owner of aggregate metrics.
     """
 
-    encoded = json.dumps(
-        list(records),
-        ensure_ascii=False,
-        allow_nan=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-    return hashlib.sha256(encoded).hexdigest()
+    return record_mappings_sha256(records)
 
 
 def _schema_error(payload: Mapping[str, object]) -> str | None:
-    validator = Draft202012Validator(load_runtime_scoring_observation_schema())
-    errors = sorted(
-        validator.iter_errors(dict(payload)),
-        key=lambda error: tuple(str(part) for part in error.absolute_path),
+    return schema_issue(
+        dict(payload),
+        load_runtime_scoring_observation_schema(),
+        "scoring observation schema violation",
     )
-    if not errors:
-        return None
-    error = errors[0]
-    path = ".".join(str(part) for part in error.absolute_path) or "<root>"
-    return f"scoring observation schema violation at {path}: {error.message}"
 
 
 def _require_expected_bindings(
@@ -171,9 +159,7 @@ def _require_authentic_record_facts(
                 f"scoring record {record_id!r} failed with {error_code}"
             )
         logprob_sum = record["logprob_sum"]
-        if logprob_sum is not None and not math.isfinite(
-            float(cast(int | float, logprob_sum))
-        ):
+        if logprob_sum is not None and finite_float(logprob_sum) is None:
             raise RuntimeBehavioralObservationError(
                 f"scoring record {record_id!r} contains a non-finite fact"
             )
@@ -266,7 +252,12 @@ def _replay_normalized_nll(
                 f"scoring record {record_id!r} has invalid normalized NLL"
             )
         values.append(value)
-    return math.fsum(values) / len(values)
+    try:
+        return math.fsum(values) / len(values)
+    except OverflowError as exc:
+        raise RuntimeBehavioralObservationError(
+            "normalized NLL exceeds the finite numeric range"
+        ) from exc
 
 
 def verify_runtime_behavioral_observation(

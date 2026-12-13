@@ -35,7 +35,10 @@ const { pathToFileURL } = require('node:url');
           document.querySelector('main').append(note);
         }
       },{snapshot:manifest.snapshot_sha256,evidence:manifest.evidence_statement_sha256});
-      await page.pdf({path:output,format:paper,printBackground:paper==='A4'});
+      await page.pdf({
+        path: output, format: paper, printBackground: paper === 'A4',
+        tagged: true, outline: true,
+      });
     }
     fs.writeFileSync(path.join(root,'print-runtime.json'),JSON.stringify({browser:browser.version(),node:process.version,paper,mode:'summary requiring companion package',pdf_reproducibility:'Exact hashes identify delivered bytes; browser metadata and timestamps may vary.'},null,2)+'\n',{flag:'wx'});
   } finally {await browser.close();}

@@ -246,11 +246,11 @@ provider-conformance, and entry-point smoke.
 
 A successful upload does not check presentation. Extract the description from
 both the wheel and source archive, confirm their parity, and render the exact
-text with the PyPI Markdown renderer before tagging. Check that the logo and
-workflow diagram are image elements, rather than escaped HTML code. Inspect the
-actual version-specific TestPyPI pages for those images, headings, tables, code
-and release links, then repeat the page check on production. Record these manual
-checks separately from CI; the workflow does not enforce the visual review.
+text with the PyPI Markdown renderer before tagging. The release check requires exactly
+one image element for each of the logo, quickstart report and workflow diagram,
+with URLs pinned to the candidate tag. Inspect the version-specific TestPyPI
+page for those images, headings, tables, code and release links. Repeat on
+production and record the visual checks separately from CI.
 
 Check the distribution's trusted publisher and matching GitHub environment on
 both indexes before dispatch. TestPyPI registration is separate from production

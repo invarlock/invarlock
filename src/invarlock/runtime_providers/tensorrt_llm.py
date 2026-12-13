@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Mapping
 from pathlib import Path
 
 from invarlock import __version__ as CORE_VERSION
@@ -27,8 +26,15 @@ from invarlock.core.runtime_provider import (
 from invarlock.core.runtime_provider.request_bindings import (
     TENSORRT_LLM_REQUEST_SETTINGS as _ALLOWED_SETTINGS,
 )
-from invarlock.core.runtime_provider.types import JSONScalar
-from invarlock.runtime_providers._settings import required_integer as _required_integer
+from invarlock.runtime_providers._settings import (
+    required_digest as _required_digest,
+)
+from invarlock.runtime_providers._settings import (
+    required_integer as _required_integer,
+)
+from invarlock.runtime_providers._settings import (
+    required_text as _required_text,
+)
 from invarlock.runtime_providers._tensorrt_llm_execution import (
     official_tensorrt_llm_runner_path,
 )
@@ -50,7 +56,6 @@ from invarlock.runtime_security_helpers import (
     strict_container_boundary_present,
 )
 
-_SHA256 = re.compile(r"^[a-f0-9]{64}$")
 _COMPUTE_CAPABILITY = re.compile(r"^(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)$")
 _REQUIRED_SETTINGS = _ALLOWED_SETTINGS
 _DIGEST_SETTINGS = frozenset(
@@ -67,25 +72,6 @@ _DIGEST_SETTINGS = frozenset(
 _POSITIVE_INTEGER_SETTINGS = frozenset(
     {"batch_size", "context_length", "max_output_tokens", "timeout_seconds"}
 )
-
-
-def _required_text(settings: Mapping[str, JSONScalar], name: str) -> str:
-    value = settings.get(name)
-    if (
-        not isinstance(value, str)
-        or not value
-        or value != value.strip()
-        or any(ord(character) < 32 for character in value)
-    ):
-        raise ValueError(f"{name} must be a non-empty trimmed printable string")
-    return value
-
-
-def _required_digest(settings: Mapping[str, JSONScalar], name: str) -> str:
-    value = _required_text(settings, name)
-    if _SHA256.fullmatch(value) is None:
-        raise ValueError(f"{name} must be a lowercase sha256 digest")
-    return value
 
 
 def _require_strict_container_boundary(context: RuntimeExecutionContext) -> None:

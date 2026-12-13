@@ -2,7 +2,7 @@
   "format": "invarlock/client-review-context-v1",
   "title": "Candidate change review",
   "review_date": "2026-10-27",
-  "byline": "Evaluation owner — replace with your name and role",
+  "byline": "Evaluation owner",
   "context": [
     [
       "Intended use",
@@ -14,7 +14,7 @@
     ],
     [
       "Decision owner",
-      "Name the person accountable for the release decision."
+      "Release manager"
     ]
   ],
   "recommendation": "Review the recorded requirements and workload coverage before deciding.",

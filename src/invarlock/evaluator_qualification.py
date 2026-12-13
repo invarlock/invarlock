@@ -17,6 +17,8 @@ from typing import Literal, cast
 
 from jsonschema import Draft202012Validator
 
+from invarlock._numeric import finite_float
+from invarlock._schema_diagnostics import abbreviate
 from invarlock.core.runtime_provider import RuntimeScoringRecord
 from invarlock.core.scorer_extension import ScorerExtensionBinding
 from invarlock.evidence_pack_contract import canonical_json_bytes
@@ -62,15 +64,15 @@ def _schema_error(
     *,
     schema: Mapping[str, object],
 ) -> str | None:
-    errors = sorted(
+    first = min(
         Draft202012Validator(schema).iter_errors(value),
         key=lambda error: (list(error.absolute_path), error.message),
+        default=None,
     )
-    if not errors:
+    if first is None:
         return None
-    first = errors[0]
     path = ".".join(str(part) for part in first.absolute_path)
-    return f"{path}: {first.message}" if path else first.message
+    return abbreviate(f"{path}: {first.message}" if path else first.message)
 
 
 def _load_closed_json(
@@ -117,9 +119,10 @@ def _string(value: object, *, field: str) -> str:
 
 
 def _number(value: object, *, field: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    number = finite_float(value)
+    if number is None:
         raise EvaluatorQualificationError(f"{field} must be a number")
-    return float(value)
+    return number
 
 
 def _bare_digest(value: str) -> str:

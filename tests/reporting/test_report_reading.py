@@ -374,6 +374,9 @@ def test_decision_plot_keeps_the_limit_and_falls_back_when_geometry_is_ambiguous
     result = _quick_result(value, multiple=False)
     assert 'class="plot inside"' in result
     assert "Minimum -2 pp" in result and "Change +1 pp" in result
+    assert 'class="excluded" style="left:0;right:94.0000%"' in result
+    assert "Lower bound -1.444 pp" in result
+    assert result.count("Inside limit 0.556 pp") == 1
     assert "No improvement established" in result
 
     near = replace(
@@ -387,6 +390,83 @@ def test_decision_plot_keeps_the_limit_and_falls_back_when_geometry_is_ambiguous
     assert "Failure margin" in result and "-2.0000001" in result
     missing = _quick_result(replace(value, interval=None), multiple=False)
     assert 'class="plot ' not in missing and "No change range is available" in missing
+
+
+def test_retained_match_map_accounts_for_every_pair_and_bounds_output():
+    from invarlock.client_review_presentation import _case_grid, _quick_result
+
+    view, _, _ = _view(
+        ROOT / "examples/hosted-service/references/mistral-7b-http/evidence"
+    )
+    m = view.metrics[0]
+    changes = m.match_changes
+    assert changes and (changes.both_matched, changes.both_missed) == (11, 367)
+    html = _quick_result(m, multiple=False)
+    assert '<details class="policy-detail print-open">' in html
+    assert html.index("An improvement remains uncertain.") < html.index(
+        "See the interval"
+    )
+    assert html.index("See the interval") < html.index("Inside limit")
+    assert "-1.444" in html and "+3.526" in html
+    blocked = _quick_result(replace(m, decision="fail"), multiple=False)
+    assert 'class="policy-detail' not in blocked and 'class="plot ' in blocked
+    assert "Both matched" in html and "Both missed" in html
+    assert 'class="tiles" aria-hidden="true"' in html
+    for category, count in (
+        ("lost", 9),
+        ("gained", 13),
+        ("shared", 11),
+        ("missed", 367),
+    ):
+        assert f'<span class="{category}">' + "<i></i>" * count + "</span>" in html
+    large = replace(m, match_changes=replace(changes, both_missed=1000000))
+    text = _quick_result(large, multiple=False)
+    assert "1,000,000" in text and 'class="tiles"' not in text
+    assert len(text) < len(html)
+    assert 'class="tiles"' not in _case_grid(replace(m, match_changes=None))
+
+
+def test_native_pair_counts_come_from_the_retained_contingency_table():
+    view, _, _ = _view(ROOT / "examples/acceptance-handoff/golden/evidence")
+    pairs = view.metrics[0].match_changes
+    assert pairs and (pairs.both_matched, pairs.both_missed) == (50, 0)
+
+
+def test_maximum_limit_shades_high_values_and_keeps_other_blockers():
+    from invarlock.client_review_presentation import _quick_result
+
+    value = metric(
+        decision="fail",
+        interval=IntervalView(1, 4, 3, 2, "Paired interval", "pp", "maximum", 0),
+        checks=(
+            CheckView("Allowed change", "4", "<= 2", False),
+            CheckView("Minimum count", "400", ">= 500", False),
+        ),
+    )
+    result = _quick_result(value, multiple=False)
+    assert 'class="excluded" style="left:50.0000%;right:0"' in result
+    assert "Maximum +2 pp" in result and "Allowed change" in result
+    assert "Upper bound +4 pp" in result
+    assert result.count("Outside limit 2 pp") == 1
+    assert "Minimum count" in result and "Not met" in result
+
+
+@pytest.mark.parametrize(
+    ("lost", "gained", "widths"),
+    [(9, 13, (34.6154, 50)), (5, 0, (50, 0)), (0, 2, (0, 50)), (0, 0, None)],
+)
+def test_match_bars_use_one_scale_for_both_sides(lost, gained, widths):
+    from invarlock.client_review_presentation import _case_links
+    from invarlock.report_presentation import MatchChanges
+
+    result = _case_links(metric(match_changes=MatchChanges(lost, gained)))
+    assert f"{lost} matches lost" in result and f"{gained} matches gained" in result
+    if widths:
+        assert 'class="balance" aria-hidden="true"' in result
+        assert f"width:{widths[0]:.4f}%" in result
+        assert f"width:{widths[1]:.4f}%" in result
+    else:
+        assert 'class="balance"' not in result
 
 
 def test_limit_without_a_neutral_reference_and_zero_span():
@@ -448,3 +528,92 @@ def test_empty_review_and_missing_check_details_preserve_uncertainty_and_scope()
     assert "No individual checks supplied." in full
     assert "No change range is available" in full
     assert "Policy satisfied" not in full
+
+
+@pytest.mark.parametrize(
+    ("lost", "gained", "expected"),
+    [
+        (9, 13, "4 more matches."),
+        (2, 1, "1 fewer match."),
+        (2, 2, "The match count held steady."),
+    ],
+)
+def test_describe_observed_turnover_without_claiming_improvement(
+    lost, gained, expected
+):
+    from invarlock.report_presentation import MatchChanges
+    from invarlock.report_reading import observation
+
+    value = metric(
+        scores=ScoreView("accuracy", 0.05, (20 + gained - lost) / 400, "higher"),
+        interval=IntervalView(
+            -1.444,
+            3.526,
+            (gained - lost) / 4,
+            -2,
+            "Paired interval",
+            "pp",
+            "minimum",
+            0,
+        ),
+        checks=(CheckView("Allowed change", "-1.444", ">= -2", True),),
+        match_changes=MatchChanges(lost, gained),
+    )
+    assert observation(value) == expected
+    assert observation(replace(value, checks=())) == ""
+    assert observation(replace(value, scores=None)) == ""
+    assert (
+        observation(replace(value, scores=ScoreView("rubric", 0.5, 0.7, "higher")))
+        == ""
+    )
+    assert (
+        observation(replace(value, scores=ScoreView("accuracy", 0.5, None, "higher")))
+        == ""
+    )
+
+
+@pytest.mark.parametrize(
+    ("estimate", "expected"),
+    [
+        (1.08, "Prediction loss rose 8%."),
+        (0.95, "Prediction loss fell 5%."),
+        (1, "No change in measured loss."),
+        (-1, ""),
+    ],
+)
+def test_loss_reading_requires_a_relative_scale(estimate, expected):
+    from invarlock.report_reading import observation
+
+    interval = IntervalView(
+        0.92, 1.09, estimate, 1.05, "Resampling interval", "ratio", "maximum", 1
+    )
+    value = metric(
+        scores=ScoreView("loss", 0.5, 0.5 * estimate, "lower"),
+        interval=interval,
+        checks=(CheckView("Maximum NLL ratio", "1.09", "<= 1.05", False),),
+    )
+    assert observation(value) == expected
+    assert observation(replace(value, interval=replace(interval, neutral=None))) == ""
+
+
+@pytest.mark.parametrize(
+    ("estimate", "expected"),
+    [
+        (1, "Accuracy rose 1 pp."),
+        (-0.3, "Accuracy fell 0.3 pp."),
+        (0, "No change in measured accuracy."),
+    ],
+)
+def test_accuracy_headline_never_infers_match_totals_from_displayed_percentages(
+    estimate, expected
+):
+    from invarlock.report_reading import observation
+
+    value = metric(
+        scores=ScoreView("accuracy", 0.05, 0.05 + estimate / 100, "higher"),
+        interval=IntervalView(
+            -1.44, 3.53, estimate, -2, "Paired interval", "pp", "minimum", 0
+        ),
+        checks=(CheckView("Allowed change", "-1.44", ">= -2", True),),
+    )
+    assert observation(value) == expected

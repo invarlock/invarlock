@@ -30,11 +30,11 @@ app = typer.Typer(
     add_completion=False,
     no_args_is_help=True,
     help=(
-        "Evaluate, independently verify, and report on release evidence.\n"
+        "Check a model change against your release policy.\n"
         "\n"
-        "  Evaluate: invarlock evaluate request.yaml\n"
-        "  invarlock verify evidence/\n"
-        "  invarlock report evidence/"
+        "  invarlock evaluate request.yaml\n"
+        "  invarlock verify evidence/ --trust-profile PROFILE\n"
+        "  invarlock report evidence/ --html review.html"
     ),
 )
 console = Console(markup=False, highlight=False)
@@ -261,18 +261,19 @@ def _echo_json(value: str) -> None:
 
 
 def _print_captured_metrics(metrics: tuple[dict[str, Any], ...]) -> None:
-    for metric in metrics:
+    # Keep the recorded order within each group. Show unresolved results first.
+    for metric in sorted(metrics, key=lambda item: item["decision"] == "pass"):
         name = _terminal_text(metric["name"])
         scope = _terminal_text(metric["slice"])
         decision = _terminal_text(metric["decision"])
         console.print(
-            f"{name} / {scope}: {decision}; "
-            f"{metric['usable_count']} usable pairs; "
+            f"{name} / {scope}: {decision}\n"
+            f"  {metric['usable_count']} usable pairs · "
             f"{metric['missing_count']} missing results"
         )
         if metric["reasons"]:
             reasons = "; ".join(_terminal_text(v) for v in metric["reasons"])
-            console.print(f"Recorded reasons: {reasons}")
+            console.print(f"  Recorded reasons: {reasons}")
 
 
 @app.callback()
@@ -293,11 +294,11 @@ def _root(
 
 @app.command(
     name="evaluate",
+    short_help="Run or import a comparison and create evidence.",
     help=(
-        "Evaluate one closed request using native execution, authenticated imports, "
-        "captured results, or retained judge measurements.\n\n"
-        "Signed handoff: evaluate REQUEST -> verify EVIDENCE -> report EVIDENCE.\n\n"
-        "Unsigned local use: evaluate REQUEST --unsigned -> report EVIDENCE."
+        "Run a comparison or import captured results or retained judge measurements. Check the request first with --preflight.\n\n"
+        "Signed handoff: evaluate REQUEST → verify EVIDENCE → report EVIDENCE.\n\n"
+        "Unsigned local use: evaluate REQUEST --unsigned → report EVIDENCE (captured or judge)."
     ),
 )
 def evaluate(  # noqa: C901
@@ -808,7 +809,7 @@ def evaluate(  # noqa: C901
                     f"Next: {_terminal_text(payload['next_action'])}", markup=False
                 )
         else:
-            console.print("Bounded judge evidence created")
+            console.print("Bounded judge evidence created", style="bold")
             console.print(f"Recorded policy result: {payload['decision']}")
             console.print(f"Authentication: {payload['authentication']}")
             console.print("Independent verification: not performed")
@@ -825,7 +826,7 @@ def evaluate(  # noqa: C901
             _echo_json(evaluation_result.as_json())
         elif preflight:
             assert isinstance(evaluation_result, CapturedEvaluationPreflightResult)
-            console.print("Preflight complete")
+            console.print("Preflight complete", style="bold")
             console.print(
                 f"Mode: {evaluation_result.execution_mode}; paired records: "
                 f"{evaluation_result.record_count}"
@@ -839,7 +840,7 @@ def evaluate(  # noqa: C901
             )
         else:
             assert isinstance(evaluation_result, CapturedEvaluationTransactionResult)
-            console.print("Captured evidence created")
+            console.print("Captured evidence created", style="bold")
             console.print(f"Recorded policy result: {evaluation_result.policy_verdict}")
             console.print(
                 "Signing: Signed evidence"
@@ -858,7 +859,7 @@ def evaluate(  # noqa: C901
     if json_out:
         _echo_json(evaluation_result.as_json())
     elif preflight:
-        console.print("Preflight complete")
+        console.print("Preflight complete", style="bold")
         assert isinstance(evaluation_result, EvaluationPreflightResult)
         console.print(
             f"Mode: {evaluation_result.execution_mode}; paired records: {evaluation_result.record_count}"
@@ -908,7 +909,7 @@ def evaluate(  # noqa: C901
         console.print("Next: run the same evaluate command without --preflight.")
     else:
         assert isinstance(evaluation_result, EvaluationTransactionResult)
-        console.print("Evidence created")
+        console.print("Evidence created", style="bold")
         console.print(
             f"Recorded policy result: {evaluation_result.policy_verdict or 'unavailable'}"
         )
@@ -917,9 +918,7 @@ def evaluate(  # noqa: C901
             f"Evidence: {_terminal_text(evaluation_result.evidence_path)}",
             soft_wrap=True,
         )
-        console.print(
-            "Next: verify with independently approved trust inputs; use report to inspect the recorded checks."
-        )
+        console.print("Next: verify with independently approved trust inputs.")
     if fail_on_policy:
         assert isinstance(evaluation_result, EvaluationTransactionResult)
         _finish_policy_gate(evaluation_result.policy_verdict)
@@ -927,7 +926,8 @@ def evaluate(  # noqa: C901
 
 @app.command(
     name="verify",
-    help="Independently verify retained evidence offline against caller-supplied trust anchors. This does not collect new model outputs or remeasure a service.",
+    short_help="Check evidence against your own trusted inputs.",
+    help="Independently verify retained evidence offline. Supply --trust-profile or individual trust anchors. This does not collect new model outputs or remeasure a service.",
 )
 def verify(
     ctx: typer.Context,
@@ -1149,7 +1149,7 @@ def verify(
         else:
             console.print(f"FAIL {_terminal_text(exc)}")
             if exc.payload.get("integrity_ok") is True:
-                console.print("Evidence integrity: verified")
+                console.print("Evidence integrity: verified", style="bold")
                 verdict = exc.payload.get("policy_verdict")
                 if verdict in {"pass", "fail"}:
                     console.print(f"Policy result: {verdict}")
@@ -1159,11 +1159,18 @@ def verify(
                     _print_captured_metrics(exc.payload["metric_summaries"])
             elif "integrity_ok" in exc.payload:
                 console.print(
-                    "Evidence integrity: not verified; no acceptance established"
+                    "Evidence integrity: not verified; no acceptance established",
+                    style="bold red",
+                )
+            elif exc.exit_code == 2 and policy is None and trust_profile is None:
+                console.print(
+                    "Use an independently approved --trust-profile or supply --policy "
+                    "and the expected identities.\nSee invarlock verify --help.",
+                    style="bold",
                 )
             else:
                 console.print(
-                    "Verification could not complete; check the required inputs and receipt destination."
+                    "Verification could not complete. Check the required inputs and receipt destination."
                 )
             for detail in exc.details:
                 console.print(_terminal_text(detail))
@@ -1197,7 +1204,7 @@ def verify(
             if result.payload.get("kind") == "captured"
             else "PASS Independent verification complete"
         )
-        console.print("Evidence integrity: verified")
+        console.print("Evidence integrity: verified", style="bold")
         if result.payload.get("policy_verdict") in {"pass", "fail"}:
             console.print(f"Policy result: {result.payload['policy_verdict']}")
         console.print(result.summary, soft_wrap=True)
@@ -1208,7 +1215,8 @@ def verify(
 
 @app.command(
     name="report",
-    help="Summarize an evidence pack in the terminal and optionally write an HTML report.",
+    short_help="Read the result or prepare a review package.",
+    help="Read the recorded policy result and checks. Use --explain for full details or --html to share a report.",
 )
 def report(
     evidence: Path = typer.Argument(
@@ -1238,7 +1246,7 @@ def report(
     explain: bool = typer.Option(
         False,
         "--explain",
-        help="Include a concise explanation of the decision and evidence bindings.",
+        help="Show the full comparison, checks and evidence bindings.",
         rich_help_panel="Output and workflow",
     ),
     case_id: list[str] | None = typer.Option(
@@ -1268,6 +1276,12 @@ def report(
         help="Independent receipt expectations JSON; authenticates a retained receipt in package mode.",
         rich_help_panel="Client handoff",
     ),
+    include_scored_answers: bool = typer.Option(
+        False,
+        "--include-scored-answers",
+        help="Include short expected and scored answers in the package's changed answers page. Only use for text cleared for sharing.",
+        rich_help_panel="Client handoff",
+    ),
     retained_receipt: Path | None = typer.Option(
         None,
         "--retained-receipt",
@@ -1283,11 +1297,15 @@ def report(
 ) -> None:
     """Render EVIDENCE without changing any evidence-pack byte."""
 
-    if any(
+    if include_scored_answers or any(
         value is not None
         for value in (review_context, package, retained_receipt, receipt_expectations)
     ):
-        from invarlock.client_review import ClientReviewError, build_client_review
+        from invarlock.client_review import (
+            SHARING_NOTICE,
+            ClientReviewError,
+            build_client_review,
+        )
 
         try:
             if review_context is None or package is None:
@@ -1308,6 +1326,7 @@ def report(
                 output=package,
                 retained_receipt=retained_receipt,
                 receipt_expectations=receipt_expectations,
+                include_scored_answers=include_scored_answers,
             )
         except ClientReviewError as exc:
             if json_out:
@@ -1326,10 +1345,16 @@ def report(
         if json_out:
             _echo_json(json.dumps(handoff))
         else:
-            console.print(f"Client handoff: {_terminal_text(handoff['output'])}")
+            console.print(
+                f"Client handoff: {_terminal_text(handoff['output'])}", style="bold"
+            )
             console.print(
                 f"Recipient verification: {handoff['recipient_verification']}"
             )
+            console.print(
+                "Open brief.html for the decision or verification.html to check the evidence."
+            )
+            console.print(SHARING_NOTICE, style="bold")
         return
 
     from invarlock.evidence_reporting import (
@@ -1391,7 +1416,12 @@ def report(
     if json_out:
         _echo_json(result.as_json())
     else:
-        console.print(Markdown(result.text))
+        if explain or case_id or result._terminal_view is None:
+            console.print(Markdown(result.text))
+        else:
+            from invarlock.cli.report_summary import print_summary
+
+            print_summary(console, result._terminal_view)
         for name, destination in result.written_outputs.items():
             console.print(
                 f"{_terminal_text(name.upper())} {_terminal_text(destination)}",

@@ -45,6 +45,46 @@ def require_core_only() -> None:
             raise RuntimeError(f"core-only rehearsal found optional module: {module}")
 
 
+def recipient_policy(root: Path, signer_fingerprint: str) -> dict:
+    """Pin the one-case fixture from independent inputs before publication."""
+
+    def load(name: str) -> dict:
+        return json.loads((root / f"{name}.json").read_bytes())
+
+    plan, measurements, policy = (
+        load("plan"),
+        load("measurements"),
+        load("analysis_policy"),
+    )
+    analysis = analyze_measurements(
+        plan,
+        measurements,
+        decode_analysis_policy(policy, plan=plan),
+        baseline_run=load("baseline_run"),
+        subject_run=load("subject_run"),
+    ).to_dict()
+    return {
+        "format": "invarlock/judge-measurement-recipient-policy-v1",
+        "decision_scope": "bounded-judge-fixed-benchmark-v1",
+        "intended_subject": load("subject_run")["artifact_digest"],
+        "required_metric_name": policy["metric_name"],
+        "trusted_signer": {
+            "identity": "example-signer",
+            "public_key_sha256": signer_fingerprint,
+        },
+        "bindings": {
+            "baseline_run_sha256": plan["baseline_run_sha256"],
+            "subject_run_sha256": plan["subject_run_sha256"],
+            "case_set_sha256": plan["case_set_sha256"],
+            "plan_sha256": measurement_plan_digest(plan),
+            "measurements_sha256": object_sha256(measurements),
+            "analysis_policy_sha256": object_sha256(policy),
+            "analysis_result_sha256": object_sha256(analysis),
+        },
+        "required_decision": "pass",
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli", default="invarlock")
@@ -89,43 +129,9 @@ def main() -> None:
                 )
             return json.loads(result.stdout)
 
-        def load(name: str) -> dict:
-            return json.loads((root / f"{name}.json").read_bytes())
-
-        plan, measurements, policy = (
-            load("plan"),
-            load("measurements"),
-            load("analysis_policy"),
-        )
-        analysis = analyze_measurements(
-            plan,
-            measurements,
-            decode_analysis_policy(policy, plan=plan),
-            baseline_run=load("baseline_run"),
-            subject_run=load("subject_run"),
-        ).to_dict()
         signer = run("evaluate", "--keygen", "signer")["details"]
         verifier = run("evaluate", "--keygen", "verifier")["details"]
-        recipient = {
-            "format": "invarlock/judge-measurement-recipient-policy-v1",
-            "decision_scope": "bounded-judge-fixed-benchmark-v1",
-            "intended_subject": load("subject_run")["artifact_digest"],
-            "required_metric_name": policy["metric_name"],
-            "trusted_signer": {
-                "identity": "example-signer",
-                "public_key_sha256": signer["public_key_fingerprint"],
-            },
-            "bindings": {
-                "baseline_run_sha256": plan["baseline_run_sha256"],
-                "subject_run_sha256": plan["subject_run_sha256"],
-                "case_set_sha256": plan["case_set_sha256"],
-                "plan_sha256": measurement_plan_digest(plan),
-                "measurements_sha256": object_sha256(measurements),
-                "analysis_policy_sha256": object_sha256(policy),
-                "analysis_result_sha256": object_sha256(analysis),
-            },
-            "required_decision": "pass",
-        }
+        recipient = recipient_policy(root, signer["public_key_fingerprint"])
         (root / "recipient.json").write_text(json.dumps(recipient))
         created = run(
             "evaluate", "request.yaml", "--signing-key", signer["private_key"]
@@ -153,7 +159,7 @@ def main() -> None:
         assert (
             not verified["accepted"] and verified["decision"] == "insufficient_evidence"
         )
-        receipt = load("receipt")
+        receipt = json.loads((root / "receipt.json").read_bytes())
         assert receipt["statement"]["result"]["bindings"] == recipient["bindings"]
         assert receipt["statement"]["verifier"] == {
             "identity": "example-verifier",

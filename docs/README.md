@@ -1,31 +1,28 @@
 <div class="invarlock-hero" markdown>
 
-<img
-  class="invarlock-hero__mark"
-  src="assets/invarlock-logo-dark.svg"
-  alt="InvarLock"
-/>
+<span id="what-will-you-check" class="invarlock-hero__kicker">Model change review</span>
 
-# What will you check?
+# Check a model change
 
-<p class="invarlock-hero__lead">
-Compare a change with a baseline, verify a result someone sent you,
-or see why a release owner might decline a model that passed its tests.
-</p>
+Compare a candidate with a baseline on the same cases. Test your release
+criteria, then share signed evidence that another reviewer can check offline.
 
 <div class="invarlock-hero__actions" markdown>
 
-[CPU quickstart](https://github.com/invarlock/invarlock/tree/main/examples/quickstart) ·
-[See two worked reviews](https://github.com/invarlock/invarlock/blob/main/examples/client-review/README.md)
+[Run the CPU quickstart](https://github.com/invarlock/invarlock/tree/main/examples/quickstart) ·
+[Preview the report](assets/quickstart-report.png)
 
 </div>
+
+The quickstart verifies 50 saved pairs and writes an HTML report and a
+signed receipt. It needs no model, GPU or API key.
 
 </div>
 
 ## Start with your task
 
-Both examples above use saved results. After setup, you can run them offline
-without a model or API key. Use [matching package and example versions](user-guide/getting-started.md#matching-wheels-and-examples).
+Use [matching package and example versions](user-guide/getting-started.md#matching-wheels-and-examples)
+when running an example from a checkout or release archive.
 
 <div class="invarlock-path-grid" markdown>
 
@@ -137,8 +134,29 @@ evidence. The policy determines whether the measured change is acceptable for
 the tested cases. The release owner decides whether those cases and thresholds
 are enough to ship.
 
-For example, a policy that limits regressions can still pass a model with low
-accuracy. If the application needs a minimum score, include it when you
+<span id="would-you-ship-this-change"></span>
+
+### When a passing result is insufficient
+
+In a separate [Mistral service comparison](https://github.com/invarlock/invarlock/blob/main/examples/hosted-service/references/mistral-7b-http/README.md),
+the candidate matched four more answers overall.
+
+<div class="invarlock-example">
+
+<dl>
+<div><dt>Baseline</dt><dd>5%</dd></div>
+<div><dt>Candidate</dt><dd>6%</dd></div>
+<div><dt>Exact matches</dt><dd>+4</dd></div>
+</dl>
+
+<p>13 gained · 9 lost · 400 paired cases</p>
+
+</div>
+
+The policy limited regressions but set no minimum accuracy. In the
+[worked review](https://github.com/invarlock/invarlock/blob/main/examples/client-review/README.md),
+the release manager accepted a rehearsal and declined deployment.
+If your application needs a minimum score, include it when you
 [set the policy](user-guide/schedule-and-policy.md).
 
 ## Find the detailed contract

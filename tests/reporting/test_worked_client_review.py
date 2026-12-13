@@ -20,8 +20,17 @@ def test_worked_examples_keep_original_evidence_and_populate_the_review(tmp_path
     output = tmp_path / "worked"
     inventories = build(output)
     scenarios = json.loads((EXAMPLE / "scenarios.json").read_text())
+    index = (output / "index.html").read_text()
     for name, scenario in scenarios.items():
         destination = output / name
+        assert scenario["byline"] == "Release manager"
+        assert scenario["label"] in index
+        assert "release manager" in scenario["next_action"]
+        assert "Authorship" not in dict(scenario["basis"])
+        for filename in ("review-context.json", "authored-scenario.json"):
+            context = json.loads((destination / filename).read_text())
+            assert context["byline"] == scenario["byline"]
+            assert context["label"] == scenario["label"]
         source = ROOT / scenario["reference"]
         original_files = [p for p in (source / "evidence").rglob("*") if p.is_file()]
         for original in original_files:
@@ -41,6 +50,7 @@ def test_worked_examples_keep_original_evidence_and_populate_the_review(tmp_path
         for suffix in ("html", "md"):
             review = (destination / f"review.{suffix}").read_text()
             assert scenario["label"] in review
+            assert scenario["byline"] in review
             assert scenario["decision"] in review
             assert "Decision owner and recommendation: Not supplied" not in review
             assert "Organizational approval: Not recorded by this report" not in review
@@ -49,6 +59,9 @@ def test_worked_examples_keep_original_evidence_and_populate_the_review(tmp_path
             from html import unescape
 
             brief = (destination / f"brief.{suffix}").read_text()
+            assert scenario["byline"] in brief
+            assert scenario["label"] in brief
+            assert scenario["next_action"] in brief
             for _, value in scenario["summary"]:
                 assert value in unescape(review)
                 assert value in unescape(brief)
@@ -66,7 +79,47 @@ def test_worked_examples_keep_original_evidence_and_populate_the_review(tmp_path
             if name == "likelihood-adverse":
                 assert "400 unchanged" not in technical
                 assert "400 paired likelihoods" in technical
+        full = (destination / "review.html").read_text()
+        assert "<summary>Test record and decision checks</summary>" in full
+        assert ('<details class="support print-open" open>' in full) == (
+            name == "likelihood-adverse"
+        )
+        appendix = (destination / "technical-report.html").read_text()
+        assert "<summary>Baseline and candidate identities</summary>" in appendix
+        assert appendix.count('id="decision-checks"') == 1
+        assert appendix.index('href="#decision-checks"') < appendix.index(
+            'id="decision-checks"'
+        )
         html_brief = (destination / "brief.html").read_text()
+        for page in (full, html_brief):
+            assert page.count('class="action"') == 1
+            assert (
+                page.index("<h1>")
+                < page.index('class="action"')
+                < page.index('class="recipient"')
+                < page.index('aria-label="Recorded policy result"')
+                < page.index("Owner scope")
+            )
+        assert "<summary>Compare recorded fields and changes</summary>" in appendix
+        for page in (full, appendix):
+            if name == "likelihood-adverse":
+                assert page.index('<th scope="row">Maximum NLL ratio') < page.index(
+                    "<summary>Passed checks (3)</summary>"
+                )
+            elif page == appendix:
+                assert "<summary>Passed checks (4)</summary>" in page
+            else:
+                assert "<summary>Passed checks" not in page
+        brief_md = (destination / "brief.md").read_text()
+        assert (
+            brief_md.index(scenario["decision"])
+            < brief_md.index(scenario["next_action"])
+            < brief_md.index("Recorded policy result")
+            < brief_md.index("Recipient verification")
+            < brief_md.index("## Results at a glance")
+        )
+        assert brief_md.count(scenario["next_action"]) == 1
+        assert brief_md.count(scenario["decision"]) == 1
         if name == "hosted-pass":
             assert "<summary>9 matches lost</summary>" in html_brief
             assert "<summary>13 matches gained</summary>" in html_brief
@@ -142,6 +195,18 @@ def test_worked_review_context_survives_actual_print(tmp_path, name, paper):
         text=True,
         timeout=60,
     )
+    for filename in (pdf, root / "brief.pdf"):
+        subprocess.run(
+            [
+                pdf_python,
+                "-c",
+                "from pypdf import PdfReader; import sys; doc = PdfReader(sys.argv[1]); "
+                "assert doc.trailer['/Root']['/StructTreeRoot']; assert doc.outline",
+                str(filename),
+            ],
+            check=True,
+            timeout=30,
+        )
     result = subprocess.run(
         [
             pdf_python,
@@ -228,4 +293,6 @@ def test_worked_review_context_survives_actual_print(tmp_path, name, paper):
         assert compact(manifest[field]) in brief_text
         assert compact(manifest[field]) in body
     assert compact("Test record") in body
+    assert compact("Complete paired results") in body
+    assert compact("Interval width") in body
     assert compact("Review basis") in body

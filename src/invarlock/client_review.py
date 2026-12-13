@@ -11,8 +11,9 @@ from typing import Any
 
 from invarlock import __version__
 from invarlock.captured_contracts import read_file
-from invarlock.client_review_files import copy_evidence, file_hash, require_unchanged
+from invarlock.client_review_files import copy_evidence, require_unchanged
 from invarlock.evidence_pack_json import parse_json_bytes
+from invarlock.filesystem.hashing import file_hash, file_inventory
 from invarlock.filesystem.paths import pinned_directory
 from invarlock.filesystem.staged_directory import staged_directory
 from invarlock.report_presentation import (
@@ -23,12 +24,18 @@ from invarlock.report_presentation import (
 )
 from invarlock.report_publication import validate_report_destinations
 
+SHARING_NOTICE = (
+    "handoff.zip contains the original evidence, even when reports show only case IDs. "
+    "Share it only with authorized recipients."
+)
 CONTEXT_FORMAT = "invarlock/client-review-context-v1"
 CONTEXT_FORMAT_V2 = "invarlock/client-review-context-v2"
 CONTEXT_LIMIT = 64 * 1024
 RECEIPT_LIMIT = 8 * 1024**2
 _RESERVED = {
     "brief.html",
+    "changes.html",
+    "policy.html",
     "brief.md",
     "review.html",
     "review.md",
@@ -136,7 +143,9 @@ def load_review_context(path: Path) -> tuple[dict[str, Any], bytes]:
     return value, raw
 
 
-def _view(evidence: Path) -> tuple[ReportView, str, str]:
+def _view(
+    evidence: Path, *, include_scored_answers: bool = False
+) -> tuple[ReportView, str, str]:
     """Reuse each family's reporting validation and its exact statement identity."""
     from invarlock.captured_contracts import sha
     from invarlock.captured_reporting import _load, is_captured_manifest
@@ -161,7 +170,11 @@ def _view(evidence: Path) -> tuple[ReportView, str, str]:
 
         manifest, values, signer, _ = _load(evidence)
         return (
-            with_match_changes(captured_view(manifest, values, signer), values),
+            with_match_changes(
+                captured_view(manifest, values, signer),
+                values,
+                include_scored_answers=include_scored_answers,
+            ),
             "captured",
             sha(canonical_json_bytes(manifest)),
         )
@@ -235,9 +248,11 @@ def build_client_review(
     retained_receipt: Path | None = None,
     supporting_files: Mapping[str, Path] | None = None,
     receipt_expectations: Path | None = None,
+    include_scored_answers: bool = False,
 ) -> dict[str, Any]:
     """Publish a fresh directory and its ZIP, retaining all source evidence bytes.
 
+    Set include_scored_answers only for data cleared for sharing in HTML.
     Supporting files are explicit public attachments, not trusted verifier inputs.
     Without receipt_expectations, a historical receipt is an unverified attachment.
     With independent expectations, the existing family-specific contract checks
@@ -245,7 +260,9 @@ def build_client_review(
     """
     from invarlock.client_review_presentation import (
         ReceiptState,
+        answer_page,
         brief,
+        policy_page,
         verification_guide,
     )
     from invarlock.report_provenance import identity, renderer_identity, write_archive
@@ -264,7 +281,9 @@ def build_client_review(
             with pinned_directory(evidence) as source:
                 root = stage.path
                 source_state, originals = copy_evidence(source, root / "evidence")
-                view, kind, digest = _view(root / "evidence")
+                view, kind, digest = _view(
+                    root / "evidence", include_scored_answers=include_scored_answers
+                )
                 receipt_state: ReceiptState = "not_supplied"
                 original_hashes = {
                     "evidence/" + name: value for name, value in originals.items()
@@ -294,10 +313,23 @@ def build_client_review(
                 (root / "review-context.json").write_bytes(raw_context)
                 _json(root / "original-file-hashes.json", original_hashes)
                 links: tuple[tuple[str, str], ...] = (
-                    ("Decision brief", "brief.html"),
+                    ("Release decision", "brief.html"),
+                )
+                answers = next(
+                    (
+                        m.match_changes
+                        for m in view.metrics
+                        if m.match_changes and m.match_changes.groups
+                    ),
+                    None,
+                )
+                if answers:
+                    links += (("Changed answers", "changes.html"),)
+                links += (
+                    ("Policy check", "policy.html"),
+                    ("Verification", "verification.html"),
                     ("Full review", "review.html"),
                     ("Technical appendix", "technical-report.html"),
-                    ("Verify this package", "verification.html"),
                 )
                 if receipt_state != "not_supplied":
                     links += (
@@ -311,6 +343,10 @@ def build_client_review(
                 technical = replace(
                     view,
                     handoff_links=links,
+                    subjects=tuple(
+                        ("Candidate" if key == "Subject" else key, value)
+                        for key, value in view.subjects
+                    ),
                     metrics=tuple(
                         replace(m, evidence_source="evidence/" + m.evidence_source)
                         for m in view.metrics
@@ -349,6 +385,7 @@ def build_client_review(
                         "configuration": {
                             "delivery": "extracted-package",
                             "format": "client-review-v2",
+                            "include_scored_answers": include_scored_answers,
                         },
                     }
                 )
@@ -400,6 +437,11 @@ def build_client_review(
                     (root / f"{name}.md").write_text(
                         render_markdown(item), encoding="utf-8"
                     )
+                if answers:
+                    (root / "changes.html").write_text(
+                        answer_page(review, answers), encoding="utf-8"
+                    )
+                (root / "policy.html").write_text(policy_page(review), encoding="utf-8")
                 for suffix in ("html", "md"):
                     (root / f"brief.{suffix}").write_text(
                         brief(
@@ -415,12 +457,15 @@ def build_client_review(
                             kind,
                             version=__version__,
                             decision=view.decision,
+                            view=review,
                             html=suffix == "html",
                         ),
                         encoding="utf-8",
                     )
                 (root / "README.txt").write_text(
+                    f"{SHARING_NOTICE}\n\n"
                     "Start with brief.html (decision brief), then review.html and technical-report.html.\n"
+                    "Open policy.html for limits and checks. When present, changes.html lists changed matches.\n"
                     "Follow verification.html or verification.md from this extracted directory.\n"
                     "Obtain approved trust inputs and your signing key separately, outside this package.\n"
                     "Read verification-snapshot.json when present; otherwise the receipt is an unverified historical attachment.\n"
@@ -431,11 +476,7 @@ def build_client_review(
                     "Preserved supporting source documents may retain links to their original repository location.\n",
                     encoding="utf-8",
                 )
-                files = {
-                    str(p.relative_to(root)): file_hash(p)
-                    for p in sorted(root.rglob("*"))
-                    if p.is_file()
-                }
+                files = file_inventory(root)
                 _json(
                     root / "package-manifest.json",
                     {

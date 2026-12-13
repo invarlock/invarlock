@@ -6,7 +6,7 @@ import math
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from invarlock.report_presentation import MetricView
+    from invarlock.report_presentation import MetricView, ReportView
 
 
 def needs_review(metric: MetricView) -> bool:
@@ -73,6 +73,28 @@ def change_boundary(metric: MetricView) -> tuple[tuple[str, str], ...]:
             "Inside limit" if gap > 0 else "Outside limit" if gap < 0 else "At limit",
             f"{abs(gap):.4g}{distance_unit}",
         ),
+    )
+
+
+def can_summarize_change(view: ReportView) -> bool:
+    """Only shorten a matching verdict when the displayed bound explains every blocker."""
+    if view.review or view.decision_scope or len(view.metrics) != 1:
+        return False
+    metric = view.metrics[0]
+    if (
+        not metric.required
+        or metric.decision != view.decision
+        or not change_boundary(metric)
+    ):
+        return False
+    unresolved = [check for check in metric.checks if check.passed is not True]
+    if view.decision == "pass":
+        return not unresolved
+    return (
+        view.decision in {"fail", "regression"}
+        and len(unresolved) == 1
+        and unresolved[0].reason_id == "change"
+        and unresolved[0].passed is False
     )
 
 
@@ -230,6 +252,43 @@ def observed_change(metric: MetricView) -> str:
         unit = "point" if points in {"+1", "1", "-1"} else "points"
         return f"{points} percentage {unit}"
     return metric.change
+
+
+def observation(metric: MetricView) -> str:
+    """Describe one observed effect. Never infer a verdict from rounded scores."""
+    scores, interval = metric.scores, metric.interval
+    if (
+        not scores
+        or not interval
+        or score_scale(metric) is None
+        or not change_boundary(metric)
+    ):
+        return ""
+    if scores.kind == "loss" and interval.unit == "ratio" and interval.neutral == 1:
+        delta = (interval.estimate - 1) * 100
+        if not math.isfinite(delta) or interval.estimate < 0:
+            return ""
+        if not delta:
+            return "No change in measured loss."
+        verb = "rose" if delta > 0 else "fell"
+        return f"Prediction loss {verb} {abs(delta):.3g}%."
+    if scores.kind != "accuracy" or interval.unit != "pp" or interval.neutral != 0:
+        return ""
+    pairs = metric.match_changes
+    if pairs:
+        net = pairs.gained - pairs.lost
+        if net:
+            direction = "more" if net > 0 else "fewer"
+            noun = "match" if abs(net) == 1 else "matches"
+            return f"{abs(net):,} {direction} {noun}."
+        if pairs.lost:
+            return "The match count held steady."
+        if scores.baseline == scores.candidate == 1:
+            return f"Both scored {metric.count} out of {metric.count}."
+    if not interval.estimate:
+        return "No change in measured accuracy."
+    verb = "rose" if interval.estimate > 0 else "fell"
+    return f"Accuracy {verb} {abs(interval.estimate):.4g} pp."
 
 
 def check_reason(name: str) -> str:

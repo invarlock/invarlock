@@ -716,10 +716,10 @@ def _metric_views(
                 "newcombe_hybrid_score_paired_v2",
             }:
                 basis = (
-                    f"Baseline and subject are paired on the same {complete:,} cases in this scope. Newcombe hybrid score uses their paired match outcomes to form a nominal {number(interval['mass'] * 100)}% confidence interval for the accuracy change.",
-                    "Change is subject accuracy minus baseline accuracy in percentage points, not relative percent change. The confidence level describes the interval method, not the share of correct answers."
+                    f"Baseline and candidate are paired on the same {complete:,} cases in this scope. Newcombe hybrid score uses their paired match outcomes to form a nominal {number(interval['mass'] * 100)}% confidence interval for the accuracy change.",
+                    "Change is candidate accuracy minus baseline accuracy in percentage points, not relative percent change. The confidence level describes the interval method, not the share of correct answers."
                     if percentage
-                    else "Change is subject score minus baseline score in the displayed score units, not relative percent change. The confidence level describes the interval method, not the share of correct answers.",
+                    else "Change is candidate score minus baseline score in the displayed score units, not relative percent change. The confidence level describes the interval method, not the share of correct answers.",
                     "Each metric and scope has its own interval; these intervals do not provide a simultaneous confidence guarantee across all results or establish a representative production sample.",
                 )
             elif interval["method"] in {
@@ -728,9 +728,9 @@ def _metric_views(
             }:
                 basis = (
                     f"The declared percentile method resamples the same {complete:,} paired records in this scope with replacement, keeping each baseline and subject result together. Its retained resampling count is {interval['replicates']:,}.",
-                    f"The central {number(interval['mass'] * 100)}% of that distribution describes the subject-to-baseline mean NLL ratio. Each side's NLL uses nats per expected UTF-8 byte."
+                    f"The central {number(interval['mass'] * 100)}% of that distribution describes the candidate-to-baseline mean NLL ratio. Each side's NLL uses nats per expected UTF-8 byte."
                     if likelihood
-                    else f"The central {number(interval['mass'] * 100)}% of that distribution describes subject-minus-baseline mean score change in {display_unit} units.",
+                    else f"The central {number(interval['mass'] * 100)}% of that distribution describes candidate-minus-baseline mean score change in {display_unit} units.",
                     "This is a fixed-schedule resampling interval, not a population confidence interval. Separate metric and scope intervals do not give a simultaneous confidence guarantee or establish a representative production sample.",
                 )
             else:
@@ -819,6 +819,7 @@ def _metric_views(
             if policy is None
             else "The retained comparison does not include an explanation for this result."
         )
+        count_summary = f"{complete:,} usable pairs; {missing:,} missing results; {m['count']:,} included pairs."
         notes = [
             "Higher values are better."
             if m["direction"] == "higher"
@@ -828,7 +829,7 @@ def _metric_views(
             else "Recorded scoring basis: expected and output values, scored when the comparison was created."
             if m["scoring_assurance"] == "recomputed"
             else "Recorded scoring basis: external measurements or judgments, aggregated when the comparison was created.",
-            f"{complete:,} usable pairs; {missing:,} missing results; {m['count']:,} included pairs. Counts in overlapping slices must not be added together.",
+            f"{count_summary} Counts in overlapping slices must not be added together.",
         ]
         counts = _binary_match_counts(m) if binary else None
         if counts is not None:
@@ -879,6 +880,7 @@ def _metric_views(
                 candidate_detail=f"{counts[1]:,} of {m['count']:,} matched"
                 if counts is not None
                 else "",
+                count_summary=count_summary,
                 count_detail=(
                     f"{missing:,} missing · {m['count']:,} included"
                     + (f" · ≥ {policy['minimum_count']:,} required" if policy else "")
@@ -1031,7 +1033,7 @@ def _captured_summary(
     pairs = "pair" if metric.count == "1" else "pairs"
     if metric.baseline != "Unavailable" and metric.candidate != "Unavailable":
         sentence = (
-            f"Across {metric.count} usable {pairs}{scope}, the subject's {metric.display_name} "
+            f"Across {metric.count} usable {pairs}{scope}, the candidate's {metric.display_name} "
             f"was {metric.candidate}, compared with {metric.baseline} for the baseline"
         )
         if metric.change != "Unavailable":
@@ -1041,7 +1043,7 @@ def _captured_summary(
                     if recorded is not None
                     else cast(IntervalView, metric.interval).estimate
                 )
-                sentence += f", giving a subject-to-baseline ratio of {number(ratio)}"
+                sentence += f", giving a candidate-to-baseline ratio of {number(ratio)}"
             else:
                 sentence += f", a change of {metric.change}"
         parts.append(sentence + ".")
