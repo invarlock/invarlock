@@ -41,7 +41,7 @@ _STYLE = (
 :root{--teal:var(--accent)}
 *{box-sizing:border-box}
 body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.5 system-ui,sans-serif}
-main{max-width:1024px;margin:auto;padding:32px 44px;overflow-wrap:anywhere}
+main{max-width:1080px;margin:auto;padding:32px 44px;overflow-wrap:anywhere}
 header.masthead{margin-bottom:22px;font-size:20px}
 .mark{color:var(--accent)}
 h1,h2,p,dl,dd,figure{margin:0}
@@ -53,15 +53,19 @@ h1{font:normal clamp(32px,5vw,56px)/1.08 var(--serif);letter-spacing:-.045em;tex
   main h1~section:not([aria-label]) pre{color:white;background:var(--graph);line-height:1.65}
   main .single .scores dd{font-family:var(--serif);font-weight:400;letter-spacing:-.045em}
   main .single .scores small{font:13px/1.5 system-ui,sans-serif;letter-spacing:0}
-  main .action{padding:14px 0 0;border:0;border-top:1px solid var(--ink)}
+  main>header.masthead{margin-bottom:12px}
+  main>nav{font-size:13px;margin:0 0 18px;gap:4px 18px}
+  .decision{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:5%;align-items:center;margin:28px 0 22px}
+  .decision h1{font-size:clamp(32px,4.15vw,54px)}
+  .decision .subhead{display:block;margin:10px 0 0}
+  .decision .subhead span{display:block}
+  .decision .action{border-left-width:2px;padding:4px 0 4px 20px;margin:0;font-size:16px}
+  main>.action{padding:14px 0 0;border:0;border-top:1px solid var(--ink)}
   main .action strong{margin-bottom:4px;font:600 12px/1.4 var(--mono);letter-spacing:.04em;text-transform:uppercase}
   main .pairs summary{padding:4px 0;text-underline-offset:4px;text-decoration:underline}
   main .pairs details:first-child summary{color:var(--fail)}
-  main .recipient{border-top:1px solid var(--line);border-bottom:0;padding:12px 0}
-  main .recipient+section{border-top:1px solid var(--ink);padding-top:16px}
-  main .metric-observation{font:normal clamp(23px,3.5vw,33px)/1.15 var(--serif);margin:12px 0;color:var(--accent);letter-spacing:-.02em}
+  .recipient+section{padding-top:16px}
 }
-@media print{.metric-observation{font:12pt/1.2 var(--serif);margin:3pt 0}}
 h2{font-size:19px;letter-spacing:-.02em;margin:18px 0 6px}
 p+p{margin-top:6px}
 a,summary{color:var(--accent);text-underline-offset:4px}
@@ -72,35 +76,43 @@ nav,.line,.pairs,.tools,.subhead{display:flex;align-items:baseline;flex-wrap:wra
 .line,.subhead{justify-content:space-between}
 .subhead{color:var(--muted);margin:10px 0 24px;font-size:14px}
 @media screen{
-  main{max-width:1010px}
   .subhead{margin-bottom:14px}
   .single .test{background:transparent;padding:0;border-radius:0}
   .single .test .line strong{font-size:19px}
-  .single .comparison{background:var(--graph);color:white;border-radius:2px;padding:21px 24px;gap:32px;font-variant-numeric:tabular-nums}
-  .single .comparison :is(dt,small){color:#d2ddeb}
-  .single .comparison dd{font-size:clamp(1.6rem,3vw,2.2rem)}
-  .single .plot{--signal:#8af2d0}
+  .single article{margin:6px 0 14px}
+  .single .line{border-bottom:1px solid var(--ink);padding-bottom:10px;margin-bottom:14px}
+  .single .scores{padding:0 12px;border-left:1px solid var(--line)}
+  .single .scores div+div{padding-left:18px;border-left:1px solid var(--line)}
+  .single .scores dd{font-size:clamp(31px,3.8vw,42px)}
+  .single .plot{--signal:#8af2d0;background:var(--graph);color:white;padding:18px 22px;border-radius:2px}
   .single .plot.outside{--signal:#ffb694}
   .single .axis .threshold{border-color:#fff}
   .single .axis .origin{border-color:#d2ddeb}
   .single .axis .point{border-color:var(--graph)}
-  .single .text-change{color:#fff}
-  .single .readout{font-size:14px}
-  .single .pairs{margin-bottom:0}
+  .single .readout{font-size:14px;line-height:1.4}
+  .single .pairs{margin-top:6px}
   main>.entry{padding:8px 0;border-top:1px solid var(--line)}
   .tools nav{border-top:1px solid var(--line);width:100%;margin-top:6px;padding-top:14px}
   .support{border-top:1px solid var(--line);padding:14px 0}
   .support>summary{font-size:16px}
   .support .record,.support .basis{margin:8px 0}
   .support .record h2,.support .basis h2{display:none}
-  @media(max-width:760px){
-    .single .comparison{margin:12px 0;padding:16px}
-    .single .plot{margin:24px 0 0}
+  @media(max-width:820px){
+    .decision{display:block;margin:14px 0}
+    .decision h1{font-size:clamp(29px,7vw,42px)}
+    .decision .action{margin-top:14px;font-size:15px;padding:0 0 0 12px}
+    .decision .subhead{font-size:13px;margin:6px 0}
+    main .recipient{padding:9px 10px;font-size:13px}
+    .recipient+section{padding-top:8px}
+    .single .comparison{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin:9px 0}
+    .single .plot{padding:12px 18px;gap:11px;margin:0}
+    .single .line{margin-bottom:8px;padding-bottom:6px}
+    .single .test .line small{display:inline;margin-left:8px}
     .single .test .line{font-size:14px}
     .single .test .line strong{font-size:16px}
     main>.entry{margin:0}
   }
-  .recipient{display:flex;align-items:baseline;justify-content:space-between;gap:4px 20px;flex-wrap:wrap;padding:10px 0;border-block:1px solid var(--line);font-size:14px}
+  .recipient{display:flex;align-items:baseline;justify-content:space-between;gap:4px 20px;flex-wrap:wrap;padding:10px 14px;background:var(--mist);font-size:14px}
   .recipient strong{display:inline-block;margin-right:6px}
   .recipient a{font-weight:560}
   .outcomes{margin:12px 0 18px}
@@ -135,7 +147,8 @@ article{margin:16px 0 20px;font-variant-numeric:tabular-nums}
 .plot b{color:var(--signal);font-size:16px}
 .text-change{font-size:19px;color:var(--accent);font-weight:620}
 .readout{text-wrap:pretty;font-size:13px;color:#344464}
-.readout strong{margin-left:8px}.exception{margin-top:8px;color:var(--fail);font-size:14px}
+.readout strong{color:var(--ink)}
+.exception{text-wrap:pretty;margin-top:8px;color:var(--fail);font-size:14px}
 .pairs{font-size:14px;margin:9px 0 0;gap:6px 18px}
 .pairs ol{columns:2;padding-left:24px}
 .pairs li{break-inside:avoid;padding:3px}
@@ -159,7 +172,6 @@ pre{padding:14px;background:var(--mist);white-space:pre-wrap;overflow-wrap:anywh
 .identity{font:12px/1.45 ui-monospace,monospace;overflow-wrap:anywhere}
 .identity-block strong{display:block;margin-top:6px}
 .paper{display:none}
-header+nav{margin:-10px 0 22px}
 h3{font-size:16px;margin:22px 0 8px}
 .record,.basis{margin-top:28px}.record,li{font-size:14px}
 .record table{width:100%;table-layout:fixed;border-collapse:collapse;margin:12px 0;text-align:left}
@@ -367,7 +379,7 @@ def _quick_result(metric: MetricView, *, multiple: bool) -> str:
         )
 
     headline = observation(metric) if not multiple else ""
-    lead = f'<p class="metric-observation">{e(headline)}</p>' if headline else ""
+    lead = f"<strong>{e(headline)}</strong> " if headline else ""
     boundary = change_boundary(metric)
     plot, labelled = _change_plot(metric, boundary)
     reading = range_reading(metric, concise=True, include_requirement=not labelled)
@@ -409,11 +421,10 @@ def _quick_result(metric: MetricView, *, multiple: bool) -> str:
         f'<article><div class="test"><div class="line"><div><strong>{e(label)}</strong>'
         f"<small>{e(metric.count_label)} {e(metric.count)}</small></div>"
         f'<b class="{tone}"><span class="paper policy-label">Recorded policy result</span>{heading}</b></div>'
-        + lead
-        + '<div class="comparison"><dl class="scores">'
+        '<div class="comparison"><dl class="scores">'
         + score("Baseline", metric.baseline, metric.baseline_detail)
         + score("Candidate", metric.candidate, metric.candidate_detail)
-        + f'</dl>{plot}</div><p class="readout">{e(reading)} {e(direction)} {floor}</p>'
+        + f'</dl>{plot}</div><p class="readout">{lead}{e(reading)} {e(direction)} {floor}</p>'
         + (
             f'<p class="readout paper">{e(margin)}</p>'
             if margin and boundary[-1][0] != "Outside limit"
@@ -917,14 +928,19 @@ def _client_html(
     )
     # A long decision, an exception or unstructured conditions may be the
     # only place that describes what the owner actually authorized.
-    scope = entries(conditions)
-    follow_up = (
-        action + scope if use_headline and content.structured else scope + action
+    heading = (
+        f'<h1>{e(title)}</h1><div class="subhead"><span>{e(subtitle)}</span>'
+        f"<span>{e(review.byline)}</span></div>"
     )
+    follow_up = entries(conditions)
+    if use_headline and content.structured:
+        heading = f'<div class="decision"><div>{heading}</div>{action}</div>'
+    else:
+        follow_up += action
     body = (
         f'<header class="masthead">{_BRAND_MARK}InvarLock<span class="family">{e(review.label)}</span></header>'
         + (nav if full else "")
-        + f'<h1>{e(title)}</h1><div class="subhead"><span>{e(subtitle)}</span><span>{e(review.byline)}</span></div>'
+        + heading
         + verification
         + f'<section aria-label="Recorded policy result" class="{"single" if single else "multi"}">'
         + policy

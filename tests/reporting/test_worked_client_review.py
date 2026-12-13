@@ -79,7 +79,14 @@ def test_worked_examples_keep_original_evidence_and_populate_the_review(tmp_path
         )
         html_brief = (destination / "brief.html").read_text()
         for page in (full, html_brief):
-            assert page.index('class="action"') < page.index("Owner scope")
+            assert page.count('class="action"') == 1
+            assert (
+                page.index("<h1>")
+                < page.index('class="action"')
+                < page.index('class="recipient"')
+                < page.index('aria-label="Recorded policy result"')
+                < page.index("Owner scope")
+            )
         assert "<summary>Compare recorded fields and changes</summary>" in appendix
         for page in (full, appendix):
             if name == "likelihood-adverse":

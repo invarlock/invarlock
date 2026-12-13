@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and let readers expand passed checks or print them with the report.
 - Separate the owner's decision, recorded policy result and recipient
   verification in client briefs, detailed reviews and verification guides.
-  Show gains and losses together when paired match counts are available.
+  Pair short, structured decisions with the next action. Show the scope
+  first for exceptions. Group gains and losses when paired counts are available.
 - Surface unresolved captured results first in the terminal. Group scores
   and bounds by available width and use `--explain` for the full comparison.
   Help and verification errors point to the next command or missing inputs.
