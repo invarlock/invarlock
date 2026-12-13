@@ -126,45 +126,6 @@ def test_closed_report_renderer_explains_side_accuracy_qualification() -> None:
     assert "The candidate accuracy was below the required minimum." in markdown
 
 
-@pytest.mark.parametrize(
-    ("mutate", "message"),
-    [
-        (lambda value: value.update(extra=True), "fields are invalid"),
-        (lambda value: value.update(format="other"), "format is invalid"),
-        (lambda value: value.update(comparison_id=""), "comparison_id is invalid"),
-        (lambda value: value.update(record_count=True), "record_count is invalid"),
-        (lambda value: value.update(baseline=[]), "baseline is invalid"),
-        (
-            lambda value: value["baseline"].update(mean_score=True),
-            "baseline.mean_score must be a number",
-        ),
-        (lambda value: value.update(comparison=[]), "comparison is invalid"),
-        (
-            lambda value: value["comparison"].update(kind="other"),
-            "comparison is invalid",
-        ),
-        (
-            lambda value: value["comparison"].update(value=True),
-            "comparison.value must be a number",
-        ),
-        (
-            lambda value: value["comparison"].update(value=float("inf")),
-            "comparison.value must be finite",
-        ),
-        (lambda value: value.update(verdict="unknown"), "verdict is invalid"),
-    ],
-)
-def test_closed_report_rejects_open_or_ambiguous_display_fields(
-    mutate: object, message: str
-) -> None:
-    report = _report()
-    assert callable(mutate)
-    mutate(report)
-
-    with pytest.raises(EvidenceReportError, match=message):
-        reporting._closed_comparison_report(report)
-
-
 def test_closed_report_rejects_internally_contradictory_values() -> None:
     report = _report()
     report["comparison"] = {
@@ -300,9 +261,32 @@ def _replace_nll_comparison_with_exact_kind(value: dict[str, object]) -> None:
             ),
             "paired_binary values are invalid",
         ),
+        (lambda value: value.update(extra=True), "fields are invalid"),
+        (lambda value: value.update(format="other"), "format is invalid"),
+        (lambda value: value.update(comparison_id=""), "comparison_id is invalid"),
+        (lambda value: value.update(record_count=True), "record_count is invalid"),
+        (lambda value: value.update(baseline=[]), "baseline is invalid"),
+        (
+            lambda value: value["baseline"].update(mean_score=True),
+            "baseline.mean_score must be a number",
+        ),
+        (lambda value: value.update(comparison=[]), "comparison is invalid"),
+        (
+            lambda value: value["comparison"].update(kind="other"),
+            "comparison is invalid",
+        ),
+        (
+            lambda value: value["comparison"].update(value=True),
+            "comparison.value must be a number",
+        ),
+        (
+            lambda value: value["comparison"].update(value=float("inf")),
+            "comparison.value must be finite",
+        ),
+        (lambda value: value.update(verdict="unknown"), "verdict is invalid"),
     ],
 )
-def test_closed_exact_report_rejects_every_untrusted_numeric_surface(
+def test_closed_report_rejects_invalid_fields_and_numeric_values(
     mutate: object, message: str
 ) -> None:
     report = _report()
