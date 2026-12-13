@@ -20,6 +20,7 @@ def test_report_opens_with_policy_and_keeps_the_complete_file(tmp_path):
     result = CliRunner().invoke(app, ["report", str(PACK), "--markdown", str(md)])
     assert result.exit_code == 0, result.output
     assert result.stdout.startswith("Recorded policy result: Policy satisfied")
+    assert "InvarLock comparison report" in result.stdout
     assert "release approval" in result.stdout
     assert "Inside limit" in result.stdout
     assert "Next step" in result.stdout

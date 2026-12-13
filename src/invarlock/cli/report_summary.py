@@ -25,7 +25,10 @@ def print_summary(console: Console, view: ReportView) -> None:
             style="bold" if bold else None,
         )
 
-    line(f"Recorded policy result: {decision_label(view.decision)}", bold=True)
+    line(
+        f"Recorded policy result: {decision_label(view.decision)} · {view.title}",
+        bold=True,
+    )
     line(
         "Recipient acceptance and release approval are not established by this report."
     )
