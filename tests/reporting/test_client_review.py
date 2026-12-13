@@ -51,7 +51,7 @@ def test_decision_context_and_limitations_precede_statistics_in_both_formats():
     view = _view(pack_json(pack, "report"), pack)
     for render in (render_html, render_markdown):
         output = render(view)
-        assert output.index("Decision context") < output.index("Recorded policy result")
+        assert output.index("Decision context") < output.index("Findings to review")
         assert output.index("Scope and limitations") < output.index("Decision checks")
         assert output.index("Next decision") < output.index("Decision checks")
         assert "Intended use and business context: Not supplied" in output
@@ -60,7 +60,7 @@ def test_decision_context_and_limitations_precede_statistics_in_both_formats():
         assert "Generated interpretation" in output
         assert "reports/evaluation.report.json#/metrics/0" in output
         for _, subject in view.subjects:
-            assert output.index(subject) < output.index("Recorded policy result")
+            assert output.index(subject) < output.index("Findings to review")
 
 
 def test_sorted_findings_point_to_original_metric_positions():
@@ -124,7 +124,7 @@ def test_opening_keeps_recorded_change_and_points_to_remaining_context():
     )
     for render in (render_html, render_markdown):
         output = render(view)
-        assert output.index(view.changes[0]) < output.index("Recorded policy result")
+        assert output.index(view.changes[0]) < output.index("Findings to review")
         assert "1 additional comparison note" in output
         assert view.changes[1] in output
 
