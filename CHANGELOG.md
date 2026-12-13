@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `make docs-examples` to run offline CLI and Python examples from the
+  guides and check their decisions, signed receipts and reports.
 - Add a policy check page with labeled limits, uncertainty intervals and
   links to the checks behind each result.
 - Add an interactive comparison of gained and lost literal matches in
@@ -20,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep evaluator qualification JSON readable when an observation-only result
+  fails the authority requirement. The command still exits 3.
+- Include the worked report builder and exporter in local example coverage.
+- Correct the schedule digest and Langfuse receipt command. Show when the
+  example grader fails preflight and how to preserve retained source IDs.
 - Show the interval bound used to calculate how far a failed comparison
   exceeded its policy limit in the decision brief, full review and policy chart.
 - Fix missing imports and paths in the Python examples for loading a request

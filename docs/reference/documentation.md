@@ -17,6 +17,7 @@ evidence guidance, scripts, examples, tests, and GitHub contribution templates.
 | Command | Purpose | Network requirement |
 | --- | --- | --- |
 | `make docs-check` | Evaluator matrix, Markdown lint, spelling, public text and strict MkDocs build | None after repository dependencies are installed |
+| `make docs-examples` | Run selected CLI and Python examples with development dependencies | Local fixtures and loopback only |
 | `make docs` | Strict static-site build | None after dependencies are installed |
 | `make docs-serve` | Local server on `127.0.0.1:8000` | None for local navigation |
 | `make docs-live-fast` | CLI surface smoke plus the documentation gate | None after dependencies are installed |
@@ -25,6 +26,16 @@ evidence guidance, scripts, examples, tests, and GitHub contribution templates.
 Markdown lint, spelling and public text checks cover tracked Markdown across
 the repository. The strict build covers the MkDocs site. Check relative links
 in repository-only READMEs and examples separately.
+
+Run `make docs-examples` from the repository root after changing a command,
+fixture or expected result. The tests read selected blocks directly from the
+guides, use disposable keys and check reports and receipts. They also check
+expected nonzero exits, including an authenticated but inconclusive decision.
+The core coverage job runs these tests on pull requests.
+
+Keep live collection, package installation, deployment and model downloads
+out of this suite. For a mixed example, select only its offline steps. The
+[distribution checks](release-verification.md) cover installed consumers.
 
 Documentation CI also runs `npm ci` and `npm audit --audit-level=low` before
 `make docs-live-fast`. Run both npm commands when reviewing the root lock.

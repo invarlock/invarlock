@@ -537,6 +537,10 @@ invarlock-qualify-evaluator qualify \
   --require-verdict-authority --json
 ```
 
+A valid observation-only export still produces a result. With
+`--require-verdict-authority`, the command exits `3` for that result. In
+JSON mode, stdout contains one JSON document and stderr explains the rejection.
+
 The runner can call a Python SDK, spawn a proprietary CLI, or call an API. That
 transport is outside the core contract. Do not put credentials, endpoint URLs
 with secrets, request headers, or private paths in retained public artifacts.
