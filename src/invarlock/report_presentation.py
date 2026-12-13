@@ -11,9 +11,10 @@ import hashlib
 import json
 import math
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from html import escape as html_escape
-from typing import Any
+from typing import Any, Literal
 
 _DISPLAY_CONTROL_RE = re.compile(
     r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]"
@@ -741,7 +742,9 @@ dl.change-boundary{margin-top:6px;padding-top:6px}.change-boundary dd{font-size:
 """
 
 
-def _boundary_html(metric: MetricView, *, plot: bool = True) -> str:
+def _boundary_html(
+    metric: MetricView, *, mode: Literal["plot", "summary", "values"] = "plot"
+) -> str:
     from invarlock.report_reading import boundary_reading, change_boundary
 
     rows = change_boundary(metric)
@@ -753,18 +756,6 @@ def _boundary_html(metric: MetricView, *, plot: bool = True) -> str:
         if any(c.reason_id == "change" and c.passed is False for c in metric.checks)
         else "inside"
     )
-    caption = _interval_summary(interval, compact=True)
-    if (
-        metric.scores
-        and metric.scores.kind == "loss"
-        and interval.unit == "ratio"
-        and interval.neutral == 1
-    ):
-        caption = f"Loss change from {(interval.lower - 1) * 100:+.4g}% to {(interval.upper - 1) * 100:+.4g}%"
-    opening = (
-        f'<figure class="boundary {tone}"><figcaption><strong>{boundary_reading(metric)}</strong>'
-        f"<span>{escape(caption)}</span></figcaption>"
-    )
     values = (
         '<dl class="change-boundary">'
         + "".join(
@@ -772,13 +763,31 @@ def _boundary_html(metric: MetricView, *, plot: bool = True) -> str:
         )
         + "</dl></figure>"
     )
+    figure = f'<figure class="boundary {tone}">'
+    if mode == "values":
+        return figure + values
+    caption = _interval_summary(interval, compact=True)
+    if (
+        metric.scores
+        and metric.scores.kind == "loss"
+        and interval.unit == "ratio"
+        and interval.neutral == 1
+    ):
+        label = interval.label.replace(
+            "paired-schedule ratio resampling interval", "paired resampling interval"
+        )
+        caption = f"{label} for loss change · {(interval.lower - 1) * 100:+.4g}% to {(interval.upper - 1) * 100:+.4g}%"
+    opening = (
+        f"{figure}<figcaption><strong>{boundary_reading(metric)}</strong>"
+        f"<span>{escape(caption)}</span></figcaption>"
+    )
     # A linear, per-result scale. The text remains authoritative at subpixel gaps.
     points = [interval.lower, interval.upper, interval.estimate, interval.threshold]
     if interval.neutral is not None:
         points.append(interval.neutral)
     start = min(points)
     span = max(points) - start
-    if not plot or not all(map(math.isfinite, [*points, span])) or span == 0:
+    if mode == "summary" or not all(map(math.isfinite, [*points, span])) or span == 0:
         return opening + values
 
     def position(value: float) -> float:
@@ -1285,15 +1294,16 @@ def _findings_html(view: ReportView) -> str:
     from invarlock.report_reading import suggested_action
 
     findings, note = _findings(view)
+    heading = '<section class="panel findings"><h2>Findings to review</h2>'
+    counts = (
+        f'<p class="result-counts">{_result_counts(view)}</p>'
+        if len(view.metrics) > 1
+        else ""
+    )
+    if not findings:
+        return f"{heading}<p>{note}</p>{counts}</section>"
     return (
-        '<section class="panel findings"><h2>Findings to review</h2>'
-        f"<p>{note}</p>"
-        + (
-            f'<p class="result-counts">{_result_counts(view)}</p>'
-            if view.metrics
-            else ""
-        )
-        + "<ul>"
+        f"{heading}<p>{note}</p>{counts}<ul>"
         + "".join(
             f'<li><span class="finding-status {_tone(metric.decision)}">{escape(decision_label(metric.decision))}</span> <a href="#metric-result-{index}">Result {index}: {escape(metric.display_name)} · {escape(metric.display_scope)}</a> ({"required" if metric.required else "advisory"}) — {escape(metric.explanation)}<p><strong>Suggested follow-up.</strong> {escape(suggested_action(metric))}</p></li>'
             for index, metric in findings
@@ -1338,10 +1348,17 @@ nav.package{margin-bottom:18px}
 .appendix-title{display:flex;align-items:baseline;gap:6px 20px;justify-content:space-between;flex-wrap:wrap}
 .appendix-title h1{margin:0;font-size:clamp(26px,4vw,36px)}
 .appendix-title b{font-size:18px}
+.metric-lead .boundary{--graph:#192941;--faint:#d2ddeb;margin:0;border-radius:0 0 6px 6px;padding:12px}
+.metric-lead .change-boundary{margin:0;padding:0;border:0}
+.metric-lead .values:has(+.boundary){border-bottom-right-radius:0;border-bottom-left-radius:0}
 @media screen{
-  .appendix-title+.scope{margin:10px 0 12px;font-size:14px}
+  nav.package{margin-bottom:12px;padding:8px 0}
+  .appendix-title+.scope{margin:6px 0 8px;font-size:14px}
   details.subjects{border-top:1px solid var(--line)}
-  .subjects summary{font-size:14px}
+  .subjects summary{font-size:14px;padding:8px 0}
+  .check-jump+.metric{margin-top:10px}
+  .metric-lead .metric-heading>div{display:flex;flex-wrap:wrap;gap:0 14px;align-items:baseline}
+  .metric-lead .metric-explanation{margin:6px 0 12px}
   .metric-lead .values{border-radius:6px;background:#eef1fa}
   .metric-lead .value dt{font-weight:560}
   .metric-lead .value dd{font-size:24px;font-variant-numeric:tabular-nums}
@@ -1419,6 +1436,16 @@ def _appendix_header(view: ReportView) -> str:
     return "".join(parts)
 
 
+def _comparison_details(view: ReportView) -> str:
+    if not (view.context or view.subjects or view.changes):
+        return ""
+    return (
+        '<details><summary>Compare recorded fields and changes</summary><div class="detail-content">'
+        + _comparison_context(view)
+        + "</div></details>"
+    )
+
+
 def _appendix_support(view: ReportView) -> str:
     e = escape
     sections = _review_details_html(view, include_findings=False)
@@ -1440,11 +1467,7 @@ def _appendix_support(view: ReportView) -> str:
         + f"<p>{e(view.summary)}</p><p>{e(_review_action(view))}</p>"
         + "".join(f"<p>{e(v)}</p>" for v in view.next_steps)
         + "</div></details>"
-        + (
-            _comparison_context(view)
-            if view.context or view.subjects or view.changes
-            else ""
-        )
+        + _comparison_details(view)
     )
 
 
@@ -1472,6 +1495,8 @@ _STANDALONE_STYLE = """
   .hero .assurance .recipient-status{background:#eef6f3;border:0;padding:14px 16px}
   .hero .review-action{border:0;padding:0;margin:0 0 20px;font-size:15px}
   .hero .review-action strong{display:block;margin-bottom:4px}
+  .hero .verdict .review-action{margin:14px 0;padding-left:14px;border-left:3px solid var(--teal)}
+  .hero .verdict .review-action strong{font-size:13px;margin-bottom:2px}
   .reading-label{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;justify-content:space-between;margin:16px 0 10px}
   .reading-label span{color:var(--muted);font-size:13px}
   .scores-at-a-glance{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 0;gap:12px;font-variant-numeric:tabular-nums}
@@ -1501,6 +1526,12 @@ _STANDALONE_STYLE = """
 """
 
 
+def _score_parts(value: str, detail: str) -> tuple[str, str]:
+    if value.endswith(" nats / byte") and not detail:
+        return value.removesuffix(" nats / byte"), "nats / byte"
+    return value, detail
+
+
 def _metric_values(metric: MetricView, *, compact: bool) -> str:
     e = escape
     parts = []
@@ -1520,6 +1551,7 @@ def _metric_values(metric: MetricView, *, compact: bool) -> str:
         ("Change", metric.change, change_detail),
         (metric.count_label, metric.count, metric.count_detail),
     ]:
+        value, detail = _score_parts(value, detail)
         sublabel = f"<small>{e(detail)}</small>" if detail else ""
         parts.append(
             f'<div class="value"><dt>{e(name)}</dt><dd>{e(value)}{sublabel}</dd></div>'
@@ -1535,8 +1567,7 @@ def _opening_scores(metric: MetricView) -> str:
     """Keep the named measure and units alongside the policy boundary."""
 
     def score(label: str, value: str, detail: str = "") -> str:
-        if value.endswith(" nats / byte") and not detail:
-            value, detail = value.removesuffix(" nats / byte"), "nats / byte"
+        value, detail = _score_parts(value, detail)
         note = f"<small>{escape(detail)}</small>" if detail else ""
         return f"<div><dt>{label}</dt><dd>{escape(value)}{note}</dd></div>"
 
@@ -1562,7 +1593,7 @@ def _opening_scores(metric: MetricView) -> str:
     )
 
 
-def _standalone_intro(view: ReportView) -> str:
+def _standalone_intro(view: ReportView, *, compact: bool) -> str:
     e = escape
     parts = [
         f'<div class="report-heading"><h1>{e(view.title) if view.review else "Model change review"}</h1><p>{"Client review" if view.review else e(view.title)}</p></div>',
@@ -1572,6 +1603,7 @@ def _standalone_intro(view: ReportView) -> str:
         _review_context_html(view) if view.review else "",
         f'<section class="hero {_tone(view.decision)}" aria-labelledby="decision"><div class="verdict"><p class="eyebrow">Recorded policy result</p><h2 id="decision">{e(decision_label(view.decision))}</h2>',
     ]
+    action = f'<p class="review-action"><strong>{"Owner recommendation" if view.review else "Review action"}</strong> {e(view.review.recommendation) if view.review else _review_action(view)}</p>'
     explanation = f'<p class="decision-summary">{_summary_html(view)}</p>'
     if (
         not view.metrics
@@ -1589,29 +1621,20 @@ def _standalone_intro(view: ReportView) -> str:
         )
     if len(view.metrics) == 1:
         metric = view.metrics[0]
-        boundary = _boundary_html(metric)
         parts.append(_opening_scores(metric))
-        parts.append(boundary)
-        # Only condense the narrative when the decision has a visible numeric
-        # explanation. Keep missing data, exceptions and other blockers open.
-        if (
-            boundary
-            and view.decision == metric.decision == "pass"
-            and metric.required
-            and not view.decision_scope
-            and not view.review
-            and all(check.passed is True for check in metric.checks)
-        ):
-            caveat = (
-                '<p class="scope">No minimum accuracy required.</p>'
-                if metric.quality_floor == "absent"
+        parts.append(_boundary_html(metric))
+        if compact:
+            if view.decision != "pass":
+                parts.append(f'<p class="result-reading">{e(metric.explanation)}</p>')
+            if (
+                metric.quality_floor == "absent"
                 and metric.scores
                 and metric.scores.kind == "accuracy"
-                else ""
-            )
+            ):
+                parts.append('<p class="scope">No minimum accuracy required.</p>')
+            parts.append(action)
             explanation = (
-                caveat
-                + '<details class="decision-notes"><summary>How to read this result</summary>'
+                '<details class="decision-notes"><summary>How to read this result</summary>'
                 f'<div class="detail-content">{explanation}</div></details>'
             )
     parts.append(explanation)
@@ -1622,9 +1645,8 @@ def _standalone_intro(view: ReportView) -> str:
             '<a href="#review-context">View context</a></nav>'
         )
     parts.append('</div><aside class="assurance" aria-labelledby="assurance-heading">')
-    parts.append(
-        f'<p class="review-action"><strong>{"Owner recommendation" if view.review else "Review action"}</strong> {e(view.review.recommendation) if view.review else _review_action(view)}</p>'
-    )
+    if not compact:
+        parts.append(action)
     parts.append('<h2 id="assurance-heading">What was checked</h2><dl>')
     # Keep the trust boundary visible when the columns stack on small screens.
     recipient_labels = {
@@ -1672,56 +1694,78 @@ def _standalone_intro(view: ReportView) -> str:
             )
             + "</div></details>"
         )
-    if view.subjects or view.context or view.changes:
-        parts.append(
-            '<details><summary>Compare recorded fields and changes</summary><div class="detail-content">'
-            + _comparison_context(view)
-            + "</div></details>"
-        )
+    parts.append(_comparison_details(view))
     return "".join(parts)
 
 
-def _decision_checks(
-    metric: MetricView, *, unresolved_first: bool, linked: bool = False
-) -> str:
-    e = escape
+def _check_groups(
+    checks: tuple[CheckView, ...],
+) -> Iterator[tuple[str, tuple[CheckView, ...]]]:
+    """Keep failed and unknown checks in view. Only passes get a disclosure."""
+    unresolved = tuple(check for check in checks if check.passed is not True)
+    passed = tuple(check for check in checks if check.passed is True)
+    if unresolved:
+        yield "", unresolved
+    if passed:
+        yield f"Passed checks ({len(passed)})", passed
+
+
+def _decision_checks(metric: MetricView, *, linked: bool) -> str:
+    if not metric.checks:
+        return f'<p class="missing-checks">{_MISSING_CHECKS}</p>'
+    target = ' id="decision-checks"' if linked else ""
     parts = []
-    ordered = (
-        sorted(metric.checks, key=lambda c: c.passed is True)
-        if unresolved_first
-        else metric.checks
-    )
-    if metric.checks:
-        target = ' id="decision-checks"' if linked else ""
+    for label, checks in _check_groups(metric.checks):
+        if label:
+            parts.append(
+                f'<details class="passed-checks"><summary>{label}</summary><div class="detail-content">'
+            )
         parts.append(
             f'<div{target} class="scroll" tabindex="0" role="region" aria-label="Decision checks"><table class="checks-table"><caption>Decision checks</caption><thead><tr><th scope="col">Check</th><th scope="col">Observed</th><th scope="col">Required</th><th scope="col">Result</th></tr></thead><tbody>'
         )
-    for check in ordered:
-        tone = (
-            "pass"
-            if check.passed is True
-            else "fail"
-            if check.passed is False
-            else "unknown"
-        )
-        detail = (
-            f'<span class="check-detail">{e(check.explanation)}</span>'
-            if check.explanation
-            else ""
-        )
-        parts.append(
-            f'<tr><th scope="row">{e(check.name)}{detail}</th><td data-label="Observed"><span class="check-label" aria-hidden="true">Observed</span>{e(check.observed)}</td><td data-label="Required"><span class="check-label" aria-hidden="true">Required</span>{e(check.required)}</td><td data-label="Result" class="check-{tone}"><span class="check-label" aria-hidden="true">Result</span>{_status(check)}</td></tr>'
-        )
-    if metric.checks:
+        target = ""
+        parts.extend(_check_row(check) for check in checks)
         parts.append("</tbody></table></div>")
-    else:
-        parts.append(f'<p class="missing-checks">{_MISSING_CHECKS}</p>')
+        if label:
+            parts.append("</div></details>")
     return "".join(parts)
+
+
+def _check_row(check: CheckView) -> str:
+    e = escape
+    tone = (
+        "pass"
+        if check.passed is True
+        else "fail"
+        if check.passed is False
+        else "unknown"
+    )
+    detail = (
+        f'<span class="check-detail">{e(check.explanation)}</span>'
+        if check.explanation
+        else ""
+    )
+    return f'<tr><th scope="row">{e(check.name)}{detail}</th><td data-label="Observed"><span class="check-label" aria-hidden="true">Observed</span>{e(check.observed)}</td><td data-label="Required"><span class="check-label" aria-hidden="true">Required</span>{e(check.required)}</td><td data-label="Result" class="check-{tone}"><span class="check-label" aria-hidden="true">Result</span>{_status(check)}</td></tr>'
+
+
+def _interval_details(interval: IntervalView, *, compact: bool) -> str:
+    detail = _interval(interval) + _interval_reading_html(interval)
+    if not compact:
+        return detail
+    return (
+        '<details><summary>Interval plot and method</summary><div class="detail-content">'
+        + detail
+        + "</div></details>"
+    )
 
 
 def render_html(view: ReportView) -> str:
     """Render escaped fields with optional hash-authorized local metric tabs."""
-    from invarlock.report_reading import change_boundary, needs_review, suggested_action
+    from invarlock.report_reading import (
+        can_summarize_change,
+        needs_review,
+        suggested_action,
+    )
 
     e = escape
     multiple_results = len(view.metrics) > 1
@@ -1748,10 +1792,11 @@ def render_html(view: ReportView) -> str:
         if view.handoff_links
         else "",
     ]
+    compact = not appendix and can_summarize_change(view)
     if appendix:
         parts.append(_appendix_header(view))
     else:
-        parts.append(_standalone_intro(view))
+        parts.append(_standalone_intro(view, compact=compact))
     if multiple_results or not appendix:
         parts.append(
             '<div class="section-heading"><h2 id="results-and-requirements">Results and requirements</h2></div>'
@@ -1801,47 +1846,31 @@ def render_html(view: ReportView) -> str:
                 and metric.decision == view.decision
             ):
                 badge = ""
-            compact = (
-                not multiple_results
-                and not appendix
-                and metric.required
-                and metric.decision == view.decision == "pass"
-                and all(check.passed is True for check in metric.checks)
-            )
             parts.append(
                 f'<section id="metric-result-{result_index}" tabindex="-1" class="metric {_tone(metric.decision)}"><div class="metric-lead"><div class="metric-heading"><div>{heading}<p class="scope">{context}</p></div>{badge}</div>'
             )
             parts.append(_metric_values(metric, compact=compact))
+            if appendix:
+                parts.append(_boundary_html(metric, mode="values"))
             parts.append("</div>")
             if not appendix:
                 if multiple_results:
-                    parts.append(_boundary_html(metric, plot=False))
+                    parts.append(_boundary_html(metric, mode="summary"))
                 if metric.interval:
-                    parts.append(_interval(metric.interval))
-                    parts.append(_interval_reading_html(metric.interval))
+                    parts.append(_interval_details(metric.interval, compact=compact))
             parts.append(
-                _decision_checks(
-                    metric,
-                    unresolved_first=appendix,
-                    linked=appendix and not multiple_results,
-                )
+                _decision_checks(metric, linked=appendix and not multiple_results)
             )
             parts.append(
                 f'<p class="scope">Result {result_index} · Supporting record: {_record_link(metric.evidence_source)}</p>'
             )
             if appendix:
-                margin = change_boundary(metric)
-                if margin:
-                    parts.append(
-                        f'<p class="scope"><strong>{e(margin[-1][0])}</strong> {e(margin[-1][1])}</p>'
-                    )
                 if needs_review(metric):
                     parts.append(
                         f'<p class="follow-up"><strong>Suggested follow-up.</strong> {e(suggested_action(metric))}</p>'
                     )
                 if metric.interval:
-                    parts.append(_interval(metric.interval))
-                    parts.append(_interval_reading_html(metric.interval))
+                    parts.append(_interval_details(metric.interval, compact=False))
             if metric.notes:
                 parts.append(
                     '<details><summary>Measurement notes</summary><div class="detail-content"><ul class="notes">'
@@ -1854,7 +1883,7 @@ def render_html(view: ReportView) -> str:
     if appendix:
         parts.append(_appendix_support(view))
     parts.append(
-        '<div class="section-heading"><h2>Evidence details</h2><p>Identities, methods and exact recorded values</p></div><p class="scope">The review and methods print automatically. Open an evidence detail below to include its contents in print; complete originals remain in the evidence bundle.</p>'
+        '<div class="section-heading"><h2>Evidence details</h2></div><p class="scope">The review, checks and methods print automatically. Open individual records below to print them too.</p>'
     )
     if view.identity:
         parts.append(

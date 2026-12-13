@@ -82,6 +82,13 @@ const assert = require('node:assert/strict');
     assert.equal(await plain.locator('.metric-display-toggle:visible').count(), 0);
     assert.equal(await plain.locator('.interval svg[role="img"][aria-label]').count(), 3);
     await plain.emulateMedia({ forcedColors: 'active' });
+    const passed = plain.locator('details.passed-checks').first();
+    assert(!(await passed.locator('table').isVisible()));
+    await passed.locator('summary').focus();
+    await plain.keyboard.press('Enter');
+    assert(await passed.locator('table').isVisible());
+    await plain.keyboard.press('Space');
+    assert(!(await passed.locator('table').isVisible()));
     for (const label of ['Policy satisfied', 'Policy not met', 'More evidence needed']) {
       assert(await plain.locator('.metric .badge').filter({ hasText: label }).first().isVisible());
     }

@@ -6,7 +6,7 @@ import math
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from invarlock.report_presentation import MetricView
+    from invarlock.report_presentation import MetricView, ReportView
 
 
 def needs_review(metric: MetricView) -> bool:
@@ -73,6 +73,28 @@ def change_boundary(metric: MetricView) -> tuple[tuple[str, str], ...]:
             "Inside limit" if gap > 0 else "Outside limit" if gap < 0 else "At limit",
             f"{abs(gap):.4g}{distance_unit}",
         ),
+    )
+
+
+def can_summarize_change(view: ReportView) -> bool:
+    """Only shorten a matching verdict when the displayed bound explains every blocker."""
+    if view.review or view.decision_scope or len(view.metrics) != 1:
+        return False
+    metric = view.metrics[0]
+    if (
+        not metric.required
+        or metric.decision != view.decision
+        or not change_boundary(metric)
+    ):
+        return False
+    unresolved = [check for check in metric.checks if check.passed is not True]
+    if view.decision == "pass":
+        return not unresolved
+    return (
+        view.decision in {"fail", "regression"}
+        and len(unresolved) == 1
+        and unresolved[0].reason_id == "change"
+        and unresolved[0].passed is False
     )
 
 

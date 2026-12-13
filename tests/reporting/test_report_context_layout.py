@@ -161,3 +161,78 @@ def test_opening_exposes_scores_and_limits_before_optional_explanation(tmp_path)
         assert label in html[start:end]
     assert "What was checked" in html[end:]
     assert html.count('<figure class="boundary ') == 1
+
+
+@pytest.mark.parametrize("appendix", [False, True])
+def test_only_passed_checks_are_folded_and_all_values_remain_available(appendix):
+    from invarlock.report_presentation import CheckView, MetricView
+
+    checks = (
+        CheckView("Pair count", "50", ">= 40", True),
+        CheckView("Quality", "81%", ">= 90%", False),
+        CheckView("Missing result", "Unknown", "Known", None),
+    )
+    metric = MetricView(
+        "Quality",
+        "overall",
+        "fail",
+        "90%",
+        "81%",
+        "-9 pp",
+        "50",
+        "Too low",
+        checks=checks,
+    )
+    view = ReportView(
+        "Comparison",
+        "Captured",
+        "fail",
+        "Check the scores",
+        (metric,),
+        (),
+        handoff_links=(("Brief", "brief.html"),) if appendix else (),
+    )
+    html = render_html(view)
+    visible, passed = html.split('<details class="passed-checks">')
+    assert "Quality</th>" in visible and "Missing result</th>" in visible
+    assert "Pair count</th>" not in visible
+    assert "<summary>Passed checks (1)</summary>" in passed
+    assert "Pair count</th>" in passed.split("</details>")[0]
+    assert html.count('id="decision-checks"') == int(appendix)
+
+
+def test_only_a_fully_explained_change_failure_can_fold_its_score_narrative():
+    from dataclasses import replace
+
+    from invarlock.report_presentation import CheckView, IntervalView, MetricView
+
+    change = CheckView("Allowed change", "-4 pp", ">= -2 pp", False, reason_id="change")
+    metric = MetricView(
+        "Accuracy",
+        "overall",
+        "regression",
+        "90%",
+        "87%",
+        "-3 pp",
+        "50",
+        "The change exceeds the limit.",
+        checks=(change,),
+        interval=IntervalView(-4, -2.5, -3, -2, "95% CI", "pp", "minimum", 0),
+    )
+    view = ReportView(
+        "Report", "Captured", "regression", "Full numeric explanation", (metric,), ()
+    )
+    html = render_html(view)
+    lead, disclosure = html.split('<details class="decision-notes">')
+    assert "Outside limit" in lead and metric.explanation in lead
+    assert "Review action" in lead
+    assert view.summary in disclosure.split("</details>")[0]
+    for other in (
+        replace(metric, interval=None),
+        replace(metric, required=False),
+        replace(metric, checks=(change, CheckView("Floor", "87%", "90%", False))),
+        replace(metric, checks=(change, CheckView("Missing", "?", "Yes", None))),
+    ):
+        expanded = render_html(replace(view, metrics=(other,)))
+        assert '<details class="decision-notes">' not in expanded
+        assert view.summary in expanded

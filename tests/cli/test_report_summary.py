@@ -57,3 +57,31 @@ def test_summary_prioritizes_unresolved_results_and_neutralizes_controls():
     assert text.index("2. Accuracy") < text.index("1. Accuracy")
     assert r"Summary\u000aPASS\u001b[32m" in text
     assert "Component checks only" in text
+
+
+def test_terminal_shows_the_comparison_once_and_keeps_the_reason_on_failure():
+    source = (
+        PACK.parents[2] / "captured-results/references/mistral-7b-likelihood/evidence"
+    )
+    for pack, explanation, detail in (
+        (PACK, "Inside limit", "matched the expected answer"),
+        (source, "Lower NLL is better", "Across 400 usable pairs"),
+    ):
+        result = CliRunner().invoke(app, ["report", str(pack)])
+        assert result.exit_code == 0, result.output
+        output = " ".join(result.stdout.split())
+        assert detail not in output
+        assert explanation in output
+        assert output.index("Next step") < output.index("Evidence signer")
+        assert "95%" in output and "Candidate" in output
+        full = CliRunner().invoke(app, ["report", str(pack), "--explain"])
+        assert full.exit_code == 0, full.output
+        assert detail in " ".join(full.stdout.split())
+
+
+def test_narrow_terminal_keeps_each_label_with_its_score():
+    metric = MetricView("Quality", "all", "pass", "80%", "88%", "+8 pp", "50", "OK")
+    view = ReportView("Title", "Family", "pass", "Summary", (metric,), ())
+    out = StringIO()
+    print_summary(Console(file=out, width=32), view)
+    assert "Baseline 80%\nCandidate 88%\nChange +8 pp" in out.getvalue()

@@ -13,9 +13,11 @@ from invarlock.report_presentation import (
     MetricView,
     ReportView,
     _boundary_html,
+    _check_groups,
     _handoff_links,
     _interval_summary,
     _record_link,
+    _score_parts,
     _status,
     _tone,
     decision_label,
@@ -341,13 +343,8 @@ def _quick_result(metric: MetricView, *, multiple: bool) -> str:
         heading = f"{role} · {heading}"
 
     def score(label: str, value: str, detail: str) -> str:
-        if (
-            scores
-            and scores.kind == "loss"
-            and value.endswith(" nats / byte")
-            and not detail
-        ):
-            value, detail = value.removesuffix(" nats / byte"), "nats / byte"
+        if scores and scores.kind == "loss":
+            value, detail = _score_parts(value, detail)
         return (
             f"<div><dt>{label}</dt><dd>{e(value)}<small>{e(detail)}</small></dd></div>"
         )
@@ -428,7 +425,14 @@ def _metric_detail(metric: MetricView) -> str:
 
 def _supporting_record(view: ReportView, metrics: list[tuple[int, MetricView]]) -> str:
     """Keep exact checks with their evidence pointers, even in detached print."""
-    parts = ['<section class="record"><h2>Test record</h2>', _rows(view.subjects)]
+    expanded = any(needs_review(metric) for _, metric in metrics)
+    parts = [
+        '<details class="support print-open"'
+        + (" open" if expanded else "")
+        + "><summary>Test record and decision checks</summary><div>"
+        '<section class="record"><h2>Test record</h2>',
+        _rows(view.subjects),
+    ]
     for index, metric in metrics:
         parts.append(
             f"<h3>Result {index} / {escape(metric.display_name)} / {escape(metric.display_scope)}</h3>"
@@ -439,23 +443,33 @@ def _supporting_record(view: ReportView, metrics: list[tuple[int, MetricView]]) 
         margin = change_boundary(metric)
         if margin:
             parts.append(f"<p>{escape(' '.join(margin[-1]))}</p>")
-        if metric.checks:
+        for label, checks in _check_groups(metric.checks):
+            if label and expanded:
+                parts.append(
+                    f'<details class="print-open"><summary>{label}</summary><div>'
+                )
             parts.append(
                 '<table><thead><tr><th scope="col">Check</th><th scope="col">Observed</th><th scope="col">Required</th><th scope="col">Result</th></tr></thead><tbody>'
             )
-            for check in metric.checks:
+            for check in checks:
                 parts.append(
                     f'<tr><th scope="row">{escape(check.name)}</th><td>{escape(check.observed)}</td>'
                     f"<td>{escape(check.required)}</td><td>{_status(check)}</td></tr>"
                 )
             parts.append("</tbody></table>")
-        else:
+            if label and expanded:
+                parts.append("</div></details>")
+        if not metric.checks:
             parts.append("<p>No individual checks supplied.</p>")
         parts.append(f'<p class="scope">{_record_link(metric.evidence_source)}</p>')
         parts.append(
             f'<p class="screen-only"><a href="technical-report.html#metric-result-{index}">Inspect result {index} in the technical appendix</a></p>'
         )
-    parts.append("<h3>What was checked</h3>" + _rows(view.assurance) + "</section>")
+    parts.append(
+        "<h3>What was checked</h3>"
+        + _rows(view.assurance)
+        + "</section></div></details>"
+    )
     return "".join(parts)
 
 
@@ -842,11 +856,7 @@ def _client_html(
                 if review.basis
                 else ""
             )
-            + '<details class="support print-open"'
-            + (" open" if any(needs_review(m) for _, m in content.metrics) else "")
-            + "><summary>Test record and decision checks</summary><div>"
             + _supporting_record(view, content.metrics)
-            + "</div></details>"
             + "<h2>Scope and limitations</h2>"
             + limit_list
             + '<div class="tools">'
@@ -877,6 +887,15 @@ def _client_html(
             + rationale
             + "</section>"
         )
+    action = (
+        f'<div class="action"><strong>Next action</strong>{e(review.next_action)}</div>'
+    )
+    # A long decision, an exception or unstructured conditions may be the
+    # only place that describes what the owner actually authorized.
+    scope = entries(conditions)
+    follow_up = (
+        action + scope if use_headline and content.structured else scope + action
+    )
     body = (
         f'<header class="masthead">{_BRAND_MARK}InvarLock<span class="family">{e(review.label)}</span></header>'
         + (nav if full else "")
@@ -887,8 +906,7 @@ def _client_html(
         + results
         + (f'<p class="scope">{content.more}</p>' if content.more else "")
         + "</section>"
-        + entries(conditions)
-        + f'<div class="action"><strong>Next action</strong>{e(review.next_action)}</div>'
+        + follow_up
         + supporting
         + '<footer class="identity-block paper">Use the companion package for the original evidence and verification instructions.'
         + identities

@@ -78,6 +78,18 @@ def test_worked_examples_keep_original_evidence_and_populate_the_review(tmp_path
             'id="decision-checks"'
         )
         html_brief = (destination / "brief.html").read_text()
+        for page in (full, html_brief):
+            assert page.index('class="action"') < page.index("Owner scope")
+        assert "<summary>Compare recorded fields and changes</summary>" in appendix
+        for page in (full, appendix):
+            if name == "likelihood-adverse":
+                assert page.index('<th scope="row">Maximum NLL ratio') < page.index(
+                    "<summary>Passed checks (3)</summary>"
+                )
+            elif page == appendix:
+                assert "<summary>Passed checks (4)</summary>" in page
+            else:
+                assert "<summary>Passed checks" not in page
         brief_md = (destination / "brief.md").read_text()
         assert brief_md.index("Recipient verification") < brief_md.index(
             scenario["decision"]
@@ -259,4 +271,6 @@ def test_worked_review_context_survives_actual_print(tmp_path, name, paper):
         assert compact(manifest[field]) in brief_text
         assert compact(manifest[field]) in body
     assert compact("Test record") in body
+    assert compact("Complete paired results") in body
+    assert compact("Interval width") in body
     assert compact("Review basis") in body
