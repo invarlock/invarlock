@@ -78,6 +78,10 @@ matching source checkout and validate the inputs through their normal workflow.
 
 ## Transactions
 
+This example follows a passing native comparison. If the policy rejects
+the change, `verify_evidence` can write a signed rejection receipt and then
+raise `EvidenceVerificationError` before the report is rendered.
+
 ```python
 import os
 from pathlib import Path
@@ -159,7 +163,10 @@ receipt_check = verify_signed_verification_receipt(
     expected_verifier_identity="release-verifier",
     expected_verifier_fingerprint=verifier_fingerprint,
 )
-assert receipt_check.ok
+if not receipt_check.ok or receipt_check.statement is None:
+    raise RuntimeError(receipt_check.errors)
+if not receipt_check.statement["verdict"]["ok"]:
+    raise SystemExit("Verified receipt records a policy rejection")
 ```
 
 Replace the illustrative anchors with independently approved values. Before a
@@ -869,15 +876,24 @@ authenticated = verify_signed_judge_verification_receipt(
     expected_verifier_fingerprint=fingerprint,
     expected_recipient_policy_sha256=local.recipient_policy_sha256,
 )
-assert authenticated.ok
-assert replay_signed_judge_verification_receipt(
+if not authenticated.ok:
+    raise RuntimeError(authenticated.errors)
+
+replayed = replay_signed_judge_verification_receipt(
     receipt,
     evidence_path=evidence,
     recipient_policy_path=policy,
     expected_verifier_identity="release-verifier",
     expected_verifier_fingerprint=fingerprint,
-).accepted
+)
+if not replayed.verified:
+    raise RuntimeError(replayed.errors)
+if not replayed.accepted:
+    raise SystemExit(f"Verified judge decision was {replayed.decision}")
 ```
+
+This example requires acceptance. An authentic receipt can replay to
+`insufficient_evidence`, so the example checks the decision separately.
 
 These APIs preserve `bounded-judge-fixed-benchmark-v1`. Receipt authentication
 does not establish that the benchmark represents deployment traffic or that the

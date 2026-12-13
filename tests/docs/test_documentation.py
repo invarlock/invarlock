@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import builtins
 import json
 import re
@@ -746,6 +747,24 @@ def test_api_guide_examples_define_their_own_inputs_and_imports() -> None:
             and not hasattr(builtins, symbol.get_name())
         }
         assert not missing, (block.map, missing)
+
+
+def test_receipt_examples_keep_checks_under_optimized_python() -> None:
+    for guide in (
+        "reference/api-guide.md",
+        "user-guide/evidence-and-verification.md",
+        "user-guide/key-management.md",
+        "user-guide/verification-failure-lab.md",
+    ):
+        for block in MarkdownIt("commonmark").parse(_read(f"docs/{guide}")):
+            if block.type != "fence" or block.info != "python":
+                continue
+            if "verify_signed_" in block.content:
+                tree = ast.parse(block.content)
+                assert not any(isinstance(n, ast.Assert) for n in ast.walk(tree)), (
+                    guide,
+                    block.map,
+                )
 
 
 def test_receipt_reader_example_does_not_self_authorize_the_verifier() -> None:

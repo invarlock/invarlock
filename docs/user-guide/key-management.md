@@ -113,7 +113,8 @@ private_key = serialization.load_pem_private_key(
     Path("evidence-signer.pem").read_bytes(),
     password=None,
 )
-assert isinstance(private_key, ed25519.Ed25519PrivateKey)
+if not isinstance(private_key, ed25519.Ed25519PrivateKey):
+    raise TypeError("Expected an Ed25519 signing key")
 raw_public_key = private_key.public_key().public_bytes(
     encoding=serialization.Encoding.Raw,
     format=serialization.PublicFormat.Raw,
@@ -190,7 +191,8 @@ Copying the evidence-signer fingerprint from `manifest.signature.json` into the 
 command proves only that the bundle is self-consistent. Copying the verifier
 fingerprint from the receipt into the receipt reader has the same circularity.
 
-Applications can validate the receipt through the stable engine facade:
+This example checks a native v1 receipt issued without a trust profile.
+For v2 or a trust profile, include the additional digests described below.
 
 ```python
 from pathlib import Path
@@ -214,9 +216,8 @@ result = verify_signed_verification_receipt(
     expected_verifier_identity="release-verifier",
     expected_verifier_fingerprint="sha256:" + "4" * 64,
 )
-if not result.ok:
+if not result.ok or result.statement is None:
     raise RuntimeError(result.errors)
-assert result.statement is not None
 if not result.statement["verdict"]["ok"]:
     raise RuntimeError("authenticated receipt records a rejection")
 ```

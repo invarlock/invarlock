@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exceeded its policy limit in the decision brief, full review and policy chart.
 - Fix missing imports and paths in the Python examples for loading a request
   and verifying a native evidence pack with a trust profile.
+- Run receipt checks even under optimized Python in the verification examples.
+  Report a verified but inconclusive judge decision separately from replay errors.
 
 ### Changed
 
