@@ -52,6 +52,45 @@ summary{cursor:pointer;font-weight:560}
 nav,.line,.pairs,.tools,.subhead{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px 24px}
 .line,.subhead{justify-content:space-between}
 .subhead{color:var(--muted);margin:10px 0 24px;font-size:14px}
+@media screen{
+  main{max-width:1010px}
+  .subhead{margin-bottom:14px}
+  .single .test{background:transparent;padding:0;border-radius:0}
+  .single .test .line strong{font-size:19px}
+  .single .comparison{background:#192941;color:white;border-radius:6px;padding:21px 24px;gap:32px;font-variant-numeric:tabular-nums}
+  .single .comparison :is(dt,small){color:#d2ddeb}
+  .single .comparison dd{font-size:clamp(1.6rem,3vw,2.2rem)}
+  .single .plot{--signal:#82ebcf}
+  .single .plot.outside{--signal:#ffb694}
+  .single .axis .threshold{border-color:#fff}
+  .single .axis .origin{border-color:#d2ddeb}
+  .single .axis .point{border-color:#192941}
+  .single .text-change{color:#fff}
+  .single .readout{font-size:14px}
+  .single .pairs{margin-bottom:0}
+  main>.entry{padding:8px 0;border-top:1px solid var(--line)}
+  .tools nav{border-top:1px solid var(--line);width:100%;margin-top:6px;padding-top:14px}
+  .support{border-top:1px solid var(--line);padding:14px 0}
+  .support>summary{font-size:16px}
+  .support .record,.support .basis{margin:8px 0}
+  .support .record h2,.support .basis h2{display:none}
+  @media(max-width:760px){
+    .single .comparison{margin:12px 0;padding:16px}
+    .single .plot{margin:24px 0 0}
+    .single .test .line{font-size:14px}
+    .single .test .line strong{font-size:16px}
+    main>.entry{margin:0}
+  }
+  .recipient{display:flex;align-items:baseline;justify-content:space-between;gap:4px 20px;flex-wrap:wrap;padding:10px 0;border-block:1px solid var(--line);font-size:14px}
+  .recipient strong{display:inline-block;margin-right:6px}
+  .recipient a{font-weight:560}
+  .outcomes{margin:12px 0 18px}
+  .outcomes div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,3fr);gap:10px;padding:12px 0;border-top:1px solid var(--line)}
+  .outcomes dt{font-weight:620}
+  .outcomes dd{font-size:15px}
+  @media(max-width:600px){.outcomes div{grid-template-columns:1fr;gap:4px}.recipient strong{display:block}}
+}
+@media print{.support>summary{display:none}.recipient{font-size:9pt}.outcomes dt{font-weight:bold}.outcomes div{break-inside:avoid;margin:8px 0}}
 .scope,.minor,footer{color:var(--muted);font-size:13px}
 nav{font-size:14px}
 .pass{color:var(--pass)}.fail{color:var(--fail)}.unavailable,.insufficient{color:#834e05}
@@ -728,9 +767,12 @@ def _client_html(
         trust += " Unsigned evidence."
     if content.authenticated:
         trust += " Current authorization and freshness are unconfirmed."
-    verification = (
-        f'<p class="scope"><strong>Recipient verification</strong> · {e(trust)}</p>'
+    guide = (
+        '<a class="screen-only" href="verification.html">How to verify</a>'
+        if any(target == "verification.html" for _, target in view.handoff_links)
+        else ""
     )
+    verification = f'<div class="recipient"><p><strong>Recipient verification</strong> {e(trust)}</p>{guide}</div>'
     snapshot = content.facts.get("Report snapshot identity")
     identities = (
         f'<strong>Evidence statement</strong><div class="identity">{e(digest)}</div>'
@@ -777,14 +819,19 @@ def _client_html(
             + rationale
             + _rows(content.owner_detail)
             + (
-                '<section class="basis"><h2>Review basis</h2>'
+                '<details class="support print-open"><summary>Review basis</summary>'
+                '<div><section class="basis"><h2>Review basis</h2>'
                 + _rows(review.basis)
-                + "</section>"
+                + "</section></div></details>"
                 if review.basis
                 else ""
             )
+            + '<details class="support print-open"'
+            + (" open" if any(needs_review(m) for _, m in content.metrics) else "")
+            + "><summary>Test record and decision checks</summary><div>"
             + _supporting_record(view, content.metrics)
-            + "<h3>Scope and limitations</h3>"
+            + "</div></details>"
+            + "<h2>Scope and limitations</h2>"
             + limit_list
             + '<div class="tools">'
             + fact_details
@@ -818,15 +865,14 @@ def _client_html(
         f'<header class="masthead">{_BRAND_MARK}InvarLock<span class="family">{e(review.label)}</span></header>'
         + (nav if full else "")
         + f'<h1>{e(title)}</h1><div class="subhead"><span>{e(subtitle)}</span><span>{e(review.byline)}</span></div>'
-        f'<section aria-label="Recorded policy result" class="{"single" if single else "multi"}">'
+        + verification
+        + f'<section aria-label="Recorded policy result" class="{"single" if single else "multi"}">'
         + policy
         + results
         + (f'<p class="scope">{content.more}</p>' if content.more else "")
         + "</section>"
-        + (verification if not use_headline else "")
         + entries(conditions)
         + f'<div class="action"><strong>Next action</strong>{e(review.next_action)}</div>'
-        + (verification if use_headline else "")
         + supporting
         + '<footer class="identity-block paper">Use the companion package for the original evidence and verification instructions.'
         + identities
@@ -845,22 +891,37 @@ def verification_guide(kind: str, *, version: str, decision: str, html: bool) ->
     }
     outcomes = {
         "runtime": (
-            "Integrity checks passed and the policy rejected the comparison. "
-            "Exit 4 indicates a format error. Exit 6 indicates an integrity failure."
+            "Integrity checks passed and the policy rejected the comparison.",
+            "Exit 4 indicates a format error. Exit 6 indicates an integrity failure.",
         ),
         "captured": (
-            "Integrity checks passed and the policy rejected the result, possibly due to insufficient evidence. "
-            "Exit 4 indicates a structural or contract error. Exit 6 indicates a binding or source integrity failure."
+            "Integrity checks passed and the policy rejected the result, possibly due to insufficient evidence.",
+            "Exit 4 indicates a structural or contract error. Exit 6 indicates a binding or source integrity failure.",
         ),
         "judge": (
-            "The verified result may be adverse, inconclusive or advisory. "
-            "Exit 4 means verification failed. Check authentication and replay."
+            "The verified result may be adverse, inconclusive or advisory.",
+            "Exit 4 means verification failed. Check authentication and replay.",
         ),
         "evidence_set": (
-            "Both components verified and at least one required result was adverse or inconclusive. "
-            "Exit 4 means verification failed. Check authentication, replay and shared input identity."
+            "Both components verified and at least one required result was adverse or inconclusive.",
+            "Exit 4 means verification failed. Check authentication, replay and shared input identity.",
         ),
     }
+    adverse, failure = outcomes[kind]
+    results = (
+        (
+            "Accepted",
+            "Exit 0 confirms acceptance under your inputs. It grants no release approval.",
+        ),
+        (
+            "Not accepted",
+            f"Exit 7 means verification completed without acceptance. {adverse}",
+        ),
+        ("Verification failed", failure),
+    )
+    recorded = f"Recorded result · {decision_label(decision)}."
+    follow_up = "Check the JSON for details. Investigate any other error."
+    result_heading = "4. Read the JSON result"
     setup = f'python -m pip install "invarlock=={version}"\ninvarlock --version'
     command = """(
   : "${TRUST_PROFILE:?Set an absolute path to your independently approved trust profile}"
@@ -900,11 +961,8 @@ def verification_guide(kind: str, *, version: str, decision: str, html: bool) ->
             command,
         ),
         (
-            "4. Read the JSON result",
-            f"Recorded result · {decision_label(decision)}. "
-            "Exit 0 confirms acceptance under your inputs. It grants no release approval. "
-            f"Exit 7 means verification completed without acceptance. {outcomes[kind]} "
-            "Check the JSON for details. Investigate any other error.",
+            result_heading,
+            " ".join((recorded, *(detail for _, detail in results), follow_up)),
             None,
         ),
         (
@@ -937,8 +995,22 @@ def verification_guide(kind: str, *, version: str, decision: str, html: bool) ->
         if not title[0].isdigit():
             body += f'<details class="print-open"><summary>{escape(title)}</summary><div>{escape(text)}</div></details>'
             continue
-        body += f"<section><h2>{escape(title)}</h2><p>{escape(text)}</p>"
+        body += f"<section><h2>{escape(title)}</h2>"
+        if title == result_heading:
+            body += f'<p>{escape(recorded)}</p><dl class="outcomes">'
+            body += "".join(
+                f"<div><dt>{escape(label)}</dt><dd>{escape(detail)}</dd></div>"
+                for label, detail in results
+            )
+            body += f"</dl><p>{escape(follow_up)}</p>"
+        else:
+            body += f"<p>{escape(text)}</p>"
         if code:
-            body += f'<details class="print-open"><summary>Show command</summary><div><pre><code>{escape(code)}</code></pre></div></details>'
+            label = (
+                "Show installation commands"
+                if code == setup
+                else "Show verification command"
+            )
+            body += f'<details class="print-open"><summary>{label}</summary><div><pre><code>{escape(code)}</code></pre></div></details>'
         body += "</section>"
     return _document("Verify this client package", body)

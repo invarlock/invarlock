@@ -70,6 +70,10 @@ def test_package_retains_evidence_receipt_context_and_separate_pending_decision(
     assert "Pending owner decision" in brief
     assert "Policy not met" in brief
     assert 'href="verification.html"' in brief
+    assert brief.index('class="recipient"') < brief.index(
+        'aria-label="Recorded policy result"'
+    )
+    assert 'href="verification.html">How to verify</a>' in brief
     assert 'href="verification.receipt.json"' in brief
     assert "Not authenticated by packaging" in brief
     assert "Not performed for this recipient" in brief
@@ -121,6 +125,11 @@ def test_verification_guide_separates_nonacceptance_from_failure(
     assert "Exit 0 confirms acceptance under your inputs" in guide
     assert "It grants no release approval" in guide
     assert "Exit 7 means verification completed without acceptance" in guide
+    if html:
+        assert guide.index("<dt>Accepted</dt>") < guide.index("<dt>Not accepted</dt>")
+        assert guide.index("Exit 7") < guide.index("<dt>Verification failed</dt>")
+        assert "Show installation commands" in guide
+        assert "Show verification command" in guide
     assert outcome in guide
     assert failure in guide
     assert "failed integrity or replay checks" not in guide
