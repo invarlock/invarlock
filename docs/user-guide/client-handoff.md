@@ -91,6 +91,8 @@ Open `client-handoff/brief.html`. Deliver the directory or its `handoff.zip`:
 | File | Purpose |
 | --- | --- |
 | `brief.html`, `brief.md` | Concise owner decision, recorded result, key values, limits and next action |
+| `changes.html` | Changed literal matches, when available, grouped by gain, loss and punctuation |
+| `policy.html` | All results, uncertainty intervals, policy limits and links to the original checks |
 | `review.html`, `review.md` | Full attributed context and rationale with technical results |
 | `technical-report.html`, `.md` | All metric results and exact checks, with owner restrictions shown separately |
 | `verification.html`, `.md` | Package-local verification steps and troubleshooting |
@@ -239,16 +241,26 @@ to see up to 20 case IDs in sorted order, without the prompts or outputs.
 A changed match may reflect punctuation alone. This tally does not replay
 the policy or authenticate the evidence.
 
-When complete paired counts are available, the brief shows how often both
-models matched or both missed. For up to 400 pairs with at least one change,
-the HTML brief and review group one square per case by outcome. Position
-does not identify a case. Larger comparisons keep the counts without sampling.
-Markdown and print retain the counts.
+Open **Changed answers** for complete literal comparisons with at least one
+gain or loss. Each nonzero count opens up to 20 cases per group, sorted by ID.
+The punctuation group contains scored answers that differ only in trailing
+Unicode punctuation and share a nonempty stem. All counts use the original
+literal scoring rule. The full review keeps the outcome grid for small
+comparisons with changes and at most 400 pairs.
 
-For a passing result with a grid and a resolved change limit, expand
-**See the interval and policy limit** to inspect the estimate and bounds.
-Unresolved checks stay visible. The technical appendix gives the method
-and the underlying requirements.
+By default, this page shows IDs only. Add `--include-scored-answers` to the
+package command only when the expected, baseline and candidate text is cleared
+for sharing. The page omits all three fields for a case if any exceeds 160
+characters. The option changes the HTML and snapshot identity. The accompanying
+evidence always contains the original records, so restrict access to the ZIP
+regardless of this setting.
+
+Open **Policy check** for all results, starting with unmet or unresolved
+requirements. The dot marks the estimated change, the band shows the interval
+and the solid line marks the policy limit. When available, the dashed line
+marks no change. Follow the result link to inspect the exact checks.
+**Verification** separates the recorded decision from the recipient's check
+and explains how to verify with independent inputs.
 
 The engineering review includes captured-case explanations selected by stable ID:
 one improved, regressed, unchanged and missing example per overall metric when
@@ -300,8 +312,8 @@ inventory nor its containing archive claims to hash itself.
 
 Renderer identity covers the installed Python sources, templates and contract
 resources, not just the package builder. Deterministic HTML, Markdown and ZIP
-outputs repeat byte-for-byte with identical renderer, evidence, context and
-verification snapshot. A new receipt check changes its recorded local check time.
+outputs repeat byte-for-byte with identical renderer, evidence, context, answer display
+setting and verification snapshot. A new receipt check changes its recorded local check time.
 PDF bytes can vary with browser metadata and timestamps: retain their exact hashes
 and compare extracted content when testing repeat exports. No byte reproducibility
 claim is made for PDFs across environments.

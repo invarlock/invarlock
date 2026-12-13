@@ -482,6 +482,7 @@ receipts](reports.md#verification-result) for the complete field matrix.
 
 ```text
 invarlock report EVIDENCE [--html report.html] [--markdown report.md] [--junit results.xml] [--explain] [--case-id ID]... [--json]
+invarlock report EVIDENCE --package DIR --review-context FILE [--retained-receipt FILE [--receipt-expectations FILE]] [--include-scored-answers] [--json]
 ```
 
 For native and captured directory packs, `report` checks the closed inventory,
@@ -501,6 +502,7 @@ their own contracts. Individual rendering does not perform recipient acceptance;
 | `--review-context PATH` | With `--package` | Read separately attributed client context |
 | `--package PATH` | With `--review-context` | Publish a new client handoff directory and ZIP |
 | `--retained-receipt PATH` | No | Attach a matching historical receipt |
+| `--include-scored-answers` | Optional with `--package` | Show short expected, baseline and candidate answers on the changed matches page. Use only for text cleared for sharing. |
 | `--receipt-expectations PATH` | Optional with `--retained-receipt` | Authenticate the snapshot using independent family-specific expectations |
 | `--json` | No | Emit one compact machine-readable rendering result instead of the text view |
 

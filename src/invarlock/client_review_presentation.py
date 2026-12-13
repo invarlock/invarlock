@@ -10,6 +10,7 @@ from invarlock.report_facts import is_owner_exception
 from invarlock.report_presentation import (
     _BRAND_MARK,
     _REVIEW_STYLE,
+    MatchChanges,
     MetricView,
     ReportView,
     _boundary_html,
@@ -267,16 +268,68 @@ h3{font-size:11pt;margin:14px 0 5px}
 .print-open>div{display:block!important}
 summary::marker{content:""}a{color:inherit}
 }
+h1 em{font-style:normal;color:var(--accent)}
+main>p.scope+h1{margin-top:10px}
+.lead{font-size:18px;line-height:1.45;margin:14px 0 24px;color:var(--muted)}
+@media screen{
+  main>nav.views{align-items:stretch;gap:0 24px;border-bottom:1px solid var(--line);margin:0 0 21px;font-size:14px}
+  nav.views a{padding:7px 0 10px;border-bottom:3px solid transparent;color:var(--muted);text-decoration:none}
+  nav.views a:hover{color:var(--ink);text-decoration:underline}
+  nav.views a[aria-current]{color:var(--ink);font-weight:650;border-color:var(--accent)}
+  main .owner-scores .scores,.verify-state>section{color:white;background:var(--graph);padding:20px 24px;border:0;border-radius:4px}
+  main .owner-scores .scores dt,main .owner-scores .scores small{color:#dbe4e7}
+  .owner-scores .scores div+div{border-color:#58707b}
+  .owner-scores .scores dd{font-size:clamp(34px,4vw,48px)}
+  .owner-scores .pairs{margin:12px 0 0}
+  .owner-scores .pairs>span{font-size:13px}
+  .misses{font:normal clamp(25px,2.5vw,34px)/1.15 var(--serif);letter-spacing:-.035em;text-wrap:balance}
+  .misses+p{font-size:16px;color:var(--muted);margin:10px 0}
+  main .verify-state{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:5%;align-items:start;margin:22px 0}
+  .verify-state h2{margin-top:0}
+  .verify-state a[href="#inputs"]{color:var(--signal)}
+  .verify-state .fact-row{grid-template-columns:minmax(100px,1fr) minmax(0,3fr)}
+  .verify-state .fact-row:first-child{padding-top:0}
+  .policy-results .test .plot{gap:14px}
+  .policy-results .axis{margin:21px 0 26px;height:5px}
+  .policy-results .axis .threshold{height:36px;border-color:#ffc094}
+  .policy-results .axis .origin{height:36px;z-index:1}
+  .policy-results .axis .interval:before,.policy-results .axis .interval:after{content:"";position:absolute;height:15px;top:-5px;border-left:2px solid var(--signal)}
+  .policy-results .axis .interval:before{left:0}.policy-results .axis .interval:after{right:0}
+  .policy-results .axis .point{z-index:2}
+  .axis .key{position:absolute;transform:translateX(-50%);white-space:nowrap;font-weight:550;font-size:12px}
+  .axis .key.cut{bottom:calc(100% + 19px);color:#ffc094}
+  .axis .key.zero{top:calc(100% + 19px)}
+  .policy-results .test{border-top:1px solid var(--line);margin-top:20px;padding-top:16px}
+  .policy-results .test .line{border:0;margin-bottom:0}
+  .policy-results .test .readout{font-size:16px}
+  .policy-results .scope{margin-bottom:12px}
+  @media(forced-colors:active){.policy-results .axis .point,.policy-results .axis .interval{background:CanvasText}}
+  @media(max-width:820px){
+    main .verify-state{grid-template-columns:minmax(0,1fr);gap:14px}
+    main>nav.views{gap:0 16px;margin-bottom:14px}
+    .lead{font-size:16px}
+    main .owner-scores .scores{padding:14px 18px}
+  }
+  @media(max-width:610px){
+    main>nav.views{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 4px;padding-bottom:6px}
+    nav.views a{text-align:center;padding:7px 2px;border:0;font-size:13px}
+    nav.views a[aria-current]{background:var(--graph);color:white;border-radius:3px}
+    .verify-state .fact-row{grid-template-columns:minmax(0,1fr);gap:3px}
+    .misses+p{font-size:15px}
+  }
+  @media(forced-colors:active){nav.views a[aria-current]{border:2px solid Highlight}}
+}
+@media print{.views,.axis .key{display:none}.verify-state,.misses{font-size:9pt}.verify-state a[href="#inputs"]{display:none}}
 """
 )
 
 
-def _document(title: str, body: str) -> str:
+def _document(title: str, body: str, *, style: str = "") -> str:
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">"
-        f"<title>{escape(title)}</title><style>{_STYLE}</style></head><body><main>{body}</main></body></html>\n"
+        f"<title>{escape(title)}</title><style>{_STYLE}{style}</style></head><body><main>{body}</main></body></html>\n"
     )
 
 
@@ -398,7 +451,7 @@ def _case_grid(metric: MetricView) -> str:
 
 
 def _change_plot(
-    metric: MetricView, boundary: tuple[tuple[str, str], ...]
+    metric: MetricView, boundary: tuple[tuple[str, str], ...], *, annotate: bool = False
 ) -> tuple[str, bool]:
     """Label the observation and policy limit on the same linear scale."""
     interval = metric.interval
@@ -436,13 +489,18 @@ def _change_plot(
         (c for c in metric.checks if c.reason_id == "change" and c.passed is False),
         None,
     )
+    labels = ""
+    if annotate:
+        labels = f'<span class="key cut" style="left:clamp(2em,{cut:.4f}%,100% - 2em)">Limit</span>'
+        if origin and interval.neutral is not None:
+            labels += f'<span class="key zero" style="left:clamp(3em,{pct(interval.neutral):.4f}%,100% - 3em)">No change</span>'
     tone = "outside" if failed else "inside"
     limit_name = "Minimum" if minimum else "Maximum"
     reference = failed.name if failed else " ".join(boundary[0])
     return (
         f'<div class="plot {tone}"><div class="labels"><b>{escape(observation)}</b>'
         f"<span>{limit_name} {escape(boundary[1][1])}</span></div>"
-        f'<div class="axis" aria-hidden="true"><i class="excluded" style="{excluded}"></i>{origin}'
+        f'<div class="axis" aria-hidden="true"><i class="excluded" style="{excluded}"></i>{origin}{labels}'
         f'<i class="threshold" style="left:{cut:.4f}%"></i>'
         f'<i class="interval" style="left:{pct(interval.lower):.4f}%;width:{pct(interval.upper) - pct(interval.lower):.4f}%"></i>'
         f'<i class="point" style="left:{pct(interval.estimate):.4f}%"></i></div>'
@@ -451,7 +509,12 @@ def _change_plot(
     ), True
 
 
-def _quick_result(metric: MetricView, *, multiple: bool) -> str:
+def _quick_result(
+    metric: MetricView,
+    *,
+    multiple: bool,
+    mode: Literal["owner", "review", "policy"] = "review",
+) -> str:
     e = escape
     role = "Required" if metric.required else "Advisory"
     tone = _tone(metric.decision)
@@ -473,7 +536,7 @@ def _quick_result(metric: MetricView, *, multiple: bool) -> str:
     headline = observation(metric) if not multiple else ""
     lead = f"<strong>{e(headline)}</strong> " if headline else ""
     boundary = change_boundary(metric)
-    plot, labelled = _change_plot(metric, boundary)
+    plot, labelled = _change_plot(metric, boundary, annotate=mode == "policy")
     reading = range_reading(metric, concise=True, include_requirement=not labelled)
     direction = (
         {"lower": "Lower is better.", "higher": "Higher is better."}.get(
@@ -519,12 +582,47 @@ def _quick_result(metric: MetricView, *, multiple: bool) -> str:
         + score("Candidate", metric.candidate, metric.candidate_detail)
         + "</dl>"
     )
-    links = _case_links(metric)
-    grid = _case_grid(metric)
+    links = "" if mode == "policy" else _case_links(metric)
+    grid = _case_grid(metric) if mode == "review" else ""
+    changes = metric.match_changes
     policy_detail = ""
-    if grid:
+    owner_summary = (
+        mode == "owner"
+        and not multiple
+        and changes is not None
+        and bool(changes.groups)
+    )
+    if owner_summary and changes:
+        assert changes.both_missed is not None and changes.both_matched is not None
+        missed = changes.both_missed + changes.lost
+        total = missed + changes.both_matched + changes.gained
+        explanation = ""
+        if metric.quality_floor == "absent" and floor:
+            rule = ""
+            if (
+                boundary
+                and metric.interval
+                and metric.interval.threshold_direction == "minimum"
+                and metric.interval.unit == "pp"
+                and metric.interval.threshold is not None
+                and metric.interval.threshold < 0
+            ):
+                points = abs(metric.interval.threshold)
+                unit = "point" if points == 1 else "points"
+                rule = f"The policy allows a decline of up to {points:.4g} percentage {unit}. "
+            explanation = f"<p>{rule}{floor}</p>"
+            floor = ""
+        comparison = (
+            f'<div class="comparison owner-scores">{score_pair}<div>'
+            f'<p class="misses">The candidate missed {missed:,} of {total:,}.</p>'
+            f'{explanation}<a class="screen-only" href="changes.html">Inspect changed answers</a></div></div>'
+        )
+    elif grid:
         comparison = f'<div class="case-map"><div>{score_pair}{links}</div>{grid}</div>'
         links = ""
+    else:
+        comparison = f'<div class="comparison">{score_pair}{plot}</div>'
+    if grid or owner_summary:
         interval = metric.interval
         if labelled and interval and not needs_review(metric):
             policy_detail = (
@@ -533,15 +631,10 @@ def _quick_result(metric: MetricView, *, multiple: bool) -> str:
                 f'<div>{plot}<p class="readout">{e(_interval_summary(interval))}</p></div></details>'
             )
             reading = (
-                "An improvement remains uncertain."
-                if interval.neutral is not None
-                and interval.lower <= interval.neutral <= interval.upper
-                else ""
+                "An improvement remains uncertain." if _includes_neutral(metric) else ""
             )
         else:
             comparison += plot
-    else:
-        comparison = f'<div class="comparison">{score_pair}{plot}</div>'
     return (
         f'<article><div class="test"><div class="line"><div><strong>{e(label)}</strong>'
         f"<small>{e(metric.count_label)} {e(metric.count)}</small></div>"
@@ -681,8 +774,7 @@ def brief(
         else "No historical receipt supplied."
     )
     indexed = list(enumerate(view.metrics, 1))
-    blockers = [(i, m) for i, m in indexed if needs_review(m)]
-    blockers.sort(key=lambda pair: not pair[1].required)
+    blockers = sorted(((i, m) for i, m in indexed if needs_review(m)), key=_priority)
     others = [(i, m) for i, m in indexed if not needs_review(m)]
     metrics = blockers + (others if full else others[: max(0, 6 - len(blockers))])
     more = (
@@ -930,7 +1022,10 @@ def _client_html(
         policy += "<p>No metric results supplied.</p>"
     if view.decision_scope:
         policy += f"<p>{e(view.decision_scope)}</p>"
-    results = "".join(_quick_result(m, multiple=not single) for _, m in content.metrics)
+    results = "".join(
+        _quick_result(m, multiple=not single, mode="review" if full else "owner")
+        for _, m in content.metrics
+    )
 
     def entries(rows: tuple[tuple[str, str], ...]) -> str:
         return "".join(
@@ -992,6 +1087,8 @@ def _client_html(
             "review.html",
             "technical-report.html",
             "verification.html",
+            "changes.html",
+            "policy.html",
         ),
     )
     fact_details = (
@@ -1067,7 +1164,7 @@ def _client_html(
         follow_up += action
     body = (
         f'<header class="masthead">{_BRAND_MARK}InvarLock<span class="family">{e(review.label)}</span></header>'
-        + (nav if full else "")
+        + (nav if full else _navigation(view, "brief.html"))
         + heading
         + verification
         + f'<section aria-label="Recorded policy result" class="{"single" if single else "multi"}">'
@@ -1085,7 +1182,139 @@ def _client_html(
     return _document(f"{document} · {view.title}", body)
 
 
-def verification_guide(kind: str, *, version: str, decision: str, html: bool) -> str:
+def _navigation(view: ReportView, current: str) -> str:
+    pages = (
+        ("brief.html", "Release decision"),
+        ("changes.html", "Changed answers"),
+        ("policy.html", "Policy check"),
+        ("verification.html", "Verification"),
+    )
+    destinations = {target for _, target in view.handoff_links}
+    links = []
+    for target, label in pages:
+        if target in destinations:
+            active = ' aria-current="page"' if target == current else ""
+            links.append(f'<a href="{target}"{active}>{label}</a>')
+    return (
+        '<nav class="views" aria-label="Review views">' + "".join(links) + "</nav>"
+        if links
+        else ""
+    )
+
+
+def _page_start(view: ReportView, current: str, label: str) -> str:
+    return (
+        f'<header class="masthead">{_BRAND_MARK}InvarLock<span class="family">{label}</span></header>'
+        + _navigation(view, current)
+        + f'<p class="scope">{escape(view.title)}</p>'
+    )
+
+
+def _page_end() -> str:
+    return '<nav class="tools"><a href="review.html">Full review</a><a href="technical-report.html">Technical appendix</a></nav>'
+
+
+def answer_page(view: ReportView, changes: MatchChanges) -> str:
+    from invarlock.client_review_answers import ANSWER_STYLE, answer_matrix
+
+    return _document(
+        "Changed answers · " + view.title,
+        _page_start(view, "changes.html", "Changed answers")
+        + answer_matrix(changes)
+        + _page_end(),
+        style=ANSWER_STYLE,
+    )
+
+
+def _includes_neutral(metric: MetricView) -> bool:
+    i = metric.interval
+    return i is not None and i.neutral is not None and i.lower <= i.neutral <= i.upper
+
+
+def policy_page(view: ReportView) -> str:
+    """Show the original requirement, uncertainty and coverage for every result."""
+    heading = escape(decision_label(view.decision))
+    if len(view.metrics) == 1:
+        metric = view.metrics[0]
+        if (
+            view.decision == "pass"
+            and metric.required
+            and not needs_review(metric)
+            and change_boundary(metric)
+            and _includes_neutral(metric)
+        ):
+            heading = "The change cleared the limit. <em>An improvement remains uncertain.</em>"
+    body = (
+        _page_start(view, "policy.html", "Recorded policy")
+        + f"<h1>{heading}</h1>"
+        + (
+            f'<p class="lead">{escape(view.decision_scope)}</p>'
+            if view.decision_scope
+            else ""
+        )
+        + '<section class="single policy-results" aria-label="Recorded policy result">'
+    )
+    if not view.metrics:
+        body += f"<p>{escape(view.summary)}</p><p>No metric results supplied.</p>"
+    for index, m in sorted(enumerate(view.metrics, 1), key=_priority):
+        body += (
+            _quick_result(m, multiple=len(view.metrics) > 1, mode="policy")
+            + f'<p class="scope">{escape(m.count_detail)}</p>'
+            + f'<p class="screen-only"><a href="technical-report.html#metric-result-{index}">Inspect result {index} and its checks</a></p>'
+        )
+    body += "</section>" + _page_end()
+    return _document("Policy check · " + view.title, body)
+
+
+def _priority(pair: tuple[int, MetricView]) -> int:
+    m = pair[1]
+    return (0 if m.required else 1) if needs_review(m) else 2
+
+
+def _verification_status(view: ReportView) -> str:
+    status = dict(view.critical_facts)["Recipient verification"]
+    receipt = next(
+        (
+            (label, url)
+            for label, url in view.handoff_links
+            if url == "verification.receipt.json"
+        ),
+        None,
+    )
+    attachment = (
+        f'<a href="verification.receipt.json">{escape(receipt[0])}</a>'
+        if receipt
+        else "No historical receipt supplied."
+    )
+    checks = tuple(
+        (k, v)
+        for k, v in view.assurance
+        if k
+        in {
+            "Signing",
+            "Replay and scoring",
+            "Bundle integrity",
+            "Receipt authentication time",
+        }
+    )
+    return (
+        '<div class="verify-state"><section><h2>Recipient verification</h2>'
+        f'<p>{escape(status)}</p><p><a href="#inputs">Check with independent inputs</a></p></section>'
+        "<div>"
+        + _rows(checks)
+        + f'<dl class="fact-row"><dt>Receipt</dt><dd>{attachment}</dd></dl>'
+        + f'<dl class="fact-row"><dt>Recorded policy</dt><dd>{escape(decision_label(view.decision))}</dd></dl></div></div>'
+    )
+
+
+def verification_guide(
+    kind: str,
+    *,
+    version: str,
+    decision: str,
+    html: bool,
+    view: ReportView | None = None,
+) -> str:
     profiles = {
         "runtime": "Native trust-inputs profile: approved policy, evidence signer, baseline and subject artifact identities, schedule, runtime identities, and request digest when required. The profile contains your verifier identity and private-key path.",
         "captured": "Captured trust-inputs-v2 profile: approved policy, evidence signer, complete baseline and subject run digests and request digest. The profile contains your verifier identity and private-key path.",
@@ -1193,12 +1422,20 @@ def verification_guide(kind: str, *, version: str, decision: str, html: bool) ->
             )
             + "\n"
         )
-    body = f'<header class="masthead">{_BRAND_MARK}InvarLock<span class="family">Recipient guide</span></header><h1>Verify this client package</h1><nav><a href="brief.html">Decision brief</a><a href="review.html">Full review</a><a href="verification.md">Plain-text commands</a></nav>'
+    body = (
+        _page_start(view, "verification.html", "Recipient guide")
+        if view
+        else f'<header class="masthead">{_BRAND_MARK}InvarLock<span class="family">Recipient guide</span></header>'
+    ) + "<h1>Verify this client package</h1>"
+    if view:
+        body += _verification_status(view)
+    body += '<nav><a href="brief.html">Decision brief</a><a href="review.html">Full review</a><a href="verification.md">Plain-text commands</a></nav>'
     for title, text, code in sections:
         if not title[0].isdigit():
             body += f'<details class="print-open"><summary>{escape(title)}</summary><div>{escape(text)}</div></details>'
             continue
-        body += f"<section><h2>{escape(title)}</h2>"
+        anchor = ' id="inputs"' if title.startswith("2.") else ""
+        body += f"<section{anchor}><h2>{escape(title)}</h2>"
         if title == result_heading:
             body += f'<p>{escape(recorded)}</p><dl class="outcomes">'
             body += "".join(

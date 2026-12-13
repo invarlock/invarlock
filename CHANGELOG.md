@@ -12,12 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Lead model change reports with the observed difference, uncertainty
   interval and distance to the policy limit. Keep unresolved checks visible
   and let readers expand passed checks or print them with the report.
-- Separate the owner's decision, recorded policy result and recipient
-  verification in client briefs, detailed reviews and verification guides.
-  Pair short, structured decisions with the next action. Show the scope
-  first for exceptions. Show the interval against the policy limit and
-  show which outcomes changed or stayed the same. For complete exact-match
-  comparisons with changes and up to 400 pairs, each square represents one case.
+- Give release owners a shorter decision brief with the next action,
+  scope and recipient status. Show the scope first for exceptions.
+  Keep the case distribution in the full review. The verification guide
+  separates the receipt status from the recorded policy result.
 - Surface unresolved captured results first in the terminal. Group scores
   and bounds by available width and use `--explain` for the full comparison.
   Help and verification errors point to the next command or missing inputs.
@@ -49,6 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Show matches lost and gained in client briefs for complete exact-match
   comparisons when the totals agree with the reported scores. The HTML
   brief lists up to 20 case IDs per group. Markdown shows the counts only.
+- Add a policy check page with labeled limits, uncertainty intervals and
+  links to the checks behind each result.
+- Add an interactive comparison of gained and lost literal matches in
+  captured handoffs. Inspect punctuation changes separately. Case IDs are
+  shown by default. Use `--include-scored-answers` with `report --package`
+  to include short answers cleared for sharing.
 
 ### Fixed
 

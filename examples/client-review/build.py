@@ -57,6 +57,7 @@ def build(output: Path) -> dict[str, dict[str, str]]:
                 output=destination,
                 retained_receipt=reference / "verification.receipt.json",
                 supporting_files=attachments,
+                include_scored_answers=name == "hosted-pass",
             )
         inventory[name] = json.loads(
             (destination / "original-file-hashes.json").read_text()
@@ -67,6 +68,12 @@ def build(output: Path) -> dict[str, dict[str, str]]:
         f'<h2><a href="{name}/brief.html">{escape(scenario["decision"])}</a></h2>'
         f'<nav aria-label="{escape(name)}">'
         f'<a href="{name}/brief.html">Decision brief</a>'
+        + (
+            f'<a href="{name}/changes.html">Changed answers</a>'
+            if (output / name / "changes.html").is_file()
+            else ""
+        )
+        + f'<a href="{name}/policy.html">Policy check</a>'
         f'<a href="{name}/review.html">Full review</a>'
         f'<a href="{name}/technical-report.html">Technical appendix</a>'
         f'<a href="{name}/verification.html">Verification</a>'

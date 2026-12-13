@@ -27,10 +27,15 @@ In **Service handover**, expand the gained and lost matches. The candidate
 gained 13 matches and lost 9. Both versions matched on 11 cases and missed
 on 367. The net gain of four conceals the losses.
 
-The brief shows how punctuation can change a literal match and identifies a
-case the candidate lost. The full review explains how the examples were
-selected. The builder counts matches and checks both totals against the
-saved means. It does not replay the policy.
+Open **Changed answers** and select **11** in the Gained column.
+In these 11 cases, only trailing punctuation changed. Select **7** in the
+Lost column to see where the word itself changed. The builder checks the
+match totals against the saved means. Grouping the cases leaves the recorded
+scores unchanged.
+
+The worked example opts into displaying short scored answers for the public
+handover data. Packages built with the CLI show case IDs by default.
+The loss comparison has no generated answers to compare.
 
 Both comparisons use an existing 400-passage LAMBADA subset. The thresholds
 predate measurement. The fictional owners' explanations came later and
@@ -43,11 +48,13 @@ Start with the brief and use the other files to check the reasoning.
 | File | What to look for |
 | --- | --- |
 | `brief.html` | Policy result, verification status, decision rationale and next action |
+| `changes.html` | Changed answers and highlighted differences in the service handover |
+| `policy.html` | How the interval compares with the policy limit and where to inspect each check |
 | `review.html` | Full review with examples and the author's rationale |
 | `technical-report.html` | Unresolved checks, methods and measurements, separate from the owner's restrictions |
 | `verification.html` | How to verify the original evidence with independently approved inputs |
 
-Each page has a Markdown copy. `review-context.json` contains structured
+The brief, review, technical appendix and verification instructions also have Markdown copies. `review-context.json` contains structured
 context v2. Edit `authored-scenario.json` to change the fictional context.
 The optional `summary` supplies the decision rationale.
 

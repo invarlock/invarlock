@@ -1276,6 +1276,12 @@ def report(
         help="Independent receipt expectations JSON; authenticates a retained receipt in package mode.",
         rich_help_panel="Client handoff",
     ),
+    include_scored_answers: bool = typer.Option(
+        False,
+        "--include-scored-answers",
+        help="Include short expected and scored answers in the package's changed answers page. Only use for text cleared for sharing.",
+        rich_help_panel="Client handoff",
+    ),
     retained_receipt: Path | None = typer.Option(
         None,
         "--retained-receipt",
@@ -1291,7 +1297,7 @@ def report(
 ) -> None:
     """Render EVIDENCE without changing any evidence-pack byte."""
 
-    if any(
+    if include_scored_answers or any(
         value is not None
         for value in (review_context, package, retained_receipt, receipt_expectations)
     ):
@@ -1316,6 +1322,7 @@ def report(
                 output=package,
                 retained_receipt=retained_receipt,
                 receipt_expectations=receipt_expectations,
+                include_scored_answers=include_scored_answers,
             )
         except ClientReviewError as exc:
             if json_out:

@@ -265,6 +265,16 @@ class ScoreView:
 
 
 @dataclass(frozen=True)
+class AnswerGroup:
+    """One exact-match transition. Scored text is optional and bounded."""
+
+    gained: bool
+    punctuation: bool
+    count: int
+    examples: tuple[tuple[str, tuple[str, str, str] | None], ...]
+
+
+@dataclass(frozen=True)
 class MatchChanges:
     """Counts cover all paired cases. IDs are bounded examples for local review."""
 
@@ -274,6 +284,7 @@ class MatchChanges:
     gained_ids: tuple[str, ...] = ()
     both_matched: int | None = None
     both_missed: int | None = None
+    groups: tuple[AnswerGroup, ...] = ()
 
 
 @dataclass(frozen=True)
