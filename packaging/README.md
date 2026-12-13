@@ -48,10 +48,10 @@ PASS signed evidence verified
 Decision: pass
 ```
 
-Open `invarlock-quickstart-output/evidence.html` for the report. The same
-directory holds the verification result and a new signed receipt. The demo uses
-a one-time verifier key. To repeat the check, add `--output another-check`
-with a fresh directory name.
+Open `invarlock-quickstart-output/evidence.html` to review the comparison.
+Keep `verification.receipt.json` in the same folder as the signed record of
+this check. The report does not read the receipt. The demo uses a one-time
+verifier key. To repeat it, add `--output another-check` with a fresh directory name.
 
 <details>
 <summary>Using a published wheel?</summary>

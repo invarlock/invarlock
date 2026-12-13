@@ -258,7 +258,10 @@ regardless of this setting.
 Open **Policy check** for all results, starting with unmet or unresolved
 requirements. The dot marks the estimated change, the band shows the interval
 and the solid line marks the policy limit. When available, the dashed line
-marks no change. Follow the result link to inspect the exact checks.
+marks no change. The margin compares the lower bound with a minimum or the
+upper bound with a maximum. For example, a loss increase of 9.12% with an
+upper bound of 9.806% exceeds a 5% limit by 4.806 percentage points.
+Follow the result link to inspect the exact checks.
 **Verification** separates the recorded decision from the recipient's check
 and explains how to verify with independent inputs.
 

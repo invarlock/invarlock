@@ -496,9 +496,10 @@ def _change_plot(
             labels += f'<span class="key zero" style="left:clamp(3em,{pct(interval.neutral):.4f}%,100% - 3em)">No change</span>'
     tone = "outside" if failed else "inside"
     limit_name = "Minimum" if minimum else "Maximum"
-    reference = failed.name if failed else " ".join(boundary[0])
+    reference = " ".join(boundary[0])
+    check = f' role="group" aria-label="{escape(failed.name)}"' if failed else ""
     return (
-        f'<div class="plot {tone}"><div class="labels"><b>{escape(observation)}</b>'
+        f'<div class="plot {tone}"{check}><div class="labels"><b>{escape(observation)}</b>'
         f"<span>{limit_name} {escape(boundary[1][1])}</span></div>"
         f'<div class="axis" aria-hidden="true"><i class="excluded" style="{excluded}"></i>{origin}{labels}'
         f'<i class="threshold" style="left:{cut:.4f}%"></i>'

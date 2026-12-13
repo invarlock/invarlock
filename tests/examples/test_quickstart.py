@@ -39,6 +39,9 @@ def test_quickstart_issues_a_fresh_receipt_and_report_outside_checkout(
     assert "InvarLock comparison report" in outputs["report"].read_text(
         encoding="utf-8"
     )
+    assert (
+        "Verify independently if you have not already" in outputs["report"].read_text()
+    )
     assert not output.joinpath(".verifier.private.pem").exists()
 
 
@@ -266,7 +269,12 @@ def test_quickstart_main_reports_success_and_failure(
         },
     )
     assert module.main([]) == 0
-    assert "Decision: pass" in capsys.readouterr().out
+    message = capsys.readouterr().out
+    assert "Decision: pass" in message
+    assert "Keep the signed receipt as the record of this check." in message
+    assert "The HTML report does not read the receipt." in message
+    assert message.index("receipt.json") < message.index("report.html")
+    assert "result.json" in message
 
     def rejected(**_kwargs: object) -> None:
         raise module.QuickstartError("rejected")
