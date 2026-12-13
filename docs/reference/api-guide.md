@@ -426,7 +426,12 @@ automatically. Bindings still pin the scorer's version and configuration schema.
 
 ## Request loading
 
+From `examples/` in a source checkout, load the bundled request without
+running either model.
+
 ```python
+from pathlib import Path
+
 from invarlock.engine import load_evaluation_request
 
 request = load_evaluation_request(Path("request.yaml"))
@@ -727,15 +732,18 @@ scorer authorization, and the formatting-independent profile digest. Unsafe
 paths, symlinks, duplicate JSON members, unknown fields, and missing files
 raise `TrustInputsError` before verification.
 
-Pass the captured `policy_bytes` and `verifier_signing_key_bytes` to
-`verify_evidence`; do not reopen the display paths after loading the profile.
-This keeps verification and receipt signing bound to the exact bytes that were
-accepted during the profile read:
+For a native pack in `evidence/`, keep the verifier's own profile in
+`trust/trust-inputs.json`. Pass the policy and key bytes read with that profile
+to `verify_evidence`. Reopening the display paths could read different files.
 
 ```python
+from pathlib import Path
+
+from invarlock.engine import ScorerExtensionRegistry, load_trust_inputs, verify_evidence
+
 trust = load_trust_inputs(Path("trust/trust-inputs.json"))
 verification = verify_evidence(
-    evidence_path,
+    Path("evidence"),
     policy_path=trust.policy_path,
     policy_bytes=trust.policy_bytes,
     expected_baseline_artifact=trust.expected_artifact_digests["baseline"],

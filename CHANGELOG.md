@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Show the interval bound used to calculate how far a failed comparison
   exceeded its policy limit in the decision brief, full review and policy chart.
+- Fix missing imports and paths in the Python examples for loading a request
+  and verifying a native evidence pack with a trust profile.
 
 ### Changed
 

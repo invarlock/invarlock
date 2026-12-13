@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import builtins
 import json
 import re
 import shlex
 import subprocess
+import symtable
 import sys
 import tomllib
 from pathlib import Path
@@ -724,6 +726,26 @@ def test_preflight_docs_name_current_format_and_pending_precision() -> None:
     assert "invarlock/evaluation-preflight-v2" in text
     assert "pending_execution" in text
     assert "invarlock/evaluation-preflight-v1" not in text
+
+
+def test_api_guide_examples_define_their_own_inputs_and_imports() -> None:
+    guide = _read("docs/reference/api-guide.md")
+    for block in MarkdownIt("commonmark").parse(guide):
+        if block.type != "fence" or block.info != "python":
+            continue
+        # Signature listings use type names from the surrounding reference.
+        if block.content.lstrip().startswith("def "):
+            continue
+        table = symtable.symtable(block.content, "api-guide.md", "exec")
+        missing = {
+            symbol.get_name()
+            for symbol in table.get_symbols()
+            if symbol.is_referenced()
+            and not symbol.is_imported()
+            and not symbol.is_assigned()
+            and not hasattr(builtins, symbol.get_name())
+        }
+        assert not missing, (block.map, missing)
 
 
 def test_receipt_reader_example_does_not_self_authorize_the_verifier() -> None:
