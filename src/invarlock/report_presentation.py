@@ -1411,7 +1411,7 @@ _STANDALONE_STYLE = """
   .hero .assurance .recipient-status{background:#eef6f3;border:0;padding:14px 16px}
   .hero .review-action{border:0;padding:0;margin:0 0 20px;font-size:15px}
   .hero .review-action strong{display:block;margin-bottom:4px}
-  .reading-label{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;justify-content:space-between;margin:16px 0 0}
+  .reading-label{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;justify-content:space-between;margin:16px 0 10px}
   .reading-label span{color:var(--muted);font-size:13px}
   .scores-at-a-glance{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 0;gap:12px;font-variant-numeric:tabular-nums}
   .scores-at-a-glance dt{font-size:13px;color:var(--muted)}
@@ -1480,10 +1480,20 @@ def _opening_scores(metric: MetricView) -> str:
         return f"<div><dt>{label}</dt><dd>{escape(value)}{note}</dd></div>"
 
     role = "Required" if metric.required else "Advisory"
-    return (
+    heading = (
         f'<p class="reading-label"><strong>{escape(metric.display_name)}</strong>'
         f"<span>{role} · {escape(metric.count_label)} {escape(metric.count)}</span></p>"
-        '<dl class="scores-at-a-glance">'
+    )
+    if (
+        metric.scores
+        and metric.scores.baseline is None
+        and metric.scores.candidate is None
+        and metric.interval is None
+    ):
+        return heading
+    return (
+        heading
+        + '<dl class="scores-at-a-glance">'
         + score("Baseline", metric.baseline, metric.baseline_detail)
         + score("Candidate", metric.candidate, metric.candidate_detail)
         + score("Change", metric.change)
@@ -1493,7 +1503,6 @@ def _opening_scores(metric: MetricView) -> str:
 
 def _standalone_intro(view: ReportView) -> str:
     e = escape
-    multiple_results = len(view.metrics) > 1
     parts = [
         f'<div class="report-heading"><h1>{e(view.title) if view.review else "Model change review"}</h1><p>{"Client review" if view.review else e(view.title)}</p></div>',
         f'<p class="interpretation-note">{_interpretation_note(view)}</p>'
@@ -1502,10 +1511,16 @@ def _standalone_intro(view: ReportView) -> str:
         _review_context_html(view) if view.review else "",
         f'<section class="hero {_tone(view.decision)}" aria-labelledby="decision"><div class="verdict"><p class="eyebrow">Recorded policy result</p><h2 id="decision">{e(decision_label(view.decision))}</h2>',
     ]
-    explanation = (
-        f'<p class="result-reading">{e(decision_reading(view.decision))}</p>'
-        f'<p class="decision-summary">{_summary_html(view)}</p>'
-    )
+    explanation = f'<p class="decision-summary">{_summary_html(view)}</p>'
+    if not view.summary or view.decision not in {
+        "fail",
+        "regression",
+        "insufficient_evidence",
+    }:
+        explanation = (
+            f'<p class="result-reading">{e(decision_reading(view.decision))}</p>'
+            + explanation
+        )
     if len(view.metrics) == 1:
         metric = view.metrics[0]
         boundary = _boundary_html(metric)
@@ -1534,10 +1549,6 @@ def _standalone_intro(view: ReportView) -> str:
                 f'<div class="detail-content">{explanation}</div></details>'
             )
     parts.append(explanation)
-    if multiple_results:
-        parts.append(
-            f'<div class="summary-row"><span class="pill">{len(view.metrics)} metric / scope results</span></div>'
-        )
     if view.metrics:
         parts.append(
             '<nav class="report-jumps" aria-label="Report sections">'
