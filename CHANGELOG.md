@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   They distinguish individual wrapping additions from errors that remain
   in the final sum and leave acceptance decisions unchanged.
 
+### Fixed
+
+- Reject integers outside the exact float64 range in mixed numeric
+  sequences for rounding, expert routing and capacity drop diagnostics.
+  Previously, conversion could hide a difference of one.
+
 ## [0.17.6] - 2026-12-13
 
 ### Added
