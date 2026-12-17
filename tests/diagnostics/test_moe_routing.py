@@ -155,3 +155,12 @@ def test_sparse_expert_space_and_bounded_inputs():
         moe_routing_observation(
             np.broadcast_to(0, (5_000_001, 1)), weights, ids, weights, num_experts=2
         )
+
+
+def test_mixed_routing_weights_cannot_hide_a_unit_change():
+    ids = [[0, 1]]
+    weights = [[2**53, 0.0]]
+    mixed = [[np.int64(2**53 + 1), np.uint64(0)]]
+    for left, right in ((mixed, weights), (weights, mixed)):
+        with pytest.raises(DiagnosticInputError, match="exact float64"):
+            moe_routing_observation(ids, left, ids, right, num_experts=2)

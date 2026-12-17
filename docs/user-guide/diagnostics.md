@@ -44,9 +44,15 @@ visible without silently making it acceptance policy.
 The functions accept NumPy arrays or array-like numeric inputs. They reject
 empty, nonnumeric, non-finite or oversized inputs with `DiagnosticInputError`.
 Each array can contain up to 5,000,000 values. Overflow uses integer terms.
-Routing uses integer expert IDs. Other numeric values use `float64`. The size limit is an
-allocation guard, not a promise that exact SVD or eigenvalue decomposition at the
-limit will be operationally cheap.
+Routing uses integer expert IDs. Other numeric values use `float64`. The size
+limit bounds allocations. Exact SVD or eigenvalue decomposition can still
+be expensive at that limit.
+
+For rounding inputs, routing weights, gate weights and expert output norms,
+supply integers only in the inclusive range −2^53 to 2^53. The check also
+applies to integers mixed with floats in a list or tuple. If you convert
+the input to a floating-point array first, any precision already lost
+during that conversion cannot be recovered.
 
 | Function | Required shape | Additional constraints | Result type |
 | --- | --- | --- | --- |

@@ -101,11 +101,31 @@ def _tensor_to_array_candidate(values: object) -> object:
     return candidate
 
 
+def _has_inexact_integer(candidate: object, source: npt.NDArray[Any]) -> bool:
+    limit = 1 << 53
+    if source.dtype.kind in "iu":
+        return int(source.min()) < -limit or int(source.max()) > limit
+    if isinstance(candidate, np.ndarray):
+        return False
+
+    # A mixed sequence can promote to float and round ±(2**53 + 1) to
+    # the boundary itself. Only revisit the original values near that limit.
+    if float(source.min()) > -limit and float(source.max()) < limit:
+        return False
+    for value in np.asarray(candidate, dtype=object).flat:
+        if isinstance(value, np.ndarray) and value.ndim == 0:
+            value = value.item()
+        if isinstance(value, (int, np.integer)) and abs(int(value)) > limit:
+            return True
+    return False
+
+
 def _numeric_array(
     values: object, *, label: str, exact_integers: bool = False
 ) -> npt.NDArray[np.float64]:
     try:
-        source = np.asarray(_tensor_to_array_candidate(values))
+        candidate = _tensor_to_array_candidate(values)
+        source = np.asarray(candidate)
     except DiagnosticInputError:
         raise
     except (TypeError, ValueError, OverflowError) as exc:
@@ -122,11 +142,7 @@ def _numeric_array(
         raise DiagnosticInputError(
             f"{label} exceeds the {_MAX_ELEMENTS}-element diagnostic limit"
         )
-    if (
-        exact_integers
-        and source.dtype.kind in "iu"
-        and (int(source.min()) < -(1 << 53) or int(source.max()) > 1 << 53)
-    ):
+    if exact_integers and _has_inexact_integer(candidate, source):
         raise DiagnosticInputError(f"{label} exceeds the exact float64 integer range")
     try:
         array = np.array(source, dtype=np.float64, copy=True)

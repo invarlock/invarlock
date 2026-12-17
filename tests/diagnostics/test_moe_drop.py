@@ -58,3 +58,12 @@ def test_all_kept_or_multiple_drops():
     z = moe_drop_observation([[0.2, 0.3]], [[0, 0]], expert_output_l2=[[10, 10]])
     assert z["lost_gate_mass"]["last"] == 0.5
     assert z["weighted_output_l2"]["mean"] == 5
+
+
+def test_mixed_expert_norms_reject_inexact_integers():
+    gates = [[1.0, 0.0]]
+    sent = [[0.0, 0.0]]
+    with pytest.raises(DiagnosticInputError, match="exact float64"):
+        moe_drop_observation(gates, sent, expert_output_l2=[[2**53 + 1, 0.0]])
+    result = moe_drop_observation(gates, sent, expert_output_l2=[[2**53, 0.0]])
+    assert result["weighted_output_l2"]["total"] == 2**53
