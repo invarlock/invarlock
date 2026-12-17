@@ -101,12 +101,14 @@ def _tensor_to_array_candidate(values: object) -> object:
     return candidate
 
 
-def _numeric_array(values: object, *, label: str) -> npt.NDArray[np.float64]:
+def _numeric_array(
+    values: object, *, label: str, exact_integers: bool = False
+) -> npt.NDArray[np.float64]:
     try:
         source = np.asarray(_tensor_to_array_candidate(values))
     except DiagnosticInputError:
         raise
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise DiagnosticInputError(
             f"{label} must be a numeric array or tensor"
         ) from exc
@@ -120,6 +122,12 @@ def _numeric_array(values: object, *, label: str) -> npt.NDArray[np.float64]:
         raise DiagnosticInputError(
             f"{label} exceeds the {_MAX_ELEMENTS}-element diagnostic limit"
         )
+    if (
+        exact_integers
+        and source.dtype.kind in "iu"
+        and (int(source.min()) < -(1 << 53) or int(source.max()) > 1 << 53)
+    ):
+        raise DiagnosticInputError(f"{label} exceeds the exact float64 integer range")
     try:
         array = np.array(source, dtype=np.float64, copy=True)
     except (TypeError, ValueError) as exc:
@@ -145,12 +153,16 @@ def _finite_float(value: float | np.floating[Any], *, label: str) -> float:
     return result
 
 
-def _input_sha256(array: npt.NDArray[np.float64]) -> str:
-    """Bind the exact normalized float64 material summarized by a diagnostic."""
+def _input_sha256(array: npt.NDArray[np.float64] | npt.NDArray[np.int64]) -> str:
+    """Bind the exact normalized material summarized by a diagnostic."""
 
-    little_endian = np.ascontiguousarray(array, dtype="<f8")
+    integer = array.dtype.kind == "i"
+    little_endian = np.ascontiguousarray(array, dtype="<i8" if integer else "<f8")
     header = json.dumps(
-        {"dtype": "float64-le", "shape": list(little_endian.shape)},
+        {
+            "dtype": "int64-le" if integer else "float64-le",
+            "shape": list(little_endian.shape),
+        },
         allow_nan=False,
         separators=(",", ":"),
         sort_keys=True,
@@ -386,13 +398,321 @@ def variance_observation(values: object) -> VarianceObservation:
     }
 
 
+class RoundingObservation(TypedDict):
+    format: Literal["invarlock/diagnostic-observation-v1"]
+    kind: Literal["rounding"]
+    status: Literal["observation"]
+    method: Literal["paired_float64"]
+    input_sha256: str
+    shape: list[int]
+    count: int
+    changed: int
+    mean_error: float
+    max_abs_error: float
+    rmse: float
+
+
+def rounding_observation(reference: object, rounded: object) -> RoundingObservation:
+    """Measure rounded minus reference in the same units, before any overflow.
+
+    Supply aligned values from the same operation. Differences are descriptive
+    and can include any other changes between the two supplied arrays.
+    """
+    a = _numeric_array(reference, label="rounding reference", exact_integers=True)
+    b = _numeric_array(rounded, label="rounded values", exact_integers=True)
+    if not a.ndim or a.shape != b.shape:
+        raise DiagnosticInputError("expected identical non-scalar rounding shapes")
+    inputs = hashlib.sha256(
+        f"{_input_sha256(a)}:{_input_sha256(b)}".encode()
+    ).hexdigest()
+    with np.errstate(over="ignore"):
+        error = b - a
+    scale = _finite_float(np.max(np.abs(error)), label="maximum absolute error")
+    changed = int(np.count_nonzero(error))
+    # Scaling keeps the sum and sum of squares finite for extreme magnitudes.
+    if scale:
+        error /= scale
+    return {
+        "format": _FORMAT,
+        "kind": "rounding",
+        "status": "observation",
+        "method": "paired_float64",
+        "input_sha256": inputs,
+        "shape": list(a.shape),
+        "count": int(a.size),
+        "changed": changed,
+        "mean_error": float(error.mean()) * scale,
+        "max_abs_error": scale,
+        "rmse": math.sqrt(float(np.mean(error * error))) * scale,
+    }
+
+
+class OverflowObservation(TypedDict):
+    format: Literal["invarlock/diagnostic-observation-v1"]
+    kind: Literal["overflow"]
+    status: Literal["observation"]
+    method: Literal["signed_wrapping_add"]
+    input_sha256: str
+    shape: list[int]
+    bits: int
+    additions: int
+    accumulators: int
+    overflow_additions: int
+    overflow_rate: float
+    net_wrapped: int
+    net_wrap_rate: float
+
+
+def _wrap_counts(terms: npt.NDArray[np.int64], bits: int) -> tuple[int, int]:
+    steps = terms.shape[-1]
+    max_term = max(abs(int(terms.min())), abs(int(terms.max())))
+    if bits < 64 and steps * max_term < 1 << 63:
+        # A wrap occurs exactly when the signed modulus quotient changes.
+        # Extract the rounding bit separately so adding the bias cannot overflow.
+        prefix = terms.cumsum(axis=-1, dtype=np.int64)
+        turns = (prefix >> bits) + ((prefix >> (bits - 1)) & 1)
+        count = np.count_nonzero(turns[..., 0]) + np.count_nonzero(
+            turns[..., 1:] != turns[..., :-1]
+        )
+        return int(count), int(np.count_nonzero(turns[..., -1]))
+
+    # Use arbitrary-precision prefixes when int64 itself might wrap.
+    half = 1 << (bits - 1)
+    crossings = net = 0
+    for row in terms.reshape(-1, steps):
+        total = previous = 0
+        for term in row:
+            total += int(term)
+            quotient = (total + half) >> bits
+            crossings += quotient != previous
+            previous = quotient
+        net += previous != 0
+    return crossings, net
+
+
+def overflow_observation(terms: object, *, bits: int) -> OverflowObservation:
+    """Observe zero-initialized signed wrapping sums along the last axis.
+
+    Inputs are pre-addition integer terms in accumulator units. Each overflowing
+    addition counts once even if it crosses several moduli. Net counts compare
+    each final wrapped state with its exact sum.
+    """
+    if type(bits) is not int or not 2 <= bits <= 64:
+        raise DiagnosticInputError(
+            "signed accumulator bits must be an integer from 2 to 64"
+        )
+    try:
+        source = np.asarray(_tensor_to_array_candidate(terms))
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise DiagnosticInputError("expected an array of integer terms") from exc
+    if not source.ndim or not 0 < source.size <= _MAX_ELEMENTS:
+        raise DiagnosticInputError(
+            f"expected non-scalar input of 1 to {_MAX_ELEMENTS} terms"
+        )
+    if source.dtype.kind not in "iu" or int(source.max()) >= 1 << 63:
+        raise DiagnosticInputError("all terms must be integers representable as int64")
+    values = np.array(source, dtype=np.int64, copy=True)
+    crossings, net = _wrap_counts(values, bits)
+    additions = int(values.size)
+    cells = additions // values.shape[-1]
+    inputs = hashlib.sha256(f"{bits}:{_input_sha256(values)}".encode()).hexdigest()
+    return {
+        "format": _FORMAT,
+        "kind": "overflow",
+        "status": "observation",
+        "method": "signed_wrapping_add",
+        "input_sha256": inputs,
+        "shape": list(values.shape),
+        "bits": bits,
+        "additions": additions,
+        "accumulators": cells,
+        "overflow_additions": crossings,
+        "overflow_rate": crossings / additions,
+        "net_wrapped": net,
+        "net_wrap_rate": net / cells,
+    }
+
+
+class MoeRoutingObservation(TypedDict):
+    format: Literal["invarlock/diagnostic-observation-v1"]
+    kind: Literal["moe_routing"]
+    status: Literal["observation"]
+    method: Literal["aligned_token_expert_weights"]
+    input_sha256: str
+    tokens: int
+    num_experts: int
+    capacity: int | None
+    reference_assignments: int
+    subject_assignments: int
+    removed_assignments: int
+    added_assignments: int
+    missing_fraction: float | None
+    last_token_missing_fraction: float | None
+    changed_assignment_tokens: int
+    weight_only_tokens: int
+    mean_weight_l1: float
+    max_weight_l1: float
+    last_token_weight_l1: float
+    reference_unrouted_tokens: int
+    subject_unrouted_tokens: int
+    newly_unrouted_tokens: int
+    expert_load_l1: int
+    reference_max_load: int
+    subject_max_load: int
+    reference_excess_assignments: int | None
+    subject_excess_assignments: int | None
+
+
+def _routes(
+    ids: object, weights: object, num_experts: int, label: str
+) -> tuple[
+    npt.NDArray[np.int64], npt.NDArray[np.float64], npt.NDArray[np.int64], int, str
+]:
+    try:
+        raw = np.asarray(_tensor_to_array_candidate(ids))
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise DiagnosticInputError(f"invalid {label} expert IDs") from exc
+    if (
+        raw.ndim != 2
+        or not 0 < raw.size <= _MAX_ELEMENTS
+        or raw.dtype.kind not in "iu"
+        or int(raw.min()) < -1
+        or int(raw.max()) >= num_experts
+    ):
+        raise DiagnosticInputError(
+            f"expected a bounded integer {label} token by slot matrix with valid expert IDs"
+        )
+    experts = np.asarray(raw, dtype=np.int64)
+    gates = _numeric_array(
+        weights, label=f"{label} routing weights", exact_integers=True
+    )
+    if (
+        gates.shape != experts.shape
+        or np.any(gates < 0)
+        or np.any((experts < 0) & (gates != 0))
+    ):
+        raise DiagnosticInputError(
+            f"expected matching nonnegative {label} weights and zero weight for padding"
+        )
+    # Encode only positive assignments. The limits on tokens and expert
+    # count keep every key within int64 without allocating tokens x experts.
+    rows, slots = np.nonzero(gates)
+    active = experts[rows, slots]
+    keys = rows.astype(np.int64) * num_experts + active
+    loads = np.bincount(active, minlength=num_experts).astype(np.int64, copy=False)
+    return (
+        keys,
+        gates[rows, slots],
+        loads,
+        len(gates),
+        f"{_input_sha256(experts)}:{_input_sha256(gates)}",
+    )
+
+
+def moe_routing_observation(
+    reference_ids: object,
+    reference_weights: object,
+    subject_ids: object,
+    subject_weights: object,
+    *,
+    num_experts: int,
+    capacity: int | None = None,
+) -> MoeRoutingObservation:
+    """Compare sparse expert deliveries for one aligned, unpadded token group.
+
+    Each side supplies token-by-slot integer IDs and nonnegative weights.
+    Positive slots must be unique by expert within a token. Zero weights
+    are inactive, including optional -1 padding. Slot widths may differ.
+    Capacity measures excess active assignments per expert in this group.
+    """
+    if type(num_experts) is not int or not 1 <= num_experts <= _MAX_ELEMENTS:
+        raise DiagnosticInputError(
+            f"num_experts must be an integer from 1 to {_MAX_ELEMENTS}"
+        )
+    if capacity is not None and (
+        type(capacity) is not int or not 0 <= capacity < 1 << 63
+    ):
+        raise DiagnosticInputError("capacity must be a nonnegative int64")
+    a, wa, left, tokens, ha = _routes(
+        reference_ids, reference_weights, num_experts, "reference"
+    )
+    b, wb, right, count, hb = _routes(
+        subject_ids, subject_weights, num_experts, "subject"
+    )
+    if tokens != count:
+        raise DiagnosticInputError("expected the same number of aligned tokens")
+    both, inverse = np.unique(np.concatenate((a, b)), return_inverse=True)
+    ix, iy = inverse[: len(a)], inverse[len(a) :]
+    size = len(both)
+    if np.any(np.bincount(ix) > 1) or np.any(np.bincount(iy) > 1):
+        raise DiagnosticInputError("duplicate active expert for one token")
+    x = np.zeros(size, dtype=np.float64)
+    y = np.zeros(size, dtype=np.float64)
+    x[ix], y[iy] = wa, wb
+    # The sorted keys also fix summation order across slot permutations.
+    row = both // num_experts
+    reference = np.bincount(row[x > 0], minlength=tokens)
+    subject = np.bincount(row[y > 0], minlength=tokens)
+    removed = np.bincount(row[y == 0], minlength=tokens)
+    added = np.bincount(row[x == 0], minlength=tokens)
+    changed = (removed + added) > 0
+    with np.errstate(over="ignore"):
+        drift = np.bincount(row, weights=np.abs(x - y), minlength=tokens)
+    maximum = _finite_float(drift.max(), label="maximum token routing drift")
+    missing = int(removed.sum())
+    digest = hashlib.sha256(f"{num_experts}:{capacity}:{ha}:{hb}".encode()).hexdigest()
+
+    def excess(loads: npt.NDArray[np.int64]) -> int | None:
+        return None if capacity is None else int(np.maximum(loads - capacity, 0).sum())
+
+    return {
+        "format": _FORMAT,
+        "kind": "moe_routing",
+        "status": "observation",
+        "method": "aligned_token_expert_weights",
+        "input_sha256": digest,
+        "tokens": tokens,
+        "num_experts": num_experts,
+        "capacity": capacity,
+        "reference_assignments": len(a),
+        "subject_assignments": len(b),
+        "removed_assignments": missing,
+        "added_assignments": int(added.sum()),
+        "missing_fraction": missing / len(a) if len(a) else None,
+        "last_token_missing_fraction": int(removed[-1]) / int(reference[-1])
+        if reference[-1]
+        else None,
+        "changed_assignment_tokens": int(changed.sum()),
+        "weight_only_tokens": int(np.count_nonzero(~changed & (drift > 0))),
+        "mean_weight_l1": float(np.mean(drift / maximum)) * maximum if maximum else 0.0,
+        "max_weight_l1": maximum,
+        "last_token_weight_l1": float(drift[-1]),
+        "reference_unrouted_tokens": int(np.count_nonzero(reference == 0)),
+        "subject_unrouted_tokens": int(np.count_nonzero(subject == 0)),
+        "newly_unrouted_tokens": int(
+            np.count_nonzero((reference > 0) & (subject == 0))
+        ),
+        "expert_load_l1": int(np.abs(left - right).sum()),
+        "reference_max_load": int(left.max()),
+        "subject_max_load": int(right.max()),
+        "reference_excess_assignments": excess(left),
+        "subject_excess_assignments": excess(right),
+    }
+
+
 __all__ = [
     "canonical_observation_bytes",
     "DiagnosticInputError",
+    "MoeRoutingObservation",
+    "OverflowObservation",
     "RmtObservation",
+    "RoundingObservation",
     "SpectralObservation",
     "VarianceObservation",
+    "moe_routing_observation",
+    "overflow_observation",
     "rmt_observation",
+    "rounding_observation",
     "spectral_observation",
     "variance_observation",
 ]

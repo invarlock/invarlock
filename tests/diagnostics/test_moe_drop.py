@@ -1,0 +1,60 @@
+import numpy as np
+import pytest
+
+from invarlock.diagnostics import (
+    DiagnosticInputError,
+    canonical_observation_bytes,
+    moe_drop_observation,
+)
+
+
+def test_drop_only_mass_and_magnitude():
+    before = [[0.5, 0.25], [0.0, 0.75]]
+    after = [[0.5, 0.0], [0.0, 0.0]]
+    obs = moe_drop_observation(before, after, expert_output_l2=[[100, 4], [0, 2]])
+    assert obs["dropped_assignments"] == 2
+    assert obs["lost_gate_mass"] == {
+        "total": 1,
+        "mean": 0.5,
+        "maximum": 0.75,
+        "last": 0.75,
+    }
+    assert obs["dropped_output_l2"] == {"total": 6, "mean": 3, "maximum": 4, "last": 2}
+    assert obs["weighted_output_l2"] == {
+        "total": 2.5,
+        "mean": 1.25,
+        "maximum": 1.5,
+        "last": 1.5,
+    }
+    assert canonical_observation_bytes(obs).endswith(b"\n")
+    missing = moe_drop_observation(before, after)
+    assert missing["lost_gate_mass"] == obs["lost_gate_mass"]
+    assert missing["weighted_output_l2"] is missing["dropped_output_l2"] is None
+    assert missing["input_sha256"] != obs["input_sha256"]
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "c"),
+    [
+        ([1], [1], None),
+        ([[0.5]], [[0.3]], None),
+        ([[1]], [[0, 1]], None),
+        ([[-1]], [[0]], None),
+        ([[1.1]], [[0]], None),
+        ([[1]], [[0]], [[-1]]),
+        ([[1]], [[0]], [[np.nan]]),
+        ([[1]], [[0]], [[1, 2]]),
+        ([[0.5, 0.5]], [[0, 0]], [[1e308, 1e308]]),
+    ],
+)
+def test_invalid_drop(a, b, c):
+    with pytest.raises(DiagnosticInputError):
+        moe_drop_observation(a, b, expert_output_l2=c)
+
+
+def test_all_kept_or_multiple_drops():
+    z = moe_drop_observation([[0, 0.5]], [[0, 0.5]], expert_output_l2=[[0, 20]])
+    assert z["dropped_assignments"] == z["weighted_output_l2"]["total"] == 0
+    z = moe_drop_observation([[0.2, 0.3]], [[0, 0]], expert_output_l2=[[10, 10]])
+    assert z["lost_gate_mass"]["last"] == 0.5
+    assert z["weighted_output_l2"]["mean"] == 5

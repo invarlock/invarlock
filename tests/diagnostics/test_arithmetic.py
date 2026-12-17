@@ -1,0 +1,97 @@
+import math
+
+import numpy as np
+import pytest
+
+from invarlock.diagnostics import (
+    DiagnosticInputError,
+    canonical_observation_bytes,
+    overflow_observation,
+    rounding_observation,
+)
+
+
+def test_rounding_measures_paired_errors_and_binds_both_arrays():
+    ref = [[1.25, -1.5], [0.0, 2.0]]
+    rounded = [[1, -2], [0, 2]]
+    result = rounding_observation(ref, rounded)
+    assert result["kind"] == "rounding" and result["status"] == "observation"
+    assert result["count"] == 4 and result["changed"] == 2
+    assert result["shape"] == [2, 2]
+    assert result["max_abs_error"] == 0.5
+    assert result["rmse"] == pytest.approx(math.sqrt(0.3125 / 4))
+    assert result["mean_error"] == -0.1875
+    exact = rounding_observation(ref, ref)
+    assert exact["rmse"] == exact["changed"] == 0
+    assert exact["input_sha256"] != result["input_sha256"]
+    assert rounding_observation(rounded, ref)["input_sha256"] != result["input_sha256"]
+    assert canonical_observation_bytes(result) == canonical_observation_bytes(
+        rounding_observation(np.array(ref, dtype=">f4"), rounded)
+    )
+
+
+def test_overflow_distinguishes_wrapping_adds_from_final_overflow():
+    # First two rows cross a boundary twice and return. Third crosses
+    # several moduli in a single addition. Last stays in range.
+    terms = [[127, 1, -1], [-128, -1, 1], [800, 0, 0], [-128, 127, 0]]
+    result = overflow_observation(terms, bits=8)
+    assert result["kind"] == "overflow" and result["status"] == "observation"
+    assert result["additions"] == 12 and result["accumulators"] == 4
+    assert result["overflow_additions"] == 5
+    assert result["overflow_rate"] == 5 / 12
+    assert result["net_wrapped"] == 1 and result["net_wrap_rate"] == 0.25
+    wide = overflow_observation(terms, bits=16)
+    assert wide["overflow_additions"] == wide["net_wrapped"] == 0
+    assert wide["input_sha256"] != result["input_sha256"]
+    assert overflow_observation(np.array(terms, dtype=">i4"), bits=8) == result
+
+
+def test_integer_prefixes_do_not_wrap_in_the_observer():
+    x = 2**63 - 1
+    assert overflow_observation([x, 1, -1], bits=64)["overflow_additions"] == 2
+    assert overflow_observation([-(2**63), -1], bits=64)["net_wrapped"] == 1
+    assert (
+        overflow_observation([2**53 + 1, -(2**53)], bits=8)["input_sha256"]
+        != (overflow_observation([2**53, -(2**53)], bits=8)["input_sha256"])
+    )
+
+
+@pytest.mark.parametrize("bits", [True, 1, 65, 8.0])
+def test_reject_invalid_width(bits):
+    with pytest.raises(DiagnosticInputError):
+        overflow_observation([1], bits=bits)
+
+
+@pytest.mark.parametrize("terms", [[], 1, [True], [1.5], [2**63], [[1], [1, 2]]])
+def test_overflow_requires_signed_representable_terms(terms):
+    with pytest.raises(DiagnosticInputError):
+        overflow_observation(terms, bits=8)
+
+
+def test_rounding_validation_and_extreme_scales():
+    for a, b in (([1], [1, 2]), (1, 1), ([np.nan], [0]), ([1e308], [-1e308])):
+        with pytest.raises(DiagnosticInputError):
+            rounding_observation(a, b)
+    for value in (1e-250, 1e250):
+        assert rounding_observation([value], [0])["rmse"] == value
+
+
+def test_no_rounding_from_automatic_float_coercion():
+    with pytest.raises(DiagnosticInputError, match="exact float64"):
+        rounding_observation([2**53], [2**53 + 1])
+
+
+@pytest.mark.parametrize("bits", [2, 8, 16, 32, 63, 64])
+def test_against_exact_stepwise_recurrence(bits):
+    rows = np.random.default_rng(171).integers(-70000, 70001, (15, 3, 22))
+    result = overflow_observation(rows, bits=bits)
+    half = 2 ** (bits - 1)
+    count = net = 0
+    for seq in rows.reshape(-1, 22).tolist():
+        state = 0
+        for x in seq:
+            raw = state + x
+            state = (raw + half) % (2 * half) - half
+            count += state != raw
+        net += state != sum(seq)
+    assert result["overflow_additions"] == count and result["net_wrapped"] == net

@@ -71,6 +71,9 @@ def test_record_mapping_uses_the_original_case_and_run():
         "relative_change =",
         "def correlation(",
         "observation = variance_observation(",
+        "drops = moe_drop_observation(",
+        "routing = moe_routing_observation(",
+        "rounding = rounding_observation(",
         "canonical_observation_bytes(",
     ],
 )

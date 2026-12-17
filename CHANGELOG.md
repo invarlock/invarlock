@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Measure lost gate mass and optionally the raw and gate-weighted output
+  magnitudes of experts rejected during capacity admission.
+
+- Compare mixture-of-experts routing by token and expert ID. The optional
+  observation reports changes in assignment, gate weight and expert load,
+  including tokens that lose every expert and assignments over capacity.
+
+- Add optional rounding error and signed accumulator overflow observations.
+  They distinguish individual wrapping additions from errors that remain
+  in the final sum and leave acceptance decisions unchanged.
+
 ## [0.17.6] - 2026-12-13
 
 ### Added
