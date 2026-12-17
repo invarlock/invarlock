@@ -19,11 +19,15 @@ def test_diagnostics_are_a_core_optional_feature() -> None:
     assert not (REPO_ROOT / "addins").exists()
 
 
-def test_public_api_is_closed_to_three_observations_and_one_input_error() -> None:
+def test_public_api_is_closed_to_seven_observations_and_one_input_error() -> None:
     assert diagnostics.__all__ == [
         "DiagnosticInputError",
         "canonical_observation_bytes",
+        "moe_drop_observation",
+        "moe_routing_observation",
+        "overflow_observation",
         "rmt_observation",
+        "rounding_observation",
         "spectral_observation",
         "variance_observation",
     ]
@@ -72,6 +76,7 @@ assert len(attempts) == len(diagnostics.__all__)
 
 
 def test_star_import_exposes_the_original_diagnostic_objects() -> None:
+    import invarlock.diagnostics.moe_drop as moe_drop
     import invarlock.diagnostics.observations as observations
 
     exported: dict[str, object] = {}
@@ -79,4 +84,6 @@ def test_star_import_exposes_the_original_diagnostic_objects() -> None:
 
     assert set(exported) - {"__builtins__"} == set(diagnostics.__all__)
     for name in diagnostics.__all__:
-        assert exported[name] is getattr(observations, name)
+        assert exported[name] is getattr(
+            moe_drop if name == "moe_drop_observation" else observations, name
+        )

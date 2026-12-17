@@ -41,9 +41,10 @@ visible without silently making it acceptance policy.
 
 ## Available observations
 
-All three functions accept NumPy arrays or array-like numeric input, convert it
-to `float64`, and reject empty, nonnumeric, non-finite, or oversized input with
-`DiagnosticInputError`. The shared upper bound is 5,000,000 values. This is an
+The functions accept NumPy arrays or array-like numeric inputs. They reject
+empty, nonnumeric, non-finite or oversized inputs with `DiagnosticInputError`.
+Each array can contain up to 5,000,000 values. Overflow uses integer terms.
+Routing uses integer expert IDs. Other numeric values use `float64`. The size limit is an
 allocation guard, not a promise that exact SVD or eigenvalue decomposition at the
 limit will be operationally cheap.
 
@@ -52,6 +53,10 @@ limit will be operationally cheap.
 | `spectral_observation` | Exactly two dimensions | At least one row and column | `SpectralObservation` |
 | `rmt_observation` | Exactly two dimensions | At least two rows and one varying column; constant columns are reported and excluded | `RmtObservation` |
 | `variance_observation` | One or more dimensions | At least one value; scalar/zero-dimensional input is rejected; singleton input reports population variance `0.0` and sample variance `null` | `VarianceObservation` |
+| `moe_drop_observation` | Gates before and after admission, optional expert output norms | Same token, slot and expert order | `MoeDropObservation` |
+| `moe_routing_observation` | Paired token by slot matrices of expert IDs and weights | Matching token order and expert identities | `MoeRoutingObservation` |
+| `rounding_observation` | Two matching arrays with one or more dimensions | Same units and ordering, integer inputs within ±2^53 | `RoundingObservation` |
+| `overflow_observation` | One or more dimensions, additions on the last axis | Integer terms that fit `int64`, signed accumulator width from 2 to 64 bits | `OverflowObservation` |
 
 Catch `DiagnosticInputError` when a caller needs to distinguish an invalid
 investigation input from an unexpected implementation failure:
@@ -235,6 +240,139 @@ assert observation["status"] == "observation"
 Choose the population or sample interpretation before comparing outputs. A
 variance change alone does not identify its cause and is not an InvarLock
 policy failure.
+
+### Compare mixture-of-experts routing
+
+Use `moe_routing_observation` on paired dispatch records from one layer.
+Supply one row per real token in the same order on both sides. Remove
+padded tokens first. Expert IDs must identify the same experts across
+both records, even if the implementation reordered its storage.
+
+Each row contains the selected expert IDs and their effective weights.
+Different slot counts are allowed. A zero weight is inactive. For an
+unused slot you may pair ID `-1` with weight zero. Other IDs must be
+integers from zero through `num_experts - 1`. Active IDs must be unique
+within a row. Weights are finite and nonnegative. The observation
+preserves their scale, including partial losses without renormalization.
+
+```python
+from invarlock.diagnostics import moe_routing_observation
+
+routing = moe_routing_observation(
+    reference_ids=[[0, 1], [0, 1], [1, -1]],
+    reference_weights=[[0.75, 0.25], [0.5, 0.5], [1.0, 0.0]],
+    subject_ids=[[1, 0], [0, 1], [-1, -1]],
+    subject_weights=[[0.25, 0.75], [0.25, 0.75], [0.0, 0.0]],
+    num_experts=2,
+    capacity=2,
+)
+assert routing["changed_assignment_tokens"] == 1
+assert routing["weight_only_tokens"] == 1
+assert routing["newly_unrouted_tokens"] == 1
+assert routing["reference_excess_assignments"] == 1
+assert routing["subject_excess_assignments"] == 0
+assert routing["last_token_weight_l1"] == 1.0
+```
+
+The first token merely changes slot order. The second keeps both experts
+with new weights. The third loses its only active expert. Interpret the
+result using these distinctions.
+
+- `removed_assignments` and `added_assignments` count token and expert
+  pairs. A replacement counts once in each direction. `missing_fraction`
+  divides removals by active reference assignments. The final row has
+  its own fraction. A fraction is `null` when its denominator is zero.
+- Weight distances sum absolute changes over aligned expert IDs per
+  token, with absent weights treated as zero. The result gives the
+  mean, maximum and final token distance. Comparisons use exact
+  differences after conversion to float64.
+- A token with no active expert has no positive gate weight. `newly_unrouted_tokens`
+  counts only rows that previously had a contribution.
+- Expert load counts active assignments. `expert_load_l1` sums absolute
+  load changes across experts. Each side also reports its peak load.
+  For one capacity group, pass the nonnegative integer limit per expert.
+  Each side then reports the sum of counts above the limit. With no
+  capacity these fields are `null`. A final trace alone cannot reveal
+  whether missing assignments were dropped for capacity reasons.
+
+The input digest binds all four normalized arrays in supplied order,
+the expert count and capacity. A harmless slot permutation can change
+the digest while preserving all routing measurements. The observer
+accepts up to 5,000,000 experts and uses sparse assignment keys. Keep
+the layer, token order, expert mapping and capacity group with the
+inputs. Compare output quality separately through paired evaluation.
+
+### Measure capacity drops
+
+Capture one layer immediately before and after admission. Keep the same
+token and expert slot order, omit padding and record rejected slots as
+zero before any renormalization. Each retained weight must be unchanged.
+Supply gates in [0, 1]. The observer preserves the model's gate scale.
+
+```python
+from invarlock.diagnostics import moe_drop_observation
+
+drops = moe_drop_observation(
+    [[0.75, 0.25], [0.5, 0.5]],
+    [[0.75, 0.0], [0.5, 0.5]],
+    expert_output_l2=[[0, 4], [0, 0]],
+)
+assert drops["lost_gate_mass"]["total"] == 0.25
+assert drops["dropped_output_l2"]["total"] == 4.0
+assert drops["weighted_output_l2"]["total"] == 1.0
+```
+
+For each token the observer sums rejected weights, rejected expert output
+norms and the products of weights and norms. Each summary gives the total,
+mean, maximum and final token value. The weighted sum bounds the norm of
+the missing contribution before rounding because vectors can cancel.
+
+For output magnitudes, evaluate the rejected experts separately on the
+same hidden states. Pass their L2 norms before gating. Retained slots may
+contain zero. Omit `expert_output_l2` to avoid this extra inference work.
+Both output summaries then return `None`. These measurements describe a
+local drop. Check downstream loss separately.
+
+### Rounding error and signed overflow
+
+Keep the values before and after rounding in the same units. Measure them
+before accumulation so an overflow cannot dominate the rounding error.
+For example, the following multiplication outputs use a grid with four
+fractional bits. Each row feeds a separate 8-bit accumulator.
+
+```python
+import numpy as np
+from invarlock.diagnostics import overflow_observation, rounding_observation
+
+products = np.array([[7.93, 0.06, -0.06], [0.5, 0.25, -0.5]])
+terms = np.rint(products * 16).astype(np.int64)
+rounding = rounding_observation(products, terms / 16)
+overflow = overflow_observation(terms, bits=8)
+assert rounding["changed"] == 3
+assert 0 < rounding["rmse"] < 1 / 32
+assert overflow["overflow_additions"] == 2
+assert overflow["net_wrapped"] == 0
+```
+
+`rounding_observation` reports the count of changed values, signed mean
+error (rounded minus reference), maximum absolute error and root mean square
+error. The input digest covers both normalized arrays in order. The caller
+chooses the reference and rounding rule. Differences can also reflect any
+other changes between the supplied arrays.
+
+`overflow_observation` starts each sum at zero and measures signed
+two's complement wraparound. Supply the integer increments in accumulator
+units before each addition. In the first row above, adding 1 to 127 gives
+−128. Adding −1 brings the accumulator back to 127. Both additions overflow
+even though the final result agrees with the exact sum.
+
+`overflow_rate` divides overflowing additions by all additions, counting a
+single addition once even when it crosses several boundaries. `net_wrap_rate`
+divides the number of final sums that differ from their exact sums by the
+number of accumulators. The digest covers the normalized terms and bit width.
+Use this observation only for wrapping arithmetic. Saturating addition,
+clipping and floating-point overflow have different behavior. A final output
+tensor alone cannot reconstruct the addition sequence.
 
 ## Validate an observation
 

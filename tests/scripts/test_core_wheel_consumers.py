@@ -113,7 +113,9 @@ def test_optional_consumers_run_from_clean_installed_environment(monkeypatch):
     assert all(not cwd.exists() for _, cwd in calls)
 
 
-@pytest.mark.parametrize("failure_kind", [None, "spectral", "rmt", "variance"])
+@pytest.mark.parametrize(
+    "failure_kind", [None, "spectral", "rmt", "variance", "moe_routing", "moe_drop"]
+)
 def test_optional_probe_exercises_each_diagnostic(monkeypatch, failure_kind):
     import invarlock.diagnostics as diagnostics
 
@@ -126,8 +128,8 @@ def test_optional_probe_exercises_each_diagnostic(monkeypatch, failure_kind):
     if failure_kind is not None:
         original = getattr(diagnostics, f"{failure_kind}_observation")
 
-        def incorrect(values):
-            return {**original(values), "status": "incorrect"}
+        def incorrect(*args, **kwargs):
+            return {**original(*args, **kwargs), "status": "incorrect"}
 
         monkeypatch.setattr(diagnostics, f"{failure_kind}_observation", incorrect)
     if failure_kind is None:
