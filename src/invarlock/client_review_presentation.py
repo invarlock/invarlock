@@ -1193,10 +1193,15 @@ def _page_end() -> str:
 def answer_page(view: ReportView, changes: MatchChanges) -> str:
     from invarlock.client_review_answers import ANSWER_STYLE, answer_matrix
 
+    regression = any(
+        metric.decision == "regression" and metric.match_changes == changes
+        for metric in view.metrics
+    )
+
     return _document(
         "Changed answers · " + view.title,
         _page_start(view, "changes.html", "Changed answers")
-        + answer_matrix(changes)
+        + answer_matrix(changes, regression=regression)
         + _page_end(),
         style=ANSWER_STYLE,
     )

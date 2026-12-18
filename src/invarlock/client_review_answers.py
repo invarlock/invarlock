@@ -98,20 +98,23 @@ def _examples(group: AnswerGroup, label: str, *, show_text: bool, prefix: str) -
     )
 
 
-def _finding(changes: MatchChanges) -> str:
-    for group in changes.groups:
-        if group.punctuation and group.count:
-            n = changes.gained if group.gained else changes.lost
-            name = (
-                ("gain" if n == 1 else "gains")
-                if group.gained
-                else ("loss" if n == 1 else "losses")
-            )
-            return f"In <em>{group.count:,} of {n:,} {name}</em>, only punctuation changed."
+def _finding(changes: MatchChanges, focus: AnswerGroup) -> str:
+    if not focus.gained and changes.lost == 1:
+        return (
+            "Only punctuation changed in the one lost match."
+            if focus.punctuation
+            else "The candidate lost one match."
+        )
+    if focus.punctuation:
+        n = changes.gained if focus.gained else changes.lost
+        name = ("gain" if n == 1 else "gains") if focus.gained else "losses"
+        return f"In <em>{focus.count:,} of {n:,} {name}</em>, only punctuation changed."
+    if not focus.gained:
+        return f"Other changes accounted for <em>{focus.count:,} of {changes.lost:,} losses</em>."
     return "Which answers changed match status?"
 
 
-def answer_matrix(changes: MatchChanges) -> str:
+def answer_matrix(changes: MatchChanges, *, regression: bool = False) -> str:
     """All literal metrics use the same records. Render the partition only once."""
     kept, missed = changes.both_matched, changes.both_missed
     assert kept is not None and missed is not None
@@ -124,6 +127,11 @@ def answer_matrix(changes: MatchChanges) -> str:
     if len(prefix) < 6 or not all(key.removeprefix(prefix).isdecimal() for key in keys):
         prefix = ""
     groups = {(g.punctuation, g.gained): g for g in changes.groups}
+    # A policy can reject a result even when the candidate gained matches.
+    if changes.lost and (regression or changes.lost > changes.gained):
+        focus = max((groups[True, False], groups[False, False]), key=lambda g: g.count)
+    else:
+        focus = next(group for group in changes.groups if group.count)
     body: list[str] = []
     panels: list[str] = []
     for punct, kind in ((True, "Punctuation only"), (False, "Other changes")):
@@ -135,7 +143,7 @@ def answer_matrix(changes: MatchChanges) -> str:
                 continue
             key = ("p" if punct else "w") + outcome[0]
             label = f"{kind} · {group.count:,} {outcome}"
-            checked = "" if panels else " checked"
+            checked = " checked" if group is focus else ""
             body.append(
                 f'<td><input type="radio" name="group" id="{key}" aria-label="{label}" '
                 f'aria-controls="rows-{key}"{checked}><label for="{key}">{group.count:,}</label></td>'
@@ -152,7 +160,7 @@ def answer_matrix(changes: MatchChanges) -> str:
     if prefix:
         note += f" Case IDs share the prefix <code>{escape(prefix)}</code>."
     return (
-        f'<h1>{_finding(changes)}</h1><p class="lead">Exact matches went from {kept + changes.lost:,} to {kept + changes.gained:,} out of {total:,}.</p>'
+        f'<h1>{_finding(changes, focus)}</h1><p class="lead">Exact matches went from {kept + changes.lost:,} to {kept + changes.gained:,} out of {total:,}.</p>'
         '<div class="answers"><section><h2>Changes in exact matches</h2>'
         '<p class="screen-only">Choose a count to inspect the cases.</p>'
         '<table class="matrix" aria-label="Changed matches"><thead><tr><th scope="col">Difference</th>'

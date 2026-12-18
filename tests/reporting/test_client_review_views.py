@@ -160,19 +160,26 @@ def test_empty_one_sided_and_long_answers_keep_the_recorded_counts():
             .metrics[0]
             .match_changes
         )
-        assert changes and changes.lost == len(rows)
+        assert changes and changes.lost + changes.gained == len(rows)
         return answer_matrix(changes)
 
     result = page()
     assert "First 20 of 25 cases" in result
-    assert "Which answers changed match status?" in result
+    assert "25 of 25 losses" in result
     assert result.count('type="radio"') == 1 and 'id="wl"' in result
     assert "<script>" not in result and "&lt;script&gt;" in result
     assert "&lt;row00&gt;" in result and "<row00>" not in result
     assert "<bdi></bdi>" in result and "Scored text omitted for length" in result
     assert "hidden" not in result
     inputs["subject"]["records"][0]["output"] = "<word>?”"
-    assert "1 of 25 losses" in page()
+    assert "24 of 25 losses" in page()
+
+    inputs["subject"]["records"][0]["output"] = ""
+    inputs["baseline"], inputs["subject"] = inputs["subject"], inputs["baseline"]
+    inputs["report"]["metrics"][0].update(baseline_mean=0, subject_mean=1)
+    gained = page()
+    assert "Which answers changed match status?" in gained
+    assert 'aria-controls="rows-wg" checked>' in gained
 
 
 def test_policy_view_preserves_order_scope_and_unavailable_results():
@@ -235,3 +242,57 @@ def test_sharing_warning_follows_the_evidence_not_the_answer_display(tmp_path, r
             message = " ".join(text.split())
             assert "handoff.zip contains the original evidence" in message
             assert "authorized recipients" in message
+
+
+@pytest.mark.parametrize(
+    "decision,gains,punctuation,other,selected,finding",
+    [
+        ("regression", 13, 13, 7, "pl", "13 of 20 losses"),
+        ("regression", 13, 2, 18, "wl", "18 of 20 losses"),
+        ("regression", 3, 0, 1, "wl", "The candidate lost one match."),
+        (
+            "regression",
+            1,
+            1,
+            0,
+            "pl",
+            "Only punctuation changed in the one lost match.",
+        ),
+        ("regression", 1, 1, 1, "pl", "1 of 2 losses"),
+        ("regression", 1, 0, 0, "pg", "1 of 1 gain"),
+        ("pass", 13, 2, 7, "pg", "13 of 13 gains"),
+        ("pass", 1, 0, 2, "wl", "2 of 2 losses"),
+    ],
+)
+def test_changed_answers_focus_on_relevant_examples(
+    decision, gains, punctuation, other, selected, finding
+):
+    from dataclasses import replace
+
+    from invarlock.client_review import _view
+    from invarlock.client_review_presentation import answer_page
+    from invarlock.report_presentation import AnswerGroup, MatchChanges
+
+    view, _, _ = _view(HOSTED / "evidence")
+    changes = MatchChanges(
+        lost=punctuation + other,
+        gained=gains,
+        both_matched=10,
+        both_missed=30,
+        groups=(
+            AnswerGroup(True, True, gains, (("gain", None),)),
+            AnswerGroup(False, True, punctuation, (("punct", None),)),
+            AnswerGroup(True, False, 0, ()),
+            AnswerGroup(False, False, other, (("other", None),)),
+        ),
+    )
+    metric = replace(view.metrics[0], decision=decision, match_changes=changes)
+    unrelated = replace(metric, name="other", decision="regression", match_changes=None)
+    html = answer_page(
+        replace(view, decision="regression", metrics=(unrelated, metric)), changes
+    )
+    assert finding in html.split("<h1>")[1].split("</h1>")[0]
+    assert html.count(" checked>") == 1
+    assert f'aria-controls="rows-{selected}" checked>' in html
+    panel = html.split(f'id="rows-{selected}"')[1].split("</div>")[0]
+    assert {"pg": "gain", "pl": "punct", "wl": "other"}[selected] in panel

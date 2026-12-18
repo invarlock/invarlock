@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Changed answers page now opens the largest group of lost matches
+  when exact matches decline or the exact-match metric reports a regression.
+  The headline follows the selected group.
+
 - Reject integers outside the exact float64 range in mixed numeric
   sequences for rounding, expert routing and capacity drop diagnostics.
   Previously, conversion could hide a difference of one.
