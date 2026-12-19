@@ -369,6 +369,45 @@ contain zero. Omit `expert_output_l2` to avoid this extra inference work.
 Both output summaries then return `None`. These measurements describe a
 local drop. Check downstream loss separately.
 
+**How many tokens lost a route?** A token can lose several assignments and
+still receive an expert output. With drops as the only change, compare the
+same layer immediately before and after admission. Use
+`changed_assignment_tokens` for rows that lost any route and
+`newly_unrouted_tokens` for rows that lost their last active route.
+
+Here four rejected assignments affect either two or three tokens. Both
+patterns lose the same total gate mass and leave every token routed.
+
+```python
+import numpy as np
+
+from invarlock.diagnostics import moe_drop_observation, moe_routing_observation
+
+
+def affected_tokens(rejected_rows):
+    ids = np.tile(np.arange(4), (4, 1))
+    gates = np.full((4, 4), 0.25)
+    sent = gates.copy()
+    sent[rejected_rows, np.arange(4)] = 0  # One rejection per expert.
+
+    loss = moe_drop_observation(gates, sent)
+    assert loss["dropped_assignments"] == 4
+    assert loss["lost_gate_mass"]["total"] == 1.0
+
+    routes = moe_routing_observation(ids, gates, ids, sent, num_experts=4)
+    assert routes["newly_unrouted_tokens"] == 0
+    return routes["changed_assignment_tokens"]
+
+
+assert affected_tokens([0, 0, 1, 1]) == 2
+assert affected_tokens([0, 0, 1, 2]) == 3
+```
+
+If expert IDs are unavailable, count the rows where at least one positive
+gate became zero. Across separate model runs, additions and replacements
+also count as assignment changes. Those changes alone cannot establish
+capacity loss.
+
 ### Rounding error and signed overflow
 
 Keep the values before and after rounding in the same units. Measure them
