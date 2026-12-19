@@ -44,6 +44,60 @@ def test_spectral_observation_matches_known_diagonal_matrix() -> None:
     assert result["condition_number"] == pytest.approx(3.0)
 
 
+@pytest.mark.parametrize("size", [2, 3])
+def test_spectral_stable_rank_of_tiny_identity(size: int) -> None:
+    unit = math.ulp(0.0)
+    matrix = np.eye(size) * unit
+
+    result = spectral_observation(matrix)
+
+    assert result["rank"] == size
+    assert result["stable_rank"] == pytest.approx(size)
+    assert result["condition_number"] == pytest.approx(1.0)
+    assert result["singular_value_max"] == result["singular_value_min"] == unit
+    assert result["frobenius_norm"] == math.sqrt(size) * unit
+
+
+def test_spectral_rank_before_rounding_singular_values_to_input_units() -> None:
+    unit = math.ulp(0.0)
+    matrix = np.array([[unit, 2 * unit], [0.0, unit]]).T
+    original = matrix.copy()
+    matrix.setflags(write=False)
+
+    result = spectral_observation(matrix)
+
+    # The singular values are (sqrt(2) +/- 1) times the input unit.
+    assert result["rank"] == 2
+    assert result["condition_number"] == pytest.approx(3 + 2 * math.sqrt(2))
+    assert result["stable_rank"] == pytest.approx(6 / (3 + 2 * math.sqrt(2)))
+    assert result["singular_value_min"] == 0.0
+    assert result["singular_value_max"] == result["frobenius_norm"] == 2 * unit
+    assert result["input_sha256"] == observations._input_sha256(original)
+    np.testing.assert_array_equal(matrix, original)
+
+
+def test_spectral_tiny_diagonal_respects_strict_underflow_mode() -> None:
+    unit = math.ulp(0.0)
+    matrix = np.diag([2 * unit, unit])
+    with np.errstate(all="raise"):
+        result = spectral_observation(matrix)
+        assert np.geterr()["under"] == "raise"
+
+    assert result["rank"] == 2
+    assert result["stable_rank"] == pytest.approx(1.25)
+    assert result["condition_number"] == pytest.approx(2.0)
+
+
+@pytest.mark.parametrize(("steps", "rank"), [(1, 1), (2, 1), (3, 2)])
+def test_spectral_tiny_diagonal_keeps_strict_rank_cutoff(steps: int, rank: int) -> None:
+    # Twice machine epsilon times the smallest normal is two subnormal steps.
+    matrix = np.diag([np.finfo(np.float64).tiny, steps * math.ulp(0.0)])
+    result = spectral_observation(matrix)
+
+    assert result["rank"] == rank
+    assert (result["condition_number"] is None) == (rank == 1)
+
+
 def test_spectral_observation_reports_rank_deficiency_without_infinite_json() -> None:
     result = spectral_observation([[1.0, 2.0], [2.0, 4.0]])
 

@@ -39,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Preserve rank, stable rank and condition number for very small matrices
+  by computing them before rounding singular values back to the input units.
+
 - Preserve the local answer capture error when the pipeline process group
   exits during cleanup. Report permission failures if the group still
   exists or its exit cannot be confirmed.
