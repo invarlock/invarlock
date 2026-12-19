@@ -716,9 +716,11 @@ def _interval(view: IntervalView) -> str:
             + "</span>"
         )
 
-    # Put the precise values above the plot so a long ratio near the edge
-    # cannot wrap over another label or earlier content.
-    precise = any(view.display(v) != number(v) for v in values)
+    # Stack the labels when the bounds need to share a label or require
+    # extra digits. A single centered label can cover the limit or estimate.
+    stack_labels = x(view.upper) - x(view.lower) < 180 or any(
+        view.display(v) != number(v) for v in values
+    )
     annotations = []
     if view.threshold is not None:
         operator = {"minimum": "≥ ", "maximum": "≤ "}.get(
@@ -727,18 +729,15 @@ def _interval(view: IntervalView) -> str:
         limit = f"Limit {operator}{view.display(view.threshold)} {view.unit}".strip()
         annotations.append(
             f'<div class="limit-label">{escape(limit)}</div>'
-            if precise
+            if stack_labels
             else annotation(view.threshold, limit, "limit-label")
         )
     bounds = []
     endpoints = f"{view.display(view.lower)} to {view.display(view.upper)}"
-    if precise:
+    if stack_labels:
         annotations.append(
             f'<div class="bound-label">Interval {escape(endpoints)}</div>'
         )
-    elif x(view.upper) - x(view.lower) < 180:
-        midpoint = view.lower / 2 + view.upper / 2
-        bounds.append(annotation(midpoint, endpoints, "bound-label"))
     else:
         bounds.extend(
             (

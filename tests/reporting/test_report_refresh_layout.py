@@ -607,6 +607,19 @@ def test_known_identity_prefixes_become_row_labels_only_when_both_sides_agree(na
     assert _comparison_view(mixed).rows[0][1] == f"{name}: model-a"
 
 
+@pytest.mark.parametrize(("start", "end", "limit"), [(1, 1, 1), (0.99, 1.01, 1.1)])
+def test_close_interval_labels_stay_above_the_plot(start, end, limit):
+    interval = IntervalView(start, end, 1, limit, "Range", "ratio", "maximum", 1)
+    chart = _interval(interval)
+    annotations, plot = chart.split('<div class="interval-plot">', 1)
+    assert f"Limit ≤ {limit} ratio" in annotations
+    assert f"Interval {start} to {end}" in annotations
+    assert 'class="chart-label' not in annotations
+    assert "bound-label" not in plot
+    assert 'class="threshold"' in plot
+    assert 'class="estimate"' in plot
+
+
 def test_subnormal_axis_covers_a_valid_limit():
     # The rounded power of ten just below the ideal step can be too small
     # even after multiplication by ten.
