@@ -397,9 +397,22 @@ def variance_observation(values: object) -> VarianceObservation:
         with np.errstate(over="ignore", invalid="ignore"):
             mean_value = np.mean(flattened, dtype=np.float64)
         mean = _finite_float(mean_value, label="mean")
-        with np.errstate(over="ignore", invalid="ignore"):
-            centered = flattened - mean
-            squared_sum = np.dot(centered, centered)
+        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            # For same-sign values within a factor of two, subtracting the
+            # minimum is exact. Center these offsets so rounding the reported
+            # mean to an endpoint cannot inflate the variance.
+            if (0 < minimum and maximum / 2 <= minimum) or (
+                maximum < 0 and minimum / 2 >= maximum
+            ):
+                centered = flattened - minimum
+                centered -= np.mean(centered, dtype=np.float64)
+                # Sum the squares in the flat buffer so small residuals
+                # accumulate together even after a large first residual.
+                np.square(centered, out=centered)
+                squared_sum = np.sum(centered, dtype=np.float64)
+            else:
+                centered = flattened - mean
+                squared_sum = np.dot(centered, centered)
     population_variance = _finite_float(
         squared_sum / float(count), label="population variance"
     )

@@ -256,6 +256,15 @@ For identical `float64` values the mean is the repeated value and population
 variance is exactly zero. Sample variance is also zero for two or more
 identical values and remains `None` for a single value.
 
+When values have the same sign and their magnitudes are within a factor
+of two, the diagnostic computes variance from differences relative to the
+minimum. This preserves small differences even if the reported mean rounds
+to one of the input values. For example, the population variance of
+`[2**52, 2**52 + 1]` is `0.25` even though the midpoint cannot be represented
+in `float64`. Recomputing an older report can also change the last few
+digits of variance or standard deviation for ordinary inputs. The input
+digest and reported mean remain unchanged.
+
 Choose the population or sample interpretation before comparing outputs. A
 variance change alone does not identify its cause and is not an InvarLock
 policy failure.
