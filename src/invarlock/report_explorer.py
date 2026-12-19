@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import TYPE_CHECKING
 
+from invarlock import report_links as links
+from invarlock.report_data import retest, selected_cases
 from invarlock.report_resources import missing_resources
 
 if TYPE_CHECKING:
@@ -15,8 +18,15 @@ if TYPE_CHECKING:
 
 def interactive(review: CaseReview) -> bool:
     # Unchanged output-only comparisons have no scores or outcomes to filter.
-    return len(review.cases) > 50 or any(
-        c.outcome != "Unchanged" or c.baseline != "—" for c in review.cases
+    return (
+        len(review.cases) > 50
+        or bool(review.variable)
+        or any(
+            c.outcome != "Unchanged"
+            or (not review.reconciled and c.baseline != "—")
+            or c.output
+            for c in review.cases
+        )
     )
 
 
@@ -34,10 +44,10 @@ def _counts(metric: MetricView) -> str:
     return metric.cases.summary
 
 
-_GROUP_SCOPE = "These groups have above-average regression rates and may overlap. Check them on independent cases."
+_GROUP_SCOPE = "These groups have above-average regression rates and may overlap. Wilson ranges assume independent cases and do not adjust for group selection or multiple comparisons. Check them on independent cases."
 _ALIAS_NOTE = "Answer and field numbers are local labels. Text spans skip the common prefix and suffix. Original values stay in the evidence."
 _OUTLIERS = "Outliers lie more than 1.5 times the interquartile range beyond either quartile. Check the original measurements before excluding any case."
-_SHORTLIST = "Regression test shortlist"
+_SHORTLIST = links.SHORTLIST
 
 
 def reading(metric: MetricView) -> tuple[str, ...]:
@@ -211,6 +221,13 @@ def markdown(view: ReportView) -> list[str]:
         "Exploratory observations. These do not change the recorded decision.",
         "",
     ]
+    if selected := selected_cases(view):
+        result += ["### Selected cases", ""]
+        result.extend(
+            f"- {clean(name)} · {clean(row.key)} · {row.outcome} · {row.baseline} → {row.candidate} {clean(row.detail)}"
+            for name, row in selected
+        )
+        result += [""]
     result.extend(f"- **{clean(name)}** {clean(body)}" for name, body in lines)
     for metric in view.metrics:
         cases = metric.cases
@@ -242,7 +259,14 @@ def markdown(view: ReportView) -> list[str]:
     return result + [""]
 
 
-def _cases(cases: CaseReview, runs: tuple[str, str] | None) -> str:
+def _cases(
+    cases: CaseReview,
+    view: ReportView,
+    metric: MetricView,
+    index: int,
+    filters: dict[str, tuple[int, ...]],
+) -> str:
+    runs = view.captured_runs
     from invarlock.report_presentation import escape, visible_controls
 
     if not interactive(cases):
@@ -257,15 +281,24 @@ def _cases(cases: CaseReview, runs: tuple[str, str] | None) -> str:
             c.candidate,
             c.detail,
             c.output,
+            c.delta if c.delta is not None and math.isfinite(c.delta) else None,
         )
         for c in cases.cases
     ]
-    groups = list(cases.groups)
-    picks = {r.key for r, _ in cases.shortlist}
-    indices = tuple(i for i, r in enumerate(cases.cases) if r.key in picks)
-    if indices:
-        groups.append((_SHORTLIST, indices))
-    data = json.dumps([rows, groups], ensure_ascii=False, separators=(",", ":"))
+    info = {
+        "metric": metric.name,
+        "scope": metric.scope,
+        "total": cases.total,
+        "comparison": dict(view.identity).get("Comparison"),
+        "evidence_digest": view.evidence_digest or None,
+        "runs": list(runs or ()),
+    }
+    data = json.dumps(
+        [rows, list(filters.items()), info],
+        ensure_ascii=False,
+        allow_nan=False,
+        separators=(",", ":"),
+    )
     originals = ""
     if (
         runs
@@ -282,23 +315,28 @@ def _cases(cases: CaseReview, runs: tuple[str, str] | None) -> str:
         )
     preview = " · ".join(f"{c.key} ({c.outcome})" for c in cases.cases[:5])
     limit = (
-        f"Showing the first {len(rows):,} of {cases.total:,} cases. "
+        f"Showing {len(rows):,} of {cases.total:,} cases. For any other ID use report --case-id ID or export all rows with --insights FILE. "
         if len(rows) < cases.total
         else ""
     )
     return (
-        '<details class="case-browser"><summary>Inspect cases in this report</summary>'
+        f'<details class="case-browser" id="cases-{index}"><summary>Inspect cases in this report</summary>'
         f'<p class="scope">{limit}Losses and missing results first, then other outcomes. IDs are sorted within each outcome.</p>'
         f'<p class="case-preview">First {min(5, len(rows))} · {escape(preview)}</p>'
         f"<template>{escape(data, quote=False)}</template>"
         '<div class="case-index" hidden><div class="case-options">'
         '<label>Case ID or detail<input type="search" autocomplete="off" placeholder="Find a case"></label>'
         '<label>Outcome<select><option value="">All outcomes</option></select></label>'
-        '<label>Group<select><option value="">All cases</option></select></label></div>'
+        '<label>Group<select><option value="">All cases</option></select></label>'
+        "<label>Sort by<select><option>Priority</option><option>Case ID</option><option>Largest absolute change</option></select></label></div>"
+        '<div class="case-nav"><button type="button" class="reset">Reset filters</button>'
+        '<button type="button" class="export">Download cases (JSON)</button>'
+        '<span class="scope">IDs and measurements only. Select a case and use the up and down arrow keys to move.</span></div>'
         f"{originals}"
         "<table><thead><tr><th>Case ID</th><th>Outcome</th><th>Baseline</th><th>Candidate</th><th>Detail</th></tr></thead><tbody></tbody></table>"
         '<div class="case-pages"><span role="status" aria-live="polite"></span>'
-        '<button type="button">Previous</button><button type="button">Next</button></div></div></details>'
+        '<button type="button">Previous</button><button type="button">Next</button>'
+        '<label>Page <input type="number" value="1" min="1" step="1"></label></div></div></details>'
     )
 
 
@@ -340,9 +378,15 @@ def _picks(cases: CaseReview, index: int) -> str:
     parts.append(
         '<table class="diffs"><thead><tr><th>Case and reason</th><th>Baseline</th><th>Candidate</th></tr></thead>'
     )
+    positions = {row.key: i for i, row in enumerate(cases.cases, 1)}
     for c, reason in rows:
+        link = (
+            f' <a class="case-link" href="#cases-{index}?r={positions[c.key]}">Inspect</a>'
+            if c.key in positions
+            else ""
+        )
         parts.append(
-            f'<tbody><tr><th scope="row"><bdi class="case-key">{e(c.key)}</bdi><small>{e(reason)}</small></th><td>{e(c.baseline)}</td><td>{e(c.candidate)}</td></tr>'
+            f'<tbody><tr><th scope="row"><bdi class="case-key">{e(c.key)}</bdi>{link}<small>{e(reason)}</small></th><td>{e(c.baseline)}</td><td>{e(c.candidate)}</td></tr>'
         )
         if c.output:
             parts.extend(
@@ -362,24 +406,64 @@ def html(view: ReportView) -> str:
         '<section class="insights" id="case-review"><h2>What changed across cases</h2>',
         '<p class="scope">Exploratory observations. These do not change the recorded decision.</p>',
     ]
+    if any(m.cases and m.cases.shortlist for m in view.metrics):
+        data = json.dumps(retest(view), ensure_ascii=True, separators=(",", ":"))
+        parts.append(
+            f'<template id="retest-data">{e(data, quote=False)}</template><button class="export retest" type="button" hidden>Download retest IDs (JSON)</button>'
+        )
+    if selected := selected_cases(view):
+        parts.append("<h3>Selected cases</h3><ul>")
+        parts.extend(
+            f"<li>{e(name)} · <bdi>{e(row.key)}</bdi> · {row.outcome} · {e(row.baseline)} → {e(row.candidate)} {e(row.detail)}</li>"
+            for name, row in selected
+        )
+        parts.append("</ul>")
+    quality = {id(metric) for metric in _quality(view)}
     for index, m in enumerate(view.metrics, 1):
         if not (m.cases or m.guidance):
             continue
         if len(view.metrics) > 1 or not m.cases or interactive(m.cases):
             parts.append(f"<h3>{e(_label(m))}</h3>")
         if m.cases:
-            parts.append(f"<p><strong>{e(_counts(m))}</strong></p>")
+            filters = links.filters(m.cases, view)
+
+            def jump(
+                name: str,
+                caption: str = "Inspect cases",
+                i: int = index,
+                options: dict[str, tuple[int, ...]] = filters,
+            ) -> str:
+                return links.jump(i, options, name, caption)
+
+            parts.append(
+                f"<p><strong>{e(_counts(m))}</strong>{jump(links.LOSSES, 'Inspect losses')}{jump(links.MISSING, 'Inspect missing')}</p>"
+            )
             if (view.handoff_links or len(view.metrics) > 1) and m.cases.highlight:
-                parts.append(f"<p>{e(m.cases.highlight)}</p>")
-            parts.extend(f"<p>{e(s)}</p>" for s in m.cases.transitions)
-            parts.extend(f"<p>{e(s)}</p>" for s in m.cases.notes)
+                parts.append(f"<p>{e(m.cases.highlight)}{jump(links.SENSITIVE)}</p>")
+            for j, transition in enumerate(m.cases.transitions):
+                parts.append(
+                    f"<p>{e(transition)}{jump(links.REPEATED if j == 0 else links.TRANSITION)}</p>"
+                )
+            for note in m.cases.notes:
+                link = (
+                    jump(links.VARIABLE)
+                    if note.startswith("Repeatability")
+                    else jump(links.SLOWER, "Inspect slower losses")
+                    if note.startswith("Latency across") and "regression" in note
+                    else ""
+                )
+                parts.append(f"<p>{e(note)}{link}</p>")
             if m.cases.scores:
                 parts.append(_plot("Score", m.cases.scores))
             if m.cases.patterns:
                 parts.append(
                     "<p><strong>Concentrations of regressions</strong></p><ul>"
                 )
-                parts.extend(f"<li>{e(label)}</li>" for label in m.cases.findings)
+                for group, label in zip(
+                    m.cases.concentrations, m.cases.findings, strict=True
+                ):
+                    link = jump(group.label + " · losses", "Inspect losses")
+                    parts.append(f"<li>{e(label)}{link}</li>")
                 parts.append(f'</ul><p class="scope">{_GROUP_SCOPE}</p>')
         if m.guidance:
             parts.append(
@@ -391,7 +475,12 @@ def html(view: ReportView) -> str:
                     f'<p class="inspect"><strong>Investigate</strong> {e(m.cases.action)}</p>'
                 )
             parts.append(_picks(m.cases, index))
-            parts.append(_cases(m.cases, view.captured_runs))
+            if m.cases.shortlist:
+                parts.append(jump(links.SHORTLIST, "Inspect suggested cases"))
+            parts.append(_cases(m.cases, view, m, index, filters))
+            if id(m) in quality:
+                parts.append(links.scatter(view, m.cases))
+                parts.append(jump(links.OUTLIERS, "Inspect extreme changes"))
     has_index = any(m.cases and interactive(m.cases) for m in view.metrics)
     if view.resources and not has_index:
         parts.extend(
@@ -471,6 +560,7 @@ STYLE = """
 .case-browser[open] summary{padding-inline:0}
 
 .case-browser.no-detail tr>:nth-child(5){display:none}
+.case-browser .case-detail{grid-column:1/-1;display:table-cell!important}.case-browser .case-detail:before{display:none}
 .case-options,.case-pages{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
 .case-options label{flex:1 1 160px;min-width:0;font-weight:600;font-size:13px}
 .case-options select,.case-options input,.case-pages button{background:var(--paper);color:var(--ink);font:inherit;font-size:14px;min-height:40px;padding:8px;border:1px solid var(--muted);border-radius:4px}
@@ -499,11 +589,25 @@ STYLE = """
 .case-browser td:nth-child(3):before{content:"Baseline"}
 .case-browser td:nth-child(4):before{content:"Candidate"}
 }
-@media print{.case-index,.insights .copy-key{display:none}.insights tr{break-inside:avoid}}
+.case-link{display:none;font-weight:600;font-size:14px;margin-inline-start:4px}
+.case-links-ready .case-link{display:inline}
+.insights .case-nav{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.case-nav button,.insights button.export,.case-nav a{border:none;background:none;font:600 14px/1.5 system-ui;color:var(--link);text-decoration:underline;cursor:pointer;padding:5px 0}
+.insights button.retest{margin:4px 0}
+.insights .case-nav span{font-size:13px}
+.case-pages input{width:5em;min-height:36px;font:inherit}
+.case-browser tr.current{outline:2px solid var(--link);outline-offset:-2px;background:var(--mist)}
+.case-key-link{display:inline-block;font-weight:600}
+.joint{max-width:620px;margin:18px 0;font-size:14px;break-inside:avoid}
+.joint svg{display:block;width:100%;background:var(--mist);margin-top:8px}
+.edits mark{background:#ffe5a1;color:#261a0a}
+.edits .case-nav,.edits .edit-mode{grid-column:1/-1}
+.edits .edit-mode select{font:inherit;margin-left:8px}
+@media print{.case-index,.insights .copy-key,button.export,.case-link{display:none!important}.insights tr{break-inside:avoid}}
 """
 
 # No evidence strings are inserted into code or interpreted as markup.
-SCRIPT = """(() => {
+SCRIPT = r"""(() => {
   function reveal() {
     const target = document.getElementById(location.hash.slice(1));
     if (target && target.matches('details.case-picks, details.overview-disclosure')) {
@@ -533,95 +637,256 @@ SCRIPT = """(() => {
     key.after(button);
   }
   document.querySelectorAll('.case-picks .case-key').forEach(copyControl);
+  // Export only explicit references and displayed measurements. Local files
+  // and the free-text search box are never serialized into a download or URL.
+  function download(name, value) {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url),30000);
+  }
+  const retest = document.querySelector('button.retest');
+  if (retest) {
+    retest.hidden = false;
+    retest.onclick = () => download('retest.json',JSON.parse(document.getElementById('retest-data').content.textContent));
+  }
+
+  // Preserve exact strings and JSON number spellings. Highlight one changed
+  // span per text block, or individual paths for structured values.
+  function marked(nodes, a, b, mode) {
+    const split = s => mode === 'Words' ? s.match(/\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu) || [] : Array.from(s);
+    const x = split(a), y = split(b);
+    let i=0, j=0;
+    while (i < Math.min(x.length,y.length) && x[i] === y[i]) i++;
+    while (j < Math.min(x.length,y.length)-i && x[x.length-1-j] === y[y.length-1-j]) j++;
+    [x,y].forEach((parts,n) => {
+      const node = nodes[n], end = parts.length-j;
+      node.replaceChildren(parts.slice(0,i).join(''));
+      if (i<end) {
+        const mark = document.createElement('mark');
+        mark.textContent = parts.slice(i,end).join('');
+        node.append(mark);
+      }
+      node.append(parts.slice(end).join(''));
+    });
+  }
+  function fieldEdits(a,b) {
+    const parse = s => JSON.parse(s,(k,v,context) => typeof v === 'number' ? JSON.rawJSON(context.source) : v);
+    const tree = v => v && typeof v === 'object' && !JSON.isRawJSON?.(v);
+    const out = [[],[]];
+    function walk(x,y,path) {
+      if (out[0].length >= 32 || JSON.stringify(x) === JSON.stringify(y)) return;
+      if (tree(x) && tree(y) && Array.isArray(x) === Array.isArray(y)) {
+        const keys = new Set([...Object.keys(x),...Object.keys(y)]);
+        for (const key of keys) {
+          walk(Object.hasOwn(x,key) ? x[key] : undefined, Object.hasOwn(y,key) ? y[key] : undefined,
+               path+'/'+key.replaceAll('~','~0').replaceAll('/','~1'));
+        }
+      } else {
+        [x,y].forEach((v,i) => out[i].push((path || 'Value')+'  '+(v===undefined?'Absent':JSON.stringify(v))));
+      }
+    }
+    walk(parse(a),parse(b),'');
+    return out.map(rows => rows.join('\n') || 'No differing fields');
+  }
+  function renderAnswers(box, values) {
+    const label=document.createElement('label'), mode=document.createElement('select');
+    label.className='edit-mode';
+    label.append('Original answers · Highlight',mode);
+    for(const name of ['Characters','Words','Changed fields (up to 32)','Off']) mode.add(new Option(name));
+    const nodes=values.map(()=>document.createElement('span'));
+    box.append(label,...nodes);
+    function redraw() {
+      if (mode.selectedIndex===2) {
+        try { fieldEdits(...values).forEach((s,i)=>{nodes[i].textContent=s;}); }
+        catch { nodes.forEach(node=>{node.textContent='Field view unavailable. See the original record.';}); }
+      } else if (mode.selectedIndex===3) values.forEach((s,i)=>{nodes[i].textContent=s;});
+      else marked(nodes,...values,mode.value);
+    }
+    mode.onchange=redraw;
+    redraw();
+  }
+
   for (const panel of document.querySelectorAll('.case-browser')) {
-    const [rows, groups] = JSON.parse(panel.querySelector('template').content.textContent);
+    const [rows, groups, info] = JSON.parse(panel.querySelector('template').content.textContent);
     if (!rows.some(r => r[4] || r[5])) panel.classList.add('no-detail');
-    const input = panel.querySelector('input');
-    const [outcome, group] = panel.querySelectorAll('select');
+    const input = panel.querySelector('input[type=search]');
+    const [outcome, group, sort] = panel.querySelectorAll('.case-options select');
     const [prev, next] = panel.querySelectorAll('.case-pages button');
-    let originals = null;
+    const page = panel.querySelector('.case-pages input');
+    const save = panel.querySelector('.export');
     const body = panel.querySelector('tbody');
     const count = panel.querySelector('[role=status]');
     const step = 10;
-    let start = 0;
-    let matches = rows;
+    let start = 0, current = null, matches = rows, originals = null;
     for (const name of new Set(rows.map(r => r[1]))) outcome.add(new Option(name, name));
     groups.forEach(([name], i) => group.add(new Option(name, String(i))));
     group.parentElement.hidden = !groups.length;
+    const path = '#'+panel.id+'?';
+    const searchable = rows.map(row=>[row[0],row[4],...(row[5] ? row[5].flat(2) : [])].map(s=>s.toLowerCase()));
+    const index = new Map(rows.map((r,i)=>[r,i]));
+    let ref='';
+    function address(row) {
+      const state = new URLSearchParams();
+      for(const [key,value] of [['g',group.selectedIndex],['o',outcome.selectedIndex],['s',sort.selectedIndex],['p',start/step],['q',ref],['r',row ? index.get(row)+1 : 0]]) {
+        if (value) state.set(key,String(value));
+      }
+      return path+state.toString();
+    }
+    function remember() {
+      try {history.replaceState(null,'',address(current));} catch {}
+    }
+    function choose(row,focus) {
+      current=row;
+      if(row) start=Math.floor(matches.indexOf(row)/step)*step;
+      show();
+      remember();
+      if(focus && row) body.querySelector('tr.current a').focus();
+    }
     function show() {
       body.replaceChildren();
       for (const row of matches.slice(start, start+step)) {
         const line = body.insertRow();
+        const pos = index.get(row);
+        const link = document.createElement('a');
+        link.className = 'case-key-link';
+        link.href = address(row);
+        const selected = current===row;
+        if(selected) {
+          line.className='current';
+          link.setAttribute('aria-current','true');
+        }
+        const move = by => {
+          const target=matches[matches.indexOf(row)+by];
+          if(target) choose(target,true);
+        };
+        link.onkeydown=e=>{
+          if(e.key==='ArrowDown' || e.key==='ArrowUp'){
+            e.preventDefault();
+            move(e.key==='ArrowDown'?1:-1);
+          }
+        };
         row.slice(0,5).forEach((value, i) => {
           const cell = line.insertCell();
-          if (i === 0) {
+          if(i===0){
             const key = document.createElement('bdi');
-            key.textContent = value;
-            key.className = 'case-key';
-            cell.append(key);
-            copyControl(key);
-          } else {
-            cell.textContent = value;
-          }
-          if (i === 1) {
-            if (['Lost','Regressed'].includes(value)) cell.className = 'loss';
-            if (['Gained','Improved'].includes(value)) cell.className = 'gain';
-          }
+            key.textContent=value;
+            key.className='case-key';
+            link.append(key);
+            cell.append(link);
+            copyControl(link);
+          } else cell.textContent=value;
+          if(i===1 && ['Lost','Regressed'].includes(value)) cell.className='loss';
+          if(i===1 && ['Gained','Improved'].includes(value)) cell.className='gain';
         });
         if (row[5]) {
-          const [before,after,edits] = row[5];
           const toggle = document.createElement('button');
-          toggle.className = 'compare';
-          toggle.type = 'button';
-          toggle.textContent = 'Compare outputs';
-          toggle.setAttribute('aria-expanded','false');
-          let detail;
-          toggle.addEventListener('click', () => {
-            if (detail) {
-              detail.remove();
-              detail = null;
-              toggle.setAttribute('aria-expanded','false');
-              return;
-            }
-            const box = document.createElement('div');
-            box.className = 'edits';
-            const rows = [['Side','Baseline','Candidate'],['Output',before,after],...edits];
-            if (originals) rows.push(['Original answers',...originals.map(m => m.get(row[0]))]);
-            for (const [name,a,b] of rows) {
-              for (const [tag,value] of [['strong',name],['span',a],['span',b]]) {
-                const node = document.createElement(tag);
-                node.textContent = value;
+          toggle.className='compare';
+          toggle.type='button';
+          toggle.textContent='Compare outputs';
+          toggle.setAttribute('aria-expanded',String(selected));
+          toggle.onclick=()=>{
+            choose(selected?null:row,false);
+            body.querySelector('[data-pos="'+pos+'"] .compare').focus({preventScroll:true});
+          };
+          line.cells[4].append(toggle);
+        }
+        line.dataset.pos=String(pos);
+        if(selected){
+          const detail=body.insertRow(),cell=detail.insertCell();
+          cell.colSpan=5;
+          cell.className='case-detail';
+          const box=document.createElement('div');
+          box.className='edits';
+          cell.append(box);
+          const nav=document.createElement('div');
+          nav.className='case-nav';
+          for(const [name,by] of [['Previous case',-1],['Next case',1]]){
+            const btn=document.createElement('button');
+            btn.type='button';btn.textContent=name;
+            btn.disabled=!matches[matches.indexOf(row)+by];
+            btn.onclick=()=>move(by);
+            nav.append(btn);
+          }
+          box.append(nav);
+          if(row[5]){
+            const [before,after,edits]=row[5];
+            for(const [name,a,b] of [['Side','Baseline','Candidate'],['Output',before,after],...edits]){
+              for(const [tag,value] of [['strong',name],['span',a],['span',b]]){
+                const node=document.createElement(tag);
+                node.textContent=value;
                 box.append(node);
               }
             }
-            detail = document.createElement('tr');
-            const cell = detail.insertCell();
-            cell.colSpan = 5;
-            cell.append(box);
-            line.after(detail);
-            toggle.setAttribute('aria-expanded','true');
-          });
-          line.cells[4].append(toggle);
+            if(originals) renderAnswers(box,originals.map(m=>m.get(row[0])));
+          }
         }
       }
-      count.textContent = matches.length ? (start+1)+'–'+Math.min(start+step,matches.length)+' of '+matches.length+(matches.length === 1 ? ' case' : ' cases') : 'No matching cases';
-      prev.disabled = !start;
-      next.disabled = start+step >= matches.length;
+      count.textContent=matches.length ? (start+1)+'–'+Math.min(start+step,matches.length)+' of '+matches.length+(matches.length===1?' case':' cases') : 'No matching cases';
+      prev.disabled=!start;
+      next.disabled=start+step>=matches.length;
+      page.max=String(Math.max(1,Math.ceil(matches.length/step)));
+      page.value=String(1+start/step);
+      page.disabled=matches.length<=step;
+      save.disabled=!matches.length;
     }
     function filter() {
-      const q = input.value.toLowerCase().trim();
-      const subset = group.value === '' ? rows : groups[Number(group.value)][1].map(i => rows[i]);
-      matches = subset.filter(row => (!outcome.value || row[1] === outcome.value) &&
-        (row[0].toLowerCase().includes(q) || row[4].toLowerCase().includes(q) ||
-          (row[5] && row[5].flat(2).some(value => value.toLowerCase().includes(q)))));
-      start = 0;
-      show();
+      const q=input.value.toLowerCase().trim();
+      const subset = group.value==='' ? rows : groups[Number(group.value)][1].map(i=>rows[i]);
+      ref='';
+      matches=subset.filter(row=>{
+        if(outcome.value && row[1]!==outcome.value) return false;
+        if(!q) return true;
+        const i=index.get(row);
+        return searchable[i].some((text,j)=>{
+          const at=text.indexOf(q);
+          if(at<0) return false;
+          if(!ref) ref=[i,j,at,q.length].join('.');
+          return true;
+        });
+      });
+      if(sort.selectedIndex===1) matches.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
+      if(sort.selectedIndex===2) matches.sort((a,b)=>(b[6]==null?-1:Math.abs(b[6]))-(a[6]==null?-1:Math.abs(a[6])));
+      current=null;start=0;
     }
-    input.addEventListener('input',filter);
-    outcome.addEventListener('change',filter);
-    group.addEventListener('change',filter);
-    prev.addEventListener('click',() => { start -= step; show(); });
-    next.addEventListener('click',() => { start += step; show(); });
+    function update() {filter(); show(); remember();}
+    function go(n) {
+      start=step*Math.max(0,Math.min(Math.ceil(matches.length/step)-1,Math.floor(n)||0));
+      choose(null,false);
+    }
+    function restore() {
+      if(!location.hash.startsWith(path)) return;
+      const params=new URLSearchParams(location.hash.slice(path.length));
+      const positive=k=>Math.max(0,parseInt(params.get(k),10)||0);
+      for(const [node,key] of [[group,'g'],[outcome,'o'],[sort,'s']]){
+        const i=positive(key);
+        node.selectedIndex=i<node.length?i:0;
+      }
+      const [i,j,x,n]=(params.get('q')||'').split('.').map(Number);
+      input.value=searchable[i]?.[j]?.slice(x,x+n) || '';
+      filter();
+      const target=rows[positive('r')-1];
+      panel.open=true;
+      if(target && matches.includes(target)) choose(target,true);
+      else {go(positive('p')); input.focus();}
+      (current?body.querySelector('.current'):panel).scrollIntoView({block:'start'});
+    }
+    panel.querySelector('.reset').onclick=()=>{
+      input.value='';
+      group.selectedIndex=outcome.selectedIndex=sort.selectedIndex=0;
+      update();input.focus();
+    };
+    save.onclick=()=>download('cases.json',{...info,indexed:rows.length,cases:matches.map(([id,outcome,baseline,candidate,detail,,delta])=>({id,outcome,baseline,candidate,detail,delta}))});
+    input.addEventListener('input',update);
+    for(const control of [group,outcome,sort]) control.addEventListener('change',update);
+    prev.onclick=()=>go(start/step-1);
+    next.onclick=()=>go(start/step+1);
+    page.onchange=()=>go(page.valueAsNumber-1);
+    window.addEventListener('hashchange',restore);
     const local = panel.querySelector('.originals');
     if (local && window.crypto?.subtle) {
       local.hidden = false;
@@ -631,6 +896,8 @@ SCRIPT = """(() => {
       const hint = note.textContent;
       const expected = [local.dataset.baseline,local.dataset.candidate];
       function reset() {
+        current=null;
+        remember();
         originals = null;
         picker.value = '';
         clear.hidden = true;
@@ -682,7 +949,14 @@ SCRIPT = """(() => {
       });
     }
     filter();
+    show();
     panel.querySelector('.case-index').hidden = false;
     panel.classList.add('ready');
+    restore();
   }
+  document.documentElement.classList.add('case-links-ready');
+  document.addEventListener('click', event => {
+    const link=event.target.closest('a.case-link');
+    if(link && link.hash===location.hash) window.dispatchEvent(new Event('hashchange'));
+  });
 })();"""

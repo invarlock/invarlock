@@ -143,7 +143,7 @@ def test_diagnostic_checks_include_joint_misses_and_handle_empty_targets():
         assert any(f"{label} gives 2 baseline and 2 candidate" in x for x in notes)
 
 
-def test_no_raw_content_or_quality_inference_for_structured_outputs():
+def test_bound_field_agreement_discloses_no_raw_content():
     from invarlock.report_cases import _output_case
 
     a, b, p = example_project("extraction")
@@ -152,9 +152,11 @@ def test_no_raw_content_or_quality_inference_for_structured_outputs():
     snap = build_pack(a, b, p)
     view = _view(pack_json(snap, "report"), snap)
     for text in (render_html(view), render_markdown(view)):
-        assert "Fields · 1 removed, 1 added, 1 changed in 3 of 3 changed cases" in text
+        assert (
+            "Fields · 1 removed, 1 added, 1 changed in 3 of 3 regressed cases" in text
+        )
         assert "undisclosed" not in text and "private-answer" not in text
-        assert "A change alone gives no quality direction" in text
+        assert "Built-in json_fields agreement" in text
     assert _output_case("a", {"n": [True]}, {"n": [1]}).outcome == "Changed"
     for after, expected in (
         ("", "Empty candidate"),
@@ -212,7 +214,8 @@ def test_case_index_is_inert_bounded_and_scored_against_the_original_ids():
     metric = replace(view.metrics[0], cases=cases)
     result = html(replace(view, metrics=(metric,)))
     assert "<script>" not in result and "\u202e" not in result
-    assert "&lt;/template&gt;" in result and result.count("</template>") == 1
+    assert "&lt;/template&gt;" in result and result.count("</template>") == 2
+    assert result.count("<template") == 2 and 'id="retest-data"' in result
     assert "21 of 26" in result
 
 
@@ -232,8 +235,13 @@ def test_resources_require_matched_ids_complete_finite_data_and_source():
         row["scores"]["latency_ms"] = invalid
         (partial,) = measured_resources(a, b)
         assert "39/40" in partial.source and partial.change == "Unavailable"
+        assert "0 baseline and 1 candidate" in partial.source
     b["score_provenance"]["latency_ms"]["source"] = "different"
     assert not measured_resources(a, b)
+    (gap,) = measured_resources(a, b, explain_gaps=True)
+    assert (
+        "same measurement source and unit" in gap.source and gap.change == "Unavailable"
+    )
     for old, new in zip(a["records"], b["records"], strict=True):
         old["context"] = {"elapsed_s": 0.2, "generated_tokens": 0, "memory_mb": 60}
         new["context"] = {"elapsed_s": 0.1, "generated_tokens": 2, "memory_mib": 60}
@@ -308,7 +316,7 @@ def test_evidence_set_preserves_each_component_and_shares_measurements(tmp_path)
     view, _, _ = build_evidence_set_view(fixture(tmp_path)[0])
     cases = [m for m in view.metrics if m.cases]
     assert {m.name.split(" · ")[0] for m in cases} == {"Deterministic", "Judge"}
-    assert render_html(view).count('<details class="case-browser">') >= 1
+    assert render_html(view).count('<details class="case-browser" id="cases-') >= 1
 
 
 def test_configured_limits_are_never_operational_measurements():
@@ -434,5 +442,5 @@ def test_unbound_comparison_cannot_infer_cases_or_measurements():
     for text in (render_html(raw), render_markdown(raw)):
         assert "What changed across cases" not in text
     bound = _view(comparison, snap)
-    assert "First 5 case IDs" in render_html(bound)
+    assert "Built-in normalized_match agreement" in render_html(bound)
     assert "scores.latency_ms" in render_html(bound)

@@ -30,8 +30,8 @@ invarlock evaluate demo/request.yaml --unsigned
 invarlock report demo/artifacts/evidence --html review.html
 ```
 
-Open `review.html` to inspect the result offline. For a signed handoff,
-follow the [captured results guide](user-guide/captured-results.md).
+Open `review.html` to inspect the three losses despite the overall gain.
+For a local retest or signed handoff, follow the [captured results guide](user-guide/captured-results.md).
 
 ## Start with your task
 
