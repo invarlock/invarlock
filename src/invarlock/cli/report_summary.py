@@ -112,6 +112,14 @@ def print_summary(console: Console, view: ReportView) -> None:
             line(
                 f"{state} · {check.name} — {check.observed} (required {check.required})"
             )
+    from invarlock.report_explorer import summary_lines
+
+    insights = summary_lines(view)
+    if insights:
+        console.print()
+        line("Exploratory observations · policy unchanged", bold=True)
+        for label, explanation in insights:
+            line(f"{label} · {explanation}")
     console.print()
     line(f"Next step: {_review_action(view)}", bold=True)
     line("Use --explain for checks, methods and evidence bindings.")

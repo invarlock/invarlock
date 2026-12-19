@@ -491,6 +491,11 @@ then renders `reports/evaluation.report.json` without a full comparison replay.
 Judge and evidence-set reports replay their retained judge measurements under
 their own contracts. Individual rendering does not perform recipient acceptance; package mode can authenticate a retained receipt snapshot with independent expectations.
 
+The default text view, HTML and Markdown include [case changes and resource
+comparisons](reports.md#investigate-the-observed-change) when the evidence
+supports them. HTML adds offline search and filters. No extra settings or model
+calls are needed.
+
 | Input | Required | Meaning |
 | --- | --- | --- |
 | `EVIDENCE` | Yes | Existing readable evidence-pack directory |

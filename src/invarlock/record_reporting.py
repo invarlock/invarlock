@@ -1162,9 +1162,9 @@ def _assemble_view(
     subjects, context, changes, context_details = (
         _captured_context(inputs) if inputs else ((), (), (), ())
     )
-    from invarlock.report_cases import captured_case_readings
+    from invarlock.report_cases import captured_case_readings, captured_insights
 
-    return ReportView(
+    view = ReportView(
         explanations=captured_case_readings(inputs, comparison) if inputs else (),
         title="InvarLock captured comparison",
         family="Captured evaluation evidence",
@@ -1214,6 +1214,7 @@ def _assemble_view(
         else (),
         technical=technical,
     )
+    return captured_insights(view, inputs) if inputs else view
 
 
 def render_markdown(
