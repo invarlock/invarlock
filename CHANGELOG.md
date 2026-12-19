@@ -39,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep distinct policy values visible when converting to percentages
+  would show a false tie. Accuracy checks and captured binary results
+  use the original scale in these cases.
+
 - Explain why a positive McNemar p-value can appear as zero in the
   technical details of an exact-match report. The recorded value and
   decision stay unchanged.
