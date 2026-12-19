@@ -21,6 +21,9 @@ def changed_pack():
                 "source_cluster_id": f"private-dialogue-{i // 4}",
                 "category": "short" if i < 4 else "long",
             }
+            if i < 10:
+                row["metadata"]["conversation_id"] = f"private-conversation-{i}"
+            row["metadata"]["document_id"] = f"private-document-{i // 8}"
             row["output"] = "private original"
             if i == 39:
                 row["output"] = [2**53 + 1, 1.0] if side is a else [2**53, 1]
@@ -51,6 +54,8 @@ def test_diagnostics_reach_plain_cli_html_and_markdown(tmp_path: Path):
             "6 of 6",
             "same answer",
             "10 distinct",
+            "Incomplete conversation_id",
+            "5 distinct source IDs",
             "39 slower",
             "median",
             "Regression test shortlist",
@@ -60,6 +65,31 @@ def test_diagnostics_reach_plain_cli_html_and_markdown(tmp_path: Path):
             assert expected in text, expected
         assert "private" not in text
     assert "Paired changes" in html.read_text()
+
+
+def test_partial_source_metadata_cannot_hide_repeats_or_other_fields():
+    from invarlock.report_insights import review_cases, scored_case
+
+    rows = [scored_case(str(i), 1, 1, True) for i in range(4)]
+    metadata = {
+        r.key: {"dialogue_id": r.key, "document_id": f"private-{i // 2}"}
+        for i, r in enumerate(rows)
+    }
+    metadata["0"]["source_cluster_id"] = "private-cluster"
+    metadata["1"]["source_cluster_id"] = "private-cluster"
+    metadata["2"]["source_cluster_id"] = "  "
+    plain = review_cases(rows, limit=1)
+    review = review_cases(rows, metadata=metadata, limit=1)
+    assert review.cases == plain.cases
+    assert review.summary == plain.summary
+    assert review.shortlist == plain.shortlist == ()
+    notes = " ".join(review.notes)
+    assert "Incomplete source_cluster_id coverage (2 of 4 cases)" in notes
+    assert "one source ID" in notes
+    assert "2 distinct source IDs" in notes and "document_id" in notes
+    assert "dialogue_id" not in notes
+    assert "private" not in notes
+    assert review_cases(rows[::-1], metadata=metadata, limit=1).notes == review.notes
 
 
 def test_structured_diff_exposes_changes_without_disclosing_keys_or_values():

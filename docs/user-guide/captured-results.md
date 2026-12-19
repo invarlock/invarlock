@@ -249,6 +249,21 @@ Each interval describes one slice. It gives no joint guarantee across slices.
 See [policy limits](../reference/evaluation-records.md#policy-and-identity)
 and [preflight](#preflight-and-local-ci) for the cost of overlapping slices.
 
+### Check for repeated cases
+
+Take the subgroup with 20 gains and 20 losses. Copying each answer pair
+once under a new record ID leaves both accuracies at 80%. The comparison
+now counts 200 pairs. The lower bound rises from about −12.2 to −8.7
+percentage points, so the subgroup passes the same policy even though
+it covers the same 100 questions.
+
+Pin the planned cases before collection. Use distinct paired IDs for
+genuine repeated trials and retain the source in metadata, such as
+`document_id` for questions about one document. Check the
+[shared source warnings](../reference/reports.md#investigate-the-observed-change)
+before interpreting pair counts as independent observations. Preserve the
+original records if you need a separate analysis by source.
+
 ## Judge captured answers
 
 For an offline local judge, the recipe can select `runtime-provider-judge` with

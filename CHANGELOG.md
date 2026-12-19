@@ -39,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Flag repeated or missing source identifiers for each supplied field
+  in case reports. The warnings show counts without exposing ID values.
+
 - Correct inflated population variance, sample variance and standard
   deviation for closely spaced values in the scalar variance diagnostic.
 
