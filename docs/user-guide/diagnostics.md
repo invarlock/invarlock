@@ -290,6 +290,14 @@ diagnostic checks the result using exact ratios of the input floats. This
 can take longer for large arrays. If either required variance overflows,
 `DiagnosticInputError` identifies the affected statistic.
 
+For a very small range, the diagnostic scales the differences up before
+squaring them. It converts variance and standard deviation back to the
+input scale separately. For example, `[0.0, 2.0**-600]` has a population
+standard deviation of `2.0**-601` even though both variances round to zero
+in `float64`. Use the reported standard deviation directly. Taking the
+square root of the rounded variance loses this information. The exact
+calculation near a rounding boundary can take longer on large arrays.
+
 Choose the population or sample interpretation before comparing outputs. A
 variance change alone does not identify its cause and is not an InvarLock
 policy failure.
