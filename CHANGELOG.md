@@ -53,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Correct the mean in a scalar variance summary when rounding puts it
+  outside the range of nearly equal values.
+
 - Show extra decimal places when rounding would hide rare changes, show a
   partial count as 100%, or make distinct regression rates look equal
   in group and source comparisons.
