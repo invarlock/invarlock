@@ -40,6 +40,20 @@ class CapturedReportError(ValueError):
         self.exit_code = exit_code
 
 
+def declares_unsigned(path: Path) -> bool:
+    """Untrusted routing hint for a failed CLI invocation, never a verification input."""
+    try:
+        manifest = parse_json_bytes(
+            read_file(path / "manifest.json", DETECTOR_LIMIT), label="evidence manifest"
+        )
+    except (OSError, StrictJsonError, CapturedContractError):
+        return False
+    return (
+        isinstance(manifest, dict)
+        and manifest.get("authentication") == "unsigned_local"
+    )
+
+
 def is_captured_manifest(path: Path) -> bool:
     """Boundedly identify captured input before native report validation."""
     try:
