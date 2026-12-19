@@ -309,9 +309,7 @@ def _plot(name: str, data: Distribution) -> str:
     segments = "".join(
         f'<span style="width:{v / n * 100:.6f}%"></span>' for _, v in data.counts
     )
-    labels = "".join(
-        f"<span>{v:,} {label} ({v / n:.1%})</span>" for label, v in data.counts
-    )
+    labels = "".join(f"<span>{e(label)}</span>" for label in data.labels)
     return (
         f'<figure class="paired"><figcaption><strong>{e(name)}</strong> · Paired changes</figcaption>'
         f'<div class="bars" aria-hidden="true">{segments}</div>'

@@ -164,6 +164,43 @@ def test_output_aliases_follow_values_and_typed_nested_differences():
         )
 
 
+def test_rare_paired_changes_remain_visible_in_text_and_chart():
+    from invarlock.report_distributions import Distribution
+    from invarlock.report_explorer import _plot
+
+    data = Distribution((("lower", 1), ("unchanged", 2000), ("higher", 0)), "")
+    chart = _plot("Score", data)
+    for label in ("1 lower (0.05%)", "2,000 unchanged (99.95%)", "0 higher (0.00%)"):
+        assert label in data.directions
+        assert label in chart
+    tied = Distribution((("lower", 1), ("unchanged", 0), ("higher", 1)), "")
+    assert tied.directions == "1 lower (50.0%) · 0 unchanged (0.0%) · 1 higher (50.0%)"
+
+
+def test_repeated_answer_share_reserves_endpoints_for_exact_counts():
+    from invarlock.report_outputs import OutputDiff, repeated_changes
+
+    ids = [str(i) for i in range(4001)]
+    change = OutputDiff("A", "B", ())
+    for count, share in ((2, "0.05%"), (4000, "99.98%"), (4001, "100.0%")):
+        outputs = dict.fromkeys(ids[:count], change)
+        findings, examples = repeated_changes(ids, outputs, scored=True)
+        assert f"{count:,} of 4,001 regressions ({share})" in findings[0]
+        assert examples[0] == "0"
+
+
+def test_above_average_group_does_not_display_as_a_tie():
+    from invarlock.report_insights import review_cases, scored_case
+
+    rows = [scored_case(str(i), 1, int(i >= 2), True) for i in range(2001)]
+    metadata = {r.key: {"category": "large"} for r in rows}
+    metadata[rows[-1].key] = {"category": "other"}
+    review = review_cases(rows, metadata=metadata, limit=1)
+    assert review.overall_rate == 2 / 2001
+    assert review.concentrations[0].n == 2000
+    assert "0.10000% vs 0.09995% overall" in review.findings[0]
+
+
 def test_distributions_are_paired_and_robust_to_zero_spread():
     from dataclasses import replace
 

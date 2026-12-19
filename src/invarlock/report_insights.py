@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from itertools import combinations
 from typing import Any, NamedTuple
 
-from invarlock.report_distributions import Distribution, distribution
+from invarlock.report_distributions import Distribution, distribution, percentages
 from invarlock.report_outputs import OutputDiff, repeated_changes
 from invarlock.report_resources import Resource
 
@@ -88,10 +88,13 @@ class CaseReview:
 
     @property
     def findings(self) -> tuple[str, ...]:
-        return tuple(
-            f"{g.rank} · {g.description} ({g.lost / g.n:.2%} vs {self.overall_rate:.2%} overall)"
-            for g in self.concentrations
-        )
+        findings = []
+        for g in self.concentrations:
+            group, overall = percentages(g.lost / g.n, self.overall_rate, digits=2)
+            findings.append(
+                f"{g.rank} · {g.description} ({group} vs {overall} overall)"
+            )
+        return tuple(findings)
 
 
 def scored_case(

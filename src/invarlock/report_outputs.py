@@ -6,6 +6,7 @@ from collections import Counter
 from typing import Any, NamedTuple
 
 from invarlock.evidence_pack_contract import canonical_json_bytes
+from invarlock.report_distributions import percentages
 
 
 class OutputDiff(NamedTuple):
@@ -126,8 +127,9 @@ def repeated_changes(
     findings = []
     examples = []
     if n >= 2:
+        (share,) = percentages(n / len(ids))
         findings.append(
-            f"{n:,} of {len(ids):,} {category} ({n / len(ids):.1%}) switched to the same answer · {target}."
+            f"{n:,} of {len(ids):,} {category} ({share}) switched to the same answer · {target}."
         )
         examples.append(
             next(k for k in ids if k in changes and changes[k].after == target)
