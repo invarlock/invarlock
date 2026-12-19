@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from importlib import resources
 
 from invarlock.evaluation_records.templates import example_project
@@ -17,11 +18,28 @@ def starter_artifacts(example: str) -> dict[str, bytes]:
             "_data", "examples", "native-judge"
         )
         return {name: root.joinpath(name).read_bytes() for name in NATIVE_STARTER_FILES}
-    if example not in {"classification", "extraction", "judge"}:
+    if example not in {"classification", "extraction", "judge", "review"}:
         raise ValueError(
-            "example must be classification, extraction, judge (recorded ratings), or native-judge"
+            "example must be classification, extraction, judge (recorded ratings), review or native-judge"
         )
-    baseline, subject, policy = example_project(example)
+    baseline, subject, policy = example_project(
+        "classification" if example == "review" else example
+    )
+    if example == "review":
+        # A passing comparison with several individual losses and a slower tail.
+        for run in (baseline, subject):
+            records = run["records"]
+            for row in records:
+                row["metadata"]["workflow"] = "Synthetic classification"
+            for i, row in enumerate(deepcopy(records), start=len(records)):
+                row.update(id=f"case-{i}", input=f"Synthetic classification case {i}")
+                records.append(row)
+        for i in (1, 3, 5, 7, 9, 12, 14):
+            baseline["records"][i]["output"] = "hold"
+        for i, row in enumerate(subject["records"]):
+            if i in (0, 2, 4):
+                row["output"] = "unresolved"
+            row["scores"]["latency_ms"] = 158 if i % 12 == 0 else 99 + i % 8
     request = {
         "format_version": "invarlock/evaluation-request-v2",
         "execution": {"mode": "captured"},
@@ -61,6 +79,12 @@ def starter_artifacts(example: str) -> dict[str, bytes]:
         "and written_outputs, with failed_output and errors on write failure.\n"
     )
 
+    if example == "review":
+        readme += (
+            "\nThe candidate gains seven matches and loses three on exception cases. "
+            "Check the repeated answer, then compare mean latency with the slowest cases. "
+            "Use the regression test shortlist for targeted checks and keep all 80 pairs for the policy.\n"
+        )
     if example == "judge":
         readme += (
             "\nThis starter compares recorded ratings. It does not call a judge. "

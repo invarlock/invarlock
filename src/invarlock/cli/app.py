@@ -422,9 +422,9 @@ def evaluate(  # noqa: C901
         rich_help_panel="Evaluation setup",
     ),
     example: str = typer.Option(
-        "classification",
+        "review",
         "--example",
-        help="Starter for --init: classification, extraction, judge (recorded ratings), or native-judge (model generation and judging).",
+        help="Starter for --init: review (default), classification, extraction, judge (recorded ratings), or native-judge (model generation and judging).",
         rich_help_panel="Evaluation setup",
     ),
     keygen_directory: Path | None = typer.Option(
@@ -1104,7 +1104,11 @@ def verify(
 ) -> None:
     """Verify EVIDENCE without trusting its own policy or runtime declarations."""
 
-    from invarlock.captured_reporting import CapturedReportError, is_captured_manifest
+    from invarlock.captured_reporting import (
+        CapturedReportError,
+        declares_unsigned,
+        is_captured_manifest,
+    )
     from invarlock.cli.verification_workflow import (
         VerificationOptions,
         execute_verification,
@@ -1181,6 +1185,22 @@ def verify(
             )
         if json_out:
             _echo_json(exc.as_json())
+        elif (
+            captured
+            and exc.exit_code == 2
+            and policy is None
+            and trust_profile is None
+            and str(exc) == "independent captured policy path is required"
+            and declares_unsigned(evidence)
+        ):
+            console.print(
+                "FAIL Unsigned local evidence cannot be verified.", style="bold red"
+            )
+            console.print(
+                "Evidence integrity: not verified. No acceptance established."
+            )
+            console.print("Inspect this copy locally or request new signed evidence.")
+            show_command(console, "report", evidence)
         else:
             console.print(f"FAIL {_terminal_text(exc)}")
             if exc.payload.get("integrity_ok") is True:
@@ -1207,10 +1227,6 @@ def verify(
                     "and the expected identities.\nSee invarlock verify --help.",
                     style="bold",
                 )
-                if captured:
-                    console.print(
-                        "Unsigned local evidence cannot be verified. Inspect it with invarlock report or request new signed evidence."
-                    )
             elif "integrity_ok" not in exc.payload:
                 console.print(
                     "Verification could not complete. Check the required inputs and receipt destination."
@@ -1285,6 +1301,12 @@ def report(
         help="Write the report as Markdown outside evidence.",
         rich_help_panel="Output and workflow",
     ),
+    insights: Path | None = typer.Option(
+        None,
+        "--insights",
+        help="Save local findings, all retained case outcomes and retest IDs as JSON outside evidence.",
+        rich_help_panel="Output and workflow",
+    ),
     junit: Path | None = typer.Option(
         None,
         "--junit",
@@ -1301,8 +1323,7 @@ def report(
         None,
         "--case-id",
         help=(
-            "Include one retained judge case in report details; repeat to select up "
-            "to 50 cases. Applies to judge evidence and evidence sets."
+            "Show a retained case from any evidence family. Select up to 50 unique IDs."
         ),
         rich_help_panel="Output and workflow",
     ),
@@ -1361,7 +1382,7 @@ def report(
                     "--review-context and --package must be supplied together"
                 )
             if (
-                any(value is not None for value in (html, markdown, junit))
+                any(value is not None for value in (html, markdown, junit, insights))
                 or explain
                 or case_id
             ):
@@ -1414,7 +1435,11 @@ def report(
     try:
         destinations = {
             name: value
-            for name, value in (("markdown_path", markdown), ("junit_path", junit))
+            for name, value in (
+                ("markdown_path", markdown),
+                ("junit_path", junit),
+                ("insights_path", insights),
+            )
             if value is not None
         }
         result = render_evidence(
@@ -1440,6 +1465,7 @@ def report(
                                 ("html", html),
                                 ("markdown", markdown),
                                 ("junit", junit),
+                                ("insights", insights),
                             )
                             if path is not None
                         },

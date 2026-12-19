@@ -737,7 +737,7 @@ this for captured evidence.
 ```
 
 `kind` is `runtime` for native v2 output. Destination maps can contain `html`,
-`markdown`, and `junit`. All paths must be distinct, new, and outside the evidence
+`markdown`, `junit` and `insights`. All paths must be distinct, new and outside the evidence
 directory. Upfront collision refusal writes nothing; a later write failure
 returns `ok: false`, lists completed files in `written_outputs`, and identifies
 the failed format. Rendering does not discover or authenticate adjacent receipts.
@@ -800,11 +800,11 @@ McNemar probability; those diagnostics do not replace the configured decision.
 
 ### Understand the comparison
 
-HTML, Markdown and terminal reports share the same comparison grouping and
-put **What was compared** before the results. HTML aligns sides in a table;
-Markdown and terminal output use paired fields so long identifiers remain
-readable at narrow widths. The
-section aligns baseline and subject fields side by side, highlights differences,
+HTML, Markdown and the terminal identify the comparison near the result.
+The heading uses the recorded models or runs and available task context.
+Open **What was compared** in HTML or use `--explain` in the terminal to
+inspect the complete labels. The section aligns baseline and subject
+fields side by side, highlights differences
 and groups matching displayed fields with the recorded workflow, task, dataset
 and coverage information under **Additional recorded context**. Matching
 previews do not establish equality of the complete retained fields. They appear
@@ -855,7 +855,11 @@ matches and 286 candidate matches. This reverses the observed direction.
 Decide which rule reflects the intended use before designing the next test.
 
 Open **Inspect cases in this report** in HTML to filter by outcome, case ID,
-detail or available group. Use **Regression test shortlist** to jump to
+detail or available group. Follow a finding to its matching rows. Sort by ID
+or magnitude of change, enter a page number or use the up and down arrow keys
+on a case link. The local link preserves the selection and filters as numeric
+positions for this exact report. It omits the search text and original answers.
+Use **Regression test shortlist** to jump to
 suggested cases when available. **Copy ID** copies a case identifier. If
 the browser denies clipboard access, copy the selected text manually. The index puts regressions and missing results first and sorts IDs
 within each outcome. It holds up to 5,000 cases per metric, with a shared
@@ -867,7 +871,12 @@ per-case scores, HTML also uses that preview.
 - Recorded scores use the declared direction. Lower reference loss per byte
   is better. Judge case means require all repetitions on each side. The
   policy still weights independent units equally.
-- Without per-case scores or reconciled literal matches, the index describes
+- For normalized matching, token F1, exact JSON, selected JSON fields and
+  numeric tolerance, the report checks built-in agreement on complete pairs
+  with matching references and inputs. It shows the resulting directions only
+  when both means reproduce the recorded values. This check runs locally
+  without a model call or policy replay.
+- Without recorded or reconciled case outcomes, the index describes
   output differences and repeated changes such as removed fields or empty
   answers. It leaves the quality direction open.
 - The index holds identifiers, outcomes, measurements, short grouping labels
@@ -896,7 +905,8 @@ support check the two file digests against this report before showing
 formatted JSON in **Compare outputs**. Values over 4,096 formatted characters
 are omitted. Browsers that cannot preserve the exact number text also omit
 answers containing numbers. The files stay in the tab. **Clear originals**
-removes this view.
+removes this view. Switch between character and word highlights to isolate
+a changed span. The field view lists up to 32 differences using JSON paths.
 The original answers stay out of the saved report and its print layout.
 Matching the files to a report does not authenticate the report.
 
@@ -910,7 +920,9 @@ single-field regression rate and the highest rate across eligible groups.
 It skips repeated populations and fills remaining places by net loss, up
 to three groups. Review the count alongside each rate, especially for small
 groups. The index also offers up to 24 declared slices. Groups can overlap. These
-observations suggest follow-up cases and carry no statistical guarantee.
+observations suggest follow-up cases. The 95% Wilson ranges describe a single
+regression proportion assuming independent cases. They do not account for
+selecting groups, testing several groups or correlation within sources.
 
 **Check the sampling unit.** The report checks each supplied source field
 separately (`source_cluster_id`, `dialogue_id`, `conversation_id`, `session_id`
@@ -920,9 +932,18 @@ that field contain. For example, a report can flag missing conversation
 IDs and repeated document IDs together. The warnings show counts and
 field names without listing source IDs.
 
+When several cases share a source and the report finds regressions, it
+compares the case regression rate with the mean of the source-specific rates.
+This comparison requires complete source IDs and outcomes. Differences show
+how heavily large sources influence the result.
+
 Distinct record IDs alone cannot establish independence. The warnings leave
 the paired comparison and judge unit weights unchanged. See the
 [example of repeated pairs](../user-guide/captured-results.md#check-for-repeated-cases).
+
+**Check repeated ratings.** Inspect how many complete cases varied across
+trials on each side. This measures variation in ratings of the same retained
+answers.
 
 **Regression test shortlist** suggests up to five retained IDs per overall
 metric with losses. It draws from frequent transitions, large declines,
@@ -930,12 +951,24 @@ affected groups and different output changes, breaking ties by ID. Use the
 IDs to reproduce a failure and test a fix. Keep the full schedule for the
 policy comparison. Output differences alone never populate this list.
 
+**Save a local investigation.** Download the suggested IDs and reasons as
+JSON, or download just the matching indexed cases. These files carry the
+comparison identity and omit original answers. IDs and group labels may still
+be sensitive. To reach cases beyond the preview, use
+`invarlock report evidence/ --insights findings.json` for all available
+outcomes. Pass `--case-id ID` up to 50 times to inspect specific cases.
+Selections leave counts, exports of all outcomes and policy decisions unchanged.
+
 **Check evidence gaps.** Review missing pairs and any shortfall against
 the declared count or width limits. For an inconclusive judge result,
 the report uses the plan's score range and confidence requirements to
 estimate a conservative independent-unit target for interval width. The
 search covers up to 10,000 units. Extra repetitions do not add independent
-units. Meeting the target cannot guarantee acceptance.
+units. For eligible complete paired comparisons above a width limit, a rough
+planning estimate scales the current count by the square of the ratio between
+observed and required widths. It assumes independent pairs, comparable
+variation and inverse square root scaling. Meeting a planning target cannot
+guarantee precision or acceptance.
 
 **Compare quality and resource use.** The report pairs by case ID and
 shows per-case means only when both runs have complete, finite, nonnegative
@@ -943,6 +976,12 @@ measurements in the same field. It shows the source, coverage, absolute
 change and relative change when the baseline is positive. Recorded scores
 require matching measurement provenance and units. When timings vary, the
 95th percentile uses the nearest rank on each side of the same set of pairs.
+From 20 pairs onward the report also shows the 5th and 95th percentiles
+of paired latency changes. These differ from subtracting separate percentiles.
+The HTML plot groups nearby cases by their changes in timing and score.
+Larger points represent more pairs. Positive score changes favor the candidate
+only for higher-is-better measures. Partial measurements show the missing or
+invalid count on each side and omit the aggregate comparison.
 The report also recognizes
 `context.http_observation.elapsed_seconds` bound to the same ID and these
 fields directly in `context` or `scores`.
