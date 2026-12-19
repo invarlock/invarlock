@@ -79,6 +79,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Preserve rank, stable rank and condition number for very small matrices
   by computing them before rounding singular values back to the input units.
 
+- Keep metric and slice names distinct in captured comparison reports when
+  formatting would give different results the same label.
+
 - Keep distinct policy values visible when converting to percentages
   would show a false tie. Accuracy checks and captured binary results
   use the original scale in these cases.

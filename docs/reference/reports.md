@@ -216,10 +216,12 @@ can show selected retained text with `report --case-id`. The source records
 remain in the evidence bundle.
 
 Metric and scope headings use readable labels for identifier-style names, such
-as `grounded_qa-judge-quality` becoming **Grounded QA judge quality**. The original
-identifiers for these formatted labels remain in **Recorded metric and scope
-identifiers**. Display formatting does not change grouping, verification inputs
-or existing JUnit identifiers.
+as `grounded_qa-judge-quality` becoming **Grounded QA judge quality**. If two
+metrics or two slices would get the same label, captured comparison reports
+use their recorded names. For example, `west_coast` and `west-coast` stay
+distinct in the summary and results. For formatted labels, see **Recorded
+metric and scope identifiers** for the original names. Formatting leaves
+grouping, verification inputs and JUnit identifiers unchanged.
 
 ### Deliver a complete review package
 
