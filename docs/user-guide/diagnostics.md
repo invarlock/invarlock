@@ -265,6 +265,14 @@ in `float64`. Recomputing an older report can also change the last few
 digits of variance or standard deviation for ordinary inputs. The input
 digest and reported mean remain unchanged.
 
+For very large inputs the diagnostic scales the deviations before squaring
+them and restores the scale after division. For example, with
+`x = 2.0**512`, the square of `x` overflows, but the population variance of
+`[-x, 0.0, 0.0, x]` is `2.0**1023`. Near the upper limit of `float64` the
+diagnostic checks the result using exact ratios of the input floats. This
+can take longer for large arrays. If either required variance overflows,
+`DiagnosticInputError` identifies the affected statistic.
+
 Choose the population or sample interpretation before comparing outputs. A
 variance change alone does not identify its cause and is not an InvarLock
 policy failure.
