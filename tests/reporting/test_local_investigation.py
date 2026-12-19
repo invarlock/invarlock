@@ -178,10 +178,10 @@ def test_full_population_survives_large_index_selection():
 
 def test_repeats_precision_and_common_sources_are_descriptive():
     from invarlock.report_analysis import (
-        coverage_notes,
         precision_hint,
         rate_range,
         repeatability,
+        source_findings,
     )
     from invarlock.report_insights import scored_case
 
@@ -204,9 +204,10 @@ def test_repeats_precision_and_common_sources_are_descriptive():
         k: {"source_cluster_id": "one" if k != "c" else "two", "dialogue_id": k}
         for k in "abc"
     }
-    (note,) = coverage_notes(rows, meta)
+    (finding,) = source_findings(rows, meta)
+    note = finding.text
     assert "66.67% by case, 50.00%" in note and "1 of 2 sources" in note
-    assert not coverage_notes(rows + [scored_case("d", None, 1, True)], meta)
+    assert not source_findings(rows + [scored_case("d", None, 1, True)], meta)
 
 
 def test_group_and_judge_exports_share_the_bound_evidence(tmp_path):
@@ -238,7 +239,9 @@ def test_group_links_are_limited_to_losses_present_in_the_index():
     )
     view = ReportView("T", "F", "pass", "", (metric,), ())
     assert filters(cases, view)["category=short · losses"] == (0, 1, 2)
-    assert "category" not in lead_link(view, cases.findings[0])
+    link = lead_link(view, cases.findings[0])
+    assert "category" not in link.split('href="')[1].split('"')[0]
+    assert 'aria-label="Inspect cases · category=short · losses · 3 cases"' in link
     assert "#cases-1?g=" in lead_link(view, cases.findings[0])
     assert lead_link(view, "no matching finding") == ""
     for preview in ((), (("category=short", (3,)),)):

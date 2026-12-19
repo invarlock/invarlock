@@ -40,6 +40,22 @@ Captured packs and judge evidence use different trust and receipt contracts;
 use the [captured CI workflow](captured-results.md#preflight-and-local-ci) or
 [judge recipient workflow](../reference/judge-measurements.md) for those families.
 
+## Summaries for captured comparisons, judges and evidence sets
+
+Run `invarlock verify` with the usual independent inputs in GitHub Actions.
+The CLI appends a summary to the runner's step summary file automatically,
+including when you use `--json`. It separates integrity, replay, policy and
+recipient acceptance. A verified regression still exits 7. A passing
+advisory judge alone does not establish acceptance.
+
+After a completed verification, the summary checks the reported evidence
+identity and decision against the verification result. It shows up to six
+results in report order with recognized numeric changes and unmet or
+unresolved checks. Open the local report for names, custom units and
+individual cases. The summary omits submitted labels, answers, case IDs,
+paths and raw errors. If the runner's summary file is unavailable, the
+verification output, receipt and exit status still apply.
+
 ## Inputs
 
 Every trust input must come from verifier-controlled configuration rather than

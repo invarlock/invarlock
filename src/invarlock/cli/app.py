@@ -285,8 +285,8 @@ def _print_captured_metrics(metrics: tuple[dict[str, Any], ...]) -> None:
         decision = _terminal_text(metric["decision"])
         console.print(
             f"{name} / {scope}: {decision}\n"
-            f"  {metric['usable_count']} usable pairs · "
-            f"{metric['missing_count']} missing results"
+            f"  {metric['usable_count']} usable pair{'s' if metric['usable_count'] != 1 else ''} · "
+            f"{metric['missing_count']} missing result{'s' if metric['missing_count'] != 1 else ''}"
         )
         if metric["reasons"]:
             reasons = "; ".join(_terminal_text(v) for v in metric["reasons"])
@@ -1109,6 +1109,7 @@ def verify(
         declares_unsigned,
         is_captured_manifest,
     )
+    from invarlock.cli.verification_summary import append_job_summary
     from invarlock.cli.verification_workflow import (
         VerificationOptions,
         execute_verification,
@@ -1158,6 +1159,7 @@ def verify(
             command_line=command_line,
         )
     except EvidenceVerificationError as exc:
+        append_job_summary(evidence, exc.payload, captured=captured)
         if exc.payload.get("kind") in {"judge", "evidence_set"}:
             if json_out:
                 _echo_json(exc.as_json())
@@ -1240,6 +1242,7 @@ def verify(
                     soft_wrap=True,
                 )
         raise typer.Exit(exc.exit_code) from exc
+    append_job_summary(evidence, result.payload, captured=captured)
     if result.payload.get("kind") in {"judge", "evidence_set"}:
         if json_out:
             _echo_json(result.as_json())

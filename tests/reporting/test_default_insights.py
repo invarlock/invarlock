@@ -216,7 +216,7 @@ def test_case_index_is_inert_bounded_and_scored_against_the_original_ids():
     assert "<script>" not in result and "\u202e" not in result
     assert "&lt;/template&gt;" in result and result.count("</template>") == 2
     assert result.count("<template") == 2 and 'id="retest-data"' in result
-    assert "21 of 26" in result
+    assert "All 26 cases are searchable" in result
 
 
 def test_resources_require_matched_ids_complete_finite_data_and_source():
@@ -395,7 +395,7 @@ def test_adverse_groups_and_missing_cases_survive_small_index_limit():
     assert cases.patterns == (
         "category=unindexed · 2 regressed, 0 improved in 2 pairs",
     )
-    assert not cases.groups
+    assert dict(cases.groups)["category=unindexed"] == (2, 3)
     assert cases.summary == "4 regressed · 8 improved"
 
 

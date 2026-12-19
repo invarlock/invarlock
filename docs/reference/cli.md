@@ -585,7 +585,8 @@ Judge evidence and evidence sets show the first 50 case IDs by default. Repeat
 `--case-id` to render any specific retained cases in HTML or in the expanded
 text/Markdown view produced by `--explain`. Selection changes presentation only;
 the report still covers the complete retained measurement set. Native and
-captured reports can also show selected retained cases beyond the HTML index.
+captured reports also accept retained IDs. Interactive HTML search covers the
+full retained case list for each indexed metric.
 
 Use `--insights findings.json` for data to work with locally. The export
 includes evidence identity, recorded decisions, checks, group counts and
