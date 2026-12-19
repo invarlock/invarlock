@@ -48,6 +48,12 @@ Routing uses integer expert IDs. Other numeric values use `float64`. The size
 limit bounds allocations. Exact SVD or eigenvalue decomposition can still
 be expensive at that limit.
 
+Use numeric values for measurements and expert IDs. The diagnostics reject
+booleans, including flags mixed with numbers in lists, tuples or array rows.
+For example, `[127, True]` raises `DiagnosticInputError` in the overflow
+diagnostic. If you convert the list to an integer array first, it becomes
+`[127, 1]` and the original flag is indistinguishable from an increment.
+
 The diagnostics raise `DiagnosticInputError` if a NumPy mask marks any value
 as missing. This includes masked rows in a list or tuple. Resolve missing
 measurements before calling a diagnostic and preserve alignment across paired
@@ -57,9 +63,10 @@ apply as for a plain array.
 
 For rounding inputs, routing weights, gate weights and expert output norms,
 supply integers only in the inclusive range −2^53 to 2^53. The check also
-applies to integers mixed with floats in a list or tuple. If you convert
-the input to a floating-point array first, any precision already lost
-during that conversion cannot be recovered.
+applies to integers mixed with floats in a list or tuple, including
+integers in scalar tensors. If you convert the input to a floating-point
+array first, any precision already lost during that conversion cannot
+be recovered.
 
 | Function | Required shape | Additional constraints | Result type |
 | --- | --- | --- | --- |

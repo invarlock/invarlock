@@ -49,6 +49,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Apply the exact integer range check to scalar tensors mixed with floats
+  in rounding, routing and capacity drop diagnostics. Previously, a change
+  of one could disappear during conversion.
+
+- Reject booleans mixed with numbers in diagnostic inputs. Previously,
+  a flag could count as a measurement, an expert ID or an increment.
+
 - Keep credit for matching JSON fields when another answer field contains
   an unpaired Unicode surrogate. Previously this stopped the comparison.
 
