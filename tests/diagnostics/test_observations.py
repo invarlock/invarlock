@@ -366,6 +366,23 @@ def test_tiny_variance_rounds_once_near_a_half_step(value: float) -> None:
     assert result["sample_variance"] == float(square / 3)
 
 
+@pytest.mark.parametrize(
+    ("count", "first", "second", "expected"),
+    [(50, 6, 9, 2), (98, 3, 4, 0)],
+)
+def test_variance_rounds_tiny_standard_deviation_ties_to_even(
+    count: int, first: int, second: int, expected: int
+) -> None:
+    # In units of the smallest step, the deviations are exactly 1.5 and 0.5.
+    step = math.ulp(0.0)
+    values = [0.0] * (count - 2) + [first * step, second * step]
+    for order in (values, values[::-1], values[::2] + values[1::2]):
+        with np.errstate(all="raise"):
+            result = variance_observation(order)
+        assert result["population_standard_deviation"] == expected * step
+        assert result["population_variance"] == result["sample_variance"] == 0.0
+
+
 def test_variance_preserves_tiny_offsets_with_a_large_common_component() -> None:
     value = 2.0**-500
     step = math.ulp(value)

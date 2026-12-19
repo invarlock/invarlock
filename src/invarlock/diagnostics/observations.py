@@ -414,6 +414,15 @@ def rmt_observation(
     return result
 
 
+_VARIANCE_BOUNDARY_TOLERANCE = 1e-12
+
+
+def _near_subnormal_midpoint(steps: float) -> bool:
+    # Skip the slow path if a whole step is already within tolerance.
+    tol = _VARIANCE_BOUNDARY_TOLERANCE
+    return steps < 1 / tol and math.isclose(steps, math.floor(steps) + 0.5, rel_tol=tol)
+
+
 def _variance_from_sum(
     values: npt.NDArray[np.float64],
     squared_sum: float,
@@ -423,19 +432,15 @@ def _variance_from_sum(
 ) -> float:
     label = "sample variance" if sample else "population variance"
     reduced = squared_sum / (values.size - int(sample))
-    boundary_tolerance = 1e-12
     if scale < 1.0:
         # Measure the result in subnormal steps before rounding. A small
         # reduction error near a half step can change zero to nonzero.
         steps = reduced * (scale / math.ulp(0.0)) * scale
-        # Skip the slow path if a whole step is already within tolerance.
-        if steps >= 1 / boundary_tolerance or not math.isclose(
-            steps, math.floor(steps) + 0.5, rel_tol=boundary_tolerance
-        ):
+        if not _near_subnormal_midpoint(steps):
             # Squaring the power of two first would itself underflow.
             return reduced * scale * scale
     elif not math.isclose(
-        reduced, sys.float_info.max / scale**2, rel_tol=boundary_tolerance
+        reduced, sys.float_info.max / scale**2, rel_tol=_VARIANCE_BOUNDARY_TOLERANCE
     ):
         return _finite_float(reduced * scale**2, label=label)
 
@@ -516,6 +521,16 @@ def variance_observation(values: object) -> VarianceObservation:
         if count > 1
         else None
     )
+    if scale < 1.0:
+        # A deviation can be representable even when its variance rounds
+        # to zero. Check its own rounding boundary before restoring units.
+        scaled_std = math.sqrt(squared_sum / count)
+        if _near_subnormal_midpoint(scaled_std * (scale / math.ulp(0.0))):
+            population_std = statistics.pstdev(map(float, flattened))
+        else:
+            population_std = scaled_std * scale
+    else:
+        population_std = math.sqrt(population_variance)
     return {
         "format": _FORMAT,
         "kind": "variance",
@@ -529,10 +544,7 @@ def variance_observation(values: object) -> VarianceObservation:
         "maximum": maximum,
         "population_variance": population_variance,
         "population_standard_deviation": _finite_float(
-            math.sqrt(squared_sum / count) * scale
-            if scale < 1.0
-            else math.sqrt(population_variance),
-            label="population standard deviation",
+            population_std, label="population standard deviation"
         ),
         "sample_variance": sample_variance,
     }
