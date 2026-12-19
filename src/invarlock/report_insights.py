@@ -300,6 +300,7 @@ def review_cases(
 
 
 def _dependence(metadata: dict[str, dict[str, str]]) -> str:
+    findings = []
     for field in (
         "source_cluster_id",
         "dialogue_id",
@@ -307,19 +308,29 @@ def _dependence(metadata: dict[str, dict[str, str]]) -> str:
         "session_id",
         "document_id",
     ):
-        if not any(field in m for m in metadata.values()):
+        supplied = [row[field] for row in metadata.values() if field in row]
+        if not supplied:
             continue
-        identifiers = [m.get(field) for m in metadata.values()]
-        if not all(isinstance(k, str) and k.strip() for k in identifiers):
-            return f"Incomplete {field} coverage. Check whether cases share a source before treating them as independent."
-        n = len(set(identifiers))
-        if n < len(metadata):
-            sources = "one source ID" if n == 1 else f"{n:,} distinct source IDs"
-            return (
-                f"{len(metadata):,} cases share {sources} ({field}). "
-                "Cases from the same source may be correlated. Check the sampling unit before generalizing."
+        identifiers = [v for v in supplied if isinstance(v, str) and v.strip()]
+        count = len(identifiers)
+        if count < len(metadata):
+            findings.append(
+                f"Incomplete {field} coverage ({count:,} of {len(metadata):,} cases)."
             )
-    return ""
+        distinct = len(set(identifiers))
+        if distinct < count:
+            sources = (
+                "one source ID"
+                if distinct == 1
+                else f"{distinct:,} distinct source IDs"
+            )
+            findings.append(f"{count:,} cases have {sources} ({field}).")
+    if not findings:
+        return ""
+    findings.append(
+        "Cases from the same source may be correlated. Check the sampling unit before generalizing."
+    )
+    return " ".join(findings)
 
 
 def _latency_joint(rows: list[Case], changes: dict[str, float]) -> tuple[str, ...]:

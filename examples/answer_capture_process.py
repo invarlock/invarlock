@@ -12,9 +12,31 @@ import time
 from pathlib import Path
 
 from examples.answer_capture import digest, exact, positive, read
+from examples.integrations.bounded_command import process_group_exited
 from invarlock.evaluation_records.io import physical_file_digest
 from invarlock.evidence_pack_contract import canonical_json_bytes
 from invarlock.evidence_pack_json import parse_json_bytes
+
+
+def _stop_pipeline(process: subprocess.Popen[bytes]) -> None:
+    """Stop descendants too, even when the session leader has exited."""
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        # An exiting leader can briefly make both SIGKILL and a probe fail.
+        # Reap it first. Only a confirmed missing group clears the denial.
+        try:
+            process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=1)
+        else:
+            if process_group_exited(process.pid):
+                return
+        raise
+    process.wait()
 
 
 class ProcessAdapter:
@@ -150,14 +172,11 @@ class ProcessAdapter:
             )
             return value
         finally:
-            # Kill the process group even if its leader exited but left children.
             try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            process.wait()
-            for stream in (process.stdin, process.stdout, process.stderr):
-                stream.close()
+                _stop_pipeline(process)
+            finally:
+                for stream in (process.stdin, process.stdout, process.stderr):
+                    stream.close()
 
     def count_input_tokens(self, request: dict) -> int:
         return positive(

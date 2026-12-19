@@ -122,7 +122,12 @@ Input is capped at 1 MiB per operation. Stdout is capped at six times the
 configured answer byte cap plus 4 KiB for JSON escaping and response fields;
 stderr is capped at 64 KiB. Every operation shares the fixed capture deadline and
 per-call timeout. Cancellation terminates the process group, including ordinary
-child processes. Trusted executables must not detach children. Neither this
+child processes. If cleanup reports a permission error, check for remaining
+processes before starting another capture. The helper clears this error only
+after confirming the group has exited. Keep the original transport code for
+resuming an existing run because its identity includes a digest of the helper.
+
+Trusted executables must not detach children. Neither this
 transport nor local cancellation can stop already dispatched remote billing.
 Retained completed answers are never regenerated; an expired process transport
 requires offline inspection rather than invoking its tokenizer after deadline.

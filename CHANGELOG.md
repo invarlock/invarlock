@@ -43,6 +43,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   technical details of an exact-match report. The recorded value and
   decision stay unchanged.
 
+- Flag repeated or missing source identifiers for each supplied field
+  in case reports. The warnings show counts without exposing ID values.
+
+- Preserve the local answer capture error when the pipeline process group
+  exits during cleanup. Report permission failures if the group still
+  exists or its exit cannot be confirmed.
+
 - Report finite scalar variances even when squaring a deviation or adding
   the squared deviations would overflow. Identify which variance is too
   large if the final result cannot be represented.
