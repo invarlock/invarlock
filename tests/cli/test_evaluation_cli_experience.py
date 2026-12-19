@@ -389,7 +389,10 @@ def test_report_regenerates_without_scoring_or_inferred_verification(
         )
         assert "Independent recipient verification" in text
         assert "Not performed by report." in text
-        assert "Scoring and replay were not performed by report." in text
+        assert (
+            "This report checked built-in agreement against the recorded means for exploration. The policy was not replayed."
+            in text
+        )
     published = _inventory(tmp_path)
     again = runner.invoke(
         app, ["report", str(source), "--html", str(tmp_path / "view.html")]
@@ -513,7 +516,7 @@ def test_explain_keeps_json_metadata_and_entire_evidence_unchanged(
                     in text
                 )
                 assert (
-                    "Replay and scoring: Scoring and replay were not performed by report."
+                    "Replay and scoring: This report checked built-in agreement against the recorded means for exploration. The policy was not replayed."
                     in text
                 )
                 assert manifest["comparison_id"] in text
@@ -576,8 +579,10 @@ def test_report_signed_manifest_presents_recorded_adverse_result_without_replay(
     assert "Signed manifest verified." in text
     assert "Independent recipient verification: Not performed by report." in text
     assert (
-        "Replay and scoring: Scoring and replay were not performed by report." in text
-    )
+        "Replay and scoring: Scoring and replay were not performed by report."
+        if missing
+        else "Replay and scoring: This report checked built-in agreement against the recorded means for exploration. The policy was not replayed."
+    ) in text
     # The opening explains the cause; original reason codes remain in the
     # optional exact-data section rather than being repeated as prose.
     assert (
@@ -751,7 +756,8 @@ def test_generated_starter_directory_runs_neutral_commands(tmp_path, monkeypatch
     assert "Unsigned local evidence" in text
     assert "Independent recipient verification: Not performed by report." in text
     assert (
-        "Replay and scoring: Scoring and replay were not performed by report." in text
+        "Replay and scoring: This report checked built-in agreement against the recorded means for exploration. The policy was not replayed."
+        in text
     )
     assert (project / "artifacts/report.html").is_file()
     assert (project / "artifacts/summary.md").is_file()

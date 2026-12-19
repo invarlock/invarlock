@@ -341,6 +341,7 @@ def build_client_review(
                     )
                 technical = replace(
                     view,
+                    evidence_digest=digest,
                     handoff_links=links,
                     subjects=tuple(
                         ("Candidate" if key == "Subject" else key, value)

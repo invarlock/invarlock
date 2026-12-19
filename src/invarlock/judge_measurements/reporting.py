@@ -20,6 +20,7 @@ from invarlock.record_reporting import (
     _configuration_preview,
     _short_context,
 )
+from invarlock.report_data import bind_report, export_insights
 from invarlock.report_presentation import (
     CheckView,
     IntervalView,
@@ -433,6 +434,10 @@ def _judge_metric(
         else "Unavailable",
         count=f"{counts['complete_units']:,}",
         count_label="Complete independent units",
+        terminal_notes=(
+            f"Rubric scores range from 0 to 1. {policy['direction'].title()} is better. Repetitions do not add independent units.",
+            f"Two-sided Hoeffding intervals · family confidence at least {confidence}%.",
+        ),
         count_detail=(
             f"{counts['scheduled_units']:,} scheduled units; "
             f"{counts['scheduled_cases']:,} cases; "
@@ -1112,6 +1117,7 @@ def render_judge_evidence(
     html_path: Path | None = None,
     markdown_path: Path | None = None,
     junit_path: Path | None = None,
+    insights_path: Path | None = None,
     explain: bool = False,
     case_ids: tuple[str, ...] = (),
 ) -> JudgeEvidenceReport:
@@ -1123,6 +1129,7 @@ def render_judge_evidence(
             ("html", html_path),
             ("markdown", markdown_path),
             ("junit", junit_path),
+            ("insights", insights_path),
         )
         if path is not None
     }
@@ -1132,6 +1139,7 @@ def render_judge_evidence(
         validate_report_destinations(requested, evidence=evidence)
         publication, artifacts = _snapshot(evidence)
         view, facts = _view(publication, artifacts, case_ids=case_ids)
+        view = bind_report(view, object_sha256(publication.envelope), case_ids)
         text = render_markdown(view, include_details=explain)
         required = facts["assurance"]["decision_role"] == "required"
 
@@ -1184,6 +1192,7 @@ def render_judge_evidence(
                     "html": lambda: render_html(view).encode(),
                     "markdown": lambda: text.encode(),
                     "junit": render_junit,
+                    "insights": lambda: export_insights(view),
                 },
                 evidence=evidence,
             )
