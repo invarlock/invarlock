@@ -365,6 +365,17 @@ exact `accepted_provenance` (`kind`, `source`, `version`, `unit`, `rubric_digest
 The verifier authenticates attributed values and paired arithmetic; it does not
 reproduce or authenticate the original scoring process.
 
+With `json_fields`, each selected field contributes an equal share of the
+score. For example, if the amount matches and the currency contains an
+unpaired Unicode surrogate such as `"\ud83d"`, the answer scores 0.5 for
+those two fields. A missing answer field also earns no credit for that
+field. If the answer cannot be parsed as JSON, it scores zero overall.
+
+Supply valid JSON references with every selected field present and encodable
+as UTF-8. Check references before evaluation. When a field is absent from the
+answer, the scorer skips the value comparison and can leave an encoding
+problem in the corresponding reference field undetected.
+
 Recorded scores are converted to binary64 floats before comparison. Large JSON
 integers can lose distinctions during conversion, and subtracting rounded means
 can differ from the exact mean of paired differences. Finite inputs can also
