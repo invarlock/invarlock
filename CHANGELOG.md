@@ -94,6 +94,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sequences for rounding, expert routing and capacity drop diagnostics.
   Previously, conversion could hide a difference of one.
 
+### Changed
+
+- Reduce time and memory use for comparisons with overlapping slices.
+  Metrics in each slice share the paired records and compute the bootstrap
+  seed only when needed. The full policy still counts toward the work budget.
+
 ## [0.17.6] - 2026-12-13
 
 ### Added
