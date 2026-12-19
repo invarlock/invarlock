@@ -2,7 +2,8 @@
 
 This module is deliberately a presentation boundary.  It authenticates the
 small captured pack envelope and displays the recorded comparison; it does not
-discover receipts, replay runs, or recompute scores.
+discover receipts, replay runs, or alter recorded scores. Descriptive case
+counts and formatting checks are separate from policy evaluation.
 """
 
 from __future__ import annotations

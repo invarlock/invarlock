@@ -36,6 +36,27 @@ const assert = require('node:assert/strict');
     assert.equal(await page.locator('.metric-group:visible').count(), 3);
     assert.equal(await page.getByRole('tab').count(), 0);
 
+    const panel = page.locator('.case-browser').first();
+    await panel.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    const search = panel.getByRole('searchbox');
+    assert(await search.evaluate(node => node === document.activeElement));
+    await panel.getByLabel('Outcome').selectOption('Regressed');
+    await panel.getByLabel('Group').selectOption({label: 'category=rare'});
+    const status = panel.getByRole('status');
+    assert.equal(await status.innerText(), '1–10 of 15 cases');
+    await panel.getByRole('button', {name: 'Next'}).click();
+    assert.equal(await status.innerText(), '11–15 of 15 cases');
+    assert(await panel.getByRole('button', {name: 'Next'}).isDisabled());
+    await search.fill('stress-00');
+    assert.equal(await panel.locator('tbody tr').count(), 1);
+    await search.fill('stress-39');
+    assert.equal(await status.innerText(), 'No matching cases');
+    await search.fill('');
+    assert.equal(await status.innerText(), '1–10 of 15 cases');
+    assert(await panel.getByRole('button', {name: 'Previous'}).isDisabled());
+
     // Test computed colors, including status backgrounds, rather than screenshots.
     const failures = await page.evaluate(() => {
       const rgb = color => color.match(/[\d.]+/g).slice(0, 3).map(Number);
@@ -81,6 +102,10 @@ const assert = require('node:assert/strict');
     assert.equal(await plain.locator('.metric-group:visible').count(), 3);
     assert.equal(await plain.locator('.metric-display-toggle:visible').count(), 0);
     assert.equal(await plain.locator('.interval svg[role="img"][aria-label]').count(), 3);
+    const fallback = plain.locator('.case-browser').first();
+    await fallback.locator('summary').click();
+    assert(await fallback.locator('.case-preview').isVisible());
+    assert.equal(await fallback.getByRole('searchbox').count(), 0);
     await plain.emulateMedia({ forcedColors: 'active' });
     const passed = plain.locator('details.passed-checks').first();
     assert(!(await passed.locator('table').isVisible()));

@@ -3,10 +3,27 @@
 from __future__ import annotations
 
 import unicodedata
+from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
-from invarlock.report_presentation import AnswerGroup, MatchChanges, ReportView
+from invarlock._numeric import finite_float
+from invarlock.evidence_pack_contract import canonical_json_bytes
+from invarlock.report_insights import (
+    MAX_CASES,
+    MAX_REPORT_CASES,
+    Case,
+    evidence_gaps,
+    review_cases,
+    scored_case,
+)
+from invarlock.report_presentation import (
+    AnswerGroup,
+    MatchChanges,
+    MetricView,
+    ReportView,
+)
+from invarlock.report_resources import measured_resources
 
 
 def _stem(text: str) -> str:
@@ -22,7 +39,7 @@ def with_match_changes(
     *,
     include_scored_answers: bool = False,
 ) -> ReportView:
-    """Add a descriptive tally only to packaged, complete literal comparisons."""
+    """Reconcile a descriptive tally with complete literal comparisons."""
     from invarlock.record_reporting import _binary_match_counts
 
     eligible = {
@@ -111,7 +128,7 @@ def with_match_changes(
         assurance=tuple(
             (
                 label,
-                "Packaging counted literal matches against the retained references. The policy was not replayed.",
+                "This report counted literal matches for exploration. The policy was not replayed.",
             )
             if label == "Replay and scoring"
             else (label, value)
@@ -129,7 +146,7 @@ def captured_case_readings(
     rows = [
         (
             "Case selection",
-            "Each example is the first record in stable ID order in its category. Counts cover each overall metric once across the retained pairs. Only recorded scores support per-case quality comparisons here. A different output alone says nothing about quality. See the companion evidence for raw inputs and outputs.",
+            "Each example is the first record in stable ID order in its category. Counts cover each overall metric once across the retained pairs. A different output alone says nothing about quality. See the companion evidence for raw inputs and outputs.",
         )
     ]
     overall: dict[str, list[str]] = {}
@@ -167,7 +184,7 @@ def captured_case_readings(
             else:
                 category = (
                     "unchanged"
-                    if left["output"] == right["output"]
+                    if _same_output(left["output"], right["output"])
                     else "output changed"
                 )
             counts[category] += 1
@@ -212,3 +229,264 @@ def captured_case_readings(
                 detail = "retained output comparison only; task-score direction is not inferred"
             rows.append((label, f"Record ID {key}: {detail}."))
     return tuple(rows)
+
+
+def _literal_cases(
+    text: dict[str, tuple[str, str, str]],
+    changes: MatchChanges,
+) -> tuple[list[Case], tuple[str, ...], str]:
+    """Check formatting sensitivity across *all* retained answers, including joint misses."""
+    rows = []
+    punctuation_gains = punctuation_losses = 0
+    variants: tuple[tuple[str, Callable[[str], str]], ...] = (
+        ("trailing punctuation", _stem),
+        ("outer whitespace", str.strip),
+        ("letter case", str.casefold),
+    )
+    tallies = [[0, 0] for _ in variants]
+    for key, (expected, a, b) in text.items():
+        before, after = a == expected, b == expected
+        outcome = {
+            (True, True): "Both matched",
+            (False, False): "Both missed",
+            (False, True): "Gained",
+            (True, False): "Lost",
+        }[before, after]
+        detail = "Empty candidate" if a and not b else ""
+        for j, (label, transform) in enumerate(variants):
+            target, left, right = transform(expected), transform(a), transform(b)
+            # A punctuation-only reference cannot become a match to an empty answer.
+            tallies[j][0] += int(target == left if target else before)
+            tallies[j][1] += int(target == right if target else after)
+            if a != b and left and left == right and not detail:
+                detail = label.capitalize() + " only"
+                if j == 0 and before != after:
+                    punctuation_gains += int(after)
+                    punctuation_losses += int(before)
+        rows.append(
+            Case(
+                key,
+                outcome,
+                "Match" if before else "Miss",
+                "Match" if after else "Miss",
+                detail,
+            )
+        )
+    notes = []
+    highlight = ""
+    original = changes.gained - changes.lost
+    both = changes.both_matched or 0
+    missed = len(rows) - both - changes.gained
+    if missed:
+        notes.append(
+            f"The candidate missed {missed:,} of {len(rows):,} under the recorded rule."
+        )
+    sensitive = False
+    for (label, _), (base, candidate) in zip(variants, tallies, strict=True):
+        delta = candidate - base
+        if (base, candidate) == (both + changes.lost, both + changes.gained):
+            continue
+        sensitive = True
+        if delta * original < 0 and not highlight:
+            highlight = f"Ignoring {label} reverses the observed change from {original:+,} to {delta:+,} matches."
+        notes.append(
+            f"Ignoring {label} gives {base:,} baseline and {candidate:,} candidate matches out of {len(rows):,} ({delta:+,} net)."
+        )
+    changed = []
+    for count, total, group in (
+        (punctuation_gains, changes.gained, "gains"),
+        (punctuation_losses, changes.lost, "losses"),
+    ):
+        if count:
+            changed.append(f"{count:,} of {total:,} {group}")
+    if changed:
+        notes.append(
+            "Only trailing punctuation changed in " + " and ".join(changed) + "."
+        )
+    if sensitive:
+        notes.append(
+            "Confirm which formatting differences matter for this task before using the result."
+        )
+    return rows, tuple(notes), highlight
+
+
+def _same_output(a: Any, b: Any) -> bool:
+    # JSON booleans and numbers compare equal in Python, even in nested objects.
+    if isinstance(a, (dict, list)) and isinstance(b, type(a)):
+        return canonical_json_bytes(a) == canonical_json_bytes(b)
+    return type(a) is type(b) and a == b
+
+
+def _output_case(key: str, a: Any, b: Any) -> Case:
+    detail = ""
+    if _same_output(a, b):
+        return Case(key, "Unchanged", "—", "—")
+    if isinstance(a, dict) and isinstance(b, dict):
+        removed = len(a.keys() - b.keys())
+        added = len(b.keys() - a.keys())
+        changed = sum(not _same_output(a[k], b[k]) for k in a.keys() & b.keys())
+        detail = f"{removed} removed, {added} added, {changed} changed fields"
+    elif isinstance(a, str) and isinstance(b, str) and a != b:
+        if a and not b:
+            detail = "Empty candidate"
+        elif _stem(a) and _stem(a) == _stem(b):
+            detail = "Trailing punctuation only"
+        elif a.strip() == b.strip():
+            detail = "Outer whitespace only"
+        elif a.casefold() == b.casefold():
+            detail = "Letter case only"
+    return Case(
+        key,
+        "Changed",
+        "—",
+        "—",
+        detail,
+    )
+
+
+def _captured_cases(
+    metric: MetricView,
+    policy: dict[str, Any],
+    result: dict[str, Any],
+    left: dict[str, dict[str, Any]],
+    right: dict[str, dict[str, Any]],
+) -> tuple[list[Case], tuple[str, ...], str]:
+    if metric.match_changes:
+        return _literal_cases(
+            {
+                k: (a["expected"], a["output"], right[k]["output"])
+                for k, a in left.items()
+            },
+            metric.match_changes,
+        )
+    kind = policy["kind"]
+    higher = policy["direction"] == "higher"
+    missing = set(result["missing_ids"])
+    rows = []
+    for key, a in left.items():
+        b = right[key]
+        if key in missing or a.get("error") is not None or b.get("error") is not None:
+            rows.append(Case(key, "Missing", "—", "—"))
+        elif kind == "recorded":
+            score = policy["score_key"]
+            row = scored_case(
+                key,
+                finite_float(a["scores"].get(score)),
+                finite_float(b["scores"].get(score)),
+                higher,
+            )
+            if row.outcome == "Regressed":
+                row = row._replace(
+                    detail=_output_case(key, a.get("output"), b.get("output")).detail
+                )
+            rows.append(row)
+        elif kind == "normalized_nll_per_utf8_byte":
+            from invarlock.evaluation_comparison.likelihood import likelihood_value
+
+            rows.append(
+                scored_case(key, likelihood_value(a), likelihood_value(b), False)
+            )
+        else:
+            rows.append(_output_case(key, a.get("output"), b.get("output")))
+    if kind == "recorded":
+        return (
+            rows,
+            (
+                f"Recorded {policy['unit']} per case. {'Higher' if higher else 'Lower'} is better.",
+            ),
+            "",
+        )
+    if kind == "normalized_nll_per_utf8_byte":
+        return (
+            rows,
+            (
+                "Reference loss in nats per byte. Lower is better. The policy compares the two means by ratio.",
+            ),
+            "",
+        )
+    return (
+        rows,
+        (
+            "Output differences only. Per-case scores are unavailable. A change alone gives no quality direction.",
+        ),
+        "",
+    )
+
+
+def captured_insights(
+    view: ReportView, inputs: dict[str, dict[str, Any]]
+) -> ReportView:
+    view = with_match_changes(view, inputs)
+    policy = inputs["policy"]
+    definitions = {m["name"]: m for m in policy["metrics"]}
+    left, right = (
+        {r["id"]: r for r in inputs[side]["records"]}
+        for side in ("baseline", "subject")
+    )
+    if left.keys() != right.keys() or any(
+        len(inputs[s]["records"]) != len(left) for s in ("baseline", "subject")
+    ):
+        return view
+    metadata = {
+        k: a.get("metadata", {})
+        for k, a in left.items()
+        if a.get("metadata") == right[k].get("metadata")
+    }
+    limit = min(MAX_CASES, MAX_REPORT_CASES // len(definitions))
+    metrics = []
+    # Findings are displayed in urgency order, independent of the signed array order.
+    results = {(r["name"], r["slice"]): r for r in inputs["report"]["metrics"]}
+    for metric in view.metrics:
+        result = results[metric.name, metric.scope]
+        spec = definitions[metric.name]
+        raw_interval = result["interval"]
+        advice = evidence_gaps(
+            result["count"],
+            spec["minimum_count"],
+            len(result["missing_ids"]),
+            width=(raw_interval["upper"] - raw_interval["lower"])
+            if raw_interval
+            else None,
+            maximum=spec.get("maximum_interval_width"),
+            unit="ratio"
+            if spec["kind"] == "normalized_nll_per_utf8_byte"
+            else spec["unit"],
+        )
+        cases = None
+        if metric.scope == "overall" and len(left) == result["count"]:
+            rows, notes, highlight = _captured_cases(metric, spec, result, left, right)
+            cases = review_cases(
+                rows,
+                metadata=metadata if len(metadata) == len(left) else None,
+                slices=policy["slices"],
+                limit=limit,
+                notes=notes,
+                highlight=highlight,
+            )
+        elif (
+            metric.scope != "overall"
+            and metric.decision != "pass"
+            and any(
+                m.name == metric.name and m.scope == "overall" and m.decision == "pass"
+                for m in view.metrics
+            )
+        ):
+            advice = (
+                "The overall result passed, but this slice needs review.",
+                *advice,
+            )
+        metrics.append(
+            replace(
+                metric,
+                cases=cases,
+                guidance=advice,
+                measurement_key=spec.get("score_key", "")
+                if result["aggregation"] == "mean"
+                else "",
+            )
+        )
+    return replace(
+        view,
+        metrics=tuple(metrics),
+        resources=measured_resources(inputs["baseline"], inputs["subject"]),
+    )

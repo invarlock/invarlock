@@ -176,11 +176,10 @@ for an application. Confirm that the declared requirements cover that workload,
 including an absolute quality minimum when needed. Record the rationale for
 those requirements with the release decision.
 
+Use **Cases and resource use** to [investigate the observed change](#investigate-the-observed-change).
 Use **Evidence details** for retained identities and exact values. Judge reports
-can show selected retained cases with `report --case-id`; native and captured
-reports do not provide a universal per-case debugging interface. Their source
-records remain in the evidence bundle. A useful example pairs its report with
-instructions for finding those records and replaying the comparison.
+can show selected retained text with `report --case-id`. The source records
+remain in the evidence bundle.
 
 Metric and scope headings use readable labels for identifier-style names, such
 as `grounded_qa-judge-quality` becoming **Grounded QA judge quality**. The original
@@ -816,6 +815,85 @@ It does not display full case prompts by default. Missing or inconsistent contex
 cannot establish a uniform prompt change. Comparison-only SDK reports cannot
 recover record context without the associated evidence.
 
+### Investigate the observed change
+
+Run `invarlock report evidence/` to see the findings in the terminal. HTML,
+Markdown and client packages include them automatically. They describe the
+retained sample and leave the recorded decision, verification and JUnit checks
+unchanged. Comparison-only views cannot recover cases without the runs.
+
+**Check how the answers changed.** For complete literal text comparisons,
+the report reconciles case counts with the recorded result. It then ignores
+trailing Unicode punctuation, outer whitespace and letter case separately
+on both answers and the reference, including cases both sides missed.
+An empty transformed reference keeps the original match result.
+
+In the [hosted Mistral example](https://github.com/invarlock/invarlock/tree/main/examples/hosted-service/references/mistral-7b-http),
+the candidate went from 20 to 24 matches in 400 pairs, gaining 13 and
+losing nine. Only trailing punctuation changed in 11 gains and two losses.
+Ignoring trailing punctuation across **all** pairs gives 300 baseline
+matches and 286 candidate matches. This reverses the observed direction.
+Decide which rule reflects the intended use before designing the next test.
+
+**Explore cases** in HTML to filter by outcome, case ID, detail or available
+group. The index puts regressions and missing results first and sorts IDs
+within each outcome. It holds up to 5,000 cases per metric, with a shared
+20,000-row budget across captured metrics and up to 20 missing IDs per metric.
+Counts use the full retained sample. Markdown, print and browsers without
+JavaScript show a short preview. For 50 or fewer unchanged outputs without
+per-case scores, HTML also uses that preview.
+
+- Recorded scores use the declared direction. Lower reference loss per byte
+  is better. Judge case means require all repetitions on each side. The
+  policy still weights independent units equally.
+- Without per-case scores or reconciled literal matches, the index describes
+  output differences and repeated changes such as removed fields or empty
+  answers. It leaves the quality direction open.
+- The index holds identifiers, outcomes, measurements, short grouping labels
+  and descriptive details. It adds no raw prompts, answers or references.
+  Check IDs and labels before sharing. Existing judge excerpts and original
+  evidence in a client package may contain sensitive text.
+
+**Look for concentrations of regressions.** Reports check up to four shared
+categorical metadata fields such as category, family, language and region,
+with two to 16 short labels each, and their two-field intersections.
+A group needs at least two regressions, more regressions than improvements
+and a regression rate above the overall rate. The denominator includes
+missing results. Up to three groups are shown in order of net regressions.
+The index also offers up to 24 declared slices. Groups can overlap. These
+observations suggest follow-up cases and carry no statistical guarantee.
+
+**Check evidence gaps.** Review missing pairs and any shortfall against
+the declared count or width limits. For an inconclusive judge result,
+the report uses the plan's score range and confidence requirements to
+estimate a conservative independent-unit target for interval width. The
+search covers up to 10,000 units. Extra repetitions do not add independent
+units. Meeting the target cannot guarantee acceptance.
+
+**Compare quality and resource use.** The report pairs by case ID and
+shows per-case means only when both runs have complete, finite, nonnegative
+measurements in the same field. It shows the source, coverage, absolute
+change and relative change when the baseline is positive. Recorded scores
+require matching measurement provenance and units. When timings vary, the
+95th percentile uses the nearest rank on each side of the same set of pairs.
+The report also recognizes
+`context.http_observation.elapsed_seconds` bound to the same ID and these
+fields directly in `context` or `scores`.
+
+| Measure | Recognized fields |
+| --- | --- |
+| Latency | `latency_ms`, `duration_ms`, `elapsed_s`, `elapsed_seconds` |
+| Memory | `memory_bytes`, `memory_mib`, `memory_mb` and their `peak_` variants |
+| Output length | `generated_tokens` |
+
+A complete declared measurement takes precedence over HTTP timing and
+other context fields for the same measure. Native run observations require
+one value per side of the same kind and field. Recognized measurement kinds
+are `resources`, `resource_usage`, `performance`, `measurement`, `latency`
+and `memory`. Missing or ambiguous values remain unavailable. Configured
+memory limits do not establish measured usage. Check that workloads and
+timing conditions are comparable before interpreting the differences.
+
 ### Compare multiple metrics and scopes
 
 Reports with multiple results include an expandable overview of every metric
@@ -833,7 +911,7 @@ one page. Reports with one metric do not need tabs. Overlapping scope counts
 must not be added together as though they were separate cases.
 
 The report remains one offline HTML file. A fixed, hash-authorized script handles
-navigation only; no evidence labels or values are inserted into executable code.
+navigation and case filtering. Evidence labels and values stay outside executable code.
 Without JavaScript, all metric details remain visible and section links still
 work. Printing includes every metric, even when only one tab is selected, and
 the contents of closed explanations, including interval methods. Raw evidence
@@ -891,8 +969,8 @@ and request pins, evidence signer, and verifier identity and key. The core
 commands retain JSON output for automation. `report` regenerates presentations
 from bounded evidence after checking the closed inventory, payload digests,
 canonical JSON, cross-file bindings and embedded signature for signed packs.
-It does not recompute scores or replay comparison arithmetic; use `verify`
-for independent authentication and replay.
+Exploratory counts and summaries do not rerun the scorer or the policy.
+Use `verify` for independent authentication and replay.
 
 Captured reports distinguish unsigned local evidence, an embedded signature
 validated without recipient authorization, and unavailable signing information
