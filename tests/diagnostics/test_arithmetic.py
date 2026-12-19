@@ -126,3 +126,25 @@ def test_small_float_sequences_do_not_cast_the_limit_to_float16():
     values = [np.float16(0.5), np.float16(1.0)]
     with np.errstate(over="raise"):
         assert rounding_observation(values, values)["changed"] == 0
+
+
+def test_scalar_array_like_preserves_integer_range_check():
+    class Scalar:
+        def __init__(self, value):
+            self.value = value
+
+        def __array__(self, dtype=None, copy=None):
+            return np.array(self.value, dtype=dtype)
+
+        def __float__(self):
+            return float(self.value)
+
+    for value in (2**53 + 1, -(2**53 + 1), np.uint64(2**63)):
+        mixed = [Scalar(value), 0.0]
+        control = [float(value), 0.0]
+        for left, right in ((mixed, control), (control, mixed)):
+            with pytest.raises(DiagnosticInputError, match="exact float64"):
+                rounding_observation(left, right)
+    for value in (2**53, -(2**53), 1e250):
+        mixed = [Scalar(value), 0.0]
+        assert rounding_observation(mixed, [float(value), 0.0])["changed"] == 0
