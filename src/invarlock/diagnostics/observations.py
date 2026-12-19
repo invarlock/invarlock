@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import statistics
+import sys
 from collections.abc import Mapping
 from typing import Any, Literal, NotRequired, TypedDict
 
@@ -380,6 +382,29 @@ def rmt_observation(
     return result
 
 
+def _variance_from_sum(
+    values: npt.NDArray[np.float64],
+    squared_sum: float,
+    scale: float,
+    *,
+    sample: bool,
+) -> float:
+    label = "sample variance" if sample else "population variance"
+    reduced = squared_sum / (values.size - int(sample))
+    # Near the overflow boundary, even a one-bit rounding error in the
+    # reduction can reverse whether the result fits. Only there, use the
+    # exact ratios of the original floats before rounding the final result.
+    if math.isclose(reduced, sys.float_info.max / scale**2, rel_tol=1e-12):
+        compute = statistics.variance if sample else statistics.pvariance
+        try:
+            return compute(map(float, values))
+        except OverflowError as exc:
+            raise DiagnosticInputError(
+                f"{label} is not representable as finite float64"
+            ) from exc
+    return _finite_float(reduced * scale**2, label=label)
+
+
 def variance_observation(values: object) -> VarianceObservation:
     """Return a two-pass scalar variance summary over all input elements."""
 
@@ -390,9 +415,18 @@ def variance_observation(values: object) -> VarianceObservation:
     count = int(flattened.size)
     minimum = _finite_float(np.min(flattened), label="minimum")
     maximum = _finite_float(np.max(flattened), label="maximum")
+    root_count = math.sqrt(count)
+    scale = 1.0
     if minimum == maximum:
         mean = minimum if minimum != 0.0 else 0.0
         squared_sum = 0.0
+    elif maximum / 2 - minimum / 2 > 2.0**512 * root_count:
+        # At least one endpoint is half the range away from the mean.
+        # Its contribution alone exceeds float64. Check before summing
+        # the inputs so an overflowing sum cannot mask the real error.
+        raise DiagnosticInputError(
+            "population variance is not representable as finite float64"
+        )
     else:
         with np.errstate(over="ignore", invalid="ignore"):
             mean_value = np.mean(flattened, dtype=np.float64)
@@ -401,23 +435,34 @@ def variance_observation(values: object) -> VarianceObservation:
             # For same-sign values within a factor of two, subtracting the
             # minimum is exact. Center these offsets so rounding the reported
             # mean to an endpoint cannot inflate the variance.
-            if (0 < minimum and maximum / 2 <= minimum) or (
+            use_offsets = (0 < minimum and maximum / 2 <= minimum) or (
                 maximum < 0 and minimum / 2 >= maximum
-            ):
+            )
+            if use_offsets:
                 centered = flattened - minimum
                 centered -= np.mean(centered, dtype=np.float64)
+            else:
+                centered = flattened - mean
+
+            # Each residual is at most twice the largest input magnitude.
+            # If the sum of squares could reach 2**1024, divide by a power
+            # of two above count so the scaled sum fits whenever variance
+            # does. Restore the scale only after dividing by the denominator.
+            if max(abs(minimum), abs(maximum)) >= 2.0**511 / root_count:
+                scale = float(1 << count.bit_length())
+                centered /= scale
+            if use_offsets or scale != 1.0:
                 # Sum the squares in the flat buffer so small residuals
                 # accumulate together even after a large first residual.
                 np.square(centered, out=centered)
-                squared_sum = np.sum(centered, dtype=np.float64)
+                squared_sum = float(np.sum(centered, dtype=np.float64))
             else:
-                centered = flattened - mean
-                squared_sum = np.dot(centered, centered)
-    population_variance = _finite_float(
-        squared_sum / float(count), label="population variance"
+                squared_sum = float(np.dot(centered, centered))
+    population_variance = _variance_from_sum(
+        flattened, squared_sum, scale, sample=False
     )
     sample_variance = (
-        _finite_float(squared_sum / float(count - 1), label="sample variance")
+        _variance_from_sum(flattened, squared_sum, scale, sample=True)
         if count > 1
         else None
     )
