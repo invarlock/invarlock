@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from collections import Counter
 from dataclasses import replace
 from typing import Any, cast
 from xml.etree.ElementTree import Element, SubElement, tostring
@@ -33,6 +34,7 @@ from invarlock.report_presentation import (
     ReportView,
     ScoreView,
     display_explanation,
+    display_label,
     number,
     xml_text,
 )
@@ -625,10 +627,19 @@ def _binary_match_counts(metric: dict[str, Any]) -> tuple[int, int] | None:
     return counts[0], counts[1]
 
 
+def _ambiguous_labels(identifiers: set[str]) -> set[str]:
+    """Count distinct identifiers, even when the same one occurs in many rows."""
+    labels = {key: display_label(key) for key in identifiers}
+    counts = Counter(labels.values())
+    return {key for key, label in labels.items() if counts[label] > 1}
+
+
 def _metric_views(
     comparison: dict[str, Any], policy_metrics: dict[str, dict[str, Any]]
 ) -> tuple[MetricView, ...]:
     """Project recorded metrics consistently for CLI and SDK presentation."""
+    raw_names = _ambiguous_labels({m["name"] for m in comparison["metrics"]})
+    raw_scopes = _ambiguous_labels({m["slice"] for m in comparison["metrics"]})
     metrics: list[MetricView] = []
     for source_index, m in enumerate(comparison["metrics"]):
         policy = policy_metrics.get(m["name"])
@@ -846,6 +857,8 @@ def _metric_views(
         metrics.append(
             MetricView(
                 name=m["name"],
+                show_recorded_name=m["name"] in raw_names,
+                show_recorded_scope=m["slice"] in raw_scopes,
                 quality_floor="unknown"
                 if policy is None
                 else "configured"
