@@ -22,6 +22,13 @@ from invarlock.core.scoring import UNICODE_VERSION
         ("numeric_tolerance", {"absolute": 0.1}, "10", "10.01", 1),
         ("token_f1", {"unicode_version": UNICODE_VERSION}, "a b", "a", 2 / 3),
         ("json_fields", {"fields": ["/x"]}, '{"x":1}', '{"x":1}', 1),
+        (
+            "json_fields",
+            {"fields": ["/x", "/y"]},
+            '{"x":"ok","y":1}',
+            r'{"x":"\ud83d","y":1}',
+            0.5,
+        ),
         ("json_exact", {}, '{"x":1}', '{ "x": 1 }', 1),
         ("json_exact", {}, '{"x":1}', '{"x":1,"extra":0}', 0),
     ],

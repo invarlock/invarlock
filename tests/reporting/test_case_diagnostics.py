@@ -92,6 +92,88 @@ def test_partial_source_metadata_cannot_hide_repeats_or_other_fields():
     assert review_cases(rows[::-1], metadata=metadata, limit=1).notes == review.notes
 
 
+def test_repeated_answer_lead_uses_a_case_with_that_answer():
+    from invarlock.report_explorer import first_check, headline
+
+    a, b, policy = example_project("judge")
+    policy["slices"] = []
+    # The most frequent transition ends at a less common answer.
+    for i, (left, right) in enumerate(zip(a["records"], b["records"], strict=True)):
+        left["metadata"] = right["metadata"] = {}
+        if i < 5:
+            left["output"] = "private common" if i < 2 else f"private {i}"
+            right["output"] = "private pair" if i < 2 else "private fallback"
+            right["scores"]["quality"] = 0.5
+    pack = build_pack(a, b, policy)
+    report = pack_json(pack, "report")
+    view = _view(report, pack)
+    review = next(m.cases for m in view.metrics if m.name == "quality")
+    rows = {case.key: case for case in review.cases}
+    target = rows["case-2"].output.after
+    pair = rows["case-0"].output
+    assert target != pair.after
+    assert "3 of 5 regressions" in headline(view)[1]
+    assert headline(view)[1].endswith(f" · {target}.")
+    assert f"{pair.before} → {pair.after} in 2 regressions" in review.transitions[1]
+    assert first_check(view) == review.action
+    assert "case-2" in review.action
+    assert review.shortlist[0][0] == rows["case-2"]
+    assert rows["case-0"] in [case for case, _ in review.shortlist]
+    for text in (render_html(view), render_markdown(view)):
+        assert review.action in text
+        assert "private fallback" not in text
+    assert pack_json(pack, "report") == report
+
+
+def test_repeated_answer_examples_prefer_one_case_covering_both_findings():
+    from invarlock.report_insights import Case, review_cases, scored_case
+    from invarlock.report_outputs import compare_outputs
+
+    outputs = compare_outputs(
+        {"a": ("first", "x"), "b": ("same", "x"), "c": ("same", "x")}
+    )
+    rows = [scored_case(k, 1, 0, True) for k in outputs]
+    review = review_cases(rows, outputs=outputs)
+    assert len(review.transitions) == 2
+    assert " in b " in review.action
+    assert review.shortlist[0][0].key == "b"
+
+    # With no scores the next check still follows the leading answer.
+    raw = {
+        "a": ("first", "x"),
+        "b": ("next", "x"),
+        "c": ("last", "x"),
+        "d": ("left", "y"),
+        "e": ("left", "y"),
+    }
+    changed = [Case(k, "Changed", "—", "—") for k in raw]
+    unscored = review_cases(changed[::-1], outputs=compare_outputs(raw))
+    assert " in a " in unscored.action
+    assert not unscored.shortlist
+    assert unscored == review_cases(changed, outputs=compare_outputs(raw))
+
+
+def test_secondary_transition_respects_the_five_case_limit():
+    from invarlock.report_insights import review_cases, scored_case
+    from invarlock.report_outputs import compare_outputs
+
+    rows = []
+    metadata = {}
+    for i in range(30):
+        key = f"k{i:02}"
+        after = 0.0 if i == 5 else 0.5 if i < 12 else 1.0
+        rows.append(scored_case(key, 1, after, True))
+        metadata[key] = {"group": str(i // 2) if 6 <= i < 12 else "other"}
+    outputs = compare_outputs(
+        {f"k{i:02}": ("same", "x") if i < 2 else (str(i), "y") for i in range(5)}
+    )
+    review = review_cases(rows, metadata=metadata, outputs=outputs, limit=1)
+    # The lead, largest decline and three distinct groups occupy all five slots.
+    assert [c.key for c, _ in review.shortlist] == ["k02", "k05", "k06", "k08", "k10"]
+    assert len(review.transitions) == 2
+    assert "k02" in review.action
+
+
 def test_structured_diff_exposes_changes_without_disclosing_keys_or_values():
     a, b, p = example_project("extraction")
     for row in b["records"][:3]:
@@ -102,8 +184,8 @@ def test_structured_diff_exposes_changes_without_disclosing_keys_or_values():
         assert "Field " in text and "array" in text and "removed" in text
         assert "array · 1 item" in text and "1 items" not in text
         assert "private" not in text
-        assert "Regression test shortlist" not in text
-        assert "no quality direction" in text
+        assert "Regression test shortlist" in text
+        assert "3 regressed" in text and "Built-in json_fields agreement" in text
 
 
 def test_group_rate_and_impact_and_full_sample_shortlist_outside_index():

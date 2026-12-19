@@ -1,0 +1,149 @@
+"""Local presentation data. No raw answers, references or arbitrary metadata."""
+
+from __future__ import annotations
+
+import json
+import math
+from collections import Counter
+from dataclasses import replace
+from typing import Any
+
+from invarlock.report_analysis import rate_range
+from invarlock.report_insights import Case
+from invarlock.report_presentation import ReportView
+
+
+def bind_report(
+    view: ReportView, digest: str, requested: tuple[str, ...]
+) -> ReportView:
+    """Select from all retained rows, including IDs beyond the HTML preview."""
+    if len(requested) > 50 or len(requested) != len(set(requested)):
+        raise ValueError("Choose up to 50 unique --case-id values")
+    if requested:
+        found = {r.key for m in view.metrics if m.cases for r in m.cases.population}
+        if not set(requested) <= found:
+            raise ValueError(
+                "Requested case IDs are unavailable in the retained results"
+            )
+    return replace(view, evidence_digest=digest, selected_ids=requested)
+
+
+def selected_cases(view: ReportView) -> list[tuple[str, Case]]:
+    if not view.selected_ids:
+        return []
+    result: list[tuple[str, Case]] = []
+    for metric in view.metrics:
+        if metric.cases:
+            by_id = {r.key: r for r in metric.cases.population}
+            result.extend(
+                (metric.display_name, by_id[k]) for k in view.selected_ids if k in by_id
+            )
+    return result
+
+
+def retest(view: ReportView) -> dict[str, Any]:
+    """Bind suggested IDs to the exact comparison. This is never a policy input."""
+    return {
+        "purpose": "Targeted retest only. Keep the full schedule for policy evaluation.",
+        "evidence_digest": view.evidence_digest or None,
+        "comparison": dict(view.identity).get("Comparison"),
+        "runs": list(view.captured_runs or ()),
+        "retest": [
+            {"metric": m.name, "scope": m.scope, "id": r.key, "reason": reason}
+            for m in view.metrics
+            if m.cases
+            for r, reason in m.cases.shortlist
+        ],
+    }
+
+
+def _case(row: Case) -> dict[str, Any]:
+    return {
+        "id": row.key,
+        "outcome": row.outcome,
+        "baseline": row.baseline,
+        "candidate": row.candidate,
+        "delta": row.delta
+        if row.delta is not None and math.isfinite(row.delta)
+        else None,
+        "detail": row.detail,
+    }
+
+
+def insights(view: ReportView) -> dict[str, Any]:
+    """Return a fresh, JSON-safe view independent of visible filters or selected IDs."""
+    from invarlock.report_explorer import reading
+
+    metrics = []
+    for m in view.metrics:
+        cases = m.cases
+        rows = cases.population if cases else ()
+        metrics.append(
+            {
+                "metric": m.name,
+                "scope": m.scope,
+                "required": m.required,
+                "decision": m.decision,
+                "baseline": m.baseline,
+                "candidate": m.candidate,
+                "change": m.change,
+                "checks": [
+                    {
+                        "name": c.name,
+                        "observed": c.observed,
+                        "required": c.required,
+                        "passed": c.passed,
+                    }
+                    for c in m.checks
+                ],
+                "findings": list(reading(m)),
+                "next_check": cases.action if cases else "",
+                "counts": dict(Counter(r.outcome for r in rows)),
+                "cases": [_case(r) for r in rows],
+                "variable_ratings": list(cases.variable) if cases else [],
+                "groups": [
+                    {
+                        "label": g.label,
+                        "rank": g.rank,
+                        "regressed": g.lost,
+                        "improved": g.gained,
+                        "pairs": g.n,
+                        "wilson_95": list(rate_range(g.lost, g.n)),
+                    }
+                    for g in cases.concentrations
+                ]
+                if cases
+                else [],
+            }
+        )
+    return {
+        **retest(view),
+        "decision": view.decision,
+        "exploratory": True,
+        "metrics": metrics,
+        "resources": [
+            {
+                "name": r.name,
+                "source": r.source,
+                "baseline": r.baseline,
+                "candidate": r.candidate,
+                "change": r.change,
+                "unit": r.unit,
+                "latency_changes": dict(r.latency_changes or {}),
+                "summary": r.paired.summary if r.paired else "",
+                "directions": dict(r.paired.counts) if r.paired else {},
+                "timing_reversal": r.timing_reversal,
+            }
+            for r in view.resources
+        ],
+    }
+
+
+def export_insights(view: ReportView) -> bytes:
+    return json.dumps(
+        insights(view),
+        allow_nan=False,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode()

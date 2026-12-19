@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from rich.cells import cell_len
 from rich.console import Console
 
-from invarlock.report_explorer import headline, summary_lines
+from invarlock.report_explorer import _counts, _label, _timing, headline
 from invarlock.report_presentation import (
     UNSIGNED_ACTION,
     MetricView,
@@ -13,6 +15,7 @@ from invarlock.report_presentation import (
     _interval_summary,
     _result_counts,
     _review_action,
+    comparison_label,
     decision_label,
     terminal_text,
 )
@@ -22,6 +25,7 @@ from invarlock.report_reading import (
     needs_review,
     observation,
 )
+from invarlock.report_resources import missing_resources
 
 
 def _check_rows(metric: MetricView, *, boundary_shown: bool, rubric: bool) -> list[str]:
@@ -76,6 +80,78 @@ def _next_step(
     return lines
 
 
+def _additional_result(index: int, metric: MetricView, role: str) -> list[str]:
+    lines = [
+        f"{index}. {metric.display_name} / {metric.display_scope} ({role}) · {decision_label(metric.decision)}",
+        f"{metric.baseline} → {metric.candidate} · {metric.change} · {metric.count} pairs",
+    ]
+    for check in metric.checks:
+        if check.passed is not True:
+            lines.append(
+                f"{check.display_name} · {check.observed} (required {check.required})"
+            )
+    return lines
+
+
+def _show_narrative(view: ReportView, compact: bool) -> bool:
+    if compact or not view.metrics:
+        return False
+    if len(view.metrics) == 1:
+        return not view.metrics[0].terminal_notes
+    return view.captured_runs is None
+
+
+def _brief_insights(view: ReportView, shown: tuple[str, ...]) -> list[str]:
+    """Keep the most actionable examples, with exact IDs and denominators."""
+    lines = []
+    for metric in view.metrics:
+        if cases := metric.cases:
+            lines.append(f"{_label(metric)} · {_counts(metric)}")
+            for detail in (cases.highlight, *cases.transitions[:1], *cases.notes):
+                if not detail or detail in shown:
+                    continue
+                if detail.startswith(
+                    (
+                        "Recorded ",
+                        "Reference loss ",
+                        "Latency across",
+                        "Failure concentration",
+                        "Case means use complete ratings.",
+                    )
+                ):
+                    continue
+                if ". Cases from" in detail:
+                    detail = (
+                        detail.partition(". Cases from")[0] + ". Check for correlation."
+                    )
+                elif detail.startswith("Source sensitivity"):
+                    detail = detail.partition("One source")[0].rstrip()
+                lines.append(detail)
+            for group in cases.concentrations[:2]:
+                lines.append(
+                    f"{group.rank} · {group.description} ({group.lost / group.n:.1%})"
+                )
+            if cases.shortlist:
+                keys = [r.key for r, _ in cases.shortlist]
+                lines.append(
+                    f"Regression test shortlist · {len(keys)} {'case' if len(keys) == 1 else 'cases'} · First ID {keys[0]}"
+                )
+        lines.extend(g for g in metric.guidance if g not in shown)
+    for r in view.resources:
+        if r.change == "Unavailable":
+            lines.append(f"{r.name} unavailable · {r.source}")
+            continue
+        lines.append(f"{r.name} · {r.baseline} → {r.candidate} · {r.change}")
+        if r.latency_changes and r.paired:
+            directions = " · ".join(f"{n:,} {label}" for label, n in r.paired.counts)
+            lines.append(directions + " · " + r.paired.summary.partition(" · ")[0])
+    if timing := _timing(view):
+        lines.append(timing)
+    if lines and (missing := missing_resources(view.resources)):
+        lines.append(missing)
+    return lines
+
+
 def print_summary(console: Console, view: ReportView) -> None:
     """Summarize existing facts without deriving acceptance from a score."""
 
@@ -98,6 +174,8 @@ def print_summary(console: Console, view: ReportView) -> None:
             view.decision, "yellow"
         ),
     )
+    if identity := comparison_label(view):
+        line(identity)
     if view.unsigned:
         line("Unsigned local evidence · Recipient verification unavailable.", bold=True)
     if view.decision_scope:
@@ -130,6 +208,14 @@ def print_summary(console: Console, view: ReportView) -> None:
         next_step()
     for position, (index, metric) in enumerate(ordered):
         role = "required" if metric.required else "advisory"
+        if (
+            position
+            and view.captured_runs
+            and not (metric.scores and metric.scores.kind == "rubric")
+        ):
+            for n, value in enumerate(_additional_result(index, metric, role)):
+                line(value, bold=n == 0)
+            continue
         console.print()
         if compact and (lead := observation(metric)):
             line(lead, bold=True)
@@ -167,7 +253,7 @@ def print_summary(console: Console, view: ReportView) -> None:
         for row in checks[2:]:
             line(row)
         if rubric:
-            for note in metric.notes:
+            for note in metric.terminal_notes or metric.notes:
                 line(note)
         if (
             (rubric or needs_review(metric))
@@ -176,24 +262,34 @@ def print_summary(console: Console, view: ReportView) -> None:
         ):
             line(metric.display_explanation)
     # Captured multi-result narratives repeat the counts and first adverse reason.
-    if ordered and not compact and (len(ordered) == 1 or view.captured_runs is None):
+    if _show_narrative(view, compact):
         line(view.summary)
     shown = (action, lead_finding[1]) if lead_finding else (action,)
-    insights = summary_lines(view, shown=shown, repeat_scores=False)
-    if insights:
+    if insights := _brief_insights(view, shown):
         console.print()
         line("Exploratory observations · policy unchanged", bold=True)
-        for label, explanation in insights:
-            line(f"{label} · {explanation}")
+        for detail in insights:
+            line(detail)
+    _assurance(view, console, line, comparison)
+
+
+def _assurance(
+    view: ReportView,
+    console: Console,
+    line: Callable[..., None],
+    comparison: Callable[..., None],
+) -> None:
     console.print()
     line("Use --explain for checks, methods and evidence bindings.")
     console.print()
     line(view.title, bold=True)
     line("This report grants no recipient acceptance or release approval.")
     for label, value in view.assurance:
-        if compact and label in {"Pack format", "Recorded policy result"}:
+        if label in {"Pack format", "Recorded policy result", "Input checks"}:
             continue
         line(f"{label}: {value}")
     for label, value in view.identity:
         if label in {"Comparison", "Evidence signer"}:
             comparison(f"{label}:", value)
+    if any(m.cases and m.cases.shortlist for m in view.metrics):
+        line("Use --case-id ID for detail or --insights FILE for the retest list.")
