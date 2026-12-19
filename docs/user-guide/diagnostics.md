@@ -433,6 +433,39 @@ gate became zero. Across separate model runs, additions and replacements
 also count as assignment changes. Those changes alone cannot establish
 capacity loss.
 
+**How many distinct positions lost a route across layers?** A position
+can lose routes in several layers. Within one run, identify each position
+by its request ID and original token index. A vocabulary ID alone cannot
+distinguish repeated tokens. Match rows before and after admission within
+each layer, then take the union of affected positions across layers.
+
+```python
+import numpy as np
+
+from invarlock.diagnostics import moe_drop_observation
+
+
+def affected_positions(keys, before, after):
+    moe_drop_observation(before, after)
+    lost = ((before > 0) & (after == 0)).any(axis=1)
+    return {key for key, hit in zip(keys, lost, strict=True) if hit}
+
+
+a, b, c = ("req1", 0), ("req1", 1), ("req2", 0)
+gates = np.full((3, 2), 0.5)
+sent = np.array([[0.5, 0], [0, 0.5], [0.5, 0.5]])
+early = affected_positions([a, b, c], gates, sent)
+later = affected_positions([c, a, b], gates, sent)
+
+assert len(early) + len(later) == 4
+assert early & later == {a}
+assert early | later == {a, b, c}
+```
+
+Here the second layer processes the rows in a different order. Four
+losses affect three positions. Per-layer totals alone cannot recover
+the overlap.
+
 ### Rounding error and signed overflow
 
 Keep the values before and after rounding in the same units. Measure them
