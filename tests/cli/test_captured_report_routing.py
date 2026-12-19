@@ -158,7 +158,7 @@ def test_captured_report_renders_all_formats_and_explicit_assurance(
         "errors": [],
     }
     assert (
-        "Scoring and replay were not performed by report."
+        "This report checked built-in agreement against the recorded means for exploration. The policy was not replayed."
         in (tmp_path / "report.md").read_text()
     )
 

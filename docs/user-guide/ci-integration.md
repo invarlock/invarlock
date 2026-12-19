@@ -28,6 +28,13 @@ The action runs the same public transactions documented by the
 3. The action selects the [upload contents](#outputs-and-status) by verifier
    exit status. It never uploads the verifier private key.
 
+The job summary separates integrity from the policy decision. After a completed
+verification (exit 0 or 7), the action checks that the report still identifies
+the verified manifest. It shows the baseline, candidate, change, unresolved
+checks and a suggested next step. It omits individual answers and case IDs.
+When verification cannot establish integrity, start with the verifier output.
+The summary never changes the exit status or substitutes for the signed receipt.
+
 This action and its deployment consumer are native pack-v1 integrations.
 Captured packs and judge evidence use different trust and receipt contracts;
 use the [captured CI workflow](captured-results.md#preflight-and-local-ci) or
