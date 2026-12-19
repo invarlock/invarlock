@@ -29,6 +29,7 @@ from invarlock.evidence_sets.verification import (
 )
 from invarlock.judge_measurements.reporting import _snapshot as judge_snapshot
 from invarlock.judge_measurements.reporting import _view as judge_view
+from invarlock.report_data import bind_report, export_insights
 from invarlock.report_presentation import (
     ReportView,
     decision_label,
@@ -263,6 +264,7 @@ def render_evidence_set(
     html_path: Path | None = None,
     markdown_path: Path | None = None,
     junit_path: Path | None = None,
+    insights_path: Path | None = None,
     explain: bool = False,
     case_ids: tuple[str, ...] = (),
 ) -> EvidenceSetReport:
@@ -272,6 +274,7 @@ def render_evidence_set(
             ("html", html_path),
             ("markdown", markdown_path),
             ("junit", junit_path),
+            ("insights", insights_path),
         )
         if path is not None
     }
@@ -280,6 +283,7 @@ def render_evidence_set(
     try:
         validate_report_destinations(requested, evidence=evidence)
         view, facts, digest = build_evidence_set_view(evidence, case_ids=case_ids)
+        view = bind_report(view, digest, case_ids)
         text = render_markdown(view, include_details=explain)
 
         def render_junit() -> bytes:
@@ -317,6 +321,7 @@ def render_evidence_set(
                     "html": lambda: render_html(view).encode(),
                     "markdown": lambda: text.encode(),
                     "junit": render_junit,
+                    "insights": lambda: export_insights(view),
                 },
                 evidence=evidence,
             )

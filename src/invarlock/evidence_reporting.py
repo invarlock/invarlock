@@ -42,6 +42,7 @@ from invarlock.paired_exact_match import (
     paired_exact_match_statistics,
 )
 from invarlock.public_contracts import load_evidence_pack_schema
+from invarlock.report_data import bind_report, export_insights
 from invarlock.report_presentation import (
     CheckView,
     IntervalView,
@@ -101,6 +102,13 @@ class EvidenceReportV2:
     _terminal_view: ReportView | None = dataclass_field(
         default=None, kw_only=True, repr=False, compare=False
     )
+
+    @property
+    def insights(self) -> dict[str, Any]:
+        """Read local diagnostic findings and retest references without parsing a report."""
+        from invarlock.report_data import insights
+
+        return insights(self._terminal_view) if self._terminal_view else {}
 
     def as_json(self) -> str:
         return canonical_json_bytes(
@@ -1440,6 +1448,7 @@ def _native_insights(
     observations: list[dict[str, Any]],
 ) -> ReportView:
     """Use only fixed members of the authenticated, materialized snapshot."""
+    from invarlock.report_analysis import precision_hint
     from invarlock.report_cases import _literal_cases
     from invarlock.report_insights import evidence_gaps, review_cases, scored_case
     from invarlock.report_outputs import compare_outputs
@@ -1519,6 +1528,19 @@ def _native_insights(
                 != metric.match_changes.both_matched
             ):
                 raise ValueError("unreconciled tally")
+        if (
+            sample
+            and report["metric"] == "exact_match"
+            and all(row.delta is not None for row in rows)
+        ):
+            hint = precision_hint(
+                len(rows),
+                width["observed"],
+                width["maximum"],
+                minimum=sample["record_count"]["minimum"],
+            )
+            if hint:
+                guidance += (hint,)
         cases = review_cases(
             rows,
             notes=notes,
@@ -1605,6 +1627,7 @@ def render_evidence(
     explain: bool = False,
     markdown_path: Path | None = None,
     junit_path: Path | None = None,
+    insights_path: Path | None = None,
     case_ids: tuple[str, ...] = (),
 ) -> EvidenceReportV2:
     """Render either evidence family without replay or implicit receipt discovery."""
@@ -1629,6 +1652,7 @@ def render_evidence(
             html_path=html_path,
             markdown_path=markdown_path,
             junit_path=junit_path,
+            insights_path=insights_path,
             explain=explain,
             case_ids=case_ids,
         )
@@ -1644,12 +1668,9 @@ def render_evidence(
             html_path=html_path,
             markdown_path=markdown_path,
             junit_path=junit_path,
+            insights_path=insights_path,
             explain=explain,
             case_ids=case_ids,
-        )
-    if case_ids:
-        raise EvidenceReportError(
-            "--case-id is available only for judge evidence and evidence sets"
         )
     try:
         captured = is_captured_manifest(evidence)
@@ -1663,6 +1684,7 @@ def render_evidence(
             ("html", html_path),
             ("markdown", markdown_path),
             ("junit", junit_path),
+            ("insights", insights_path),
         )
         if path is not None
     }
@@ -1684,6 +1706,7 @@ def render_evidence(
             manifest_digest = sha(canonical_json_bytes(manifest))
         else:
             view, manifest_digest = _render_native_evidence(evidence)
+        view = bind_report(view, manifest_digest, case_ids)
         payload["pack_manifest_digest"] = manifest_digest
         text = render_report_markdown(view, include_details=explain)
 
@@ -1722,6 +1745,7 @@ def render_evidence(
                 "html": lambda: render_report_html(view).encode("utf-8"),
                 "markdown": lambda: text.encode("utf-8"),
                 "junit": render_junit,
+                "insights": lambda: export_insights(view),
             },
             evidence=evidence,
         )

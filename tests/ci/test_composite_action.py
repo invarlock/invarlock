@@ -485,6 +485,25 @@ def test_action_runs_from_an_isolated_consumer_and_rejects_tampering(
     result = json.loads(
         (consumer / "reports/invarlock/verification.result.json").read_bytes()
     )
+    summary_path = consumer / "summary.md"
+    environment.update(
+        GITHUB_STEP_SUMMARY=str(summary_path),
+        GITHUB_ACTION_PATH=str(ACTION_PATH.parent),
+    )
+    subprocess.run(
+        ["bash", "-c", _step(action, "Append InvarLock job summary")["run"]],
+        env=environment,
+        cwd=consumer,
+        check=True,
+    )
+    summary = summary_path.read_text()
+    if tampered:
+        assert (
+            "Integrity verified" not in summary
+            and "did not establish integrity" in summary
+        )
+    else:
+        assert "Integrity verified · Policy pass" in summary and "Candidate" in summary
     enforce = subprocess.run(
         [
             "bash",
@@ -518,3 +537,39 @@ def test_action_runs_from_an_isolated_consumer_and_rejects_tampering(
         assert enforce.returncode == 0
         assert (consumer / "reports/invarlock/verification.receipt.json").is_file()
         assert (consumer / "reports/invarlock/evidence.html").is_file()
+
+
+def test_job_summary_distinguishes_authenticated_rejection_and_changed_inputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from runpy import run_path
+
+    from invarlock.evidence_verification import (
+        EvidenceVerificationError,
+        verify_evidence,
+    )
+    from tests.evidence_packs.test_evidence_verification_transaction import (
+        _verify_kwargs,
+    )
+
+    evidence, kwargs = _verify_kwargs(tmp_path, delta_min_pp=-10.0)
+    with pytest.raises(EvidenceVerificationError) as failed:
+        verify_evidence(evidence, **kwargs)
+    assert failed.value.exit_code == 7
+    result = tmp_path / "verify.json"
+    result.write_text(failed.value.as_json())
+    monkeypatch.setenv("INVARLOCK_ACTION_VERIFY_OUTPUT", str(result))
+    monkeypatch.setenv("INVARLOCK_ACTION_EVIDENCE", str(evidence))
+    monkeypatch.setenv("INVARLOCK_VERIFY_EXIT_CODE", "7")
+    summary = run_path(str(ACTION_PATH.with_name("summary.py")))["summary"]
+    message = summary()
+    assert "Integrity verified · Policy fail" in message
+    assert "Unmet or unresolved" in message and "Required" in message
+    assert str(evidence) not in message and "Policy pass" not in message
+    monkeypatch.setenv("INVARLOCK_VERIFY_EXIT_CODE", "0")
+    assert "inconsistent" in summary()
+    monkeypatch.setenv("INVARLOCK_VERIFY_EXIT_CODE", "7")
+    monkeypatch.setenv(
+        "INVARLOCK_ACTION_EVIDENCE", str(QUICKSTART_FIXTURE / "evidence")
+    )
+    assert "Evidence changed" in summary()
