@@ -1396,6 +1396,12 @@ def _report_view(
         ),
         details=tuple(details),
         technical=report,
+        technical_note=(
+            "The exact two-sided McNemar p-value is positive. Very small values can round to 0.0. "
+            "The accuracy change check uses the lower bound of the paired interval."
+            if paired and paired["mcnemar_exact_two_sided_p_value"] == 0
+            else ""
+        ),
     )
 
 

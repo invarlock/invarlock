@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import errno
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -124,6 +125,41 @@ def test_closed_report_renderer_explains_side_accuracy_qualification() -> None:
     assert "| Baseline accuracy | 100% | &gt;= 50% | Passed |" in markdown
     assert "| Candidate accuracy | 0% | &gt;= 50% | Not met |" in markdown
     assert "The candidate accuracy was below the required minimum." in markdown
+
+
+@pytest.mark.parametrize("side", ["baseline", "subject"])
+@pytest.mark.parametrize("minimum", [0.7, math.nextafter(0.7, 1)])
+def test_accuracy_floor_preserves_adjacent_values_in_checks(side, minimum):
+    from invarlock.exact_match_sensitivity import _native_report
+
+    scores = [1] * 7 + [0] * 3
+    report = _native_report(
+        scores if side == "baseline" else [1] * 10,
+        scores if side == "subject" else [1] * 10,
+        {"delta_min_pp": -100, "minimum_side_accuracy": minimum},
+    )
+    before = copy.deepcopy(report)
+    view = reporting._report_view(
+        reporting._closed_comparison_report(report),
+        evidence_signer="example",
+        observations=[],
+    )
+    name = "Baseline accuracy" if side == "baseline" else "Candidate accuracy"
+    check = next(c for c in view.metrics[0].checks if c.name == name)
+    assert minimum * 100 == 70
+    if minimum == 0.7:
+        assert check.passed and view.decision == "pass"
+        assert (check.observed, check.required) == ("70%", ">= 70%")
+    else:
+        assert not check.passed and view.decision == "fail"
+        assert check.observed == "0.7 (fraction)"
+        assert check.required == ">= 0.7000000000000001 (fraction)"
+        for page in (
+            reporting.render_report_markdown(view),
+            reporting.render_report_html(view),
+        ):
+            assert "0.7000000000000001" in page and "fraction" in page
+    assert report == before
 
 
 def test_closed_report_rejects_internally_contradictory_values() -> None:
