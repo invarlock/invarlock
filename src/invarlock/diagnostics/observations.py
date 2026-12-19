@@ -472,7 +472,12 @@ def variance_observation(values: object) -> VarianceObservation:
             )
             if use_offsets:
                 centered = flattened - minimum
-                centered -= np.mean(centered, dtype=np.float64)
+                offset_mean = np.mean(centered, dtype=np.float64)
+                if not minimum <= mean <= maximum:
+                    # Summing nearly equal values can round past an endpoint.
+                    # Recover the mean from the offsets instead of clipping it.
+                    mean = minimum + float(offset_mean)
+                centered -= offset_mean
             else:
                 centered = flattened - mean
 

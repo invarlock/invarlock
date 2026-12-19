@@ -244,6 +244,32 @@ def test_variance_retains_differences_between_adjacent_values(
     )
 
 
+@pytest.mark.parametrize("sign", [1.0, -1.0])
+@pytest.mark.parametrize(
+    "values",
+    [
+        [math.nextafter(0.1, 0.0), 0.1, 0.1],
+        [0.1] * 5 + [math.nextafter(0.1, 1.0)],
+        [0.1] * 30 + [math.nextafter(0.1, 1.0)],
+    ],
+)
+def test_variance_recovers_a_mean_outside_the_input_range(
+    values: list[float], sign: float
+) -> None:
+    # In the last case even clipping to the nearer endpoint can be wrong.
+    view = np.full(2 * len(values), 9.0)[::2]
+    view[:] = np.array(values) * sign
+    view.flags.writeable = False
+    with np.errstate(all="raise"):
+        result = variance_observation(view)
+
+    assert result["minimum"] <= result["mean"] <= result["maximum"]
+    assert result["mean"] == statistics.mean(view.tolist())
+    assert result["population_variance"] == pytest.approx(
+        statistics.pvariance(view.tolist()), rel=1e-14, abs=0
+    )
+
+
 def test_variance_retains_small_contributions_after_one_large_residual() -> None:
     count = 250_000
     values = np.full(count, -1.0)
