@@ -256,11 +256,14 @@ def _literal_cases(
             (True, False): "Lost",
         }[before, after]
         detail = "Empty candidate" if a and not b else ""
+        sensitive_rules = []
         for j, (label, transform) in enumerate(variants):
             target, left, right = transform(expected), transform(a), transform(b)
             # A punctuation-only reference cannot become a match to an empty answer.
             tallies[j][0] += int(target == left if target else before)
             tallies[j][1] += int(target == right if target else after)
+            if target and ((target == left) != before or (target == right) != after):
+                sensitive_rules.append(label)
             if a != b and left and left == right and not detail:
                 detail = label.capitalize() + " only"
                 if j == 0 and before != after:
@@ -274,6 +277,7 @@ def _literal_cases(
                 "Match" if after else "Miss",
                 detail,
                 int(after) - int(before),
+                sensitive=tuple(sensitive_rules),
             )
         )
     notes = []

@@ -4,24 +4,26 @@ from __future__ import annotations
 
 import math
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from itertools import combinations
 from typing import Any
 
 from invarlock.report_analysis import (
+    LOSS,
     SOURCE_FIELDS,
     Case,
+    Finding,
     concentration,
-    coverage_notes,
     rate_range,
     repeatability,
+    source_findings,
 )
-from invarlock.report_distributions import Distribution, distribution
+from invarlock.report_distributions import Distribution, distribution, percentages
 from invarlock.report_outputs import OutputDiff, repeated_changes
 from invarlock.report_resources import Resource
 
-# Bound the embedded index independently of the complete descriptive counts.
+# Bound static previews independently of the complete interactive population.
 MAX_CASES = 5000
 MAX_REPORT_CASES = 20000
 # Only short categorical labels intended for grouping. Never copy free-form
@@ -70,7 +72,8 @@ class CaseReview:
     total: int
     cases: tuple[Case, ...]
     notes: tuple[str, ...] = ()
-    # Group membership applies only to the displayed index.
+    # All memberships use the same order as population, including rows beyond the preview.
+    linked_notes: tuple[Finding, ...] = ()
     groups: tuple[tuple[str, tuple[int, ...]], ...] = ()
     concentrations: tuple[Concentration, ...] = ()
     highlight: str = ""
@@ -78,6 +81,7 @@ class CaseReview:
     shortlist: tuple[tuple[Case, str], ...] = ()
     scores: Distribution | None = None
     action: str = ""
+    action_key: str = ""
     overall_rate: float = 0
     retained: tuple[Case, ...] = ()
     variable: tuple[str, ...] = ()
@@ -93,11 +97,17 @@ class CaseReview:
 
     @property
     def findings(self) -> tuple[str, ...]:
-        return tuple(
-            f"{g.rank} · {g.description} ({g.lost / g.n:.2%} vs {self.overall_rate:.2%} overall) · 95% reference range {low:.1%}–{high:.1%}"
-            for g in self.concentrations
-            for low, high in [rate_range(g.lost, g.n)]
-        )
+        findings = []
+        for g in self.concentrations:
+            group, overall = percentages(g.lost / g.n, self.overall_rate, digits=2)
+            low, high = rate_range(g.lost, g.n)
+            # With all losses the Wilson upper endpoint is exactly one.
+            lower, upper = percentages(low, 1.0 if g.lost == g.n else high)
+            findings.append(
+                f"{g.rank} · {g.description} ({group} vs {overall} overall) "
+                f"· 95% reference range {lower}–{upper}"
+            )
+        return tuple(findings)
 
 
 def scored_case(
@@ -126,7 +136,6 @@ def scored_case(
 def _groups(
     rows: list[Case],
     metadata: dict[str, dict[str, str]],
-    display: list[Case],
     slices: list[dict[str, Any]],
 ) -> tuple[tuple[Concentration, ...], tuple[tuple[str, tuple[int, ...]], ...]]:
     """Find repeat losses in small categorical partitions and their intersections."""
@@ -174,10 +183,10 @@ def _groups(
     def include(label: str, where: dict[str, str]) -> None:
         indices = tuple(
             i
-            for i, r in enumerate(display)
+            for i, r in enumerate(rows)
             if all(metadata[r.key].get(k) == v for k, v in where.items())
         )
-        if indices and not any(indices == s for _, s in selected):
+        if indices:
             selected.append((label, indices))
 
     # Reserve room for a high-rate single group even when large or intersecting
@@ -226,6 +235,7 @@ def review_cases(
     resources: tuple[Resource, ...] = (),
     measurement: bool = False,
     variable: tuple[str, ...] = (),
+    shared_units: tuple[str, frozenset[str]] | None = None,
     reconciled: bool = False,
     unit: str = "score",
 ) -> CaseReview:
@@ -244,29 +254,38 @@ def review_cases(
     priority = {label: i for i, label in enumerate(order)}
     ordered = sorted(rows, key=lambda r: (priority[r.outcome], r.key))
     # Preserve the established missing-ID preview limit.
-    display: list[Case] = []
+    display: list[int] = []
     missing = 0
-    for row in ordered:
+    for position, row in enumerate(ordered):
         if len(display) >= limit:
             break
         if row.outcome == "Missing":
             missing += 1
             if missing > 20:
                 continue
-        display.append(row)
+        display.append(position)
     recurring = Counter(
         (r.outcome, r.detail)
         for r in ordered
         if r.outcome in ("Lost", "Regressed", "Changed") and r.detail
     )
-    notes += tuple(
-        f"{detail} in {n:,} of {counts[outcome]:,} {outcome.lower()} cases."
-        for (outcome, detail), n in recurring.most_common(3)
-        if n >= 2 and not (outcome == "Lost" and detail == "Trailing punctuation only")
-    )
+    linked: list[Finding] = []
+    for (outcome, detail), n in recurring.most_common(3):
+        if n >= 2 and not (outcome == "Lost" and detail == "Trailing punctuation only"):
+            linked.append(
+                Finding(
+                    f"{detail} in {n:,} of {counts[outcome]:,} {outcome.lower()} cases.",
+                    f"{outcome} · {detail}",
+                    tuple(
+                        i
+                        for i, r in enumerate(ordered)
+                        if (r.outcome, r.detail) == (outcome, detail)
+                    ),
+                )
+            )
     summary = " · ".join(f"{counts[k]:,} {k.lower()}" for k in order if counts[k])
     concentrations, groups = (
-        _groups(rows, metadata, display, slices or []) if metadata else ((), ())
+        _groups(ordered, metadata, slices or []) if metadata else ((), ())
     )
     outputs = outputs or {}
     losses = {r.key: r for r in ordered if r.outcome in ("Lost", "Regressed")}
@@ -274,90 +293,126 @@ def review_cases(
     transitions, examples = repeated_changes(
         list(losses) or changed, outputs, scored=bool(losses)
     )
-    if metadata and (warning := _dependence(metadata)):
-        notes += (warning,)
+    if metadata:
+        linked.extend(_dependence(ordered, metadata))
     latency = next((r.latency_changes for r in resources if r.latency_changes), None)
     if latency and not measurement:
-        notes += _latency_joint(ordered, latency)
+        linked.extend(_latency_joint(ordered, latency))
     deltas = {r.key: r.delta for r in ordered if r.delta is not None}
     scores = None
     if not measurement and deltas and len(set(deltas.values())) > 1:
         scores = distribution(deltas, unit)
 
+    issues: dict[str, list[str]] = defaultdict(list)
+    for resource in resources:
+        for issue in resource.issues:
+            issues[issue.id].append(
+                f"{issue.side.capitalize()} {issue.field} · {issue.reason}"
+            )
+
     def enrich(r: Case) -> Case:
-        if r.outcome == "Missing":
-            return r
-        return r._replace(output=outputs.get(r.key))
+        detail = " · ".join(filter(None, (r.detail, *issues.get(r.key, ()))))
+        return r._replace(
+            detail=detail, output=None if r.outcome == "Missing" else outputs.get(r.key)
+        )
+
+    population = tuple(map(enrich, ordered))
 
     if metadata:
-        notes += coverage_notes(rows, metadata)
+        linked.extend(source_findings(ordered, metadata))
     if losses and outputs:
-        notes += concentration([enrich(r) for r in losses.values()])
+        linked.extend(concentration(population))
+    if shared_units:
+        note, members = shared_units
+        linked.append(
+            Finding(
+                note,
+                "Cases sharing a sampling unit",
+                tuple(i for i, r in enumerate(ordered) if r.key in members),
+            )
+        )
+    notes += tuple(f.text for f in linked)
     picks = _shortlist(losses, examples, concentrations, outputs)
     shortlist = tuple((enrich(losses[k]), reason) for k, reason in picks.items())
+    action, action_key = _investigate(
+        highlight, examples, concentrations, shortlist, changed
+    )
     return CaseReview(
         summary=summary,
         total=len(ordered),
-        cases=tuple(map(enrich, display)),
-        retained=tuple(map(enrich, ordered)) if len(display) < len(ordered) else (),
+        cases=tuple(population[i] for i in display)
+        if len(display) < len(ordered)
+        else population,
+        retained=population if len(display) < len(ordered) else (),
         variable=variable,
         reconciled=reconciled,
         notes=notes,
+        linked_notes=tuple(linked),
         groups=groups,
         concentrations=concentrations,
         highlight=highlight,
         transitions=transitions,
         shortlist=shortlist,
         scores=scores,
-        action=_investigate(highlight, examples, concentrations, shortlist, changed),
+        action=action,
+        action_key=action_key,
         overall_rate=len(losses) / len(ordered) if ordered else 0,
     )
 
 
-def _dependence(metadata: dict[str, dict[str, str]]) -> str:
+def _dependence(rows: list[Case], metadata: dict[str, dict[str, str]]) -> list[Finding]:
     findings = []
     for field in SOURCE_FIELDS:
-        supplied = [row[field] for row in metadata.values() if field in row]
-        if not supplied:
+        if not any(field in m for m in metadata.values()):
             continue
-        identifiers = [v for v in supplied if isinstance(v, str) and v.strip()]
-        count = len(identifiers)
-        if count < len(metadata):
+        ids = [metadata.get(r.key, {}).get(field) for r in rows]
+        counts = Counter(k for k in ids if isinstance(k, str) and k.strip())
+        count = sum(counts.values())
+        if count < len(rows):
             findings.append(
-                f"Incomplete {field} coverage ({count:,} of {len(metadata):,} cases)."
+                Finding(
+                    f"Incomplete {field} coverage ({count:,} of {len(rows):,} cases).",
+                    f"Missing {field}",
+                    tuple(i for i, k in enumerate(ids) if k not in counts),
+                )
             )
-        distinct = len(set(identifiers))
-        if distinct < count:
+        if len(counts) < count:
             sources = (
                 "one source ID"
-                if distinct == 1
-                else f"{distinct:,} distinct source IDs"
+                if len(counts) == 1
+                else f"{len(counts):,} distinct source IDs"
             )
-            findings.append(f"{count:,} cases have {sources} ({field}).")
-    if not findings:
-        return ""
-    findings.append(
-        "Cases from the same source may be correlated. Check the sampling unit before generalizing."
-    )
-    return " ".join(findings)
+            findings.append(
+                Finding(
+                    f"{count:,} cases have {sources} ({field}). Cases from the same source may be correlated. Check the sampling unit before generalizing.",
+                    f"Shared {field}",
+                    tuple(i for i, k in enumerate(ids) if k and counts[k] > 1),
+                )
+            )
+    return findings
 
 
-def _latency_joint(rows: list[Case], changes: dict[str, float]) -> tuple[str, ...]:
+def _latency_joint(rows: list[Case], changes: dict[str, float]) -> list[Finding]:
     if not changes or changes.keys() != {r.key for r in rows}:
-        return ()
+        return []
     results = []
     for label, outcomes in (
-        ("regressions", {"Regressed", "Lost"}),
+        ("regressions", LOSS),
         ("improvements", {"Improved", "Gained"}),
     ):
-        deltas = [changes[r.key] for r in rows if r.outcome in outcomes]
+        indices = tuple(i for i, r in enumerate(rows) if r.outcome in outcomes)
+        deltas = [changes[rows[i].key] for i in indices]
         if deltas:
             noun = label.removesuffix("s") if len(deltas) == 1 else label
             results.append(
-                f"Latency across {len(deltas):,} {noun} · {sum(d < 0 for d in deltas):,} faster, "
-                f"{sum(d > 0 for d in deltas):,} slower, {deltas.count(0):,} unchanged."
+                Finding(
+                    f"Latency across {len(deltas):,} {noun} · {sum(d < 0 for d in deltas):,} faster, "
+                    f"{sum(d > 0 for d in deltas):,} slower, {deltas.count(0):,} unchanged.",
+                    f"Latency · {label}",
+                    indices,
+                )
             )
-    return tuple(results)
+    return results
 
 
 def _shortlist(
@@ -371,7 +426,7 @@ def _shortlist(
     if not losses:
         return picks
     if repeated:
-        picks[repeated[-1]] = "Repeated answer change"
+        picks[repeated[0]] = "Repeated answer change"
     biggest = max(losses.values(), key=lambda r: abs(r.delta or 0))
     if biggest.delta is not None and any(
         r.delta != biggest.delta for r in losses.values()
@@ -381,6 +436,8 @@ def _shortlist(
         key = next((k for k in group.examples if k not in picks), None)
         if key is not None:
             picks[key] = group.label
+    if len(repeated) > 1 and len(picks) < 5:
+        picks.setdefault(repeated[1], "Most frequent transition")
     for r in losses.values():
         if len(picks) == 5:
             return picks
@@ -410,21 +467,26 @@ def _investigate(
     concentrations: tuple[Concentration, ...],
     shortlist: tuple[tuple[Case, str], ...],
     changed: list[str],
-) -> str:
-    action = ""
+) -> tuple[str, str]:
+    action = key = ""
     if highlight:
         action = "Compare the lost and gained matches under the intended formatting rule before changing the scorer."
     elif examples:
-        action = f"Inspect the repeated answer change in {examples[-1]} against the task reference. Check for a common fallback or formatting change."
+        key = examples[0]
+        action = f"Inspect the repeated answer change in {key} against the task reference. Check for a common fallback or formatting change."
     elif concentrations:
         g = concentrations[0]
-        action = f"Inspect {g.examples[0]} from {g.label} and retest the same group on fresh cases."
+        key = g.examples[0]
+        action = (
+            f"Inspect {key} from {g.label} and retest the same group on fresh cases."
+        )
     elif shortlist:
-        r = shortlist[0][0]
-        action = f"Compare the retained results for {r.key} and check the scoring rule before retesting."
+        key = shortlist[0][0].key
+        action = f"Compare the retained results for {key} and check the scoring rule before retesting."
     elif changed:
-        action = f"Inspect the output changes starting with {changed[0]}. Check them against the task reference before assigning a quality direction."
-    return action
+        key = changed[0]
+        action = f"Inspect the output changes starting with {key}. Check them against the task reference before assigning a quality direction."
+    return action, key
 
 
 def evidence_gaps(
@@ -499,17 +561,23 @@ def judge_review(
     notes: tuple[str, ...] = (
         "Case means use complete ratings. The policy weights independent units equally. Repeats do not add units.",
     )
-    units = {item["unit_id"] for item in plan["sampling"]["case_units"]}
+    assignments = plan["sampling"]["case_units"]
+    units = Counter(item["unit_id"] for item in assignments)
+    shared = None
     if len(units) < len(rows):
         unit_label = "declared unit" if len(units) == 1 else "declared units"
-        notes += (
+        shared = (
             f"{len(rows):,} cases share {len(units):,} {unit_label}. Keep cases from the same unit together when retesting.",
+            frozenset(
+                item["case_id"] for item in assignments if units[item["unit_id"]] > 1
+            ),
         )
     trials_note, variable = repeatability(values, counts["repetitions"])
     cases = review_cases(
         rows,
         metadata=metadata,
         variable=variable,
+        shared_units=shared,
         notes=notes + trials_note,
         outputs=outputs,
         resources=resources,

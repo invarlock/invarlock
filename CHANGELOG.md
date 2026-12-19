@@ -16,8 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   judge ratings and quality alongside timing. Select cases beyond the HTML
   preview with `--case-id`. Use `--insights` or the SDK to export the full
   case table without copying the original answers.
-- The native verification action summarizes the integrity result, policy
-  outcome and unmet checks in the GitHub Actions job summary.
+- The report heading shows changed settings alongside the comparison.
+  Follow findings to matching cases, inspect measurement gaps by side and
+  search the full retained case list offline. On phones, open supporting
+  checks from the result. Screen reader links announce the group and count.
+- GitHub Actions job summaries show verification, policy and unmet checks
+  for native gates and for captured, judge and evidence-set verification.
 
 - Start a local comparison from CLI help. The starter prints commands for
   the generated files. The first report screen shows limits, scoring
@@ -49,6 +53,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Correct the mean in a scalar variance summary when rounding puts it
+  outside the range of nearly equal values.
+
+- Show extra decimal places when rounding would hide rare changes, show a
+  partial count as 100%, or make distinct regression rates look equal
+  in group and source comparisons.
+
+- Apply the exact integer range check to scalar tensors mixed with floats
+  in rounding, routing and capacity drop diagnostics. Previously, a change
+  of one could disappear during conversion.
+
+- Reject booleans mixed with numbers in diagnostic inputs. Previously,
+  a flag could count as a measurement, an expert ID or an increment.
+
+- Keep credit for matching JSON fields when another answer field contains
+  an unpaired Unicode surrogate. Previously this stopped the comparison.
+
 - Reject masked entries in diagnostic inputs. Previously, the values stored
   under a NumPy mask could change an observation.
 
@@ -65,6 +86,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Explain why a positive McNemar p-value can appear as zero in the
   technical details of an exact-match report. The recorded value and
   decision stay unchanged.
+
+- Point reviewers to a case with the highlighted repeated answer, even
+  when the most frequent transition ends with a different answer.
 
 - Flag repeated or missing source identifiers for each supplied field
   in case reports. The warnings show counts without exposing ID values.

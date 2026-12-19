@@ -831,7 +831,11 @@ def _metric_views(
             if policy is None
             else "The retained comparison does not include an explanation for this result."
         )
-        count_summary = f"{complete:,} usable pairs; {missing:,} missing results; {m['count']:,} included pairs."
+        count_summary = (
+            f"{complete:,} usable pair{'s' if complete != 1 else ''} · "
+            f"{missing:,} missing result{'s' if missing != 1 else ''} · "
+            f"{m['count']:,} included pair{'s' if m['count'] != 1 else ''}."
+        )
         notes = [
             "Higher values are better."
             if m["direction"] == "higher"

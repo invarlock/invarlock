@@ -101,29 +101,42 @@ def _tensor_to_array_candidate(values: object) -> object:
                 f"tensor-like input numpy() failed: {exc}"
             ) from exc
     try:
-        _reject_masked(candidate)
+        _check_numeric_entries(candidate)
     except RecursionError as exc:
         raise DiagnosticInputError("input is nested too deeply") from exc
     return candidate
 
 
-def _reject_masked(candidate: object) -> None:
-    # np.asarray discards masks, including those on rows in a sequence.
-    if isinstance(candidate, np.ma.MaskedArray):
-        if np.ma.is_masked(candidate):
-            raise DiagnosticInputError("diagnostics cannot use masked entries")
-    elif isinstance(candidate, Sequence) and not isinstance(
+def _check_numeric_entries(candidate: object, *, nested: bool = False) -> None:
+    # np.asarray discards masks and can turn booleans into numbers when
+    # combining differently typed values or rows.
+    if isinstance(candidate, np.ma.MaskedArray) and np.ma.is_masked(candidate):
+        raise DiagnosticInputError("diagnostics cannot use masked entries")
+    if isinstance(candidate, Sequence) and not isinstance(
         candidate, (str, bytes, bytearray, memoryview, range)
     ):
-        # Avoid a Python call per value for rows of ordinary numbers or arrays.
-        # MaskedArray is an ndarray subclass, so require an exact array type.
-        if all(
-            kind is np.ndarray or issubclass(kind, (int, float, np.generic))
-            for kind in set(map(type, candidate))
-        ):
-            return
-        for item in candidate:
-            _reject_masked(item)
+        kinds = set(map(type, candidate))
+        if kinds == {np.ndarray}:
+            # An exact type check excludes masked subclasses.
+            boolean = any(row.dtype.kind == "b" for row in candidate)
+        else:
+            boolean = bool in kinds or np.bool_ in kinds
+            # Avoid a Python call per value for rows of ordinary numbers.
+            if not boolean and not all(
+                issubclass(kind, (int, float, np.generic)) for kind in kinds
+            ):
+                for item in candidate:
+                    _check_numeric_entries(item, nested=True)
+    else:
+        # Top-level dtypes are checked by the caller. Inspect array-like
+        # rows before their dtype is lost to promotion.
+        boolean = (
+            nested
+            and not isinstance(candidate, range)
+            and np.asarray(candidate).dtype.kind == "b"
+        )
+    if boolean:
+        raise DiagnosticInputError("diagnostics require real numbers, not booleans")
 
 
 def _has_inexact_integer(candidate: object, source: npt.NDArray[Any]) -> bool:
@@ -138,8 +151,11 @@ def _has_inexact_integer(candidate: object, source: npt.NDArray[Any]) -> bool:
     if float(source.min()) > -limit and float(source.max()) < limit:
         return False
     for value in np.asarray(candidate, dtype=object).flat:
-        if isinstance(value, np.ndarray) and value.ndim == 0:
-            value = value.item()
+        # An object array can retain a scalar tensor as a single element.
+        if not isinstance(value, (int, float, np.generic)):
+            scalar = np.asarray(value)
+            if scalar.ndim == 0:
+                value = scalar.item()
         if isinstance(value, (int, np.integer)) and abs(int(value)) > limit:
             return True
     return False
@@ -495,7 +511,12 @@ def variance_observation(values: object) -> VarianceObservation:
                 centered = flattened - minimum
                 if scale < 1.0:
                     centered /= scale
-                centered -= np.mean(centered, dtype=np.float64)
+                offset_mean = np.mean(centered, dtype=np.float64)
+                if not minimum <= mean <= maximum:
+                    # Summing nearly equal values can round past an endpoint.
+                    # Recover the mean from the offsets instead of clipping it.
+                    mean = minimum + float(offset_mean) * scale
+                centered -= offset_mean
             else:
                 centered = flattened - mean
 

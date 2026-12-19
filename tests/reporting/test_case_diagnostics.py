@@ -92,6 +92,90 @@ def test_partial_source_metadata_cannot_hide_repeats_or_other_fields():
     assert review_cases(rows[::-1], metadata=metadata, limit=1).notes == review.notes
 
 
+def test_repeated_answer_lead_uses_a_case_with_that_answer():
+    from invarlock.report_explorer import first_check, headline
+
+    a, b, policy = example_project("judge")
+    policy["slices"] = []
+    # The most frequent transition ends at a less common answer.
+    for i, (left, right) in enumerate(zip(a["records"], b["records"], strict=True)):
+        left["metadata"] = right["metadata"] = {}
+        if i < 5:
+            left["output"] = "private common" if i < 2 else f"private {i}"
+            right["output"] = "private pair" if i < 2 else "private fallback"
+            right["scores"]["quality"] = 0.5
+    pack = build_pack(a, b, policy)
+    report = pack_json(pack, "report")
+    view = _view(report, pack)
+    review = next(m.cases for m in view.metrics if m.name == "quality")
+    rows = {case.key: case for case in review.cases}
+    target = rows["case-2"].output.after
+    pair = rows["case-0"].output
+    assert target != pair.after
+    assert "3 of 5 regressions" in headline(view)[1]
+    assert headline(view)[1].endswith(f" · {target}.")
+    assert f"{pair.before} → {pair.after} in 2 regressions" in review.transitions[1]
+    assert first_check(view) == review.action
+    assert "case-2" in review.action
+    assert review.action_key == "case-2"
+    assert review.shortlist[0][0] == rows["case-2"]
+    assert rows["case-0"] in [case for case, _ in review.shortlist]
+    for text in (render_html(view), render_markdown(view)):
+        assert review.action in text
+        assert "private fallback" not in text
+    assert pack_json(pack, "report") == report
+
+
+def test_repeated_answer_examples_prefer_one_case_covering_both_findings():
+    from invarlock.report_insights import Case, review_cases, scored_case
+    from invarlock.report_outputs import compare_outputs
+
+    outputs = compare_outputs(
+        {"a": ("first", "x"), "b": ("same", "x"), "c": ("same", "x")}
+    )
+    rows = [scored_case(k, 1, 0, True) for k in outputs]
+    review = review_cases(rows, outputs=outputs)
+    assert len(review.transitions) == 2
+    assert " in b " in review.action
+    assert review.shortlist[0][0].key == "b"
+
+    # With no scores the next check still follows the leading answer.
+    raw = {
+        "a": ("first", "x"),
+        "b": ("next", "x"),
+        "c": ("last", "x"),
+        "d": ("left", "y"),
+        "e": ("left", "y"),
+    }
+    changed = [Case(k, "Changed", "—", "—") for k in raw]
+    unscored = review_cases(changed[::-1], outputs=compare_outputs(raw))
+    assert " in a " in unscored.action
+    assert unscored.action_key == "a"
+    assert not unscored.shortlist
+    assert unscored == review_cases(changed, outputs=compare_outputs(raw))
+
+
+def test_secondary_transition_respects_the_five_case_limit():
+    from invarlock.report_insights import review_cases, scored_case
+    from invarlock.report_outputs import compare_outputs
+
+    rows = []
+    metadata = {}
+    for i in range(30):
+        key = f"k{i:02}"
+        after = 0.0 if i == 5 else 0.5 if i < 12 else 1.0
+        rows.append(scored_case(key, 1, after, True))
+        metadata[key] = {"group": str(i // 2) if 6 <= i < 12 else "other"}
+    outputs = compare_outputs(
+        {f"k{i:02}": ("same", "x") if i < 2 else (str(i), "y") for i in range(5)}
+    )
+    review = review_cases(rows, metadata=metadata, outputs=outputs, limit=1)
+    # The lead, largest decline and three distinct groups occupy all five slots.
+    assert [c.key for c, _ in review.shortlist] == ["k02", "k05", "k06", "k08", "k10"]
+    assert len(review.transitions) == 2
+    assert "k02" in review.action
+
+
 def test_structured_diff_exposes_changes_without_disclosing_keys_or_values():
     a, b, p = example_project("extraction")
     for row in b["records"][:3]:
@@ -162,6 +246,96 @@ def test_output_aliases_follow_values_and_typed_nested_differences():
         assert (
             changed[key].edits[-1][0] == "More changes" and len(changed[key].edits) == 5
         )
+
+
+def test_percentages_reject_invalid_rates_before_choosing_precision():
+    import pytest
+
+    from invarlock.report_distributions import percentages
+
+    for rate in (float("nan"), float("inf"), -0.01, 1.01):
+        with pytest.raises(ValueError, match="between 0 and 1"):
+            percentages(0.5, rate)
+
+
+def test_rare_paired_changes_remain_visible_in_text_and_chart():
+    from invarlock.report_distributions import Distribution
+    from invarlock.report_explorer import _plot
+
+    data = Distribution((("lower", 1), ("unchanged", 2000), ("higher", 0)), "")
+    chart = _plot("Score", data)
+    for label in ("1 lower (0.05%)", "2,000 unchanged (99.95%)", "0 higher (0.00%)"):
+        assert label in data.directions
+        assert label in chart
+    tied = Distribution((("lower", 1), ("unchanged", 0), ("higher", 1)), "")
+    assert tied.directions == "1 lower (50.0%) · 0 unchanged (0.0%) · 1 higher (50.0%)"
+
+
+def test_repeated_answer_share_reserves_endpoints_for_exact_counts():
+    from invarlock.report_outputs import OutputDiff, repeated_changes
+
+    ids = [str(i) for i in range(4001)]
+    change = OutputDiff("A", "B", ())
+    for count, share in ((2, "0.05%"), (4000, "99.98%"), (4001, "100.0%")):
+        outputs = dict.fromkeys(ids[:count], change)
+        findings, examples = repeated_changes(ids, outputs, scored=True)
+        assert f"{count:,} of 4,001 regressions ({share})" in findings[0]
+        assert examples[0] == "0"
+
+
+def test_above_average_group_does_not_display_as_a_tie():
+    from invarlock.report_insights import review_cases, scored_case
+
+    rows = [scored_case(str(i), 1, int(i >= 2), True) for i in range(2001)]
+    metadata = {r.key: {"category": "large"} for r in rows}
+    metadata[rows[-1].key] = {"category": "other"}
+    review = review_cases(rows, metadata=metadata, limit=1)
+    assert review.overall_rate == 2 / 2001
+    assert review.concentrations[0].n == 2000
+    assert "0.10000% vs 0.09995% overall" in review.findings[0]
+    assert "95% reference range 0.03%–0.36%" in review.findings[0]
+
+
+def test_all_losses_keep_an_exact_upper_reference_bound():
+    from invarlock.report_insights import review_cases, scored_case
+
+    rows = [scored_case(str(i), 1, int(i >= 29), True) for i in range(60)]
+    metadata = {
+        r.key: {"category": "all" if i < 29 else "none"} for i, r in enumerate(rows)
+    }
+    review = review_cases(rows, metadata=metadata, limit=1)
+    assert "95% reference range 88.3%–100.0%" in review.findings[0]
+
+
+def test_source_sensitivity_distinguishes_rates_but_preserves_true_ties():
+    from invarlock.report_analysis import source_findings
+    from invarlock.report_insights import scored_case
+
+    rows = [scored_case(str(i), 1, int(i >= 2), True) for i in range(2001)]
+    metadata = {r.key: {"document_id": r.key} for r in rows}
+    metadata[rows[-1].key] = metadata[rows[-2].key]
+    (note,) = source_findings(rows, metadata)
+    assert "0.09995% by case, 0.10000% with equal weight" in note.text
+
+    rows = [scored_case(str(i), 1, int(i % 5 != 0), True) for i in range(15)]
+    metadata = {r.key: {"document_id": str(i // 5)} for i, r in enumerate(rows)}
+    (note,) = source_findings(rows, metadata)
+    assert "20.00% by case, 20.00% with equal weight" in note.text
+
+
+def test_failure_concentration_reserves_endpoints_for_exact_counts():
+    from invarlock.report_analysis import Case, concentration
+    from invarlock.report_outputs import OutputDiff
+
+    change = OutputDiff("A", "B", ())
+    for count, share in ((2, "0.05%"), (4000, "99.98%"), (4001, "100.0%")):
+        rows = [
+            Case(str(i), "Lost", "", "", output=change if i < count else None)
+            for i in range(4001)
+        ]
+        (note,) = concentration(tuple(rows))
+        assert f"{count:,} of 4,001 regressions ({share})" in note.text
+        assert note.members == tuple(range(count))
 
 
 def test_distributions_are_paired_and_robust_to_zero_spread():

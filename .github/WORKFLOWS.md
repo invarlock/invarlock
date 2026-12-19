@@ -13,7 +13,12 @@ Workflow YAML is linted with `make workflow-lint`.
   disjoint test groups, while `verify-fast` aggregates the repository, package,
   and evaluator gates. The required `coverage` job accepts only complete,
   successful measurements from the same source and enforces every coverage
-  threshold. Per-test timings are retained to diagnose slow runs.
+  threshold. Each domain loads the combined data once for its individual file
+  checks. The six reports can run concurrently when Make supports grouped
+  output. Use `make coverage-report COVERAGE_TARGET_JOBS=1` on Linux to run
+  them in sequence against already collected measurements. The branch check
+  runs after all six reports succeed. Per-test timings are retained to
+  diagnose slow runs.
 - `container-front-door-smoke.yml` builds the final runtime image and exercises
   `evaluate`, `verify`, and `report` through the installed command surface.
   It also checks network isolation with positive controls, resource limits,

@@ -142,10 +142,16 @@ Combined evidence reports name both required component outcomes. Advisory
 judge reports identify their advisory role in the title and at the start of
 the explanation. Browser-tab titles include the recorded outcome.
 
-**Findings to review** highlights failed or unresolved metric/scope results and
-links to their numbered checks. Every blocker remains visible, retaining its source result identifier. It does not rank unrelated
-metrics by numerical severity. **Scope and limitations** and **Next decision**
-remain visible before the detailed statistics.
+**Findings to review** lists a metric and scope once if its recorded decision
+is anything other than `pass` or if any check failed or remains unresolved.
+Required results appear first, followed by advisory results. Their original
+result numbers link to the checks. When retained cases are available, follow
+the case link to the relevant losses, missing results, slice or full group.
+These scopes can overlap. Repeated answers and other exploratory observations
+help explain a result without creating additional policy findings.
+
+**Scope and limitations** and **Next decision** remain visible before the
+detailed statistics.
 
 Each finding also supplies a **Suggested follow-up** tied to its unresolved
 checks. Missing results, insufficient independent evidence, a wide range and
@@ -812,6 +818,10 @@ McNemar probability; those diagnostics do not replace the configured decision.
 
 HTML, Markdown and the terminal identify the comparison near the result.
 The heading uses the recorded models or runs and available task context.
+When both sides have comparable settings, it shows up to two changes as
+baseline → candidate. It prioritizes configuration, quantization, precision,
+prompt, role, runtime and deployment. This ordering helps you locate a change.
+It cannot establish which change affected the outcome.
 Open **What was compared** in HTML or use `--explain` in the terminal to
 inspect the complete labels. The section aligns baseline and subject
 fields side by side, highlights differences
@@ -871,12 +881,20 @@ on a case link. The local link preserves the selection and filters as numeric
 positions for this exact report. It omits the search text and original answers.
 Use **Regression test shortlist** to jump to
 suggested cases when available. **Copy ID** copies a case identifier. If
-the browser denies clipboard access, copy the selected text manually. The index puts regressions and missing results first and sorts IDs
-within each outcome. It holds up to 5,000 cases per metric, with a shared
-20,000-row budget across captured metrics and up to 20 missing IDs per metric.
-Counts use the full retained sample. Markdown, print and browsers without
-JavaScript show a short preview. For 50 or fewer unchanged outputs without
-per-case scores, HTML also uses that preview.
+the browser denies clipboard access, copy the selected text manually.
+
+The offline index covers all retained cases for each interactive metric.
+Open a case list to load its search and filters. Each page shows up to ten
+cases, with regressions and missing results first and IDs sorted within each
+outcome. The HTML file grows with the number of retained rows. Markdown,
+print and browsers without JavaScript show a short preview. Small comparisons
+with at most 50 unchanged outputs and no per-case information can also use
+that preview. Counts always use the full retained sample.
+
+On narrow screens, multi-result reports with interactive controls keep each
+score, change and explanation visible. Open **Checks and interval** or
+**Checks and evidence** to inspect the supporting details. Following a
+result link opens them directly.
 
 - Recorded scores use the declared direction. Lower reference loss per byte
   is better. Judge case means require all repetitions on each side. The
@@ -945,7 +963,11 @@ field names without listing source IDs.
 When several cases share a source and the report finds regressions, it
 compares the case regression rate with the mean of the source-specific rates.
 This comparison requires complete source IDs and outcomes. Differences show
-how heavily large sources influence the result.
+how heavily large sources influence the result. The source sensitivity link
+shows all cases from sources with at least one loss, including their other
+outcomes. The failure concentration link shows only regressions in the
+leading repeated transitions. Formatting links show the cases whose match
+status would change under that rule, including cases where both sides missed.
 
 Distinct record IDs alone cannot establish independence. The warnings leave
 the paired comparison and judge unit weights unchanged. See the
@@ -962,9 +984,9 @@ IDs to reproduce a failure and test a fix. Keep the full schedule for the
 policy comparison. Output differences alone never populate this list.
 
 **Save a local investigation.** Download the suggested IDs and reasons as
-JSON, or download just the matching indexed cases. These files carry the
+JSON, or download just the matching cases. These files carry the
 comparison identity and omit original answers. IDs and group labels may still
-be sensitive. To reach cases beyond the preview, use
+be sensitive. For a separate export use
 `invarlock report evidence/ --insights findings.json` for all available
 outcomes. Pass `--case-id ID` up to 50 times to inspect specific cases.
 Selections leave counts, exports of all outcomes and policy decisions unchanged.
@@ -992,6 +1014,12 @@ The HTML plot groups nearby cases by their changes in timing and score.
 Larger points represent more pairs. Positive score changes favor the candidate
 only for higher-is-better measures. Partial measurements show the missing or
 invalid count on each side and omit the aggregate comparison.
+Use **Inspect affected cases** to see the case ID, side, field and reason
+for each gap. A missing field, a negative value and an unmatched HTTP
+observation need different fixes. The terminal and Markdown show up to
+three examples. The `resources[].issues` list in the insights export
+includes every recorded gap for that unavailable measure. A declaration
+or unit mismatch applies to the runs as a whole.
 The report also recognizes
 `context.http_observation.elapsed_seconds` bound to the same ID and these
 fields directly in `context` or `scores`.
@@ -1067,6 +1095,15 @@ PYTHONPATH=src python -m pytest \
 The check makes no model calls or dependency downloads. It is skipped when the
 two tool paths are not supplied; ordinary unit tests do not prove browser print
 behavior.
+
+For a screen reader check, open the local starter HTML in Firefox with
+Orca. Navigate by heading to the policy result, then follow **Inspect cases**
+for the recurring answer. Confirm the link announces its purpose and three
+cases, focus lands on **Case ID or detail** and entering `case-0` announces
+one match. Tab through **Outcome**, **Group** and **Sort by** and check that
+the group still identifies the recurring answer. Clear the search and
+confirm that the full group returns. This exercises the synthetic starter
+without sending records to a service.
 
 ### Keep rendering separate from recipient acceptance
 

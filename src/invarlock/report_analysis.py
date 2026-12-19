@@ -6,6 +6,7 @@ import math
 from collections import Counter
 from typing import Any, NamedTuple
 
+from invarlock.report_distributions import percentages
 from invarlock.report_outputs import OutputDiff
 
 SOURCE_FIELDS = (
@@ -26,6 +27,15 @@ class Case(NamedTuple):
     detail: str = ""
     delta: float | None = None
     output: OutputDiff | None = None
+    sensitive: tuple[str, ...] = ()
+
+
+class Finding(NamedTuple):
+    """A description and its membership in the report's ordered population."""
+
+    text: str
+    label: str
+    members: tuple[int, ...]
 
 
 def rate_range(lost: int, total: int) -> tuple[float, float]:
@@ -38,9 +48,9 @@ def rate_range(lost: int, total: int) -> tuple[float, float]:
     return max(0.0, mid - radius), min(1.0, mid + radius)
 
 
-def coverage_notes(
+def source_findings(
     rows: list[Case], metadata: dict[str, dict[str, str]]
-) -> tuple[str, ...]:
+) -> tuple[Finding, ...]:
     """Contrast case weighting with one equal vote per complete source ID."""
     losses = {r.key for r in rows if r.outcome in LOSS}
     if not losses or any(r.outcome == "Missing" for r in rows):
@@ -57,26 +67,46 @@ def coverage_notes(
             continue
         counts = Counter(metadata[key][field] for key in losses)
         weighted = math.fsum(counts[k] / n for k, n in totals.items()) / len(totals)
+        by_case = len(losses) / len(rows)
+        # Averaging rounded fractions can put a true tie a few float steps apart.
+        if abs(weighted - by_case) <= 3 * math.ulp(by_case):
+            weighted = by_case
+        case_rate, source_rate = percentages(by_case, weighted, digits=2)
         notes.append(
-            f"Source sensitivity · {field} · {len(counts):,} of {len(totals):,} sources have losses. "
-            f"Regression rate {len(losses) / len(rows):.2%} by case, {weighted:.2%} with equal weight per source. "
-            f"One source accounts for {max(counts.values()):,} of {len(losses):,} losses at most. "
-            "Grouping does not establish independence."
+            Finding(
+                f"Source sensitivity · {field} · {len(counts):,} of {len(totals):,} sources have losses. "
+                f"Regression rate {case_rate} by case, {source_rate} with equal weight per source. "
+                f"One source accounts for {max(counts.values()):,} of {len(losses):,} losses at most. "
+                "Grouping does not establish independence.",
+                f"Sources with losses · {field}",
+                tuple(
+                    i for i, r in enumerate(rows) if metadata[r.key][field] in counts
+                ),
+            )
         )
     return tuple(notes)
 
 
-def concentration(rows: list[Case]) -> tuple[str, ...]:
+def concentration(rows: tuple[Case, ...]) -> tuple[Finding, ...]:
     """Count disjoint repeated output transitions, never add overlapping slices."""
     losses = [r for r in rows if r.outcome in LOSS]
     counts = Counter((r.output.before, r.output.after) for r in losses if r.output)
-    repeated = [n for _, n in counts.most_common(3) if n > 1]
+    repeated = {pair: n for pair, n in counts.most_common(3) if n > 1}
     if not repeated:
         return ()
-    n = sum(repeated)
+    n = sum(repeated.values())
+    (share,) = percentages(n / len(losses))
     label = "transition covers" if len(repeated) == 1 else "transitions cover"
     return (
-        f"Failure concentration · {len(repeated)} leading repeated output {label} {n:,} of {len(losses):,} regressions ({n / len(losses):.1%}). The pattern alone cannot establish a cause.",
+        Finding(
+            f"Failure concentration · {len(repeated)} leading repeated output {label} {n:,} of {len(losses):,} regressions ({share}). The pattern alone cannot establish a cause.",
+            "Leading repeated transitions",
+            tuple(
+                i
+                for i, r in enumerate(rows)
+                if r.outcome in LOSS and r.output and r.output[:2] in repeated
+            ),
+        ),
     )
 
 

@@ -48,6 +48,12 @@ Routing uses integer expert IDs. Other numeric values use `float64`. The size
 limit bounds allocations. Exact SVD or eigenvalue decomposition can still
 be expensive at that limit.
 
+Use numeric values for measurements and expert IDs. The diagnostics reject
+booleans, including flags mixed with numbers in lists, tuples or array rows.
+For example, `[127, True]` raises `DiagnosticInputError` in the overflow
+diagnostic. If you convert the list to an integer array first, it becomes
+`[127, 1]` and the original flag is indistinguishable from an increment.
+
 The diagnostics raise `DiagnosticInputError` if a NumPy mask marks any value
 as missing. This includes masked rows in a list or tuple. Resolve missing
 measurements before calling a diagnostic and preserve alignment across paired
@@ -57,9 +63,10 @@ apply as for a plain array.
 
 For rounding inputs, routing weights, gate weights and expert output norms,
 supply integers only in the inclusive range −2^53 to 2^53. The check also
-applies to integers mixed with floats in a list or tuple. If you convert
-the input to a floating-point array first, any precision already lost
-during that conversion cannot be recovered.
+applies to integers mixed with floats in a list or tuple, including
+integers in scalar tensors. If you convert the input to a floating-point
+array first, any precision already lost during that conversion cannot
+be recovered.
 
 | Function | Required shape | Additional constraints | Result type |
 | --- | --- | --- | --- |
@@ -279,8 +286,14 @@ minimum. This preserves small differences even if the reported mean rounds
 to one of the input values. For example, the population variance of
 `[2**52, 2**52 + 1]` is `0.25` even though the midpoint cannot be represented
 in `float64`. Recomputing an older report can also change the last few
-digits of variance or standard deviation for ordinary inputs. The input
-digest and reported mean remain unchanged.
+digits of variance or standard deviation for ordinary inputs.
+
+If summing nearly equal values puts the mean outside the input range, the
+diagnostic recovers it by adding the average difference to the minimum.
+For example, the mean of `[0.09999999999999999, 0.1, 0.1]` rounds to
+`0.1`. Older reports can show `0.10000000000000002`, above the largest
+input. The correction preserves means already in range and leaves the
+input digest unchanged.
 
 For very large inputs the diagnostic scales the deviations before squaring
 them and restores the scale after division. For example, with
@@ -433,6 +446,39 @@ gate became zero. Across separate model runs, additions and replacements
 also count as assignment changes. Those changes alone cannot establish
 capacity loss.
 
+**How many distinct positions lost a route across layers?** A position
+can lose routes in several layers. Within one run, identify each position
+by its request ID and original token index. A vocabulary ID alone cannot
+distinguish repeated tokens. Match rows before and after admission within
+each layer, then take the union of affected positions across layers.
+
+```python
+import numpy as np
+
+from invarlock.diagnostics import moe_drop_observation
+
+
+def affected_positions(keys, before, after):
+    moe_drop_observation(before, after)
+    lost = ((before > 0) & (after == 0)).any(axis=1)
+    return {key for key, hit in zip(keys, lost, strict=True) if hit}
+
+
+a, b, c = ("req1", 0), ("req1", 1), ("req2", 0)
+gates = np.full((3, 2), 0.5)
+sent = np.array([[0.5, 0], [0, 0.5], [0.5, 0.5]])
+early = affected_positions([a, b, c], gates, sent)
+later = affected_positions([c, a, b], gates, sent)
+
+assert len(early) + len(later) == 4
+assert early & later == {a}
+assert early | later == {a, b, c}
+```
+
+Here the second layer processes the rows in a different order. Four
+losses affect three positions. Per-layer totals alone cannot recover
+the overlap.
+
 ### Rounding error and signed overflow
 
 Keep the values before and after rounding in the same units. Measure them
@@ -473,6 +519,35 @@ number of accumulators. The digest covers the normalized terms and bit width.
 Use this observation only for wrapping arithmetic. Saturating addition,
 clipping and floating-point overflow have different behavior. A final output
 tensor alone cannot reconstruct the addition sequence.
+
+**Check how the operator rounds ties.** Two operators can have identical
+error summaries even when they round halfway values differently. If the
+specified rule is round to nearest with ties to even, compare the operator's
+outputs directly with the expected rounded values. Here the grid spacing
+is one and the example outputs round ties away from zero.
+
+```python
+import numpy as np
+from invarlock.diagnostics import rounding_observation
+
+tie_inputs = np.array([-1.5, -0.5, 0.5, 1.5])
+expected = np.rint(tie_inputs)
+observed = np.array([-2, -1, 1, 2])
+
+for outputs in (expected, observed):
+    errors = rounding_observation(tie_inputs, outputs)
+    assert errors["changed"] == 4
+    assert errors["mean_error"] == 0
+    assert errors["max_abs_error"] == errors["rmse"] == 0.5
+
+comparison = rounding_observation(expected, observed)
+assert comparison["changed"] == 2
+assert tie_inputs[expected != observed].tolist() == [-0.5, 0.5]
+```
+
+Both rules move every input by half a step. Only the two middle values
+disagree with the specified rule. This comparison checks the supplied
+values before accumulation or clipping.
 
 ## Validate an observation
 
