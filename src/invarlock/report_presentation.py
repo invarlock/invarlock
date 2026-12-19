@@ -16,7 +16,6 @@ from dataclasses import dataclass, field
 from html import escape as html_escape
 from typing import Any, Literal
 
-from invarlock import report_explorer
 from invarlock.report_insights import CaseReview
 from invarlock.report_resources import Resource
 
@@ -186,10 +185,6 @@ _METRIC_TABS_SCRIPT = """(() => {
   toggle.hidden = false;
   if (initialIndex >= 0) followHash();
 })();"""
-_METRIC_TABS_SCRIPT += "\n" + report_explorer.SCRIPT
-_METRIC_TABS_HASH = base64.b64encode(
-    hashlib.sha256(_METRIC_TABS_SCRIPT.encode("utf-8")).digest()
-).decode("ascii")
 
 
 @dataclass(frozen=True)
@@ -1702,6 +1697,8 @@ def _opening_comparison(metric: MetricView, *, compact: bool) -> str:
 
 
 def _standalone_intro(view: ReportView, *, compact: bool) -> str:
+    from invarlock import report_explorer
+
     e = escape
     parts = [
         f'<div class="report-heading"><h1>{e(view.title) if view.review else "Model change review"}</h1><p>{"Client review" if view.review else e(view.title)}</p></div>',
@@ -1878,8 +1875,22 @@ def _interval_details(interval: IntervalView, *, compact: bool) -> str:
     )
 
 
+def _report_script(*, enabled: bool) -> tuple[str, str]:
+    """Pair the fixed script with the policy authorizing those exact bytes."""
+    if not enabled:
+        return "", ""
+    from invarlock import report_explorer
+
+    script = _METRIC_TABS_SCRIPT + "\n" + report_explorer.SCRIPT
+    digest = base64.b64encode(hashlib.sha256(script.encode("utf-8")).digest()).decode(
+        "ascii"
+    )
+    return script, f" script-src 'sha256-{digest}';"
+
+
 def render_html(view: ReportView) -> str:
-    """Render escaped fields with optional hash-authorized local metric tabs."""
+    """Render escaped fields with optional offline navigation and case filters."""
+    from invarlock import report_explorer
     from invarlock.report_reading import (
         can_summarize_change,
         needs_review,
@@ -1901,8 +1912,7 @@ def render_html(view: ReportView) -> str:
         m.cases and report_explorer.interactive(m.cases) for m in view.metrics
     )
     style += report_explorer.STYLE if explorer else ""
-    tabs_enabled = len(groups) > 1 or explorer
-    script_policy = f" script-src 'sha256-{_METRIC_TABS_HASH}';" if tabs_enabled else ""
+    script, script_policy = _report_script(enabled=len(groups) > 1 or explorer)
     parts = [
         '<!doctype html><html lang="en"><head><meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
@@ -2042,14 +2052,13 @@ def render_html(view: ReportView) -> str:
     parts.append(
         '<footer class="footer">InvarLock · Evidence report. Displayed values may be rounded; exact values are preserved in the evidence bundle. This report is not an independent acceptance receipt.</footer></main></body></html>\n'
     )
-    if tabs_enabled:
-        parts[-1] = parts[-1].replace(
-            "</body>", f"<script>{_METRIC_TABS_SCRIPT}</script></body>"
-        )
+    if script:
+        parts[-1] = parts[-1].replace("</body>", f"<script>{script}</script></body>")
     return "".join(parts)
 
 
 def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
+    from invarlock import report_explorer
     from invarlock.report_reading import (
         can_summarize_change,
         change_boundary,
