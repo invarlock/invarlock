@@ -167,6 +167,17 @@ def test_record_mapping_uses_the_original_case_and_run():
     )
 
 
+@pytest.mark.parametrize("constant", [0.1, 1e308])
+def test_correlation_example_rejects_constant_features_before_centering(constant):
+    code = block("docs/user-guide/diagnostics.md", "def correlation(", "python")
+    scope = {}
+    exec(code, scope)
+    np = scope["np"]
+    values = np.column_stack(([-1.0, 0.0, 1.0], np.full(3, constant)))
+    with np.errstate(over="raise"), pytest.raises(ValueError, match="must vary"):
+        scope["correlation"](values)
+
+
 @pytest.mark.parametrize(
     "marker",
     [

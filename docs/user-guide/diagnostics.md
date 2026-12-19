@@ -120,6 +120,13 @@ observation = rmt_observation(samples)
 assert observation["status"] == "observation"
 ```
 
+Both methods compare each column's minimum and maximum after conversion to
+`float64`. Equal values count as constant, even when averaging them would
+introduce a rounding error. The input digest still includes those columns.
+If a varying column's computed deviation is zero or non-finite, the function
+raises `DiagnosticInputError`. Check the column's units and scale before
+retrying.
+
 The theoretical edges rely on idealized independent-sample assumptions. They
 are reference values, not anomaly thresholds. Correlated activations, chosen
 layers, preprocessing, and low sample counts can all dominate the result.
@@ -211,6 +218,8 @@ assert baseline.shape[1] <= 256  # Fixed feature selection bounds this recipe.
 
 
 def correlation(values):
+    if np.any(values.min(axis=0) == values.max(axis=0)):
+        raise ValueError("each selected feature must vary")
     centered = values - values.mean(axis=0)
     scale = np.sqrt(np.mean(centered * centered, axis=0))
     if not np.isfinite(scale).all() or np.any(scale == 0):
@@ -242,6 +251,10 @@ from invarlock.diagnostics import variance_observation
 observation = variance_observation([0.9, 1.0, 1.1, 1.2])
 assert observation["status"] == "observation"
 ```
+
+For identical `float64` values the mean is the repeated value and population
+variance is exactly zero. Sample variance is also zero for two or more
+identical values and remains `None` for a single value.
 
 Choose the population or sample interpretation before comparing outputs. A
 variance change alone does not identify its cause and is not an InvarLock

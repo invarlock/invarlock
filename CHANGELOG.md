@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Exclude constant columns from covariance diagnostics even when their mean
+  rounds or overflows. Reuse the input copy during normalization and report
+  an error if a varying column's deviation rounds to zero. Constant inputs
+  now have exactly zero population variance.
+
 - The Changed answers page now opens the largest group of lost matches
   when exact matches decline or the exact-match metric reports a regression.
   The headline follows the selected group.
