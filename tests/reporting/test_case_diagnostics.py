@@ -117,6 +117,7 @@ def test_repeated_answer_lead_uses_a_case_with_that_answer():
     assert f"{pair.before} → {pair.after} in 2 regressions" in review.transitions[1]
     assert first_check(view) == review.action
     assert "case-2" in review.action
+    assert review.action_key == "case-2"
     assert review.shortlist[0][0] == rows["case-2"]
     assert rows["case-0"] in [case for case, _ in review.shortlist]
     for text in (render_html(view), render_markdown(view)):
@@ -149,6 +150,7 @@ def test_repeated_answer_examples_prefer_one_case_covering_both_findings():
     changed = [Case(k, "Changed", "—", "—") for k in raw]
     unscored = review_cases(changed[::-1], outputs=compare_outputs(raw))
     assert " in a " in unscored.action
+    assert unscored.action_key == "a"
     assert not unscored.shortlist
     assert unscored == review_cases(changed, outputs=compare_outputs(raw))
 
@@ -306,19 +308,19 @@ def test_all_losses_keep_an_exact_upper_reference_bound():
 
 
 def test_source_sensitivity_distinguishes_rates_but_preserves_true_ties():
-    from invarlock.report_analysis import coverage_notes
+    from invarlock.report_analysis import source_findings
     from invarlock.report_insights import scored_case
 
     rows = [scored_case(str(i), 1, int(i >= 2), True) for i in range(2001)]
     metadata = {r.key: {"document_id": r.key} for r in rows}
     metadata[rows[-1].key] = metadata[rows[-2].key]
-    (note,) = coverage_notes(rows, metadata)
-    assert "0.09995% by case, 0.10000% with equal weight" in note
+    (note,) = source_findings(rows, metadata)
+    assert "0.09995% by case, 0.10000% with equal weight" in note.text
 
     rows = [scored_case(str(i), 1, int(i % 5 != 0), True) for i in range(15)]
     metadata = {r.key: {"document_id": str(i // 5)} for i, r in enumerate(rows)}
-    (note,) = coverage_notes(rows, metadata)
-    assert "20.00% by case, 20.00% with equal weight" in note
+    (note,) = source_findings(rows, metadata)
+    assert "20.00% by case, 20.00% with equal weight" in note.text
 
 
 def test_failure_concentration_reserves_endpoints_for_exact_counts():
@@ -331,8 +333,9 @@ def test_failure_concentration_reserves_endpoints_for_exact_counts():
             Case(str(i), "Lost", "", "", output=change if i < count else None)
             for i in range(4001)
         ]
-        (note,) = concentration(rows)
-        assert f"{count:,} of 4,001 regressions ({share})" in note
+        (note,) = concentration(tuple(rows))
+        assert f"{count:,} of 4,001 regressions ({share})" in note.text
+        assert note.members == tuple(range(count))
 
 
 def test_distributions_are_paired_and_robust_to_zero_spread():

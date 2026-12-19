@@ -158,8 +158,12 @@ _METRIC_TABS_SCRIPT = """(() => {
     const index = target ? indexFor(target) : -1;
     if (index < 0) return;
     select(index, false);
-    target.focus();
-    target.scrollIntoView({block: 'start'});
+    // A queued hashchange can arrive after the reader has tabbed onward.
+    const activeElement = document.activeElement;
+    if (activeElement === document.body || activeElement === target || activeElement?.hash === location.hash) {
+      target.focus();
+      target.scrollIntoView({block: 'start'});
+    }
   };
   main.querySelectorAll('.results-overview a[href^="#metric-result-"], .findings a[href^="#metric-result-"]').forEach(link => {
     link.addEventListener('click', event => {
@@ -1334,7 +1338,12 @@ def _result_counts(view: ReportView) -> str:
         for tone, label in (
             ("pass", "satisfied"),
             ("fail", "not met"),
-            ("insufficient", "need more evidence"),
+            (
+                "insufficient",
+                "needs more evidence"
+                if counts["insufficient"] == 1
+                else "need more evidence",
+            ),
             ("unavailable", "unavailable"),
         )
         if counts[tone]
@@ -1361,7 +1370,7 @@ def _findings(view: ReportView) -> tuple[list[tuple[int, MetricView]], str]:
         note = (
             "One result needs review."
             if len(view.metrics) == 1
-            else f"{len(findings)} of {len(view.metrics)} metric / scope results need review."
+            else f"{len(findings)} of {len(view.metrics)} metric / scope results {'needs' if len(findings) == 1 else 'need'} review."
         )
     elif view.metrics:
         note = "No failed or unresolved metric results are recorded."
@@ -1446,6 +1455,7 @@ def _review_context_html(view: ReportView) -> str:
 
 
 def _findings_html(view: ReportView) -> str:
+    from invarlock.report_links import result_links
     from invarlock.report_reading import suggested_action
 
     findings, note = _findings(view)
@@ -1457,10 +1467,11 @@ def _findings_html(view: ReportView) -> str:
     )
     if not findings:
         return f"{heading}<p>{note}</p>{counts}</section>"
+    case_links = result_links(view)
     return (
         f"{heading}<p>{note}</p>{counts}<ul>"
         + "".join(
-            f'<li><span class="finding-status {_tone(metric.decision)}">{escape(decision_label(metric.decision))}</span> <a href="#metric-result-{index}">Result {index}: {escape(metric.display_name)} · {escape(metric.display_scope)}</a> ({"required" if metric.required else "advisory"}) — {escape(metric.display_explanation)}<p><strong>Suggested follow-up.</strong> {escape(suggested_action(metric))}</p></li>'
+            f'<li><span class="finding-status {_tone(metric.decision)}">{escape(decision_label(metric.decision))}</span> <a href="#metric-result-{index}">Result {index}: {escape(metric.display_name)} · {escape(metric.display_scope)}</a> ({"required" if metric.required else "advisory"}) — {escape(metric.display_explanation)}<p><strong>Suggested follow-up.</strong> {escape(suggested_action(metric))}{case_links.get(index, "")}</p></li>'
             for index, metric in findings
         )
         + '</ul><p><a href="#results-and-requirements">Supporting evidence: results and decision checks</a></p></section>'
@@ -1584,11 +1595,14 @@ def _appendix_header(view: ReportView) -> str:
     if len(view.metrics) != 1:
         parts.append(f"<h2>Findings to review</h2><p>{note}</p>")
         if findings:
+            from invarlock.report_links import result_links
+
+            case_links = result_links(view)
             parts.append('<ul class="exceptions">')
             for index, metric in findings:
                 role = "required" if metric.required else "advisory"
                 parts.append(
-                    f'<li><a href="#metric-result-{index}">{e(metric.display_name)} / {e(metric.display_scope)}</a> ({role}) · {decision_label(metric.decision)}</li>'
+                    f'<li><a href="#metric-result-{index}">{e(metric.display_name)} / {e(metric.display_scope)}</a> ({role}) · {decision_label(metric.decision)}{case_links.get(index, "")}</li>'
                 )
             parts.append("</ul>")
     else:
@@ -1649,6 +1663,14 @@ def _appendix_support(view: ReportView) -> str:
 
 
 _MULTI_RESULT_STYLE = """
+@media screen and (max-width:650px){
+  .metric .result-details{margin:10px 0 0}
+  .metric .result-details>summary{font-weight:600;min-height:44px}
+  .metric .values{margin:12px 0}
+  .metric .value{padding:10px}
+  .metric .metric-heading{gap:5px}
+  .metric-group .metric{margin:12px 0}
+}
 .priority-checks{font-variant-numeric:tabular-nums;font-size:14px;overflow-wrap:anywhere}
 .priority-checks dl{margin:0}
 .priority-checks dl div{border-top:1px solid var(--line);margin-top:10px;padding-top:9px;break-inside:avoid}
@@ -1915,29 +1937,51 @@ def comparison_label(view: ReportView) -> str:
             for k, v in (*context.matching, *context.additional)
             if k == name and not v.startswith(("Unavailable", "schedule/"))
         )
-    changed = [
-        k
-        for k, _, _, diff in context.rows
-        if diff
-        and k
-        not in {
-            "Observation window",
-            "Recorded run",
-            "Model ID",
-            "Recorded model key",
-            "Subject identity",
-            "Recorded model ID",
-            "Artifact",
-            "Observed model",
-        }
-    ]
-    if changed:
-        parts.append("Changed " + ", ".join(short(k).lower() for k in changed[:2]))
+    # Prefer the settings that define what ran. Only use already-displayed
+    # pairs, and never make a comparison between ambiguous or hidden values.
+    skip = {
+        "Observation window",
+        "Recorded run",
+        "Model ID",
+        "Recorded model key",
+        "Subject identity",
+        "Recorded model ID",
+        "Artifact",
+        "Observed model",
+    }
+    priority = (
+        "configuration",
+        "quantization",
+        "precision",
+        "prompt",
+        "role",
+        "runtime",
+        "deployment",
+    )
+    changes = [(k, a, b) for k, a, b, diff in context.rows if diff and k not in skip]
+
+    def rank(item: tuple[str, str, str]) -> int:
+        return next(
+            (i for i, term in enumerate(priority) if term in item[0].lower()),
+            len(priority),
+        )
+
+    for name, before, after in sorted(changes, key=rank)[:2]:
+        a, b = short(before), short(after)
+        if a == b:
+            parts.append(f"Changed {short(name).lower()} (see recorded context)")
+        else:
+            if "→" in a or "→" in b:
+                a, b = f"“{a}”", f"“{b}”"
+            parts.append(f"{short(name)} {a} → {b}")
+    if len(changes) > 2:
+        parts.append(f"+{len(changes) - 2} more in recorded context")
     return " · ".join(parts)
 
 
 def _standalone_intro(view: ReportView, *, compact: bool) -> str:
     from invarlock import report_explorer
+    from invarlock.report_links import MISSED, action_link, filters, jump
 
     e = escape
     identity = comparison_label(view)
@@ -1960,7 +2004,12 @@ def _standalone_intro(view: ReportView, *, compact: bool) -> str:
 
         label, detail = standout
         finding = f'<p class="sensitivity"><strong>{e(label)} · exploratory</strong> {e(detail)}{lead_link(view, detail)}</p>'
-    action = f'<p class="review-action"><strong>{"Owner recommendation" if view.review else "Review action"}</strong> {e(view.review.recommendation) if view.review else e(_review_action(view))}</p>'
+    if view.review:
+        recommendation = e(view.review.recommendation)
+    else:
+        step = _review_action(view)
+        recommendation = e(step) + action_link(view, step)
+    action = f'<p class="review-action"><strong>{"Owner recommendation" if view.review else "Review action"}</strong> {recommendation}</p>'
     explanation = f'<p class="decision-summary">{_summary_html(view)}</p>'
     if not compact and (
         not view.metrics
@@ -2000,8 +2049,13 @@ def _standalone_intro(view: ReportView, *, compact: bool) -> str:
                     if missed
                     else ""
                 )
+                missed_link = (
+                    jump(1, filters(metric.cases, view), MISSED, "Inspect misses")
+                    if missed and metric.cases
+                    else ""
+                )
                 parts.append(
-                    f'<p class="scope">{caveat}No minimum accuracy required.</p>'
+                    f'<p class="scope">{caveat}No minimum accuracy required.{missed_link}</p>'
                 )
     elif len(view.metrics) > 1:
         parts.append(_priority_result(view, finding))
@@ -2170,9 +2224,7 @@ def render_html(view: ReportView) -> str:
         style += _REVIEW_NAV_STYLE
     if multiple_results:
         style += _MULTI_RESULT_STYLE
-    explorer = any(
-        m.cases and report_explorer.interactive(m.cases) for m in view.metrics
-    )
+    explorer = any(report_explorer.interactive(view, m) for m in view.metrics)
     style += ".comparison-id{margin:3px 0;font-size:14px;font-weight:600;overflow-wrap:anywhere}"
     style += report_explorer.STYLE if explorer else ""
     style = "".join(line.strip() for line in style.splitlines()).replace(";}", "}")

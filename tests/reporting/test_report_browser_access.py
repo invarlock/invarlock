@@ -54,6 +54,42 @@ def test_keyboard_narrow_spacing_contrast_and_offline_report(tmp_path):
     )
     html = tmp_path / "stress.html"
     html.write_text(render_html(view))
+    # Exercise a fifth metric beyond both former HTML limits, including a late
+    # measurement gap that is outside the static preview.
+    from invarlock.report_resources import MeasurementIssue, Resource
+
+    resources = (
+        Resource(
+            "Latency",
+            "—",
+            "—",
+            "Unavailable",
+            "Missing sample",
+            issues=(
+                MeasurementIssue(
+                    "item-05001", "candidate", "context.latency_ms", "missing"
+                ),
+            ),
+        ),
+    )
+    large_cases = review_cases(
+        [scored_case(f"item-{i:05}", 1, 1, True) for i in range(5002)],
+        resources=resources,
+        limit=4000,
+    )
+    large = tmp_path / "large.html"
+    large.write_text(
+        render_html(
+            replace(
+                original,
+                metrics=tuple(
+                    replace(original.metrics[0], name=f"metric_{i}", cases=large_cases)
+                    for i in range(5)
+                ),
+                resources=resources,
+            )
+        )
+    )
     source = changed_pack()
     write_snapshot(tmp_path / "evidence", source)
     comparison = tmp_path / "comparison.html"
@@ -67,6 +103,7 @@ def test_keyboard_narrow_spacing_contrast_and_offline_report(tmp_path):
             str(tmp_path / "access.png"),
             comparison.as_uri(),
             str(tmp_path / "evidence" / "records"),
+            large.as_uri(),
         ],
         capture_output=True,
         text=True,

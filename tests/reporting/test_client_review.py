@@ -190,7 +190,7 @@ def test_findings_label_outcomes_and_missing_check_details_explicitly():
     assert "Decision unavailable" in brief
     for output in (html, render_markdown(view)):
         assert (
-            "1 satisfied · 1 not met · 1 need more evidence · 1 unavailable" in output
+            "1 satisfied · 1 not met · 1 needs more evidence · 1 unavailable" in output
         )
         assert "Decision check details were not supplied" in output
 

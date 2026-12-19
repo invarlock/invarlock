@@ -9,6 +9,13 @@ from invarlock._numeric import finite_float
 from invarlock.report_distributions import Distribution, distribution
 
 
+class MeasurementIssue(NamedTuple):
+    id: str
+    side: str
+    field: str
+    reason: str
+
+
 class Resource(NamedTuple):
     name: str
     baseline: str
@@ -20,6 +27,18 @@ class Resource(NamedTuple):
     latency_changes: dict[str, float] | None = None
     timing_reversal: bool = False
     unit: str = ""
+    issues: tuple[MeasurementIssue, ...] = ()
+
+    @property
+    def gap_examples(self) -> str:
+        if not self.issues:
+            return ""
+        examples = [
+            f"{x.id} · {x.side} {x.field} · {x.reason}" for x in self.issues[:3]
+        ]
+        if len(self.issues) > 3:
+            examples.append(f"{len(self.issues) - 3:,} more in the case details")
+        return " / ".join(examples)
 
 
 # Field names include the unit. A score additionally needs matching source
@@ -67,6 +86,46 @@ def _context(row: dict[str, Any]) -> dict[str, Any]:
     return context if isinstance(context, dict) else {}
 
 
+def _measurement(
+    row: dict[str, Any], location: str, field: str
+) -> tuple[float | None, str]:
+    """Describe a failed measurement without copying its value or the error text."""
+    if row.get("error") is not None:
+        return None, "record error"
+    data = row.get("scores", {}) if location == "scores" else _context(row)
+    if location == "http_observation":
+        if location not in data:
+            return None, "missing observation"
+        data = data[location]
+        if not isinstance(data, dict) or data.get("id") != row["id"]:
+            return None, "unmatched observation"
+    if field not in data:
+        return None, "missing"
+    raw = data[field]
+    if raw is None:
+        return None, "null"
+    if isinstance(raw, bool) or not isinstance(raw, (float, int)):
+        return None, "not numeric"
+    value = finite_float(raw)
+    if value is None:
+        return None, "outside finite range"
+    return (None, "negative") if value < 0 else (value, "")
+
+
+def _provenance_problem(
+    a: dict[str, Any], b: dict[str, Any], key: str, units: tuple[str, ...]
+) -> str:
+    for side, run in (("baseline", a), ("candidate", b)):
+        source = run.get("score_provenance", {}).get(key)
+        if not source:
+            return f"Missing {side} declaration."
+        if source["kind"] != "measurement":
+            return f"The {side} field is not a measurement."
+        if source["unit"].lower() not in units:
+            return f"Incompatible {side} unit."
+    return "Measurement declarations differ."
+
+
 def measured_resources(
     a: dict[str, Any], b: dict[str, Any], *, explain_gaps: bool = False
 ) -> tuple[Resource, ...]:
@@ -91,16 +150,17 @@ def measured_resources(
             sources.append(("scores", key))
         elif explain_gaps and (p or key in b.get("score_provenance", {})):
             gaps[_FIELDS[key][0]] = (
-                f"scores.{key} · Check that both runs declare the same measurement source and unit."
+                f"scores.{key} · {_provenance_problem(a, b, key, units)} Check that both runs declare the same measurement source and unit."
             )
-    sources.append(("http_observation", "elapsed_seconds"))
     keys = {
         key
         for records in (left, right)
         for row in records.values()
         for key in _context(row)
-        if key in _FIELDS
+        if key in _FIELDS or key == "http_observation"
     }
+    if "http_observation" in keys:
+        sources.append(("http_observation", "elapsed_seconds"))
     sources.extend(("context", key) for key in _FIELDS if key in keys)
     rows: dict[str, Resource] = {}
     for location, field in sources:
@@ -108,40 +168,39 @@ def measured_resources(
         if name in rows and rows[name].change != "Unavailable":
             continue
 
-        def read(
-            row: dict[str, Any], location: str = location, field: str = field
-        ) -> float | None:
-            if row.get("error") is not None:
-                return None
-            data = row["scores"] if location == "scores" else _context(row)
-            if location == "http_observation":
-                data = data.get(location)
-                if not isinstance(data, dict) or data.get("id") != row["id"]:
-                    return None
-            return _value(data.get(field))
-
-        values = [(read(row), read(right[key])) for key, row in left.items()]
-        if not any(x is not None or y is not None for x, y in values):
-            if explain_gaps and (
-                location != "http_observation"
-                or any(
-                    location in _context(row)
-                    for records in (left, right)
-                    for row in records.values()
-                )
-            ):
-                gaps[name] = (
-                    f"{location}.{field} · No usable measurements. Check errors, case IDs and finite nonnegative values."
-                )
+        values = []
+        issues = []
+        path = f"{location}.{field}"
+        for key, row in left.items():
+            x, reason_a = _measurement(row, location, field)
+            y, reason_b = _measurement(right[key], location, field)
+            values.append((x, y))
+            if reason_a:
+                issues.append(MeasurementIssue(key, "baseline", path, reason_a))
+            if reason_b:
+                issues.append(MeasurementIssue(key, "candidate", path, reason_b))
+        if len(issues) == 2 * len(values) and not explain_gaps:
             continue
         pairs = [(x, y) for x, y in values if x is not None and y is not None]
         n = len(pairs)
-        source = f"{location}.{field} · {n:,}/{len(values):,} pairs"
-        if n != len(values):
+        source = f"{path} · {n:,}/{len(values):,} pairs"
+        if issues:
             missing_a = sum(x is None for x, _ in values)
-            missing_b = sum(y is None for _, y in values)
-            source += f" · Missing or invalid on {missing_a:,} baseline and {missing_b:,} candidate records. Check errors, units and the recorded field on both sides."
-            rows.setdefault(name, Resource(name, "—", "—", "Unavailable", source))
+            missing_b = len(issues) - missing_a
+            source += f" · Missing or invalid on {missing_a:,} baseline and {missing_b:,} candidate records."
+            if name in rows:
+                prior = rows[name]
+                source = prior.source + " " + source
+                issues = [*prior.issues, *issues]
+            rows[name] = Resource(
+                name,
+                "—",
+                "—",
+                "Unavailable",
+                source,
+                key=field if location == "scores" else "",
+                issues=tuple(issues),
+            )
             continue
         # Per-case means. Denominators must agree with the whole schedule.
         try:
@@ -216,7 +275,14 @@ def observed_resources(observations: list[dict[str, Any]]) -> tuple[Resource, ..
                     "—",
                     "—",
                     "Unavailable",
-                    f"Unpaired or ambiguous · {kind}.{field}",
+                    f"Unpaired or ambiguous · {kind}.{field} · "
+                    + ", ".join(
+                        f"{side} {len(samples)} observations"
+                        if len(samples) != 1
+                        else f"{side} invalid"
+                        for side, samples in (("baseline", a), ("candidate", b))
+                        if len(samples) != 1 or samples[0] is None
+                    ),
                 )
             )
     return tuple(rows)

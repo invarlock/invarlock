@@ -140,6 +140,8 @@ def _brief_insights(view: ReportView, shown: tuple[str, ...]) -> list[str]:
     for r in view.resources:
         if r.change == "Unavailable":
             lines.append(f"{r.name} unavailable · {r.source}")
+            if r.issues:
+                lines.append(r.gap_examples)
             continue
         lines.append(f"{r.name} · {r.baseline} → {r.candidate} · {r.change}")
         if r.latency_changes and r.paired:

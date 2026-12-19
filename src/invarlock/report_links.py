@@ -13,6 +13,9 @@ SHORTLIST = "Regression test shortlist"
 REPEATED = "Recurring answer"
 TRANSITION = "Frequent transition"
 SENSITIVE = "Formatting differences"
+MISSED = "Candidate misses"
+SLOW = "Slower cases"
+CHANGED = "Changed outputs"
 VARIABLE = "Variable ratings"
 SLOWER = "Slower regressions"
 LOSSES = "Regressions"
@@ -21,8 +24,30 @@ OUTLIERS = "Extreme changes"
 
 
 def filters(cases: CaseReview, view: ReportView) -> dict[str, tuple[int, ...]]:
-    rows = cases.cases
+    rows = cases.population
     groups = dict(cases.groups)
+    groups.update((note.label, note.members) for note in cases.linked_notes)
+    for resource in view.resources:
+        if resource.issues:
+            affected_ids = {issue.id for issue in resource.issues}
+            groups[resource.name + " · measurement gaps"] = tuple(
+                i for i, r in enumerate(rows) if r.key in affected_ids
+            )
+    groups[MISSED] = tuple(
+        i for i, r in enumerate(rows) if r.outcome in ("Lost", "Both missed")
+    )
+    groups[CHANGED] = tuple(i for i, r in enumerate(rows) if r.outcome == "Changed")
+    for rule in sorted({label for r in rows for label in r.sensitive}):
+        groups[rule.capitalize()] = tuple(
+            i for i, r in enumerate(rows) if rule in r.sensitive
+        )
+
+    groups["Punctuation-only changes"] = tuple(
+        i
+        for i, r in enumerate(rows)
+        if r.outcome in ("Lost", "Gained")
+        and r.detail.startswith("Trailing punctuation only")
+    )
     for g in cases.concentrations:
         if g.label in groups:
             ids = tuple(i for i in groups[g.label] if rows[i].outcome in LOSS)
@@ -53,6 +78,7 @@ def filters(cases: CaseReview, view: ReportView) -> dict[str, tuple[int, ...]]:
         (r.latency_changes for r in view.resources if r.latency_changes), None
     )
     if timing:
+        groups[SLOW] = tuple(i for i, r in enumerate(rows) if timing.get(r.key, 0) > 0)
         groups[SLOWER] = tuple(i for i in lost if timing.get(rows[i].key, 0) > 0)
     picks = {r.key for r, _ in cases.shortlist}
     variable = set(cases.variable)
@@ -68,11 +94,35 @@ def filters(cases: CaseReview, view: ReportView) -> dict[str, tuple[int, ...]]:
         if keys:
             groups[label] = tuple(i for i, r in enumerate(rows) if r.key in keys)
     groups[MISSING] = tuple(i for i, r in enumerate(rows) if r.outcome == "Missing")
-    if cases.highlight:
+    if any(r.sensitive for r in rows) or cases.highlight:
         groups[SENSITIVE] = tuple(
-            i for i, r in enumerate(rows) if r.detail.endswith(" only")
+            i for i, r in enumerate(rows) if r.sensitive or r.detail.endswith(" only")
         )
     return {label: ids for label, ids in groups.items() if ids}
+
+
+def note_target(cases: CaseReview, note: str) -> str:
+    for finding in cases.linked_notes:
+        if note == finding.text:
+            return finding.label
+    if note.startswith("Repeatability"):
+        return VARIABLE
+    if note.startswith("The candidate missed"):
+        return MISSED
+    if note.startswith("Ignoring "):
+        return (
+            note.split(" gives ", 1)[0]
+            .split(" reverses ", 1)[0]
+            .removeprefix("Ignoring ")
+            .capitalize()
+        )
+    if note.startswith("Confirm which formatting"):
+        return SENSITIVE
+    if note.startswith("Only trailing punctuation"):
+        return "Punctuation-only changes"
+    if note.startswith("Output differences"):
+        return CHANGED
+    return ""
 
 
 def jump(
@@ -83,7 +133,59 @@ def jump(
 ) -> str:
     if name not in groups:
         return ""
-    return f' <a class="case-link" href="#cases-{index}?g={list(groups).index(name) + 1}">{caption}</a>'
+    n = len(groups[name])
+    count = f"{n:,} cases" if n != 1 else "1 case"
+    return f' <a class="case-link" href="#cases-{index}?g={list(groups).index(name) + 1}" aria-label="{escape(caption)} · {escape(name)} · {count}">{escape(caption)}</a>'
+
+
+def result_links(view: ReportView) -> dict[int, str]:
+    """Connect policy findings to the corresponding overall or slice population."""
+    from invarlock.report_explorer import interactive
+
+    indices = {
+        m.name: (i, filters(m.cases, view))
+        for i, m in enumerate(view.metrics, 1)
+        if m.cases and interactive(view, m)
+    }
+    result = {}
+    for i, m in enumerate(view.metrics, 1):
+        if m.name not in indices:
+            continue
+        index, groups = indices[m.name]
+        if not m.cases:
+            result[i] = jump(index, groups, "Slice · " + m.scope, "Inspect slice")
+        elif m.decision == "insufficient_evidence" and MISSING in groups:
+            result[i] = jump(index, groups, MISSING, "Inspect missing")
+        elif m.decision in ("fail", "regression") and LOSSES in groups:
+            result[i] = jump(index, groups, LOSSES, "Inspect losses")
+        else:
+            result[i] = (
+                f' <a class="case-link" href="#cases-{index}?">Inspect all {m.cases.total:,} cases</a>'
+            )
+    return result
+
+
+def action_link(view: ReportView, action: str, result: int | None = None) -> str:
+    for index, m in enumerate(view.metrics, 1):
+        if result != index and (
+            result is not None or not m.required or m.decision != view.decision
+        ):
+            continue
+        cases = m.cases
+        if not cases or cases.action != action:
+            continue
+        if cases.action_key:
+            pos = next(
+                i
+                for i, r in enumerate(cases.population, 1)
+                if r.key == cases.action_key
+            )
+            return f' <a class="case-link" href="#cases-{index}?r={pos}">Inspect this case</a>'
+        if cases.highlight:
+            return jump(
+                index, filters(cases, view), note_target(cases, cases.highlight)
+            )
+    return ""
 
 
 def lead_link(view: ReportView, detail: str) -> str:
@@ -92,7 +194,7 @@ def lead_link(view: ReportView, detail: str) -> str:
         if not cases:
             continue
         if detail == cases.highlight:
-            label = SENSITIVE
+            label = note_target(cases, detail) or SENSITIVE
         elif detail in cases.transitions:
             label = REPEATED
         elif detail in cases.findings:

@@ -213,7 +213,8 @@ def test_terminal_adverse_decisions_preserve_recorded_verdict(
     assert json.loads(machine.stdout)["policy_verdict"] == expected
     assert f"Recorded policy result: {expected}" in terminal.stdout
     assert f"{39 if missing else 40} usable pairs" in terminal.stdout
-    assert f"{1 if missing else 0} missing results" in terminal.stdout
+    assert ("1 missing result" if missing else "0 missing results") in terminal.stdout
+    assert "1 missing results" not in terminal.stdout
     assert (
         "missing results"
         if missing
@@ -598,7 +599,8 @@ def test_report_signed_manifest_presents_recorded_adverse_result_without_replay(
             else '"lower interval bound exceeds allowed regression"'
         ) in text
     assert f"{39 if missing else 40} usable pairs" in text
-    assert f"{1 if missing else 0} missing results" in text
+    assert ("1 missing result" if missing else "0 missing results") in text
+    assert "1 missing results" not in text
     assert "Independent verification: passed" not in text
     assert _inventory(source) == original
     forbidden.assert_not_called()

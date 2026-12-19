@@ -125,6 +125,7 @@ def insights(view: ReportView) -> dict[str, Any]:
             {
                 "name": r.name,
                 "source": r.source,
+                "issues": [issue._asdict() for issue in r.issues],
                 "baseline": r.baseline,
                 "candidate": r.candidate,
                 "change": r.change,

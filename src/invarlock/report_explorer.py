@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from invarlock import report_links as links
 from invarlock.report_data import retest, selected_cases
+from invarlock.report_reading import needs_review
 from invarlock.report_resources import missing_resources
 
 if TYPE_CHECKING:
@@ -16,16 +17,23 @@ if TYPE_CHECKING:
     from invarlock.report_presentation import MetricView, ReportView
 
 
-def interactive(review: CaseReview) -> bool:
-    # Unchanged output-only comparisons have no scores or outcomes to filter.
+def interactive(view: ReportView, metric: MetricView) -> bool:
+    # Small unchanged comparisons still need navigation for an adverse slice.
+    review = metric.cases
+    if not review or not review.population:
+        return False
     return (
-        len(review.cases) > 50
+        len(review.population) > 50
+        or bool(review.linked_notes)
+        or any(m.name == metric.name and needs_review(m) for m in view.metrics)
         or bool(review.variable)
         or any(
             c.outcome != "Unchanged"
             or (not review.reconciled and c.baseline != "—")
             or c.output
-            for c in review.cases
+            or c.detail
+            or c.sensitive
+            for c in review.population
         )
     )
 
@@ -106,8 +114,19 @@ def first_check(view: ReportView) -> str:
 
 
 def _quality(view: ReportView) -> list[MetricView]:
-    measured = {r.key for r in view.resources if r.key and r.change != "Unavailable"}
-    return [m for m in view.metrics if m.cases and m.measurement_key not in measured]
+    measured = {r.key: r for r in view.resources if r.key}
+    return [
+        m
+        for m in view.metrics
+        if m.cases
+        and (
+            m.measurement_key not in measured
+            or (
+                measured[m.measurement_key].change == "Unavailable"
+                and m.change != "Unavailable"
+            )
+        )
+    ]
 
 
 def _examples(cases: CaseReview) -> tuple[Case, ...]:
@@ -192,6 +211,8 @@ def summary_lines(
             result.append(
                 (r.name, f"{r.baseline} → {r.candidate} · {r.change} · {r.source}")
             )
+            if r.issues:
+                result.append((r.name + " · affected cases", r.gap_examples))
             if r.paired:
                 result.append(
                     (
@@ -269,7 +290,7 @@ def _cases(
     runs = view.captured_runs
     from invarlock.report_presentation import escape, visible_controls
 
-    if not interactive(cases):
+    if not interactive(view, metric):
         # A short list of identical, unscored outputs has no outcomes to filter.
         preview = ", ".join(c.key for c in cases.cases[:5])
         return f'<p class="scope">First {min(5, len(cases.cases))} case IDs · {escape(preview)}</p>'
@@ -283,7 +304,7 @@ def _cases(
             c.output,
             c.delta if c.delta is not None and math.isfinite(c.delta) else None,
         )
-        for c in cases.cases
+        for c in cases.population
     ]
     info = {
         "metric": metric.name,
@@ -302,8 +323,8 @@ def _cases(
     originals = ""
     if (
         runs
-        and any(c.output for c in cases.cases)
-        and all(visible_controls(c.key) == c.key for c in cases.cases)
+        and any(c.output for c in cases.population)
+        and all(visible_controls(c.key) == c.key for c in cases.population)
     ):
         from invarlock.captured_contracts import PAYLOAD_LIMIT
 
@@ -315,8 +336,8 @@ def _cases(
         )
     preview = " · ".join(f"{c.key} ({c.outcome})" for c in cases.cases[:5])
     limit = (
-        f"Showing {len(rows):,} of {cases.total:,} cases. For any other ID use report --case-id ID or export all rows with --insights FILE. "
-        if len(rows) < cases.total
+        f"All {len(rows):,} cases are searchable. "
+        if len(rows) > len(cases.cases)
         else ""
     )
     return (
@@ -334,7 +355,7 @@ def _cases(
         '<span class="scope">IDs and measurements only. Select a case and use the up and down arrow keys to move.</span></div>'
         f"{originals}"
         "<table><thead><tr><th>Case ID</th><th>Outcome</th><th>Baseline</th><th>Candidate</th><th>Detail</th></tr></thead><tbody></tbody></table>"
-        '<div class="case-pages"><span role="status" aria-live="polite"></span>'
+        '<div class="case-pages"><span role="status" aria-live="polite" aria-atomic="true"></span>'
         '<button type="button">Previous</button><button type="button">Next</button>'
         '<label>Page <input type="number" value="1" min="1" step="1"></label></div></div></details>'
     )
@@ -376,7 +397,7 @@ def _picks(cases: CaseReview, index: int) -> str:
     parts.append(
         '<table class="diffs"><thead><tr><th>Case and reason</th><th>Baseline</th><th>Candidate</th></tr></thead>'
     )
-    positions = {row.key: i for i, row in enumerate(cases.cases, 1)}
+    positions = {row.key: i for i, row in enumerate(cases.population, 1)}
     for c, reason in rows:
         link = (
             f' <a class="case-link" href="#cases-{index}?r={positions[c.key]}">Inspect</a>'
@@ -417,10 +438,12 @@ def html(view: ReportView) -> str:
         )
         parts.append("</ul>")
     quality = {id(metric) for metric in _quality(view)}
+    resource_links: dict[str, str] = {}
+    timing_link = ""
     for index, m in enumerate(view.metrics, 1):
         if not (m.cases or m.guidance):
             continue
-        if len(view.metrics) > 1 or not m.cases or interactive(m.cases):
+        if len(view.metrics) > 1 or not m.cases or interactive(view, m):
             parts.append(f"<h3>{e(_label(m))}</h3>")
         if m.cases:
             filters = links.filters(m.cases, view)
@@ -433,23 +456,29 @@ def html(view: ReportView) -> str:
             ) -> str:
                 return links.jump(i, options, name, caption)
 
+            for r in view.resources:
+                if r.issues and r.name not in resource_links:
+                    if link := jump(
+                        r.name + " · measurement gaps", "Inspect affected cases"
+                    ):
+                        resource_links[r.name] = link
+            timing_link = timing_link or jump(links.SLOW, "Inspect slower cases")
             parts.append(
                 f"<p><strong>{e(_counts(m))}</strong>{jump(links.LOSSES, 'Inspect losses')}{jump(links.MISSING, 'Inspect missing')}</p>"
             )
             if (view.handoff_links or len(view.metrics) > 1) and m.cases.highlight:
-                parts.append(f"<p>{e(m.cases.highlight)}{jump(links.SENSITIVE)}</p>")
+                parts.append(
+                    f"<p>{e(m.cases.highlight)}{jump(links.note_target(m.cases, m.cases.highlight))}</p>"
+                )
             for j, transition in enumerate(m.cases.transitions):
                 parts.append(
                     f"<p>{e(transition)}{jump(links.REPEATED if j == 0 else links.TRANSITION)}</p>"
                 )
             for note in m.cases.notes:
-                link = (
-                    jump(links.VARIABLE)
-                    if note.startswith("Repeatability")
-                    else jump(links.SLOWER, "Inspect slower losses")
-                    if note.startswith("Latency across") and "regression" in note
-                    else ""
-                )
+                target = links.note_target(m.cases, note)
+                link = jump(target)
+                if target == "Latency · regressions":
+                    link += jump(links.SLOWER, "Inspect slower losses")
                 parts.append(f"<p>{e(note)}{link}</p>")
             if m.cases.scores:
                 parts.append(_plot("Score", m.cases.scores))
@@ -464,13 +493,14 @@ def html(view: ReportView) -> str:
                     parts.append(f"<li>{e(label)}{link}</li>")
                 parts.append(f'</ul><p class="scope">{_GROUP_SCOPE}</p>')
         if m.guidance:
+            missing_link = jump(links.MISSING, "Inspect missing") if m.cases else ""
             parts.append(
-                f"<p><strong>Evidence needed</strong> {e(' '.join(m.guidance))}</p>"
+                f"<p><strong>Evidence needed</strong> {e(' '.join(m.guidance))}{missing_link}</p>"
             )
         if m.cases:
             if m.cases.action:
                 parts.append(
-                    f'<p class="inspect"><strong>Investigate</strong> {e(m.cases.action)}</p>'
+                    f'<p class="inspect"><strong>Investigate</strong> {e(m.cases.action)}{links.action_link(view, m.cases.action, index)}</p>'
                 )
             parts.append(_picks(m.cases, index))
             if m.cases.shortlist:
@@ -479,7 +509,17 @@ def html(view: ReportView) -> str:
             if id(m) in quality:
                 parts.append(links.scatter(view, m.cases))
                 parts.append(jump(links.OUTLIERS, "Inspect extreme changes"))
-    has_index = any(m.cases and interactive(m.cases) for m in view.metrics)
+    parts.extend(_resource_html(view, resource_links, timing_link))
+    return "".join(parts) + "</section>"
+
+
+def _resource_html(
+    view: ReportView, resource_links: dict[str, str], timing_link: str
+) -> list[str]:
+    from invarlock.report_presentation import escape as e
+
+    parts: list[str] = []
+    has_index = any(interactive(view, m) for m in view.metrics)
     if view.resources and not has_index:
         parts.extend(
             f"<p><strong>{e(r.name)}</strong> {e(r.baseline)} → {e(r.candidate)} · {e(r.change)} · {e(r.source)}</p>"
@@ -494,12 +534,15 @@ def html(view: ReportView) -> str:
                 f'<tr><th scope="row">{e(_label(m))}</th><td>{e(m.baseline)}</td><td>{e(m.candidate)}</td><td>{e(m.change)}</td></tr>'
             )
         for r in view.resources:
+            examples = f"<small>{e(r.gap_examples)}</small>" if r.issues else ""
             parts.append(
-                f'<tr><th scope="row">{e(r.name)}<small>{e(r.source)}</small></th><td>{e(r.baseline)}</td><td>{e(r.candidate)}</td><td>{e(r.change)}</td></tr>'
+                f'<tr><th scope="row">{e(r.name)}<small>{e(r.source)}</small>{examples}{resource_links.get(r.name, "")}</th><td>{e(r.baseline)}</td><td>{e(r.candidate)}</td><td>{e(r.change)}</td></tr>'
             )
         parts.append("</tbody></table>")
     if timing := _timing(view):
-        parts.append(f'<p class="inspect"><strong>Timing check</strong> {timing}</p>')
+        parts.append(
+            f'<p class="inspect"><strong>Timing check</strong> {timing}{timing_link}</p>'
+        )
     for r in view.resources:
         if r.paired:
             if has_index:
@@ -512,7 +555,7 @@ def html(view: ReportView) -> str:
         parts.append(f'<p class="scope">{_OUTLIERS}</p>')
     if gap := missing_resources(view.resources):
         parts.append(f'<p class="scope">{gap}</p>')
-    return "".join(parts) + "</section>"
+    return parts
 
 
 STYLE = """
@@ -606,11 +649,45 @@ STYLE = """
 
 # No evidence strings are inserted into code or interpreted as markup.
 SCRIPT = r"""(() => {
+  // Keep the result, score, change and explanation in view on small screens.
+  // Restore the original layout for printing and when there is room to compare.
+  const narrow = matchMedia('screen and (max-width:650px)');
+  const metrics = document.querySelectorAll('.metric-group .metric');
+  function compactResults() {
+    for (const metric of metrics) {
+      const details = metric.querySelector('.result-details');
+      if (narrow.matches && !details) {
+        const lead = metric.querySelector('.metric-lead');
+        const box = document.createElement('details');
+        box.className = 'result-details';
+        const summary = document.createElement('summary');
+        summary.textContent = metric.querySelector('.interval') ? 'Checks and interval' : 'Checks and evidence';
+        const title = metric.querySelector('.metric-heading h4');
+        if (title) summary.setAttribute('aria-label', summary.textContent + ' · ' + title.textContent);
+        box.append(summary);
+        while (lead.nextSibling) box.append(lead.nextSibling);
+        box.open = location.hash === '#'+metric.id;
+        metric.append(box);
+      } else if (!narrow.matches && details) {
+        details.firstChild.remove();
+        details.replaceWith(...details.childNodes);
+      }
+    }
+  }
+  compactResults();
+  narrow.addEventListener('change', compactResults);
   function reveal() {
     const target = document.getElementById(location.hash.slice(1));
+    if (target && target.matches('.metric')) {
+      const details = target.querySelector('.result-details');
+      if (details) details.open = true;
+    }
     if (target && target.matches('details.case-picks, details.overview-disclosure')) {
       target.open = true;
-      target.querySelector('summary').focus({preventScroll:true});
+      const focused = document.activeElement;
+      if (focused === document.body || focused === target || focused?.hash === location.hash) {
+        target.querySelector('summary').focus({preventScroll:true});
+      }
     }
   }
   window.addEventListener('hashchange', reveal);
@@ -709,8 +786,10 @@ SCRIPT = r"""(() => {
     redraw();
   }
 
-  for (const panel of document.querySelectorAll('.case-browser')) {
-    const [rows, groups, info] = JSON.parse(panel.querySelector('template').content.textContent);
+  function initialize(panel) {
+    const template = panel.querySelector('template');
+    const [rows, groups, info] = JSON.parse(template.content.textContent);
+    template.remove();
     if (!rows.some(r => r[4] || r[5])) panel.classList.add('no-detail');
     const input = panel.querySelector('input[type=search]');
     const [outcome, group, sort] = panel.querySelectorAll('.case-options select');
@@ -824,7 +903,8 @@ SCRIPT = r"""(() => {
           }
         }
       }
-      count.textContent=matches.length ? (start+1)+'–'+Math.min(start+step,matches.length)+' of '+matches.length+(matches.length===1?' case':' cases') : 'No matching cases';
+      const message=matches.length ? (start+1)+'–'+Math.min(start+step,matches.length)+' of '+matches.length+(matches.length===1?' case':' cases') : 'No matching cases';
+      if (count.textContent !== message) count.textContent = message;
       prev.disabled=!start;
       next.disabled=start+step>=matches.length;
       page.max=String(Math.max(1,Math.ceil(matches.length/step)));
@@ -884,7 +964,6 @@ SCRIPT = r"""(() => {
     prev.onclick=()=>go(start/step-1);
     next.onclick=()=>go(start/step+1);
     page.onchange=()=>go(page.valueAsNumber-1);
-    window.addEventListener('hashchange',restore);
     const local = panel.querySelector('.originals');
     if (local && window.crypto?.subtle) {
       local.hidden = false;
@@ -946,15 +1025,38 @@ SCRIPT = r"""(() => {
         }
       });
     }
-    filter();
     show();
     panel.querySelector('.case-index').hidden = false;
     panel.classList.add('ready');
-    restore();
+    return restore;
+  }
+  // Large reports can have several complete populations. Parse each only on demand.
+  for (const panel of document.querySelectorAll('.case-browser')) {
+    let restore;
+    function load() {
+      if (!restore) restore = initialize(panel);
+    }
+    function visit() {
+      if (location.hash.startsWith('#'+panel.id+'?')) {
+        load();
+        restore();
+      }
+    }
+    // Keyboard activation dispatches click before the queued toggle event.
+    // Have the first control ready even when Tab follows Enter immediately.
+    panel.querySelector('summary').addEventListener('click', load, {once:true});
+    panel.addEventListener('toggle', () => { if (panel.open) load(); });
+    window.addEventListener('hashchange', visit);
+    if (panel.open) load();
+    visit();
   }
   document.documentElement.classList.add('case-links-ready');
   document.addEventListener('click', event => {
-    const link=event.target.closest('a.case-link');
-    if(link && link.hash===location.hash) window.dispatchEvent(new Event('hashchange'));
+    const link=event.target.closest('a[href^="#"]');
+    if (link && link.hash.startsWith('#metric-result-')) {
+      const details = document.getElementById(link.hash.slice(1))?.querySelector('.result-details');
+      if (details) details.open = true;
+    }
+    if(link?.classList.contains('case-link') && link.hash===location.hash) window.dispatchEvent(new Event('hashchange'));
   });
 })();"""
