@@ -78,6 +78,77 @@ def test_binary_policy_accepts_zero_bootstrap_budget():
     ) == comparison.compare_runs(baseline, candidate, policy)
 
 
+def test_binary_intervals_do_not_build_bootstrap_schedules(monkeypatch):
+    baseline, candidate, policy = example_project("classification")
+    for run in (baseline, candidate):
+        for row in run["records"]:
+            row.update(expected="1", output="1")
+    candidate["records"][0]["output"] = "0"
+    normalized = policy["metrics"][0]
+    policy["metrics"] = [
+        normalized,
+        *(
+            {**normalized, "name": kind, "kind": kind, "configuration": {}}
+            for kind in ("exact_match", "numeric_tolerance", "json_exact")
+        ),
+    ]
+    hashed = []
+
+    def observe(value):
+        hashed.append(value)
+        return digest(value)
+
+    monkeypatch.setattr(comparison, "digest", observe)
+    report = comparison.compare_runs(baseline, candidate, policy, max_bootstrap_draws=0)
+    assert hashed == [baseline, candidate, policy]
+    assert len(report["metrics"]) == 8
+    assert all(m["interval"]["replicates"] == 0 for m in report["metrics"])
+
+
+def test_metrics_share_only_their_own_slices_bootstrap_seed(monkeypatch):
+    baseline, candidate, policy = example_project("judge")
+    for i, row in enumerate(candidate["records"]):
+        row["scores"]["quality"] += (i % 3 - 1) / 100
+        row["scores"]["latency_ms"] += i % 5
+    candidate["records"].reverse()
+    policy["slices"].append({"name": "other", "where": {"category": "routine"}})
+    rows = sorted(baseline["records"], key=lambda r: r["id"])
+    expected = [
+        [
+            {key: row[key] for key in ("id", "input", "expected", "metadata")}
+            for row in rows
+            if category is None or row["metadata"]["category"] == category
+        ]
+        for category in (None, "exception", "routine")
+    ]
+    budget = sum(map(len, expected)) * len(policy["metrics"]) * 2048
+    schedules = []
+
+    def observe(value):
+        if isinstance(value, list):
+            schedules.append(value)
+        return digest(value)
+
+    monkeypatch.setattr(comparison, "digest", observe)
+    with pytest.raises(EvaluationRecordsError, match=f"{budget} bootstrap draws"):
+        comparison.compare_runs(
+            baseline, candidate, policy, max_bootstrap_draws=budget - 1
+        )
+    assert schedules == []
+    report = comparison.compare_runs(
+        baseline, candidate, policy, max_bootstrap_draws=budget
+    )
+    assert schedules == expected
+    assert [m["count"] for m in report["metrics"]] == [40, 40, 20, 20, 20, 20]
+    for metric in report["metrics"]:
+        isolated = {
+            **policy,
+            "metrics": [m for m in policy["metrics"] if m["name"] == metric["name"]],
+        }
+        single = comparison.compare_runs(baseline, candidate, isolated)
+        assert metric in single["metrics"]
+
+
 @pytest.mark.parametrize("budget", [-1, True, 1.5, "100"])
 def test_invalid_budget_is_an_integration_error(budget):
     with pytest.raises(EvaluationRecordsError, match="non-negative integer"):

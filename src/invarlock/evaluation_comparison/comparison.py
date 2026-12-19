@@ -5,7 +5,8 @@ from __future__ import annotations
 import hashlib
 import math
 import struct
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from functools import cache, partial
 from typing import Any, cast
 
 from invarlock.core.scoring import MetricError, score, validate_configuration
@@ -200,8 +201,20 @@ def _check_policy(policy: dict[str, Any]) -> None:
             raise EvaluationRecordsError("subject minimum exceeds maximum")
 
 
+def _bootstrap_seed(pairs: list[tuple[dict[str, Any], dict[str, Any]]]) -> str:
+    return digest(
+        [
+            {key: left[key] for key in ("id", "input", "expected", "metadata")}
+            for left, _ in pairs
+        ]
+    )
+
+
 def _interval(
-    baseline: list[float], candidate: list[float], seed: str, binary: bool
+    baseline: list[float],
+    candidate: list[float],
+    bootstrap_seed: Callable[[], str],
+    binary: bool,
 ) -> dict[str, Any]:
     if binary:
         interval = paired_exact_match_statistics(
@@ -221,6 +234,7 @@ def _interval(
     if min(differences) == max(differences):
         lower = upper = differences[0]
     else:
+        seed = bootstrap_seed()
         draws = []
         # Fixed SHAKE stream and little-endian uint64 mapping make replay independent
         # of Python's random module. Rejection sampling avoids modulo bias.
@@ -269,6 +283,7 @@ def _metric_result(
     metric: dict[str, Any],
     slice_name: str,
     pairs: list[tuple[dict[str, Any], dict[str, Any]]],
+    bootstrap_seed: Callable[[], str],
 ) -> dict[str, Any]:
     recorded = metric["kind"] == "recorded"
     likelihood = metric["kind"] == LIKELIHOOD_METRIC
@@ -346,20 +361,16 @@ def _metric_result(
         raise EvaluationRecordsError(
             "metric arithmetic exceeded finite numeric range"
         ) from exc
-    seed = digest(
-        [
-            {key: left[key] for key in ("id", "input", "expected", "metadata")}
-            for left, _ in pairs
-        ]
-    )
     if likelihood:
-        ratio, interval = likelihood_statistics(left_values, right_values, seed)
+        ratio, interval = likelihood_statistics(
+            left_values, right_values, bootstrap_seed()
+        )
         result["ratio"] = ratio
     else:
         interval = _interval(
             left_values,
             right_values,
-            seed,
+            bootstrap_seed,
             metric["kind"] in _BINARY_METRICS,
         )
     if not all(
@@ -432,12 +443,12 @@ def compare_runs(
                     f"record {record_id}: {key} changed between runs"
                 )
         pairs.append((left, right))
-    scopes = []
-    for subset in [{"name": "overall", "where": {}}, *policy["slices"]]:
+    scopes = [("overall", pairs)]
+    for subset in policy["slices"]:
         selected = [
-            (b, c)
-            for b, c in pairs
-            if all(b["metadata"].get(k) == v for k, v in subset["where"].items())
+            pair
+            for pair in pairs
+            if all(pair[0]["metadata"].get(k) == v for k, v in subset["where"].items())
         ]
         scopes.append((subset["name"], selected))
     # Charge the complete planned policy before evaluating even its first metric.
@@ -451,9 +462,14 @@ def compare_runs(
     )
     results = []
     for slice_name, selected in scopes:
+        # All metrics in this scope use the same ordered cases. Only hash
+        # that schedule if an interval needs it, once per scope.
+        bootstrap_seed = cache(partial(_bootstrap_seed, selected))
         for metric in policy["metrics"]:
             results.append(
-                _metric_result(baseline, subject, metric, slice_name, selected)
+                _metric_result(
+                    baseline, subject, metric, slice_name, selected, bootstrap_seed
+                )
             )
     decisions = {r["decision"] for r in results}
     decision = (

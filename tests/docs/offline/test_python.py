@@ -223,8 +223,10 @@ def test_correlation_example_rejects_constant_features_before_centering(constant
         "observation = variance_observation(",
         "drops = moe_drop_observation(",
         "def affected_tokens(",
+        "def affected_positions(",
         "routing = moe_routing_observation(",
         "rounding = rounding_observation(",
+        "tie_inputs =",
         "canonical_observation_bytes(",
     ],
 )

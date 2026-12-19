@@ -204,11 +204,13 @@ pins. `--max-bootstrap-draws` controls the caller-owned captured work allowance
 (default 102,400,000). Runtime, container, and scorer-extension flags are rejected
 for this mode. Native resource limits are unchanged.
 
-`--init DIRECTORY --example classification|extraction|judge|native-judge`, `--keygen DIRECTORY`,
+`--init DIRECTORY --example review|classification|extraction|judge|native-judge`, `--keygen DIRECTORY`,
 and `--freeze-cases FILE` are mutually exclusive setup actions on `evaluate`, without
 a request argument. `--case-set-output FILE` optionally writes the canonical case
 set. These actions emit `invarlock/evaluation-setup-v1` with `--json` and
-do not evaluate or establish assurance.
+do not evaluate or establish assurance. The default `review` starter demonstrates
+gains, losses and a slower tail on 80 synthetic pairs. Choose `classification`
+for the smaller all-matching example.
 
 ```bash
 invarlock evaluate --freeze-cases cases.json --case-set-output frozen-cases.json --json
@@ -512,7 +514,7 @@ receipts](reports.md#verification-result) for the complete field matrix.
 ## `report`
 
 ```text
-invarlock report EVIDENCE [--html report.html] [--markdown report.md] [--junit results.xml] [--explain] [--case-id ID]... [--json]
+invarlock report EVIDENCE [--html report.html] [--markdown report.md] [--junit results.xml] [--insights findings.json] [--explain] [--case-id ID]... [--json]
 invarlock report EVIDENCE --package DIR --review-context FILE [--retained-receipt FILE [--receipt-expectations FILE]] [--include-scored-answers] [--json]
 ```
 
@@ -541,7 +543,8 @@ out of the case index.
 | `--markdown PATH` | No | Write Markdown outside the pack |
 | `--junit PATH` | No | Write recorded policy checks as JUnit XML outside the pack |
 | `--explain` | No | Show the full comparison, checks and evidence bindings |
-| `--case-id ID` | No | Select one retained judge case for detailed inspection; repeat for up to 50 cases |
+| `--case-id ID` | No | Inspect a retained case in any evidence family. Repeat for up to 50 unique IDs |
+| `--insights PATH` | No | Write local findings, all available case outcomes, measurements and retest IDs as JSON |
 | `--review-context PATH` | With `--package` | Read separately attributed client context |
 | `--package PATH` | With `--review-context` | Publish a new client handoff directory and ZIP |
 | `--retained-receipt PATH` | No | Attach a matching historical receipt |
@@ -581,8 +584,15 @@ Unsigned captured reports remain explicitly local, without independent assurance
 Judge evidence and evidence sets show the first 50 case IDs by default. Repeat
 `--case-id` to render any specific retained cases in HTML or in the expanded
 text/Markdown view produced by `--explain`. Selection changes presentation only;
-the report still replays the complete retained measurement set. Other evidence
-formats reject this option.
+the report still covers the complete retained measurement set. Native and
+captured reports can also show selected retained cases beyond the HTML index.
+
+Use `--insights findings.json` for data to work with locally. The export
+includes evidence identity, recorded decisions, checks, group counts and
+retained case outcomes. Filters and case selections leave this file unchanged.
+The separate `--json` result describes the reporting operation and any files
+written. Both options can be used together. Review IDs and labels before
+sharing the findings. See [case investigation](reports.md#investigate-the-observed-change).
 
 The expanded captured text view (`--explain`), HTML and Markdown include both run
 IDs, complete-run digests, attributed artifact digests and evaluator source

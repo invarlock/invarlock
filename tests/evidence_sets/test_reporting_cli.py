@@ -85,8 +85,8 @@ def test_combined_report_selects_requested_judge_case(tmp_path):
     assert "<summary>Judge · case-0</summary>" not in rendered
 
 
-def test_case_selection_rejects_nonjudge_evidence_before_parsing(tmp_path):
-    with pytest.raises(EvidenceReportError, match="only for judge evidence"):
+def test_case_selection_requires_readable_evidence(tmp_path):
+    with pytest.raises(EvidenceReportError, match="manifest is unavailable"):
         render_evidence(tmp_path, case_ids=("case-0",))
 
 

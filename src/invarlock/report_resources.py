@@ -19,6 +19,7 @@ class Resource(NamedTuple):
     paired: Distribution | None = None
     latency_changes: dict[str, float] | None = None
     timing_reversal: bool = False
+    unit: str = ""
 
 
 # Field names include the unit. A score additionally needs matching source
@@ -66,7 +67,9 @@ def _context(row: dict[str, Any]) -> dict[str, Any]:
     return context if isinstance(context, dict) else {}
 
 
-def measured_resources(a: dict[str, Any], b: dict[str, Any]) -> tuple[Resource, ...]:
+def measured_resources(
+    a: dict[str, Any], b: dict[str, Any], *, explain_gaps: bool = False
+) -> tuple[Resource, ...]:
     left, right = ({row["id"]: row for row in run["records"]} for run in (a, b))
     if (
         not left
@@ -76,6 +79,7 @@ def measured_resources(a: dict[str, Any], b: dict[str, Any]) -> tuple[Resource, 
         return ()
     # Match the exact same measurement path across every retained pair.
     sources: list[tuple[str, str]] = []
+    gaps: dict[str, str] = {}
     for key, (_, _, units) in _FIELDS.items():
         p = a.get("score_provenance", {}).get(key)
         if (
@@ -85,6 +89,10 @@ def measured_resources(a: dict[str, Any], b: dict[str, Any]) -> tuple[Resource, 
             and p["unit"].lower() in units
         ):
             sources.append(("scores", key))
+        elif explain_gaps and (p or key in b.get("score_provenance", {})):
+            gaps[_FIELDS[key][0]] = (
+                f"scores.{key} · Check that both runs declare the same measurement source and unit."
+            )
     sources.append(("http_observation", "elapsed_seconds"))
     keys = {
         key
@@ -114,17 +122,35 @@ def measured_resources(a: dict[str, Any], b: dict[str, Any]) -> tuple[Resource, 
 
         values = [(read(row), read(right[key])) for key, row in left.items()]
         if not any(x is not None or y is not None for x, y in values):
+            if explain_gaps and (
+                location != "http_observation"
+                or any(
+                    location in _context(row)
+                    for records in (left, right)
+                    for row in records.values()
+                )
+            ):
+                gaps[name] = (
+                    f"{location}.{field} · No usable measurements. Check errors, case IDs and finite nonnegative values."
+                )
             continue
         pairs = [(x, y) for x, y in values if x is not None and y is not None]
         n = len(pairs)
         source = f"{location}.{field} · {n:,}/{len(values):,} pairs"
         if n != len(values):
+            missing_a = sum(x is None for x, _ in values)
+            missing_b = sum(y is None for _, y in values)
+            source += f" · Missing or invalid on {missing_a:,} baseline and {missing_b:,} candidate records. Check errors, units and the recorded field on both sides."
             rows.setdefault(name, Resource(name, "—", "—", "Unavailable", source))
             continue
         # Per-case means. Denominators must agree with the whole schedule.
         try:
             av, bv = (math.fsum(col) / n for col in zip(*pairs, strict=True))
         except OverflowError:
+            if explain_gaps:
+                gaps[name] = (
+                    f"{source} · The total exceeds the numeric range. Inspect the recorded units."
+                )
             continue
         scale = 1
         if unit == "s" and max(max(pair) for pair in pairs) < 1e300:
@@ -142,6 +168,7 @@ def measured_resources(a: dict[str, Any], b: dict[str, Any]) -> tuple[Resource, 
             paired=distribution(changes, unit, latency=name == "Latency"),
             latency_changes=changes if name == "Latency" else None,
             timing_reversal=reversal,
+            unit=unit,
         )
         if name == "Latency" and any(pair != pairs[0] for pair in pairs):
             # Nearest rank on each side, with no distributional assumptions.
@@ -150,6 +177,8 @@ def measured_resources(a: dict[str, Any], b: dict[str, Any]) -> tuple[Resource, 
             rows["P95 latency"] = _row(
                 "P95 latency", unit, pa, pb, "Nearest rank · " + source
             )
+    for name, reason in gaps.items():
+        rows.setdefault(name, Resource(name, "—", "—", "Unavailable", reason))
     return tuple(rows.values())
 
 

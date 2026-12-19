@@ -17,6 +17,8 @@ def test_capacity_partition_preserves_fast_and_supplemental_cases():
     paths = {
         "tests/evaluation_comparison/test_capacity.py",
         "tests/evaluation_comparison/test_default_resource_budget.py",
+        "tests/docs/offline/test_replay.py",
+        "tests/docs/offline/test_handoff.py",
     }
     capacity = coverage_runner.selection("core-capacity")
     assert set(capacity[:-2]) == paths
@@ -40,6 +42,8 @@ def test_comparison_and_journey_partitions_preserve_all_moved_files():
         "tests/examples/test_evaluator_real_judge_journey.py",
         "tests/examples/test_judge_heldout_reference.py",
         "tests/examples/test_live_evaluator_reference.py",
+        "tests/examples/test_harness_model_reference.py",
+        "tests/examples/test_harness_model_handoff.py",
     }
     moved = [path for paths in partitions.values() for path in paths]
     assert len(moved) == len(set(moved))

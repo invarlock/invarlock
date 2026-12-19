@@ -326,6 +326,7 @@ class MetricView:
     measurement_key: str = ""
     cases: CaseReview | None = None
     guidance: tuple[str, ...] = ()
+    terminal_notes: tuple[str, ...] = ()
 
     @property
     def display_name(self) -> str:
@@ -391,6 +392,8 @@ class ReportView:
     captured_runs: tuple[str, str] | None = None
     unsigned: bool = False
     technical_note: str = ""
+    evidence_digest: str = ""
+    selected_ids: tuple[str, ...] = ()
 
 
 def _handoff_links(
@@ -1881,12 +1884,66 @@ def _insight_links(view: ReportView) -> str:
     return "".join(links)
 
 
+def comparison_label(view: ReportView) -> str:
+    """Only promote already displayed, unambiguous identity and configuration fields."""
+    context = _comparison_view(view)
+
+    def short(value: str) -> str:
+        value = " ".join(value.split())
+        return value if len(value) <= 58 else value[:24] + "…" + value[-28:]
+
+    parts = []
+    rows = {name: (a, b, diff) for name, a, b, diff in context.rows}
+    for label in (
+        "Observed model",
+        "Recorded model ID",
+        "Recorded model key",
+        "Model ID",
+        "Recorded run",
+        "Artifact",
+        "Subject identity",
+    ):
+        if label in rows:
+            a, b, different = rows[label]
+            parts.append(
+                f"{short(a)} → {short(b)}" if different else f"{short(a)} · both sides"
+            )
+            break
+    for name in ("Workflow", "Task", "Dataset"):
+        parts.extend(
+            short(v)
+            for k, v in (*context.matching, *context.additional)
+            if k == name and not v.startswith(("Unavailable", "schedule/"))
+        )
+    changed = [
+        k
+        for k, _, _, diff in context.rows
+        if diff
+        and k
+        not in {
+            "Observation window",
+            "Recorded run",
+            "Model ID",
+            "Recorded model key",
+            "Subject identity",
+            "Recorded model ID",
+            "Artifact",
+            "Observed model",
+        }
+    ]
+    if changed:
+        parts.append("Changed " + ", ".join(short(k).lower() for k in changed[:2]))
+    return " · ".join(parts)
+
+
 def _standalone_intro(view: ReportView, *, compact: bool) -> str:
     from invarlock import report_explorer
 
     e = escape
+    identity = comparison_label(view)
     parts = [
         f'<div class="report-heading"><h1>{e(view.title) if view.review else "Model change review"}</h1><p>{"Client review" if view.review else e(view.title)}</p></div>',
+        f'<p class="comparison-id"><bdi>{e(identity)}</bdi></p>' if identity else "",
         f'<p class="interpretation-note">{_interpretation_note(view)}</p>'
         if view.review or view.unsigned
         else '<p class="interpretation-note">Generated interpretation · Verify evidence and decide on release separately.</p>',
@@ -1899,8 +1956,10 @@ def _standalone_intro(view: ReportView, *, compact: bool) -> str:
         )
     finding = ""
     if standout := report_explorer.headline(view):
+        from invarlock.report_links import lead_link
+
         label, detail = standout
-        finding = f'<p class="sensitivity"><strong>{e(label)} · exploratory</strong> {e(detail)}</p>'
+        finding = f'<p class="sensitivity"><strong>{e(label)} · exploratory</strong> {e(detail)}{lead_link(view, detail)}</p>'
     action = f'<p class="review-action"><strong>{"Owner recommendation" if view.review else "Review action"}</strong> {e(view.review.recommendation) if view.review else e(_review_action(view))}</p>'
     explanation = f'<p class="decision-summary">{_summary_html(view)}</p>'
     if not compact and (
@@ -1930,7 +1989,20 @@ def _standalone_intro(view: ReportView, *, compact: bool) -> str:
                 and metric.scores
                 and metric.scores.kind == "accuracy"
             ):
-                parts.append('<p class="scope">No minimum accuracy required.</p>')
+                pairs = metric.match_changes
+                missed = (
+                    pairs.lost + pairs.both_missed
+                    if pairs and pairs.both_missed is not None
+                    else 0
+                )
+                caveat = (
+                    f"<strong>Candidate missed {missed:,} of {e(metric.count)}.</strong> "
+                    if missed
+                    else ""
+                )
+                parts.append(
+                    f'<p class="scope">{caveat}No minimum accuracy required.</p>'
+                )
     elif len(view.metrics) > 1:
         parts.append(_priority_result(view, finding))
     parts.append(action)
@@ -2101,7 +2173,9 @@ def render_html(view: ReportView) -> str:
     explorer = any(
         m.cases and report_explorer.interactive(m.cases) for m in view.metrics
     )
+    style += ".comparison-id{margin:3px 0;font-size:14px;font-weight:600;overflow-wrap:anywhere}"
     style += report_explorer.STYLE if explorer else ""
+    style = "".join(line.strip() for line in style.splitlines()).replace(";}", "}")
     script, script_policy = _report_script(enabled=len(groups) > 1 or explorer)
     parts = [
         '<!doctype html><html lang="en"><head><meta charset="utf-8">',
@@ -2272,6 +2346,7 @@ def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
         f"# {clean(view.title)}",
         "",
         *([_handoff_links(view, markdown=True), ""] if view.handoff_links else []),
+        *([clean(label), ""] if (label := comparison_label(view)) else []),
         _interpretation_note(view),
         "",
     ]

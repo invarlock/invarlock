@@ -244,6 +244,47 @@ def test_variance_retains_differences_between_adjacent_values(
     )
 
 
+@pytest.mark.parametrize("sign", [1.0, -1.0])
+@pytest.mark.parametrize(
+    "values",
+    [
+        [math.nextafter(0.1, 0.0), 0.1, 0.1],
+        [0.1] * 5 + [math.nextafter(0.1, 1.0)],
+        [0.1] * 30 + [math.nextafter(0.1, 1.0)],
+    ],
+)
+def test_variance_recovers_a_mean_outside_the_input_range(
+    values: list[float], sign: float
+) -> None:
+    # In the last case even clipping to the nearer endpoint can be wrong.
+    view = np.full(2 * len(values), 9.0)[::2]
+    view[:] = np.array(values) * sign
+    view.flags.writeable = False
+    with np.errstate(all="raise"):
+        result = variance_observation(view)
+
+    assert result["minimum"] <= result["mean"] <= result["maximum"]
+    assert result["mean"] == statistics.mean(view.tolist())
+    assert result["population_variance"] == pytest.approx(
+        statistics.pvariance(view.tolist()), rel=1e-14, abs=0
+    )
+
+
+@pytest.mark.parametrize("sign", [-1.0, 1.0])
+def test_variance_restores_input_units_for_the_mean_and_deviation(sign: float) -> None:
+    value = math.ldexp(sign * 0.1, -544)
+    values = [value] * 30 + [math.nextafter(value, sign)]
+
+    with np.errstate(all="raise"):
+        result = variance_observation(values)
+
+    assert result["mean"] == statistics.mean(values)
+    assert result["sample_variance"] == result["population_variance"] == 0.0
+    assert result["population_standard_deviation"] == pytest.approx(
+        statistics.pstdev(values), rel=1e-14, abs=0
+    )
+
+
 def test_variance_retains_small_contributions_after_one_large_residual() -> None:
     count = 250_000
     values = np.full(count, -1.0)
@@ -320,6 +361,78 @@ def test_variance_rejects_only_the_unrepresentable_sample_variance(
         ),
     ):
         variance_observation(values)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        math.ulp(0.0),
+        3 * math.ulp(0.0),
+        2.0**-1022,
+        2.0**-600,
+        1.25 * 2.0**-537,
+        1.5 * 2.0**-537,
+        2.0**-511,
+    ],
+)
+def test_variance_scales_tiny_pairs_before_squaring(value: float) -> None:
+    values = np.array([value, 0.0])
+    values.flags.writeable = False
+    with np.errstate(all="raise"):
+        result = variance_observation(values[::-1])
+        assert np.geterr()["under"] == "raise"
+
+    # The variance may round to zero even when the deviation is normal.
+    square = Fraction(value) ** 2
+    assert result["population_variance"] == float(square / 4)
+    assert result["sample_variance"] == float(square / 2)
+    assert result["population_standard_deviation"] == value / 2
+    assert result["mean"] == value / 2
+    assert result["input_sha256"] == observations._input_sha256(values[::-1])
+    np.testing.assert_array_equal(values, [value, 0.0])
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        1.5 * 2.0**-537,
+        math.nextafter(1.5 * 2.0**-537, math.inf),
+        math.nextafter(math.sqrt(1.5) * 2.0**-537, math.inf),
+    ],
+)
+def test_tiny_variance_rounds_once_near_a_half_step(value: float) -> None:
+    result = variance_observation([value, 0.0, 0.0])
+    square = Fraction(value) ** 2
+    assert result["population_variance"] == float(2 * square / 9)
+    assert result["sample_variance"] == float(square / 3)
+
+
+@pytest.mark.parametrize(
+    ("count", "first", "second", "expected"),
+    [(50, 6, 9, 2), (98, 3, 4, 0)],
+)
+def test_variance_rounds_tiny_standard_deviation_ties_to_even(
+    count: int, first: int, second: int, expected: int
+) -> None:
+    # In units of the smallest step, the deviations are exactly 1.5 and 0.5.
+    step = math.ulp(0.0)
+    values = [0.0] * (count - 2) + [first * step, second * step]
+    for order in (values, values[::-1], values[::2] + values[1::2]):
+        with np.errstate(all="raise"):
+            result = variance_observation(order)
+        assert result["population_standard_deviation"] == expected * step
+        assert result["population_variance"] == result["sample_variance"] == 0.0
+
+
+def test_variance_preserves_tiny_offsets_with_a_large_common_component() -> None:
+    value = 2.0**-500
+    step = math.ulp(value)
+    result = variance_observation([value, value, value + step])
+
+    assert result["population_variance"] == result["sample_variance"] == 0.0
+    assert result["population_standard_deviation"] == pytest.approx(
+        step * math.sqrt(2) / 3, rel=1e-14, abs=0
+    )
 
 
 def test_variance_of_small_offsets_preserves_caller_error_settings() -> None:

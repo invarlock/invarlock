@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import unicodedata
 from collections.abc import Callable
 from dataclasses import replace
@@ -9,6 +10,7 @@ from typing import Any
 
 from invarlock._numeric import finite_float
 from invarlock.evidence_pack_contract import canonical_json_bytes
+from invarlock.report_analysis import SOURCE_FIELDS, precision_hint
 from invarlock.report_insights import (
     MAX_CASES,
     MAX_REPORT_CASES,
@@ -346,6 +348,71 @@ def _output_case(key: str, a: Any, b: Any) -> Case:
     )
 
 
+def _reconciled(
+    spec: dict[str, Any],
+    result: dict[str, Any],
+    left: dict[str, dict[str, Any]],
+    right: dict[str, dict[str, Any]],
+) -> list[Case] | None:
+    """Only describe complete built-in outcomes consistent with both recorded means."""
+    from invarlock.core.scoring import KINDS, agreement, captured_output_available
+
+    kind = spec["kind"]
+    if (
+        kind not in KINDS
+        or kind == "exact_match"
+        or not left
+        or left.keys() != right.keys()
+        or result["missing_ids"]
+        or result.get("kind") != kind
+        or result.get("scoring_assurance") != "recomputed"
+        or result.get("aggregation") != "mean"
+        or result.get("direction") != spec["direction"]
+    ):
+        return None
+    rows = []
+    before, after = [], []
+    try:
+        for key, a in left.items():
+            b = right[key]
+            if (
+                any(
+                    r.get("error") is not None
+                    or not captured_output_available(kind, r["output"])
+                    for r in (a, b)
+                )
+                or canonical_json_bytes(a["expected"])
+                != canonical_json_bytes(b["expected"])
+                or canonical_json_bytes(a["input"]) != canonical_json_bytes(b["input"])
+            ):
+                return None
+            x, y = (
+                agreement(kind, r["expected"], r["output"], spec["configuration"])
+                for r in (a, b)
+            )
+            before.append(x)
+            after.append(y)
+            rows.append(
+                scored_case(
+                    key,
+                    x,
+                    y,
+                    spec["direction"] == "higher",
+                    detail=_output_case(key, a["output"], b["output"]).detail
+                    if x != y
+                    else "",
+                )
+            )
+    except (ArithmeticError, ValueError, KeyError, TypeError, RecursionError):
+        return None
+    if any(
+        math.fsum(col) / len(rows) != result.get(side + "_mean")
+        for side, col in (("baseline", before), ("subject", after))
+    ):
+        return None
+    return rows
+
+
 def _captured_cases(
     metric: MetricView,
     policy: dict[str, Any],
@@ -363,6 +430,16 @@ def _captured_cases(
         )
     kind = policy["kind"]
     higher = policy["direction"] == "higher"
+    if (matched := _reconciled(policy, result, left, right)) is not None:
+        return (
+            matched,
+            (
+                f"Built-in {kind} agreement reconciles with both recorded means. Higher is better."
+                if higher
+                else f"Built-in {kind} agreement reconciles with both recorded means. Lower is better.",
+            ),
+            "",
+        )
     missing = set(result["missing_ids"])
     rows = []
     for key, a in left.items():
@@ -418,6 +495,8 @@ def _captured_cases(
 def captured_insights(
     view: ReportView, inputs: dict[str, dict[str, Any]]
 ) -> ReportView:
+    from invarlock.core.scoring import KINDS as BUILT_INS
+
     view = with_match_changes(view, inputs)
     policy = inputs["policy"]
     definitions = {m["name"]: m for m in policy["metrics"]}
@@ -435,8 +514,13 @@ def captured_insights(
         if a.get("metadata") == right[k].get("metadata")
     }
     limit = min(MAX_CASES, MAX_REPORT_CASES // len(definitions))
-    resources = measured_resources(inputs["baseline"], inputs["subject"])
+    resources = measured_resources(
+        inputs["baseline"], inputs["subject"], explain_gaps=True
+    )
     measurements = {r.key for r in resources if r.key}
+    has_source_fields = len(metadata) != len(left) or any(
+        field in meta for meta in metadata.values() for field in SOURCE_FIELDS
+    )
     outputs = (
         compare_outputs(
             {
@@ -471,6 +555,20 @@ def captured_insights(
             if spec["kind"] == "normalized_nll_per_utf8_byte"
             else spec["unit"],
         )
+        if (
+            raw_interval
+            and not result["missing_ids"]
+            and result["aggregation"] == "mean"
+            and not has_source_fields
+        ):
+            hint = precision_hint(
+                result["count"],
+                raw_interval["upper"] - raw_interval["lower"],
+                spec.get("maximum_interval_width"),
+                minimum=spec["minimum_count"],
+            )
+            if hint:
+                advice += (hint,)
         cases = None
         if metric.scope == "overall" and len(left) == result["count"]:
             rows, notes, highlight = _captured_cases(metric, spec, result, left, right)
@@ -487,6 +585,9 @@ def captured_insights(
                 else None,
                 resources=resources,
                 measurement=measurement,
+                reconciled=spec["kind"] in BUILT_INS
+                and spec["kind"] != "exact_match"
+                and all(r.delta is not None for r in rows),
                 unit="match"
                 if metric.match_changes
                 else "nats/byte"
@@ -514,6 +615,19 @@ def captured_insights(
                 if result["aggregation"] == "mean"
                 else "",
             )
+        )
+    if any(m.cases and m.cases.reconciled for m in metrics):
+        view = replace(
+            view,
+            assurance=tuple(
+                (
+                    label,
+                    "This report checked built-in agreement against the recorded means for exploration. The policy was not replayed."
+                    if label == "Replay and scoring"
+                    else text,
+                )
+                for label, text in view.assurance
+            ),
         )
     return replace(
         view,

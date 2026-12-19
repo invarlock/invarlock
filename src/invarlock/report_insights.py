@@ -7,9 +7,17 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from itertools import combinations
-from typing import Any, NamedTuple
+from typing import Any
 
-from invarlock.report_distributions import Distribution, distribution
+from invarlock.report_analysis import (
+    SOURCE_FIELDS,
+    Case,
+    concentration,
+    coverage_notes,
+    rate_range,
+    repeatability,
+)
+from invarlock.report_distributions import Distribution, distribution, percentages
 from invarlock.report_outputs import OutputDiff, repeated_changes
 from invarlock.report_resources import Resource
 
@@ -42,16 +50,6 @@ DIMENSIONS = (
 )
 
 
-class Case(NamedTuple):
-    key: str
-    outcome: str
-    baseline: str
-    candidate: str
-    detail: str = ""
-    delta: float | None = None
-    output: OutputDiff | None = None
-
-
 @dataclass(frozen=True)
 class Concentration:
     label: str
@@ -81,6 +79,13 @@ class CaseReview:
     scores: Distribution | None = None
     action: str = ""
     overall_rate: float = 0
+    retained: tuple[Case, ...] = ()
+    variable: tuple[str, ...] = ()
+    reconciled: bool = False
+
+    @property
+    def population(self) -> tuple[Case, ...]:
+        return self.retained or self.cases
 
     @property
     def patterns(self) -> tuple[str, ...]:
@@ -88,10 +93,17 @@ class CaseReview:
 
     @property
     def findings(self) -> tuple[str, ...]:
-        return tuple(
-            f"{g.rank} · {g.description} ({g.lost / g.n:.2%} vs {self.overall_rate:.2%} overall)"
-            for g in self.concentrations
-        )
+        findings = []
+        for g in self.concentrations:
+            group, overall = percentages(g.lost / g.n, self.overall_rate, digits=2)
+            low, high = rate_range(g.lost, g.n)
+            # With all losses the Wilson upper endpoint is exactly one.
+            lower, upper = percentages(low, 1.0 if g.lost == g.n else high)
+            findings.append(
+                f"{g.rank} · {g.description} ({group} vs {overall} overall) "
+                f"· 95% reference range {lower}–{upper}"
+            )
+        return tuple(findings)
 
 
 def scored_case(
@@ -219,6 +231,8 @@ def review_cases(
     outputs: dict[str, OutputDiff] | None = None,
     resources: tuple[Resource, ...] = (),
     measurement: bool = False,
+    variable: tuple[str, ...] = (),
+    reconciled: bool = False,
     unit: str = "score",
 ) -> CaseReview:
     counts = Counter(r.outcome for r in rows)
@@ -281,12 +295,19 @@ def review_cases(
             return r
         return r._replace(output=outputs.get(r.key))
 
+    if metadata:
+        notes += coverage_notes(rows, metadata)
+    if losses and outputs:
+        notes += concentration([enrich(r) for r in losses.values()])
     picks = _shortlist(losses, examples, concentrations, outputs)
     shortlist = tuple((enrich(losses[k]), reason) for k, reason in picks.items())
     return CaseReview(
         summary=summary,
         total=len(ordered),
         cases=tuple(map(enrich, display)),
+        retained=tuple(map(enrich, ordered)) if len(display) < len(ordered) else (),
+        variable=variable,
+        reconciled=reconciled,
         notes=notes,
         groups=groups,
         concentrations=concentrations,
@@ -301,13 +322,7 @@ def review_cases(
 
 def _dependence(metadata: dict[str, dict[str, str]]) -> str:
     findings = []
-    for field in (
-        "source_cluster_id",
-        "dialogue_id",
-        "conversation_id",
-        "session_id",
-        "document_id",
-    ):
+    for field in SOURCE_FIELDS:
         supplied = [row[field] for row in metadata.values() if field in row]
         if not supplied:
             continue
@@ -362,7 +377,7 @@ def _shortlist(
     if not losses:
         return picks
     if repeated:
-        picks[repeated[-1]] = "Repeated answer change"
+        picks[repeated[0]] = "Repeated answer change"
     biggest = max(losses.values(), key=lambda r: abs(r.delta or 0))
     if biggest.delta is not None and any(
         r.delta != biggest.delta for r in losses.values()
@@ -372,6 +387,8 @@ def _shortlist(
         key = next((k for k in group.examples if k not in picks), None)
         if key is not None:
             picks[key] = group.label
+    if len(repeated) > 1 and len(picks) < 5:
+        picks.setdefault(repeated[1], "Most frequent transition")
     for r in losses.values():
         if len(picks) == 5:
             return picks
@@ -406,7 +423,7 @@ def _investigate(
     if highlight:
         action = "Compare the lost and gained matches under the intended formatting rule before changing the scorer."
     elif examples:
-        action = f"Inspect the repeated answer change in {examples[-1]} against the task reference. Check for a common fallback or formatting change."
+        action = f"Inspect the repeated answer change in {examples[0]} against the task reference. Check for a common fallback or formatting change."
     elif concentrations:
         g = concentrations[0]
         action = f"Inspect {g.examples[0]} from {g.label} and retest the same group on fresh cases."
@@ -496,10 +513,12 @@ def judge_review(
         notes += (
             f"{len(rows):,} cases share {len(units):,} {unit_label}. Keep cases from the same unit together when retesting.",
         )
+    trials_note, variable = repeatability(values, counts["repetitions"])
     cases = review_cases(
         rows,
         metadata=metadata,
-        notes=notes,
+        variable=variable,
+        notes=notes + trials_note,
         outputs=outputs,
         resources=resources,
         unit="score points",

@@ -111,5 +111,6 @@ def test_inert_paths_and_recovery_avoid_suggesting_overwrite(tmp_path, monkeypat
         == 0
     )
     untrusted = runner.invoke(app, ["verify", "demo/artifacts/evidence"])
-    assert untrusted.exit_code == 2 and "--trust-profile" in untrusted.stdout
+    assert untrusted.exit_code == 2 and "--trust-profile" not in untrusted.stdout
+    assert "invarlock report demo/artifacts/evidence" in untrusted.stdout
     assert "Unsigned local evidence cannot be verified" in untrusted.stdout

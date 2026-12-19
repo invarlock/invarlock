@@ -101,29 +101,42 @@ def _tensor_to_array_candidate(values: object) -> object:
                 f"tensor-like input numpy() failed: {exc}"
             ) from exc
     try:
-        _reject_masked(candidate)
+        _check_numeric_entries(candidate)
     except RecursionError as exc:
         raise DiagnosticInputError("input is nested too deeply") from exc
     return candidate
 
 
-def _reject_masked(candidate: object) -> None:
-    # np.asarray discards masks, including those on rows in a sequence.
-    if isinstance(candidate, np.ma.MaskedArray):
-        if np.ma.is_masked(candidate):
-            raise DiagnosticInputError("diagnostics cannot use masked entries")
-    elif isinstance(candidate, Sequence) and not isinstance(
+def _check_numeric_entries(candidate: object, *, nested: bool = False) -> None:
+    # np.asarray discards masks and can turn booleans into numbers when
+    # combining differently typed values or rows.
+    if isinstance(candidate, np.ma.MaskedArray) and np.ma.is_masked(candidate):
+        raise DiagnosticInputError("diagnostics cannot use masked entries")
+    if isinstance(candidate, Sequence) and not isinstance(
         candidate, (str, bytes, bytearray, memoryview, range)
     ):
-        # Avoid a Python call per value for rows of ordinary numbers or arrays.
-        # MaskedArray is an ndarray subclass, so require an exact array type.
-        if all(
-            kind is np.ndarray or issubclass(kind, (int, float, np.generic))
-            for kind in set(map(type, candidate))
-        ):
-            return
-        for item in candidate:
-            _reject_masked(item)
+        kinds = set(map(type, candidate))
+        if kinds == {np.ndarray}:
+            # An exact type check excludes masked subclasses.
+            boolean = any(row.dtype.kind == "b" for row in candidate)
+        else:
+            boolean = bool in kinds or np.bool_ in kinds
+            # Avoid a Python call per value for rows of ordinary numbers.
+            if not boolean and not all(
+                issubclass(kind, (int, float, np.generic)) for kind in kinds
+            ):
+                for item in candidate:
+                    _check_numeric_entries(item, nested=True)
+    else:
+        # Top-level dtypes are checked by the caller. Inspect array-like
+        # rows before their dtype is lost to promotion.
+        boolean = (
+            nested
+            and not isinstance(candidate, range)
+            and np.asarray(candidate).dtype.kind == "b"
+        )
+    if boolean:
+        raise DiagnosticInputError("diagnostics require real numbers, not booleans")
 
 
 def _has_inexact_integer(candidate: object, source: npt.NDArray[Any]) -> bool:
@@ -138,8 +151,11 @@ def _has_inexact_integer(candidate: object, source: npt.NDArray[Any]) -> bool:
     if float(source.min()) > -limit and float(source.max()) < limit:
         return False
     for value in np.asarray(candidate, dtype=object).flat:
-        if isinstance(value, np.ndarray) and value.ndim == 0:
-            value = value.item()
+        # An object array can retain a scalar tensor as a single element.
+        if not isinstance(value, (int, float, np.generic)):
+            scalar = np.asarray(value)
+            if scalar.ndim == 0:
+                value = scalar.item()
         if isinstance(value, (int, np.integer)) and abs(int(value)) > limit:
             return True
     return False
@@ -414,6 +430,15 @@ def rmt_observation(
     return result
 
 
+_VARIANCE_BOUNDARY_TOLERANCE = 1e-12
+
+
+def _near_subnormal_midpoint(steps: float) -> bool:
+    # Skip the slow path if a whole step is already within tolerance.
+    tol = _VARIANCE_BOUNDARY_TOLERANCE
+    return steps < 1 / tol and math.isclose(steps, math.floor(steps) + 0.5, rel_tol=tol)
+
+
 def _variance_from_sum(
     values: npt.NDArray[np.float64],
     squared_sum: float,
@@ -423,18 +448,26 @@ def _variance_from_sum(
 ) -> float:
     label = "sample variance" if sample else "population variance"
     reduced = squared_sum / (values.size - int(sample))
-    # Near the overflow boundary, even a one-bit rounding error in the
-    # reduction can reverse whether the result fits. Only there, use the
-    # exact ratios of the original floats before rounding the final result.
-    if math.isclose(reduced, sys.float_info.max / scale**2, rel_tol=1e-12):
-        compute = statistics.variance if sample else statistics.pvariance
-        try:
-            return compute(map(float, values))
-        except OverflowError as exc:
-            raise DiagnosticInputError(
-                f"{label} is not representable as finite float64"
-            ) from exc
-    return _finite_float(reduced * scale**2, label=label)
+    if scale < 1.0:
+        # Measure the result in subnormal steps before rounding. A small
+        # reduction error near a half step can change zero to nonzero.
+        steps = reduced * (scale / math.ulp(0.0)) * scale
+        if not _near_subnormal_midpoint(steps):
+            # Squaring the power of two first would itself underflow.
+            return reduced * scale * scale
+    elif not math.isclose(
+        reduced, sys.float_info.max / scale**2, rel_tol=_VARIANCE_BOUNDARY_TOLERANCE
+    ):
+        return _finite_float(reduced * scale**2, label=label)
+
+    # Use exact input ratios near a rounding or overflow boundary.
+    compute = statistics.variance if sample else statistics.pvariance
+    try:
+        return compute(map(float, values))
+    except OverflowError as exc:
+        raise DiagnosticInputError(
+            f"{label} is not representable as finite float64"
+        ) from exc
 
 
 def variance_observation(values: object) -> VarianceObservation:
@@ -460,19 +493,30 @@ def variance_observation(values: object) -> VarianceObservation:
             "population variance is not representable as finite float64"
         )
     else:
-        with np.errstate(over="ignore", invalid="ignore"):
-            mean_value = np.mean(flattened, dtype=np.float64)
-        mean = _finite_float(mean_value, label="mean")
         with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            mean_value = np.mean(flattened, dtype=np.float64)
+            mean = _finite_float(mean_value, label="mean")
             # For same-sign values within a factor of two, subtracting the
             # minimum is exact. Center these offsets so rounding the reported
             # mean to an endpoint cannot inflate the variance.
             use_offsets = (0 < minimum and maximum / 2 <= minimum) or (
                 maximum < 0 and minimum / 2 >= maximum
             )
-            if use_offsets:
+            # At least one deviation is half the range or larger. If its
+            # square divided by count could be subnormal, scale the offsets
+            # before centering. Even the smallest step then becomes 2**-474.
+            if maximum - minimum < 2.0**-510 * root_count:
+                scale = 2.0**-600
+            if use_offsets or scale < 1.0:
                 centered = flattened - minimum
-                centered -= np.mean(centered, dtype=np.float64)
+                if scale < 1.0:
+                    centered /= scale
+                offset_mean = np.mean(centered, dtype=np.float64)
+                if not minimum <= mean <= maximum:
+                    # Summing nearly equal values can round past an endpoint.
+                    # Recover the mean from the offsets instead of clipping it.
+                    mean = minimum + float(offset_mean) * scale
+                centered -= offset_mean
             else:
                 centered = flattened - mean
 
@@ -498,6 +542,16 @@ def variance_observation(values: object) -> VarianceObservation:
         if count > 1
         else None
     )
+    if scale < 1.0:
+        # A deviation can be representable even when its variance rounds
+        # to zero. Check its own rounding boundary before restoring units.
+        scaled_std = math.sqrt(squared_sum / count)
+        if _near_subnormal_midpoint(scaled_std * (scale / math.ulp(0.0))):
+            population_std = statistics.pstdev(map(float, flattened))
+        else:
+            population_std = scaled_std * scale
+    else:
+        population_std = math.sqrt(population_variance)
     return {
         "format": _FORMAT,
         "kind": "variance",
@@ -511,7 +565,7 @@ def variance_observation(values: object) -> VarianceObservation:
         "maximum": maximum,
         "population_variance": population_variance,
         "population_standard_deviation": _finite_float(
-            math.sqrt(population_variance), label="population standard deviation"
+            population_std, label="population standard deviation"
         ),
         "sample_variance": sample_variance,
     }
