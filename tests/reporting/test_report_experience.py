@@ -1,6 +1,7 @@
 """Report views preserve metric methods, policy scope and recipient trust limits."""
 
 import math
+import re
 from copy import deepcopy
 from html.parser import HTMLParser
 
@@ -112,6 +113,11 @@ def test_missing_count_is_not_observed_count_and_preview_stays_bounded():
         result = renderer(pack_json(value, "report"), evidence=value)
         assert "40 missing results" in result
         assert "More evidence needed" in result
+        # Keep the technical preview bounded. The offline index must still
+        # let reviewers find every missing case, including the last one.
+        if renderer is render_html:
+            assert '["case-39","Missing"' in result
+            result = re.sub(r"<template>.*?</template>", "", result, flags=re.S)
         assert "case-39" not in result
 
 

@@ -1022,7 +1022,7 @@ def _view(
     from invarlock.report_outputs import compare_outputs
     from invarlock.report_resources import measured_resources
 
-    resources = measured_resources(runs["baseline"], runs["subject"])
+    resources = measured_resources(runs["baseline"], runs["subject"], explain_gaps=True)
     subjects = {r["id"]: r["output"] for r in runs["subject"]["records"]}
     cases, guidance = judge_review(
         plan,

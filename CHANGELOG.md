@@ -16,8 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   judge ratings and quality alongside timing. Select cases beyond the HTML
   preview with `--case-id`. Use `--insights` or the SDK to export the full
   case table without copying the original answers.
-- The native verification action summarizes the integrity result, policy
-  outcome and unmet checks in the GitHub Actions job summary.
+- The report heading shows changed settings alongside the comparison.
+  Follow findings to matching cases, inspect measurement gaps by side and
+  search the full retained case list offline. On phones, open supporting
+  checks from the result. Screen reader links announce the group and count.
+- GitHub Actions job summaries show verification, policy and unmet checks
+  for native gates and for captured, judge and evidence-set verification.
 
 - Start a local comparison from CLI help. The starter prints commands for
   the generated files. The first report screen shows limits, scoring
