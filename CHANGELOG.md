@@ -39,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Preserve rank, stable rank and condition number for very small matrices
+  by computing them before rounding singular values back to the input units.
+
 - Keep distinct policy values visible when converting to percentages
   would show a false tie. Accuracy checks and captured binary results
   use the original scale in these cases.
