@@ -322,14 +322,16 @@ class MetricView:
     measurement_key: str = ""
     cases: CaseReview | None = None
     guidance: tuple[str, ...] = ()
+    show_recorded_name: bool = False
+    show_recorded_scope: bool = False
 
     @property
     def display_name(self) -> str:
-        return display_label(self.name)
+        return self.name if self.show_recorded_name else display_label(self.name)
 
     @property
     def display_scope(self) -> str:
-        return display_label(self.scope)
+        return self.scope if self.show_recorded_scope else display_label(self.scope)
 
     @property
     def display_explanation(self) -> str:
@@ -2062,6 +2064,7 @@ def render_html(view: ReportView) -> str:
     e = escape
     multiple_results = len(view.metrics) > 1
     groups: dict[str, list[tuple[int, MetricView]]] = {}
+    labels = {metric.name: metric.display_name for metric in view.metrics}
     for result_index, metric in enumerate(view.metrics, 1):
         groups.setdefault(metric.name, []).append((result_index, metric))
     appendix = bool(view.handoff_links and not view.review)
@@ -2110,7 +2113,7 @@ def render_html(view: ReportView) -> str:
             parts.append(
                 '<div class="metric-controls"><nav class="metric-navigation" aria-label="Metric results">'
                 + "".join(
-                    f'<a href="#metric-group-{index}">{e(display_label(name))} <span>{len(group)} scope result{"s" if len(group) != 1 else ""}</span></a>'
+                    f'<a href="#metric-group-{index}">{e(labels[name])} <span>{len(group)} scope result{"s" if len(group) != 1 else ""}</span></a>'
                     for index, (name, group) in enumerate(groups.items(), 1)
                 )
                 + '</nav><button class="metric-display-toggle" type="button" hidden>Show all metrics</button></div>'
@@ -2118,7 +2121,7 @@ def render_html(view: ReportView) -> str:
     for group_index, (metric_name, group) in enumerate(groups.items(), 1):
         if multiple_results:
             parts.append(
-                f'<section id="metric-panel-{group_index}" class="metric-group" aria-labelledby="metric-group-{group_index}"><div class="section-heading"><h3 id="metric-group-{group_index}" tabindex="-1">{e(display_label(metric_name))}</h3><a href="#results-overview-heading">Back to overview</a></div>'
+                f'<section id="metric-panel-{group_index}" class="metric-group" aria-labelledby="metric-group-{group_index}"><div class="section-heading"><h3 id="metric-group-{group_index}" tabindex="-1">{e(labels[metric_name])}</h3><a href="#results-overview-heading">Back to overview</a></div>'
             )
         for result_index, metric in group:
             heading = (
@@ -2176,7 +2179,7 @@ def render_html(view: ReportView) -> str:
     if appendix:
         parts.append(report_explorer.html(view))
         parts.append(_appendix_support(view))
-    parts.append(_evidence_details(view))
+    parts.append(_evidence_details(view, labels))
     parts.append(
         _handoff_footer(view)
         + '<footer class="footer">InvarLock · Evidence report. The report may round numbers for display. The evidence bundle preserves the recorded values. This report is not an independent acceptance receipt.</footer></main></body></html>\n'
@@ -2186,7 +2189,7 @@ def render_html(view: ReportView) -> str:
     return "".join(parts)
 
 
-def _evidence_details(view: ReportView) -> str:
+def _evidence_details(view: ReportView, labels: dict[str, str]) -> str:
     e = escape
     parts = [
         '<div class="section-heading"><h2>Evidence details</h2></div><p class="scope">The review, checks and methods print automatically. Open individual records below to print them too.</p>'
@@ -2222,8 +2225,9 @@ def _evidence_details(view: ReportView) -> str:
                 and preview.get("preview_only") is True
                 and isinstance(preview.get("text"), str)
             ):
+                name = str(item.get("name", "Metric"))
                 parts.append(
-                    f'<details class="evidence-detail"><summary>{e(display_label(str(item.get("name", "Metric"))))} configuration preview</summary><div class="detail-content">{_detail_content(preview)}</div></details>'
+                    f'<details class="evidence-detail"><summary>{e(labels.get(name, display_label(name)))} configuration preview</summary><div class="detail-content">{_detail_content(preview)}</div></details>'
                 )
     return "".join(parts)
 
