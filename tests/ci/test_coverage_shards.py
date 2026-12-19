@@ -531,6 +531,11 @@ def test_real_capacity_collection_retains_slow_release_cases(tmp_path):
         "tests/evaluation_comparison/test_default_resource_budget.py": (
             "def test_default_budget(): pass\n"
         ),
+        "tests/docs/offline/test_replay.py": (
+            "import pytest\ndef test_replay(): pass\n"
+            "@pytest.mark.integration\ndef test_integration(): pass\n"
+        ),
+        "tests/docs/offline/test_handoff.py": "def test_handoff(): pass\n",
     }
     for name, contents in files.items():
         path = tmp_path / name
@@ -576,10 +581,13 @@ def test_real_capacity_collection_retains_slow_release_cases(tmp_path):
         "core-capacity": {
             "tests/evaluation_comparison/test_capacity.py::test_capacity[12000]",
             "tests/evaluation_comparison/test_default_resource_budget.py::test_default_budget",
+            "tests/docs/offline/test_replay.py::test_replay",
+            "tests/docs/offline/test_handoff.py::test_handoff",
         },
         "supplement": {
             "tests/test_slow.py::test_slow",
             "tests/evaluation_comparison/test_capacity.py::test_capacity[50000]",
+            "tests/docs/offline/test_replay.py::test_integration",
         },
     }
 
