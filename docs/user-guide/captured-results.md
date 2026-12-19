@@ -132,6 +132,108 @@ original input, context and projection configuration; it never invents a prompt
 by converting a structured object to text. Canonical `invarlock` runs already contain
 their bindings and reject a projection override.
 
+## Catch regressions with joint slices
+
+Suppose you check a support assistant by language and by channel. Each
+combination has 100 cases. The new version answers 20 fewer English chats
+correctly but gets 20 more English emails right.
+The pattern reverses in Spanish. Accuracy stays at 80% overall, in each
+language and in each channel. All five checks pass.
+
+| Subgroup | Accuracy | Decision |
+| --- | --- | --- |
+| English chat | 80% → 60% | Regression |
+| English email | 80% → 100% | Pass |
+| Spanish chat | 80% → 100% | Pass |
+| Spanish email | 80% → 60% | Regression |
+
+Put both fields in one `where` object to check a specific subgroup.
+For example, `{"language": "en", "channel": "chat"}` selects only records
+that match **both** conditions. Separate language and channel slices do
+not check their intersection.
+
+Run this synthetic example with the core Python package. It uses the same
+400 pairs and exact-match limits in both comparisons. Only the list of slices
+changes. The artifact digests and policy limits are illustrative.
+
+```python
+from itertools import product
+
+from invarlock.engine import compare_runs, make_run
+
+groups = list(product(("en", "es"), ("chat", "email")))
+single_slices = [
+    {"name": "en", "where": {"language": "en"}},
+    {"name": "es", "where": {"language": "es"}},
+    {"name": "chat", "where": {"channel": "chat"}},
+    {"name": "email", "where": {"channel": "email"}},
+]
+joint_slices = [
+    {"name": f"{lang}-{channel}", "where": {"language": lang, "channel": channel}}
+    for lang, channel in groups
+]
+policy = {
+    "format": "invarlock/comparison-policy-v1",
+    "metrics": [{
+        "name": "accuracy", "kind": "exact_match", "configuration": {},
+        "direction": "higher", "unit": "score", "aggregation": "mean",
+        "minimum_count": 50, "maximum_regression": 0.10,
+        "maximum_interval_width": 0.40,
+    }],
+    "slices": single_slices,
+}
+joint_policy = {**policy, "slices": single_slices + joint_slices}
+
+
+def synthetic_run(run_id, digest_digit, correct_counts):
+    records = []
+    for (lang, channel), correct in zip(groups, correct_counts, strict=True):
+        for i in range(100):
+            case = f"{lang}-{channel}-{i}"
+            records.append({
+                "id": case, "input": f"Support case {case}", "expected": "yes",
+                "output": "yes" if i < correct else "no",
+                "metadata": {"language": lang, "channel": channel},
+            })
+    return make_run(
+        records, run_id=run_id, source={"name": "synthetic", "version": "1"},
+        artifact_digest="sha256:" + digest_digit * 64,
+    )
+
+
+# Correct answers per 100 pairs, in table order.
+baseline = synthetic_run("baseline", "a", [80, 80, 80, 80])
+subject = synthetic_run("subject", "b", [60, 100, 100, 60])
+individual = compare_runs(baseline, subject, policy)
+combined = compare_runs(baseline, subject, joint_policy)
+print(individual["decision"], "with individual slices")
+print(combined["decision"], "with joint slices")
+for row in combined["metrics"]:
+    if row["decision"] == "regression":
+        print(row["slice"])
+```
+
+The decision changes from `pass` to `regression`. The example prints
+`en-chat` and `es-email`. Each loses 20 percentage points. In both groups,
+the lower bound of the paired interval falls below the policy floor of
+−10 percentage points.
+
+The five original checks cannot tell where the losses occurred. If every
+subgroup had 10 gains and 10 losses, all five would give the same results,
+including their intervals. All four joint checks would then pass.
+
+Keep the paired answers when interpreting a result. Two runs can score
+80% on the same 100 questions and miss different questions. With 20 gains
+and 20 losses in one subgroup, its lower bound is about −12.2 percentage
+points. That group would fail this policy despite no change in accuracy.
+
+Choose relevant combinations before examining outputs. Check that each has
+enough pairs for the metric's minimum count and precision requirements.
+The same cases contribute to several slices, so do not add their counts.
+Each interval describes one slice. It gives no joint guarantee across slices.
+See [policy limits](../reference/evaluation-records.md#policy-and-identity)
+and [preflight](#preflight-and-local-ci) for the cost of overlapping slices.
+
 ## Judge captured answers
 
 For an offline local judge, the recipe can select `runtime-provider-judge` with
