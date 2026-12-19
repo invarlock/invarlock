@@ -6,6 +6,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -15,6 +16,20 @@ DEFAULT_TIMEOUT_SECONDS = 24 * 60 * 60
 DEFAULT_STDOUT_LIMIT = 4 * 1024 * 1024
 DEFAULT_STDERR_LIMIT = 4 * 1024 * 1024
 _STOP_SECONDS = 5
+
+
+def process_group_exited(process_id: int) -> bool:
+    """Confirm a missing group after the leader exited and a signal was denied."""
+    try:
+        try:
+            os.killpg(process_id, 0)
+        except PermissionError:
+            # Descendants can still be exiting. Retry only the existence probe.
+            time.sleep(0.05)
+            os.killpg(process_id, 0)
+    except ProcessLookupError:
+        return True
+    return False
 
 
 def _terminate(process: subprocess.Popen[bytes]) -> None:
@@ -61,13 +76,7 @@ def _terminate(process: subprocess.Popen[bytes]) -> None:
             except ProcessLookupError:
                 pass
             except PermissionError:
-                # A group can disappear while the final signal is delivered.
-                # Suppress a late denial only after confirming it no longer exists.
-                try:
-                    os.killpg(process_id, 0)
-                except ProcessLookupError:
-                    pass
-                else:
+                if not process_group_exited(process_id):
                     raise
 
 

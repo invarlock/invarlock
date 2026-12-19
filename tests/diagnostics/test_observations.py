@@ -4,6 +4,7 @@ import json
 import math
 import statistics
 from collections.abc import Mapping
+from fractions import Fraction
 from typing import Literal
 
 import numpy as np
@@ -206,6 +207,67 @@ def test_variance_retains_small_contributions_after_one_large_residual() -> None
     )
 
 
+@pytest.mark.parametrize(
+    "values",
+    [
+        pytest.param([-(2.0**511), 2.0**511] * 4, id="sum"),
+        pytest.param([-(2.0**512), 0.0, 0.0, 2.0**512], id="square"),
+        pytest.param([2.0**514] * 4 + [1.5 * 2.0**514], id="positive-offsets"),
+        pytest.param([-(2.0**514)] * 4 + [-1.5 * 2.0**514], id="negative-offsets"),
+    ],
+)
+def test_variance_survives_intermediate_overflow(values: list[float]) -> None:
+    view = np.array(values)[::-1]
+    view.flags.writeable = False
+    with np.errstate(all="raise"):
+        result = variance_observation(view)
+        assert np.geterr()["over"] == "raise"
+
+    population = statistics.pvariance(values)
+    assert result["population_variance"] == pytest.approx(population, rel=1e-14)
+    assert result["population_standard_deviation"] == pytest.approx(
+        math.sqrt(population), rel=1e-14
+    )
+    assert result["sample_variance"] == pytest.approx(
+        statistics.variance(values), rel=1e-14
+    )
+    assert result["input_sha256"] == observations._input_sha256(view)
+    np.testing.assert_array_equal(view, values[::-1])
+
+
+def test_variance_preserves_a_sample_just_below_overflow() -> None:
+    value = 2.6332412032453335e154
+    values = [value] * 14 + [0.0] * 14
+    with np.errstate(all="raise"):
+        result = variance_observation(values)
+    # The mean is value / 2. All 28 deviations have that same magnitude.
+    expected = Fraction(value) ** 2 / 4
+    assert result["population_variance"] == pytest.approx(float(expected), rel=1e-14)
+    assert result["sample_variance"] == float(expected * 28 / 27)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        [-1.5 * 2.0**511, 1.5 * 2.0**511],
+        [2.447919616642069e154] * 2 + [0.0] * 3,
+    ],
+)
+def test_variance_rejects_only_the_unrepresentable_sample_variance(
+    values: list[float],
+) -> None:
+    assert math.isfinite(statistics.pvariance(values))
+    with pytest.raises(OverflowError):
+        statistics.variance(values)
+    with (
+        np.errstate(all="raise"),
+        pytest.raises(
+            DiagnosticInputError, match="sample variance is not representable"
+        ),
+    ):
+        variance_observation(values)
+
+
 def test_variance_of_small_offsets_preserves_caller_error_settings() -> None:
     value = 2.0**-1021
     with np.errstate(all="raise"):
@@ -329,9 +391,29 @@ def test_canonical_observation_bytes_are_ready_for_evidence_input() -> None:
     assert b" " not in encoded
 
 
-def test_unrepresentable_variance_fails_instead_of_emitting_infinity() -> None:
-    with pytest.raises(DiagnosticInputError, match="not representable"):
-        variance_observation([1e308, -1e308])
+@pytest.mark.parametrize(
+    "values",
+    [
+        [1e308, -1e308],
+        [1e308, math.nextafter(1e308, 0.0)],
+        [1e308, 1e308, 0.0],
+        [-1e308, -1e308, 0.0],
+        [1e308, 1e308, -1e308, -1e308],
+    ],
+)
+def test_unrepresentable_population_variance_with_finite_mean(
+    values: list[float],
+) -> None:
+    assert math.isfinite(statistics.mean(values))
+    with pytest.raises(OverflowError):
+        statistics.pvariance(values)
+    with (
+        np.errstate(all="raise"),
+        pytest.raises(
+            DiagnosticInputError, match="population variance is not representable"
+        ),
+    ):
+        variance_observation(values)
 
 
 @pytest.mark.parametrize("method_name", ["detach", "cpu", "numpy"])
