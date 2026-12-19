@@ -8,6 +8,8 @@ from dataclasses import dataclass
 
 def percentages(*rates: float, digits: int = 1) -> tuple[str, ...]:
     """Keep unequal shares distinct, including comparisons with none and all."""
+    if not all(0 <= rate <= 1 for rate in rates):
+        raise ValueError("Rates must be between 0 and 1.")
     values = [rate * 100 for rate in rates]
     distinct = {0.0, 100.0, *values}
     while len({f"{v:.{digits}f}" for v in distinct}) < len(distinct):

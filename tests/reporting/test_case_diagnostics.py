@@ -164,6 +164,16 @@ def test_output_aliases_follow_values_and_typed_nested_differences():
         )
 
 
+def test_percentages_reject_invalid_rates_before_choosing_precision():
+    import pytest
+
+    from invarlock.report_distributions import percentages
+
+    for rate in (float("nan"), float("inf"), -0.01, 1.01):
+        with pytest.raises(ValueError, match="between 0 and 1"):
+            percentages(0.5, rate)
+
+
 def test_rare_paired_changes_remain_visible_in_text_and_chart():
     from invarlock.report_distributions import Distribution
     from invarlock.report_explorer import _plot
