@@ -218,6 +218,8 @@ assert baseline.shape[1] <= 256  # Fixed feature selection bounds this recipe.
 
 
 def correlation(values):
+    if np.any(values.min(axis=0) == values.max(axis=0)):
+        raise ValueError("each selected feature must vary")
     centered = values - values.mean(axis=0)
     scale = np.sqrt(np.mean(centered * centered, axis=0))
     if not np.isfinite(scale).all() or np.any(scale == 0):
