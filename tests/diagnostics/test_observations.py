@@ -322,6 +322,61 @@ def test_variance_rejects_only_the_unrepresentable_sample_variance(
         variance_observation(values)
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        math.ulp(0.0),
+        3 * math.ulp(0.0),
+        2.0**-1022,
+        2.0**-600,
+        1.25 * 2.0**-537,
+        1.5 * 2.0**-537,
+        2.0**-511,
+    ],
+)
+def test_variance_scales_tiny_pairs_before_squaring(value: float) -> None:
+    values = np.array([value, 0.0])
+    values.flags.writeable = False
+    with np.errstate(all="raise"):
+        result = variance_observation(values[::-1])
+        assert np.geterr()["under"] == "raise"
+
+    # The variance may round to zero even when the deviation is normal.
+    square = Fraction(value) ** 2
+    assert result["population_variance"] == float(square / 4)
+    assert result["sample_variance"] == float(square / 2)
+    assert result["population_standard_deviation"] == value / 2
+    assert result["mean"] == value / 2
+    assert result["input_sha256"] == observations._input_sha256(values[::-1])
+    np.testing.assert_array_equal(values, [value, 0.0])
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        1.5 * 2.0**-537,
+        math.nextafter(1.5 * 2.0**-537, math.inf),
+        math.nextafter(math.sqrt(1.5) * 2.0**-537, math.inf),
+    ],
+)
+def test_tiny_variance_rounds_once_near_a_half_step(value: float) -> None:
+    result = variance_observation([value, 0.0, 0.0])
+    square = Fraction(value) ** 2
+    assert result["population_variance"] == float(2 * square / 9)
+    assert result["sample_variance"] == float(square / 3)
+
+
+def test_variance_preserves_tiny_offsets_with_a_large_common_component() -> None:
+    value = 2.0**-500
+    step = math.ulp(value)
+    result = variance_observation([value, value, value + step])
+
+    assert result["population_variance"] == result["sample_variance"] == 0.0
+    assert result["population_standard_deviation"] == pytest.approx(
+        step * math.sqrt(2) / 3, rel=1e-14, abs=0
+    )
+
+
 def test_variance_of_small_offsets_preserves_caller_error_settings() -> None:
     value = 2.0**-1021
     with np.errstate(all="raise"):

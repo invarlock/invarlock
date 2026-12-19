@@ -400,18 +400,30 @@ def _variance_from_sum(
 ) -> float:
     label = "sample variance" if sample else "population variance"
     reduced = squared_sum / (values.size - int(sample))
-    # Near the overflow boundary, even a one-bit rounding error in the
-    # reduction can reverse whether the result fits. Only there, use the
-    # exact ratios of the original floats before rounding the final result.
-    if math.isclose(reduced, sys.float_info.max / scale**2, rel_tol=1e-12):
-        compute = statistics.variance if sample else statistics.pvariance
-        try:
-            return compute(map(float, values))
-        except OverflowError as exc:
-            raise DiagnosticInputError(
-                f"{label} is not representable as finite float64"
-            ) from exc
-    return _finite_float(reduced * scale**2, label=label)
+    boundary_tolerance = 1e-12
+    if scale < 1.0:
+        # Measure the result in subnormal steps before rounding. A small
+        # reduction error near a half step can change zero to nonzero.
+        steps = reduced * (scale / math.ulp(0.0)) * scale
+        # Skip the slow path if a whole step is already within tolerance.
+        if steps >= 1 / boundary_tolerance or not math.isclose(
+            steps, math.floor(steps) + 0.5, rel_tol=boundary_tolerance
+        ):
+            # Squaring the power of two first would itself underflow.
+            return reduced * scale * scale
+    elif not math.isclose(
+        reduced, sys.float_info.max / scale**2, rel_tol=boundary_tolerance
+    ):
+        return _finite_float(reduced * scale**2, label=label)
+
+    # Use exact input ratios near a rounding or overflow boundary.
+    compute = statistics.variance if sample else statistics.pvariance
+    try:
+        return compute(map(float, values))
+    except OverflowError as exc:
+        raise DiagnosticInputError(
+            f"{label} is not representable as finite float64"
+        ) from exc
 
 
 def variance_observation(values: object) -> VarianceObservation:
@@ -437,18 +449,24 @@ def variance_observation(values: object) -> VarianceObservation:
             "population variance is not representable as finite float64"
         )
     else:
-        with np.errstate(over="ignore", invalid="ignore"):
-            mean_value = np.mean(flattened, dtype=np.float64)
-        mean = _finite_float(mean_value, label="mean")
         with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            mean_value = np.mean(flattened, dtype=np.float64)
+            mean = _finite_float(mean_value, label="mean")
             # For same-sign values within a factor of two, subtracting the
             # minimum is exact. Center these offsets so rounding the reported
             # mean to an endpoint cannot inflate the variance.
             use_offsets = (0 < minimum and maximum / 2 <= minimum) or (
                 maximum < 0 and minimum / 2 >= maximum
             )
-            if use_offsets:
+            # At least one deviation is half the range or larger. If its
+            # square divided by count could be subnormal, scale the offsets
+            # before centering. Even the smallest step then becomes 2**-474.
+            if maximum - minimum < 2.0**-510 * root_count:
+                scale = 2.0**-600
+            if use_offsets or scale < 1.0:
                 centered = flattened - minimum
+                if scale < 1.0:
+                    centered /= scale
                 centered -= np.mean(centered, dtype=np.float64)
             else:
                 centered = flattened - mean
@@ -488,7 +506,10 @@ def variance_observation(values: object) -> VarianceObservation:
         "maximum": maximum,
         "population_variance": population_variance,
         "population_standard_deviation": _finite_float(
-            math.sqrt(population_variance), label="population standard deviation"
+            math.sqrt(squared_sum / count) * scale
+            if scale < 1.0
+            else math.sqrt(population_variance),
+            label="population standard deviation",
         ),
         "sample_variance": sample_variance,
     }
