@@ -6,6 +6,17 @@ import math
 from dataclasses import dataclass
 
 
+def percentages(*rates: float, digits: int = 1) -> tuple[str, ...]:
+    """Keep unequal shares distinct, including comparisons with none and all."""
+    if not all(0 <= rate <= 1 for rate in rates):
+        raise ValueError("Rates must be between 0 and 1.")
+    values = [rate * 100 for rate in rates]
+    distinct = {0.0, 100.0, *values}
+    while len({f"{v:.{digits}f}" for v in distinct}) < len(distinct):
+        digits += 1
+    return tuple(f"{v:.{digits}f}%" for v in values)
+
+
 @dataclass(frozen=True)
 class Distribution:
     counts: tuple[tuple[str, int], ...]
@@ -13,11 +24,17 @@ class Distribution:
     extremes: tuple[str, ...] = ()
 
     @property
-    def directions(self) -> str:
+    def labels(self) -> tuple[str, ...]:
         total = sum(n for _, n in self.counts)
-        return " · ".join(
-            f"{n:,} {label} ({n / total:.1%})" for label, n in self.counts
+        shares = percentages(*(n / total for _, n in self.counts))
+        return tuple(
+            f"{n:,} {label} ({share})"
+            for (label, n), share in zip(self.counts, shares, strict=True)
         )
+
+    @property
+    def directions(self) -> str:
+        return " · ".join(self.labels)
 
 
 def distribution(

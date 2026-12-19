@@ -49,6 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Show extra decimal places when rounding would hide rare changes, show a
+  partial count as 100%, or make distinct regression rates look equal
+  in group and source comparisons.
+
 - Apply the exact integer range check to scalar tensors mixed with floats
   in rounding, routing and capacity drop diagnostics. Previously, a change
   of one could disappear during conversion.
