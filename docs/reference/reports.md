@@ -23,6 +23,20 @@ produce judge analysis and verification results described in
 [judge measurements](judge-measurements.md); they do not use the native
 `invarlock/comparison-report-v3` shape. All are rendered by `invarlock report`.
 
+## Read the first screen
+
+Run `invarlock report evidence/` or follow the
+[three-command example](cli.md#try-a-local-comparison) with the installed CLI.
+Start with the recorded policy result. Compare the observed bound with the
+requirement and check whether an independent minimum score also applies.
+**Candidate** is the side called `subject` in evidence files and CLI flags.
+The suggested next check and exploratory findings do not change the policy.
+
+**Unsigned local evidence** means the report can be inspected locally.
+Recipient verification requires new signed evidence from the original
+inputs, in a fresh directory. For combined evidence, every component
+must be signed. A signature alone grants no release approval.
+
 ## Report appearance
 
 The client brief pairs the policy outcome with the owner's decision and
@@ -694,7 +708,7 @@ invarlock report evidence/ --html report.html --junit results.xml --json
 ```
 
 `invarlock report` checks the closed inventory, checksums, canonical JSON and
-embedded evidence signature before rendering. The console displays a formatted
+embedded evidence signature when present before rendering. The console displays a formatted
 summary; the self-contained HTML works offline and can be printed. The HTML
 file must be outside the evidence pack. Rendering preserves every bundle byte.
 `--json` emits a rendering result object, including the HTML path when requested;
@@ -835,8 +849,10 @@ Ignoring trailing punctuation across **all** pairs gives 300 baseline
 matches and 286 candidate matches. This reverses the observed direction.
 Decide which rule reflects the intended use before designing the next test.
 
-**Explore cases** in HTML to filter by outcome, case ID, detail or available
-group. The index puts regressions and missing results first and sorts IDs
+Open **Inspect cases in this report** in HTML to filter by outcome, case ID,
+detail or available group. Use **Regression test shortlist** to jump to
+suggested cases when available. **Copy ID** copies a case identifier. If
+the browser denies clipboard access, copy the selected text manually. The index puts regressions and missing results first and sorts IDs
 within each outcome. It holds up to 5,000 cases per metric, with a shared
 20,000-row budget across captured metrics and up to 20 missing IDs per metric.
 Counts use the full retained sample. Markdown, print and browsers without
@@ -854,14 +870,53 @@ per-case scores, HTML also uses that preview.
   Check IDs and labels before sharing. Existing judge excerpts and original
   evidence in a client package may contain sensitive text.
 
+**Check recurring changes.** When answers are available, the report counts
+how many regressions switched to the same answer and how often a particular
+baseline answer changed to a particular candidate answer. Counts use exact
+retained values. For outputs without scores the denominator is changed cases and
+the report leaves quality open. A repeated answer can suggest a common
+fallback. Establish the cause separately.
+
+**Compare outputs** shows the two sides using labels local to these runs.
+The same answer or field name gets the same number. Text spans use one-based
+character positions after removing the shared prefix and suffix. For objects
+and arrays, inspect up to four edits through four levels of nested fields and
+array positions. Changes below that depth show the type and size where
+available. The report omits the actual field names and values.
+
+To see the original answers in a captured HTML comparison, select the two
+original files `records/baseline.json` and `records/subject.json` together in
+**View original answers locally**. Browsers with local file and Web Crypto
+support check the two file digests against this report before showing
+formatted JSON in **Compare outputs**. Values over 4,096 formatted characters
+are omitted. Browsers that cannot preserve the exact number text also omit
+answers containing numbers. The files stay in the tab. **Clear originals**
+removes this view.
+The original answers stay out of the saved report and its print layout.
+Matching the files to a report does not authenticate the report.
+
 **Look for concentrations of regressions.** Reports check up to four shared
 categorical metadata fields such as category, family, language and region,
 with two to 16 short labels each, and their two-field intersections.
 A group needs at least two regressions, more regressions than improvements
 and a regression rate above the overall rate. The denominator includes
-missing results. Up to three groups are shown in order of net regressions.
-The index also offers up to 24 declared slices. Groups can overlap. These
+missing results. The report highlights the largest net loss, the highest
+single-field regression rate and the highest rate across eligible groups.
+It skips repeated populations and fills remaining places by net loss, up
+to three groups. Review the count alongside each rate, especially for small
+groups. The index also offers up to 24 declared slices. Groups can overlap. These
 observations suggest follow-up cases and carry no statistical guarantee.
+
+**Check the sampling unit.** When shared metadata supplies source cluster,
+dialogue, conversation, session or document IDs, the report flags repeated
+sources and incomplete identifier coverage. Distinct IDs alone cannot
+establish independence. Judge plans keep their declared unit weights.
+
+**Regression test shortlist** suggests up to five retained IDs per overall
+metric with losses. It draws from frequent transitions, large declines,
+affected groups and different output changes, breaking ties by ID. Use the
+IDs to reproduce a failure and test a fix. Keep the full schedule for the
+policy comparison. Output differences alone never populate this list.
 
 **Check evidence gaps.** Review missing pairs and any shortfall against
 the declared count or width limits. For an inconclusive judge result,
@@ -894,9 +949,22 @@ and `memory`. Missing or ambiguous values remain unavailable. Configured
 memory limits do not establish measured usage. Check that workloads and
 timing conditions are comparable before interpreting the differences.
 
+**Paired changes** counts lower, equal and higher values across cases.
+For latency, any increase counts as slower. Read the median of the
+individual changes alongside the mean and 95th percentile on each side.
+The report flags when mean latency moves against the majority of cases
+and breaks down timings for quality gains and losses. Differences may
+include measurement noise.
+
+For at least four changes, the middle half spans the linearly interpolated
+25th and 75th percentiles. When the quartiles differ, the report flags
+values more than 1.5 times their separation beyond either quartile and
+names extreme cases. Tied quartiles suppress this rule. No cases are
+excluded by these diagnostics.
+
 ### Compare multiple metrics and scopes
 
-Reports with multiple results include an expandable overview of every metric
+Use **Compare results** near the decision to jump to an overview of every metric
 and scope. It shows the baseline, candidate, change, observed pair count, decision
 and any failed or unavailable checks. The overall verdict and result counts
 remain visible when choosing a metric; selecting one result does not change

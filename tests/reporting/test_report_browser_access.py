@@ -14,6 +14,8 @@ import pytest
 from invarlock.record_reporting import _view
 from invarlock.report_insights import review_cases, scored_case
 from invarlock.report_presentation import render_html
+from tests._evaluation_support import write_snapshot
+from tests.reporting.test_case_diagnostics import changed_pack
 from tests.reporting.test_report_experience import evidence, pack_json
 
 pytestmark = pytest.mark.manual
@@ -52,6 +54,10 @@ def test_keyboard_narrow_spacing_contrast_and_offline_report(tmp_path):
     )
     html = tmp_path / "stress.html"
     html.write_text(render_html(view))
+    source = changed_pack()
+    write_snapshot(tmp_path / "evidence", source)
+    comparison = tmp_path / "comparison.html"
+    comparison.write_text(render_html(_view(pack_json(source, "report"), source)))
     result = subprocess.run(
         [
             "node",
@@ -59,6 +65,8 @@ def test_keyboard_narrow_spacing_contrast_and_offline_report(tmp_path):
             module,
             html.as_uri(),
             str(tmp_path / "access.png"),
+            comparison.as_uri(),
+            str(tmp_path / "evidence" / "records"),
         ],
         capture_output=True,
         text=True,

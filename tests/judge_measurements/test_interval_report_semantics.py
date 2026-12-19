@@ -148,7 +148,7 @@ def test_numeric_policy_checks_in_html_markdown_and_terminal(
         assert "Two-sided Hoeffding intervals" in text
         assert "family confidence at least 95%" in text
         assert "alpha 0.05; comparison family size 2" in text
-        assert "Subject score bound interval width" in text
+        assert "Candidate score bound interval width" in text
         assert gate.required in text
         assert gate.observed in text
         assert checks["Paired score change"].required in text
@@ -174,7 +174,7 @@ def test_numeric_policy_checks_in_html_markdown_and_terminal(
     assert "family confidence at least 95%" in terminal
     assert "Two-sided Hoeffding intervals" in terminal
     assert changes["subject_bound"] in terminal
-    assert "Paired score change" in terminal and "Subject score bound" in terminal
+    assert "Paired score change" in terminal and "Candidate score bound" in terminal
     assert (
         "inconclusive" in terminal
         if outcome not in {"pass", "regression"}
@@ -197,8 +197,9 @@ def test_unconfigured_subject_bound_remains_descriptive(tmp_path):
     names = {check.name for check in view.metrics[0].checks}
     assert "Subject score bound" not in names
     assert "Subject score bound interval width" not in names
-    assert "Subject interval (descriptive; no subject bound configured)" in unescape(
-        result.text
+    assert (
+        "Candidate interval (descriptive; no candidate bound configured)"
+        in unescape(result.text)
     )
 
 

@@ -26,11 +26,13 @@ from invarlock.evaluation_record_contracts.contracts import (
 )
 from invarlock.evidence_pack_contract import canonical_json_bytes
 from invarlock.report_presentation import (
+    UNSIGNED_ACTION,
     CheckView,
     IntervalView,
     MetricView,
     ReportView,
     ScoreView,
+    display_explanation,
     number,
     xml_text,
 )
@@ -337,7 +339,7 @@ def _prompt_change(
             "note": "Full messages remain in the captured run records. User messages are not expanded here.",
         }
         return (
-            f"The subject adds the same system instruction across all {len(baseline):,} paired cases; all other {description} are unchanged.",
+            f"The candidate adds the same system instruction across all {len(baseline):,} paired cases; all other {description} are unchanged.",
             (("Recorded added system instruction", detail),),
         )
     return (
@@ -727,7 +729,7 @@ def _metric_views(
                 "paired_percentile_bootstrap_sha256_v1",
             }:
                 basis = (
-                    f"The declared percentile method resamples the same {complete:,} paired records in this scope with replacement, keeping each baseline and subject result together. Its retained resampling count is {interval['replicates']:,}.",
+                    f"The declared percentile method resamples the same {complete:,} paired records in this scope with replacement, keeping each baseline and candidate result together. Its retained resampling count is {interval['replicates']:,}.",
                     f"The central {number(interval['mass'] * 100)}% of that distribution describes the candidate-to-baseline mean NLL ratio. Each side's NLL uses nats per expected UTF-8 byte."
                     if likelihood
                     else f"The central {number(interval['mass'] * 100)}% of that distribution describes candidate-minus-baseline mean score change in {display_unit} units.",
@@ -834,7 +836,7 @@ def _metric_views(
         counts = _binary_match_counts(m) if binary else None
         if counts is not None:
             notes.append(
-                f"Matches: baseline {counts[0]:,} of {m['count']:,}; subject {counts[1]:,} of {m['count']:,}."
+                f"Matches: baseline {counts[0]:,} of {m['count']:,}; candidate {counts[1]:,} of {m['count']:,}."
             )
         if binary and policy is not None and "subject_minimum" not in policy:
             notes.append("No absolute minimum score is required by this policy.")
@@ -1005,7 +1007,7 @@ def _captured_summary(
         if focus is None:
             return overview
         return (
-            f"{focus.display_name} ({focus.display_scope}): {_captured_opening(focus)} "
+            f"{focus.display_name} ({focus.display_scope}): {display_explanation(_captured_opening(focus))} "
             + overview
         )
     metric = metrics[0]
@@ -1026,7 +1028,7 @@ def _captured_summary(
         if recorded is not None
         else metric.interval is not None and metric.interval.neutral == 1
     )
-    parts = [_captured_opening(metric)]
+    parts = [display_explanation(_captured_opening(metric))]
     scope = (
         "" if metric.scope == "overall" else f" within the {metric.display_scope} slice"
     )
@@ -1049,13 +1051,13 @@ def _captured_summary(
         parts.append(sentence + ".")
     else:
         unavailable = (
-            "Baseline and subject scores"
+            "Baseline and candidate scores"
             if metric.baseline == metric.candidate == "Unavailable"
             else "The baseline score"
             if metric.baseline == "Unavailable"
-            else "The subject score"
+            else "The candidate score"
         )
-        verb = "are" if unavailable == "Baseline and subject scores" else "is"
+        verb = "are" if unavailable == "Baseline and candidate scores" else "is"
         parts.append(
             f"{unavailable} for {metric.display_name} {verb} unavailable across {metric.count} usable {pairs}{scope}."
         )
@@ -1100,7 +1102,7 @@ def _captured_summary(
         elif check.name in {"Subject minimum", "Subject maximum"}:
             relation, value = check.required.split(" ", 1)
             parts.append(
-                "The subject score must be "
+                "The candidate score must be "
                 + ("at least " if relation == ">=" else "at most ")
                 + value
                 + "."
@@ -1164,8 +1166,16 @@ def _assemble_view(
     )
     from invarlock.report_cases import captured_case_readings, captured_insights
 
+    unsigned = bool(manifest and manifest["authentication"] == "unsigned_local")
     view = ReportView(
+        unsigned=unsigned,
         explanations=captured_case_readings(inputs, comparison) if inputs else (),
+        captured_runs=(
+            manifest["files"]["baseline"]["digest"],
+            manifest["files"]["subject"]["digest"],
+        )
+        if inputs and manifest
+        else None,
         title="InvarLock captured comparison",
         family="Captured evaluation evidence",
         decision=comparison["decision"],
@@ -1185,14 +1195,18 @@ def _assemble_view(
             ("Replay and scoring", "Scoring and replay were not performed by report."),
             (
                 "Independent recipient verification",
-                "Not performed by report. Use invarlock verify with independently supplied inputs.",
+                "Not performed by report. This unsigned copy supports local review only."
+                if unsigned
+                else "Not performed by report. Use invarlock verify with independently supplied inputs.",
             ),
         ),
         identity=tuple(identity),
         subjects=subjects,
         next_steps=(
             "Review the recorded checks against the approved requirements.",
-            "For a signed handoff, run invarlock verify with independent signer, policy, request and complete-run anchors and an external signed receipt.",
+            UNSIGNED_ACTION
+            if unsigned
+            else "For a signed handoff, run invarlock verify with independent signer, policy, request and complete-run anchors and an external signed receipt.",
             "Use the comparison JSON and JUnit outputs in CI; preserve missing results and the original policy.",
         ),
         limitations=tuple(comparison["limitations"])

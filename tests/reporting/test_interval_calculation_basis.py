@@ -24,7 +24,7 @@ def test_native_exact_basis_describes_paired_counts_and_percentage_points():
     assert interval.method == "Newcombe hybrid score"
     assert "same 2 cases" in interval.basis[0]
     assert interval.basis[1] == (
-        "Both matched: 1; baseline only: 0; subject only: 1; neither matched: 0."
+        "Both matched: 1; baseline only: 0; candidate only: 1; neither matched: 0."
     )
     for rendered in (render_html(view), render_markdown(view)):
         assert "How this interval was calculated" in rendered

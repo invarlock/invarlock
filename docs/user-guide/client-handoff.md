@@ -2,7 +2,10 @@
 
 Open **Release decision** for the owner's decision and next action.
 **Policy check** shows the measured change and limits. **Verification**
-explains how to check the evidence independently.
+shows the recipient status and next steps. For signed evidence, select a
+command block to copy it in full. For unsigned evidence, request a fresh
+signed package from the original inputs before independent verification.
+Use **Back to top** on any page to return to the same set of review links.
 
 Start with [two worked Mistral reviews](https://github.com/invarlock/invarlock/blob/main/examples/client-review/README.md).
 In **Service handover**, the model passes its comparison and the release
@@ -117,10 +120,12 @@ The observed scores and the uncertainty range have different roles: the linked
 checks retain the exact rule that produced the recorded decision.
 
 Open **Case changes and resource use** in the brief or full review for
-exploratory findings. Follow **Explore individual cases** to the technical
+exploratory findings. Follow **Inspect cases in this report** to the technical
 appendix to filter outcomes and inspect [group patterns and measurements](../reference/reports.md#investigate-the-observed-change).
-The new index includes IDs and short grouping labels. Review these before
-sharing, even when scored answer text is omitted.
+The regression test shortlist identifies cases for follow-up. The case
+index uses local answer labels and includes IDs and short grouping labels.
+Review these before sharing, even when scored answer text is omitted.
+Anyone receiving the full package also receives the original evidence.
 
 Unmet checks have suggested follow-up actions, such as resolving missing results,
 reviewing uncertainty or investigating candidate behavior. These suggestions do

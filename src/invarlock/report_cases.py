@@ -17,6 +17,7 @@ from invarlock.report_insights import (
     review_cases,
     scored_case,
 )
+from invarlock.report_outputs import compare_outputs
 from invarlock.report_presentation import (
     AnswerGroup,
     MatchChanges,
@@ -270,6 +271,7 @@ def _literal_cases(
                 "Match" if before else "Miss",
                 "Match" if after else "Miss",
                 detail,
+                int(after) - int(before),
             )
         )
     notes = []
@@ -325,7 +327,7 @@ def _output_case(key: str, a: Any, b: Any) -> Case:
         removed = len(a.keys() - b.keys())
         added = len(b.keys() - a.keys())
         changed = sum(not _same_output(a[k], b[k]) for k in a.keys() & b.keys())
-        detail = f"{removed} removed, {added} added, {changed} changed fields"
+        detail = f"Fields · {removed} removed, {added} added, {changed} changed"
     elif isinstance(a, str) and isinstance(b, str) and a != b:
         if a and not b:
             detail = "Empty candidate"
@@ -433,6 +435,23 @@ def captured_insights(
         if a.get("metadata") == right[k].get("metadata")
     }
     limit = min(MAX_CASES, MAX_REPORT_CASES // len(definitions))
+    resources = measured_resources(inputs["baseline"], inputs["subject"])
+    measurements = {r.key for r in resources if r.key}
+    outputs = (
+        compare_outputs(
+            {
+                k: (r["output"], right[k]["output"])
+                for k, r in left.items()
+                if r.get("error") is None and right[k].get("error") is None
+            }
+        )
+        if any(
+            m["kind"] != "normalized_nll_per_utf8_byte"
+            and m.get("score_key") not in measurements
+            for m in definitions.values()
+        )
+        else {}
+    )
     metrics = []
     # Findings are displayed in urgency order, independent of the signed array order.
     results = {(r["name"], r["slice"]): r for r in inputs["report"]["metrics"]}
@@ -455,6 +474,7 @@ def captured_insights(
         cases = None
         if metric.scope == "overall" and len(left) == result["count"]:
             rows, notes, highlight = _captured_cases(metric, spec, result, left, right)
+            measurement = spec.get("score_key") in measurements
             cases = review_cases(
                 rows,
                 metadata=metadata if len(metadata) == len(left) else None,
@@ -462,6 +482,16 @@ def captured_insights(
                 limit=limit,
                 notes=notes,
                 highlight=highlight,
+                outputs=outputs
+                if not measurement and spec["kind"] != "normalized_nll_per_utf8_byte"
+                else None,
+                resources=resources,
+                measurement=measurement,
+                unit="match"
+                if metric.match_changes
+                else "nats/byte"
+                if spec["kind"] == "normalized_nll_per_utf8_byte"
+                else spec["unit"],
             )
         elif (
             metric.scope != "overall"
@@ -488,5 +518,5 @@ def captured_insights(
     return replace(
         view,
         metrics=tuple(metrics),
-        resources=measured_resources(inputs["baseline"], inputs["subject"]),
+        resources=resources,
     )

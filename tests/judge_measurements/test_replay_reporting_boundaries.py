@@ -170,7 +170,8 @@ def test_reports_show_descriptive_baseline_and_correct_signing_next_step(
     signing_step = "republish the same retained inputs"
     assert (signing_step in result.text) is not signed
     if not signed:
-        assert result.text.index(signing_step) < result.text.index("Use verify")
+        assert "Use verify" not in result.text
+        assert "--signing-key" in result.text
         assert "new evidence destination" in result.text
 
 

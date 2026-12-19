@@ -72,7 +72,7 @@ def test_opening_names_both_component_outcomes_without_changing_them(
         )
         assert f"Judge comparison: {decision_label(judge).lower()}." in rendered
         assert "Both components must satisfy their recorded policies" in rendered
-        assert "same frozen baseline and subject answers" in rendered
+        assert "same frozen baseline and candidate answers" in rendered
         assert "no joint confidence guarantee" in rendered
     assert facts["recipient_acceptance"] == "not_performed"
     assert before == {

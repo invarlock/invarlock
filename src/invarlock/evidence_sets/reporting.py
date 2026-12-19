@@ -161,7 +161,7 @@ def build_evidence_set_view(
         ("Judge measurement replay", "Recomputed offline from retained measurements."),
         (
             "Shared inputs",
-            "Same complete baseline and subject runs, original case set, and evaluated subject identity.",
+            "Same complete baseline and candidate runs, original case set, and evaluated candidate identity.",
         ),
         ("Recipient acceptance", "Not performed by report."),
     )
@@ -190,10 +190,12 @@ def build_evidence_set_view(
         )
         if affected is not None and affected.explanation:
             causes.append(
-                f"{label} finding for {affected.display_name} ({affected.display_scope}): {affected.explanation}"
+                f"{label} finding for {affected.display_name} ({affected.display_scope}): {affected.display_explanation}"
             )
     findings = " ".join(causes)
+    unsigned = first.unsigned or second.unsigned
     view = ReportView(
+        unsigned=unsigned,
         title="InvarLock combined comparison report",
         family="Deterministic and bounded judge evidence",
         decision=decision,
@@ -207,7 +209,7 @@ def build_evidence_set_view(
             f"Judge comparison: {decision_label(second.decision).lower()}. "
             + (findings + " " if findings else "")
             + "Both components must satisfy their recorded policies for the combined result to pass. "
-            "They compare the same frozen baseline and subject answers using separate statistical methods."
+            "They compare the same frozen baseline and candidate answers using separate statistical methods."
         ),
         metrics=metrics,
         assurance=assurance,
@@ -229,7 +231,9 @@ def build_evidence_set_view(
             ),
         ),
         next_steps=(
-            "Before accepting the combined result, verify both components with your own evidence-set recipient policy and trust inputs.",
+            "Request a new evidence set with every component signed using --signing-key and the original inputs. Keep this set unchanged."
+            if unsigned
+            else "Before accepting the combined result, verify both components with your own evidence-set recipient policy and trust inputs.",
         ),
         limitations=(
             "Both required components must pass. Their separate intervals provide no joint confidence guarantee.",
@@ -238,6 +242,7 @@ def build_evidence_set_view(
             *second.limitations,
         ),
         resources=first.resources,
+        captured_runs=first.captured_runs,
         explanations=first.explanations + second.explanations,
         details=tuple(
             (f"Deterministic · {name}", detail) for name, detail in first.details

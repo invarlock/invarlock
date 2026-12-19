@@ -48,7 +48,7 @@ def captured(scenario):
         ("width", "insufficient_evidence", "interval is wider"),
         ("floor", "regression", "observed score is below the required minimum"),
         ("ceiling", "regression", "observed score is above the permitted maximum"),
-        ("missing", "insufficient_evidence", "missing a baseline or subject result"),
+        ("missing", "insufficient_evidence", "missing a baseline or candidate result"),
         ("loss", "regression", "observed change was outside the range"),
     ],
 )
@@ -60,7 +60,7 @@ def test_captured_causes_appear_in_opening_and_metric_without_repeating_heading(
     original = deepcopy(report)
     view = _view(report, pack)
     assert view.decision == decision
-    assert cause in view.summary and cause in view.metrics[0].explanation
+    assert cause in view.summary and cause in view.metrics[0].display_explanation
     assert "The policy was not met" not in view.summary
     assert "More evidence is needed:" not in view.summary
     if scenario == "loss":
