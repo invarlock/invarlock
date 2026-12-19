@@ -255,7 +255,7 @@ def test_bounded_command_timeout_terminates_descendants(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process-group cleanup")
-@pytest.mark.parametrize("group_state", ("gone", "present", "denied"))
+@pytest.mark.parametrize("group_state", ("gone", "exiting", "present", "denied"))
 def test_cleanup_permission_error_requires_confirmed_group_exit(
     monkeypatch, group_state
 ):
@@ -275,16 +275,19 @@ def test_cleanup_permission_error_requires_confirmed_group_exit(
         signals.append(sig)
         if sig == signal.SIGKILL or (sig == 0 and group_state == "denied"):
             raise PermissionError("signal denied")
-        if sig == 0 and group_state == "gone":
+        if sig == 0 and group_state == "exiting" and signals.count(0) == 1:
+            raise PermissionError("descendant still exiting")
+        if sig == 0 and group_state in ("gone", "exiting"):
             raise ProcessLookupError("group already exited")
 
     monkeypatch.setattr(bounded_command.os, "killpg", killpg)
-    if group_state == "gone":
+    if group_state in ("gone", "exiting"):
         bounded_command._terminate(ExitedLeader())
     else:
         with pytest.raises(PermissionError):
             bounded_command._terminate(ExitedLeader())
-    assert signals == [signal.SIGTERM, signal.SIGKILL, 0]
+    probes = [0, 0] if group_state in ("exiting", "denied") else [0]
+    assert signals == [signal.SIGTERM, signal.SIGKILL, *probes]
 
 
 def test_post_start_os_error_is_not_reported_as_a_start_failure(monkeypatch):

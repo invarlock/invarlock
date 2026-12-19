@@ -4,16 +4,19 @@ import asyncio
 import hashlib
 import json
 import os
+import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
+from unittest.mock import Mock, call
 
 import pytest
 
 import examples.answer_capture_judge as answer_capture_judge
 from examples.answer_capture import capture, read
 from examples.answer_capture_judge import prepare
-from examples.answer_capture_process import ProcessAdapter
+from examples.answer_capture_process import ProcessAdapter, _stop_pipeline
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -199,6 +202,66 @@ def test_bounded_failure(tmp_path, body, message):
     with pytest.raises(ValueError, match=message) as stopped:
         transport.count_input_tokens(request())
     assert "secret-token" not in str(stopped.value)
+
+
+@pytest.mark.parametrize(
+    "group_state, error, message",
+    [
+        ("gone", ValueError, "byte cap"),
+        ("present", PermissionError, "signal denied"),
+        ("denied", PermissionError, "probe denied"),
+    ],
+)
+def test_byte_cap_cleanup_checks_group_after_reaping(
+    tmp_path, monkeypatch, group_state, error, message
+):
+    transport, _ = adapter(tmp_path, 'print("x" * 5000)', output_bytes=1)
+    processes = []
+    signals = []
+    launch = subprocess.Popen
+
+    def capture_process(*args, **kwargs):
+        child = launch(*args, **kwargs)
+        processes.append(child)
+        return child
+
+    def signal_group(pid, sig):
+        (child,) = processes
+        assert child.pid == pid
+        signals.append(sig)
+        if sig == signal.SIGKILL:
+            raise PermissionError("signal denied")
+        assert sig == 0 and child.returncode is not None
+        if group_state == "gone":
+            raise ProcessLookupError
+        if group_state == "denied":
+            raise PermissionError("probe denied")
+
+    monkeypatch.setattr(subprocess, "Popen", capture_process)
+    monkeypatch.setattr(os, "killpg", signal_group)
+    with pytest.raises(error, match=message):
+        transport.count_input_tokens(request())
+    probes = [0, 0] if group_state == "denied" else [0]
+    assert signals == [signal.SIGKILL, *probes]
+    (child,) = processes
+    assert all(pipe.closed for pipe in (child.stdin, child.stdout, child.stderr))
+
+
+def test_group_denial_with_live_leader_still_fails(monkeypatch):
+    child = Mock(pid=123)
+    child.wait.side_effect = [subprocess.TimeoutExpired("pipeline", 1), -9]
+    signal_group = Mock(side_effect=PermissionError("signal denied"))
+    monkeypatch.setattr(os, "killpg", signal_group)
+
+    with pytest.raises(PermissionError, match="signal denied"):
+        _stop_pipeline(child)
+
+    signal_group.assert_called_once_with(child.pid, signal.SIGKILL)
+    assert child.method_calls == [
+        call.wait(timeout=1),
+        call.kill(),
+        call.wait(timeout=1),
+    ]
 
 
 def test_clean_environment_and_allowlist(tmp_path, monkeypatch):

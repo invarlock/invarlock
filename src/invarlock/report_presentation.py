@@ -386,6 +386,7 @@ class ReportView:
     resources: tuple[Resource, ...] = ()
     captured_runs: tuple[str, str] | None = None
     unsigned: bool = False
+    technical_note: str = ""
 
 
 def _handoff_links(
@@ -511,7 +512,7 @@ def _tone(value: str) -> str:
 
 
 def number(value: float, *, signed: bool = False) -> str:
-    """Round display values only; exact values stay in the source artifact."""
+    """Round display values only. The source keeps the recorded values."""
     return format(value, "+.4g" if signed and value != 0 else ".4g")
 
 
@@ -2175,9 +2176,21 @@ def render_html(view: ReportView) -> str:
     if appendix:
         parts.append(report_explorer.html(view))
         parts.append(_appendix_support(view))
+    parts.append(_evidence_details(view))
     parts.append(
-        '<div class="section-heading"><h2>Evidence details</h2></div><p class="scope">The review, checks and methods print automatically. Open individual records below to print them too.</p>'
+        _handoff_footer(view)
+        + '<footer class="footer">InvarLock · Evidence report. The report may round numbers for display. The evidence bundle preserves the recorded values. This report is not an independent acceptance receipt.</footer></main></body></html>\n'
     )
+    if script:
+        parts[-1] = parts[-1].replace("</body>", f"<script>{script}</script></body>")
+    return "".join(parts)
+
+
+def _evidence_details(view: ReportView) -> str:
+    e = escape
+    parts = [
+        '<div class="section-heading"><h2>Evidence details</h2></div><p class="scope">The review, checks and methods print automatically. Open individual records below to print them too.</p>'
+    ]
     if view.identity:
         parts.append(
             '<details><summary>Comparison and policy identities</summary><div class="detail-content"><dl class="identity-list">'
@@ -2187,6 +2200,8 @@ def render_html(view: ReportView) -> str:
             for k, v in view.identity
         )
         parts.append("</dl></div></details>")
+    if view.technical_note:
+        parts.append(f'<p class="scope">{e(view.technical_note)}</p>')
     for heading, data in (
         *_metric_identifier_details(view),
         *view.details,
@@ -2210,12 +2225,6 @@ def render_html(view: ReportView) -> str:
                 parts.append(
                     f'<details class="evidence-detail"><summary>{e(display_label(str(item.get("name", "Metric"))))} configuration preview</summary><div class="detail-content">{_detail_content(preview)}</div></details>'
                 )
-    parts.append(
-        _handoff_footer(view)
-        + '<footer class="footer">InvarLock · Evidence report. Displayed values may be rounded; exact values are preserved in the evidence bundle. This report is not an independent acceptance receipt.</footer></main></body></html>\n'
-    )
-    if script:
-        parts[-1] = parts[-1].replace("</body>", f"<script>{script}</script></body>")
     return "".join(parts)
 
 
@@ -2447,6 +2456,8 @@ def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
     lines.extend(f"- **{clean(k)}:** {clean(v)}" for k, v in view.identity)
     details = _metric_identifier_details(view)
     if include_details:
+        if view.technical_note:
+            lines.extend(["", clean(view.technical_note)])
         details += (*view.details, ("Exact comparison data", view.technical))
     for heading, data in details:
         lines += [

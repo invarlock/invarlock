@@ -405,9 +405,14 @@ number of discordant pairs, and the exact two-sided McNemar probability. Its
 effect size is the same subject-minus-baseline percentage-point delta. The
 continuity-corrected paired Newcombe hybrid-score 95% interval is repeated as
 the canonical `uncertainty` object in a v2 or v3 report. The policy uses its
-lower bound; the McNemar probability does not control the verdict. A v1 report keeps
-method `newcombe_hybrid_score_paired_v1` and is replayed only with that original
-method.
+lower bound for the accuracy change check. A v1 report keeps method
+`newcombe_hybrid_score_paired_v1` and is replayed only with that original method.
+
+The exact two-sided McNemar p-value is positive. A very small value can
+round to `0.0` in the report. For example, if all 1,076 discordant pairs
+favor the same side, the probability is `2^(-1075)`, which rounds to zero
+in binary64. The same value occurs for gains and losses. Check the counts
+for direction. The p-value does not control the verdict.
 
 Here `math.fsum(subject_i - baseline_i)` denotes summing every paired
 record difference with `math.fsum`. Divide by the record count, then multiply
@@ -915,10 +920,17 @@ to three groups. Review the count alongside each rate, especially for small
 groups. The index also offers up to 24 declared slices. Groups can overlap. These
 observations suggest follow-up cases and carry no statistical guarantee.
 
-**Check the sampling unit.** When shared metadata supplies source cluster,
-dialogue, conversation, session or document IDs, the report flags repeated
-sources and incomplete identifier coverage. Distinct IDs alone cannot
-establish independence. Judge plans keep their declared unit weights.
+**Check the sampling unit.** The report checks each supplied source field
+separately (`source_cluster_id`, `dialogue_id`, `conversation_id`, `session_id`
+and `document_id`). Missing or blank IDs reduce the coverage count. If
+an ID repeats, the report shows how many distinct IDs the cases with
+that field contain. For example, a report can flag missing conversation
+IDs and repeated document IDs together. The warnings show counts and
+field names without listing source IDs.
+
+Distinct record IDs alone cannot establish independence. The warnings leave
+the paired comparison and judge unit weights unchanged. See the
+[example of repeated pairs](../user-guide/captured-results.md#check-for-repeated-cases).
 
 **Regression test shortlist** suggests up to five retained IDs per overall
 metric with losses. It draws from frequent transitions, large declines,
