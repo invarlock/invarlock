@@ -28,6 +28,7 @@ from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
 from invarlock.evaluation_oci import _normalized_config_id
 from invarlock.evidence_pack_contract import canonical_json_bytes
 from invarlock.evidence_pack_integrity import public_key_fingerprint
+from invarlock.evidence_pack_support import EvidencePackStatus
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("INVARLOCK_RUN_CONTAINER_SMOKE") != "1",
@@ -364,41 +365,32 @@ def test_runtime_image_host_front_door_evaluate_verify_report_and_fail_closed(
         output="evidence",
         metric=metric,
     )
-    evaluated = _run_host(
-        [
-            "evaluate",
-            str(request),
-            "--signing-key",
-            str(evidence_signer_key),
-            "--container-engine",
-            engine,
-            "--runtime-image",
-            image_digest,
-            "--runtime-device",
-            device,
-            "--json",
-        ],
-    )
-    evaluated_payload = _assert_ok(evaluated)
+    arguments = [
+        "evaluate",
+        str(request),
+        "--signing-key",
+        str(evidence_signer_key),
+        "--container-engine",
+        engine,
+        "--runtime-image",
+        image_digest,
+        "--runtime-device",
+        device,
+        "--json",
+    ]
+    # Pin the verifier's inputs before the worker can publish any evidence.
     evidence = workspace / "evidence"
-    assert evaluated_payload["evidence"] == str(evidence)
-    assert evidence.is_dir()
-    for role in ("baseline", "subject"):
-        _assert_runtime_device(
-            (evidence / "providers" / role / "runtime.manifest.json").read_bytes(),
-            (
-                evidence / "providers" / role / "runtime-provider.receipt.json"
-            ).read_bytes(),
-            device=device,
-            image_digest=image_digest,
-        )
-    input_anchors = {
-        role: json.loads(
-            (evidence / "inputs" / f"{role}.json").read_text(encoding="utf-8")
-        )["digest"]
-        for role in ("baseline", "subject", "dataset")
+    preflight = _assert_ok(_run_host([*arguments, "--preflight"]))
+    assert not evidence.exists()
+    assert preflight["evidence_signer_fingerprint"] == evidence_signer_fingerprint
+    assert preflight["runtime_image_digests"] == {
+        "baseline": image_digest,
+        "subject": image_digest,
     }
-
+    artifacts = preflight["artifact_digests"]
+    assert isinstance(artifacts, dict)
+    schedule = preflight["schedule_digest"]
+    assert isinstance(schedule, str)
     trust_root = tmp_path / "canary-trust"
     trust_root.mkdir()
     shutil.copy2(workspace / "inputs/policy.json", trust_root / "policy.json")
@@ -410,9 +402,9 @@ def test_runtime_image_host_front_door_evaluate_verify_report_and_fail_closed(
                 "format": "invarlock/trust-inputs-v1",
                 "policy": {"path": "policy.json"},
                 "anchors": {
-                    "baseline_artifact_digest": input_anchors["baseline"],
-                    "subject_artifact_digest": input_anchors["subject"],
-                    "schedule_digest": input_anchors["dataset"],
+                    "baseline_artifact_digest": artifacts["baseline"],
+                    "subject_artifact_digest": artifacts["subject"],
+                    "schedule_digest": schedule,
                     "baseline_runtime_digest": image_digest,
                     "subject_runtime_digest": image_digest,
                     "evidence_signer_fingerprint": evidence_signer_fingerprint,
@@ -428,6 +420,23 @@ def test_runtime_image_host_front_door_evaluate_verify_report_and_fail_closed(
         + "\n",
         encoding="utf-8",
     )
+
+    evaluated_payload = _assert_ok(_run_host(arguments))
+    assert evaluated_payload["evidence"] == str(evidence)
+    assert evidence.is_dir()
+    for role in ("baseline", "subject"):
+        _assert_runtime_device(
+            (evidence / "providers" / role / "runtime.manifest.json").read_bytes(),
+            (
+                evidence / "providers" / role / "runtime-provider.receipt.json"
+            ).read_bytes(),
+            device=device,
+            image_digest=image_digest,
+        )
+    recorded = json.loads((evidence / "reports/evaluation.report.json").read_bytes())
+    assert recorded["metric"] == metric
+    assert recorded["verdict"] == "pass"
+
     canary_receipt = tmp_path / "canary-verification-receipt.json"
     canary_verified = _run_host(
         [
@@ -440,7 +449,11 @@ def test_runtime_image_host_front_door_evaluate_verify_report_and_fail_closed(
             "--json",
         ]
     )
-    _assert_ok(canary_verified)
+    verified = _assert_ok(canary_verified)
+    assert verified["format_version"] == "invarlock/evidence-pack-verify-v1"
+    assert verified["integrity_ok"] is True
+    assert verified["policy_verdict"] == "pass"
+    assert canary_receipt.is_file()
 
     if os.environ.get("INVARLOCK_CONTAINER_SMOKE_INSTALLED_WHEEL") == "1":
         candidate_wheel = next(
@@ -569,6 +582,7 @@ def test_runtime_image_host_front_door_evaluate_verify_report_and_fail_closed(
     assert "Not performed by report" in report_text
     assert report_path.is_file()
     report_html = report_path.read_text(encoding="utf-8")
+    assert "<html" in report_html.lower()
     assert "Recorded policy result" in report_html
     assert '<h2 id="decision">Policy satisfied</h2>' in report_html
     assert "Independent recipient acceptance" in report_html
@@ -611,11 +625,11 @@ def test_runtime_image_host_front_door_evaluate_verify_report_and_fail_closed(
             "--policy",
             str(workspace / "inputs/policy.json"),
             "--expected-baseline-artifact",
-            input_anchors["baseline"],
+            artifacts["baseline"],
             "--expected-subject-artifact",
-            input_anchors["subject"],
+            artifacts["subject"],
             "--expected-schedule",
-            input_anchors["dataset"],
+            schedule,
             "--expected-baseline-runtime",
             "sha256:" + "0" * 64,
             "--expected-subject-runtime",
@@ -631,9 +645,14 @@ def test_runtime_image_host_front_door_evaluate_verify_report_and_fail_closed(
             "--json",
         ],
     )
-    assert wrong_runtime.returncode != 0
+    assert wrong_runtime.returncode == int(EvidencePackStatus.INTEGRITY)
     wrong_payload = json.loads(wrong_runtime.stdout)
     assert wrong_payload["ok"] is False
+    assert wrong_payload["integrity_ok"] is False
+    assert wrong_payload["policy_verdict"] is None
+    assert any(
+        "baseline runtime identity" in error for error in wrong_payload["errors"]
+    )
     assert wrong_receipt.is_file()
 
     unavailable_request = _request(
