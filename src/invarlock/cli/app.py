@@ -10,31 +10,27 @@ from typing import Any, Literal
 import typer
 from rich.console import Console
 from rich.markdown import Markdown
-from typer.core import TyperGroup
 
+from invarlock.cli.guidance import (
+    LOCAL_EXAMPLE,
+    CoreCommandGroup,
+    WorkflowCommand,
+    evaluation_hint,
+    report_hint,
+    show_command,
+)
 from invarlock.evaluation_comparison.capacity import DEFAULT_MAX_BOOTSTRAP_DRAWS
 from invarlock.security import enforce_default_security
-
-
-class CoreCommandGroup(TyperGroup):
-    """Keep the public journey in semantic order."""
-
-    def list_commands(self, ctx: object) -> list[str]:
-        del ctx
-        return ["evaluate", "verify", "report"]
-
 
 app = typer.Typer(
     name="invarlock",
     cls=CoreCommandGroup,
     add_completion=False,
-    no_args_is_help=True,
+    no_args_is_help=False,
+    invoke_without_command=True,
     help=(
         "Check a model change against your release policy.\n"
-        "\n"
-        "  invarlock evaluate request.yaml\n"
-        "  invarlock verify evidence/ --trust-profile PROFILE\n"
-        "  invarlock report evidence/ --html review.html"
+        "\n" + LOCAL_EXAMPLE + "\n\nFor a signed handoff, see invarlock verify --help."
     ),
 )
 console = Console(markup=False, highlight=False)
@@ -211,9 +207,30 @@ def _run_setup_action(
         assert setup_result["details"] is not None
         for key, value in setup_result["details"].items():
             console.print(f"{_terminal_text(key)}: {_terminal_text(value)}")
+        if action == "init" and directory:
+            if example == "native-judge":
+                console.print(
+                    "Read README.md in the new directory before configuring the models and judge."
+                )
+            else:
+                console.print(
+                    "Run these commands here to review the synthetic results offline."
+                )
+                show_command(
+                    console, "evaluate", directory / "request.yaml", "--unsigned"
+                )
+                show_command(
+                    console,
+                    "report",
+                    directory / "artifacts/evidence",
+                    "--html",
+                    str(directory / "artifacts/report.html"),
+                )
     else:
         for error in setup_result["errors"]:
             console.print(f"FAIL {_terminal_text(error)}")
+            if "exist" in error:
+                console.print("Choose a new destination and keep the existing files.")
     if not setup_result["ok"]:
         raise typer.Exit(2)
 
@@ -278,6 +295,7 @@ def _print_captured_metrics(metrics: tuple[dict[str, Any], ...]) -> None:
 
 @app.callback()
 def _root(
+    ctx: typer.Context,
     version_requested: bool = typer.Option(
         False,
         "--version",
@@ -289,14 +307,21 @@ def _root(
     """Apply the fail-closed process defaults shared by all commands."""
 
     del version_requested
+    if ctx.invoked_subcommand is None:
+        # Custom help is returned by Click, rather than printed by Rich.
+        typer.echo(ctx.get_help(), color=ctx.color)
+        raise typer.Exit(2)
     enforce_default_security()
 
 
 @app.command(
+    cls=WorkflowCommand,
     name="evaluate",
     short_help="Run or import a comparison and create evidence.",
     help=(
-        "Run a comparison or import captured results or retained judge measurements. Check the request first with --preflight.\n\n"
+        LOCAL_EXAMPLE
+        + "\n\nRun a comparison or import captured results or retained judge measurements. "
+        "Check your own request first with --preflight.\n\n"
         "Signed handoff: evaluate REQUEST → verify EVIDENCE → report EVIDENCE.\n\n"
         "Unsigned local use: evaluate REQUEST --unsigned → report EVIDENCE (captured or judge)."
     ),
@@ -317,7 +342,7 @@ def evaluate(  # noqa: C901
         None,
         "--signing-key",
         envvar="INVARLOCK_SIGNING_KEY",
-        help="Ed25519 evidence-signing key; may also be supplied by INVARLOCK_SIGNING_KEY.",
+        help="Ed25519 evidence-signing key for a signed handoff.",
         rich_help_panel="Signing and execution authorization",
     ),
     allow_installed_scorers: bool = typer.Option(
@@ -380,7 +405,7 @@ def evaluate(  # noqa: C901
     subject_run: Path | None = typer.Option(
         None,
         "--subject-run",
-        help="Captured or judge subject run override, caller-relative and confined to request root.",
+        help="Captured or judge subject run override (candidate), relative to the caller and confined to the request root.",
         rich_help_panel="Output and workflow",
     ),
     output: Path | None = typer.Option(
@@ -632,6 +657,9 @@ def evaluate(  # noqa: C901
             _echo_json(canonical_json_bytes(result).decode("utf-8"))
         else:
             console.print(f"FAIL {_terminal_text(setup_error)}")
+            console.print(
+                "Supply a request file or start with invarlock evaluate --init demo."
+            )
         raise typer.Exit(2)
     if preflight and fail_on_policy:
         raise typer.BadParameter("--fail-on-policy cannot be used with --preflight")
@@ -740,6 +768,7 @@ def evaluate(  # noqa: C901
             _echo_json(exc.as_json())
         else:
             console.print(f"FAIL {_terminal_text(exc)}", markup=False)
+            evaluation_hint(console, str(exc), mode=request_mode)
         raise typer.Exit(exc.exit_code) from exc
     except (
         EvaluationPreflightError,
@@ -770,6 +799,7 @@ def evaluate(  # noqa: C901
             _echo_json(failure.as_json())
         else:
             console.print(f"FAIL {_terminal_text(failure)}", markup=False)
+            evaluation_hint(console, str(failure), mode=request_mode)
         raise typer.Exit(failure.exit_code) from exc
     if isinstance(evaluation_result, JudgeWorkflowResult):
         payload = evaluation_result.payload
@@ -816,6 +846,7 @@ def evaluate(  # noqa: C901
             console.print(
                 f"Evidence: {_terminal_text(payload['evidence'])}", markup=False
             )
+            show_command(console, "report", Path(payload["evidence"]))
         if preflight and not payload["ready"]:
             raise typer.Exit(2)
         if fail_on_policy:
@@ -838,6 +869,7 @@ def evaluate(  # noqa: C901
             console.print(
                 "No execution, signing, scoring, or publication was performed"
             )
+            console.print("Next: run the same evaluate command without --preflight.")
         else:
             assert isinstance(evaluation_result, CapturedEvaluationTransactionResult)
             console.print("Captured evidence created", style="bold")
@@ -852,6 +884,7 @@ def evaluate(  # noqa: C901
             console.print(
                 f"Evidence: {_terminal_text(evaluation_result.evidence_path)}"
             )
+            show_command(console, "report", Path(evaluation_result.evidence_path))
         if fail_on_policy:
             assert isinstance(evaluation_result, CapturedEvaluationTransactionResult)
             _finish_policy_gate(evaluation_result.policy_verdict)
@@ -918,6 +951,7 @@ def evaluate(  # noqa: C901
             f"Evidence: {_terminal_text(evaluation_result.evidence_path)}",
             soft_wrap=True,
         )
+        show_command(console, "report", Path(evaluation_result.evidence_path))
         console.print("Next: verify with independently approved trust inputs.")
     if fail_on_policy:
         assert isinstance(evaluation_result, EvaluationTransactionResult)
@@ -925,9 +959,10 @@ def evaluate(  # noqa: C901
 
 
 @app.command(
+    cls=WorkflowCommand,
     name="verify",
     short_help="Check evidence against your own trusted inputs.",
-    help="Independently verify retained evidence offline. Supply --trust-profile or individual trust anchors. This does not collect new model outputs or remeasure a service.",
+    help="Verify signed evidence offline with your own --trust-profile or individual trust anchors. Inspect unsigned evidence with invarlock report. Verification makes no model calls.",
 )
 def verify(
     ctx: typer.Context,
@@ -1162,13 +1197,21 @@ def verify(
                     "Evidence integrity: not verified; no acceptance established",
                     style="bold red",
                 )
+            if "unsigned" in str(exc).lower():
+                console.print(
+                    "Inspect this copy locally with invarlock report. Ask for new signed evidence for verification."
+                )
             elif exc.exit_code == 2 and policy is None and trust_profile is None:
                 console.print(
-                    "Use an independently approved --trust-profile or supply --policy "
+                    "For signed evidence, use an independently approved --trust-profile or supply --policy "
                     "and the expected identities.\nSee invarlock verify --help.",
                     style="bold",
                 )
-            else:
+                if captured:
+                    console.print(
+                        "Unsigned local evidence cannot be verified. Inspect it with invarlock report or request new signed evidence."
+                    )
+            elif "integrity_ok" not in exc.payload:
                 console.print(
                     "Verification could not complete. Check the required inputs and receipt destination."
                 )
@@ -1214,6 +1257,7 @@ def verify(
 
 
 @app.command(
+    cls=WorkflowCommand,
     name="report",
     short_help="Read the result or prepare a review package.",
     help="Read the recorded policy result and checks. Use --explain for full details or --html to share a report.",
@@ -1236,12 +1280,16 @@ def report(
         rich_help_panel="Output and workflow",
     ),
     markdown: Path | None = typer.Option(
-        None, "--markdown", help="Write the report as Markdown outside evidence."
+        None,
+        "--markdown",
+        help="Write the report as Markdown outside evidence.",
+        rich_help_panel="Output and workflow",
     ),
     junit: Path | None = typer.Option(
         None,
         "--junit",
         help="Write recorded policy checks as JUnit XML outside evidence.",
+        rich_help_panel="Output and workflow",
     ),
     explain: bool = typer.Option(
         False,
@@ -1341,6 +1389,7 @@ def report(
                 )
             else:
                 console.print(f"FAIL {_terminal_text(exc)}")
+                report_hint(console, str(exc))
             raise typer.Exit(2) from exc
         if json_out:
             _echo_json(json.dumps(handoff))
@@ -1352,7 +1401,7 @@ def report(
                 f"Recipient verification: {handoff['recipient_verification']}"
             )
             console.print(
-                "Open brief.html for the decision or verification.html to check the evidence."
+                "Open brief.html for the decision and verification.html for verification status and next steps."
             )
             console.print(SHARING_NOTICE, style="bold")
         return
@@ -1405,6 +1454,7 @@ def report(
             )
         else:
             console.print(f"FAIL {_terminal_text(exc)}")
+            report_hint(console, str(exc))
             for name, destination in exc.written_outputs.items():
                 console.print(
                     f"Written {_terminal_text(name)}: {_terminal_text(destination)}",

@@ -6,6 +6,7 @@ import math
 from typing import Any, NamedTuple
 
 from invarlock._numeric import finite_float
+from invarlock.report_distributions import Distribution, distribution
 
 
 class Resource(NamedTuple):
@@ -15,6 +16,9 @@ class Resource(NamedTuple):
     change: str
     source: str
     key: str = ""
+    paired: Distribution | None = None
+    latency_changes: dict[str, float] | None = None
+    timing_reversal: bool = False
 
 
 # Field names include the unit. A score additionally needs matching source
@@ -125,9 +129,20 @@ def measured_resources(a: dict[str, Any], b: dict[str, Any]) -> tuple[Resource, 
         scale = 1
         if unit == "s" and max(max(pair) for pair in pairs) < 1e300:
             scale, unit = 1000, "ms"
+        changes = {k: (y - x) * scale for k, (x, y) in zip(left, pairs, strict=True)}
+        # Use unrounded means and directions, counting ties in the denominator.
+        reversal = name == "Latency" and (
+            (bv < av and 2 * sum(d > 0 for d in changes.values()) > n)
+            or (bv > av and 2 * sum(d < 0 for d in changes.values()) > n)
+        )
         rows[name] = _row(
             name, unit, av * scale, bv * scale, "Mean · " + source
-        )._replace(key=field if location == "scores" else "")
+        )._replace(
+            key=field if location == "scores" else "",
+            paired=distribution(changes, unit, latency=name == "Latency"),
+            latency_changes=changes if name == "Latency" else None,
+            timing_reversal=reversal,
+        )
         if name == "Latency" and any(pair != pairs[0] for pair in pairs):
             # Nearest rank on each side, with no distributional assumptions.
             rank = n - n // 20

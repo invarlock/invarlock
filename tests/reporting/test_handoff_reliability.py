@@ -111,7 +111,7 @@ def test_multiple_unmet_requirements_all_supply_followup():
     )
     text = suggested_action(m)
     assert "uncertainty" in text and "candidate's task quality" in text
-    assert "Interval width" in text and "Subject minimum" in text
+    assert "Interval width" in text and "Candidate minimum" in text
 
 
 @pytest.mark.parametrize(

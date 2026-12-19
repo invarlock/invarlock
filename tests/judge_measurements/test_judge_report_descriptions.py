@@ -60,7 +60,7 @@ def test_description_explains_recorded_cause_and_keeps_exact_evidence(
     retained, artifacts = _snapshot(publication.path)
     view, facts = _view(retained, artifacts)
     metric = view.metrics[0]
-    description = metric.explanation
+    description = metric.display_explanation
     if role == "advisory":
         assert description.startswith("This metric is advisory")
         assert view.summary.startswith("This metric is advisory")
@@ -77,7 +77,7 @@ def test_description_explains_recorded_cause_and_keeps_exact_evidence(
     elif outcome == "paired_regression":
         assert view.decision == "regression"
         assert "loss beyond the allowance of 0 score points" in description
-        assert "subject's score interval" not in description
+        assert "candidate's score interval" not in description
     elif outcome == "subject_regression":
         assert view.decision == "regression"
         assert (

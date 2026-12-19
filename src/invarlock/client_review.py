@@ -466,8 +466,12 @@ def build_client_review(
                     "Start with brief.html (decision brief), then review.html and technical-report.html.\n"
                     "Open policy.html for limits and checks. When present, changes.html lists changed matches.\n"
                     "Follow verification.html or verification.md from this extracted directory.\n"
-                    "Obtain approved trust inputs and your signing key separately, outside this package.\n"
-                    "Read verification-snapshot.json when present; otherwise the receipt is an unverified historical attachment.\n"
+                    + (
+                        "Unsigned local evidence. Request a new signed package for independent verification.\n"
+                        if view.unsigned
+                        else "Obtain approved trust inputs and your signing key separately, outside this package.\n"
+                    )
+                    + "Read verification-snapshot.json when present; otherwise the receipt is an unverified historical attachment.\n"
                     "review-context.json is authored commentary; it is not signed evidence or an approval mechanism.\n"
                     "original-file-hashes.json records copied originals. package-manifest.json inventories delivered files.\n"
                     "These unsigned hashes detect changes relative to the inventory; they do not establish authority.\n"

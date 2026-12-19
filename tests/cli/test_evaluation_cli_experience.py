@@ -260,7 +260,11 @@ def test_evaluate_bad_request_is_a_machine_readable_failure(
     if missing:
         assert errors == [f"evaluation request is unavailable: {path}"]
         # Remove display line breaks only; every literal path character must remain.
-        assert rendered.replace("\n", "") == f"FAIL {errors[0]}"
+        assert (
+            rendered.split("Check the request path", 1)[0].replace("\n", "")
+            == f"FAIL {errors[0]}"
+        )
+        assert "invarlock evaluate --init demo" in rendered
         assert not path.exists()
     assert _inventory(tmp_path) == original
 
@@ -577,7 +581,7 @@ def test_report_signed_manifest_presents_recorded_adverse_result_without_replay(
     # The opening explains the cause; original reason codes remain in the
     # optional exact-data section rather than being repeated as prose.
     assert (
-        "missing a baseline or subject result"
+        "missing a baseline or candidate result"
         if missing
         else "observed change was outside the range allowed by the policy"
     ) in text
@@ -728,10 +732,12 @@ def test_generated_starter_directory_runs_neutral_commands(tmp_path, monkeypatch
         for line in readme.splitlines()
         if line.startswith("invarlock ")
     ]
-    assert len(commands) == 2, (
-        "generated README must include runnable evaluate and report commands"
-    )
-    assert [command[0] for command in commands] == ["evaluate", "report"]
+    assert [command[0] for command in commands] == ["evaluate", "report"] * 2
+    assert commands[:2] == [
+        ["evaluate", "request.yaml", "--unsigned"],
+        ["report", "artifacts/evidence", "--html", "artifacts/report.html"],
+    ]
+    commands = commands[2:]
     monkeypatch.chdir(project)
     evaluate_result = runner.invoke(app, commands[0])
     assert evaluate_result.exit_code == 0, evaluate_result.output

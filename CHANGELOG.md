@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Start a local comparison from CLI help. The starter prints commands for
+  the generated files. The first report screen shows limits, scoring
+  caveats and a next check. HTML adds direct links to results and suggested
+  cases, copyable case IDs and compact comparisons on phones.
+- Reports and client guides distinguish unsigned local evidence from signed
+  evidence that recipients can verify with their own trust inputs.
+
+- Reports now highlight repeated answer changes, groups with high regression
+  rates, shared sources and individual timing changes. Review side-by-side
+  differences, outliers and a shortlist of cases to retest without changing
+  the recorded decision.
+
 - Default reports show per-case changes, formatting sensitivity, recurring
   regressions and evidence gaps. Compare quality with retained latency,
   memory and token measurements, and filter cases offline in HTML. Client

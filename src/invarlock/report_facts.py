@@ -98,7 +98,7 @@ def generated_facts(view: ReportView) -> tuple[tuple[str, str], ...]:
             if c.passed is not True:
                 rows.append(
                     (
-                        f"Result {i} {'unavailable' if c.passed is None else 'unmet'} check: {c.name}",
+                        f"Result {i} {'unavailable' if c.passed is None else 'unmet'} check: {c.display_name}",
                         f"{c.observed}; required {c.required}. {c.explanation}",
                     )
                 )

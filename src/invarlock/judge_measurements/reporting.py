@@ -402,7 +402,7 @@ def _judge_metric(
             method="Two-sided Hoeffding bound",
             basis=(
                 f"The complete schedule contains {_count_label(counts['scheduled_cases'], 'case')} grouped into {_count_label(counts['complete_units'], 'independent unit')}, with {_count_label(counts['repetitions'], 'rating')} per side for each case. Repeated ratings are averaged within each case, then cases within each unit; units receive equal weight.",
-                "Two-sided Hoeffding bounds use the declared score range and the number of independent units. Repetitions and cases within a unit do not add independent units. The paired effect is subject minus baseline in normalized rubric score points, not accuracy percentage points.",
+                "Two-sided Hoeffding bounds use the declared score range and the number of independent units. Repetitions and cases within a unit do not add independent units. The paired effect is candidate minus baseline in normalized rubric score points, not accuracy percentage points.",
                 f"The declared family error budget is alpha {policy['alpha']}, shared across {policy['comparison_family_size']} interval claims. Each interval receives alpha / family size ({policy['alpha']} / {policy['comparison_family_size']}); family confidence is at least {confidence}% under the declared independence and bounded-score assumptions.",
                 "This concerns expected judge scores on the fixed benchmark. It does not establish representative production performance or the correctness of the judge's ratings.",
             ),
@@ -456,16 +456,16 @@ def _judge_metric(
             f"Two-sided Hoeffding intervals; family confidence at least {confidence}% "
             f"(alpha {policy['alpha']}; comparison family size {policy['comparison_family_size']}); "
             "Bonferroni error allocation alpha / comparison family size per interval.",
-            "Effect is subject minus baseline; tabulated interval endpoints and widths retain analysis precision.",
+            "Effect is candidate minus baseline; tabulated interval endpoints and widths retain analysis precision.",
             "Inconclusive checks do not establish a bound: completeness, minimum units and precision must be met before an interval can establish satisfaction or an adverse result.",
             *(
                 (
-                    f"Subject interval (descriptive; no subject bound configured): {_interval_observed(subject)}.",
+                    f"Candidate interval (descriptive; no candidate bound configured): {_interval_observed(subject)}.",
                 )
                 if policy["subject_bound"] is None
                 else ()
             ),
-            "Baseline and subject means describe the same complete schedule with equal independent-unit weights.",
+            "Baseline and candidate means describe the same complete schedule with equal independent-unit weights.",
             "Repetitions do not increase the number of independent units.",
         ),
     )
@@ -870,9 +870,10 @@ def _next_steps(decision: str, *, signed: bool) -> tuple[str, ...]:
         steps.append(
             "Inspect schedule completeness, independent-unit count, interval-width checks and unresolved decision bounds. Preserve this result; declare any new collection before measuring again."
         )
-    steps.append(
-        "Use verify with an independently maintained judge recipient policy before relying on this result."
-    )
+    if signed:
+        steps.append(
+            "Use verify with an independently maintained judge recipient policy before relying on this result."
+        )
     return tuple(steps)
 
 
@@ -1013,21 +1014,32 @@ def _view(
     facts.update(comparison.technical)
 
     from invarlock.report_insights import judge_review
+    from invarlock.report_outputs import compare_outputs
     from invarlock.report_resources import measured_resources
 
+    resources = measured_resources(runs["baseline"], runs["subject"])
+    subjects = {r["id"]: r["output"] for r in runs["subject"]["records"]}
     cases, guidance = judge_review(
         plan,
         policy,
         analysis,
         measurements["trials"],
         {r["id"]: r.get("metadata", {}) for r in runs["baseline"]["records"]},
+        outputs=compare_outputs(
+            {
+                r["id"]: (r["output"], subjects[r["id"]])
+                for r in runs["baseline"]["records"]
+            }
+        ),
+        resources=resources,
     )
     metric = replace(metric, cases=cases, guidance=guidance)
     unit_label = (
         "independent unit" if counts["complete_units"] == 1 else "independent units"
     )
     view = ReportView(
-        resources=measured_resources(runs["baseline"], runs["subject"]),
+        unsigned=not signed,
+        resources=resources,
         title="InvarLock bounded judge report"
         if metric.required
         else "InvarLock advisory judge report",
@@ -1040,7 +1052,7 @@ def _view(
             if metric.required
             else "Advisory judge result. It cannot satisfy a required release check."
         ),
-        summary=metric.explanation
+        summary=metric.display_explanation
         + (
             f" Across {counts['complete_units']:,} complete {unit_label}, the candidate's mean rubric score was {number(float(subject['mean']))}, "
             f"compared with {number(float(baseline_mean))} for the baseline, "
