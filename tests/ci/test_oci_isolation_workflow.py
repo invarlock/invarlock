@@ -88,6 +88,60 @@ def test_front_door_defines_exact_match_and_likelihood_canary_requests(tmp_path)
         assert policy["resolved_policy"]["metrics"] == {metric: expected}
 
 
+@pytest.mark.parametrize("metric", ["exact_match", "normalized_nll_per_utf8_byte"])
+def test_front_door_preflight_binds_local_inputs_without_publishing(tmp_path, metric):
+    from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
+    from invarlock.evaluation_transaction import (
+        EvaluationPreflightError,
+        preflight_evaluation_request,
+    )
+    from tests.integration.test_container_front_door_journey import (
+        _private_key,
+        _request,
+    )
+
+    # Preflight authenticates local bytes without loading a model or starting an engine.
+    checkpoint = tmp_path / "models/tiny-hf"
+    checkpoint.mkdir(parents=True)
+    config = checkpoint / "config.json"
+    config.write_bytes(b'{"model_type":"gpt2"}')
+    request = _request(
+        tmp_path,
+        checkpoint_digest=checkpoint_tree_sha256(checkpoint),
+        tokenizer_digest="b" * 64,
+        output="evidence",
+        metric=metric,
+    )
+    key, fingerprint = _private_key(tmp_path / "signer.pem")
+    runtime = "sha256:" + "a" * 64
+    images = {"baseline": runtime, "subject": runtime}
+
+    def preflight():
+        return preflight_evaluation_request(
+            request, signing_key_path=key, runtime_image_digests=images
+        )
+
+    result = preflight()
+    assert result.record_count == 1
+    assert result.evidence_signer_fingerprint == fingerprint
+    assert result.runtime_image_digests == images
+    assert set(result.artifact_digests) == {"baseline", "subject"}
+    assert result.artifact_digests["baseline"] == result.artifact_digests["subject"]
+    assert result.schedule_digest.startswith("sha256:")
+    assert not (tmp_path / "evidence").exists()
+
+    dataset = tmp_path / "inputs/records.jsonl"
+    original = dataset.read_bytes()
+    dataset.write_bytes(original.replace(b"token-1", b"token-9"))
+    with pytest.raises(EvaluationPreflightError, match="dataset sha256 mismatch"):
+        preflight()
+    dataset.write_bytes(original)
+    config.write_bytes(b'{"model_type":"changed"}')
+    with pytest.raises(EvaluationPreflightError, match="tree digest does not match"):
+        preflight()
+    assert not (tmp_path / "evidence").exists()
+
+
 @pytest.mark.parametrize(
     "outcome",
     ["complete", "skipped", "failure", "missing-nll", "missing-judge", "empty"],
