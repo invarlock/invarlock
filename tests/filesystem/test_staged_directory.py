@@ -223,17 +223,20 @@ def test_post_rename_failure_preserves_completed_directory(tmp_path):
     assert (tmp_path / "output" / "file").read_bytes() == b"published"
 
 
-def test_directory_modes_use_retained_tree_after_output_substitution(tmp_path):
+def test_directory_modes_use_retained_tree_after_output_substitution(tmp_path, request):
+    retained = tmp_path / "retained"
     with staged_directory(tmp_path / "output", prefix=".stage-") as stage:
         (stage.path / "nested").mkdir()
         stage.publish()
-        stage.destination.rename(tmp_path / "retained")
+        stage.destination.rename(retained)
+        # Removing an empty child requires write access to its parent at teardown.
+        request.addfinalizer(lambda: retained.chmod(0o700))
         stage.destination.mkdir()
         stage.make_read_only()
         with pytest.raises(OSError, match="published directory identity changed"):
             stage.require_published_binding()
-    assert (tmp_path / "retained").stat().st_mode & 0o777 == 0o555
-    assert (tmp_path / "retained" / "nested").stat().st_mode & 0o777 == 0o555
+    assert retained.stat().st_mode & 0o777 == 0o555
+    assert (retained / "nested").stat().st_mode & 0o777 == 0o555
     assert stage.destination.stat().st_mode & 0o777 != 0o555
 
 
