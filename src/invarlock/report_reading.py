@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -353,6 +354,14 @@ def suggested_action(metric: MetricView) -> str:
         )
         or actions["unresolved"]
     )
+
+
+def can_display_percent(values: Iterable[float | None]) -> bool:
+    """Keep the original units if percentage conversion would create a tie."""
+    # A maximum regression can be compared with a negative lower bound.
+    magnitudes = {abs(value) for value in values if value is not None}
+    percentages = {value * 100 for value in magnitudes}
+    return len(percentages) == len(magnitudes) and all(map(math.isfinite, percentages))
 
 
 def exact_number(value: float) -> str:

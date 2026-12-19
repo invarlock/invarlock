@@ -39,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep distinct policy values visible when converting to percentages
+  would show a false tie. Accuracy checks and captured binary results
+  use the original scale in these cases.
+
 - Report finite scalar variances even when squaring a deviation or adding
   the squared deviations would overflow. Identify which variance is too
   large if the final result cannot be represented.

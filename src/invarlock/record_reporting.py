@@ -42,7 +42,7 @@ from invarlock.report_presentation import (
 from invarlock.report_presentation import (
     render_markdown as render_report_markdown,
 )
-from invarlock.report_reading import exact_number
+from invarlock.report_reading import can_display_percent, exact_number
 
 
 def _configuration_preview(value: Any) -> dict[str, Any]:
@@ -641,8 +641,9 @@ def _metric_views(
             "json_exact",
         }
         display_values = [m["baseline_mean"], m["subject_mean"], m["delta"]]
-        if m["interval"]:
-            display_values.extend((m["interval"]["lower"], m["interval"]["upper"]))
+        if binary and m["interval"]:
+            lower, upper = m["interval"]["lower"], m["interval"]["upper"]
+            display_values.extend((lower, upper, upper - lower))
         if policy:
             display_values.extend(
                 policy.get(key)
@@ -653,9 +654,7 @@ def _metric_views(
                     "subject_maximum",
                 )
             )
-        percentage = binary and all(
-            math.isfinite(value * 100) for value in display_values if value is not None
-        )
+        percentage = binary and can_display_percent(display_values)
         scale = 100 if percentage else 1
         unit = "ratio" if likelihood else "pp" if percentage else m["unit"]
         display_unit = "nats / byte" if likelihood else m["unit"]
