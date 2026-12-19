@@ -94,9 +94,19 @@ assert observation["status"] == "observation"
 print(json.dumps(observation, indent=2, sort_keys=True))
 ```
 
-Use it to describe the supplied matrix, not to infer model quality. Exact SVD
-can be expensive for large matrices; take a fixed slice or projection when
-the full calculation is not operationally justified, and record that choice.
+Rank counts singular values strictly above the largest singular value times
+the larger matrix dimension times float64 machine epsilon. The condition
+number is `null` when the smallest singular value is at or below that cutoff.
+
+For very small inputs, the diagnostic rescales a private copy before computing
+rank, stable rank and condition number. It reports singular values and
+`frobenius_norm` in the original units. A positive minimum can therefore round
+to zero in the report even when the matrix has full numerical rank. The input
+digest still identifies the original float64 matrix.
+
+This describes the supplied matrix and cannot establish model quality. For
+large matrices, consider a fixed slice or projection if a full SVD would be
+too expensive. Record that choice.
 
 ### Covariance and Marchenko--Pastur reference
 

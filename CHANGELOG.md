@@ -39,6 +39,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Preserve rank, stable rank and condition number for very small matrices
+  by computing them before rounding singular values back to the input units.
+
+- Keep distinct policy values visible when converting to percentages
+  would show a false tie. Accuracy checks and captured binary results
+  use the original scale in these cases.
+
+- Explain why a positive McNemar p-value can appear as zero in the
+  technical details of an exact-match report. The recorded value and
+  decision stay unchanged.
+
 - Flag repeated or missing source identifiers for each supplied field
   in case reports. The warnings show counts without exposing ID values.
 

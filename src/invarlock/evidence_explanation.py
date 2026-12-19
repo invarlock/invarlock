@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any, TypedDict
 
-from invarlock.report_reading import exact_number
+from invarlock.report_reading import can_display_percent, exact_number
 
 
 class PolicyCheck(TypedDict):
@@ -81,12 +81,20 @@ def core_policy_checks(report: dict[str, Any]) -> list[PolicyCheck]:
         )
     accuracy = report.get("side_accuracy")
     if accuracy is not None:
+        percent = can_display_percent(
+            (
+                accuracy["minimum"],
+                accuracy["baseline"]["observed"],
+                accuracy["subject"]["observed"],
+            )
+        )
+        scale, suffix = (100, "%") if percent else (1, " (fraction)")
         for side in ("baseline", "subject"):
             checks.append(
                 {
                     "name": f"{'Baseline' if side == 'baseline' else 'Candidate'} accuracy",
-                    "observed": f"{_number(accuracy[side]['observed'] * 100)}%",
-                    "required": f">= {_number(accuracy['minimum'] * 100)}%",
+                    "observed": f"{_number(accuracy[side]['observed'] * scale)}{suffix}",
+                    "required": f">= {_number(accuracy['minimum'] * scale)}{suffix}",
                     "passed": accuracy[side]["passed"],
                     "explanation": "Each side must meet the configured absolute accuracy floor.",
                 }
