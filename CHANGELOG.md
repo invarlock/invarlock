@@ -74,6 +74,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exits during cleanup. Report permission failures if the group still
   exists or its exit cannot be confirmed.
 
+- Preserve small standard deviations even when the variance rounds to
+  zero. Scale tiny differences before squaring to avoid losing or
+  overstating small population and sample variances.
+
 - Report finite scalar variances even when squaring a deviation or adding
   the squared deviations would overflow. Identify which variance is too
   large if the final result cannot be represented.
