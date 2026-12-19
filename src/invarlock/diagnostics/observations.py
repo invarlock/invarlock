@@ -216,6 +216,16 @@ def spectral_observation(values: object) -> SpectralObservation:
     """Return exact SVD statistics for one caller-supplied matrix."""
 
     matrix = _matrix(values, label="spectral input")
+    input_sha256 = _input_sha256(matrix)
+    scale = float(np.max(np.abs(matrix)))
+    unit = 1.0
+    if 0.0 < scale < sys.float_info.min / sys.float_info.epsilon:
+        # Keep even the rank cutoff in the normal range. This exact power
+        # of two rescales our private copy before SVD can round away a mode.
+        unit = sys.float_info.min
+        matrix /= unit
+        scale /= unit
+
     try:
         singular_values = np.linalg.svd(matrix, compute_uv=False, hermitian=False)
     except np.linalg.LinAlgError as exc:
@@ -224,7 +234,6 @@ def spectral_observation(values: object) -> SpectralObservation:
         raise DiagnosticInputError("exact SVD produced non-finite singular values")
     sigma_max = _finite_float(singular_values[0], label="maximum singular value")
     sigma_min = _finite_float(singular_values[-1], label="minimum singular value")
-    scale = float(np.max(np.abs(matrix)))
     frobenius = (
         0.0
         if scale == 0.0
@@ -249,13 +258,13 @@ def spectral_observation(values: object) -> SpectralObservation:
         "kind": "spectral",
         "status": "observation",
         "method": "exact_svd",
-        "input_sha256": _input_sha256(matrix),
+        "input_sha256": input_sha256,
         "rows": int(matrix.shape[0]),
         "columns": int(matrix.shape[1]),
         "rank": rank,
-        "singular_value_max": sigma_max,
-        "singular_value_min": sigma_min,
-        "frobenius_norm": frobenius,
+        "singular_value_max": sigma_max * unit,
+        "singular_value_min": sigma_min * unit,
+        "frobenius_norm": frobenius * unit,
         "stable_rank": stable_rank,
         "condition_number": condition_number,
     }
