@@ -424,8 +424,10 @@ def test_adverse_metric_overview_starts_open(decision, opened):
     first = MetricView("quality", "overall", "pass", "1", "1", "0", "20", "")
     second = replace(first, name="latency", decision=decision)
     html = render_html(replace(view(), metrics=(first, second)))
-    assert ('<details class="overview-disclosure" open>' in html) is opened
-    assert '<details class="overview-disclosure">' in html or opened
+    assert (
+        '<details id="all-results" class="overview-disclosure" open>' in html
+    ) is opened
+    assert '<details id="all-results" class="overview-disclosure">' in html or opened
 
 
 def test_checks_have_mobile_labels_and_reports_keep_the_light_palette():

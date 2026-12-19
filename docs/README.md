@@ -19,6 +19,20 @@ signed receipt. It needs no model, GPU or API key.
 
 </div>
 
+## Try the installed CLI
+
+In a fresh directory, compare synthetic results with the core package.
+No model or service is needed.
+
+```bash
+invarlock evaluate --init demo
+invarlock evaluate demo/request.yaml --unsigned
+invarlock report demo/artifacts/evidence --html review.html
+```
+
+Open `review.html` to inspect the result offline. For a signed handoff,
+follow the [captured results guide](user-guide/captured-results.md).
+
 ## Start with your task
 
 Use [matching package and example versions](user-guide/getting-started.md#matching-wheels-and-examples)

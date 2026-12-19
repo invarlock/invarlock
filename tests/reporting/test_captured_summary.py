@@ -31,7 +31,7 @@ def test_single_metric_summary_includes_values_interval_and_bound_requirements()
     assert "All configured checks passed" not in view.summary
     assert "Matches:" not in view.summary
     assert "The policy requires the interval to stay at or above" in view.summary
-    assert "The subject score must be at least 80%" in view.summary
+    assert "The candidate score must be at least 80%" in view.summary
     assert "No absolute minimum score" not in view.summary
     assert metric.interval.neutral == 0
     assert metric.interval.threshold_direction == "minimum"
@@ -116,7 +116,7 @@ def test_match_counts_require_complete_binary_mean_with_exact_integer_arithmetic
     view = record_reporting._metric_views(comparison, {})[0]
     match_notes = [note for note in view.notes if note.startswith("Matches:")]
     assert match_notes == (
-        [] if mutation else ["Matches: baseline 20 of 400; subject 24 of 400."]
+        [] if mutation else ["Matches: baseline 20 of 400; candidate 24 of 400."]
     )
     assert view.baseline_detail == ("" if mutation else "20 of 400 matched")
     assert view.candidate_detail == ("" if mutation else "24 of 400 matched")

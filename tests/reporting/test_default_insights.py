@@ -45,7 +45,7 @@ def test_plain_report_surfaces_reversal_without_changing_policy(tmp_path):
         ):
             assert expected in text
         assert "ultrasound" not in text
-    assert "Explore cases" in html.read_text()
+    assert "Inspect cases in this report" in html.read_text()
     assert "lambada-openai-1088" in html.read_text()
 
 
@@ -152,7 +152,7 @@ def test_no_raw_content_or_quality_inference_for_structured_outputs():
     snap = build_pack(a, b, p)
     view = _view(pack_json(snap, "report"), snap)
     for text in (render_html(view), render_markdown(view)):
-        assert "1 removed, 1 added, 1 changed fields in 3 of 3 changed cases" in text
+        assert "Fields · 1 removed, 1 added, 1 changed in 3 of 3 changed cases" in text
         assert "undisclosed" not in text and "private-answer" not in text
         assert "A change alone gives no quality direction" in text
     assert _output_case("a", {"n": [True]}, {"n": [1]}).outcome == "Changed"
@@ -280,7 +280,7 @@ def test_native_and_likelihood_indexes_come_from_retained_pairs(tmp_path):
         dest = tmp_path / (name + ".html")
         render_evidence(EXAMPLES / source, html_path=dest)
         assert expected in dest.read_text()
-        assert "Explore cases" in dest.read_text()
+        assert "Inspect cases in this report" in dest.read_text()
 
 
 def test_judge_width_uses_independent_units_and_skips_missing_side(tmp_path):

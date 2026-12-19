@@ -106,7 +106,7 @@ def test_missing_count_is_not_observed_count_and_preview_stays_bounded():
     html = render_html(pack_json(value, "report"), evidence=value)
     opening = html.split('<aside class="assurance"', 1)[0]
     assert 'class="scores-at-a-glance"' not in opening
-    assert "missing a baseline or subject result" in opening
+    assert "missing a baseline or candidate result" in opening
     assert "Usable pairs 0" in opening
     for renderer in (render_html, render_markdown):
         result = renderer(pack_json(value, "report"), evidence=value)
@@ -456,7 +456,7 @@ def test_multi_metric_overview_keeps_every_scope_and_adverse_check_visible(outco
             assert escape(text, quote=True) in row
         for check in metric.checks:
             if check.passed is not True:
-                assert escape(check.name, quote=True) in row
+                assert escape(check.display_name, quote=True) in row
     assert any(m.decision != "pass" for m in view.metrics)
     assert value.files == before
     assert "Not performed by report" in html

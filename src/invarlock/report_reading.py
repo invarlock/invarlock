@@ -348,7 +348,7 @@ def suggested_action(metric: MetricView) -> str:
     unresolved = [c for c in metric.checks if c.passed is not True]
     return (
         " ".join(
-            f"{c.name}: {c.observed}; required {c.required}. {actions.get(c.reason_id, actions['unresolved'])}"
+            f"{c.display_name}: {c.observed}; required {c.required}. {actions.get(c.reason_id, actions['unresolved'])}"
             for c in unresolved
         )
         or actions["unresolved"]

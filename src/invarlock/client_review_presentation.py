@@ -12,11 +12,13 @@ from invarlock.report_presentation import (
     _BRAND_MARK,
     _REVIEW_NAV_STYLE,
     _REVIEW_STYLE,
+    UNSIGNED_ACTION,
     MatchChanges,
     MetricView,
     ReportView,
     _boundary_html,
     _check_groups,
+    _handoff_footer,
     _handoff_links,
     _interval_summary,
     _record_link,
@@ -199,6 +201,9 @@ article{margin:16px 0 20px;font-variant-numeric:tabular-nums}
 .pairs{font-size:14px;margin:9px 0 0;gap:6px 18px}
 .pairs ol{columns:2;padding-left:24px}
 .pairs li{break-inside:avoid;padding:3px}
+.pairs bdi,.case-id bdi,pre code{user-select:all;-webkit-user-select:all;overflow-wrap:anywhere}
+pre code{display:block;white-space:pre-wrap;cursor:text}
+pre code:focus-visible{outline:2px solid var(--link);outline-offset:3px}
 details{min-width:0;max-width:100%;font-size:14px}
 details[open]>summary{margin-bottom:10px}
 .pairs details[open],.tools details[open]{flex-basis:100%}
@@ -324,7 +329,7 @@ def _document(title: str, body: str, *, style: str = "") -> str:
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">"
-        f"<title>{escape(title)}</title><style>{_STYLE}{style}</style></head><body><main>{body}</main></body></html>\n"
+        f'<title>{escape(title)}</title><style>{_STYLE}{style}</style></head><body><main id="top">{body}</main></body></html>\n'
     )
 
 
@@ -392,7 +397,7 @@ def _case_links(metric: MetricView) -> str:
         links.append(
             f"<details><summary>{title}</summary>"
             f'<p class="scope">{note} Based on literal matches to retained references.</p><ol>'
-            + "".join(f"<li>{escape(key)}</li>" for key in ids)
+            + "".join(f"<li><bdi>{escape(key)}</bdi></li>" for key in ids)
             + "</ol></details>"
         )
     if changes.both_matched is not None and changes.both_missed is not None:
@@ -565,13 +570,13 @@ def _quick_result(
             change_failure = True
             # A labelled plot already names the failed check and its margin.
             if not labelled:
-                checks.append(f"<strong>{e(c.name)}</strong> · {e(margin)}")
+                checks.append(f"<strong>{e(c.display_name)}</strong> · {e(margin)}")
         else:
             checks.append(
-                f"<strong>{e(c.name)}</strong> · {'Unavailable' if c.passed is None else 'Not met'} · {e(c.observed)} · Required {e(c.required)}"
+                f"<strong>{e(c.display_name)}</strong> · {'Unavailable' if c.passed is None else 'Not met'} · {e(c.observed)} · Required {e(c.required)}"
             )
     if needs_review(metric) and not checks and not change_failure:
-        checks.append(e(metric.explanation))
+        checks.append(e(metric.display_explanation))
     score_pair = (
         '<dl class="scores">'
         + score("Baseline", metric.baseline, metric.baseline_detail)
@@ -697,7 +702,7 @@ def _supporting_record(view: ReportView, metrics: list[tuple[int, MetricView]]) 
             )
             for check in checks:
                 parts.append(
-                    f'<tr><th scope="row">{escape(check.name)}</th><td>{escape(check.observed)}</td>'
+                    f'<tr><th scope="row">{escape(check.display_name)}</th><td>{escape(check.observed)}</td>'
                     f"<td>{escape(check.required)}</td><td>{_status(check)}</td></tr>"
                 )
             parts.append("</tbody></table>")
@@ -953,7 +958,7 @@ def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -
         lines += [f"- **{clean(k)}** {clean(v)}" for k, v in insights]
         lines += [
             "",
-            "[Explore cases and resource use](technical-report.html#case-review)",
+            "[Inspect cases in this report](technical-report.html#case-review)",
             "",
         ]
     lines += [
@@ -1058,16 +1063,12 @@ def _client_html(
         if content.authenticated
         else "Not performed for this recipient."
     )
-    if any(
-        "unsigned" in v.lower()
-        for k, v in view.assurance
-        if k in ("Signing", "Bundle integrity") or "signature" in k.lower()
-    ):
-        trust += " Unsigned evidence."
+    if view.unsigned:
+        trust += " Unsigned local evidence. A signed copy is required."
     if content.authenticated:
         trust += " Current authorization and freshness are unconfirmed."
     guide = (
-        '<a class="screen-only" href="verification.html">How to verify</a>'
+        f'<a class="screen-only" href="verification.html">{"How to request signed evidence" if view.unsigned else "How to verify"}</a>'
         if any(target == "verification.html" for _, target in view.handoff_links)
         else ""
     )
@@ -1173,18 +1174,18 @@ def _client_html(
     else:
         follow_up += action
     insights = ""
-    if findings := summary_lines(view):
-        lead = headline(view)
+    lead = headline(view)
+    finding = (
+        f'<p class="readout"><strong>{e(lead[0])} · exploratory</strong> {e(lead[1])}</p>'
+        if lead
+        else ""
+    )
+    if findings := summary_lines(view, shown=(lead[1],) if lead else ()):
         insights = (
-            (
-                f'<p class="readout"><strong>{e(lead[0])} · exploratory</strong> {e(lead[1])}</p>'
-                if lead
-                else ""
-            )
-            + '<details class="support"><summary>Case changes and resource use</summary><div>'
+            '<details class="support"><summary>Case changes and resource use</summary><div>'
             + "<p>The recorded policy result is unchanged.</p>"
             + _rows(tuple(findings))
-            + '<a href="technical-report.html#case-review">Explore individual cases</a></div></details>'
+            + '<a href="technical-report.html#case-review">Inspect cases in this report</a></div></details>'
         )
     body = (
         f'<header class="masthead">{_BRAND_MARK}InvarLock<span class="family">{e(review.label)}</span></header>'
@@ -1193,6 +1194,7 @@ def _client_html(
         + verification
         + f'<section aria-label="Recorded policy result" class="{"single" if single else "multi"}">'
         + policy
+        + finding
         + results
         + (f'<p class="scope">{content.more}</p>' if content.more else "")
         + "</section>"
@@ -1202,6 +1204,7 @@ def _client_html(
         + '<footer class="identity-block paper">Use the companion package for the original evidence and verification instructions.'
         + identities
         + "</footer>"
+        + _handoff_footer(view)
     )
     document = "Full review" if full else "Release decision"
     return _document(f"{document} · {view.title}", body)
@@ -1213,10 +1216,6 @@ def _page_start(view: ReportView, current: str, label: str) -> str:
         + _review_navigation(view, current)
         + f'<p class="scope">{escape(view.title)}</p>'
     )
-
-
-def _page_end() -> str:
-    return '<nav class="tools"><a href="review.html">Full review</a><a href="technical-report.html">Technical appendix</a></nav>'
 
 
 def answer_page(view: ReportView, changes: MatchChanges) -> str:
@@ -1231,7 +1230,7 @@ def answer_page(view: ReportView, changes: MatchChanges) -> str:
         "Changed answers · " + view.title,
         _page_start(view, "changes.html", "Changed answers")
         + answer_matrix(changes, regression=regression)
-        + _page_end(),
+        + _handoff_footer(view),
         style=ANSWER_STYLE,
     )
 
@@ -1272,7 +1271,7 @@ def policy_page(view: ReportView) -> str:
             + f'<p class="scope">{escape(m.count_detail)}</p>'
             + f'<p class="screen-only"><a href="technical-report.html#metric-result-{index}">Inspect result {index} and its checks</a></p>'
         )
-    body += "</section>" + _page_end()
+    body += "</section>" + _handoff_footer(view)
     return _document("Policy check · " + view.title, body)
 
 
@@ -1309,7 +1308,7 @@ def _verification_status(view: ReportView) -> str:
     )
     return (
         '<div class="verify-state"><section><h2>Recipient verification</h2>'
-        f'<p>{escape(status)}</p><p><a href="#inputs">Check with independent inputs</a></p></section>'
+        f'<p>{escape(status)}</p><p><a href="#inputs">{"Request signed evidence" if view.unsigned else "Check with independent inputs"}</a></p></section>'
         "<div>"
         + _rows(checks)
         + f'<dl class="fact-row"><dt>Receipt</dt><dd>{attachment}</dd></dl>'
@@ -1326,9 +1325,9 @@ def verification_guide(
     view: ReportView | None = None,
 ) -> str:
     profiles = {
-        "runtime": "Native trust-inputs profile: approved policy, evidence signer, baseline and subject artifact identities, schedule, runtime identities, and request digest when required. The profile contains your verifier identity and private-key path.",
-        "captured": "Captured trust-inputs-v2 profile: approved policy, evidence signer, complete baseline and subject run digests and request digest. The profile contains your verifier identity and private-key path.",
-        "judge": "Judge recipient policy: independently approved signer, intended subject and all required plan, measurement, run and policy bindings. Supply your own verifier signing key and identity separately below.",
+        "runtime": "Native trust-inputs profile: approved policy, evidence signer, baseline and candidate artifact identities, schedule, runtime identities, and request digest when required. The profile contains your verifier identity and private-key path.",
+        "captured": "Captured trust-inputs-v2 profile: approved policy, evidence signer, complete baseline and candidate run digests and request digest. The profile contains your verifier identity and private-key path.",
+        "judge": "Judge recipient policy: independently approved signer, intended candidate and all required plan, measurement, run and policy bindings. Supply your own verifier signing key and identity separately below.",
         "evidence_set": "Composition recipient policy: approved index digest, shared-input bindings, and independently maintained captured and judge recipient profiles. The captured profile supplies the verifier key and identity for the component receipts.",
     }
     outcomes = {
@@ -1423,9 +1422,35 @@ def verification_guide(
             None,
         ),
     ]
+    heading = "Verify this client package"
+    if view and view.unsigned:
+        heading = "Unsigned local evidence"
+        sections = [
+            (
+                "1. Inspect this copy locally",
+                recorded
+                + " This package contains unsigned evidence. Use the technical appendix to inspect results. Independent recipient verification is unavailable for this copy.",
+                None,
+            ),
+            (
+                "2. Request signed evidence",
+                UNSIGNED_ACTION
+                + (
+                    " Every component of a combined set must be signed. Ask for a new set and independently approved index."
+                    if kind == "evidence_set"
+                    else ""
+                ),
+                None,
+            ),
+            (
+                "3. Check the new package",
+                "Follow the recipient guide in the new signed package. Obtain approved trust inputs independently. Keep any historical receipt with its original evidence. Verification cannot grant release approval.",
+                None,
+            ),
+        ]
     if not html:
         return (
-            "# Verify this client package\n\n"
+            f"# {heading}\n\n"
             + "\n\n".join(
                 f"## {title}\n\n{text}" + (f"\n\n```sh\n{code}\n```" if code else "")
                 for title, text, code in sections
@@ -1436,10 +1461,10 @@ def verification_guide(
         _page_start(view, "verification.html", "Recipient guide")
         if view
         else f'<header class="masthead">{_BRAND_MARK}InvarLock<span class="family">Recipient guide</span></header>'
-    ) + "<h1>Verify this client package</h1>"
+    ) + f"<h1>{heading}</h1>"
     if view:
         body += _verification_status(view)
-    body += '<nav><a href="verification.md">Plain-text commands</a></nav>'
+    body += '<nav><a href="verification.md">Plain-text guide</a></nav>'
     for title, text, code in sections:
         if not title[0].isdigit():
             body += f'<details class="print-open"><summary>{escape(title)}</summary><div>{escape(text)}</div></details>'
@@ -1461,6 +1486,8 @@ def verification_guide(
                 if code == setup
                 else "Show verification command"
             )
-            body += f'<details class="print-open"><summary>{label}</summary><div><pre><code>{escape(code)}</code></pre></div></details>'
+            body += f'<details class="print-open"><summary>{label}</summary><div><p class="scope screen-only"><strong>Copy command</strong> · Select the block and copy the full text.</p><pre><code tabindex="0">{escape(code)}</code></pre></div></details>'
         body += "</section>"
-    return _document("Verify this client package", body)
+    if view:
+        body += _handoff_footer(view)
+    return _document(heading, body)

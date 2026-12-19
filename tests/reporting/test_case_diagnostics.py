@@ -1,0 +1,199 @@
+"""Diagnostic observations belong to the presentation, never to the decision."""
+
+from pathlib import Path
+from xml.etree.ElementTree import fromstring
+
+from typer.testing import CliRunner
+
+from invarlock.cli.app import app
+from invarlock.evaluation_records.templates import example_project
+from invarlock.record_reporting import _view
+from invarlock.report_presentation import render_html, render_markdown
+from tests._evaluation_support import build_pack, pack_json, write_snapshot
+
+
+def changed_pack():
+    a, b, p = example_project("judge")
+    p["slices"] = []
+    for side in (a, b):
+        for i, row in enumerate(side["records"]):
+            row["metadata"] = {
+                "source_cluster_id": f"private-dialogue-{i // 4}",
+                "category": "short" if i < 4 else "long",
+            }
+            row["output"] = "private original"
+            if i == 39:
+                row["output"] = [2**53 + 1, 1.0] if side is a else [2**53, 1]
+            if side is b:
+                row["scores"]["latency_ms"] = 121 if i < 39 else 20
+                if i < 6:
+                    row["scores"]["quality"] = 0.5
+                    row["output"] = "private fallback"
+    return build_pack(a, b, p)
+
+
+def test_diagnostics_reach_plain_cli_html_and_markdown(tmp_path: Path):
+    pack = changed_pack()
+    root = tmp_path / "evidence"
+    write_snapshot(root, pack)
+    html, md, xml = (tmp_path / f"report.{ext}" for ext in ("html", "md", "xml"))
+    args = ["report", str(root)]
+    runner = CliRunner()
+    plain = runner.invoke(app, args)
+    generated = runner.invoke(
+        app, [*args, "--html", str(html), "--markdown", str(md), "--junit", str(xml)]
+    )
+    assert plain.exit_code == generated.exit_code == 0, plain.output
+    assert int(fromstring(xml.read_bytes()).get("failures")) == 0
+    for content in (plain.output, html.read_text(), md.read_text()):
+        text = " ".join(content.split())
+        for expected in (
+            "6 of 6",
+            "same answer",
+            "10 distinct",
+            "39 slower",
+            "median",
+            "Regression test shortlist",
+            "case-0",
+            "category=short",
+        ):
+            assert expected in text, expected
+        assert "private" not in text
+    assert "Paired changes" in html.read_text()
+
+
+def test_structured_diff_exposes_changes_without_disclosing_keys_or_values():
+    a, b, p = example_project("extraction")
+    for row in b["records"][:3]:
+        row["output"] = {"amount": ["private value"], "private key": True}
+    snap = build_pack(a, b, p)
+    view = _view(pack_json(snap, "report"), snap)
+    for text in (render_html(view), render_markdown(view)):
+        assert "Field " in text and "array" in text and "removed" in text
+        assert "array · 1 item" in text and "1 items" not in text
+        assert "private" not in text
+        assert "Regression test shortlist" not in text
+        assert "no quality direction" in text
+
+
+def test_group_rate_and_impact_and_full_sample_shortlist_outside_index():
+    from invarlock.report_insights import review_cases, scored_case
+
+    rows = []
+    metadata = {}
+    for i in range(100):
+        # The high-rate group is late in ID order and smaller than the broad groups.
+        group = "rare" if i >= 96 else "broad" if i < 60 else "control"
+        score = 0.2 if i >= 96 else 0.4 if i < 20 else 1.0
+        key = f"k{i:02}"
+        rows.append(scored_case(key, 1, score, True))
+        metadata[key] = {"category": group, "source_cluster_id": str(i // 2)}
+    review = review_cases(rows, metadata=metadata, limit=3)
+    assert "Largest net loss · category=broad" in review.findings[0]
+    assert "category=rare" in review.findings[1]
+    assert "100.00% vs 24.00%" in review.findings[1]
+    assert review == review_cases(rows[::-1], metadata=metadata, limit=3)
+    ids = [r.key for r, _ in review.shortlist]
+    assert "k96" in ids and len(ids) == len(set(ids)) == 5
+    assert all(c.outcome == "Regressed" for c, _ in review.shortlist)
+    assert "50 distinct source IDs" in str(review.notes)
+    assert len(review.cases) == 3
+    assert all(c.key not in ids or c.key.startswith("k0") for c in review.cases)
+
+
+def test_output_aliases_follow_values_and_typed_nested_differences():
+    from invarlock.report_outputs import compare_outputs
+
+    raw = {
+        "a": ("x z", "x! z"),
+        "b": ("abcdef", "x! z"),
+        "c": ({"k": [False, "ok", None]}, {"k": [0, "ok", "new", []]}),
+        "d": ([1, 2, 3, 4, 5, 6], []),
+        "e": ({"b": None, "a": 0}, {"a": 0, "b": None}),
+        "f": (
+            {"k": {"k": {"k": {"k": {"k": 1}}}}},
+            {"k": {"k": {"k": {"k": {"k": 2}}}}},
+        ),
+        "g": ({"a": 0, "b": 0, "c": 0, "d": 0, "e": 0}, {}),
+    }
+    changed = compare_outputs(raw)
+    assert changed == compare_outputs(dict(reversed(list(raw.items()))))
+    assert changed["a"].edits == (("Changed span", "No text", "Character 2"),)
+    assert changed["a"].after == changed["b"].after
+    assert changed["c"].edits[0][1:] == ("boolean", "number")
+    assert "Item 4 added" in changed["c"].edits[-1][0]
+    assert "null" in changed["c"].edits[1]
+    assert "e" not in changed
+    assert changed["f"].edits[0][1] == "object · 1 field"
+    assert (
+        compare_outputs({"id": (None, "x")})["id"].edits[0][2] == "text · 1 character"
+    )
+    for key in ("d", "g"):
+        assert (
+            changed[key].edits[-1][0] == "More changes" and len(changed[key].edits) == 5
+        )
+
+
+def test_distributions_are_paired_and_robust_to_zero_spread():
+    from dataclasses import replace
+
+    from invarlock.report_distributions import distribution
+    from invarlock.report_explorer import _timing
+    from invarlock.report_resources import measured_resources
+
+    def run(delays):
+        return {
+            "records": [
+                {"id": str(i), "context": {"latency_ms": d}}
+                for i, d in enumerate(delays)
+            ]
+        }
+
+    base = run([100] * 10)
+    other = run([1, 100, 101, 102, 103, 104, 105, 106, 107, 108])
+    other["records"].reverse()
+    mean, p95 = measured_resources(base, other)
+    assert p95.paired is None
+    assert "8 slower (80.0%)" in mean.paired.directions
+    assert "median +3.5 ms" in mean.paired.summary
+    assert "1 outlier · 0 (-99 ms)" in mean.paired.summary
+    pack = changed_pack()
+    view = _view(pack_json(pack, "report"), pack)
+    for a, b in [(base, other), (other, base)]:
+        assert "opposite directions" in _timing(
+            replace(view, resources=measured_resources(a, b))
+        )
+    assert not distribution({}, "s")
+    assert not distribution({"x": float("inf")}, "s")
+    tied = distribution({str(i): float(i == 0) for i in range(20)}, "tokens")
+    assert not tied.extremes and "outlier" not in tied.summary
+    assert "median 0" in distribution({"x": -1e308, "y": 1e308}, "s").summary
+
+
+def test_missing_scores_and_shared_sources_are_never_inferred_as_losses():
+    from invarlock.report_insights import review_cases, scored_case
+    from invarlock.report_outputs import compare_outputs
+    from invarlock.report_resources import measured_resources
+
+    rows = [scored_case(str(i), 1, None if i < 2 else i, False) for i in range(6)]
+    metadata = {r.key: {} for r in rows}
+    metadata["2"] = {"conversation_id": "private-source"}
+    outputs = compare_outputs({r.key: (r.key, "same") for r in rows})
+    base = {"records": [{"id": "mismatch", "context": {"latency_ms": 20}}]}
+    review = review_cases(
+        rows,
+        metadata=metadata,
+        outputs=outputs,
+        resources=measured_resources(base, base),
+    )
+    assert "4 of 4" in review.transitions[0]
+    assert len(review.transitions) == 1
+    assert "Incomplete conversation_id" in str(review.notes)
+    assert "Latency across" not in str(review.notes)
+    assert len(review.shortlist) == 4 and all(
+        c.outcome == "Regressed" for c, _ in review.shortlist
+    )
+    assert all(c.output is None for c in review.cases if c.outcome == "Missing")
+    assert not review_cases(rows[:2], outputs=outputs).shortlist
+    assert "private-source" not in str(review)
+    assert review_cases([]).shortlist == ()

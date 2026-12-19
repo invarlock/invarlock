@@ -18,11 +18,26 @@ with `artifact_digest: null`. Follow [hosted requalification](hosted-service-req
 for baseline approval and fresh capture. Offline replay checks the retained
 records without contacting the service or attesting its execution.
 
+## Try the local example
+
+Start in a fresh directory. The default classification example includes
+paired records and a policy. These commands make no model calls.
+
+```bash
+invarlock evaluate --init demo
+invarlock evaluate demo/request.yaml --unsigned
+invarlock report demo/artifacts/evidence --html review.html
+```
+
+Read the policy result and next check in the terminal or open `review.html`.
+This unsigned copy is for local review. Keep it unchanged. For independent
+verification, publish from the original inputs with `--signing-key` and a
+different destination such as `--output demo/artifacts/signed-evidence`.
+
 ## Prepare the request
 
-Run `invarlock evaluate --init demo --example classification` to create
-synthetic paired runs, a policy and `demo/request.yaml`. Replace the example
-inputs and thresholds before drawing conclusions about a model.
+The starter writes `demo/request.yaml`. Replace the synthetic inputs and
+thresholds before drawing conclusions about a model.
 
 Choose the starter that matches your data.
 

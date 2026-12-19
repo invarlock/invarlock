@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from os.path import commonprefix
-
 from invarlock.report_presentation import AnswerGroup, MatchChanges, escape
 
 ANSWER_STYLE = """
@@ -30,7 +28,6 @@ ANSWER_STYLE = """
 .answers thead{background:none}
 .answers .examples td{font-weight:400}
 .answers .examples td:nth-child(2){font-weight:600}
-.examples.short th:first-child{width:14%}
 .examples tr{break-inside:avoid}
 .examples .case-id{font:12px/1.4 var(--mono);color:var(--muted)}
 .examples td{white-space:pre-wrap}
@@ -71,7 +68,7 @@ def _answer(text: str, expected: str) -> str:
     )
 
 
-def _examples(group: AnswerGroup, label: str, *, show_text: bool, prefix: str) -> str:
+def _examples(group: AnswerGroup, label: str, *, show_text: bool) -> str:
     headers = ("Case", "Expected", "Baseline", "Candidate") if show_text else ("Case",)
     rows = []
     for key, values in group.examples:
@@ -81,7 +78,7 @@ def _examples(group: AnswerGroup, label: str, *, show_text: bool, prefix: str) -
         elif show_text:
             cells = '<td colspan="3">Scored text omitted for length.</td>'
         rows.append(
-            f'<tr><th scope="row" class="case-id" title="{escape(key)}"><bdi>{escape(key.removeprefix(prefix))}</bdi></th>{cells}</tr>'
+            f'<tr><th scope="row" class="case-id"><bdi>{escape(key)}</bdi></th>{cells}</tr>'
         )
     note = (
         f'<p class="scope">First {len(rows)} of {group.count:,} cases in sorted ID order.</p>'
@@ -89,7 +86,7 @@ def _examples(group: AnswerGroup, label: str, *, show_text: bool, prefix: str) -
         else ""
     )
     return (
-        f'<table class="examples{" short" if prefix and show_text else ""}"><caption>{label}</caption><thead><tr>'
+        f'<table class="examples"><caption>{label}</caption><thead><tr>'
         + "".join(f'<th scope="col">{h}</th>' for h in headers)
         + "</tr></thead><tbody>"
         + "".join(rows)
@@ -122,10 +119,6 @@ def answer_matrix(changes: MatchChanges, *, regression: bool = False) -> str:
     show_text = any(
         v is not None for group in changes.groups for _, v in group.examples
     )
-    keys = [key for group in changes.groups for key, _ in group.examples]
-    prefix = commonprefix(keys).rpartition("-")[0] + "-"
-    if len(prefix) < 6 or not all(key.removeprefix(prefix).isdecimal() for key in keys):
-        prefix = ""
     groups = {(g.punctuation, g.gained): g for g in changes.groups}
     # A policy can reject a result even when the candidate gained matches.
     if changes.lost and (regression or changes.lost > changes.gained):
@@ -149,7 +142,7 @@ def answer_matrix(changes: MatchChanges, *, regression: bool = False) -> str:
                 f'aria-controls="rows-{key}"{checked}><label for="{key}">{group.count:,}</label></td>'
             )
             panels.append(
-                f'<div class="answer-group" id="rows-{key}">{_examples(group, label, show_text=show_text, prefix=prefix)}</div>'
+                f'<div class="answer-group" id="rows-{key}">{_examples(group, label, show_text=show_text)}</div>'
             )
         body.append("</tr>")
     note = (
@@ -157,12 +150,10 @@ def answer_matrix(changes: MatchChanges, *, regression: bool = False) -> str:
         if show_text
         else "Scored text omitted. Use the case IDs to inspect the retained records."
     )
-    if prefix:
-        note += f" Case IDs share the prefix <code>{escape(prefix)}</code>."
     return (
         f'<h1>{_finding(changes, focus)}</h1><p class="lead">Exact matches went from {kept + changes.lost:,} to {kept + changes.gained:,} out of {total:,}.</p>'
         '<div class="answers"><section><h2>Changes in exact matches</h2>'
-        '<p class="screen-only">Choose a count to inspect the cases.</p>'
+        '<p class="screen-only">Choose a count to inspect the cases. Select a case ID to copy it in full.</p>'
         '<table class="matrix" aria-label="Changed matches"><thead><tr><th scope="col">Difference</th>'
         '<th scope="col">Gained</th><th scope="col">Lost</th></tr></thead><tbody>'
         + "".join(body)

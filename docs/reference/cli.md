@@ -11,6 +11,27 @@ captured results. Each evidence family has its own verification inputs.
 >
 > **Use this page when:** Automating a transaction, selecting flags or environment fallbacks, or interpreting outputs and exit status
 
+## Try a local comparison
+
+With the core package installed, run these commands in a fresh directory.
+The example uses synthetic results and makes no model calls.
+
+```bash
+invarlock evaluate --init demo
+invarlock evaluate demo/request.yaml --unsigned
+invarlock report demo/artifacts/evidence --html review.html
+```
+
+Open `review.html` in a browser. The terminal and HTML both show the recorded
+decision, the relevant limits and a suggested next check. The original
+files stay in `demo/artifacts/evidence`. This copy is for local inspection.
+
+For an independently verifiable handoff, use the original inputs with
+`--signing-key` and a fresh evidence destination. Obtain recipient trust
+inputs independently. See [captured evaluation controls](#captured-evaluation-controls).
+
+## Find an option
+
 ```text
 invarlock --version
 invarlock evaluate --help
@@ -341,6 +362,16 @@ it cannot prove that a backend will initialize, that inference will finish, or
 that the comparison will pass policy. Those claims require the real evaluation
 and independently verified evidence.
 
+## Recover from common errors
+
+| What happened | What to do |
+| --- | --- |
+| No request was found | Check the path from your current directory. Use `--init` with a new directory for a working example. |
+| The evidence destination exists | Keep that run. For a captured request, pass a fresh `--output` path inside the request directory. |
+| A report file already exists | Choose a new file outside the evidence directory. Keep any outputs already written. |
+| A manifest is missing | Point `report` at the evidence directory itself, such as `demo/artifacts/evidence`. |
+| Verification needs a policy | For signed evidence, obtain the approved recipient inputs independently. For unsigned evidence, use `report` for local inspection. |
+
 ## `verify`
 
 ```text
@@ -495,6 +526,13 @@ The default text view, HTML and Markdown include [case changes and resource
 comparisons](reports.md#investigate-the-observed-change) when the evidence
 supports them. HTML adds offline search and filters. No extra settings or model
 calls are needed.
+
+With paired records, look for recurring answer changes, groups with high
+regression rates, shared sources and suggested regression test IDs. When
+timings are available, the report also compares changes per case with the
+overall mean. Run `invarlock report evidence/ --html review.html` for
+side-by-side differences and charts. Answer and field labels keep raw values
+out of the case index.
 
 | Input | Required | Meaning |
 | --- | --- | --- |

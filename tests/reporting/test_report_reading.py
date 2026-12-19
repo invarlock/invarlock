@@ -250,7 +250,7 @@ def test_change_limit_is_not_the_whole_decision():
     view = ReportView("Review", "Captured", "fail", "Minimum missed", (value,), ())
     for output in (render_html(view), render_markdown(view)):
         assert "Policy not met" in output and "Inside limit" in output
-        assert "Subject minimum" in output
+        assert "Candidate minimum" in output
     assert "The interval includes no change" in render_html(view)
 
 
