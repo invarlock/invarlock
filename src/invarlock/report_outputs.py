@@ -140,7 +140,11 @@ def repeated_changes(
         findings.append(
             f"Most frequent transition · {a} → {b} in {count:,} {category}."
         )
+        # Prefer one case illustrating both findings. Otherwise keep the
+        # destination example first, in the same order as the findings.
+        if b == target:
+            examples.clear()
         examples.append(
             next(k for k in ids if k in changes and changes[k][:2] == (a, b))
         )
-    return tuple(findings), tuple(dict.fromkeys(examples))
+    return tuple(findings), tuple(examples)

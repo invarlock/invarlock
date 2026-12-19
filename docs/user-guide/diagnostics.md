@@ -48,6 +48,12 @@ Routing uses integer expert IDs. Other numeric values use `float64`. The size
 limit bounds allocations. Exact SVD or eigenvalue decomposition can still
 be expensive at that limit.
 
+Use numeric values for measurements and expert IDs. The diagnostics reject
+booleans, including flags mixed with numbers in lists, tuples or array rows.
+For example, `[127, True]` raises `DiagnosticInputError` in the overflow
+diagnostic. If you convert the list to an integer array first, it becomes
+`[127, 1]` and the original flag is indistinguishable from an increment.
+
 The diagnostics raise `DiagnosticInputError` if a NumPy mask marks any value
 as missing. This includes masked rows in a list or tuple. Resolve missing
 measurements before calling a diagnostic and preserve alignment across paired
@@ -57,9 +63,10 @@ apply as for a plain array.
 
 For rounding inputs, routing weights, gate weights and expert output norms,
 supply integers only in the inclusive range −2^53 to 2^53. The check also
-applies to integers mixed with floats in a list or tuple. If you convert
-the input to a floating-point array first, any precision already lost
-during that conversion cannot be recovered.
+applies to integers mixed with floats in a list or tuple, including
+integers in scalar tensors. If you convert the input to a floating-point
+array first, any precision already lost during that conversion cannot
+be recovered.
 
 | Function | Required shape | Additional constraints | Result type |
 | --- | --- | --- | --- |
@@ -432,6 +439,39 @@ If expert IDs are unavailable, count the rows where at least one positive
 gate became zero. Across separate model runs, additions and replacements
 also count as assignment changes. Those changes alone cannot establish
 capacity loss.
+
+**How many distinct positions lost a route across layers?** A position
+can lose routes in several layers. Within one run, identify each position
+by its request ID and original token index. A vocabulary ID alone cannot
+distinguish repeated tokens. Match rows before and after admission within
+each layer, then take the union of affected positions across layers.
+
+```python
+import numpy as np
+
+from invarlock.diagnostics import moe_drop_observation
+
+
+def affected_positions(keys, before, after):
+    moe_drop_observation(before, after)
+    lost = ((before > 0) & (after == 0)).any(axis=1)
+    return {key for key, hit in zip(keys, lost, strict=True) if hit}
+
+
+a, b, c = ("req1", 0), ("req1", 1), ("req2", 0)
+gates = np.full((3, 2), 0.5)
+sent = np.array([[0.5, 0], [0, 0.5], [0.5, 0.5]])
+early = affected_positions([a, b, c], gates, sent)
+later = affected_positions([c, a, b], gates, sent)
+
+assert len(early) + len(later) == 4
+assert early & later == {a}
+assert early | later == {a, b, c}
+```
+
+Here the second layer processes the rows in a different order. Four
+losses affect three positions. Per-layer totals alone cannot recover
+the overlap.
 
 ### Rounding error and signed overflow
 

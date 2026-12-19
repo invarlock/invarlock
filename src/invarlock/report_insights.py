@@ -377,7 +377,7 @@ def _shortlist(
     if not losses:
         return picks
     if repeated:
-        picks[repeated[-1]] = "Repeated answer change"
+        picks[repeated[0]] = "Repeated answer change"
     biggest = max(losses.values(), key=lambda r: abs(r.delta or 0))
     if biggest.delta is not None and any(
         r.delta != biggest.delta for r in losses.values()
@@ -387,6 +387,8 @@ def _shortlist(
         key = next((k for k in group.examples if k not in picks), None)
         if key is not None:
             picks[key] = group.label
+    if len(repeated) > 1 and len(picks) < 5:
+        picks.setdefault(repeated[1], "Most frequent transition")
     for r in losses.values():
         if len(picks) == 5:
             return picks
@@ -421,7 +423,7 @@ def _investigate(
     if highlight:
         action = "Compare the lost and gained matches under the intended formatting rule before changing the scorer."
     elif examples:
-        action = f"Inspect the repeated answer change in {examples[-1]} against the task reference. Check for a common fallback or formatting change."
+        action = f"Inspect the repeated answer change in {examples[0]} against the task reference. Check for a common fallback or formatting change."
     elif concentrations:
         g = concentrations[0]
         action = f"Inspect {g.examples[0]} from {g.label} and retest the same group on fresh cases."
