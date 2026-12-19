@@ -115,6 +115,38 @@ def test_joint_slice_interval_depends_on_which_answers_changed():
     assert failed["interval"]["lower"] == pytest.approx(-0.122, abs=0.0005)
 
 
+def test_copying_pairs_under_new_ids_changes_the_interval_without_new_questions():
+    from invarlock.engine import compare_runs, make_run
+
+    scope = _joint_slice_example()
+    group = {"language": "en", "channel": "chat"}
+    subject = _move_mistakes(scope, 20, only=group)
+    policy = {**scope["policy"], "slices": []}
+
+    def selected(run, copies):
+        return make_run(
+            [
+                {**row, "id": f"{row['id']}-{copy}"}
+                for row in run["records"]
+                if row["metadata"] == group
+                for copy in range(copies)
+            ],
+            run_id=run["run_id"],
+            source=run["source"],
+            artifact_digest=run["artifact_digest"],
+        )
+
+    for copies, expected, lower in [(1, "regression", -0.122), (2, "pass", -0.087)]:
+        baseline = selected(scope["baseline"], copies)
+        assert len({r["input"] for r in baseline["records"]}) == 100
+        comparison = compare_runs(baseline, selected(subject, copies), policy)
+        (row,) = comparison["metrics"]
+        assert row["count"] == 100 * copies
+        assert row["baseline_mean"] == row["subject_mean"] == 0.8
+        assert row["interval"]["lower"] == pytest.approx(lower, abs=0.0005)
+        assert comparison["decision"] == row["decision"] == expected
+
+
 def test_judge_import_preserves_the_retained_source_id():
     from invarlock.engine import prepare_evaluator_judge
 
