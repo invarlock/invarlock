@@ -397,9 +397,14 @@ number of discordant pairs, and the exact two-sided McNemar probability. Its
 effect size is the same subject-minus-baseline percentage-point delta. The
 continuity-corrected paired Newcombe hybrid-score 95% interval is repeated as
 the canonical `uncertainty` object in a v2 or v3 report. The policy uses its
-lower bound; the McNemar probability does not control the verdict. A v1 report keeps
-method `newcombe_hybrid_score_paired_v1` and is replayed only with that original
-method.
+lower bound for the accuracy change check. A v1 report keeps method
+`newcombe_hybrid_score_paired_v1` and is replayed only with that original method.
+
+The exact two-sided McNemar p-value is positive. A very small value can
+round to `0.0` in the report. For example, if all 1,076 discordant pairs
+favor the same side, the probability is `2^(-1075)`, which rounds to zero
+in binary64. The same value occurs for gains and losses. Check the counts
+for direction. The p-value does not control the verdict.
 
 Here `math.fsum(subject_i - baseline_i)` denotes summing every paired
 record difference with `math.fsum`. Divide by the record count, then multiply

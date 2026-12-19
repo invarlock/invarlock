@@ -39,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Explain why a positive McNemar p-value can appear as zero in the
+  technical details of an exact-match report. The recorded value and
+  decision stay unchanged.
+
 - Report finite scalar variances even when squaring a deviation or adding
   the squared deviations would overflow. Identify which variance is too
   large if the final result cannot be represented.
