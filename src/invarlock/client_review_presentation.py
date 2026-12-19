@@ -6,6 +6,7 @@ import math
 from dataclasses import dataclass
 from typing import Literal
 
+from invarlock.report_explorer import headline, summary_lines
 from invarlock.report_facts import is_owner_exception
 from invarlock.report_presentation import (
     _BRAND_MARK,
@@ -942,6 +943,19 @@ def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -
             f"[See result {index}: evidence and checks](technical-report.html#metric-result-{index})",
             "",
         ]
+    if insights := summary_lines(view):
+        lines += [
+            "## Exploratory observations",
+            "",
+            "The recorded policy result is unchanged.",
+            "",
+        ]
+        lines += [f"- **{clean(k)}** {clean(v)}" for k, v in insights]
+        lines += [
+            "",
+            "[Explore cases and resource use](technical-report.html#case-review)",
+            "",
+        ]
     lines += [
         "<details><summary>Analysis and evidence</summary>",
         "",
@@ -1158,6 +1172,20 @@ def _client_html(
         heading = f'<div class="decision"><div>{heading}</div>{action}</div>'
     else:
         follow_up += action
+    insights = ""
+    if findings := summary_lines(view):
+        lead = headline(view)
+        insights = (
+            (
+                f'<p class="readout"><strong>{e(lead[0])} · exploratory</strong> {e(lead[1])}</p>'
+                if lead
+                else ""
+            )
+            + '<details class="support"><summary>Case changes and resource use</summary><div>'
+            + "<p>The recorded policy result is unchanged.</p>"
+            + _rows(tuple(findings))
+            + '<a href="technical-report.html#case-review">Explore individual cases</a></div></details>'
+        )
     body = (
         f'<header class="masthead">{_BRAND_MARK}InvarLock<span class="family">{e(review.label)}</span></header>'
         + _review_navigation(view, "review.html" if full else "brief.html")
@@ -1169,6 +1197,7 @@ def _client_html(
         + (f'<p class="scope">{content.more}</p>' if content.more else "")
         + "</section>"
         + follow_up
+        + insights
         + supporting
         + '<footer class="identity-block paper">Use the companion package for the original evidence and verification instructions.'
         + identities

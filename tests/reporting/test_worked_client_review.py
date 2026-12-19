@@ -121,6 +121,11 @@ def test_worked_examples_keep_original_evidence_and_populate_the_review(tmp_path
         assert brief_md.count(scenario["next_action"]) == 1
         assert brief_md.count(scenario["decision"]) == 1
         if name == "hosted-pass":
+            for result in (html_brief, full, appendix, brief_md):
+                assert "reverses the observed change from +4 to -14" in result
+                assert "11 of 13 gains" in result and "Latency" in result
+            assert 'href="technical-report.html#case-review"' in html_brief
+            assert 'id="case-review"' in appendix
             assert "<summary>9 matches lost</summary>" in html_brief
             assert "<summary>13 matches gained</summary>" in html_brief
             assert (

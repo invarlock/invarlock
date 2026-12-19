@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import ROUND_HALF_EVEN, Context, Decimal, localcontext
 from fractions import Fraction
 from pathlib import Path
@@ -255,7 +255,7 @@ def _judge_policy_explanation(analysis: dict[str, Any], policy: dict[str, Any]) 
     descriptions = []
     if "minimum_units_not_met" in analysis["reasons"]:
         descriptions.append(
-            f"The complete schedule contains {counts['complete_units']:,} independent units; the policy requires at least {policy['minimum_units']:,}."
+            f"The complete schedule contains {_count_label(counts['complete_units'], 'independent unit')}; the policy requires at least {policy['minimum_units']:,}."
         )
     for gate in analysis["gates"]:
         if gate["decision"] != "insufficient_evidence":
@@ -401,7 +401,7 @@ def _judge_metric(
             neutral=0.0,
             method="Two-sided Hoeffding bound",
             basis=(
-                f"The complete schedule contains {counts['scheduled_cases']:,} cases grouped into {counts['complete_units']:,} independent units, with {counts['repetitions']:,} ratings per side for each case. Repeated ratings are averaged within each case, then cases within each unit; units receive equal weight.",
+                f"The complete schedule contains {_count_label(counts['scheduled_cases'], 'case')} grouped into {_count_label(counts['complete_units'], 'independent unit')}, with {_count_label(counts['repetitions'], 'rating')} per side for each case. Repeated ratings are averaged within each case, then cases within each unit; units receive equal weight.",
                 "Two-sided Hoeffding bounds use the declared score range and the number of independent units. Repetitions and cases within a unit do not add independent units. The paired effect is subject minus baseline in normalized rubric score points, not accuracy percentage points.",
                 f"The declared family error budget is alpha {policy['alpha']}, shared across {policy['comparison_family_size']} interval claims. Each interval receives alpha / family size ({policy['alpha']} / {policy['comparison_family_size']}); family confidence is at least {confidence}% under the declared independence and bounded-score assumptions.",
                 "This concerns expected judge scores on the fixed benchmark. It does not establish representative production performance or the correctness of the judge's ratings.",
@@ -1012,7 +1012,22 @@ def _view(
         ]
     facts.update(comparison.technical)
 
+    from invarlock.report_insights import judge_review
+    from invarlock.report_resources import measured_resources
+
+    cases, guidance = judge_review(
+        plan,
+        policy,
+        analysis,
+        measurements["trials"],
+        {r["id"]: r.get("metadata", {}) for r in runs["baseline"]["records"]},
+    )
+    metric = replace(metric, cases=cases, guidance=guidance)
+    unit_label = (
+        "independent unit" if counts["complete_units"] == 1 else "independent units"
+    )
     view = ReportView(
+        resources=measured_resources(runs["baseline"], runs["subject"]),
         title="InvarLock bounded judge report"
         if metric.required
         else "InvarLock advisory judge report",
@@ -1027,7 +1042,7 @@ def _view(
         ),
         summary=metric.explanation
         + (
-            f" Across {counts['complete_units']:,} complete independent units, the candidate's mean rubric score was {number(float(subject['mean']))}, "
+            f" Across {counts['complete_units']:,} complete {unit_label}, the candidate's mean rubric score was {number(float(subject['mean']))}, "
             f"compared with {number(float(baseline_mean))} for the baseline, "
             f"a change of {number(float(effect['mean']), signed=True)} score points."
             if effect is not None and subject is not None and baseline_mean is not None

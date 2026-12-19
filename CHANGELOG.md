@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Default reports show per-case changes, formatting sensitivity, recurring
+  regressions and evidence gaps. Compare quality with retained latency,
+  memory and token measurements, and filter cases offline in HTML. Client
+  briefs and reviews link to the same findings in the technical appendix.
+
 - Measure lost gate mass and optionally the raw and gate-weighted output
   magnitudes of experts rejected during capacity admission.
 

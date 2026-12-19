@@ -116,6 +116,12 @@ metrics and missing or unsupported values use text without an inferred scale.
 The observed scores and the uncertainty range have different roles: the linked
 checks retain the exact rule that produced the recorded decision.
 
+Open **Case changes and resource use** in the brief or full review for
+exploratory findings. Follow **Explore individual cases** to the technical
+appendix to filter outcomes and inspect [group patterns and measurements](../reference/reports.md#investigate-the-observed-change).
+The new index includes IDs and short grouping labels. Review these before
+sharing, even when scored answer text is omitted.
+
 Unmet checks have suggested follow-up actions, such as resolving missing results,
 reviewing uncertainty or investigating candidate behavior. These suggestions do
 not change the policy, authorize another run or replace the author's next action.

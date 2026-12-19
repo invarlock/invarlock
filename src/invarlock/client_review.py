@@ -169,12 +169,11 @@ def _view(
         from invarlock.report_cases import with_match_changes
 
         manifest, values, signer, _ = _load(evidence)
+        view = captured_view(manifest, values, signer)
         return (
-            with_match_changes(
-                captured_view(manifest, values, signer),
-                values,
-                include_scored_answers=include_scored_answers,
-            ),
+            with_match_changes(view, values, include_scored_answers=True)
+            if include_scored_answers
+            else view,
             "captured",
             sha(canonical_json_bytes(manifest)),
         )

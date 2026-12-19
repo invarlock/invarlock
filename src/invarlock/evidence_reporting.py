@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import math
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
 from pathlib import Path
 from typing import Any, cast
@@ -1427,6 +1427,102 @@ def _render_html(
     )
 
 
+def _native_insights(
+    root: Path,
+    view: ReportView,
+    report: dict[str, Any],
+    observations: list[dict[str, Any]],
+) -> ReportView:
+    """Use only fixed members of the authenticated, materialized snapshot."""
+    from invarlock.report_cases import _literal_cases
+    from invarlock.report_insights import evidence_gaps, review_cases, scored_case
+    from invarlock.report_resources import observed_resources
+
+    def records(path: str) -> dict[str, dict[str, Any]]:
+        data, _ = _load_object_with_bytes(
+            root / path, label="case records", max_bytes=_MAX_REPORT_BYTES
+        )
+        items = data["records"]
+        if not isinstance(items, list) or len(items) != report["record_count"]:
+            raise ValueError("inconsistent record count")
+        by_id = {
+            r["record_id"]: r
+            for r in items
+            if isinstance(r, dict) and isinstance(r.get("record_id"), str)
+        }
+        if len(by_id) != len(items):
+            raise ValueError("case identity unavailable")
+        return by_id
+
+    metric = view.metrics[0]
+    sample = report.get("sample_qualification")
+    guidance: tuple[str, ...] = ()
+    if sample:
+        width = sample["interval_width"]
+        guidance = evidence_gaps(
+            report["record_count"],
+            sample["record_count"]["minimum"],
+            0,
+            width=width["observed"],
+            maximum=width["maximum"],
+            unit=width["unit"].replace("_", " "),
+        )
+    try:
+        pairs = records("records/paired-records.json")
+        rows = [
+            scored_case(
+                k,
+                finite_float(r["baseline"]["score"]),
+                finite_float(r["subject"]["score"]),
+                report["metric"] != "normalized_nll_per_utf8_byte",
+            )
+            for k, r in pairs.items()
+        ]
+        notes: tuple[str, ...] = ("Recorded scores from records/paired-records.json.",)
+        highlight = ""
+        if metric.match_changes:
+            schedule = records("schedule/runtime-behavioral-schedule.json")
+            before, after = (
+                records(f"providers/{side}/runtime-scoring.observation.json")
+                for side in ("baseline", "subject")
+            )
+            text = {}
+            for k, pair in pairs.items():
+                target = schedule[k]["expected_output"]
+                a, b = before[k]["output_text"], after[k]["output_text"]
+                if (
+                    not all(isinstance(v, str) for v in (a, b, target))
+                    or not pair["input_sha256"]
+                    == schedule[k]["input_sha256"]
+                    == before[k]["input_sha256"]
+                    == after[k]["input_sha256"]
+                    or (pair["baseline"]["score"], pair["subject"]["score"])
+                    != (int(a == target), int(b == target))
+                ):
+                    raise ValueError("unreconciled case")
+                text[k] = (target, a, b)
+            rows, notes, highlight = _literal_cases(text, metric.match_changes)
+            if (
+                sum(r.outcome == "Lost" for r in rows) != metric.match_changes.lost
+                or sum(r.outcome == "Gained" for r in rows)
+                != metric.match_changes.gained
+                or sum(r.outcome == "Both matched" for r in rows)
+                != metric.match_changes.both_matched
+            ):
+                raise ValueError("unreconciled tally")
+        cases = review_cases(rows, notes=notes, highlight=highlight)
+    except (ValueError, KeyError, TypeError, EvidenceReportError):
+        cases = None
+        guidance += (
+            "Case detail unavailable. Check the original paired records with the independent verifier.",
+        )
+    return replace(
+        view,
+        metrics=(replace(metric, cases=cases, guidance=guidance),),
+        resources=observed_resources(observations),
+    )
+
+
 def _render_native_evidence(evidence_path: Path) -> tuple[ReportView, str]:
     """Load the signature-authenticated native presentation without mutation."""
     evidence = Path(evidence_path)
@@ -1468,6 +1564,7 @@ def _render_native_evidence(evidence_path: Path) -> tuple[ReportView, str]:
                 context=context,
                 changes=changes,
             )
+            view = _native_insights(snapshot_root, view, report, observations)
             materialized_errors = snapshot.files.materialized_stability_errors(
                 snapshot_root
             )
