@@ -1,6 +1,8 @@
 name: CodeQL Security Analysis
 
 on:
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [ main, staging/next ]
   pull_request:

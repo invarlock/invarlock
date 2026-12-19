@@ -536,6 +536,8 @@ def test_real_capacity_collection_retains_slow_release_cases(tmp_path):
             "@pytest.mark.integration\ndef test_integration(): pass\n"
         ),
         "tests/docs/offline/test_handoff.py": "def test_handoff(): pass\n",
+        "tests/docs/test_hosted_guide_commands.py": "def test_guide(): pass\n",
+        "tests/docs/test_verification_failure_lab.py": "def test_lab(): pass\n",
     }
     for name, contents in files.items():
         path = tmp_path / name
@@ -583,6 +585,8 @@ def test_real_capacity_collection_retains_slow_release_cases(tmp_path):
             "tests/evaluation_comparison/test_default_resource_budget.py::test_default_budget",
             "tests/docs/offline/test_replay.py::test_replay",
             "tests/docs/offline/test_handoff.py::test_handoff",
+            "tests/docs/test_hosted_guide_commands.py::test_guide",
+            "tests/docs/test_verification_failure_lab.py::test_lab",
         },
         "supplement": {
             "tests/test_slow.py::test_slow",
@@ -599,6 +603,7 @@ def test_real_minimum_comparison_groups_retain_integration_marker_policy(tmp_pat
         "tests/integration/test_evaluator_parity.py": "def test_parity(): pass\n",
         "tests/examples/test_priority_workflow_reference.py": "def test_priority(): pass\n",
         "tests/examples/test_captured_reference.py": "def test_captured(): pass\n",
+        "tests/examples/test_live_judge_reference.py": "def test_judge(): pass\n",
     }
     for name, contents in files.items():
         path = tmp_path / name
@@ -655,6 +660,7 @@ def test_real_minimum_comparison_groups_retain_integration_marker_policy(tmp_pat
             selected.extend(inventory)
     assert sorted(selected) == [
         "tests/examples/test_captured_reference.py::test_captured",
+        "tests/examples/test_live_judge_reference.py::test_judge",
         "tests/examples/test_priority_workflow_reference.py::test_priority",
     ]
     assert "tests/integration/test_evaluator_parity.py" in runner.test_selection(
@@ -666,6 +672,7 @@ def test_real_minimum_comparison_groups_retain_integration_marker_policy(tmp_pat
 def test_behavior_runner_propagates_failure_and_selection(monkeypatch, workers):
     def execute(command, *, cwd, env, check):
         assert command[:4] == [sys.executable, "-m", "pytest", "-q"]
+        assert "--durations=20" in command
         assert all(arg in command for arg in runner.test_selection("core"))
         assert ("-n" in command) is bool(workers)
         assert ("--dist=worksteal" in command) is bool(workers)

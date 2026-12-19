@@ -14,14 +14,14 @@ from typer.testing import CliRunner
 
 from invarlock.cli.app import app
 from invarlock.judge_measurements import acceptance, analysis, evidence, workflow
-from tests.judge_measurements.test_contracts import _plan
-from tests.judge_measurements.test_evidence_acceptance import (
+from tests.judge_measurements.support import (
     KEY,
     _json,
     _publish,
     _verifier_key_path,
     _write,
 )
+from tests.judge_measurements.test_contracts import _plan
 from tests.judge_measurements.test_workflow import staged as staged
 
 

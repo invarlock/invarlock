@@ -19,6 +19,8 @@ def test_capacity_partition_preserves_fast_and_supplemental_cases():
         "tests/evaluation_comparison/test_default_resource_budget.py",
         "tests/docs/offline/test_replay.py",
         "tests/docs/offline/test_handoff.py",
+        "tests/docs/test_hosted_guide_commands.py",
+        "tests/docs/test_verification_failure_lab.py",
     }
     capacity = coverage_runner.selection("core-capacity")
     assert set(capacity[:-2]) == paths
@@ -36,6 +38,7 @@ def test_comparison_and_journey_partitions_preserve_all_moved_files():
     assert set(partitions["examples-comparisons"]) == {
         "tests/examples/test_priority_workflow_reference.py",
         "tests/examples/test_captured_reference.py",
+        "tests/examples/test_live_judge_reference.py",
     }
     assert set(partitions["examples-journeys"]) == {
         "tests/examples/test_modelkit_real_journey.py",
@@ -121,7 +124,7 @@ def test_every_workflow_collects_all_required_shards(workflow, job):
 
 @pytest.mark.parametrize("result", ["success", "failure", "cancelled", "skipped", ""])
 @pytest.mark.parametrize(
-    "dependency", ["CHECK_RESULT", "PACKAGE_RESULT", "PARITY_RESULT"]
+    "dependency", ["SMOKE_RESULT", "CHECK_RESULT", "PACKAGE_RESULT", "PARITY_RESULT"]
 )
 def test_required_verification_gate_rejects_every_unsuccessful_dependency(
     result, dependency
@@ -129,6 +132,7 @@ def test_required_verification_gate_rejects_every_unsuccessful_dependency(
     jobs = yaml.safe_load(Path(".github/workflows/ci.yml").read_text())["jobs"]
     gate = jobs["verify-fast"]
     assert set(gate["needs"]) == {
+        "quick-feedback",
         "verify-checks",
         "verify-packages",
         "evaluator-parity",
@@ -141,6 +145,7 @@ def test_required_verification_gate_rejects_every_unsuccessful_dependency(
         if step["name"] == "Require every verification check"
     )
     assert step["env"] == {
+        "SMOKE_RESULT": "${{ needs.quick-feedback.result }}",
         "CHECK_RESULT": "${{ needs.verify-checks.result }}",
         "PACKAGE_RESULT": "${{ needs.verify-packages.result }}",
         "PARITY_RESULT": "${{ needs.evaluator-parity.result }}",

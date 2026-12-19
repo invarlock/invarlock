@@ -13,7 +13,7 @@ from invarlock.judge_measurements.contracts import (
     PLAN_MAX_BYTES,
 )
 from invarlock.judge_measurements.reporting import render_judge_evidence
-from tests.judge_measurements.test_evidence_acceptance import _json, _publish, _write
+from tests.judge_measurements.support import _json, _publish, _write
 
 
 @pytest.mark.parametrize(

@@ -27,7 +27,7 @@ def test_member_escape_or_overlap_rejected(tmp_path, path):
     import json
 
     from invarlock.evidence_sets.contracts import load_index
-    from tests.evidence_sets.test_verification import fixture, write
+    from tests.evidence_sets.support import fixture, write
 
     root, _ = fixture(tmp_path)
     value = json.loads((root / "evidence-set.json").read_text())
@@ -40,7 +40,7 @@ def test_member_escape_or_overlap_rejected(tmp_path, path):
 @pytest.mark.parametrize("filename", ["manifest.json", "envelope.json"])
 def test_ambiguous_root_is_not_an_evidence_set(tmp_path, filename):
     from invarlock.evidence_sets.contracts import load_index, write_evidence_set_index
-    from tests.evidence_sets.test_verification import fixture
+    from tests.evidence_sets.support import fixture
 
     root, _ = fixture(tmp_path)
     (root / filename).write_text("{}")
@@ -53,7 +53,7 @@ def test_ambiguous_root_is_not_an_evidence_set(tmp_path, filename):
 @pytest.mark.parametrize("filename", ["evidence-set.json", "manifest.json"])
 def test_nested_or_ambiguous_child_rejected(tmp_path, filename):
     from invarlock.evidence_sets.contracts import check_statements, load_index
-    from tests.evidence_sets.test_verification import fixture
+    from tests.evidence_sets.support import fixture
 
     root, _ = fixture(tmp_path)
     (root / "judge" / filename).write_text("{}")
@@ -64,7 +64,7 @@ def test_nested_or_ambiguous_child_rejected(tmp_path, filename):
 
 def test_transport_writer_rejects_overlap_and_nonobject(tmp_path):
     from invarlock.evidence_sets.contracts import read_object, write_evidence_set_index
-    from tests.evidence_sets.test_verification import fixture
+    from tests.evidence_sets.support import fixture
 
     root, _ = fixture(tmp_path)
     (root / "judge/manifest.json").write_text("{}")

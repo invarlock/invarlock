@@ -16,17 +16,20 @@ ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "scripts/ci/coverage.coveragerc"
 CORE_PARTITIONS = {
     "core-capacity": (
-        # Separate the two long capacity tests in the initial two-worker split.
+        # Keep the two long capacity tests apart in the initial worker split.
         "tests/evaluation_comparison/test_capacity.py",
         "tests/docs/offline/test_replay.py",
         "tests/evaluation_comparison/test_default_resource_budget.py",
         "tests/docs/offline/test_handoff.py",
+        "tests/docs/test_hosted_guide_commands.py",
+        "tests/docs/test_verification_failure_lab.py",
     ),
 }
 EXAMPLE_PARTITIONS = {
     "examples-comparisons": (
         "tests/examples/test_priority_workflow_reference.py",
         "tests/examples/test_captured_reference.py",
+        "tests/examples/test_live_judge_reference.py",
     ),
     "examples-parity": ("tests/integration/test_evaluator_parity.py",),
     "examples-journeys": (
@@ -84,6 +87,8 @@ SUPPORT_TESTS = (
     "tests/ci/test_coverage_branch_rate.py",
     "tests/ci/test_coverage_files.py",
     "tests/ci/test_coverage_shards.py",
+    "tests/ci/test_installed_parity.py",
+    "tests/ci/test_pr_timings.py",
     "tests/ci/test_public_evidence_audit.py",
     "tests/ci/test_public_text_check.py",
     "tests/ci/test_qualification_precheck.py",
@@ -202,7 +207,7 @@ def test(shard: str, workers: int) -> int:
     arguments = test_selection(shard)
     env = dict(os.environ)
     env["PYTHONPATH"] = os.pathsep.join(str(ROOT / path) for path in ("src", "."))
-    command = [sys.executable, "-m", "pytest", "-q", *arguments]
+    command = [sys.executable, "-m", "pytest", "-q", "--durations=20", *arguments]
     if workers:
         command.extend(["-n", str(workers), "--dist=worksteal"])
     return subprocess.run(command, cwd=ROOT, env=env, check=False).returncode

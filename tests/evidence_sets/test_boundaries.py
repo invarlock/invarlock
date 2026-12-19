@@ -7,7 +7,7 @@ import pytest
 
 from invarlock.evidence_reporting import EvidenceReportError, render_evidence
 from invarlock.evidence_sets import reporting, verification
-from tests.evidence_sets.test_verification import fixture
+from tests.evidence_sets.support import fixture
 
 
 @pytest.mark.parametrize("change", ["statement", "profile", "bindings", "subject"])

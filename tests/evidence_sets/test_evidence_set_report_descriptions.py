@@ -7,7 +7,7 @@ import pytest
 
 from invarlock.evidence_sets import reporting
 from invarlock.report_presentation import decision_label, render_html, render_markdown
-from tests.evidence_sets.test_verification import fixture
+from tests.evidence_sets.support import fixture
 
 
 @pytest.mark.parametrize(

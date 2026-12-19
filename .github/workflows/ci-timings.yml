@@ -1,0 +1,37 @@
+name: Pull request timings
+
+on:
+  push:
+    branches: [staging/next]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  timings:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Use disk-backed temporary storage
+        run: printf 'TMPDIR=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Read recent pull request workflow runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for page in {1..10}; do
+            file="$RUNNER_TEMP/pr-runs-$page.json"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs?event=pull_request&per_page=100&page=$page" \
+              --jq '[.workflow_runs[] | {id, head_sha, name, created_at, updated_at, status, conclusion, run_attempt}]' > "$file"
+            if jq -e 'length < 100' "$file" > /dev/null; then break; fi
+          done
+      - name: Report elapsed time and budget overruns
+        run: |
+          python3 scripts/ci/pr_timings.py --repository-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            "$RUNNER_TEMP"/pr-runs-*.json >> "$GITHUB_STEP_SUMMARY"

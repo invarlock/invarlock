@@ -12,13 +12,13 @@ from invarlock.judge_measurements.evidence import (
     replay_judge_evidence,
 )
 from tests.evaluation_records.test_hosted_service_identity import identity
-from tests.evidence_sets.test_verification import fixture, write
-from tests.judge_measurements import test_analysis, test_evidence_acceptance
+from tests.evidence_sets.support import fixture, write
+from tests.judge_measurements import support as judge
 
 
 @pytest.fixture
 def hosted_runs(monkeypatch):
-    original = test_analysis._runs
+    original = judge._runs
 
     def make_hosted(plan):
         runs = original(plan)
@@ -27,8 +27,7 @@ def hosted_runs(monkeypatch):
             run["service_identity"]["deployment"] = side
         return runs
 
-    monkeypatch.setattr(test_analysis, "_runs", make_hosted)
-    monkeypatch.setattr(test_evidence_acceptance, "_runs", make_hosted)
+    monkeypatch.setattr(judge, "_runs", make_hosted)
 
 
 def test_hosted_set_replays_both_signed_components_with_service_subject(
@@ -104,6 +103,6 @@ def test_signed_hosted_envelope_cannot_name_another_service(tmp_path, hosted_run
     baseline = json.loads((root / "judge/baseline_run.json").read_text())
     envelope["intended_subject"] = evaluated_subject_digest(baseline)
     write(envelope_path, envelope)
-    test_evidence_acceptance._resign(root / "judge")
+    judge._resign(root / "judge")
     with pytest.raises(JudgeEvidenceError, match="intended subject"):
         replay_judge_evidence(root / "judge")

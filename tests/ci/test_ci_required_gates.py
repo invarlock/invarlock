@@ -24,12 +24,30 @@ def _assert_core_wheel_install(job: dict[str, Any]) -> None:
     assert "--no-deps --force-reinstall dist/*.whl" in install
 
 
+def test_required_checks_can_validate_a_merge_group() -> None:
+    for name in ("ci", "repo-hygiene", "docs-ci", "codeql"):
+        workflow = _load(f".github/workflows/{name}.yml")
+        assert "pull_request" in workflow["on"]
+        assert workflow["on"]["merge_group"] == {"types": ["checks_requested"]}
+    jobs = _load(".github/workflows/repo-hygiene.yml")["jobs"]
+    for name in ("no-generated-artifacts", "large-files"):
+        script = jobs[name]["steps"][-1]["run"]
+        assert (
+            "github.event.merge_group.base_sha || github.event.pull_request.base.sha"
+            in script
+        )
+        assert 'test -n "$base"' in script
+        assert 'head="${{ github.sha }}"' in script
+        assert '"$base" "$head"' in script
+
+
 def test_ci_runs_the_repository_gates() -> None:
     workflow = _load(".github/workflows/ci.yml")
     jobs = workflow["jobs"]
 
     assert set(jobs) == {
         "policy-engine-interop",
+        "quick-feedback",
         "verify-fast",
         "verify-checks",
         "verify-packages",
@@ -59,6 +77,14 @@ def test_ci_runs_the_repository_gates() -> None:
     )
 
     fast = jobs["verify-checks"]
+    smoke = jobs["quick-feedback"]
+    _assert_core_wheel_install(smoke)
+    assert "needs" not in smoke and smoke["if"] == fast["if"]
+    assert "PYTHONPATH" not in smoke.get("env", {})
+    assert _step(smoke, "Exercise installed captured evaluation workflows")["run"] == (
+        "python -I examples/captured-results/wheel_smoke.py"
+    )
+    assert "coverage-report-py313.txt" in _step(smoke, "Install dependencies")["run"]
     _assert_core_wheel_install(fast)
     assert _step(fast, "Set up uv")["with"]["version"] == "0.13.4"
     assert _step(fast, "Run repository checks")["run"] == "make verify-checks"
@@ -122,8 +148,11 @@ def test_ci_runs_the_repository_gates() -> None:
         for shard in jobs["coverage-tests"]["strategy"]["matrix"]["shard"]
         if shard != "examples-parity"
     ]
-    assert _step(tests, "Run disjoint minimum-Python tests")["run"] == (
-        "python scripts/ci/coverage_runner.py test ${{ matrix.shard }} --workers 2"
+    workers = "${{ matrix.shard == 'runtime' && 2 || 4 }}"
+    minimum = _step(tests, "Run disjoint minimum-Python tests")
+    assert minimum["env"]["PYTEST_WORKERS"] == workers
+    assert minimum["run"] == (
+        'python scripts/ci/coverage_runner.py test ${{ matrix.shard }} --workers "$PYTEST_WORKERS"'
     )
     coverage_tests = jobs["coverage-tests"]
     _assert_core_wheel_install(coverage_tests)
@@ -140,8 +169,10 @@ def test_ci_runs_the_repository_gates() -> None:
         "support",
         "runtime",
     ]
-    assert _step(coverage_tests, "Collect disjoint test coverage")["run"] == (
-        "make coverage-collect-${{ matrix.shard }} PYTEST_WORKERS=2"
+    measured = _step(coverage_tests, "Collect disjoint test coverage")
+    assert measured["env"]["PYTEST_WORKERS"] == workers
+    assert measured["run"] == (
+        'make coverage-collect-${{ matrix.shard }} PYTEST_WORKERS="$PYTEST_WORKERS"'
     )
 
     coverage = jobs["coverage"]

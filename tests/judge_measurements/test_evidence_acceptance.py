@@ -3,7 +3,6 @@ from __future__ import annotations
 import base64
 import copy
 import hashlib
-import json
 import socket
 from dataclasses import replace
 from pathlib import Path
@@ -16,7 +15,6 @@ from jsonschema import Draft202012Validator, ValidationError
 
 from invarlock import public_contracts
 from invarlock.acceptance_attestation import verify_acceptance_attestation
-from invarlock.engine import evaluated_subject_digest
 from invarlock.judge_measurements import acceptance
 from invarlock.judge_measurements.acceptance import (
     replay_signed_judge_verification_receipt,
@@ -37,102 +35,19 @@ from invarlock.judge_measurements.evidence import (
     replay_judge_evidence,
     signed_envelope_bytes,
 )
-from tests.judge_measurements.test_analysis import _bundle, _retain, _runs
-
-FIXTURES = Path(__file__).parents[1] / "fixtures" / "judge_measurements"
-ACCEPTANCE_FIXTURES = (
-    Path(__file__).parents[1] / "fixtures" / "judge_measurement_acceptance"
+from tests.judge_measurements.support import (
+    ACCEPTANCE_FIXTURES,
+    FIXTURES,
+    KEY,
+    VERIFIER_KEY,
+    _bundle,
+    _json,
+    _publish,
+    _resign,
+    _runs,
+    _verifier_key_path,
+    _write,
 )
-KEY = Ed25519PrivateKey.from_private_bytes(bytes(range(32)))
-VERIFIER_KEY = Ed25519PrivateKey.from_private_bytes(bytes(reversed(range(32))))
-
-
-def _json(path):
-    return json.loads(path.read_text())
-
-
-def _write(path, value):
-    path.write_bytes(canonical_payload(value) + b"\n")
-
-
-def _verifier_key_path(tmp_path):
-    path = tmp_path / "verifier.pem"
-    path.write_bytes(
-        VERIFIER_KEY.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
-    path.chmod(0o600)
-    return path
-
-
-def _publish(
-    tmp_path,
-    *,
-    role="required",
-    baseline=0,
-    subject=1,
-    incomplete=False,
-    signed=True,
-    policy_changes=None,
-):
-    plan, data = _bundle(baseline=baseline, subject=subject)
-    runs = _runs(plan)
-    if incomplete:
-        trial = data["trials"][0]
-        trial["status"] = "incomplete"
-        trial["parse"] = {"status": "invalid", "rating": None, "value": None}
-        response = b'{"rating":"invalid"}'
-        trial["attempts"][0]["response"].update(
-            text=response.decode(), sha256=hashlib.sha256(response).hexdigest()
-        )
-        _retain(data)
-    analysis_policy = _json(FIXTURES / "analysis_policy.json")
-    analysis_policy.update(
-        plan_sha256=measurement_plan_digest(plan),
-        decision_role=role,
-        minimum_units=1,
-        maximum_interval_width="2",
-        allowed_degradation="0",
-    )
-    analysis_policy.update(policy_changes or {})
-    publication = publish_judge_evidence(
-        tmp_path / "evidence",
-        plan=plan,
-        measurements=data,
-        baseline_run=runs[0],
-        subject_run=runs[1],
-        analysis_policy=analysis_policy,
-        signing_key=KEY if signed else None,
-        signer_identity="example-signer" if signed else None,
-    )
-    # Test-owned recipient expectations are supplied separately from the evidence.
-    public_key = KEY.public_key().public_bytes_raw()
-    recipient = {
-        "format": "invarlock/judge-measurement-recipient-policy-v1",
-        "decision_scope": "bounded-judge-fixed-benchmark-v1",
-        "intended_subject": evaluated_subject_digest(runs[1]),
-        "required_metric_name": analysis_policy["metric_name"],
-        "trusted_signer": {
-            "identity": "example-signer",
-            "public_key_sha256": "sha256:" + hashlib.sha256(public_key).hexdigest(),
-        },
-        "bindings": copy.deepcopy(publication.envelope["bindings"]),
-        "required_decision": "pass",
-    }
-    policy_path = tmp_path / "recipient.json"
-    _write(policy_path, recipient)
-    return publication, policy_path
-
-
-def _resign(path):
-    envelope = _json(path / "envelope.json")
-    envelope["signature"] = base64.b64encode(
-        KEY.sign(signed_envelope_bytes(envelope))
-    ).decode()
-    _write(path / "envelope.json", envelope)
 
 
 def test_signed_evidence_is_independently_replayed_and_accepted_offline(

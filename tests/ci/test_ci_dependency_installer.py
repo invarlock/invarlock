@@ -69,10 +69,19 @@ def test_standard_setup_preserves_pins_bytecode_and_selected_python(name):
                 )
                 assert " -r requirements/workflows/" in line
     install = next(step for step in steps if step["name"] == "Install dependencies")
-    assert install["run"].splitlines()[0] == (
-        "python scripts/security/build_hardened_accelerate_wheel.py bootstrap"
-    )
-    assert "--find-links runtime/wheels" in install["run"]
+    if name in {"evaluator-parity", "minimum-python-parity"}:
+        tag = "312" if name.startswith("minimum") else "313"
+        assert f"--tools requirements/workflows/ci-hf-py{tag}.txt" in install["run"]
+        assert (
+            f"-r requirements/workflows/release-install-py{tag}.txt" in install["run"]
+        )
+        assert '-r "$RUNNER_TEMP/parity-tools.txt"' in install["run"]
+        assert "python -m pip check" in install["run"]
+    else:
+        assert install["run"].splitlines()[0] == (
+            "python scripts/security/build_hardened_accelerate_wheel.py bootstrap"
+        )
+        assert "--find-links runtime/wheels" in install["run"]
     assert "python -m build --wheel --no-isolation" in install["run"]
     assert (
         "python -m pip install --no-deps --force-reinstall dist/*.whl" in install["run"]

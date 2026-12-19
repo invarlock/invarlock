@@ -8,7 +8,7 @@ import pytest
 
 from invarlock.judge_measurements.analysis import JudgeAnalysisPolicy
 from tests._policy_boundary_support import check_boundaries
-from tests.judge_measurements.test_analysis import _analyze, _bundle, _retain
+from tests.judge_measurements.support import _analyze, _bundle, _retain
 
 
 @pytest.mark.parametrize("direction", ["higher", "lower"])

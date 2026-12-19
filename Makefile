@@ -283,6 +283,8 @@ coverage-maintenance:  ## Measure maintained repository checks and security tool
 		tests/ci/test_coverage_branch_rate.py \
 		tests/ci/test_coverage_files.py \
 		tests/ci/test_coverage_shards.py \
+		tests/ci/test_installed_parity.py \
+		tests/ci/test_pr_timings.py \
 		tests/ci/test_public_evidence_audit.py \
 		tests/ci/test_public_text_check.py \
 		tests/judge_measurements/test_statistics_calibration.py \

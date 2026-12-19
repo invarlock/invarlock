@@ -8,10 +8,11 @@ Workflow YAML is linted with `make workflow-lint`.
 - `ci.yml` runs repository checks, the Python 3.12 suite, Python 3.13 coverage,
   manual full verification, distribution checks, and the tag supply-chain
   backstop. Its `verify-checks` job runs `make verify-checks`, downloads a
-  checksum-pinned KitOps executable, exercises installed package journeys and
-  checks signed verification at full capacity. Separate coverage jobs run
-  disjoint test groups, while `verify-fast` aggregates the repository, package,
-  and evaluator gates. The required `coverage` job accepts only complete,
+  checksum-pinned KitOps executable and checks signed verification at full
+  capacity. The installed wheel smoke job exercises evaluation, verification,
+  reports and rejection independently while coverage jobs run disjoint test
+  groups. `verify-fast` requires the smoke, repository, package and evaluator
+  checks to pass. The required `coverage` job accepts only complete,
   successful measurements from the same source and enforces every coverage
   threshold. Each domain loads the combined data once for its individual file
   checks. The six reports can run concurrently when Make supports grouped
@@ -34,11 +35,32 @@ Workflow YAML is linted with `make workflow-lint`.
   changes that can affect these journeys, or by explicit dispatch.
 - The Python 3.12 and 3.13 parity jobs in [CI](workflows/ci.yml) check all 114
   combinations of evaluator, scorer and import route against installed wheels.
-  Full verification and release validation also replay the retained campaigns.
+  Each interpreter uses four disjoint groups with fresh recipients. The gate
+  matches each group's JUnit output against the expected cases and rejects
+  skips, duplicates and missing results. Full verification and release
+  validation run the entire grid and replay the retained campaigns.
 
 If a job caches Python dependencies, include every workflow lockfile it
 installs in `cache-dependency-path`. Update that list when adding an
 installation step or locked environment.
+
+## Feedback time
+
+[Pull request timings](workflows/ci-timings.yml) runs after a push to
+`staging/next` or on manual dispatch. The job summary covers up to 100 recent
+successful PR heads from the latest 1,000 PR workflow runs. It measures elapsed time
+from first creation to last update, including retries and optional workflows
+that ran. The median, nearest-rank p95 and maximum use complete successes.
+The summary counts other outcomes and main-branch heads separately. The
+main branch guard also runs on PR edits, which can occur after testing ends.
+Warnings flag p95 above three minutes and any success over five minutes.
+The summary links to each overrun's last workflow. These warnings leave all
+checks running. An early smoke result cannot satisfy the other gates.
+
+If a merge queue is enabled, CI, documentation, repository hygiene and
+CodeQL also run on the proposed merge group. The hygiene checks compare
+the group's base with its integration revision. Queue configuration is a
+separate repository setting.
 
 ## Documentation
 

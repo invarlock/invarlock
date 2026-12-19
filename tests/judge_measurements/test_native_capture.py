@@ -164,8 +164,7 @@ def _publication(tmp_path, *, observations=()):
     from invarlock.judge_measurements.evidence import publish_judge_evidence
     from invarlock.judge_measurements.native_capture import validate_native_capture
     from invarlock.judge_measurements.native_recipe import finalize_native_plan
-    from tests.judge_measurements.test_analysis import _bundle, _retain
-    from tests.judge_measurements.test_evidence_acceptance import KEY
+    from tests.judge_measurements.support import KEY, _bundle, _retain
 
     capture = _capture(tmp_path, observations=observations)
     baseline, subject = validate_native_capture(capture)
@@ -215,7 +214,7 @@ def test_native_publication_replay_and_receipt_retain_capture(tmp_path, monkeypa
         replay_judge_evidence,
     )
     from invarlock.judge_measurements.reporting import _snapshot
-    from tests.judge_measurements.test_evidence_acceptance import _write
+    from tests.judge_measurements.support import _write
 
     publication = _publication(tmp_path)
     recipient = {
@@ -250,7 +249,7 @@ def test_native_publication_replay_and_receipt_retain_capture(tmp_path, monkeypa
         verify_signed_judge_verification_receipt,
         write_signed_judge_verification_receipt,
     )
-    from tests.judge_measurements.test_evidence_acceptance import _verifier_key_path
+    from tests.judge_measurements.support import _verifier_key_path
 
     receipt_path = tmp_path / "receipt.json"
     fingerprint = write_signed_judge_verification_receipt(
@@ -278,7 +277,7 @@ def test_native_capture_cannot_be_stripped_or_replaced(tmp_path):
         JudgeEvidenceError,
         replay_judge_evidence,
     )
-    from tests.judge_measurements.test_evidence_acceptance import _write
+    from tests.judge_measurements.support import _write
 
     publication = _publication(tmp_path)
     capture_path = publication.path / "native_capture.json"
@@ -297,7 +296,7 @@ def test_native_replay_rejects_resigned_tampered_capture(tmp_path):
         object_sha256,
         replay_judge_evidence,
     )
-    from tests.judge_measurements.test_evidence_acceptance import _write
+    from tests.judge_measurements.support import _write
 
     publication = _publication(tmp_path)
     path = publication.path / "native_capture.json"
@@ -345,7 +344,7 @@ def test_native_capture_rejects_changed_analysis_choices(tmp_path, artifact):
         object_sha256,
         replay_judge_evidence,
     )
-    from tests.judge_measurements.test_evidence_acceptance import _write
+    from tests.judge_measurements.support import _write
 
     publication = _publication(tmp_path)
     path = publication.path / artifact
