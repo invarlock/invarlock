@@ -58,6 +58,12 @@ result. The point is the observed change, the solid bar is the interval and the
 vertical markers locate the limit and, where defined, no change. Read the
 numbers when markers overlap. For loss ratios, 1.05 means a 5% increase in
 loss. The distance between percentage changes is in percentage points (pp).
+A loss ratio of `1.0004` means the candidate loss increased by 0.04%.
+Reports keep extra digits when rounding would turn a ratio into `1`
+or make two different loss values look equal. This also applies to
+the separate perplexity comparison when available. Only the loss
+ratio enters the change check.
+
 A margin describes only that bound check. An unresolved check, unavailable
 threshold or ambiguous rounding leaves the detailed checks as the reference.
 

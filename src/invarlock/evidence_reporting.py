@@ -1221,13 +1221,19 @@ def _report_view(
             notes.extend(
                 (
                     "Baseline perplexity: "
-                    + number(measurement["baseline_perplexity"])
+                    + number(
+                        measurement["baseline_perplexity"],
+                        distinct_from=measurement["subject_perplexity"],
+                    )
                     + ".",
                     "Candidate perplexity: "
-                    + number(measurement["subject_perplexity"])
+                    + number(
+                        measurement["subject_perplexity"],
+                        distinct_from=measurement["baseline_perplexity"],
+                    )
                     + ".",
                     "Perplexity ratio: "
-                    + number(measurement["ratio"])
+                    + number(measurement["ratio"], distinct_from=1)
                     + ". These derived values do not affect acceptance.",
                 )
             )
@@ -1292,9 +1298,21 @@ def _report_view(
         ),
         scope="All paired records",
         decision=report["verdict"],
-        baseline=number(report["baseline"]["mean_score"] * value_scale) + suffix,
-        candidate=number(report["subject"]["mean_score"] * value_scale) + suffix,
-        change=number(comparison["value"], signed=not ratio) + " " + unit,
+        baseline=number(
+            report["baseline"]["mean_score"] * value_scale,
+            distinct_from=report["subject"]["mean_score"] if ratio else None,
+        )
+        + suffix,
+        candidate=number(
+            report["subject"]["mean_score"] * value_scale,
+            distinct_from=report["baseline"]["mean_score"] if ratio else None,
+        )
+        + suffix,
+        change=number(
+            comparison["value"], signed=not ratio, distinct_from=1 if ratio else None
+        )
+        + " "
+        + unit,
         count=f"{report['record_count']:,}",
         baseline_detail=f"{baseline_matches:,} of {report['record_count']:,} matched"
         if baseline_matches is not None
@@ -1327,7 +1345,7 @@ def _report_view(
             f" Across {metric.count} paired records, the candidate scored {metric.candidate}, "
             f"compared with {metric.baseline} for the baseline, "
             + (
-                f"a candidate-to-baseline ratio of {number(comparison['value'])}."
+                f"a candidate-to-baseline ratio of {number(comparison['value'], distinct_from=1)}."
                 if ratio
                 else f"a change of {metric.change}."
             )
