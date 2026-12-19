@@ -39,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Preserve the local answer capture error when the pipeline process group
+  exits during cleanup. Report permission failures if the group still
+  exists or its exit cannot be confirmed.
+
 - Correct inflated population variance, sample variance and standard
   deviation for closely spaced values in the scalar variance diagnostic.
 
