@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Report finite scalar variances even when squaring a deviation or adding
+  the squared deviations would overflow. Identify which variance is too
+  large if the final result cannot be represented.
+
 - Correct inflated population variance, sample variance and standard
   deviation for closely spaced values in the scalar variance diagnostic.
 
