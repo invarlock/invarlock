@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Mapping
+from typing import Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -79,6 +80,64 @@ def test_rmt_observation_matches_identity_covariance_and_excludes_constant() -> 
     assert result["fraction_above_upper_edge"] == 0.0
 
 
+@pytest.mark.parametrize("method", ["covariance", "smaller_gram"])
+@pytest.mark.parametrize("constant", [0.1, 1e308])
+def test_rmt_rejects_all_constant_columns(
+    method: Literal["covariance", "smaller_gram"], constant: float
+) -> None:
+    with pytest.raises(DiagnosticInputError, match="no varying feature"):
+        rmt_observation(np.full((3, 12), constant), method=method)
+
+
+@pytest.mark.parametrize("method", ["covariance", "smaller_gram"])
+@pytest.mark.parametrize("constant", [0.1, 1e308])
+def test_constant_columns_cannot_create_a_spike_or_inflate_the_gram_budget(
+    method: Literal["covariance", "smaller_gram"], constant: float
+) -> None:
+    constants = np.full((3, 12), constant)
+    samples = np.column_stack(([-1.0, 0.0, 1.0], constants))
+    result = rmt_observation(samples, method=method, max_gram_bytes=8)
+    assert result["feature_count"] == 13
+    assert result["constant_feature_count"] == 12
+    assert result["varying_feature_count"] == 1
+    assert result["empirical_eigenvalue_max"] == pytest.approx(1.0)
+    assert result["eigenvalues_above_upper_edge"] == 0
+
+
+@pytest.mark.parametrize("method", ["covariance", "smaller_gram"])
+def test_rmt_does_not_drop_a_small_difference(
+    method: Literal["covariance", "smaller_gram"],
+) -> None:
+    column = np.array([-1.0, 0.0, 1.0])
+    adjacent = [0.1, 0.1, np.nextafter(0.1, 1.0)]
+    result = rmt_observation(np.column_stack((column, adjacent)), method=method)
+    assert result["varying_feature_count"] == 2
+    with pytest.raises(
+        DiagnosticInputError, match="normalization is not representable"
+    ):
+        rmt_observation(np.column_stack((column, column * 1e-200)), method=method)
+
+
+@pytest.mark.parametrize("writable", [False, True])
+@pytest.mark.parametrize("step", [1, 2])
+def test_rmt_preserves_original_values_and_digest(writable: bool, step: int) -> None:
+    backing = np.arange(36, dtype=np.float64).reshape(3, 12)
+    backing[:, 2] = 0.1
+    original = backing.copy()
+    samples = backing[:, ::step]
+    samples.flags.writeable = writable
+    digest = variance_observation(original[:, ::step])["input_sha256"]
+
+    result = rmt_observation(samples, method="smaller_gram")
+    assert result["gram_dimension"] == 3
+    assert result["input_sha256"] == digest
+    np.testing.assert_array_equal(backing, original)
+    with pytest.raises(DiagnosticInputError, match="Gram matrix"):
+        rmt_observation(samples, max_gram_bytes=1)
+    np.testing.assert_array_equal(backing, original)
+    assert samples.flags.writeable == writable
+
+
 def test_rmt_observation_describes_correlated_spike_without_a_verdict() -> None:
     column = np.tile(np.array([-1.0, 1.0]), 50)
     samples = np.column_stack([column, column])
@@ -104,6 +163,22 @@ def test_variance_observation_matches_population_and_sample_definitions() -> Non
     assert result["population_variance"] == pytest.approx(1.25)
     assert result["population_standard_deviation"] == pytest.approx(math.sqrt(1.25))
     assert result["sample_variance"] == pytest.approx(5.0 / 3.0)
+
+
+@pytest.mark.parametrize("value", [0.1, 1e308])
+def test_constant_variance_is_exact_even_when_the_sum_rounds_or_overflows(
+    value: float,
+) -> None:
+    result = variance_observation([value] * 3)
+    assert result["mean"] == result["minimum"] == result["maximum"] == value
+    assert result["population_variance"] == result["sample_variance"] == 0.0
+    assert result["population_standard_deviation"] == 0.0
+
+
+def test_constant_signed_zero_preserves_the_mean_in_canonical_json() -> None:
+    result = variance_observation([-0.0, 0.0, -0.0])
+    assert b'"mean":0.0,' in canonical_observation_bytes(result)
+    assert result["population_variance"] == 0.0
 
 
 def test_variance_singleton_has_no_sample_variance() -> None:

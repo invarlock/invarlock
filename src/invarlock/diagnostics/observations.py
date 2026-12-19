@@ -286,16 +286,21 @@ def rmt_observation(
     sample_count, feature_count = (int(value) for value in matrix.shape)
     if sample_count < 2:
         raise DiagnosticInputError("RMT input requires at least two sample rows")
-    with np.errstate(over="ignore", invalid="ignore"):
-        centered = matrix - np.mean(matrix, axis=0, dtype=np.float64)
-        scales = np.sqrt(np.mean(centered * centered, axis=0, dtype=np.float64))
-    if not bool(np.isfinite(centered).all()) or not bool(np.isfinite(scales).all()):
-        raise DiagnosticInputError("RMT normalization is not representable as float64")
-    varying = scales > 0.0
+    # Rounding the mean of identical values can produce a nonzero deviation.
+    varying = np.min(matrix, axis=0) != np.max(matrix, axis=0)
     varying_count = int(np.count_nonzero(varying))
     if varying_count == 0:
         raise DiagnosticInputError("RMT input has no varying feature columns")
-    standardized = centered[:, varying] / scales[varying]
+    # Hash the private float64 copy before using it as the centering workspace.
+    input_sha256 = _input_sha256(matrix)
+    # Keep large constants from overflowing the column sums.
+    matrix[:, ~varying] = 0.0
+    with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+        matrix -= np.mean(matrix, axis=0, dtype=np.float64)
+        scales = np.sqrt(np.mean(matrix * matrix, axis=0, dtype=np.float64))
+    scales = scales[varying]
+    if not np.isfinite(scales).all() or np.any(scales == 0.0):
+        raise DiagnosticInputError("RMT normalization is not representable as float64")
     use_dual = method == "smaller_gram" and varying_count > sample_count
     gram_dimension = sample_count if use_dual else varying_count
     gram_bytes = gram_dimension * gram_dimension * np.dtype(np.float64).itemsize
@@ -305,6 +310,8 @@ def rmt_observation(
             f"max_gram_bytes={max_gram_bytes}; select smaller_gram, a smaller "
             "input, or an explicit larger budget"
         )
+    standardized = matrix[:, varying]
+    standardized /= scales
     with np.errstate(over="ignore", invalid="ignore"):
         covariance = (
             standardized @ standardized.T if use_dual else standardized.T @ standardized
@@ -334,7 +341,7 @@ def rmt_observation(
         "kind": "rmt",
         "status": "observation",
         "method": "column_standardized_covariance_eigh",
-        "input_sha256": _input_sha256(matrix),
+        "input_sha256": input_sha256,
         "sample_count": sample_count,
         "feature_count": feature_count,
         "varying_feature_count": varying_count,
@@ -381,12 +388,18 @@ def variance_observation(values: object) -> VarianceObservation:
         raise DiagnosticInputError("variance input must have at least one dimension")
     flattened = array.reshape(-1)
     count = int(flattened.size)
-    with np.errstate(over="ignore", invalid="ignore"):
-        mean_value = np.mean(flattened, dtype=np.float64)
-    mean = _finite_float(mean_value, label="mean")
-    with np.errstate(over="ignore", invalid="ignore"):
-        centered = flattened - mean
-        squared_sum = np.dot(centered, centered)
+    minimum = _finite_float(np.min(flattened), label="minimum")
+    maximum = _finite_float(np.max(flattened), label="maximum")
+    if minimum == maximum:
+        mean = minimum if minimum != 0.0 else 0.0
+        squared_sum = 0.0
+    else:
+        with np.errstate(over="ignore", invalid="ignore"):
+            mean_value = np.mean(flattened, dtype=np.float64)
+        mean = _finite_float(mean_value, label="mean")
+        with np.errstate(over="ignore", invalid="ignore"):
+            centered = flattened - mean
+            squared_sum = np.dot(centered, centered)
     population_variance = _finite_float(
         squared_sum / float(count), label="population variance"
     )
@@ -404,8 +417,8 @@ def variance_observation(values: object) -> VarianceObservation:
         "shape": [int(value) for value in array.shape],
         "count": count,
         "mean": mean,
-        "minimum": _finite_float(np.min(flattened), label="minimum"),
-        "maximum": _finite_float(np.max(flattened), label="maximum"),
+        "minimum": minimum,
+        "maximum": maximum,
         "population_variance": population_variance,
         "population_standard_deviation": _finite_float(
             math.sqrt(population_variance), label="population standard deviation"
