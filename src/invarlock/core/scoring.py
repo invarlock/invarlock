@@ -166,7 +166,17 @@ def score(
     kind: str, expected: Any, output: Any, configuration: dict[str, Any] | None = None
 ) -> float:
     """Return one bounded score; invalid references fail, invalid answers score zero."""
-    configuration = configuration or {}
+    return agreement(kind, expected, output, configuration or {})
+
+
+def agreement(
+    kind: str, expected: Any, output: Any, configuration: dict[str, Any]
+) -> float:
+    """Pure built-in agreement on one reference and one retained value.
+
+    Shared by scoring and descriptive tallies. No registry, extensions, execution
+    provider, thresholds, aggregation or policy decision are involved.
+    """
     validate_configuration(kind, configuration)
     if kind == "numeric_tolerance":
         try:
@@ -211,11 +221,21 @@ def score(
         matches = 0
         for pointer, field_target in zip(configuration["fields"], targets, strict=True):
             try:
-                matches += canonical_json_bytes(
-                    _pointer(structured_output, pointer)
-                ) == canonical_json_bytes(field_target)
+                answer = _pointer(structured_output, pointer)
             except (KeyError, IndexError, TypeError):
-                pass
+                continue
+            # A JSON escape can parse into a lone surrogate. Keep failures of
+            # the reference separate from an unencodable answer field.
+            try:
+                target_bytes = canonical_json_bytes(field_target)
+            except (ValueError, TypeError, OverflowError, RecursionError) as exc:
+                raise InvalidScoringReference(
+                    "JSON reference field must be a valid finite JSON value"
+                ) from exc
+            try:
+                matches += canonical_json_bytes(answer) == target_bytes
+            except (ValueError, TypeError, OverflowError, RecursionError):
+                continue
         return matches / len(targets)
     target = _text(expected)
     if not isinstance(output, str):

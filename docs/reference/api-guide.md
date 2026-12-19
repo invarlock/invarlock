@@ -226,6 +226,33 @@ deterministic or captured v2 packs and `verify_judge_evidence_with_policy` for
 judge evidence. The CLI dispatches both through `invarlock verify` with the
 corresponding recipient trust inputs.
 
+### Inspect one case and export all outcomes
+
+Report objects expose `insights` without extra configuration. Each access
+returns a fresh dictionary of descriptive results. To save the same JSON,
+supply a new path outside the evidence directory.
+
+```python
+from pathlib import Path
+
+from invarlock.engine import render_evidence
+
+report = render_evidence(
+    Path("demo/artifacts/evidence"),
+    case_ids=("case-0",),
+    insights_path=Path("findings.json"),
+)
+findings = report.insights
+for pick in findings["retest"]:
+    print(pick["id"], pick["reason"])
+```
+
+This example uses the [local starter](../user-guide/captured-results.md#try-the-local-example).
+The `metrics` list includes outcomes under `cases` for every available pair,
+including cases outside the HTML preview. The `resources` list describes
+comparable measurements and coverage. These data are for exploration.
+Use the verifier and its receipt for acceptance.
+
 ## External evaluator qualification
 
 The stable SDK accepts a normalized export from any open or proprietary
@@ -342,6 +369,7 @@ def render_evidence(
     explain: bool = False,
     markdown_path: Path | None = None,
     junit_path: Path | None = None,
+    insights_path: Path | None = None,
     case_ids: tuple[str, ...] = (),
 ) -> EvidenceReportV2: ...
 ```
