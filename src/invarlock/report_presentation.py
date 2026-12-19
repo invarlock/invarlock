@@ -732,19 +732,16 @@ def _interval(view: IntervalView) -> str:
             if stack_labels
             else annotation(view.threshold, limit, "limit-label")
         )
-    bounds = []
-    endpoints = f"{view.display(view.lower)} to {view.display(view.upper)}"
     if stack_labels:
+        endpoints = f"{view.display(view.lower)} to {view.display(view.upper)}"
         annotations.append(
             f'<div class="bound-label">Interval {escape(endpoints)}</div>'
         )
+        bounds = ""
     else:
-        bounds.extend(
-            (
-                annotation(view.lower, view.display(view.lower), "bound-label"),
-                annotation(view.upper, view.display(view.upper), "bound-label"),
-            )
-        )
+        bounds = annotation(
+            view.lower, view.display(view.lower), "bound-label"
+        ) + annotation(view.upper, view.display(view.upper), "bound-label")
     return (
         '<figure class="interval"><div class="chart-annotations" aria-hidden="true">'
         + "".join(annotations)
@@ -756,7 +753,7 @@ def _interval(view: IntervalView) -> str:
         + f'<line class="range" x1="{x(view.lower):.2f}" x2="{x(view.upper):.2f}" y1="38" y2="38"/>'
         + f'<circle class="estimate" cx="{x(view.estimate):.2f}" cy="38" r="6"/>'
         + '</svg><div class="interval-bounds" aria-hidden="true">'
-        + "".join(bounds)
+        + bounds
         + '</div></div><div class="axis-labels" aria-hidden="true">'
         + "".join(labels)
         + "</div>"
