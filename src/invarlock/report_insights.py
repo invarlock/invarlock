@@ -7,10 +7,11 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from itertools import combinations
-from typing import Any, NamedTuple
+from typing import Any
 
 from invarlock.report_analysis import (
     SOURCE_FIELDS,
+    Case,
     concentration,
     coverage_notes,
     rate_range,
@@ -47,16 +48,6 @@ DIMENSIONS = (
     "channel",
     "segment",
 )
-
-
-class Case(NamedTuple):
-    key: str
-    outcome: str
-    baseline: str
-    candidate: str
-    detail: str = ""
-    delta: float | None = None
-    output: OutputDiff | None = None
 
 
 @dataclass(frozen=True)

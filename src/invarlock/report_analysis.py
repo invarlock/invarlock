@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from typing import TYPE_CHECKING, Any
+from typing import Any, NamedTuple
 
-if TYPE_CHECKING:
-    from invarlock.report_insights import Case
+from invarlock.report_outputs import OutputDiff
 
 SOURCE_FIELDS = (
     "source_cluster_id",
@@ -17,6 +16,16 @@ SOURCE_FIELDS = (
     "document_id",
 )
 LOSS = {"Lost", "Regressed"}
+
+
+class Case(NamedTuple):
+    key: str
+    outcome: str
+    baseline: str
+    candidate: str
+    detail: str = ""
+    delta: float | None = None
+    output: OutputDiff | None = None
 
 
 def rate_range(lost: int, total: int) -> tuple[float, float]:
