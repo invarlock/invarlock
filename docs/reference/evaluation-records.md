@@ -351,6 +351,10 @@ regression and maximum interval width; NLL replaces maximum regression with
 `ratio_max`. Optional absolute limits on the subject mean are
 `subject_minimum` and `subject_maximum`.
 
+Every field in a slice's `where` object must match the record metadata.
+See [joint slices](../user-guide/captured-results.md#catch-regressions-with-joint-slices)
+for an example where each individual breakdown passes despite two subgroup losses.
+
 Built-in captured kinds are `exact_match`, `normalized_match`,
 `numeric_tolerance`, `json_exact`, `json_fields`, `token_f1`, and
 `normalized_nll_per_utf8_byte`. Exact match and normalized NLL share native
