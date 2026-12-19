@@ -16,7 +16,7 @@ from invarlock.filesystem import atomic_file
 from tests.evidence_packs.test_evidence_reporting import _evidence, _report
 
 
-def _nll_report() -> dict[str, object]:
+def _nll_report(*, subject: float = 1.05, maximum: float = 1.1) -> dict[str, object]:
     return build_comparison_report(
         comparison_id="model-comparison",
         paired_records={
@@ -27,12 +27,12 @@ def _nll_report() -> dict[str, object]:
                 {
                     "record_id": "one",
                     "baseline": {"score": 1.0},
-                    "subject": {"score": 1.05},
+                    "subject": {"score": subject},
                 },
                 {
                     "record_id": "two",
                     "baseline": {"score": 1.0},
-                    "subject": {"score": 1.05},
+                    "subject": {"score": subject},
                 },
             ],
             "derived_measurements": {
@@ -46,7 +46,7 @@ def _nll_report() -> dict[str, object]:
         },
         policy={
             "resolved_policy": {
-                "metrics": {"normalized_nll_per_utf8_byte": {"ratio_max": 1.1}}
+                "metrics": {"normalized_nll_per_utf8_byte": {"ratio_max": maximum}}
             }
         },
         policy_digest="sha256:" + "a" * 64,
@@ -816,3 +816,29 @@ def test_side_accuracy_replay_rejects_every_untrusted_surface(
             metric="exact_match",
             side_means={"baseline": 1.0, "subject": 1.0},
         )
+
+
+def test_native_tiny_ratio_keeps_loss_and_perplexity_distinct_from_one():
+    report = _nll_report(subject=1.0004, maximum=1.0)
+    assert report["verdict"] == "fail"
+    report["derived_measurements"]["perplexity_ratio"] = {
+        "status": "available",
+        "basis": "authenticated_target_likelihood",
+        "method": "target_token_weighted_perplexity_ratio_v1",
+        "tokenizer_metadata_sha256": "b" * 64,
+        "target_token_count": 2,
+        "baseline_perplexity": math.exp(1),
+        "subject_perplexity": math.exp(1.0004),
+        "ratio": math.exp(1.0004 - 1),
+    }
+    closed = reporting._closed_comparison_report(report)
+    view = reporting._report_view(closed, evidence_signer="example", observations=[])
+    assert "a candidate-to-baseline ratio of 1.0004." in view.summary
+    assert view.metrics[0].change == "1.0004 ratio"
+    assert view.metrics[0].candidate == "1.0004 nats / byte"
+    for renderer in (reporting._render_markdown, reporting._render_html):
+        rendered = renderer(
+            closed, explain=False, evidence_signer="example", observations=[]
+        )
+        assert "Perplexity ratio: 1.0004" in rendered
+        assert "These derived values do not affect acceptance" in rendered

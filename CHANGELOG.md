@@ -53,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep small changes in loss and perplexity visible when rounding a ratio
+  would suggest no change. Fix an HTML chart failure for very small limits.
+
 - Correct the mean in a scalar variance summary when rounding puts it
   outside the range of nearly equal values.
 

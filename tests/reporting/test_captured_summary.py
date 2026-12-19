@@ -388,3 +388,26 @@ def test_scalar_opening_respects_direction_and_does_not_call_every_failure_a_los
     assert ("outside the range" in opening) != within
     assert "loss" not in opening
     assert "The policy was not met" not in opening
+
+
+@pytest.mark.parametrize("ratio", [0.99999, 1.0, 1.0004, 1.0000000000000002])
+def test_captured_tiny_ratio_preserves_change_and_interval(ratio):
+    from invarlock.report_presentation import render_html, render_markdown
+    from tests.evaluation_comparison.test_likelihood import policy, row, run
+
+    configured = policy()
+    configured["metrics"][0]["ratio_max"] = 1.0
+    snapshot = build_pack(run([row()]), run([row(logprob=-4 * ratio)]), configured)
+    comparison = pack_json(snapshot, "report")
+    before = deepcopy(comparison)
+    view = record_reporting._view(comparison, snapshot)
+    metric = view.metrics[0]
+    text = "1" if ratio == 1 else str(ratio)
+    assert metric.decision == ("pass" if ratio <= 1 else "regression")
+    assert metric.change == text + " ratio"
+    assert (metric.baseline == metric.candidate) == (ratio == 1)
+    assert f"candidate-to-baseline ratio of {text}." in view.summary
+    assert f"ratio runs from {text} to {text}." in view.summary
+    assert f"[{text}, {text}] ratio." in render_markdown(view)
+    assert f"Estimate {text} ratio." in render_html(view)
+    assert comparison == before

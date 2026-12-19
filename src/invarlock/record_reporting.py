@@ -883,13 +883,27 @@ def _metric_views(
                 decision=m["decision"],
                 baseline="Unavailable"
                 if m["baseline_mean"] is None
-                else number(m["baseline_mean"] * scale) + suffix,
+                else number(
+                    m["baseline_mean"] * scale,
+                    distinct_from=m["subject_mean"] if likelihood else None,
+                )
+                + suffix,
                 candidate="Unavailable"
                 if m["subject_mean"] is None
-                else number(m["subject_mean"] * scale) + suffix,
+                else number(
+                    m["subject_mean"] * scale,
+                    distinct_from=m["baseline_mean"] if likelihood else None,
+                )
+                + suffix,
                 change="Unavailable"
                 if change is None
-                else number(change * scale, signed=not likelihood) + " " + unit,
+                else number(
+                    change * scale,
+                    signed=not likelihood,
+                    distinct_from=1 if likelihood else None,
+                )
+                + " "
+                + unit,
                 count=f"{complete:,}",
                 count_label="Usable pairs",
                 baseline_detail=f"{counts[0]:,} of {m['count']:,} matched"
@@ -1061,7 +1075,7 @@ def _captured_summary(
                     if recorded is not None
                     else cast(IntervalView, metric.interval).estimate
                 )
-                sentence += f", giving a candidate-to-baseline ratio of {number(ratio)}"
+                sentence += f", giving a candidate-to-baseline ratio of {number(ratio, distinct_from=1)}"
             else:
                 sentence += f", a change of {metric.change}"
         parts.append(sentence + ".")
@@ -1092,7 +1106,7 @@ def _captured_summary(
                 else "The uncertainty interval"
             )
             + f" for the {'ratio' if likelihood else 'change'} runs from "
-            f"{number(interval.lower)} to {number(interval.upper)}"
+            f"{interval.display(interval.lower)} to {interval.display(interval.upper)}"
             + ("." if likelihood else f" {interval.unit}.")
         )
     elif metric.change == "Unavailable":
