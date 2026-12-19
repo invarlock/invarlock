@@ -391,9 +391,29 @@ def test_canonical_observation_bytes_are_ready_for_evidence_input() -> None:
     assert b" " not in encoded
 
 
-def test_unrepresentable_variance_fails_instead_of_emitting_infinity() -> None:
-    with pytest.raises(DiagnosticInputError, match="not representable"):
-        variance_observation([1e308, -1e308])
+@pytest.mark.parametrize(
+    "values",
+    [
+        [1e308, -1e308],
+        [1e308, math.nextafter(1e308, 0.0)],
+        [1e308, 1e308, 0.0],
+        [-1e308, -1e308, 0.0],
+        [1e308, 1e308, -1e308, -1e308],
+    ],
+)
+def test_unrepresentable_population_variance_with_finite_mean(
+    values: list[float],
+) -> None:
+    assert math.isfinite(statistics.mean(values))
+    with pytest.raises(OverflowError):
+        statistics.pvariance(values)
+    with (
+        np.errstate(all="raise"),
+        pytest.raises(
+            DiagnosticInputError, match="population variance is not representable"
+        ),
+    ):
+        variance_observation(values)
 
 
 @pytest.mark.parametrize("method_name", ["detach", "cpu", "numpy"])
