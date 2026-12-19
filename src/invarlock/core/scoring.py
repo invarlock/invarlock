@@ -166,7 +166,17 @@ def score(
     kind: str, expected: Any, output: Any, configuration: dict[str, Any] | None = None
 ) -> float:
     """Return one bounded score; invalid references fail, invalid answers score zero."""
-    configuration = configuration or {}
+    return agreement(kind, expected, output, configuration or {})
+
+
+def agreement(
+    kind: str, expected: Any, output: Any, configuration: dict[str, Any]
+) -> float:
+    """Pure built-in agreement on one reference and one retained value.
+
+    Shared by scoring and descriptive tallies. No registry, extensions, execution
+    provider, thresholds, aggregation or policy decision are involved.
+    """
     validate_configuration(kind, configuration)
     if kind == "numeric_tolerance":
         try:

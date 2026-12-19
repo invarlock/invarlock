@@ -224,6 +224,7 @@ runs:
       if: ${{ always() && env.INVARLOCK_ACTION_LAYOUT_SAFE == 'true' }}
       shell: bash
       env:
+        INVARLOCK_ACTION_PYTHON: ${{ inputs.python }}
         INVARLOCK_ACTION_EVIDENCE: ${{ inputs.evidence }}
         INVARLOCK_ACTION_RECEIPT_OUTPUT: ${{ inputs.receipt-output }}
         INVARLOCK_ACTION_VERIFY_OUTPUT: ${{ inputs.verify-output }}
@@ -231,6 +232,8 @@ runs:
       run: |
         {
           echo "### InvarLock evidence verification"
+          echo
+          "$INVARLOCK_ACTION_PYTHON" -I "$GITHUB_ACTION_PATH/summary.py"
           echo
           echo "- Verification exit code: ${INVARLOCK_VERIFY_EXIT_CODE:-unavailable}"
           echo "- Evidence: \`$INVARLOCK_ACTION_EVIDENCE\`"
