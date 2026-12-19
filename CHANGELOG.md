@@ -53,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   technical details of an exact-match report. The recorded value and
   decision stay unchanged.
 
+- Point reviewers to a case with the highlighted repeated answer, even
+  when the most frequent transition ends with a different answer.
+
 - Flag repeated or missing source identifiers for each supplied field
   in case reports. The warnings show counts without exposing ID values.
 
