@@ -17,7 +17,7 @@ from invarlock.report_analysis import (
     rate_range,
     repeatability,
 )
-from invarlock.report_distributions import Distribution, distribution
+from invarlock.report_distributions import Distribution, distribution, percentages
 from invarlock.report_outputs import OutputDiff, repeated_changes
 from invarlock.report_resources import Resource
 
@@ -93,11 +93,17 @@ class CaseReview:
 
     @property
     def findings(self) -> tuple[str, ...]:
-        return tuple(
-            f"{g.rank} · {g.description} ({g.lost / g.n:.2%} vs {self.overall_rate:.2%} overall) · 95% reference range {low:.1%}–{high:.1%}"
-            for g in self.concentrations
-            for low, high in [rate_range(g.lost, g.n)]
-        )
+        findings = []
+        for g in self.concentrations:
+            group, overall = percentages(g.lost / g.n, self.overall_rate, digits=2)
+            low, high = rate_range(g.lost, g.n)
+            # With all losses the Wilson upper endpoint is exactly one.
+            lower, upper = percentages(low, 1.0 if g.lost == g.n else high)
+            findings.append(
+                f"{g.rank} · {g.description} ({group} vs {overall} overall) "
+                f"· 95% reference range {lower}–{upper}"
+            )
+        return tuple(findings)
 
 
 def scored_case(
@@ -371,7 +377,7 @@ def _shortlist(
     if not losses:
         return picks
     if repeated:
-        picks[repeated[-1]] = "Repeated answer change"
+        picks[repeated[0]] = "Repeated answer change"
     biggest = max(losses.values(), key=lambda r: abs(r.delta or 0))
     if biggest.delta is not None and any(
         r.delta != biggest.delta for r in losses.values()
@@ -381,6 +387,8 @@ def _shortlist(
         key = next((k for k in group.examples if k not in picks), None)
         if key is not None:
             picks[key] = group.label
+    if len(repeated) > 1 and len(picks) < 5:
+        picks.setdefault(repeated[1], "Most frequent transition")
     for r in losses.values():
         if len(picks) == 5:
             return picks
@@ -415,7 +423,7 @@ def _investigate(
     if highlight:
         action = "Compare the lost and gained matches under the intended formatting rule before changing the scorer."
     elif examples:
-        action = f"Inspect the repeated answer change in {examples[-1]} against the task reference. Check for a common fallback or formatting change."
+        action = f"Inspect the repeated answer change in {examples[0]} against the task reference. Check for a common fallback or formatting change."
     elif concentrations:
         g = concentrations[0]
         action = f"Inspect {g.examples[0]} from {g.label} and retest the same group on fresh cases."

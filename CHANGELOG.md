@@ -52,6 +52,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Correct the mean in a scalar variance summary when rounding puts it
   outside the range of nearly equal values.
 
+- Show extra decimal places when rounding would hide rare changes, show a
+  partial count as 100%, or make distinct regression rates look equal
+  in group and source comparisons.
+
+- Apply the exact integer range check to scalar tensors mixed with floats
+  in rounding, routing and capacity drop diagnostics. Previously, a change
+  of one could disappear during conversion.
+
+- Reject booleans mixed with numbers in diagnostic inputs. Previously,
+  a flag could count as a measurement, an expert ID or an increment.
+
+- Keep credit for matching JSON fields when another answer field contains
+  an unpaired Unicode surrogate. Previously this stopped the comparison.
+
 - Reject masked entries in diagnostic inputs. Previously, the values stored
   under a NumPy mask could change an observation.
 
@@ -65,6 +79,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Explain why a positive McNemar p-value can appear as zero in the
   technical details of an exact-match report. The recorded value and
   decision stay unchanged.
+
+- Point reviewers to a case with the highlighted repeated answer, even
+  when the most frequent transition ends with a different answer.
 
 - Flag repeated or missing source identifiers for each supplied field
   in case reports. The warnings show counts without exposing ID values.
@@ -96,6 +113,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reject integers outside the exact float64 range in mixed numeric
   sequences for rounding, expert routing and capacity drop diagnostics.
   Previously, conversion could hide a difference of one.
+
+### Changed
+
+- Reduce time and memory use for comparisons with overlapping slices.
+  Metrics in each slice share the paired records and compute the bootstrap
+  seed only when needed. The full policy still counts toward the work budget.
 
 ## [0.17.6] - 2026-12-13
 

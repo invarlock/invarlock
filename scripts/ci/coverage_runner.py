@@ -16,8 +16,11 @@ ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "scripts/ci/coverage.coveragerc"
 CORE_PARTITIONS = {
     "core-capacity": (
+        # Separate the two long capacity tests in the initial two-worker split.
         "tests/evaluation_comparison/test_capacity.py",
+        "tests/docs/offline/test_replay.py",
         "tests/evaluation_comparison/test_default_resource_budget.py",
+        "tests/docs/offline/test_handoff.py",
     ),
 }
 EXAMPLE_PARTITIONS = {
@@ -27,10 +30,12 @@ EXAMPLE_PARTITIONS = {
     ),
     "examples-parity": ("tests/integration/test_evaluator_parity.py",),
     "examples-journeys": (
-        "tests/examples/test_modelkit_real_journey.py",
         "tests/examples/test_evaluator_real_judge_journey.py",
-        "tests/examples/test_judge_heldout_reference.py",
         "tests/examples/test_live_evaluator_reference.py",
+        "tests/examples/test_harness_model_handoff.py",
+        "tests/examples/test_judge_heldout_reference.py",
+        "tests/examples/test_modelkit_real_journey.py",
+        "tests/examples/test_harness_model_reference.py",
     ),
     "examples-judge": ("tests/examples/test_judge_measurements_reference.py",),
     "examples-judge-review": ("tests/examples/test_judge_measurements_review.py",),
@@ -77,6 +82,7 @@ RUNTIME_TESTS = (
 SUPPORT_TESTS = (
     "tests/docs/test_external_links.py",
     "tests/ci/test_coverage_branch_rate.py",
+    "tests/ci/test_coverage_files.py",
     "tests/ci/test_coverage_shards.py",
     "tests/ci/test_public_evidence_audit.py",
     "tests/ci/test_public_text_check.py",
