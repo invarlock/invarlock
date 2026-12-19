@@ -34,6 +34,39 @@ def test_native_exact_basis_describes_paired_counts_and_percentage_points():
     assert report == before
 
 
+@pytest.mark.parametrize("count", [1075, 1076])
+@pytest.mark.parametrize("baseline", [0, 1])
+def test_native_mcnemar_note_only_for_a_recorded_zero_in_details(count, baseline):
+    pairs = _pairs(baseline=baseline, subject=1 - baseline)
+    first = pairs["records"][0]
+    pairs["records"] = [{**first, "record_id": str(i)} for i in range(count)]
+    report = build_comparison_report(
+        comparison_id="one-direction",
+        paired_records=pairs,
+        policy={"resolved_policy": {"metrics": {"exact_match": {"delta_min_pp": -10}}}},
+        policy_digest="sha256:" + "a" * 64,
+    )
+    before = deepcopy(report)
+    field = "mcnemar_exact_two_sided_p_value"
+    # With all changes in one direction the probability is 2 ** (1 - count).
+    assert report["paired_binary"][field] == (5e-324 if count == 1075 else 0.0)
+    view = _report_view(report, evidence_signer="example", observations=[])
+    assert view.decision == ("fail" if baseline else "pass")
+    summary = render_markdown(view)
+    assert field not in summary and "McNemar" not in summary
+    for text in (render_html(view), render_markdown(view, include_details=True)):
+        assert field in text
+        if count == 1076:
+            assert "McNemar p-value is positive" in text
+            assert "can round to 0.0" in text
+            assert "uses the lower bound of the paired interval" in text
+            assert text.index("McNemar") < text.index(field)
+            assert "0.0" in text.split(field, 1)[1].splitlines()[0]
+        else:
+            assert "McNemar" not in text
+    assert report == before
+
+
 def test_native_nll_basis_is_fixed_schedule_resampling_of_a_ratio():
     report = build_comparison_report(
         comparison_id="nll",

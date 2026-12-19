@@ -39,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Explain why a positive McNemar p-value can appear as zero in the
+  technical details of an exact-match report. The recorded value and
+  decision stay unchanged.
+
 - Flag repeated or missing source identifiers for each supplied field
   in case reports. The warnings show counts without exposing ID values.
 
