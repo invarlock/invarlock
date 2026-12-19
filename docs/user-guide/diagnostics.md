@@ -279,8 +279,14 @@ minimum. This preserves small differences even if the reported mean rounds
 to one of the input values. For example, the population variance of
 `[2**52, 2**52 + 1]` is `0.25` even though the midpoint cannot be represented
 in `float64`. Recomputing an older report can also change the last few
-digits of variance or standard deviation for ordinary inputs. The input
-digest and reported mean remain unchanged.
+digits of variance or standard deviation for ordinary inputs.
+
+If summing nearly equal values puts the mean outside the input range, the
+diagnostic recovers it by adding the average difference to the minimum.
+For example, the mean of `[0.09999999999999999, 0.1, 0.1]` rounds to
+`0.1`. Older reports can show `0.10000000000000002`, above the largest
+input. The correction preserves means already in range and leaves the
+input digest unchanged.
 
 For very large inputs the diagnostic scales the deviations before squaring
 them and restores the scale after division. For example, with
