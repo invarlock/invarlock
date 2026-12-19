@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The default local starter now demonstrates gains, regressions and a slower
+  latency tail. Reports identify the comparison up front and connect findings
+  to filtered cases, local answer differences and a downloadable retest list.
+- Review built-in agreement, group uncertainty, source weighting, repeated
+  judge ratings and quality alongside timing. Select cases beyond the HTML
+  preview with `--case-id`. Use `--insights` or the SDK to export the full
+  case table without copying the original answers.
+- The native verification action summarizes the integrity result, policy
+  outcome and unmet checks in the GitHub Actions job summary.
+
 - Start a local comparison from CLI help. The starter prints commands for
   the generated files. The first report screen shows limits, scoring
   caveats and a next check. HTML adds direct links to results and suggested
@@ -40,8 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Show extra decimal places when rounding would hide rare changes, show a
-  partial count as 100%, or make a group’s regression rate look equal to
-  the overall rate.
+  partial count as 100%, or make distinct regression rates look equal
+  in group and source comparisons.
 
 - Reject masked entries in diagnostic inputs. Previously, the values stored
   under a NumPy mask could change an observation.

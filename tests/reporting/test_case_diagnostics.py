@@ -102,8 +102,8 @@ def test_structured_diff_exposes_changes_without_disclosing_keys_or_values():
         assert "Field " in text and "array" in text and "removed" in text
         assert "array · 1 item" in text and "1 items" not in text
         assert "private" not in text
-        assert "Regression test shortlist" not in text
-        assert "no quality direction" in text
+        assert "Regression test shortlist" in text
+        assert "3 regressed" in text and "Built-in json_fields agreement" in text
 
 
 def test_group_rate_and_impact_and_full_sample_shortlist_outside_index():
@@ -209,6 +209,48 @@ def test_above_average_group_does_not_display_as_a_tie():
     assert review.overall_rate == 2 / 2001
     assert review.concentrations[0].n == 2000
     assert "0.10000% vs 0.09995% overall" in review.findings[0]
+    assert "95% reference range 0.03%–0.36%" in review.findings[0]
+
+
+def test_all_losses_keep_an_exact_upper_reference_bound():
+    from invarlock.report_insights import review_cases, scored_case
+
+    rows = [scored_case(str(i), 1, int(i >= 29), True) for i in range(60)]
+    metadata = {
+        r.key: {"category": "all" if i < 29 else "none"} for i, r in enumerate(rows)
+    }
+    review = review_cases(rows, metadata=metadata, limit=1)
+    assert "95% reference range 88.3%–100.0%" in review.findings[0]
+
+
+def test_source_sensitivity_distinguishes_rates_but_preserves_true_ties():
+    from invarlock.report_analysis import coverage_notes
+    from invarlock.report_insights import scored_case
+
+    rows = [scored_case(str(i), 1, int(i >= 2), True) for i in range(2001)]
+    metadata = {r.key: {"document_id": r.key} for r in rows}
+    metadata[rows[-1].key] = metadata[rows[-2].key]
+    (note,) = coverage_notes(rows, metadata)
+    assert "0.09995% by case, 0.10000% with equal weight" in note
+
+    rows = [scored_case(str(i), 1, int(i % 5 != 0), True) for i in range(15)]
+    metadata = {r.key: {"document_id": str(i // 5)} for i, r in enumerate(rows)}
+    (note,) = coverage_notes(rows, metadata)
+    assert "20.00% by case, 20.00% with equal weight" in note
+
+
+def test_failure_concentration_reserves_endpoints_for_exact_counts():
+    from invarlock.report_analysis import Case, concentration
+    from invarlock.report_outputs import OutputDiff
+
+    change = OutputDiff("A", "B", ())
+    for count, share in ((2, "0.05%"), (4000, "99.98%"), (4001, "100.0%")):
+        rows = [
+            Case(str(i), "Lost", "", "", output=change if i < count else None)
+            for i in range(4001)
+        ]
+        (note,) = concentration(rows)
+        assert f"{count:,} of 4,001 regressions ({share})" in note
 
 
 def test_distributions_are_paired_and_robust_to_zero_spread():

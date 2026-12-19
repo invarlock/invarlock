@@ -74,6 +74,8 @@ def distribution(
             if lower == upper
             else f" · middle 50% from {amount(lower)} to {amount(upper)}"
         )
+    if latency and n >= 20:
+        summary += f" · 5th to 95th percentile of changes {amount(quantile(0.05))} to {amount(quantile(0.95))}"
     # When quartiles coincide the rule would flag every non-modal value,
     # including every gain and loss on many binary tasks.
     if n >= 4 and upper > lower:
