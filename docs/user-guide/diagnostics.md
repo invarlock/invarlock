@@ -48,6 +48,13 @@ Routing uses integer expert IDs. Other numeric values use `float64`. The size
 limit bounds allocations. Exact SVD or eigenvalue decomposition can still
 be expensive at that limit.
 
+The diagnostics raise `DiagnosticInputError` if a NumPy mask marks any value
+as missing. This includes masked rows in a list or tuple. Resolve missing
+measurements before calling a diagnostic and preserve alignment across paired
+inputs. Converting a masked array to a plain array can silently expose the
+data stored under its mask. If no entries are masked, the same input rules
+apply as for a plain array.
+
 For rounding inputs, routing weights, gate weights and expert output norms,
 supply integers only in the inclusive range −2^53 to 2^53. The check also
 applies to integers mixed with floats in a list or tuple. If you convert

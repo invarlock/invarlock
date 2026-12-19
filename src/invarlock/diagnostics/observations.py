@@ -7,7 +7,7 @@ import json
 import math
 import statistics
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal, NotRequired, TypedDict
 
 import numpy as np
@@ -100,7 +100,30 @@ def _tensor_to_array_candidate(values: object) -> object:
             raise DiagnosticInputError(
                 f"tensor-like input numpy() failed: {exc}"
             ) from exc
+    try:
+        _reject_masked(candidate)
+    except RecursionError as exc:
+        raise DiagnosticInputError("input is nested too deeply") from exc
     return candidate
+
+
+def _reject_masked(candidate: object) -> None:
+    # np.asarray discards masks, including those on rows in a sequence.
+    if isinstance(candidate, np.ma.MaskedArray):
+        if np.ma.is_masked(candidate):
+            raise DiagnosticInputError("diagnostics cannot use masked entries")
+    elif isinstance(candidate, Sequence) and not isinstance(
+        candidate, (str, bytes, bytearray, memoryview, range)
+    ):
+        # Avoid a Python call per value for rows of ordinary numbers or arrays.
+        # MaskedArray is an ndarray subclass, so require an exact array type.
+        if all(
+            kind is np.ndarray or issubclass(kind, (int, float, np.generic))
+            for kind in set(map(type, candidate))
+        ):
+            return
+        for item in candidate:
+            _reject_masked(item)
 
 
 def _has_inexact_integer(candidate: object, source: npt.NDArray[Any]) -> bool:
@@ -620,6 +643,8 @@ def overflow_observation(terms: object, *, bits: int) -> OverflowObservation:
         )
     try:
         source = np.asarray(_tensor_to_array_candidate(terms))
+    except DiagnosticInputError:
+        raise
     except (TypeError, ValueError, OverflowError) as exc:
         raise DiagnosticInputError("expected an array of integer terms") from exc
     if not source.ndim or not 0 < source.size <= _MAX_ELEMENTS:
@@ -687,6 +712,8 @@ def _routes(
 ]:
     try:
         raw = np.asarray(_tensor_to_array_candidate(ids))
+    except DiagnosticInputError:
+        raise
     except (TypeError, ValueError, OverflowError) as exc:
         raise DiagnosticInputError(f"invalid {label} expert IDs") from exc
     if (
