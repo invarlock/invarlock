@@ -6,6 +6,7 @@ import math
 from collections import Counter
 from typing import Any, NamedTuple
 
+from invarlock.report_distributions import percentages
 from invarlock.report_outputs import OutputDiff
 
 SOURCE_FIELDS = (
@@ -57,9 +58,14 @@ def coverage_notes(
             continue
         counts = Counter(metadata[key][field] for key in losses)
         weighted = math.fsum(counts[k] / n for k, n in totals.items()) / len(totals)
+        by_case = len(losses) / len(rows)
+        # Averaging rounded fractions can put a true tie a few float steps apart.
+        if abs(weighted - by_case) <= 3 * math.ulp(by_case):
+            weighted = by_case
+        case_rate, source_rate = percentages(by_case, weighted, digits=2)
         notes.append(
             f"Source sensitivity · {field} · {len(counts):,} of {len(totals):,} sources have losses. "
-            f"Regression rate {len(losses) / len(rows):.2%} by case, {weighted:.2%} with equal weight per source. "
+            f"Regression rate {case_rate} by case, {source_rate} with equal weight per source. "
             f"One source accounts for {max(counts.values()):,} of {len(losses):,} losses at most. "
             "Grouping does not establish independence."
         )
@@ -74,9 +80,10 @@ def concentration(rows: list[Case]) -> tuple[str, ...]:
     if not repeated:
         return ()
     n = sum(repeated)
+    (share,) = percentages(n / len(losses))
     label = "transition covers" if len(repeated) == 1 else "transitions cover"
     return (
-        f"Failure concentration · {len(repeated)} leading repeated output {label} {n:,} of {len(losses):,} regressions ({n / len(losses):.1%}). The pattern alone cannot establish a cause.",
+        f"Failure concentration · {len(repeated)} leading repeated output {label} {n:,} of {len(losses):,} regressions ({share}). The pattern alone cannot establish a cause.",
     )
 
 

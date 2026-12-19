@@ -164,6 +164,95 @@ def test_output_aliases_follow_values_and_typed_nested_differences():
         )
 
 
+def test_percentages_reject_invalid_rates_before_choosing_precision():
+    import pytest
+
+    from invarlock.report_distributions import percentages
+
+    for rate in (float("nan"), float("inf"), -0.01, 1.01):
+        with pytest.raises(ValueError, match="between 0 and 1"):
+            percentages(0.5, rate)
+
+
+def test_rare_paired_changes_remain_visible_in_text_and_chart():
+    from invarlock.report_distributions import Distribution
+    from invarlock.report_explorer import _plot
+
+    data = Distribution((("lower", 1), ("unchanged", 2000), ("higher", 0)), "")
+    chart = _plot("Score", data)
+    for label in ("1 lower (0.05%)", "2,000 unchanged (99.95%)", "0 higher (0.00%)"):
+        assert label in data.directions
+        assert label in chart
+    tied = Distribution((("lower", 1), ("unchanged", 0), ("higher", 1)), "")
+    assert tied.directions == "1 lower (50.0%) · 0 unchanged (0.0%) · 1 higher (50.0%)"
+
+
+def test_repeated_answer_share_reserves_endpoints_for_exact_counts():
+    from invarlock.report_outputs import OutputDiff, repeated_changes
+
+    ids = [str(i) for i in range(4001)]
+    change = OutputDiff("A", "B", ())
+    for count, share in ((2, "0.05%"), (4000, "99.98%"), (4001, "100.0%")):
+        outputs = dict.fromkeys(ids[:count], change)
+        findings, examples = repeated_changes(ids, outputs, scored=True)
+        assert f"{count:,} of 4,001 regressions ({share})" in findings[0]
+        assert examples[0] == "0"
+
+
+def test_above_average_group_does_not_display_as_a_tie():
+    from invarlock.report_insights import review_cases, scored_case
+
+    rows = [scored_case(str(i), 1, int(i >= 2), True) for i in range(2001)]
+    metadata = {r.key: {"category": "large"} for r in rows}
+    metadata[rows[-1].key] = {"category": "other"}
+    review = review_cases(rows, metadata=metadata, limit=1)
+    assert review.overall_rate == 2 / 2001
+    assert review.concentrations[0].n == 2000
+    assert "0.10000% vs 0.09995% overall" in review.findings[0]
+    assert "95% reference range 0.03%–0.36%" in review.findings[0]
+
+
+def test_all_losses_keep_an_exact_upper_reference_bound():
+    from invarlock.report_insights import review_cases, scored_case
+
+    rows = [scored_case(str(i), 1, int(i >= 29), True) for i in range(60)]
+    metadata = {
+        r.key: {"category": "all" if i < 29 else "none"} for i, r in enumerate(rows)
+    }
+    review = review_cases(rows, metadata=metadata, limit=1)
+    assert "95% reference range 88.3%–100.0%" in review.findings[0]
+
+
+def test_source_sensitivity_distinguishes_rates_but_preserves_true_ties():
+    from invarlock.report_analysis import coverage_notes
+    from invarlock.report_insights import scored_case
+
+    rows = [scored_case(str(i), 1, int(i >= 2), True) for i in range(2001)]
+    metadata = {r.key: {"document_id": r.key} for r in rows}
+    metadata[rows[-1].key] = metadata[rows[-2].key]
+    (note,) = coverage_notes(rows, metadata)
+    assert "0.09995% by case, 0.10000% with equal weight" in note
+
+    rows = [scored_case(str(i), 1, int(i % 5 != 0), True) for i in range(15)]
+    metadata = {r.key: {"document_id": str(i // 5)} for i, r in enumerate(rows)}
+    (note,) = coverage_notes(rows, metadata)
+    assert "20.00% by case, 20.00% with equal weight" in note
+
+
+def test_failure_concentration_reserves_endpoints_for_exact_counts():
+    from invarlock.report_analysis import Case, concentration
+    from invarlock.report_outputs import OutputDiff
+
+    change = OutputDiff("A", "B", ())
+    for count, share in ((2, "0.05%"), (4000, "99.98%"), (4001, "100.0%")):
+        rows = [
+            Case(str(i), "Lost", "", "", output=change if i < count else None)
+            for i in range(4001)
+        ]
+        (note,) = concentration(rows)
+        assert f"{count:,} of 4,001 regressions ({share})" in note
+
+
 def test_distributions_are_paired_and_robust_to_zero_spread():
     from dataclasses import replace
 

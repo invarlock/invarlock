@@ -17,7 +17,7 @@ from invarlock.report_analysis import (
     rate_range,
     repeatability,
 )
-from invarlock.report_distributions import Distribution, distribution
+from invarlock.report_distributions import Distribution, distribution, percentages
 from invarlock.report_outputs import OutputDiff, repeated_changes
 from invarlock.report_resources import Resource
 
@@ -93,11 +93,17 @@ class CaseReview:
 
     @property
     def findings(self) -> tuple[str, ...]:
-        return tuple(
-            f"{g.rank} · {g.description} ({g.lost / g.n:.2%} vs {self.overall_rate:.2%} overall) · 95% reference range {low:.1%}–{high:.1%}"
-            for g in self.concentrations
-            for low, high in [rate_range(g.lost, g.n)]
-        )
+        findings = []
+        for g in self.concentrations:
+            group, overall = percentages(g.lost / g.n, self.overall_rate, digits=2)
+            low, high = rate_range(g.lost, g.n)
+            # With all losses the Wilson upper endpoint is exactly one.
+            lower, upper = percentages(low, 1.0 if g.lost == g.n else high)
+            findings.append(
+                f"{g.rank} · {g.description} ({group} vs {overall} overall) "
+                f"· 95% reference range {lower}–{upper}"
+            )
+        return tuple(findings)
 
 
 def scored_case(
