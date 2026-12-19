@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+import statistics
 from collections.abc import Mapping
 from typing import Literal
 
@@ -163,6 +164,69 @@ def test_variance_observation_matches_population_and_sample_definitions() -> Non
     assert result["population_variance"] == pytest.approx(1.25)
     assert result["population_standard_deviation"] == pytest.approx(math.sqrt(1.25))
     assert result["sample_variance"] == pytest.approx(5.0 / 3.0)
+
+
+@pytest.mark.parametrize("value", [0.1, 1.0, -0.1, -1.0, 2.0**52])
+@pytest.mark.parametrize("copies", [1, 2, 16])
+def test_variance_retains_differences_between_adjacent_values(
+    value: float, copies: int
+) -> None:
+    neighbor = math.nextafter(value, math.inf)
+    values = [value] * copies + [neighbor]
+    result = variance_observation(values)
+
+    # The exact mean lies between two floats. Rounding it before squaring
+    # residuals can even exceed the maximum variance for this range.
+    population = statistics.pvariance(values)
+    assert result["mean"] == float(np.mean(values, dtype=np.float64))
+    assert 0.0 < result["population_variance"] <= (neighbor - value) ** 2 / 4
+    assert result["population_variance"] == pytest.approx(population, rel=1e-14, abs=0)
+    assert result["population_standard_deviation"] == pytest.approx(
+        math.sqrt(population), rel=1e-14, abs=0
+    )
+    assert result["sample_variance"] == pytest.approx(
+        statistics.variance(values), rel=1e-14, abs=0
+    )
+
+
+def test_variance_retains_small_contributions_after_one_large_residual() -> None:
+    count = 250_000
+    values = np.full(count, -1.0)
+    values[0] = math.nextafter(-1.0, math.inf)
+    result = variance_observation(values)
+
+    # One observation differs by a single step. The other residuals are
+    # small individually, but together contribute 1/count of the total.
+    step_squared = (float(values[0]) + 1.0) ** 2
+    assert result["population_variance"] == pytest.approx(
+        step_squared * (count - 1) / count**2, rel=1e-14, abs=0
+    )
+    assert result["sample_variance"] == pytest.approx(
+        step_squared / count, rel=1e-14, abs=0
+    )
+
+
+def test_variance_of_small_offsets_preserves_caller_error_settings() -> None:
+    value = 2.0**-1021
+    with np.errstate(all="raise"):
+        result = variance_observation([value, value, math.nextafter(value, math.inf)])
+        assert np.geterr()["under"] == "raise"
+
+    # Even the square of the entire range rounds to zero in float64.
+    assert result["population_variance"] == result["sample_variance"] == 0.0
+
+
+def test_variance_of_read_only_view_matches_exact_offsets() -> None:
+    offsets = np.array([[0, 1, 6], [7, 2, 2]], dtype=np.float64)
+    values = 2.0**52 + offsets
+    view = values[:, ::-1]
+    view.flags.writeable = False
+    result = variance_observation(view)
+    assert result["population_variance"] == pytest.approx(
+        statistics.pvariance(offsets.ravel().tolist()), rel=1e-14
+    )
+    assert result["input_sha256"] == observations._input_sha256(view)
+    np.testing.assert_array_equal(values, 2.0**52 + offsets)
 
 
 @pytest.mark.parametrize("value", [0.1, 1e308])

@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Correct inflated population variance, sample variance and standard
+  deviation for closely spaced values in the scalar variance diagnostic.
+
 - Exclude constant columns from covariance diagnostics even when their mean
   rounds or overflows. Reuse the input copy during normalization and report
   an error if a varying column's deviation rounds to zero. Constant inputs
