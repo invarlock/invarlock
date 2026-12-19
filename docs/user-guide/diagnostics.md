@@ -466,6 +466,35 @@ Use this observation only for wrapping arithmetic. Saturating addition,
 clipping and floating-point overflow have different behavior. A final output
 tensor alone cannot reconstruct the addition sequence.
 
+**Check how the operator rounds ties.** Two operators can have identical
+error summaries even when they round halfway values differently. If the
+specified rule is round to nearest with ties to even, compare the operator's
+outputs directly with the expected rounded values. Here the grid spacing
+is one and the example outputs round ties away from zero.
+
+```python
+import numpy as np
+from invarlock.diagnostics import rounding_observation
+
+tie_inputs = np.array([-1.5, -0.5, 0.5, 1.5])
+expected = np.rint(tie_inputs)
+observed = np.array([-2, -1, 1, 2])
+
+for outputs in (expected, observed):
+    errors = rounding_observation(tie_inputs, outputs)
+    assert errors["changed"] == 4
+    assert errors["mean_error"] == 0
+    assert errors["max_abs_error"] == errors["rmse"] == 0.5
+
+comparison = rounding_observation(expected, observed)
+assert comparison["changed"] == 2
+assert tie_inputs[expected != observed].tolist() == [-0.5, 0.5]
+```
+
+Both rules move every input by half a step. Only the two middle values
+disagree with the specified rule. This comparison checks the supplied
+values before accumulation or clipping.
+
 ## Validate an observation
 
 Before interpreting or retaining an observation, confirm that:

@@ -225,6 +225,7 @@ def test_correlation_example_rejects_constant_features_before_centering(constant
         "def affected_tokens(",
         "routing = moe_routing_observation(",
         "rounding = rounding_observation(",
+        "tie_inputs =",
         "canonical_observation_bytes(",
     ],
 )
