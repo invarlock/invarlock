@@ -605,3 +605,29 @@ def test_known_identity_prefixes_become_row_labels_only_when_both_sides_agree(na
     )
     assert _comparison_view(mixed).rows[0][0] == "Subject identity"
     assert _comparison_view(mixed).rows[0][1] == f"{name}: model-a"
+
+
+def test_subnormal_axis_covers_a_valid_limit():
+    # The rounded power of ten just below the ideal step can be too small
+    # even after multiplication by ten.
+    interval = IntervalView(0, 0, 0, -3.967e-321, "Range", "score", "minimum", 0)
+    chart = _interval(interval)
+    assert "Policy threshold -3.967e-321 score." in chart
+    positions = dict(re.findall(r'class="(threshold|neutral)" x1="([^"]+)"', chart))
+    assert 30 <= float(positions["threshold"]) < float(positions["neutral"]) <= 610
+
+
+def test_tiny_ratio_labels_distinguish_no_change():
+    interval = IntervalView(
+        0.99999, 1.0004, 1.0001, 1.0002, "Range", "ratio", "maximum", 1
+    )
+    chart = _interval(interval)
+    assert "Range: 0.99999 to 1.0004 ratio. Estimate 1.0001 ratio." in chart
+    assert "Policy threshold 1.0002 ratio." in chart
+    assert "Limit ≤ 1.0002 ratio" in chart
+    assert "Interval 0.99999 to 1.0004" in chart
+    assert 'class="chart-label bound-label' not in chart
+    assert "No change: 1 ratio." in chart
+    axis = chart.split('class="axis-labels"', 1)[1].split("</div>", 1)[0]
+    labels = re.findall(r">([^<>]+)</span>", axis)
+    assert labels and len(labels) == len(set(labels))

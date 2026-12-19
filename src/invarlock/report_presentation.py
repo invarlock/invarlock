@@ -226,6 +226,10 @@ class IntervalView:
     method: str = ""
     basis: tuple[str, ...] = ()
 
+    def display(self, value: float, *, signed: bool = False) -> str:
+        """Keep a non-neutral ratio distinct from the no-change marker."""
+        return number(value, signed=signed, distinct_from=self.neutral)
+
 
 def display_label(value: str) -> str:
     """Present metric/scope identifiers only; leave authored text unchanged."""
@@ -511,9 +515,21 @@ def _tone(value: str) -> str:
     return _POLICY_OUTCOMES.get(value, _UNAVAILABLE).tone
 
 
-def number(value: float, *, signed: bool = False) -> str:
-    """Round display values only. The source keeps the recorded values."""
-    return format(value, "+.4g" if signed and value != 0 else ".4g")
+def number(
+    value: float, *, signed: bool = False, distinct_from: float | None = None
+) -> str:
+    """Use more digits when rounding would make distinct values look equal."""
+    spec = "+.4g" if signed and value != 0 else ".4g"
+    text = format(value, spec)
+    if (
+        distinct_from is not None
+        and value != distinct_from
+        and text == format(distinct_from, spec)
+    ):
+        from invarlock.report_reading import exact_number
+
+        return ("+" if signed and value > 0 else "") + exact_number(value)
+    return text
 
 
 def _status(check: CheckView) -> str:
@@ -539,8 +555,8 @@ def _interval_label(view: IntervalView, *, compact: bool = False) -> str:
 def _interval_summary(view: IntervalView, *, compact: bool = False) -> str:
     """Format interval values for the change tile and accessible description."""
     label = _interval_label(view, compact=compact)
-    lower = number(view.lower, signed=view.neutral == 0)
-    upper = number(view.upper, signed=view.neutral == 0)
+    lower = view.display(view.lower, signed=view.neutral == 0)
+    upper = view.display(view.upper, signed=view.neutral == 0)
     return f"{label}: {lower} to {upper} {view.unit}".strip()
 
 
@@ -619,9 +635,11 @@ def _interval(view: IntervalView) -> str:
     if desired_step > 0:
         magnitude = 10.0 ** math.floor(math.log10(desired_step))
         if magnitude > 0:
+            # A subnormal power of ten may round down enough to put
+            # the factor slightly above ten. Keep the largest tick size.
             factor = desired_step / magnitude
             step = (
-                next(value for value in (1, 2, 5, 10) if value >= factor)
+                next((value for value in (1, 2, 5) if value >= factor), 10)
                 * magnitude
                 / scale
             )
@@ -635,13 +653,13 @@ def _interval(view: IntervalView) -> str:
             ):
                 low, high = axis_low, axis_high
                 ticks = [index * step for index in range(first_tick, last_tick + 1)]
-    description = f"{_interval_summary(view)}. Estimate {number(view.estimate, signed=view.neutral == 0)} {view.unit}."
+    description = f"{_interval_summary(view)}. Estimate {view.display(view.estimate, signed=view.neutral == 0)} {view.unit}."
     graphics = []
     legend = ""
     allowed_legend = ""
     neutral_legend = ""
     if view.threshold is not None:
-        description += f" Policy threshold {number(view.threshold)} {view.unit}."
+        description += f" Policy threshold {view.display(view.threshold)} {view.unit}."
         position = x(view.threshold)
         direction = view.threshold_direction
         if direction in {"minimum", "maximum"}:
@@ -664,6 +682,13 @@ def _interval(view: IntervalView) -> str:
         )
         neutral_legend = "No change"
         description += f" No change: {number(view.neutral)} {view.unit}."
+    # Keep the neutral tick when full labels would overlap or put "1"
+    # at a different position from the no-change marker.
+    if view.neutral is not None and any(
+        len(number(t * scale)) > 7 or view.display(t * scale) != number(t * scale)
+        for t in ticks
+    ):
+        ticks = [view.neutral / scale]
     labels = []
     for tick in ticks:
         value = tick * scale
@@ -684,31 +709,34 @@ def _interval(view: IntervalView) -> str:
             + "</span>"
         )
 
+    # Put the precise values above the plot so a long ratio near the edge
+    # cannot wrap over another label or earlier content.
+    precise = any(view.display(v) != number(v) for v in values)
     annotations = []
     if view.threshold is not None:
         operator = {"minimum": "≥ ", "maximum": "≤ "}.get(
             view.threshold_direction or "", ""
         )
+        limit = f"Limit {operator}{view.display(view.threshold)} {view.unit}".strip()
         annotations.append(
-            annotation(
-                view.threshold,
-                f"Limit {operator}{number(view.threshold)} {view.unit}".strip(),
-                "limit-label",
-            )
+            f'<div class="limit-label">{escape(limit)}</div>'
+            if precise
+            else annotation(view.threshold, limit, "limit-label")
         )
     bounds = []
-    if x(view.upper) - x(view.lower) < 180:
-        midpoint = view.lower / 2 + view.upper / 2
-        bounds.append(
-            annotation(
-                midpoint, f"{number(view.lower)} to {number(view.upper)}", "bound-label"
-            )
+    endpoints = f"{view.display(view.lower)} to {view.display(view.upper)}"
+    if precise:
+        annotations.append(
+            f'<div class="bound-label">Interval {escape(endpoints)}</div>'
         )
+    elif x(view.upper) - x(view.lower) < 180:
+        midpoint = view.lower / 2 + view.upper / 2
+        bounds.append(annotation(midpoint, endpoints, "bound-label"))
     else:
         bounds.extend(
             (
-                annotation(view.lower, number(view.lower), "bound-label"),
-                annotation(view.upper, number(view.upper), "bound-label"),
+                annotation(view.lower, view.display(view.lower), "bound-label"),
+                annotation(view.upper, view.display(view.upper), "bound-label"),
             )
         )
     return (
@@ -954,7 +982,7 @@ h1,h2,h3,h4,h5,p{margin-top:0}h1,h2,h3,h4,h5,p,li,dd{overflow-wrap:anywhere}h1{f
 .metric-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.metric-heading>div{min-width:0}.metric h3,.metric h4{overflow-wrap:anywhere}.metric-heading>.badge{flex-shrink:0}.scope{font-size:13px;color:var(--muted);margin:4px 0}.metric-explanation{margin:10px 0 18px}
 .values{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line);border-radius:8px;background:var(--paper);overflow:hidden;margin:0}
 .value{padding:12px;border-right:1px solid var(--line);min-width:0}.value:last-child{border:0}.value dt{font-size:13px;color:var(--muted)}.value dd{margin:4px 0 0;font-size:26px;font-weight:650;line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.value small{display:block;margin-top:5px;font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--muted);letter-spacing:0}.interval{margin:22px 0}.interval svg{display:block;width:100%;height:auto}.interval figcaption{overflow-wrap:anywhere;font-size:13px;color:var(--muted);margin-top:8px}.axis{stroke:var(--line);stroke-width:2}.range{stroke:var(--range);stroke-width:7;stroke-linecap:round}.estimate{fill:var(--paper);stroke:var(--range);stroke-width:3}.threshold{stroke:var(--red);stroke-width:2}.neutral{stroke:var(--neutral);stroke-width:1.5;stroke-dasharray:3 4}.allowed{fill:var(--allowed)}.tick{stroke:var(--neutral);stroke-width:1.5}.legend{display:block;margin-top:4px}.chart-annotations{height:24px;position:relative;font-size:12px;font-variant-numeric:tabular-nums}.chart-label{position:absolute;max-width:72%;overflow-wrap:anywhere}.chart-label.middle{transform:translateX(-50%)}.chart-label.end{transform:translateX(-100%)}.limit-label{top:0;color:var(--red)}.interval-plot{position:relative}.interval-bounds{position:absolute;inset:0;pointer-events:none;font-size:12px;font-variant-numeric:tabular-nums}.bound-label{bottom:calc(47.222222% + 10px);line-height:1.2;font-weight:650}.chart-key{display:inline-block;margin-right:18px}.chart-key i,.legend i{display:inline-block;margin-right:7px;vertical-align:middle}.estimate-key{width:10px;height:10px;border:2px solid var(--range);border-radius:50%}.interval-key{width:16px;border-top:3px solid var(--range)}.neutral-key{width:16px;border-top:2px dashed var(--neutral)}.threshold-key{height:12px;border-left:2px solid var(--red)}.axis-labels{position:relative;height:22px;font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted)}.axis-labels span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.value small{display:block;margin-top:5px;font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--muted);letter-spacing:0}.interval{margin:22px 0}.interval svg{display:block;width:100%;height:auto}.interval figcaption{overflow-wrap:anywhere;font-size:13px;color:var(--muted);margin-top:8px}.axis{stroke:var(--line);stroke-width:2}.range{stroke:var(--range);stroke-width:7;stroke-linecap:round}.estimate{fill:var(--paper);stroke:var(--range);stroke-width:3}.threshold{stroke:var(--red);stroke-width:2}.neutral{stroke:var(--neutral);stroke-width:1.5;stroke-dasharray:3 4}.allowed{fill:var(--allowed)}.tick{stroke:var(--neutral);stroke-width:1.5}.legend{display:block;margin-top:4px}.chart-annotations{min-height:24px;position:relative;font-size:12px;font-variant-numeric:tabular-nums}.chart-label{position:absolute;max-width:72%;overflow-wrap:anywhere}.chart-label.middle{transform:translateX(-50%)}.chart-label.end{transform:translateX(-100%)}.limit-label{top:0;color:var(--red)}.interval-plot{position:relative}.interval-bounds{position:absolute;inset:0;pointer-events:none;font-size:12px;font-variant-numeric:tabular-nums}.bound-label{bottom:calc(47.222222% + 10px);line-height:1.2;font-weight:650}.chart-key{display:inline-block;margin-right:18px}.chart-key i,.legend i{display:inline-block;margin-right:7px;vertical-align:middle}.estimate-key{width:10px;height:10px;border:2px solid var(--range);border-radius:50%}.interval-key{width:16px;border-top:3px solid var(--range)}.neutral-key{width:16px;border-top:2px dashed var(--neutral)}.threshold-key{height:12px;border-left:2px solid var(--red)}.axis-labels{position:relative;height:22px;font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted)}.axis-labels span{position:absolute;transform:translateX(-50%);white-space:nowrap}
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px;margin-top:16px}caption{text-align:left;font-weight:650;padding:0 0 8px}th{text-align:left;color:var(--muted);font-size:13px;font-weight:650}th,td{padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:top}th:first-child,td:first-child{padding-left:0}td:last-child,th:last-child{padding-right:0}tbody tr:last-child td,tbody tr:last-child th{border-bottom:0}
 .interval-reading{margin:18px 0;font-size:14px}.interval-reading h4,.interval-reading h5{font-size:14px;margin:0 0 10px}.interval-reading dl{display:grid;grid-template-columns:100px minmax(0,1fr);gap:10px 16px;margin:0}.interval-reading dt{font-weight:650}.interval-reading dd{margin:0;color:var(--muted)}.interval-basis{margin:16px 0}.interval-basis p{font-size:14px;line-height:1.6}@media(max-width:600px){.interval-reading dl{grid-template-columns:1fr;gap:5px}.interval-reading dd+dt{margin-top:8px}}
 .check-label{display:none}.context-heading{font-size:14px;margin:14px 0 8px}.checks-table td{white-space:normal;overflow-wrap:anywhere}.checks-table td:last-child{white-space:nowrap;overflow-wrap:normal}.checks-table th[scope="row"]{width:48%}.check-detail{display:block;font-size:13px;font-weight:400;margin-top:4px;color:var(--muted)}.check-fail{color:var(--red);font-weight:650}.check-pass{color:var(--teal)}.check-unknown{color:var(--amber)}.notes{font-size:13px;color:var(--muted);padding-left:20px;margin-bottom:0}.notes li+li{margin-top:6px}
@@ -1207,7 +1235,7 @@ def _summary_html(view: ReportView) -> str:
     values = {metric.display_name, metric.baseline, metric.candidate, metric.change}
     if metric.interval:
         values.update(
-            number(value)
+            metric.interval.display(value)
             for value in (
                 metric.interval.lower,
                 metric.interval.upper,
@@ -2419,7 +2447,7 @@ def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
         if metric.interval:
             i = metric.interval
             lines += [
-                f"{clean(_interval_label(i))}: [{number(i.lower)}, {number(i.upper)}] {clean(i.unit)}.",
+                f"{clean(_interval_label(i))}: [{i.display(i.lower)}, {i.display(i.upper)}] {clean(i.unit)}.",
                 "",
                 "### How to read this comparison",
                 "",
