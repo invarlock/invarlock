@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The default local starter now demonstrates gains, regressions and a slower
+  latency tail. Reports identify the comparison up front and connect findings
+  to filtered cases, local answer differences and a downloadable retest list.
+- Review built-in agreement, group uncertainty, source weighting, repeated
+  judge ratings and quality alongside timing. Select cases beyond the HTML
+  preview with `--case-id`. Use `--insights` or the SDK to export the full
+  case table without copying the original answers.
+- The native verification action summarizes the integrity result, policy
+  outcome and unmet checks in the GitHub Actions job summary.
+
 - Start a local comparison from CLI help. The starter prints commands for
   the generated files. The first report screen shows limits, scoring
   caveats and a next check. HTML adds direct links to results and suggested
@@ -39,6 +49,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep credit for matching JSON fields when another answer field contains
+  an unpaired Unicode surrogate. Previously this stopped the comparison.
+
 - Reject masked entries in diagnostic inputs. Previously, the values stored
   under a NumPy mask could change an observation.
 
@@ -63,6 +76,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exits during cleanup. Report permission failures if the group still
   exists or its exit cannot be confirmed.
 
+- Preserve small standard deviations even when the variance rounds to
+  zero. Scale tiny differences before squaring to avoid losing or
+  overstating small population and sample variances.
+
 - Report finite scalar variances even when squaring a deviation or adding
   the squared deviations would overflow. Identify which variance is too
   large if the final result cannot be represented.
@@ -82,6 +99,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reject integers outside the exact float64 range in mixed numeric
   sequences for rounding, expert routing and capacity drop diagnostics.
   Previously, conversion could hide a difference of one.
+
+### Changed
+
+- Reduce time and memory use for comparisons with overlapping slices.
+  Metrics in each slice share the paired records and compute the bootstrap
+  seed only when needed. The full policy still counts toward the work budget.
 
 ## [0.17.6] - 2026-12-13
 

@@ -173,6 +173,8 @@ def test_numeric_policy_checks_in_html_markdown_and_terminal(
     terminal = " ".join(cli.stdout.split())
     assert "family confidence at least 95%" in terminal
     assert "Two-sided Hoeffding intervals" in terminal
+    assert "Repetitions do not add independent units" in terminal
+    assert "tabulated interval endpoints" not in terminal
     assert changes["subject_bound"] in terminal
     assert "Paired score change" in terminal and "Candidate score bound" in terminal
     assert (

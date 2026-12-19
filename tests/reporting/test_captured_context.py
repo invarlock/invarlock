@@ -478,9 +478,10 @@ def test_scoring_notes_describe_stored_comparison_not_report_execution(example, 
             assert (
                 "Scoring and replay were not performed by report." not in metric.notes
             )
-        assert (
-            dict(view.assurance)["Replay and scoring"]
-            == "Scoring and replay were not performed by report."
+        assert dict(view.assurance)["Replay and scoring"] == (
+            "Scoring and replay were not performed by report."
+            if example == "judge"
+            else "This report checked built-in agreement against the recorded means for exploration. The policy was not replayed."
         )
 
 

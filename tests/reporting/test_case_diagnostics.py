@@ -184,8 +184,8 @@ def test_structured_diff_exposes_changes_without_disclosing_keys_or_values():
         assert "Field " in text and "array" in text and "removed" in text
         assert "array · 1 item" in text and "1 items" not in text
         assert "private" not in text
-        assert "Regression test shortlist" not in text
-        assert "no quality direction" in text
+        assert "Regression test shortlist" in text
+        assert "3 regressed" in text and "Built-in json_fields agreement" in text
 
 
 def test_group_rate_and_impact_and_full_sample_shortlist_outside_index():
