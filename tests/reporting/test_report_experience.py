@@ -115,6 +115,109 @@ def test_missing_count_is_not_observed_count_and_preview_stays_bounded():
         assert "case-39" not in result
 
 
+@pytest.mark.parametrize(
+    "matches,field,name,limit,decision",
+    [
+        (
+            28,
+            "subject_minimum",
+            "Subject minimum",
+            math.nextafter(0.7, 1),
+            "regression",
+        ),
+        (
+            1,
+            "subject_maximum",
+            "Subject maximum",
+            math.nextafter(0.025, 0),
+            "regression",
+        ),
+        (1, "subject_minimum", "Subject minimum", math.nextafter(0.025, 0), "pass"),
+        (7, "subject_maximum", "Subject maximum", math.nextafter(0.175, 1), "pass"),
+    ],
+)
+def test_binary_policy_checks_keep_distinct_values(
+    matches, field, name, limit, decision
+):
+    baseline, candidate, policy = example_project("classification")
+    policy["metrics"] = policy["metrics"][:1]
+    policy["slices"] = []
+    rule = policy["metrics"][0]
+    rule.pop("subject_minimum")
+    rule.update(maximum_regression=2, maximum_interval_width=2)
+    rule[field] = limit
+    for run, count in ((baseline, 40), (candidate, matches)):
+        for i, row in enumerate(run["records"]):
+            row["expected"] = "A"
+            row["output"] = "A" if i < count else "B"
+
+    pack = build_pack(baseline, candidate, policy)
+    report = pack_json(pack, "report")
+    metric = _view(report, pack).metrics[0]
+    check = next(c for c in metric.checks if c.name == name)
+    assert metric.decision == decision
+    assert check.passed is (decision == "pass")
+    observed = float(check.observed.split()[0])
+    op, threshold, unit = check.required.split()
+    assert unit == "score"
+    assert observed != float(threshold)
+    assert observed * 100 == float(threshold) * 100
+    assert (
+        observed < float(threshold) if op == "<=" else observed > float(threshold)
+    ) == check.passed
+
+
+@pytest.mark.parametrize(
+    "lower,upper,field,limit,name,decision",
+    [
+        (
+            -0.5,
+            0.20000000000000007,
+            "maximum_interval_width",
+            0.7,
+            "Interval width",
+            "insufficient_evidence",
+        ),
+        (
+            -0.7000000000000001,
+            0.0,
+            "maximum_regression",
+            0.7,
+            "Allowed change",
+            "regression",
+        ),
+        (-0.7, 0.0, "maximum_regression", 0.7000000000000001, "Allowed change", "pass"),
+    ],
+)
+def test_binary_interval_values_keep_distinct_limits(
+    lower, upper, field, limit, name, decision
+):
+    from invarlock.record_reporting import _metric_views
+    from invarlock.report_reading import change_boundary
+
+    # Exercise presentation at adjacent endpoints independently of interval arithmetic.
+    report = deepcopy(pack_json(evidence(), "report"))
+    result = report["metrics"][0]
+    result["interval"].update(lower=lower, upper=upper)
+    result["decision"] = decision
+    rule = {
+        "minimum_count": 1,
+        "maximum_regression": 2,
+        "maximum_interval_width": 2,
+        field: limit,
+    }
+    metric = _metric_views(report, {result["name"]: rule})[0]
+    check = next(c for c in metric.checks if c.name == name)
+    value = upper - lower if field == "maximum_interval_width" else lower
+    assert abs(value) != limit and abs(value) * 100 == limit * 100
+    assert check.observed == f"{value} score"
+    assert check.required == (
+        f"<= {limit} score" if value > 0 else f">= {-limit} score"
+    )
+    assert check.passed is (decision == "pass")
+    assert all(label != "At limit" for label, _ in change_boundary(metric))
+
+
 def test_improving_candidate_below_floor_is_not_explained_as_deterioration():
     baseline, candidate, policy = example_project("classification")
     policy["metrics"] = policy["metrics"][:1]

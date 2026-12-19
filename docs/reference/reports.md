@@ -61,6 +61,14 @@ loss. The distance between percentage changes is in percentage points (pp).
 A margin describes only that bound check. An unresolved check, unavailable
 threshold or ambiguous rounding leaves the detailed checks as the reference.
 
+If conversion to percentages would make distinct values look equal,
+the report keeps the original scale. For example, 7 matches in 10
+give an accuracy of `0.7`. A minimum of `0.7000000000000001` is higher,
+even though both convert to `70%` in floating-point arithmetic. The
+runtime report shows both accuracy checks as fractions in this case.
+A captured binary result uses score units throughout that result.
+The policy always compares the recorded values.
+
 The paper lockup retains InvarLock's bracket-and-signal geometry with a single
 ink stroke and live-text name. It omits the app icon's tile, translucent overlays
 and small center dot. This is a report-specific rendition, not a replacement for
