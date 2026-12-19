@@ -49,6 +49,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep credit for matching JSON fields when another answer field contains
+  an unpaired Unicode surrogate. Previously this stopped the comparison.
+
 - Reject masked entries in diagnostic inputs. Previously, the values stored
   under a NumPy mask could change an observation.
 
