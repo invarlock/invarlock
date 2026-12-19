@@ -20,8 +20,9 @@ records without contacting the service or attesting its execution.
 
 ## Try the local example
 
-Start in a fresh directory. The default classification example includes
-paired records and a policy. These commands make no model calls.
+Start in a fresh directory. The default `review` example includes 80 synthetic
+classification pairs and a policy. These commands make no model calls.
+Use `--example classification` for a smaller example without regressions.
 
 ```bash
 invarlock evaluate --init demo
@@ -30,6 +31,22 @@ invarlock report demo/artifacts/evidence --html review.html
 ```
 
 Read the policy result and next check in the terminal or open `review.html`.
+The candidate gains seven matches and loses three. Follow **Inspect losses**
+to review the three exception cases, then compare mean latency with the 95th
+percentile. The average improves while the slowest requests take longer.
+
+To investigate one case and save all results for a local retest, run
+
+```bash
+invarlock report demo/artifacts/evidence --case-id case-0 --insights findings.json
+```
+
+Use the IDs under `retest` to check a fix against the original inputs. Keep
+the full schedule for any policy comparison. See
+[case investigation](../reference/reports.md#investigate-the-observed-change)
+for local answer comparisons, groups and uncertainty.
+
+
 This unsigned copy is for local review. Keep it unchanged. For independent
 verification, publish from the original inputs with `--signing-key` and a
 different destination such as `--output demo/artifacts/signed-evidence`.
@@ -436,14 +453,14 @@ Only `invarlock/evidence-pack-v2` directories are captured evidence packs.
 
 `report --json` emits `invarlock/evidence-report-v2` with `kind: captured`, `ok`,
 `pack_manifest_digest`, `requested_outputs`, `written_outputs`, `failed_output`,
-and `errors`. Output maps use `html`, `markdown`, and `junit` keys; an omitted
-destination is not written. Destinations are checked together for collisions
+and `errors`. Output maps use `html`, `markdown`, `junit` and `insights` keys.
+The command writes only requested files. Destinations are checked together for collisions
 before writing. If a later write fails, earlier outputs remain and are listed in
 `written_outputs`. JUnit represents regression as failure and insufficient
 evidence as error. See [reports](../reference/reports.md) and
 [capacity](../reference/evaluation-capacity.md).
 
-The readable views show both run IDs, complete-run digests, attributed artifact
+The expanded views show both run IDs, complete-run digests, attributed artifact
 digests and evaluator name and version. When the records provide model, workflow,
 dataset or prompt metadata, the comparison context makes those changes visible.
 This is enough to tell which inputs produced the recorded decision; use `verify`
