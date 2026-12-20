@@ -1069,7 +1069,9 @@ a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:3px solid
 
 
 def _results_overview(metrics: tuple[MetricView, ...]) -> str:
+    expanded = " open" if any(metric.decision != "pass" for metric in metrics) else ""
     parts = [
+        f'<details id="all-results" class="overview-disclosure"{expanded}><summary>Compare all metric and scope results</summary><div class="detail-content">',
         '<section class="results-overview" aria-labelledby="results-overview-heading"><div class="section-heading"><h2 id="results-overview-heading" tabindex="-1">All results at a glance</h2><p>Each row is one metric and scope; overlapping scopes are not additional independent cases.</p></div>',
         '<div class="scroll overview-scroll" tabindex="0" role="region" aria-label="All metric and scope results"><table class="overview-table"><caption>Recorded results and checks needing attention</caption><thead><tr>',
         '<th scope="col">Metric / scope</th><th scope="col">Decision</th><th scope="col">Baseline</th><th scope="col">Candidate</th><th scope="col">Change</th><th scope="col">Evidence count</th><th scope="col">Checks needing attention</th></tr></thead><tbody>',
@@ -1101,7 +1103,7 @@ def _results_overview(metrics: tuple[MetricView, ...]) -> str:
             )
             + f"<td>{checks}</td></tr>"
         )
-    parts.append("</tbody></table></div></section>")
+    parts.append("</tbody></table></div></section></div></details>")
     return "".join(parts)
 
 
@@ -2352,18 +2354,23 @@ def render_html(view: ReportView) -> str:
     e = escape
     multiple_results = len(view.metrics) > 1
     groups: dict[str, list[tuple[int, MetricView]]] = {}
-    labels = {metric.name: metric.display_name for metric in view.metrics}
+    labels = {}
     for result_index, metric in enumerate(view.metrics, 1):
         groups.setdefault(metric.name, []).append((result_index, metric))
+        labels[metric.name] = metric.display_name
+
     appendix = bool(view.handoff_links and not view.review)
-    style = _CSS + (_APPENDIX_STYLE if appendix else _STANDALONE_STYLE)
-    if view.handoff_links:
-        style += _REVIEW_NAV_STYLE
-    if multiple_results:
-        style += _MULTI_RESULT_STYLE
     explorer = any(report_explorer.interactive(view, m) for m in view.metrics)
-    style += ".comparison-id{margin:3px 0;font-size:14px;font-weight:600;overflow-wrap:anywhere}"
-    style += report_explorer.STYLE if explorer else ""
+    style = "".join(
+        (
+            _CSS,
+            _APPENDIX_STYLE if appendix else _STANDALONE_STYLE,
+            _REVIEW_NAV_STYLE if view.handoff_links else "",
+            _MULTI_RESULT_STYLE if multiple_results else "",
+            ".comparison-id{margin:3px 0;font-size:14px;font-weight:600;overflow-wrap:anywhere}",
+            report_explorer.STYLE if explorer else "",
+        )
+    )
     style = "".join(line.strip() for line in style.splitlines()).replace(";}", "}")
     script, script_policy = _report_script(enabled=len(groups) > 1 or explorer)
     parts = [
@@ -2385,17 +2392,7 @@ def render_html(view: ReportView) -> str:
             '<div class="section-heading"><h2 id="results-and-requirements">Results and requirements</h2></div>'
         )
     if multiple_results:
-        parts.append(
-            '<details id="all-results" class="overview-disclosure"'
-            + (
-                " open"
-                if any(metric.decision != "pass" for metric in view.metrics)
-                else ""
-            )
-            + '><summary>Compare all metric and scope results</summary><div class="detail-content">'
-            + _results_overview(view.metrics)
-            + "</div></details>"
-        )
+        parts.append(_results_overview(view.metrics))
         if len(groups) > 1:
             parts.append(
                 '<div class="metric-controls"><nav class="metric-navigation" aria-label="Metric results">'
@@ -2419,13 +2416,13 @@ def render_html(view: ReportView) -> str:
     if appendix:
         parts.append(report_explorer.html(view))
         parts.append(_appendix_support(view))
-    parts.append(_evidence_details(view, labels))
-    parts.append(
-        _handoff_footer(view)
-        + '<footer class="footer">InvarLock · Evidence report. The report may round numbers for display. The evidence bundle preserves the recorded values. This report is not an independent acceptance receipt.</footer></main></body></html>\n'
-    )
-    if script:
-        parts[-1] = parts[-1].replace("</body>", f"<script>{script}</script></body>")
+    parts += [
+        _evidence_details(view, labels),
+        _handoff_footer(view),
+        '<footer class="footer">InvarLock · Evidence report. The report may round numbers for display. The evidence bundle preserves the recorded values. This report is not an independent acceptance receipt.</footer></main>',
+        f"<script>{script}</script>" if script else "",
+        "</body></html>\n",
+    ]
     return "".join(parts)
 
 
