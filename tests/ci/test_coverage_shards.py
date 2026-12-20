@@ -722,6 +722,19 @@ def test_offline_replay_group_preserves_minimum_python_and_sdk_checks():
     assert not any(target.startswith("-") for target in replay)
 
 
+def test_ci_helpers_run_in_support_on_both_interpreters():
+    for select in (runner.selection, runner.test_selection):
+        support = select("support")
+        for path in (
+            "tests/ci/test_ci_dependency_installer.py",
+            "tests/ci/test_combined_coverage_reports.py",
+            "tests/ci/test_composite_action.py",
+            "tests/ci/test_oci_isolation_workflow.py",
+        ):
+            assert path in support
+            assert f"--ignore={path}" in select("core")
+
+
 def test_mandatory_sdk_tests_stay_in_full_environments():
     examples = runner.selection("examples")
     assert "tests/evaluation_records/test_sdk_capture.py" in examples

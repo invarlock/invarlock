@@ -34,6 +34,9 @@ EXAMPLE_PARTITIONS = {
         "tests/examples/test_harness_model_handoff.py",
         "tests/examples/test_judge_heldout_reference.py",
         "tests/examples/test_modelkit_real_journey.py",
+        "tests/examples/test_modelkit_handoff.py",
+        "tests/examples/test_captured_wheel_smoke.py",
+        "tests/examples/test_top_level_example_scripts.py",
         "tests/examples/test_harness_model_reference.py",
     ),
     "examples-parity": ("tests/integration/test_evaluator_parity.py",),
@@ -104,6 +107,10 @@ RUNTIME_TESTS = (
 )
 SUPPORT_TESTS = (
     "tests/docs/test_external_links.py",
+    "tests/ci/test_ci_dependency_installer.py",
+    "tests/ci/test_combined_coverage_reports.py",
+    "tests/ci/test_composite_action.py",
+    "tests/ci/test_oci_isolation_workflow.py",
     "tests/ci/test_coverage_branch_rate.py",
     "tests/ci/test_coverage_files.py",
     "tests/ci/test_coverage_shards.py",

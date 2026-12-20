@@ -38,9 +38,14 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.13'
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: "0.13.4"
+          enable-cache: false
       - name: Install dependencies
         run: |
-          python -m pip install --require-hashes -r requirements/workflows/coverage-report-py313.txt
+          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/coverage-report-py313.txt
           python -m build --wheel --no-isolation
           python -m pip install --no-deps --force-reinstall dist/*.whl
           python -m pip check
@@ -473,11 +478,17 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.13'
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: "0.13.4"
+          enable-cache: false
       - name: Install dependencies
         run: |
-          python -m pip install --require-hashes -r requirements/workflows/coverage-report-py313.txt
+          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/coverage-report-py313.txt
           python -m build --wheel --no-isolation
           python -m pip install --no-deps --force-reinstall dist/*.whl
+          python -m pip check
       - name: Download coverage measurements
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
