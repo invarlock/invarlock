@@ -166,60 +166,53 @@ def _recorded_model_identity(
     run's attributed artifact and any older shallow display fields.
     """
 
-    identities: list[dict[str, str] | None] = []
-    for record in records:
+    def model_from_record(record: dict[str, Any]) -> dict[str, str] | None:
         context = record.get("context")
         if not isinstance(context, dict):
-            identities.append(None)
-            continue
-        candidates: list[Any] = []
-        upstream = context.get("upstream_record")
-        if isinstance(upstream, dict):
-            metadata = upstream.get("metadata")
-            if isinstance(metadata, dict):
-                candidates.append(metadata.get("invarlock_model_execution"))
+            return None
         langfuse = context.get("langfuse")
-        if isinstance(langfuse, dict):
-            item_result = langfuse.get("item_result")
-            item = item_result.get("item") if isinstance(item_result, dict) else None
-            metadata = item.get("metadata") if isinstance(item, dict) else None
-            if isinstance(metadata, dict):
-                candidates.append(metadata.get("invarlock_model_execution"))
-        candidates = [value for value in candidates if value is not None]
-        if not candidates:
-            identities.append(None)
-            continue
-        models: list[dict[str, str]] = []
-        usable = True
-        for value in candidates:
-            model = value.get("model") if isinstance(value, dict) else None
+        result = langfuse.get("item_result") if isinstance(langfuse, dict) else None
+        item = result.get("item") if isinstance(result, dict) else None
+        found = None
+        for source in (context.get("upstream_record"), item):
+            metadata = source.get("metadata") if isinstance(source, dict) else None
+            if not isinstance(metadata, dict):
+                continue
+            execution = metadata.get("invarlock_model_execution")
+            if execution is None:
+                continue
+            model = execution.get("model") if isinstance(execution, dict) else None
             if not isinstance(model, dict):
-                usable = False
-                break
-            selected = {
-                key: model.get(key) for key in ("id", "revision", "artifact_digest")
-            }
-            if any(
-                not isinstance(value, str) or not value.strip()
-                for value in selected.values()
-            ):
-                usable = False
-                break
-            models.append(cast(dict[str, str], selected))
-        if not usable:
-            identities.append(None)
-            continue
-        if any(model != models[0] for model in models[1:]):
-            raise ValueError(
-                "recorded model execution identities contradict each other"
-            )
-        identities.append(models[0])
-    present = [identity for identity in identities if identity is not None]
-    if not present:
+                return None
+            selected = {}
+            for key in ("id", "revision", "artifact_digest"):
+                value = model.get(key)
+                if not isinstance(value, str) or not value.strip():
+                    return None
+                selected[key] = value
+            if found is not None and selected != found:
+                raise ValueError(
+                    "recorded model execution identities contradict each other"
+                )
+            found = selected
+        return found
+
+    identity = None
+    complete = True
+    mixed = False
+    for record in records:
+        candidate = model_from_record(record)
+        if candidate is None:
+            complete = False
+        elif identity is None:
+            identity = candidate
+        elif candidate != identity:
+            # Contradictions within a later record take precedence.
+            mixed = True
+    if identity is None:
         return None
-    if any(identity != present[0] for identity in present[1:]):
+    if mixed:
         raise ValueError("recorded model identities differ across records")
-    identity = present[0]
     artifact = run.get("artifact_digest")
     if not isinstance(artifact, str):
         return None
@@ -235,7 +228,7 @@ def _recorded_model_identity(
                 raise ValueError("recorded model identity has invalid shallow context")
             if shallow != identity[key]:
                 raise ValueError("recorded model identity contradicts shallow context")
-    return identity if len(present) == len(records) else None
+    return identity if complete else None
 
 
 def _effective_messages(
@@ -360,71 +353,64 @@ def _captured_context(
 ]:
     subjects = []
     context = [("Evaluation mode", "Captured evaluator outputs")]
+    services: list[dict[str, Any]] = []
     service_details: list[tuple[str, Any]] = []
     model_keys = []
-    model_identities: list[dict[str, str] | None] = []
-    messages = [
-        _effective_messages(inputs[side]["records"]) for side in ("baseline", "subject")
-    ]
+    model_identities: list[dict[str, str]] = []
+    sides = ("baseline", "subject")
+    messages = [_effective_messages(inputs[side]["records"]) for side in sides]
     message_source = "effective_messages"
     if not messages[0] or not messages[1] or messages[0].keys() != messages[1].keys():
         requests = [
             _effective_messages(inputs[side]["records"], "http_request")
-            for side in ("baseline", "subject")
+            for side in sides
         ]
         if requests[0] and requests[1] and requests[0].keys() == requests[1].keys():
             messages = requests
             message_source = "http_request"
-    for side in ("baseline", "subject"):
+    for side, indexed in zip(sides, messages, strict=True):
         run = inputs[side]
         records = run["records"]
-        fields = {
-            key: _common_context(records, key)
-            for key in ("model_key", "model_id", "model_revision", "role")
-        }
-        recorded_model = (
-            None
-            if run.get("service_identity") is not None
-            else _recorded_model_identity(run, records)
-        )
-        model_identities.append(recorded_model)
-        model_keys.append(fields["model_key"][0])
-        indexed = messages[0 if side == "baseline" else 1]
         label = side.title()
-        identity = (
-            "Recorded model ID: " + fields["model_id"][1]
-            if fields["model_id"][0] is not None
-            else "Recorded model ID: " + _short_context(recorded_model["id"])
-            if recorded_model is not None
-            else "Recorded model key: " + fields["model_key"][1]
-            if fields["model_key"][0] is not None
-            else "Recorded run: " + _short_context(str(run["run_id"]), 128)
-        )
         service = run.get("service_identity")
-        if service is not None:
-            model_label = (
-                "Observed model" if service["observed_model"] else "Requested model"
-            )
+        recorded_model = None
+        if service is None:
+            model_key, key_label = _common_context(records, "model_key")
+            model_keys.append(model_key)
+            recorded_model = _recorded_model_identity(run, records)
+            if recorded_model is None:
+                model_id, id_label = _common_context(records, "model_id")
+            else:
+                model_identities.append(recorded_model)
+                model_id = recorded_model["id"]
+                id_label = _short_context(model_id)
+            if model_id is not None:
+                identity = "Recorded model ID: " + id_label
+            elif model_key is not None:
+                identity = "Recorded model key: " + key_label
+            else:
+                identity = "Recorded run: " + _short_context(str(run["run_id"]), 128)
+        else:
+            services.append(service)
+            requested = _short_context(service["requested_model"])
+            observed = _short_context(service["observed_model"] or "")
+            deployment = _short_context(service["deployment"])
             identity = (
-                model_label
-                + ": "
-                + _short_context(
-                    service["observed_model"] or service["requested_model"]
-                )
+                "Observed model: " + observed
+                if observed
+                else "Requested model: " + requested
             )
-            identity += " · Deployment: " + _short_context(service["deployment"])
+            identity += " · Deployment: " + deployment
+            harness = service["harness"]
             window = service["observation_window"]
             context.extend(
                 (label + " " + key, value)
                 for key, value in (
                     ("provider", _short_context(service["provider"])),
                     ("service", _short_context(service["service"])),
-                    ("deployment", _short_context(service["deployment"])),
-                    ("requested model", _short_context(service["requested_model"])),
-                    (
-                        "observed model",
-                        _short_context(service["observed_model"] or "Not exposed"),
-                    ),
+                    ("deployment", deployment),
+                    ("requested model", requested),
+                    ("observed model", observed or "Not exposed"),
                     (
                         "exposed revision",
                         _short_context(service["exposed_revision"] or "Not exposed"),
@@ -439,9 +425,7 @@ def _captured_context(
                     ),
                     (
                         "service harness",
-                        _short_context(
-                            f"{service['harness']['name']} {service['harness']['version']}"
-                        ),
+                        _short_context(f"{harness['name']} {harness['version']}"),
                     ),
                 )
             )
@@ -465,9 +449,9 @@ def _captured_context(
                 label + " model revision",
                 _short_context(recorded_model["revision"])
                 if recorded_model is not None
-                else fields["model_revision"][1],
+                else _common_context(records, "model_revision")[1],
             ),
-            (label + " capture role", fields["role"][1]),
+            (label + " capture role", _common_context(records, "role")[1]),
             (
                 label + " workflow",
                 _common_context(records, "workflow", "metadata")[1],
@@ -489,8 +473,7 @@ def _captured_context(
         )
         if service is not None:
             source_is_harness = isinstance(source, dict) and all(
-                source.get(key) == service["harness"][key]
-                for key in ("name", "version")
+                source.get(key) == harness[key] for key in ("name", "version")
             )
             recorded_context = tuple(
                 (key, value)
@@ -499,18 +482,15 @@ def _captured_context(
                 and not (key == label + " evaluator" and source_is_harness)
             )
         context.extend(recorded_context)
-    services = [
-        inputs[side].get("service_identity") for side in ("baseline", "subject")
-    ]
-    if any(service is not None for service in services):
+    if services:
         context.append(
             (
                 "Measurement scope",
                 "Verification checks retained observations; it does not remeasure the service.",
             )
         )
-        if all(service is not None for service in services):
-            left, right = (cast(dict[str, Any], service) for service in services)
+        if len(services) == 2:
+            left, right = services
             changed = [
                 key.replace("_", " ")
                 for key in (
@@ -533,10 +513,8 @@ def _captured_context(
             model += " This comparison does not identify the cause of an observed performance change or establish identical hidden weights."
         else:
             model = "The runs use different identity profiles: a model artifact and a hosted service. The service declaration does not identify model weights."
-    elif all(identity is not None for identity in model_identities):
-        left_identity, right_identity = cast(
-            tuple[dict[str, str], dict[str, str]], tuple(model_identities)
-        )
+    elif len(model_identities) == 2:
+        left_identity, right_identity = model_identities
         if left_identity == right_identity:
             model = (
                 "Both runs record model ID "

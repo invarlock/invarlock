@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 from rich.cells import cell_len
 from rich.console import Console
@@ -10,6 +10,8 @@ from rich.console import Console
 from invarlock.report_comparisons import LINKED_CHANGE_LABELS
 from invarlock.report_distributions import percentages
 from invarlock.report_explorer import _counts, _label, _timing, opening_findings
+from invarlock.report_insights import CaseReview
+from invarlock.report_links import SHORTLIST
 from invarlock.report_presentation import (
     UNSIGNED_ACTION,
     MetricView,
@@ -60,12 +62,10 @@ def _comparison_lines(items: tuple[str, ...], width: int) -> tuple[str, ...]:
     if cell_len(terminal_text(row)) <= width:
         return (row,)
     # Keep each label attached, using available space for adjacent limits.
-    if (
-        len(items) == 3
-        and cell_len(terminal_text("   ".join(items[:2]))) <= width
-        and ":" in items[0]
-    ):
-        return ("   ".join(items[:2]), items[2])
+    if len(items) == 3 and ":" in items[0]:
+        limits = "   ".join(items[:2])
+        if cell_len(terminal_text(limits)) <= width:
+            return (limits, items[2])
     return items
 
 
@@ -81,9 +81,13 @@ def _next_step(
     return lines
 
 
+def _result_label(index: int, metric: MetricView, role: str) -> str:
+    return f"{index}. {metric.display_name} / {metric.display_scope} ({role})"
+
+
 def _additional_result(index: int, metric: MetricView, role: str) -> list[str]:
     lines = [
-        f"{index}. {metric.display_name} / {metric.display_scope} ({role}) · {decision_label(metric.decision)}",
+        f"{_result_label(index, metric, role)} · {decision_label(metric.decision)}",
         f"{metric.baseline} → {metric.candidate} · {metric.change} · {metric.count} pairs",
     ]
     for check in metric.checks:
@@ -102,6 +106,43 @@ def _show_narrative(view: ReportView, compact: bool) -> bool:
     return view.captured_runs is None
 
 
+_FULL_REPORT_PREFIXES = (
+    "Recorded ",
+    "Reference loss ",
+    "Latency across",
+    "Failure concentration",
+    "Case means use complete ratings.",
+)
+
+
+def _case_insights(cases: CaseReview, shown: tuple[str, ...]) -> Iterator[str]:
+    """Keep the first transition and avoid repeating judge or opening findings."""
+    rating_notes = {group.text for group in cases.rating_groups}
+    for detail in (
+        cases.highlight,
+        *cases.rating_summaries,
+        *cases.transitions[:1],
+        *(note for note in cases.notes if note not in rating_notes),
+    ):
+        if not detail or detail in shown or detail.startswith(_FULL_REPORT_PREFIXES):
+            continue
+        if ". Cases from" in detail:
+            detail = detail.partition(". Cases from")[0] + ". Check for correlation."
+        elif detail.startswith("Source sensitivity"):
+            detail = detail.partition("One source")[0].rstrip()
+        yield detail
+    for group, finding in zip(
+        cases.concentrations[:2], cases.findings[:2], strict=True
+    ):
+        if finding not in shown:
+            (share,) = percentages(group.lost / group.n)
+            yield f"{group.rank} · {group.description} ({share})"
+    if count := len(cases.shortlist):
+        first, _ = cases.shortlist[0]
+        unit = "case" if count == 1 else "cases"
+        yield f"{SHORTLIST} · {count} {unit} · First ID {first.key}"
+
+
 def _brief_insights(view: ReportView, shown: tuple[str, ...]) -> list[str]:
     """Keep the most actionable examples, with exact IDs and denominators."""
     lines = []
@@ -109,58 +150,22 @@ def _brief_insights(view: ReportView, shown: tuple[str, ...]) -> list[str]:
         if item.summary not in shown:
             lines.append(item.summary)
         lines.append(item.note)
-        if item.previous_digest:
-            if item.kind == "linked":
-                groups = dict(item.groups)
-                lines.append(
-                    " · ".join(
-                        f"{label} {len(groups[label]):,}"
-                        for label in LINKED_CHANGE_LABELS
-                        if label in groups
-                    )
+        if not item.previous_digest:
+            continue
+        if item.kind == "linked":
+            groups = dict(item.groups)
+            lines.append(
+                " · ".join(
+                    f"{label} {len(groups[label]):,}"
+                    for label in LINKED_CHANGE_LABELS
+                    if label in groups
                 )
-            lines.append("Earlier evidence · " + item.previous_digest)
+            )
+        lines.append("Earlier evidence · " + item.previous_digest)
     for metric in view.metrics:
         if cases := metric.cases:
             lines.append(f"{_label(metric)} · {_counts(metric)}")
-            rating_notes = {g.text for g in cases.rating_groups}
-            for detail in (
-                cases.highlight,
-                *cases.rating_summaries,
-                *cases.transitions[:1],
-                *(note for note in cases.notes if note not in rating_notes),
-            ):
-                if not detail or detail in shown:
-                    continue
-                if detail.startswith(
-                    (
-                        "Recorded ",
-                        "Reference loss ",
-                        "Latency across",
-                        "Failure concentration",
-                        "Case means use complete ratings.",
-                    )
-                ):
-                    continue
-                if ". Cases from" in detail:
-                    detail = (
-                        detail.partition(". Cases from")[0] + ". Check for correlation."
-                    )
-                elif detail.startswith("Source sensitivity"):
-                    detail = detail.partition("One source")[0].rstrip()
-                lines.append(detail)
-            for group, finding in zip(
-                cases.concentrations[:2], cases.findings[:2], strict=True
-            ):
-                if finding in shown:
-                    continue
-                (share,) = percentages(group.lost / group.n)
-                lines.append(f"{group.rank} · {group.description} ({share})")
-            if cases.shortlist:
-                keys = [r.key for r, _ in cases.shortlist]
-                lines.append(
-                    f"Regression test shortlist · {len(keys)} {'case' if len(keys) == 1 else 'cases'} · First ID {keys[0]}"
-                )
+            lines.extend(_case_insights(cases, shown))
         lines.extend(g for g in metric.guidance if g not in shown)
     for r in view.resources:
         if r.change == "Unavailable":
@@ -207,10 +212,6 @@ def print_summary(console: Console, view: ReportView) -> None:
         line("Unsigned local evidence · Recipient verification unavailable.", bold=True)
     if view.decision_scope:
         line(view.decision_scope)
-    if len(view.metrics) > 1:
-        line(
-            f"{len(view.metrics)} results · {_result_counts(view)}. Scopes may overlap."
-        )
     findings = opening_findings(view)
     action = _review_action(view)
 
@@ -218,28 +219,53 @@ def print_summary(console: Console, view: ReportView) -> None:
         for value, bold in _next_step(action, findings, view.unsigned):
             line(value, bold=bold)
 
+    _results(view, console, line, comparison, next_step)
+    shown = (action, *(detail for _, detail in findings))
+    if insights := _brief_insights(view, shown):
+        console.print()
+        line("Exploratory observations · policy unchanged", bold=True)
+        for detail in insights:
+            line(detail)
+    _assurance(view, console, line, comparison)
+
+
+def _results(
+    view: ReportView,
+    console: Console,
+    line: Callable[..., None],
+    comparison: Callable[..., None],
+    next_step: Callable[[], None],
+) -> None:
+    """Show results needing review first while preserving their original numbers."""
+    multiple = len(view.metrics) > 1
+    if multiple:
+        line(
+            f"{len(view.metrics)} results · {_result_counts(view)}. Scopes may overlap."
+        )
+    if not view.metrics:
+        line(view.summary)
+        next_step()
+        return
+
     # Only elide the narrative for a single, fully described comparison.
     # Retain judge qualifications and any independent score requirements.
+    first = view.metrics[0]
     compact = (
         can_summarize_change(view)
-        and view.metrics[0].quality_floor == "absent"
-        and view.metrics[0].scores is not None
-        and view.metrics[0].scores.kind in {"accuracy", "loss"}
+        and first.quality_floor == "absent"
+        and first.scores is not None
+        and first.scores.kind in {"accuracy", "loss"}
     )
     ordered = sorted(
         enumerate(view.metrics, 1),
         key=lambda item: (not needs_review(item[1]), not item[1].required),
     )
-    if not ordered:
-        line(view.summary)
-        next_step()
     for position, (index, metric) in enumerate(ordered):
         role = "required" if metric.required else "advisory"
-        if (
-            position
-            and view.captured_runs
-            and not (metric.scores and metric.scores.kind == "rubric")
-        ):
+        kind = metric.scores.kind if metric.scores else None
+        # Keep the independent unit and precision gates for every judge result.
+        rubric = kind == "rubric"
+        if position and view.captured_runs and not rubric:
             for n, value in enumerate(_additional_result(index, metric, role)):
                 line(value, bold=n == 0)
             continue
@@ -248,8 +274,8 @@ def print_summary(console: Console, view: ReportView) -> None:
             line(lead, bold=True)
             line(f"{metric.display_name} · {metric.display_scope} ({role})")
         else:
-            label = f"{index}. {metric.display_name} / {metric.display_scope} ({role})"
-            if len(ordered) > 1 or metric.decision != view.decision:
+            label = _result_label(index, metric, role)
+            if multiple or metric.decision != view.decision:
                 comparison(label, decision_label(metric.decision), bold=True)
             else:
                 line(label, bold=True)
@@ -267,10 +293,7 @@ def print_summary(console: Console, view: ReportView) -> None:
         boundary = change_boundary(metric)
         if boundary:
             comparison(*(f"{label}: {value}" for label, value in boundary), bold=True)
-        # A rounded point estimate cannot describe the independent unit and
-        # precision gates for a judge. Preserve both bounds even when they pass.
-        rubric = metric.scores is not None and metric.scores.kind == "rubric"
-        if compact and metric.scores and metric.scores.kind == "accuracy":
+        if compact and kind == "accuracy":
             line("No minimum accuracy required.")
         checks = _check_rows(metric, boundary_shown=bool(boundary), rubric=rubric)
         for row in checks[:2]:
@@ -285,19 +308,12 @@ def print_summary(console: Console, view: ReportView) -> None:
         if (
             (rubric or needs_review(metric))
             and metric.explanation
-            and (compact or len(ordered) > 1)
+            and (compact or multiple)
         ):
             line(metric.display_explanation)
     # Captured multi-result narratives repeat the counts and first adverse reason.
     if _show_narrative(view, compact):
         line(view.summary)
-    shown = (action, *(detail for _, detail in findings))
-    if insights := _brief_insights(view, shown):
-        console.print()
-        line("Exploratory observations · policy unchanged", bold=True)
-        for detail in insights:
-            line(detail)
-    _assurance(view, console, line, comparison)
 
 
 def _assurance(
