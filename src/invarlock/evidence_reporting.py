@@ -8,7 +8,7 @@ import os
 from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from xml.etree.ElementTree import Element, SubElement, tostring
 
 from jsonschema import Draft202012Validator
@@ -62,6 +62,9 @@ from invarlock.report_publication import (
     _requested_report_outputs,
     validate_report_destinations,
 )
+
+if TYPE_CHECKING:
+    from invarlock.report_trajectory import Trace
 
 _REPORT_FORMAT = "invarlock/evidence-report-v2"
 
@@ -1593,7 +1596,15 @@ def _native_insights(
 
 
 def _render_native_evidence(evidence_path: Path) -> tuple[ReportView, str]:
-    """Load the signature-authenticated native presentation without mutation."""
+    view, digest, _ = _native_snapshot(evidence_path, compare=False)
+    return view, digest
+
+
+def _native_snapshot(
+    evidence_path: Path, *, compare: bool
+) -> tuple[ReportView, str, Trace | None]:
+    """Derive any comparison from the same authenticated, stable snapshot."""
+    trace = None
     evidence = Path(evidence_path)
     snapshot, capture_errors = PackSnapshot.capture(
         evidence, validate_structural_json=False
@@ -1634,6 +1645,10 @@ def _render_native_evidence(evidence_path: Path) -> tuple[ReportView, str]:
                 changes=changes,
             )
             view = _native_insights(snapshot_root, view, report, observations)
+            if compare:
+                from invarlock.report_trajectory import native_trace
+
+                trace = native_trace(snapshot_root, view)
             materialized_errors = snapshot.files.materialized_stability_errors(
                 snapshot_root
             )
@@ -1645,7 +1660,7 @@ def _render_native_evidence(evidence_path: Path) -> tuple[ReportView, str]:
     manifest_entry = snapshot.files.entry("manifest.json")
     if manifest_entry is None:  # pragma: no cover - capture contract owns inventory
         raise EvidenceReportError("evidence manifest snapshot is unavailable")
-    return view, "sha256:" + manifest_entry.sha256
+    return view, "sha256:" + manifest_entry.sha256, trace
 
 
 def _render_junit(view: ReportView) -> bytes:
@@ -1681,6 +1696,7 @@ def render_evidence(
     junit_path: Path | None = None,
     insights_path: Path | None = None,
     case_ids: tuple[str, ...] = (),
+    compare_with: Path | None = None,
 ) -> EvidenceReportV2:
     """Render either evidence family without replay or implicit receipt discovery."""
     from invarlock.captured_contracts import sha
@@ -1696,7 +1712,12 @@ def render_evidence(
         raise EvidenceReportError("evidence must be a real directory")
     from invarlock.evidence_sets.contracts import is_evidence_set
 
+    previous = Path(compare_with) if compare_with is not None else None
+    if previous is not None and (not previous.is_dir() or previous.is_symlink()):
+        raise EvidenceReportError("Earlier evidence must be a real directory.")
     if is_evidence_set(evidence):
+        if previous is not None:
+            raise EvidenceReportError("--compare-with does not accept evidence sets.")
         from invarlock.evidence_sets.reporting import render_evidence_set
 
         return render_evidence_set(
@@ -1715,6 +1736,8 @@ def render_evidence(
     )
 
     if is_judge_evidence(evidence):
+        if previous is not None:
+            raise EvidenceReportError("--compare-with does not accept judge packs.")
         return render_judge_evidence(
             evidence,
             html_path=html_path,
@@ -1737,13 +1760,40 @@ def render_evidence(
     bound_digest = None
     try:
         validate_report_destinations(requested, evidence=evidence)
+        comparison = None
+        if previous is not None:
+            validate_report_destinations(requested, evidence=previous)
+            if is_captured_manifest(previous) != captured:
+                raise ValueError("Comparison requires the same evidence family.")
         if captured:
             manifest, values, signer, _ = _load(evidence)
             view = _view(manifest, values, signer)
             manifest_digest = sha(canonical_json_bytes(manifest))
+            if previous is not None:
+                from invarlock.report_comparisons import evidence_comparison
+                from invarlock.report_trajectory import compare_captured
+
+                prior, prior_values, prior_signer, _ = _load(previous)
+                earlier = _view(prior, prior_values, prior_signer)
+                comparison = evidence_comparison(
+                    compare_captured(earlier, view, prior_values, values),
+                    sha(canonical_json_bytes(prior)),
+                )
+        elif previous is not None:
+            from invarlock.report_comparisons import evidence_comparison
+            from invarlock.report_trajectory import compare_traces
+
+            view, manifest_digest, current = _native_snapshot(evidence, compare=True)
+            _, previous_digest, previous_trace = _native_snapshot(
+                previous, compare=True
+            )
+            assert previous_trace and current
+            comparison = evidence_comparison(
+                compare_traces(previous_trace, current), previous_digest
+            )
         else:
             view, manifest_digest = _render_native_evidence(evidence)
-        view = bind_report(view, manifest_digest, case_ids)
+        view = bind_report(view, manifest_digest, case_ids, comparison)
         bound_digest = manifest_digest
         text = render_report_markdown(view, include_details=explain)
         written = _publish_report_view(

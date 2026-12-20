@@ -975,6 +975,13 @@ def report(
         ),
         rich_help_panel="Output and workflow",
     ),
+    compare_with: Path | None = typer.Option(
+        None,
+        "--compare-with",
+        metavar="EARLIER_EVIDENCE",
+        help="Check for repeated observations or follow exact matches across two signed evidence packs.",
+        rich_help_panel="Output and workflow",
+    ),
     review_context: Path | None = typer.Option(
         None,
         "--review-context",
@@ -1033,9 +1040,10 @@ def report(
                 any(value is not None for value in (html, markdown, junit, insights))
                 or explain
                 or case_id
+                or compare_with is not None
             ):
                 raise ClientReviewError(
-                    "--package cannot be combined with individual report outputs, --explain or --case-id"
+                    "--package cannot be combined with individual report outputs, --explain, --case-id or --compare-with"
                 )
             handoff = build_client_review(
                 evidence,
@@ -1086,6 +1094,7 @@ def report(
             html_path=html,
             explain=explain,
             case_ids=tuple(case_id or ()),
+            compare_with=compare_with,
             markdown_path=markdown,
             junit_path=junit,
             insights_path=insights,

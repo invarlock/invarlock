@@ -25,6 +25,7 @@ def interactive(view: ReportView, metric: MetricView) -> bool:
     return (
         len(review.population) > 50
         or bool(review.linked_notes)
+        or bool(review.groups and view.case_comparisons)
         or any(m.name == metric.name and needs_review(m) for m in view.metrics)
         or bool(review.variable)
         or any(
@@ -77,6 +78,9 @@ def reading(metric: MetricView) -> tuple[str, ...]:
 
 def headline(view: ReportView) -> tuple[str, str] | None:
     """Surface one diagnostic lead even when the overall requirement passed."""
+    if view.case_comparisons and view.case_comparisons[0].previous_digest:
+        comparison = view.case_comparisons[0]
+        return comparison.title, comparison.summary
     for metric in view.metrics:
         if metric.cases and metric.cases.rating_summary:
             return "Judge ratings", metric.cases.rating_summary
@@ -86,6 +90,9 @@ def headline(view: ReportView) -> tuple[str, str] | None:
     for metric in view.metrics:
         if metric.cases and metric.cases.transitions:
             return f"Repeated change · {_label(metric)}", metric.cases.transitions[0]
+    if view.case_comparisons:
+        comparison = view.case_comparisons[0]
+        return comparison.title, comparison.summary
     for metric in view.metrics:
         if metric.cases and metric.cases.patterns:
             return f"Check this group · {_label(metric)}", metric.cases.findings[0]
@@ -164,6 +171,19 @@ def summary_lines(
 ) -> list[tuple[str, str]]:
     result = []
     has_examples = False
+    for item in view.case_comparisons:
+        if item.summary not in shown:
+            result.append((item.title, item.summary))
+        result.append(("Scope", item.note))
+        if item.groups:
+            result.append(
+                (
+                    "Cases",
+                    " · ".join(f"{name} {len(ids):,}" for name, ids in item.groups),
+                )
+            )
+        if item.previous_digest:
+            result.append(("Earlier evidence", item.previous_digest))
     for m in view.metrics:
         if lines := [line for line in reading(m) if line not in shown]:
             result.append((_label(m), ". ".join(s.rstrip(".") for s in lines) + "."))
@@ -419,15 +439,53 @@ def _picks(cases: CaseReview, index: int) -> str:
     return "".join(parts) + "</table></details>"
 
 
+def _comparisons_html(view: ReportView) -> list[str]:
+    from invarlock.report_presentation import escape as e
+
+    parts = []
+    for item in view.case_comparisons:
+        parts.append(
+            f'<h3>{e(item.title)}</h3><p>{e(item.summary)}</p><p class="scope">{e(item.note)}</p>'
+        )
+        if item.groups:
+            targets = [
+                (i, m.display_name, links.filters(m.cases, view))
+                for i, m in enumerate(view.metrics, 1)
+                if m.cases and item.applies_to(m)
+            ]
+            parts.append('<ul class="case-paths">')
+            for label, ids in item.groups:
+                cases = "".join(
+                    links.jump(
+                        i, groups, label, name if len(targets) > 1 else "Inspect cases"
+                    )
+                    for i, name, groups in targets
+                )
+                parts.append(
+                    f"<li><strong>{len(ids):,}</strong> {e(label)}{cases}</li>"
+                )
+            parts.append("</ul>")
+        if item.previous_digest:
+            parts.append(
+                f'<p class="scope">Earlier evidence · <code>{e(item.previous_digest)}</code></p>'
+            )
+    return parts
+
+
 def html(view: ReportView) -> str:
     from invarlock.report_presentation import escape as e
 
-    if not view.resources and not any(m.cases or m.guidance for m in view.metrics):
+    if (
+        not view.case_comparisons
+        and not view.resources
+        and not any(m.cases or m.guidance for m in view.metrics)
+    ):
         return ""
     parts = [
         '<section class="insights" id="case-review"><h2>What changed across cases</h2>',
         '<p class="scope">Exploratory observations. These do not change the recorded decision.</p>',
     ]
+    parts.extend(_comparisons_html(view))
     if any(m.cases and m.cases.shortlist for m in view.metrics):
         data = json.dumps(retest(view), ensure_ascii=True, separators=(",", ":"))
         parts.append(
@@ -633,6 +691,9 @@ STYLE = """
 .case-browser td:nth-child(3):before{content:"Baseline"}
 .case-browser td:nth-child(4):before{content:"Candidate"}
 }
+.case-paths{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:0 24px;padding:0}
+.case-paths li{padding:8px 0;border-bottom:1px solid var(--line);break-inside:avoid}
+.case-paths strong{font-variant-numeric:tabular-nums;display:inline-block;min-width:3ch}
 .case-link{display:none;font-weight:600;font-size:14px;margin-inline-start:4px}
 .case-links-ready .case-link{display:inline}
 .insights .case-nav{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}

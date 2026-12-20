@@ -105,6 +105,16 @@ def _show_narrative(view: ReportView, compact: bool) -> bool:
 def _brief_insights(view: ReportView, shown: tuple[str, ...]) -> list[str]:
     """Keep the most actionable examples, with exact IDs and denominators."""
     lines = []
+    for item in view.case_comparisons:
+        if item.summary not in shown:
+            lines.append(item.summary)
+        lines.append(item.note)
+        if item.previous_digest:
+            if item.kind == "linked":
+                lines.append(
+                    " · ".join(f"{name} {len(ids):,}" for name, ids in item.groups[2:6])
+                )
+            lines.append("Earlier evidence · " + item.previous_digest)
     for metric in view.metrics:
         if cases := metric.cases:
             lines.append(f"{_label(metric)} · {_counts(metric)}")

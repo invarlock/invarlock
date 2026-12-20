@@ -259,7 +259,15 @@ comparable measurements and coverage. These data are for exploration.
 Use the verifier and its receipt for acceptance.
 
 For changed judge case means, `rating_changes` on the metric maps each
-direction and input category to its case IDs.
+direction and input category to its case IDs. When available,
+`insights["case_comparisons"]` lists groups of IDs under `groups`, the
+number of cases compared under `record_count` and any `excluded` count.
+The `metrics` comparison uses distinct scored metrics on complete cases.
+Use `render_evidence(current, compare_with=earlier)` for
+[linked or repeated evidence](reports.md#follow-cases-across-two-comparisons).
+The extra entry has kind `linked` or `repeated` and identifies the earlier
+manifest under `previous_digest`. The compact `as_json()` rendering result
+and JUnit checks still refer to the current pack.
 
 ## External evaluator qualification
 
@@ -382,6 +390,7 @@ def render_evidence(
     junit_path: Path | None = None,
     insights_path: Path | None = None,
     case_ids: tuple[str, ...] = (),
+    compare_with: Path | None = None,
 ) -> EvidenceReportV2: ...
 ```
 

@@ -9,12 +9,38 @@ from dataclasses import replace
 from typing import Any
 
 from invarlock.report_analysis import rate_range
+from invarlock.report_comparisons import CaseComparison, metric_comparison
 from invarlock.report_insights import Case
-from invarlock.report_presentation import ReportView
+from invarlock.report_presentation import MetricView, ReportView
+
+
+def _comparison_filters(
+    metric: MetricView, comparisons: tuple[CaseComparison, ...]
+) -> MetricView:
+    """Bind each filter once, in the display order of its own metric."""
+    cases = metric.cases
+    if not cases:
+        return metric
+    groups = []
+    for comparison in comparisons:
+        if comparison.applies_to(metric):
+            for label, ids in comparison.groups:
+                members = set(ids)
+                indices = tuple(
+                    i for i, row in enumerate(cases.population) if row.key in members
+                )
+                if indices:
+                    groups.append((label, indices))
+    if not groups:
+        return metric
+    return replace(metric, cases=replace(cases, groups=cases.groups + tuple(groups)))
 
 
 def bind_report(
-    view: ReportView, digest: str, requested: tuple[str, ...]
+    view: ReportView,
+    digest: str,
+    requested: tuple[str, ...],
+    previous: CaseComparison | None = None,
 ) -> ReportView:
     """Select from all retained rows, including IDs beyond the HTML preview."""
     if len(requested) > 50 or len(requested) != len(set(requested)):
@@ -32,7 +58,18 @@ def bind_report(
             raise ValueError(
                 "Requested case IDs are unavailable in the retained results"
             )
-    return replace(view, evidence_digest=digest, selected_ids=requested)
+    comparisons = tuple(
+        c for c in (previous, metric_comparison(view.metrics)) if c is not None
+    )
+    return replace(
+        view,
+        evidence_digest=digest,
+        selected_ids=requested,
+        case_comparisons=comparisons,
+        metrics=tuple(_comparison_filters(m, comparisons) for m in view.metrics)
+        if comparisons
+        else view.metrics,
+    )
 
 
 def selected_cases(view: ReportView) -> list[tuple[str, Case]]:
@@ -142,6 +179,25 @@ def insights(view: ReportView) -> dict[str, Any]:
         **retest(view),
         "decision": view.decision,
         "exploratory": True,
+        **(
+            {
+                "case_comparisons": [
+                    {
+                        "kind": c.kind,
+                        "summary": c.summary,
+                        "note": c.note,
+                        "record_count": c.record_count,
+                        "excluded": c.excluded,
+                        "metrics": list(c.metrics),
+                        "groups": {label: list(ids) for label, ids in c.groups},
+                        "previous_digest": c.previous_digest or None,
+                    }
+                    for c in view.case_comparisons
+                ]
+            }
+            if view.case_comparisons
+            else {}
+        ),
         "metrics": metrics,
         "resources": [
             {

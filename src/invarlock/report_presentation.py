@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from html import escape as html_escape
 from typing import Any, Literal
 
+from invarlock.report_comparisons import CaseComparison
 from invarlock.report_distributions import display_precision
 from invarlock.report_insights import CaseReview
 from invarlock.report_resources import Resource
@@ -352,6 +353,7 @@ class MetricView:
     match_changes: MatchChanges | None = None
     count_summary: str = ""
     measurement_key: str = ""
+    scoring_key: tuple[str, str] | None = None
     cases: CaseReview | None = None
     guidance: tuple[str, ...] = ()
     terminal_notes: tuple[str, ...] = ()
@@ -424,6 +426,7 @@ class ReportView:
     technical_note: str = ""
     evidence_digest: str = ""
     selected_ids: tuple[str, ...] = ()
+    case_comparisons: tuple[CaseComparison, ...] = ()
 
 
 def _handoff_links(

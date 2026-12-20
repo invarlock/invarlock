@@ -10,7 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Judge reports separate changed answers from different ratings on identical
-  inputs.
+  inputs. Reports also link to cases that moved in opposite directions across
+  metrics or declined on several metrics.
+- Use `report --compare-with` to spot repeated evidence and follow exact-match
+  losses and recoveries across two aligned, signed comparisons. Each report
+  keeps its own decision.
 - Check the estimated minimum error for a linear rank limit or account for
   a declared axis permutation in optional diagnostics. A worked example
   shows how to test two changes together on the same cases.

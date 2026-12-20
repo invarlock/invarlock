@@ -16,6 +16,7 @@ from invarlock.evidence_pack_json import parse_json_bytes
 from invarlock.filesystem.hashing import file_hash, file_inventory
 from invarlock.filesystem.paths import pinned_directory
 from invarlock.filesystem.staged_directory import staged_directory
+from invarlock.report_data import bind_report
 from invarlock.report_presentation import (
     AuthoredReview,
     ReportView,
@@ -339,8 +340,7 @@ def build_client_review(
                         ),
                     )
                 technical = replace(
-                    view,
-                    evidence_digest=digest,
+                    bind_report(view, digest, ()),
                     handoff_links=links,
                     subjects=tuple(
                         ("Candidate" if key == "Subject" else key, value)

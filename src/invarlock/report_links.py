@@ -189,6 +189,8 @@ def action_link(view: ReportView, action: str, result: int | None = None) -> str
 
 
 def lead_link(view: ReportView, detail: str) -> str:
+    if any(item.summary == detail for item in view.case_comparisons):
+        return ' <a href="#case-review">Review cases</a>'
     for index, metric in enumerate(view.metrics, 1):
         cases = metric.cases
         if not cases:
