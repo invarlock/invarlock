@@ -11,7 +11,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization
@@ -257,6 +257,40 @@ def _parse_image_config(raw: str, *, label: str) -> dict[str, object]:
     if not isinstance(value, dict):
         raise RuntimeError(f"{label} configuration inspection is not an object")
     return value
+
+
+def inspect_image_layers(
+    run: Callable[..., str], engine: str, image: str, repository: Path
+) -> tuple[str, ...]:
+    """Read the immutable filesystem-layer chain for one local image."""
+
+    raw = run(
+        [engine, "image", "inspect", "--format", "{{json .RootFS.Layers}}", image],
+        cwd=repository,
+    )
+    try:
+        layers = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("container image layer inspection was not JSON") from exc
+    if (
+        not isinstance(layers, list)
+        or not layers
+        or any(not isinstance(layer, str) or not layer for layer in layers)
+    ):
+        raise RuntimeError("container image layer inspection is invalid")
+    return tuple(layers)
+
+
+def inspect_image_config(
+    run: Callable[..., str], engine: str, image: str, repository: Path
+) -> dict[str, object]:
+    """Read the complete OCI configuration using the launcher's bounded runner."""
+
+    raw = run(
+        [engine, "image", "inspect", "--format", "{{json .Config}}", image],
+        cwd=repository,
+    )
+    return _parse_image_config(raw, label=image)
 
 
 def _string_map(value: object, *, label: str) -> dict[str, str]:
