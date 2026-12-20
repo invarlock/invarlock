@@ -11,7 +11,7 @@ from invarlock.judge_measurements.evidence import (
     _validate_native_artifacts,
     replay_judge_evidence,
 )
-from tests.evaluation_records.test_hosted_service_identity import identity
+from tests._support_captured import hosted_identity
 from tests.evidence_sets.support import fixture, write
 from tests.judge_measurements import support as judge
 
@@ -23,7 +23,7 @@ def hosted_runs(monkeypatch):
     def make_hosted(plan):
         runs = original(plan)
         for side, run in zip(("baseline", "subject"), runs, strict=True):
-            run.update(artifact_digest=None, service_identity=identity())
+            run.update(artifact_digest=None, service_identity=hosted_identity())
             run["service_identity"]["deployment"] = side
         return runs
 
@@ -81,7 +81,7 @@ def test_hosted_judge_cannot_claim_native_execution_provenance(tmp_path):
 
     capture = _capture(tmp_path)
     baseline, subject = validate_native_capture(capture)
-    subject.update(artifact_digest=None, service_identity=identity())
+    subject.update(artifact_digest=None, service_identity=hosted_identity())
     with pytest.raises(JudgeEvidenceError, match="differs from the frozen"):
         _validate_native_artifacts(
             {

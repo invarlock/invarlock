@@ -18,7 +18,7 @@ from invarlock.cli.app import app
 from invarlock.engine import case_set_digest, freeze_case_set
 from invarlock.evidence_pack_integrity import public_key_fingerprint
 from invarlock.evidence_receipt import verify_signed_verification_receipt
-from tests.cli.test_import_journey import _key
+from tests._support_evidence_pack_signing import write_signing_key as _key
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = ROOT / "examples/hosted-service/references/mistral-7b-http"

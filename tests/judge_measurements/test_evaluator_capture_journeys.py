@@ -22,7 +22,7 @@ from invarlock.judge_measurements.analysis import (
 )
 from invarlock.judge_measurements.captured_workflow import prepare_evaluator_judge
 from invarlock.judge_measurements.evidence import DECISION_SCOPE, object_sha256
-from tests.cli.test_import_journey import _key
+from tests._support_evidence_pack_signing import write_signing_key as _key
 from tests.core.test_native_judge_transaction import _completed_measurements, _recipe
 
 ROOT = Path(__file__).resolve().parents[2]

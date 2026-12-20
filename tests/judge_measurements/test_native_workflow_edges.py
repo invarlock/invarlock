@@ -17,7 +17,7 @@ from invarlock.judge_measurements import native_workflow as workflow
 from invarlock.judge_measurements import workflow as standalone
 from invarlock.judge_measurements.contracts import canonical_payload
 from invarlock.judge_measurements.evidence import replay_judge_evidence
-from tests.cli.test_import_journey import _key
+from tests._support_evidence_pack_signing import write_signing_key as _key
 from tests.core.test_native_judge_transaction import _incomplete_measurements, _recipe
 from tests.judge_measurements.test_native_workspace import native as native
 from tests.judge_measurements.test_workflow import staged as staged

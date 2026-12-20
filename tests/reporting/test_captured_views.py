@@ -17,6 +17,7 @@ from invarlock import (
 )
 from invarlock.captured_evaluation import evaluate_captured_request
 from invarlock.evidence_pack_contract import canonical_json_bytes
+from tests._support_captured import _inputs
 from tests.core.test_captured_contract_freeze import (
     CORPUS,
     _digest,
@@ -26,7 +27,6 @@ from tests.core.test_captured_contract_freeze import (
     _value,
 )
 from tests.core.test_captured_evaluation import _request
-from tests.core.test_captured_sdk_omissions import _inputs
 
 
 @pytest.fixture

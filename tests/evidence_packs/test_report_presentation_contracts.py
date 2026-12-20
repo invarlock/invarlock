@@ -15,7 +15,7 @@ from invarlock.report_presentation import (
     render_html,
     render_markdown,
 )
-from tests.cli.test_import_journey import (
+from tests._support_native import (
     _materialize_request,
     _text_scorer_registry_and_binding,
 )

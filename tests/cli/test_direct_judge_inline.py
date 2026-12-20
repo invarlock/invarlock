@@ -18,7 +18,7 @@ from invarlock.core.runtime_provider import (
     artifact_identity_sha256,
 )
 from invarlock.judge_measurements import runtime_provider as runtime_judge
-from tests.cli.test_evaluation_preflight import _materialize_run_request
+from tests._support_native import _materialize_run_request
 
 IMAGE_DIGEST = "sha256:" + "9" * 64
 

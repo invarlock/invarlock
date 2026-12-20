@@ -106,7 +106,7 @@ def test_captured_binary_basis_uses_paired_method_without_inventing_counts():
 
 def test_captured_resampling_basis_uses_retained_count_and_mass():
     from invarlock.evaluation_comparison.comparison import compare_runs
-    from tests.evaluation_comparison.test_likelihood import policy, row, run
+    from tests._support_likelihood import policy, row, run
 
     configured = policy()
     comparison = compare_runs(run([row()]), run([row(logprob=-3)]), configured)

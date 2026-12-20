@@ -11,7 +11,7 @@ from typer.testing import CliRunner
 
 from invarlock import captured_contracts, captured_reporting, engine
 from invarlock.cli.app import app
-from tests.core.test_captured_sdk_omissions import _inputs
+from tests._support_captured import _inputs
 from tests.evidence_packs.test_evidence_reporting import _evidence
 
 

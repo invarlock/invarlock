@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 from invarlock import engine
 from invarlock.evidence_pack_support import EvidencePackResult, EvidencePackStatus
 from invarlock.evidence_receipt import write_signed_verification_receipt
-from tests.core.test_captured_sdk_omissions import _bytes, _inputs, _key, _profile
+from tests._support_captured import _bytes, _inputs, _key, _profile
 from tests.evidence_packs.test_evidence_receipt import (
     _inputs as _native_inputs,
 )

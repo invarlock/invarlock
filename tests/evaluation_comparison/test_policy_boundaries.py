@@ -11,8 +11,8 @@ from invarlock.evidence_pack_contract import (
     build_comparison_report,
 )
 from tests._policy_boundary_support import check_boundaries
-from tests.evaluation_comparison.test_likelihood import policy as likelihood_policy
-from tests.evaluation_comparison.test_likelihood import row, run
+from tests._support_likelihood import policy as likelihood_policy
+from tests._support_likelihood import row, run
 
 
 def test_native_acceptance_boundaries_and_pairwise_policy_conjunction():

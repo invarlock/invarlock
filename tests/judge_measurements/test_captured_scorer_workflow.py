@@ -12,6 +12,7 @@ from invarlock.engine import evaluate_request_file, preflight_evaluation_request
 from invarlock.evaluation_comparison.comparison import make_run
 from invarlock.judge_measurements import native_workflow
 from invarlock.judge_measurements.native_recipe import finalize_native_plan
+from tests._support_captured import hosted_identity
 from tests.core.test_native_judge_transaction import _incomplete_measurements, _recipe
 
 
@@ -73,10 +74,8 @@ def test_captured_judge_preflight_text_and_json_agree(
 ):
     path, value, recipe, runs = _request(tmp_path)
     if hosted:
-        from tests.evaluation_records.test_hosted_service_identity import identity
-
         for side, run in zip(("baseline", "subject"), runs, strict=True):
-            run.update(artifact_digest=None, service_identity=identity())
+            run.update(artifact_digest=None, service_identity=hosted_identity())
             run["service_identity"]["deployment"] = side
             (tmp_path / f"{side}.json").write_text(json.dumps(run))
     plan, _ = finalize_native_plan(recipe, *runs)
@@ -111,10 +110,9 @@ def test_captured_import_judgments_uses_same_offline_cli_and_report(tmp_path, ho
     path, value, recipe, runs = _request(tmp_path)
     if hosted:
         from invarlock.engine import evaluated_subject_digest
-        from tests.evaluation_records.test_hosted_service_identity import identity
 
         for side, run in zip(("baseline", "subject"), runs, strict=True):
-            run.update(artifact_digest=None, service_identity=identity())
+            run.update(artifact_digest=None, service_identity=hosted_identity())
             run["service_identity"]["deployment"] = side
             (tmp_path / f"{side}.json").write_text(json.dumps(run))
     plan, _ = finalize_native_plan(recipe, *runs)

@@ -39,10 +39,10 @@ from invarlock.judge_measurements.workflow import (
     JudgeWorkflowError,
     JudgeWorkflowResult,
 )
-from tests.cli.test_evaluation_preflight import _materialize_run_request
-from tests.cli.test_import_journey import (
-    _key,
+from tests._support_evidence_pack_signing import write_signing_key as _key
+from tests._support_native import (
     _materialize_request,
+    _materialize_run_request,
     _settings,
     _side_evidence,
 )
