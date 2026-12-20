@@ -214,6 +214,18 @@ def test_source_identity_includes_content_deletions_links_and_commit(
     assert len(set(identities)) == len(identities)
 
 
+def test_inventory_labels_limit_large_parameters_only(pytestconfig):
+    def label(value):
+        return pytestconfig.hook.pytest_make_parametrize_id(
+            config=pytestconfig, val=value, argname="payload"
+        )
+
+    assert label(b"x" * 65_535) is None
+    assert label("example") is None
+    assert label(b"x" * 65_536) == "payload-65536-bytes"
+    assert label("é" * 65_537) == "payload-65537-chars"
+
+
 def test_inventory_plugin_handles_empty_master_and_atomic_worker_collection(
     tmp_path, monkeypatch
 ):

@@ -123,8 +123,6 @@ jobs:
           uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
           python -m build --wheel --no-isolation
           python -m pip install --no-deps --force-reinstall dist/*.whl
-      - name: Check installed hardened Accelerate APIs
-        run: python -I tests/scripts/hardened_accelerate_checks.py
       - name: Install actionlint
         run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
       - name: Verify real ModelKit package handoff
@@ -142,10 +140,8 @@ jobs:
           INVARLOCK_KIT_BINARY_SHA256="$(sha256sum "$INVARLOCK_KIT_BINARY" | cut -d ' ' -f1)"
           export INVARLOCK_KIT_BINARY_SHA256
           python -m pytest -q tests/integration/test_modelkit_cli.py
-      - name: Run repository checks
-        run: make verify-checks
-      - name: Check full-capacity signed verification
-        run: python -m pytest -q 'tests/evaluation_comparison/test_capacity.py::test_full_capacity_signed_independent_recipient[50000]'
+      - name: Run repository, Accelerate and capacity checks
+        run: make verify-ci-checks
       - name: Lint workflows
         run: |
           gopath="$(go env GOPATH)"

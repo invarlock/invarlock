@@ -7,9 +7,11 @@ Workflow YAML is linted with `make workflow-lint`.
 
 - `ci.yml` runs repository checks, the Python 3.12 suite, Python 3.13 coverage,
   manual full verification, distribution checks, and the tag supply-chain
-  backstop. Its `verify-checks` job runs `make verify-checks`, downloads a
-  checksum-pinned KitOps executable and checks signed verification at full
-  capacity. The installed wheel smoke job exercises evaluation, verification,
+  backstop. Its `verify-checks` job verifies the checksum-pinned KitOps
+  executable and runs `make verify-ci-checks`. After the repository scan,
+  Make runs the installed Accelerate checks and full-capacity signed
+  verification alongside the remaining repository checks.
+  The installed wheel smoke job exercises evaluation, verification,
   reports and rejection independently while coverage jobs run disjoint test
   groups. `verify-fast` requires the smoke, repository, package and evaluator
   checks to pass. The required `coverage` job accepts only complete,
