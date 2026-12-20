@@ -619,7 +619,6 @@ def derive_paired_records(
 
     if len(schedule.records) > MAX_RECORDS:
         raise EvidencePackError(f"schedule exceeds the {MAX_RECORDS}-record limit")
-    side_values = {"baseline": baseline, "subject": subject}
     expected_artifacts = {
         "baseline": normalize_digest(
             baseline_identity_digest, label="baseline artifact identity"
@@ -636,9 +635,10 @@ def derive_paired_records(
             subject_runtime_digest, label="subject runtime identity"
         ),
     }
-    observations: dict[str, Any] = {}
-    artifact_identities: dict[str, Any] = {}
-    for side, values in side_values.items():
+    collection_metric = "exact_match" if scorer_binding is not None else metric
+    records_by_side: dict[str, tuple[RuntimeScoringRecord, ...]] = {}
+    tokenizer_digests: dict[str, str] = {}
+    for side, values in (("baseline", baseline), ("subject", subject)):
         try:
             artifact = decode_artifact_identity(values.artifact_identity)
             observation = decode_scoring_observation(values.scoring_observation)
@@ -659,7 +659,6 @@ def derive_paired_records(
                 f"{side} runtime provider evidence is invalid: "
                 + "; ".join(provider_errors)
             )
-        collection_metric = "exact_match" if scorer_binding is not None else metric
         if collection_metric not in receipt.capabilities.metrics:
             raise EvidencePackError(
                 f"{side} runtime provider evidence does not declare metric "
@@ -691,9 +690,8 @@ def derive_paired_records(
             "format": RUNTIME_SIDE_REPORT_FORMAT,
             "provider": observation.provider_name,
             "artifact_identity_sha256": observation.artifact_identity_sha256,
-            "scoring_observation_sha256": hashlib.sha256(
-                values.scoring_observation
-            ).hexdigest(),
+            # Provider validation already bound this digest to the observation bytes.
+            "scoring_observation_sha256": receipt.scoring_observation_sha256,
             "schedule_sha256": schedule.schedule_sha256,
             "record_count": len(observation.records),
         }
@@ -701,12 +699,12 @@ def derive_paired_records(
             raise EvidencePackError(
                 f"{side} runtime side report does not bind its provider observation"
             )
-        observations[side] = observation
-        artifact_identities[side] = artifact
+        records_by_side[side] = observation.records
+        tokenizer_digests[side] = artifact.tokenizer_metadata_sha256
 
     schedule_ids = [record.record_id for record in schedule.records]
-    for side, observation in observations.items():
-        observed_ids = [record.record_id for record in observation.records]
+    for side, observed_records in records_by_side.items():
+        observed_ids = [record.record_id for record in observed_records]
         if observed_ids != schedule_ids:
             raise EvidencePackError(
                 f"{side} observation record order does not match the schedule"
@@ -732,10 +730,10 @@ def derive_paired_records(
             )
         )
         replay_payloads: dict[str, object] = {}
-        for side in ("baseline", "subject"):
+        for side, observed_records in records_by_side.items():
             records: list[AuthenticatedScorerRecord] = []
             for scheduled, observed in zip(
-                schedule.records, observations[side].records, strict=True
+                schedule.records, observed_records, strict=True
             ):
                 if scheduled.expected_output is None or observed.output_text is None:
                     raise EvidencePackError(
@@ -775,8 +773,8 @@ def derive_paired_records(
 
     paired: list[dict[str, object]] = []
     for index, scheduled in enumerate(schedule.records):
-        baseline_record = observations["baseline"].records[index]
-        subject_record = observations["subject"].records[index]
+        baseline_record = records_by_side["baseline"][index]
+        subject_record = records_by_side["subject"][index]
         for side, record in (
             ("baseline", baseline_record),
             ("subject", subject_record),
@@ -831,14 +829,10 @@ def derive_paired_records(
     if metric == "normalized_nll_per_utf8_byte":
         result["derived_measurements"] = {
             "perplexity_ratio": _derived_perplexity_measurement(
-                baseline_records=observations["baseline"].records,
-                subject_records=observations["subject"].records,
-                baseline_tokenizer_sha256=artifact_identities[
-                    "baseline"
-                ].tokenizer_metadata_sha256,
-                subject_tokenizer_sha256=artifact_identities[
-                    "subject"
-                ].tokenizer_metadata_sha256,
+                baseline_records=records_by_side["baseline"],
+                subject_records=records_by_side["subject"],
+                baseline_tokenizer_sha256=tokenizer_digests["baseline"],
+                subject_tokenizer_sha256=tokenizer_digests["subject"],
             )
         }
     if scorer_binding is not None:
