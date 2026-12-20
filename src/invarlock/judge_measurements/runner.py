@@ -1384,17 +1384,37 @@ async def _collect_pinned(
             checkpoint=checkpoint,
             frozen_inputs=rows,
         )
-        pending: deque[dict[str, Any]] = deque(
-            {
-                "trial_id": trial["trial_id"],
-                "case_id": trial["case_id"],
-                "side": trial["side"],
-                "repetition": trial["repetition"],
-                "attempt": 1,
-            }
-            for trial in checkpoint["trials"]
-            if not trial["attempts"]
+        pending = deque(
+            trial for trial in checkpoint["trials"] if not trial["attempts"]
         )
+        # State holds the validated samples and trials. Release the initial source
+        # text before dispatch and the independent replay at the end.
+        del exported, checkpoint
+        attempt = 1  # Live collection admits one attempt per trial.
+
+        def write_event(prefix: str, trial_id: str, event: dict[str, Any]) -> None:
+            state.replace_event(trial_id, event)
+            record = {"trial_id": trial_id, "attempt": attempt, "event": event}
+            write_file_no_replace(
+                _checkpoint_path(runner, prefix, trial_id, attempt),
+                canonical_payload(record),
+            )
+            check_directory()
+
+        async def run_item(
+            trial_id: str, request: dict[str, Any]
+        ) -> tuple[str, dict[str, Any]]:
+            check_directory()
+            event = await _call_one(
+                model,
+                request=request,
+                config=config,
+                options=options,
+                pacer=pacer,
+                check_directory=check_directory,
+            )
+            return trial_id, event
+
         completed_batches = 0
         while True:
             check_directory()
@@ -1414,96 +1434,48 @@ async def _collect_pinned(
             ):
                 return stopped("requested")
 
-            scheduled: list[tuple[dict[str, Any], dict[str, Any]]] = []
+            scheduled: list[tuple[str, dict[str, Any]]] = []
             for _ in range(admitted):
-                item = pending.popleft()
+                trial = pending.popleft()
                 check_directory()
-                row = rows[item["case_id"]]
+                trial_id = trial["trial_id"]
+                row = rows[trial["case_id"]]
                 request = _render_request(
                     plan,
                     input_text=row["input"],
-                    answer=row[item["side"]],
+                    answer=row[trial["side"]],
                     reference_text=row.get("expected"),
                 )
-                admission = {
-                    "trial_id": item["trial_id"],
-                    "attempt": item["attempt"],
-                    "event": _admission_event(
-                        trial_id=item["trial_id"],
-                        attempt=item["attempt"],
-                        request=request,
-                        options=options,
-                    ),
-                }
-                if (
-                    len(canonical_payload(admission["event"]))
-                    > MAX_RETAINED_EVENT_BYTES
-                ):
-                    raise InspectJudgeError("admission event exceeds byte allowance")
-                state.replace_event(item["trial_id"], admission["event"])
-                write_file_no_replace(
-                    _checkpoint_path(
-                        runner,
-                        _ADMISSION_PREFIX,
-                        item["trial_id"],
-                        item["attempt"],
-                    ),
-                    canonical_payload(admission),
-                )
-                check_directory()
-                scheduled.append((item, request))
-
-            async def run_item(
-                item: dict[str, Any], request: dict[str, Any]
-            ) -> tuple[dict[str, Any], dict[str, Any]]:
-                check_directory()
-                event = await _call_one(
-                    model,
+                admission = _admission_event(
+                    trial_id=trial_id,
+                    attempt=attempt,
                     request=request,
-                    config=config,
                     options=options,
-                    pacer=pacer,
-                    check_directory=check_directory,
                 )
-                return item, event
+                if len(canonical_payload(admission)) > MAX_RETAINED_EVENT_BYTES:
+                    raise InspectJudgeError("admission event exceeds byte allowance")
+                write_event(_ADMISSION_PREFIX, trial_id, admission)
+                scheduled.append((trial_id, request))
 
-            tasks: list[asyncio.Task[tuple[dict[str, Any], dict[str, Any]]]] = []
-            for item, request in scheduled:
-                tasks.append(asyncio.create_task(run_item(item, request)))
-
-            persisted: set[tuple[str, int]] = set()
+            tasks = [
+                asyncio.create_task(run_item(trial_id, request))
+                for trial_id, request in scheduled
+            ]
+            persisted: set[str] = set()
 
             def persist(
-                item: dict[str, Any],
+                trial_id: str,
                 event: dict[str, Any],
-                persisted_set: set[tuple[str, int]] = persisted,
+                persisted_set: set[str] = persisted,
             ) -> None:
-                identity = (item["trial_id"], item["attempt"])
-                if identity in persisted_set:
+                if trial_id in persisted_set:
                     return
-                record = {
-                    "trial_id": item["trial_id"],
-                    "attempt": item["attempt"],
-                    "event": event,
-                }
                 check_directory()
-                state.replace_event(item["trial_id"], event)
-                write_file_no_replace(
-                    _checkpoint_path(
-                        runner,
-                        _RESULT_PREFIX,
-                        item["trial_id"],
-                        item["attempt"],
-                    ),
-                    canonical_payload(record),
-                )
-                check_directory()
-                persisted_set.add(identity)
+                write_event(_RESULT_PREFIX, trial_id, event)
+                persisted_set.add(trial_id)
 
             async def drain(
-                batch_tasks: list[
-                    asyncio.Task[tuple[dict[str, Any], dict[str, Any]]]
-                ] = tasks,
+                batch_tasks: list[asyncio.Task[tuple[str, dict[str, Any]]]] = tasks,
             ) -> None:
                 for pending_task in batch_tasks:
                     if not pending_task.done():
@@ -1516,8 +1488,8 @@ async def _collect_pinned(
             try:
                 async with asyncio.timeout(remaining):
                     for completed_task in asyncio.as_completed(tasks):
-                        item, event = await completed_task
-                        persist(item, event)
+                        trial_id, event = await completed_task
+                        persist(trial_id, event)
             except TimeoutError:
                 await drain()
                 return stopped("deadline")
