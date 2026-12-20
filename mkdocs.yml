@@ -7,55 +7,55 @@ repo_name: invarlock
 nav:
   - Overview: README.md
   - User guide:
-      - Getting started: user-guide/getting-started.md
-      - Captured results: user-guide/captured-results.md
-      - Hosted-service requalification: user-guide/hosted-service-requalification.md
-      - Client handoff: user-guide/client-handoff.md
-      - ModelKit recipient handoff: user-guide/modelkit-handoff.md
-      - Change scenarios: user-guide/change-scenarios.md
-      - Key management: user-guide/key-management.md
-      - Runtime providers: user-guide/runtime-providers.md
-      - Evaluation request: user-guide/evaluation-request.md
-      - Schedule and policy: user-guide/schedule-and-policy.md
-      - Evidence and verification: user-guide/evidence-and-verification.md
-      - Verification failure lab: user-guide/verification-failure-lab.md
-      - Optional diagnostics: user-guide/diagnostics.md
-      - CI integration: user-guide/ci-integration.md
-      - Publish public evidence: user-guide/public-evidence.md
-      - Troubleshooting: user-guide/troubleshooting.md
+      - user-guide/getting-started.md
+      - user-guide/captured-results.md
+      - user-guide/hosted-service-requalification.md
+      - user-guide/client-handoff.md
+      - user-guide/modelkit-handoff.md
+      - user-guide/change-scenarios.md
+      - user-guide/key-management.md
+      - user-guide/runtime-providers.md
+      - user-guide/evaluation-request.md
+      - user-guide/schedule-and-policy.md
+      - user-guide/evidence-and-verification.md
+      - user-guide/verification-failure-lab.md
+      - user-guide/diagnostics.md
+      - user-guide/ci-integration.md
+      - user-guide/public-evidence.md
+      - user-guide/troubleshooting.md
   - Assurance:
-      - Assurance case: assurance/assurance-case.md
-      - Decision semantics: assurance/decision-semantics.md
-      - Pairing and replay: assurance/pairing-and-replay.md
-      - Reproducibility: assurance/reproducibility.md
-      - Acceptance checklist: assurance/acceptance-checklist.md
-      - Glossary: assurance/glossary.md
+      - assurance/assurance-case.md
+      - assurance/decision-semantics.md
+      - assurance/pairing-and-replay.md
+      - assurance/reproducibility.md
+      - assurance/acceptance-checklist.md
+      - assurance/glossary.md
   - Reference:
-      - CLI: reference/cli.md
-      - Architecture: reference/architecture.md
-      - Contracts: reference/contracts.md
-      - Evaluation records: reference/evaluation-records.md
-      - Evaluation capacity: reference/evaluation-capacity.md
-      - Compatibility covenant: reference/compatibility.md
-      - Acceptance attestations: reference/acceptance-attestations.md
-      - Policy-engine interoperability: reference/policy-engine-interop.md
-      - Evaluator qualification: reference/evaluator-qualification.md
-      - Python API: reference/api-guide.md
-      - Artifacts: reference/artifacts.md
-      - Reports: reference/reports.md
-      - Judge measurements: reference/judge-measurements.md
-      - Evidence sets: reference/evidence-sets.md
-      - Runtime providers: reference/runtime-providers.md
-      - Runtime-security API: reference/runtime-security.md
-      - Environment: reference/environment.md
-      - Lifecycle: reference/lifecycle.md
-      - Release verification: reference/release-verification.md
-      - Documentation development: reference/documentation.md
+      - reference/cli.md
+      - reference/architecture.md
+      - reference/contracts.md
+      - reference/evaluation-records.md
+      - reference/evaluation-capacity.md
+      - reference/compatibility.md
+      - reference/acceptance-attestations.md
+      - reference/policy-engine-interop.md
+      - reference/evaluator-qualification.md
+      - reference/api-guide.md
+      - reference/artifacts.md
+      - reference/reports.md
+      - reference/judge-measurements.md
+      - reference/evidence-sets.md
+      - reference/runtime-providers.md
+      - reference/runtime-security.md
+      - reference/environment.md
+      - reference/lifecycle.md
+      - reference/release-verification.md
+      - reference/documentation.md
   - Security:
-      - Trust model: security/trust-model.md
-      - Threat model: security/threat-model.md
-      - Security practices: security/best-practices.md
-      - Dependency-audit exceptions: security/dependency-audit.md
+      - security/trust-model.md
+      - security/threat-model.md
+      - security/best-practices.md
+      - security/dependency-audit.md
 
 theme:
   name: material

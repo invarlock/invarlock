@@ -90,6 +90,16 @@ body {
   font-weight: 650;
 }
 
+/* Point old bookmarks at the first line even when the new heading wraps. */
+.md-typeset :is(h1, h2, h3, h4, h5, h6):has(> span[id]) {
+  position: relative;
+}
+
+.md-typeset :is(h1, h2, h3, h4, h5, h6) > span[id] {
+  position: absolute;
+  inset: 0 auto auto 0;
+}
+
 .md-typeset h1 {
   border-bottom: 1px solid var(--invarlock-structure);
   font: normal clamp(1.7rem, 4vw, 2.25rem)/1.12 Georgia, serif;
@@ -114,9 +124,61 @@ body {
   border-color: var(--invarlock-structure);
 }
 
+.md-typeset__scrollwrap:focus-visible,
+.md-typeset pre > code:focus-visible,
+.md-typeset div.arithmatex:focus-visible {
+  outline: 2px solid var(--invarlock-focus-ring);
+  outline-offset: -2px;
+}
+
 .md-typeset table:not([class]) {
   background-color: rgba(23, 43, 37, 0.58);
   border: 1px solid var(--invarlock-structure);
+  font-variant-numeric: tabular-nums;
+}
+
+.md-typeset table:not([class]) :is(th, td) {
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+
+.md-typeset :not(pre) > code {
+  border: 0;
+  padding-inline: 0.08em;
+  overflow-wrap: anywhere;
+}
+
+.md-typeset .arithmatex {
+  max-width: 100%;
+}
+
+.md-typeset span.arithmatex {
+  display: inline-block;
+}
+
+.md-typeset div.arithmatex {
+  overflow-x: auto;
+}
+
+.md-typeset a:has(> img[src$=".svg"]) {
+  display: block;
+  margin: 1.4em auto;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.md-typeset a > img[src$=".svg"] {
+  display: block;
+}
+
+@media screen and (max-width: 44rem) {
+  .md-typeset table:not([class]) :is(th, td) {
+    padding: 0.72em 0.68em;
+  }
+
+  .md-typeset table:not([class]) th {
+    min-width: 5em;
+  }
 }
 
 .md-typeset table:not([class]) th {
@@ -199,11 +261,15 @@ mark {
 }
 
 .md-typeset .invarlock-example dl {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   gap: 0.35rem;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+}
+
+.md-typeset .invarlock-example dl > div {
+  flex: 1 0 auto;
 }
 
 .md-typeset .invarlock-example dt {
@@ -218,7 +284,7 @@ mark {
 }
 
 .invarlock-example dl div:last-child dd {
-  color: #942640;
+  color: #086350;
 }
 
 .md-typeset .invarlock-example p {

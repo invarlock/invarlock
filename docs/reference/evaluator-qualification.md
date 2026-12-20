@@ -1,30 +1,24 @@
 # Evaluator qualification
 
-InvarLock qualifies evaluator evidence through one closed, evaluator-neutral
-boundary. `qualify_evaluator_export` consumes normalized contracts without
-dispatching to an evaluator SDK. Example-owned runners execute representative
-upstream tools and normalize their results into the same four contracts.
-
 > **Reference**
 >
-> **Surface:** Four canonical JSON contracts, the
-> `invarlock-qualify-evaluator` companion CLI, and
-> `invarlock.engine.qualify_evaluator_export`
+> **Surface:** The four qualification contracts, `invarlock-qualify-evaluator`
+> and `invarlock.engine.qualify_evaluator_export`.
 >
-> **Stability:** Closed v1 qualification formats
+> **Stability:** The v1 qualification formats have closed schemas.
 >
-> **Use this page when:** Integrating an open or proprietary evaluator, or
-> reviewing the maintained upstream-execution matrix
+> **Use this page when:** Integrating an evaluator or checking which versions,
+> entry points and metrics were exercised.
 
-A matrix row demonstrates the named version and entry point; it does not make
-that evaluator a built-in InvarLock plugin.
+Use `qualify_evaluator_export` to check a normalized export against an
+independent schedule and the evaluator's declared scoring rule. The core
+reads files without loading the evaluator SDK. The example runners call the
+upstream tools and prepare those files.
 
-The captured-results integration adds installed parsers for selected native export
-shapes and a multi-metric comparison behind the core evaluation commands. The
-qualification boundary documented here also accepts normalized matching, numeric
-tolerance, structured fields and token F1 when independent reference text is
-available for recomputation. Existing retained matrix rows continue to prove
-their declared exact-match profiles; they are not evidence for every new metric.
+A matrix row covers the named version, entry point and retained metric. It
+does not make the evaluator a built-in plugin. For a comparison of two runs,
+use the [captured workflow](../user-guide/captured-results.md). It supports
+additional metrics, slices and dedicated parsers for native JSON exports.
 
 ## Capture for exact match, likelihood and judge scoring
 
@@ -41,48 +35,51 @@ and [public API example](evaluation-records.md#dedicated-evaluator-exports)
 describe the capture boundary. Canonical JSON, generic JSONL and the existing
 Inspect, Harness, Promptfoo and Langfuse parser names remain available.
 
-The evidence sources have different scopes. Tests that place retained model
-answers and likelihoods, plus synthetic complete judge-call fixtures, into each
-native shape exercise the
-shared export/import, scoring and recipient flow; they do not establish that
-each SDK measured those facts. Pinned SDK checks also serialize these retained records through actual upstream
-data objects and serializers, then pass the resulting files through a separately
-installed recipient for all three scorers and both import routes. Local evaluator
-smokes exercise their public APIs without a new model campaign. SDK-required
-wrapper fields are identified as serialization fixtures, not extra measurements. The
-historical qualification matrix retains its original 17 per-case deterministic
-exports and two observation-only profiles: MLflow aggregate results and Garak
-detector summaries. Their identities and authority do not change. New native
-MLflow prediction-table and Garak attempt capture paths require the actual rows;
-the historical summaries cannot supply them.
+Separate the different kinds of evidence when choosing an integration.
 
-The [fresh Mistral 7B sentinel](https://github.com/invarlock/invarlock/blob/main/examples/integrations/evaluator-live/references/mistral-7b-sentinel/README.md)
-executes both models through all 19 maintained profiles, retaining 304 model
-executions and 114 scorer/import journeys. Eight fixed cases cover narrative
-continuation, answerable questions and unanswerable questions. Its 992 usable
-judge ratings were collected against those retained answers; the original 32
-blocked attempts remain separate. Independent recipients authenticate and replay
-the resulting comparisons. These small-sample integration checks preserve policy
-failures and insufficient-evidence outcomes; they do not establish production
-model quality, hosted storage support or arbitrary evaluator configurations.
+| Evidence | What it exercises | Limit |
+| --- | --- | --- |
+| Historical qualification matrix | 17 deterministic per-record profiles and two observation-only profiles | MLflow aggregates and Garak detector summaries cannot supply missing rows. |
+| Native and envelope import tests | Retained answers and likelihoods plus synthetic judge calls, in 19 profiles | Changing the export shape does not produce new measurements. |
+| Pinned SDK checks | Upstream data objects, serializers, local API calls and a separately installed recipient | Wrapper fields required for serialization add no model observations. |
+| Retained model campaigns | Actual callbacks, model runs, signed comparisons and offline replay | Results cover only the specified versions, cases and configurations. |
 
-The [priority workflow reference](https://github.com/invarlock/invarlock/blob/main/examples/integrations/evaluator-live/references/priority-workflows/README.md)
-extends Inspect, Harness, Promptfoo and Langfuse with 64-case local comparisons
-and eight-case controlled HTTP-service comparisons. Its 576 model executions
-support 32 independently verified exact-match/NLL comparisons and 24 judge
-comparisons, including reference-free, repetition and budget controls. All 1,288
-admitted judge calls produced usable ratings; four stop/resume checks preserved
-the original checkpoint bytes. The HTTP profile qualifies the declared task
-service, not arbitrary cloud APIs or hosted evaluator storage. Policy rejections
-and insufficient-evidence outcomes remain visible in the retained references.
+New MLflow prediction tables and Garak attempts can supply per-case facts
+when the actual rows are available. The historical summaries retain their
+original observation-only status.
+
+The [Mistral 7B campaign](https://github.com/invarlock/invarlock/blob/main/examples/integrations/evaluator-live/references/mistral-7b-sentinel/README.md)
+ran two models through 19 evaluator profiles on eight fixed cases, giving
+304 model executions. The cases cover narrative continuation, answerable
+questions and unanswerable questions. Two import routes and three scorers
+give 114 primary comparisons, including 38 judge comparisons. The
+[judge companion](https://github.com/invarlock/invarlock/blob/main/examples/integrations/evaluator-live/references/mistral-7b-sentinel/judge-README.md)
+also retains controls and the original blocked attempts.
+
+The [priority workflows](https://github.com/invarlock/invarlock/blob/main/examples/integrations/evaluator-live/references/priority-workflows/README.md)
+ran Inspect, Harness, Promptfoo and Langfuse on 64 local and eight controlled
+HTTP cases per model, giving 576 fresh case requests. Some
+[judge controls](https://github.com/invarlock/invarlock/blob/main/examples/integrations/evaluator-live/references/priority-workflows/judge-README.md)
+reuse the earlier eight-case captures. Four stop-and-resume checks preserved
+the original checkpoint bytes.
+
+| Retained campaign | Exact-match and NLL packs | Judge packs including controls | Judge observations |
+| --- | --- | --- | --- |
+| Mistral 7B, 19 profiles | 76 regressions | 52 insufficient evidence | 992 ratings and 32 blocked attempts |
+| Priority workflows, four profiles | 32 regressions | 24 insufficient evidence | 1,288 ratings and 184 scheduled trials without a call in budget controls |
+
+Independent replay reproduced these adverse and inconclusive outcomes.
+The 184 packs exercise the integrations. They cannot establish production
+quality, arbitrary cloud API support or hosted evaluator storage behavior.
 
 InvarLock owns the selected scorer. Exact match requires string answers and
 references. Judge requires task and answer text plus a declared recipe and
-complete retained judge calls; a scalar rating is insufficient. Structured task
+retained judge calls. A scalar rating is insufficient. Structured task
 inputs require an explicit text projection that preserves the original facts.
 Per-case judge references are opt-in and stay separate from the model input.
 Normalized NLL requires typed reference-continuation log probabilities, byte and
-token counts, and bound source, artifact, configuration and tokenizer identities.
+token counts and bound source, evaluated subject, configuration and tokenizer
+identities.
 Naming an evaluator cannot supply these facts.
 
 The [Mistral 7B likelihood reference](https://github.com/invarlock/invarlock/blob/main/examples/captured-results/references/mistral-7b-likelihood/README.md)
@@ -90,30 +87,28 @@ retains actual baseline-to-Instruct measurements for 400 paired narrative
 continuations, both model identities, and signed evaluation and independent
 recipient replay. The smaller [Harness likelihood control](https://github.com/invarlock/invarlock/blob/main/examples/captured-results/references/harness-likelihood/README.md)
 retains the earlier six same-model CPU pairs. Both establish their declared
-measurement profiles. The 19-profile contract replays adapt retained facts and
-source bindings into each native shape to test the shared interface; they do
-not claim new SDK likelihood measurements. Their synthetic complete judge calls
-exercise recipe and replay contracts, not a newly measured judge campaign.
+measurement profiles. The 19-profile import tests adapt these facts and
+source bindings to exercise the shared interface.
 
 The installed gate also evaluates unchanged real Luna measurements from the
 grounded-QA held-out study (422 cases, 2,532 ratings, pass) and corrected pilot
 (40 cases, 240 ratings, insufficient evidence). Both complete preflight,
 signed evaluation, independent verification, reporting and measurement-tamper
 rejection. Their original canonical runs and policies remain bound to the
-ratings. These separate journeys establish real retained-judge execution;
-they do not relabel old calls as new evaluator-specific measurements. See the
+ratings. The gate reuses those measurements without collecting new ratings
+for each evaluator. See the
 [runnable real judge journey](https://github.com/invarlock/invarlock/blob/main/examples/integrations/evaluator-parity/README.md).
 
-## Three independent status axes
+## Adapter support, replay and signed evidence<span id="three-independent-status-axes"></span>
 
 The repository does not assign one cumulative “integration level.” Support,
 replay authority, and retained transaction evidence answer different questions
 and cannot safely substitute for one another.
 
-| Axis | Values | What it proves |
+| Axis | Values | What to check |
 | --- | --- | --- |
-| Adapter support | `maintained_adapter` or an external adapter | Whether this repository maintains the source-specific runner, dependency lock, and upstream entry point; support grants no replay authority |
-| Replay authority | `deterministic_per_record` or `observation_only` | Whether complete ordered facts can be independently recomputed and imported, or only retained as authenticated context |
+| Adapter support | `maintained_adapter` or an external adapter | Who maintains the source-specific runner, dependency lock and upstream entry point |
+| Replay authority | `deterministic_per_record` or `observation_only` | Whether InvarLock can independently recompute and import ordered scores or only retain a bound summary |
 | Signed OCI-journey maturity | Retained with a named corpus and record count, or `None retained` | Whether a model-running, signed `evaluate` → `verify` → `report` OCI transaction has completed and been retained as release evidence |
 
 The stable qualification-result contract continues to emit
@@ -124,9 +119,9 @@ maintains the adapter or that a signed OCI journey has been demonstrated.
 
 ## Qualification matrix
 
-The small conformance corpus uses two local records: one exact match and one
-mismatch. It proves every maintained upstream entry point and both authority
-modes without downloading a model or calling a hosted evaluator.
+The small conformance corpus contains one exact match and one mismatch.
+It exercises the maintained entry points and both authority modes without
+downloading a model or calling a hosted evaluator.
 
 The independently replayable rows also execute against a retained 102-record
 evaluation produced by the immutable `Qwen/Qwen3.5-0.8B` revision recorded in
@@ -136,15 +131,15 @@ then recomputes every score and replays all 102 normalized records through the
 runtime-import authoring boundary.
 
 Each row identifies a maintained evaluator entry point with retained upstream
-execution. The rows cover distinct evaluator ecosystems and workflows;
-`matrix.json` records their source, version, authority, and status metadata.
+execution. The file `matrix.json` records each source, version, authority and support
+status.
 
-LM Evaluation Harness and Inspect AI additionally have independently
-replayable 102-record shared-output imports. Their retained current-model OCI
-journeys execute Qwen3.5 9B over the same ordered 400-record MMLU-Pro schedule.
-LM Evaluation Harness also retains a Gemma 4 12B instruction-to-QAT portability
-transaction. The other rows retain qualification and compatibility evidence
-without claiming a native signed journey.
+LM Evaluation Harness and Inspect AI also have retained current-model OCI
+journeys. Each ran Qwen3.5 9B over the same ordered 400-record MMLU-Pro
+schedule. Harness also ran a Gemma 4 12B instruction-to-QAT comparison.
+Inspect ran a separate Qwen3.5 0.8B deployment comparison on LAMBADA.
+The other rows retain qualification and compatibility evidence without
+claiming a native signed journey.
 
 The compact evidence packs, signed verifier receipts, independent policies,
 and builder-signed OCI attestations are retained under
@@ -156,39 +151,43 @@ hash-pinned
 [TIGER-Lab MMLU-Pro dataset](https://huggingface.co/datasets/TIGER-Lab/MMLU-Pro).
 It balances all 14 subject categories and answer labels A–J. Qwen and Gemma
 prompts derive from those same semantic records using separately pinned
-model-native no-thinking renderings. The 400-record size supports the maximum
-10-percentage-point paired interval width declared in advance: Qwen achieved a
-7.85-point width and Gemma achieved a 4.68-point width.
+model-native no-thinking renderings. All three MMLU-Pro comparisons met
+the maximum 10-percentage-point paired interval width declared in advance.
+Their lower bounds nevertheless failed the −2 percentage point limit.
 
-The retained flagship comparison confirms an identical ordered schedule and
-reports native agreement without creating another acceptance verdict. LM
-Evaluation Harness and Inspect AI agree on every baseline and subject output
-and score across all 800 side records. The shared-output replay and native
-signed journeys answer complementary questions: the first isolates evaluator
-scoring across the wider matrix, while the second exercises both flagship
-frameworks' real model paths.
+| Retained transaction | Baseline → subject | Paired 95% interval (pp) | Width (pp) | Required lower bound (pp) | Policy |
+| --- | --- | --- | ---: | ---: | --- |
+| Qwen3.5 9B, Harness | 55.5% → 53.0% | [−6.42, +1.43] | 7.85 | −2 | Reject |
+| Qwen3.5 9B, Inspect | 55.5% → 53.0% | [−6.42, +1.43] | 7.85 | −2 | Reject |
+| Gemma 4, Harness | 44.0% → 42.5% | [−3.84, +0.84] | 4.68 | −2 | Reject |
+| Qwen3.5 0.8B, Inspect | 49.25% → 43.50% | [−8.99, −2.47] | 6.52 | −20 | Pass |
 
-The matrix represents the Microsoft PromptFlow lineage with Azure AI Evaluation
-rather than preserving the deprecated `promptflow-evals` package as a second
-legacy row. The OpenAI Evals qualification profile is installed from an
-immutable source revision, while its signed transaction integration runs the
-unchanged upstream `basic.Match` evaluator from an explicitly versioned wheel
-derived from the hash-pinned `evals==3.0.1.post1` input. The isolated image
-removes the unused NLTK dependency; its narrower dependency set does not change
-the retained qualification profile.
+The [retained transactions](https://github.com/invarlock/invarlock/blob/main/examples/evaluator-qualification/signed-transactions/README.md)
+use percentage points (pp) for the intervals. The deployment comparison
+passed a different policy on a separate 400-case corpus. Its pass cannot
+be compared directly with the MMLU-Pro rejections.
 
-The generated matrix below describes the retained generic qualification
-profiles. The signed bridges execute LM Evaluation Harness and the native
-Inspect task (`inspect_ai.eval` plus `inspect_ai.scorer.match`) in clean OCI
-transactions. Their build attestations, worker protocol, and native adapters
-remain example-owned; the installed core receives evaluator-neutral
-runtime-import and signed transaction contracts.
+On the shared Qwen3.5 9B schedule, LM Evaluation Harness and Inspect AI
+agree on every baseline and subject output and score across 800 side
+records. That agreement adds no acceptance verdict. The shared-output
+imports isolate scoring across the wider matrix. The signed transactions
+also exercise the two frameworks' model execution paths.
 
-The signed bridges retain native evaluator facts but keep the transaction
-metric independent. Inspect's pinned causal HF decoder has an explicit
-authenticated boundary recovery, and InvarLock replays byte-exact equality for
-the signed acceptance decision after checking each evaluator's native event
-semantics.
+The matrix represents the Microsoft PromptFlow lineage with Azure AI
+Evaluation. The OpenAI Evals row uses an immutable source revision. A
+[separate integration](https://github.com/invarlock/invarlock/blob/main/examples/integrations/openai-evals/README.md)
+runs `basic.Match` from a versioned wheel derived from the pinned upstream
+`evals==3.0.1.post1` wheel. It preserves upstream Python files and drops
+the LangChain, NLTK and Snowflake connector requirements from the metadata.
+That image has its own dependency identity and no retained signed OCI
+transaction in the matrix.
+
+The Harness and Inspect bridges retain native evaluator facts. Their build
+attestations, worker protocol and adapters live in the examples. The core
+checks evaluator-neutral runtime imports and signed transactions. Inspect's
+pinned causal HF decoder uses authenticated boundary recovery. After checking
+each evaluator's native events, InvarLock replays byte-exact equality for
+the signed decision.
 
 ### Inspect literal-pair boundary
 
@@ -211,13 +210,13 @@ explanation contradictions also fail before an export is written. The
 independent qualification metric remains byte-exact equality.
 
 Before scoring, the current runner checks the complete supplied public profile
-against its local, source-bound definition: package version, dependency lock,
-runner bundle, upstream URL and authority must all agree. Even a matching
+against its local, source-bound definition. The package version, dependency
+lock, runner bundle, upstream URL and authority must all agree. Even a matching
 candidate package installation cannot reuse this profile identity. The runner
 also freezes its inputs before scoring and publication.
 
 Run the pinned 28-case differential corpus and a fresh qualification of the
-retained 102 model outputs with:
+retained 102 model outputs.
 
 ```bash
 uv run --no-project --with-requirements examples/evaluator-qualification/locks/inspect-ai.txt python examples/evaluator-qualification/maintained/inspect_differential.py --output /tmp/inspect-boundaries.json
@@ -237,7 +236,7 @@ The separate artifacts under
 `examples/evaluator-qualification/maintained/artifacts/inspect-ai-literal-pairs-v1/`
 retain the 28-case observation, the fresh 102-record qualification and a source
 hash manifest. All 102 scores and the normalized runtime-record digest agree
-with the historical Inspect import: 61 matches and 41 mismatches.
+with the historical Inspect import, which had 61 matches and 41 mismatches.
 
 The original `inspect-ai` profile, runner bytes, qualification artifacts and
 signed transaction outcomes remain unchanged and replay under their original
@@ -250,7 +249,7 @@ Fresh batch qualification uses the separately named `*-strict-batch-v1`
 profiles in
 `examples/evaluator-qualification/maintained/batch-profiles.json`.
 These profiles preserve the original matrix's historical identities while
-adding strict validation of the actual native rows:
+adding strict validation of the actual native rows.
 
 | Evaluator | Pinned version | Current native path |
 | --- | --- | --- |
@@ -261,8 +260,8 @@ adding strict validation of the actual native rows:
 | Pydantic Evals | 2.18.0 | `EqualsExpected` with case identity and captured output in each input |
 
 Each supported record has one string output and reference, and a unique ID in
-the independent schedule order. Repeated prompts can carry different outputs;
-they do not overwrite one another. The runner rejects missing, duplicate,
+the independent schedule order. Repeated prompts can carry different outputs
+without overwriting one another. The runner rejects missing, duplicate,
 extra or reordered native rows, changed references or outputs, wrong metric
 configuration, score/detail contradictions, and aggregate substitution. Source
 inputs are copied before execution so a later source edit cannot change which
@@ -272,15 +271,15 @@ upstream URL, and authority. Changing the installed package and supplied
 profile together does not bypass this check.
 
 Literal equality preserves case, whitespace, punctuation, Unicode and empty
-strings. Promptfoo's echo path has additional renderer restrictions: an output
-ending in LF is rejected because the pinned variable renderer removes one
+strings. Promptfoo's echo path rejects an output ending in LF because the
+pinned variable renderer removes one
 final newline. Output or reference text containing template opening delimiters,
 `file://` or `package:` is also rejected before execution. Leading whitespace
 and internal whitespace remain supported. Multiple targets and non-string
 outputs are outside all five profiles.
 
 For example, run the pinned Evidently boundary audit and separately qualify
-the retained model outputs:
+the retained model outputs.
 
 ```bash
 uv run --no-project --with-requirements examples/evaluator-qualification/locks/evidently.txt python examples/evaluator-qualification/maintained/batch_differential.py --provider evidently --output /tmp/evidently-boundaries.json
@@ -289,7 +288,7 @@ PYTHONPATH=src python examples/evaluator-qualification/maintained/qualify_batch.
 
 Use the matching lock and provider name for the other Python evaluators.
 Promptfoo runs the same commands with the repository Python environment and
-requires Node.js with `npm` and `npx`; its runner verifies the exact package
+requires Node.js with `npm` and `npx`. Its runner verifies the exact package
 version and registry integrity in `locks/promptfoo.txt`. Every output path
 must be new.
 
@@ -331,10 +330,10 @@ batch-row identity assurance.
 | Provider name | Pinned version | Current literal domain |
 | --- | --- | --- |
 | `lm-evaluation-harness` | 0.4.12 | Explicit NumPy object arrays preserve trailing NUL characters |
-| `deepeval` | 4.1.3 | Nonempty outputs; literal equality must agree with boundary-whitespace stripping |
+| `deepeval` | 4.1.3 | Nonempty outputs with the same equality result before and after boundary-whitespace stripping |
 | `ragas` | 0.4.3 | One string output and reference |
-| `lighteval` | 0.13.0 | Full matching without normalization; equal empty strings are unsupported |
-| `hugging-face-evaluate` | 0.4.6 | The loaded metric file is content-bound; trailing-NUL equality collisions are unsupported |
+| `lighteval` | 0.13.0 | Full matching without normalization, excluding equal empty strings |
+| `hugging-face-evaluate` | 0.4.6 | Content-bound metric file, excluding trailing-NUL equality collisions |
 | `autoevals` | 0.3.0 | One string output and reference |
 | `openevals` | 0.2.0 | One string output and reference, with a named Boolean result |
 | `openai-evals` | 3.0.1.post1 | Literal match function and the locked source revision |
@@ -343,14 +342,14 @@ batch-row identity assurance.
 | `trulens` | 2.9.0 | Named local literal-equality function through the upstream Metric wrapper |
 
 The restrictions are defined per pair. Equal strings with leading whitespace
-remain valid for DeepEval; an empty LightEval output with a different reference
+remain valid for DeepEval. An empty LightEval output with a different reference
 remains a valid mismatch. Multiple references and non-string values are rejected
 before native execution. Hugging Face Evaluate loads metric code separately
 from its package, so the profile also binds that metric file's exact content
 hash. OpenAI Evals additionally checks its installed source revision.
 
 Run a boundary audit in a fresh working directory, then independently qualify
-new outputs or the retained 102-record corpus:
+new outputs or the retained 102-record corpus.
 
 ```bash
 repo_root="$PWD"
@@ -365,18 +364,18 @@ Choose the matching provider and lock for each row. The qualification command
 uses the invoking Python interpreter for its isolated upstream environment.
 Use `make evaluator-scalar-semantics PYTHON=python3.12` to audit all eleven
 providers in a temporary working directory with their matching dependency locks.
-Pass `--cases cases.json --schedule schedule.json` to qualify a new evaluation;
-both inputs are frozen before execution, and the destination must be new.
+Pass `--cases cases.json --schedule schedule.json` to qualify a new evaluation.
+Both inputs are frozen before execution, and the destination must be new.
 Atomic publication refuses to replace even a directory created concurrently.
 
 The 39-case differential checks both historical and current native semantics,
 including whitespace, case, Unicode, empty strings, multiple targets and NUL
-characters. Its observations always have `authority: none`; candidate package
-or module changes cannot become qualified through the audit command. Fresh
+characters. Its observations always have `authority: none`. The audit command
+cannot qualify candidate package or module changes. Fresh
 qualification separately enforces the complete current profile and returns
 independently recomputed per-record results. All eleven retained current
-profiles reproduce the historical 102-score vectors and runtime-record digest:
-61 matches and 41 mismatches. Their source/artifact manifests and native
+profiles reproduce the historical 102-score vectors and runtime-record digest,
+with 61 matches and 41 mismatches. Their source/artifact manifests and native
 observations live in the corresponding `maintained/artifacts/` directories.
 These executions reuse captured model outputs without new model inference or
 new signed transactions.
@@ -429,33 +428,31 @@ new signed transactions.
 | Garak | `garak==0.15.1` | `python -m garak` | Maintained | Observation-only: unsupported replay semantics | None retained |
 <!-- evaluator-matrix:end -->
 
-Each row under
-[`examples/evaluator-qualification/artifacts/`](https://github.com/invarlock/invarlock/tree/main/examples/evaluator-qualification/artifacts)
-retains:
+The [retained artifacts](https://github.com/invarlock/invarlock/tree/main/examples/evaluator-qualification/artifacts)
+for each row include four files.
 
-- a profile binding the upstream package, project, runner bundle, dependency
-  declaration, and authority classification;
-- the normalized upstream execution output, including the resolved Python
-  package inventory where applicable;
-- an export binding the profile, independent schedule, raw output, runner, and
-  dependency declaration by SHA-256; and
-- the independently recomputed qualification result.
+| File | What to inspect |
+| --- | --- |
+| `profile.json` | Upstream package, project, runner bundle, dependency declaration and authority |
+| `upstream-output.json` | Normalized upstream output and resolved Python packages where applicable |
+| `export.json` | SHA-256 bindings for the profile, independent schedule, raw output, runner and dependencies |
+| `qualification-result.json` | Independently checked outcome, authority and any replayed scores |
 
 Native outputs may contain timestamps, temporary paths, run IDs, or large
 payloads. The example runner retains a deterministic projection of the native
-result rather than claiming byte-for-byte preservation of those volatile
-fields. The reviewed runner bundle and its digest define that projection.
+result. It may omit those volatile fields. The reviewed runner bundle and
+its digest define that projection.
 
-Run the retained, network-free verification:
+Check retained evidence without network access.
 
 ```bash
 make evaluator-qualification
 ```
 
-This verifies the historical matrix profiles and rechecks every retained
-independently replayable import. The following command reproduces the two
-historical corpora with their original runner identities and refreshes those
-retained artifacts:
+This verifies the historical matrix profiles and signed transactions and
+rechecks every retained independently replayable import. To reproduce the
+two historical corpora with their original runner identities, work in a
+separate checkout. The next command refreshes the retained artifacts.
 
 ```bash
 make evaluator-upstream-qualification
@@ -468,7 +465,7 @@ execution.
 
 To independently regenerate and compare the 102 model outputs, make the pinned
 model snapshot available locally and run the repository's locked Hugging Face
-environment:
+environment.
 
 ```bash
 make evaluator-replayable-corpus
@@ -476,10 +473,9 @@ make evaluator-replayable-corpus
 
 The model corpus binds the immutable model revision, curated snapshot-tree
 digest, exact generation settings, dataset digest, generation package versions,
-and every output. This command performs model execution; ordinary offline
-qualification does not.
+and every output. Only this last command reruns the model.
 
-## Claim boundary
+## What qualification establishes<span id="claim-boundary"></span>
 
 The independently replayable demonstrations prove full per-record exact-match
 imports for one real, pinned model evaluation. They do not demonstrate every
@@ -488,24 +484,27 @@ evaluators. They also do not turn example runners into engine plugins.
 
 Profiles marked `Retained` in the matrix separately carry model execution and
 signed release-assurance evidence with an explicit record count. A replayable
-row without a retained package begins with the already authenticated
-model-output corpus and demonstrates evaluator execution, normalization,
-qualification, and strict runtime-import replay.
+row without a retained package begins with the pinned model-output corpus.
+It demonstrates evaluator execution, normalization, qualification and strict
+runtime-import replay.
 
-## Authority rules
+## How the verifier checks scores<span id="authority-rules"></span>
 
 `deterministic_per_record` recomputes the supported metric declared by the
 profile. The export must cover the independent schedule in exact order, bind
 each input and output, and carry successful record status. Exact match compares
-`output_sha256 == reference_output_sha256` for every record. Normalized match,
-numeric tolerance, structured fields and token F1 require independently supplied
-reference text whose digest agrees with the schedule. Their metric configuration
+`output_sha256 == reference_output_sha256` for every record after validating
+the UTF-8 output digest. The other supported metrics (`normalized_match`,
+`numeric_tolerance`, `json_fields`, `json_exact` and `token_f1`) require
+independently supplied `reference_output` text whose digest agrees with
+the schedule. Their metric configuration
 also forms part of the qualified profile. InvarLock rejects aggregate substitution
 and disagreement between an upstream-reported score and independent replay.
 The retained evaluator demonstrations continue to use their declared exact-match
-profiles; support for other metrics does not change those historical semantics.
+profiles. Additional metrics do not change those historical results.
 
-`observation_only` requires one explicit reason:
+For `observation_only`, bind the summary to the upstream output digest
+and declare one of the following reasons.
 
 - `aggregate_only`
 - `human_judgment`
@@ -515,9 +514,12 @@ profiles; support for other metrics does not change those historical semantics.
 An observation-only result contains no import records and cannot be promoted
 with a CLI flag. `--require-verdict-authority` instead rejects it.
 
-## Proprietary evaluator path
+## Integrating a proprietary evaluator<span id="proprietary-evaluator-path"></span>
 
-A private SDK, CLI, or HTTP-backed evaluator uses the same boundary:
+Use the same contracts for a private SDK, CLI or HTTP-backed evaluator.
+The profile, schedule and export must each be canonical JSON of at most
+16 MiB. The schedule and export allow up to 10,000 records. The upstream
+output may contain up to 64 MiB. Keep the result path new.
 
 1. Execute the proprietary evaluator outside InvarLock.
 2. Retain its response bytes or a reviewed deterministic projection as

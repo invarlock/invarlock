@@ -1,30 +1,39 @@
-# Deterministic and judge evidence sets
+# Combined evidence sets<span id="deterministic-and-judge-evidence-sets"></span>
+
+> **Reference**
+>
+> **Surface:** The evidence set index, recipient policy, verification and
+> reporting.
+>
+> **Stability:** Each component keeps its own format and meaning. The combined
+> formats have closed schemas.
+>
+> **Use this page when:** Requiring deterministic and repeated judge checks on
+> the same frozen answers.
 
 An evidence set combines one captured deterministic comparison and one required
 bounded judge comparison over the same complete baseline and subject runs. Both
 component policies must pass before a recipient accepts the combined result.
 
-> **Reference**
->
-> **Surface:** Evidence-set index, recipient policy, verification and reporting
->
-> **Stability:** Additive closed formats; existing component formats retain their meanings
->
-> **Use this page when:** Requiring deterministic and repeated-judge checks on the same frozen answers
+## Eligible components<span id="component-boundary"></span>
 
-## Component boundary
+Publish each signed component with its own `evaluate` request.
 
-Produce each component with its existing `evaluate` request. Captured metrics
-must be recomputed by `exact_match`, `normalized_match`, `numeric_tolerance`,
-`json_fields`, `json_exact` or `token_f1`; recorded scores are not accepted as
-the deterministic component. The judge policy must declare `required`.
+| Member | Eligible policy | Statement pinned by the index |
+| --- | --- | --- |
+| `deterministic` | Captured comparison using only `exact_match`, `normalized_match`, `numeric_tolerance`, `json_fields`, `json_exact` or `token_f1` | `manifest.json` |
+| `judge` | Bounded judge comparison with `decision_role: required` | `envelope.json` |
+
+The deterministic member excludes both recorded scores and normalized NLL.
+An advisory judge cannot satisfy the required role.
 
 Both components must bind identical complete run digests, original case-set
 digest and evaluated subject identity. Matching case IDs alone is insufficient. Inputs,
 references, metadata and answers must match through those complete bindings.
 Judge repetitions do not create additional deterministic records.
 
-An index contains exactly the two named members. For existing child directories:
+The index names exactly these two members. Once both child directories
+exist under `evidence/`, create the index with the following helper.
 
 ```python
 from pathlib import Path
@@ -35,8 +44,8 @@ write_evidence_set_index(
 )
 ```
 
-This writes an unsigned `evidence-set.json` transport index with the following
-shape. Digest placeholders must be replaced by the helper's actual values:
+The helper writes an unsigned `evidence-set.json` transport index.
+It calculates actual digests in place of the placeholders shown here.
 
 ```json
 {
@@ -56,9 +65,10 @@ shape. Digest placeholders must be replaced by the helper's actual values:
 }
 ```
 
-The statement pins hash exact child manifest/envelope bytes. The index supplies
-no signer authority or acceptance policy. Nested sets, overlapping member paths,
-traversal, symlinks and conflicting format markers are rejected.
+Each statement pin hashes the exact file bytes, including any final newline.
+Writing the index grants no signer authority and makes no claim about shared
+inputs. Verification rejects nested sets, overlapping member paths, traversal,
+symlinks and conflicting format markers.
 
 ## Independent recipient policy
 
@@ -102,20 +112,28 @@ The example above is for a local artifact. For a hosted subject,
 `shared_inputs.subject_artifact_sha256` must be `null` and
 `shared_inputs.subject_service_identity_sha256` must contain
 `invarlock.engine.evaluated_subject_digest(subject_run)`. The latter hashes the
-complete service descriptor; it does not identify immutable weights. Local
+complete service descriptor. It cannot identify immutable weights. Local
 artifact policies omit the service field. The judge recipient policy must pin
 the same evaluated subject in `intended_subject`, and both components still
 require the exact complete-run digests.
 
-All composition digests use the `sha256:` prefix. Index and trust-profile pins
-hash exact file bytes; original-run and case-set pins use their canonical public
-contract functions. Approve component policies and shared input identities
-independently before approving the transport index. Copying a submitted
-index's identities does not establish that approval.
+All composition digests use the `sha256:` prefix. Index and trust-profile
+pins hash exact file bytes. Use `run_digest` on each complete run and
+`case_set_digest` on the original cases, including `id`, `input`, `expected`
+and `metadata`. The two runs must yield the same case set. Approve the
+component policies and shared inputs independently before approving the
+transport index. Copying identities from a submission cannot establish approval.
 
-The runnable source example at `examples/judge-with-deterministic/demo.py`
-constructs independent input expectations before publishing its synthetic
-components. Its generated recipient policy shows every required field.
+The composition reader allows 256 KiB each for the index, composition
+policy, component profiles and statement files. Each component's own
+limits also apply.
+
+The [offline example](https://github.com/invarlock/invarlock/blob/main/examples/judge-with-deterministic/demo.py)
+constructs independent expectations before publishing synthetic components.
+Run `python examples/judge-with-deterministic/demo.py --output demo` from the
+matching checkout. Inspect `demo/recipient/composition.json` for a complete
+policy. The script exits `0` when it reproduces the expected inconclusive
+result. Verifying that set with the CLI returns `7`.
 
 ## Verification and report commands
 
@@ -127,25 +145,34 @@ invarlock report evidence --html report.html --markdown report.md --junit report
 
 `verify` freshly authenticates and replays each component with its own recipient
 profile, checks common input identity, then requires both accepted results.
-Explicit component signer or policy flags cannot be combined with composition;
-place these controls in the corresponding independent profiles.
+Put component signer and policy settings in the independent profiles.
+The CLI rejects explicit overrides for those settings.
 `--max-bootstrap-draws` remains the recipient's captured replay work allowance.
 No provider calls or scorer extensions execute.
 
-Exit 0 means both required components passed and were accepted. Exit 7 means
-both components verified but a required result was adverse or inconclusive.
-Exit 4 means composition could not establish authentication, replay or required
-input identity. Missing CLI trust inputs or invalid output destinations exit 2.
+Check the verifier's exit status before running `report`. The example writes
+files to fresh destinations outside the evidence set.
 
-An optional result retains the complete captured signed receipt and a scoped
-signed judge receipt as bounded JSON text inside the member results. Both member
-receipts use the captured trust profile's independently loaded verifier identity
-and key. The composite result remains local and unsigned; it cannot authorize
-itself. All output destinations must be new and outside the evidence set. Reports
-preserve both methods and show the shared original cases, component outcomes and
-distinct assurance levels; reporting does not perform recipient acceptance.
+| Exit | Verification result |
+| --- | --- |
+| `0` | Both components verified, passed and were accepted. |
+| `7` | Both verified. At least one required result was adverse or inconclusive. |
+| `4` | The verifier could not establish the required bindings, authentication or replay. Inspect `errors` and the member results. |
+| `2` | The CLI refused the invocation or could not publish the result. Check the trust options and output destination. |
 
-The corresponding APIs are:
+After successful replay, `regression` takes precedence over
+`insufficient_evidence`. Otherwise both components must pass. Read
+`verified` and `accepted` separately.
+
+The optional `--receipt` file stores the unsigned
+`invarlock/evidence-set-verification-v1` result, bounded to 1 MiB. Each
+member's `receipt` contains its signed receipt as JSON text when issued,
+or `null` if unavailable. Both receipts use the verifier identity and key
+from the captured trust profile. Each signature covers only its component.
+
+Reports show the original cases, component outcomes and distinct assurance
+levels. Rendering cannot establish recipient acceptance. The Python API
+also lets you recheck a stored result against both components.
 
 ```python
 from pathlib import Path
@@ -168,8 +195,9 @@ rechecked = verify_stored_evidence_set_result(
 )
 ```
 
-Rechecking recomputes the result and requires exact equality. Stored flags or
-component receipts are never substituted for current verification.
+Rechecking verifies both components again and compares the complete results
+as canonical JSON. Check `rechecked.accepted` before relying on the outcome.
+Stored flags and component receipts alone cannot establish current acceptance.
 
 ## Statistical scope
 
@@ -179,27 +207,26 @@ intervals. Judge evidence retains its declared independent-unit weighting and
 family-adjusted bounds. Neither method's confidence level is promoted to a
 confidence claim about the entire set.
 
-No metric can rescue a failed required component. An advisory judge result
-cannot be promoted into required acceptance. A common confidence family,
-arbitrary member graphs and additional evidence families are outside this
-profile. All existing standalone requests, evidence and receipts remain valid.
+A stronger metric cannot compensate for a failed required component.
+The profile does not support pooling confidence levels, additional members
+or arbitrary member graphs. Standalone evidence keeps its own acceptance rules.
 
-For the individual contracts, see [captured results](../user-guide/captured-results.md)
+For the individual contracts, see [Import and verify captured results](../user-guide/captured-results.md)
 and [bounded judge measurements](judge-measurements.md).
 
-### Diagnosing shared-input mismatches
+## Shared input mismatches<span id="diagnosing-shared-input-mismatches"></span>
 
 A combined report rejects components with different frozen runs, case sets or
 subject identities. Its error names the first mismatched binding and shows its
 expected and observed digest. Here, expected means the identity derived from the
-deterministic component; observed means the identity bound by the judge component.
+deterministic component. Observed means the identity bound by the judge component.
 This comparison does not establish recipient authorization.
 
 Recipient verification also identifies the first mismatched binding when the
 captured component differs from the shared recipient pins. In that error,
 expected comes from the external recipient policy. Missing fields are reported
 as `<missing>`, separately from `null` for a hosted subject's artifact identity.
-Errors report one mismatch at a time; they do not enumerate all inconsistencies.
+Errors identify one mismatch at a time.
 Preserve the rejected evidence and compare the named runs or policies before
 creating a corrected submission. Diagnostic detail does not change acceptance,
 component replay, signatures or the signed evidence formats.

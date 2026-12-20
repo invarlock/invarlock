@@ -1,123 +1,42 @@
-<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="1600"
-  height="760"
-  viewBox="0 0 1600 760"
-  role="img"
-  aria-labelledby="title desc"
->
-  <title id="title">InvarLock evidence dependency map</title>
-  <desc id="desc">
-    Bound request inputs, runtime sidecars, and one ordered schedule
-    feed paired records and the canonical report. Checksums and references feed
-    the signed evidence manifest. Independent trust anchors and the manifest
-    then feed a separately signed verification receipt. GGUF additionally requires
-    an independently approved normalized-request digest.
-  </desc>
-  <defs>
-    <marker
-      id="arrow"
-      viewBox="0 0 10 10"
-      refX="8.25"
-      refY="5"
-      markerWidth="6.7"
-      markerHeight="6.7"
-      orient="auto-start-reverse"
-    >
-      <path d="M 0.75 1 L 9.5 5 L 0.75 9 z" fill="#1b2b25" />
-    </marker>
-    <style>
-      .box-title {
-        fill: #1b2b25;
-        font: 700 24px Sora, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      }
-      .box-text {
-        fill: #5a675f;
-        font: 17px Sora, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      }
-      .mono {
-        fill: #1b2b25;
-        font: 17px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-      }
-      .input {
-        fill: #f3ecde;
-        stroke: #0f7669;
-        stroke-width: 3;
-      }
-      .evidence {
-        fill: #f3ecde;
-        stroke: #2d7a5f;
-        stroke-width: 3;
-      }
-      .trust {
-        fill: #f3ecde;
-        stroke: #b56a3d;
-        stroke-width: 3;
-      }
-      .arrow {
-        fill: none;
-        stroke: #1b2b25;
-        stroke-width: 3;
-        stroke-linecap: round;
-        stroke-linejoin: round;
-        marker-end: url(#arrow);
-      }
-      .label {
-        fill: #5a675f;
-        font: 700 18px Sora, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      }
-    </style>
-  </defs>
-
-  <rect width="1600" height="760" fill="#f3ecde" />
-
-  <text x="90" y="58" class="label">BOUND INPUTS</text>
-  <rect x="90" y="82" width="390" height="106" rx="14" class="input" />
-  <text x="285" y="122" text-anchor="middle" class="box-title">Request inputs</text>
-  <text x="285" y="153" text-anchor="middle" class="box-text">baseline · subject · dataset · policy</text>
-
-  <rect x="605" y="82" width="390" height="106" rx="14" class="input" />
-  <text x="800" y="122" text-anchor="middle" class="box-title">Runtime sidecars</text>
-  <text x="800" y="153" text-anchor="middle" class="box-text">executed or imported · identity · observation · receipt</text>
-
-  <rect x="1120" y="82" width="390" height="106" rx="14" class="input" />
-  <text x="1315" y="122" text-anchor="middle" class="box-title">Ordered schedule</text>
-  <text x="1315" y="153" text-anchor="middle" class="box-text">record IDs · inputs · expected outputs</text>
-
-  <text x="90" y="280" class="label">DERIVED EVIDENCE</text>
-  <rect x="235" y="305" width="460" height="112" rx="14" class="evidence" />
-  <text x="465" y="347" text-anchor="middle" class="box-title">Paired records</text>
-  <text x="465" y="378" text-anchor="middle" class="box-text">replayable scores in schedule order</text>
-
-  <rect x="905" y="305" width="460" height="112" rx="14" class="evidence" />
-  <text x="1135" y="347" text-anchor="middle" class="box-title">Canonical report</text>
-  <text x="1135" y="378" text-anchor="middle" class="box-text">means · comparison · interval · threshold · verdict</text>
-
-  <path d="M 285 188 C 285 240 350 260 410 305" class="arrow" />
-  <path d="M 800 188 C 800 245 620 255 545 305" class="arrow" />
-  <path d="M 1315 188 C 1315 245 675 245 590 305" class="arrow" />
-  <path d="M 695 361 L 905 361" class="arrow" />
-
-  <text x="90" y="508" class="label">SIGNED BINDINGS</text>
-  <rect x="180" y="535" width="500" height="126" rx="14" class="evidence" />
-  <text x="430" y="577" text-anchor="middle" class="box-title">Signed evidence manifest</text>
-  <text x="430" y="609" text-anchor="middle" class="mono">references + checksums.sha256</text>
-  <text x="430" y="638" text-anchor="middle" class="box-text">binds one closed file inventory</text>
-
-  <rect x="750" y="535" width="340" height="126" rx="14" class="trust" />
-  <text x="920" y="577" text-anchor="middle" class="box-title">Trust anchors</text>
-  <text x="920" y="605" text-anchor="middle" class="box-text">policy bytes · schedule digest</text>
-  <text x="920" y="627" text-anchor="middle" class="box-text">artifact + runtime digests</text>
-  <text x="920" y="649" text-anchor="middle" class="box-text">signer fingerprints</text>
-  <text x="920" y="685" text-anchor="middle" class="box-text">GGUF: also pin request digest</text>
-
-  <rect x="1160" y="535" width="350" height="126" rx="14" class="trust" />
-  <text x="1335" y="577" text-anchor="middle" class="box-title">Signed receipt</text>
-  <text x="1335" y="609" text-anchor="middle" class="box-text">manifest + anchors + verdict</text>
-  <text x="1335" y="638" text-anchor="middle" class="box-text">separate from the immutable bundle</text>
-
-  <path d="M 465 417 C 465 465 430 485 430 535" class="arrow" />
-  <path d="M 1135 417 C 1135 475 635 480 570 535" class="arrow" />
-  <path d="M 680 557 C 845 470 1110 470 1250 535" class="arrow" />
-  <path d="M 1090 598 L 1160 598" class="arrow" />
+<svg xmlns="http://www.w3.org/2000/svg" width="472" height="552" viewBox="0 0 472 552" role="img" aria-labelledby="title desc">
+  <title id="title">What a native evidence signature covers</title>
+  <desc id="desc">The 22 required payload files and any optional observations are listed in checksums.sha256. The manifest binds the payload references and checksum file. The evidence signer signs the manifest. Outside the pack the verifier issues a receipt binding the manifest digest, independent anchors and verdict. GGUF requires the normalized request digest.</desc>
+  <style>
+    text { font: 18px Arial, Helvetica, sans-serif; fill: #142631; }
+    .title { font: bold 25px Georgia, serif; fill: #fcf9f3; }
+    .key { font-weight: bold; }
+    .file { font: bold 18px monospace; fill: #086350; }
+    .accent { font-weight: bold; fill: #086350; }
+    .rule { stroke: #b8c8c4; stroke-width: 1; }
+  </style>
+  <rect width="472" height="552" rx="12" fill="#fcf9f3"/>
+  <path d="M0 58V12Q0 0 12 0H460Q472 0 472 12V58Z" fill="#203c48"/>
+  <text x="22" y="38" class="title">Inside a native evidence pack</text>
+  <text x="22" y="93" class="key">22 required payload files</text>
+  <g text-anchor="middle">
+    <text x="36" y="127" class="accent">6</text>
+    <text x="36" y="157" class="accent">15</text>
+    <text x="36" y="187" class="accent">1</text>
+  </g>
+  <text x="62" y="127">Input identities and material digests</text>
+  <text x="62" y="157">Request, schedule, side files and report</text>
+  <text x="62" y="187">Paired records derived from both sides</text>
+  <text x="22" y="222">Plus up to 64 optional diagnostic observations.</text>
+  <path d="M22 242H450" class="rule"/>
+  <text x="22" y="276" class="key">3 files bind the inventory</text>
+  <path d="M33 302V420" stroke="#086350" stroke-width="2"/>
+  <g fill="#086350">
+    <circle cx="33" cy="305" r="6"/>
+    <circle cx="33" cy="363" r="6"/>
+    <circle cx="33" cy="421" r="6"/>
+  </g>
+  <text x="54" y="311" class="file">checksums.sha256</text>
+  <text x="54" y="334">Lists the digest of each payload file.</text>
+  <text x="54" y="369" class="file">manifest.json</text>
+  <text x="54" y="392">Binds the references and checksum file.</text>
+  <text x="54" y="427" class="file">manifest.signature.json</text>
+  <text x="54" y="450">Authenticates the exact manifest bytes.</text>
+  <path d="M0 473H472V540Q472 552 460 552H12Q0 552 0 540Z" fill="#e1f2ec"/>
+  <text x="22" y="503" class="key">Outside the pack · signed verifier receipt</text>
+  <text x="22" y="531">Digest of the manifest + anchors + verdict</text>
 </svg>

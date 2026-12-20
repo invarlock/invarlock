@@ -1,143 +1,108 @@
 # Release and distribution verification
 
-InvarLock ships one Python distribution with public optional-dependency extras:
-
 > **Reference**
 >
-> **Surface:** The core distribution, release checks, provenance, and installation verification
+> **Surface:** The core distribution, release checks, provenance and
+> installation checks.
 >
-> **Stability:** Coordinated version and ABI compatibility rules are public; the release workflow may evolve while preserving those checks
+> **Stability:** Version and ABI compatibility rules are public. Workflow
+> details can change while preserving those checks.
 >
-> **Use this page when:** Building, publishing, installing, or independently checking an InvarLock release set
+> **Use this page when:** Building, publishing, installing or independently
+> checking a release.
 
-| Distribution | Role |
+InvarLock ships one Python distribution, `invarlock`, as one wheel and
+one source archive. Both contain the license and must match the release
+version, source and metadata.
+
+| Installation | What it adds |
 | --- | --- |
-| `invarlock` | Engine, contracts, all maintained runtime providers, bounded judge collection/import, observation-only diagnostics, verifier, and renderer |
+| Core | Engine, contracts, four maintained provider integrations, offline judge import and replay, verification and reporting |
+| `invarlock[diagnostics]` | NumPy for optional observation-only diagnostics |
+| `invarlock[vision-text]` | Pillow for vision-text support |
+| `invarlock[judge]` | Pinned Inspect, OpenAI/OpenRouter, Anthropic, Google and HTTP client dependencies for hosted judge collection |
 
-The wheel and source distribution include the repository license text; the
-distribution gate checks their contents and metadata.
+The local and OpenAI-compatible collectors do not require the Inspect
+extra. Native model execution still needs the appropriate backend,
+runtime resources and model artifacts. The source-only `hf` dependency
+group is separate from published extras.
 
-Inspect-based hosted judge collection uses the `invarlock[judge]` extra, which
-installs pinned Inspect, OpenAI/OpenRouter, Anthropic, Google, `httpx` and
-`httpx2` dependencies. The native local and OpenAI-compatible collectors do not
-require that extra.
-Offline judge import and replay require only the core wheel.
-
-All built-in providers are versioned with `invarlock` and must match
-runtime-provider ABI `1` when loaded. Optional third-party providers remain
-independently versioned and are accepted only through the explicit extension
-policy.
-
-| Compatibility dimension | Required check |
-| --- | --- |
-| Package version | The wheel and source distribution use the same release version |
-| Dependency metadata | Optional extras contain only user-facing runtime dependencies |
-| Provider ABI | Installed core and provider instance both report ABI `1` |
-| Entry point | Exact first-party name resolves to the expected module and class |
-| Native runtime | Artifact/backend/image/device identities match the intended deployment |
+Each maintained runtime provider ships with the core version. Check that
+its entry point resolves to the expected implementation and both sides
+report runtime-provider ABI `1`. Third-party providers have independent
+versions and require explicit authorization.
 
 ## What the release workflow checks
 
-For a tagged release commit or an explicitly selected pre-tag candidate, the
-repository workflow:
+The [release workflow](https://github.com/invarlock/invarlock/blob/main/.github/workflows/release.yml)
+separates validation, candidate creation and publication.
 
-1. binds a pre-tag validation to the workflow event commit and declared package
-   version, or resolves the exact tag commit for a tag build or publication;
-2. requires a tag build or publication event commit to equal the resolved tag
-   commit;
-3. runs behavioral tests once under coverage, plus supplemental core tests
-   outside the routine coverage selection, and enforces the complete
-   documentation, contract, static and workflow gates;
-4. scans the release history range for secrets;
-5. builds exactly one wheel and source distribution for `invarlock`;
-6. validates every archive against the exact checkout and runs the release
-   preflight again from a clean detached checkout, including full replay of
-   all seven retained public signed evidence packs and all four retained
-   evaluator-qualification transactions through the isolated candidate-wheel
-   CLI;
-7. exercises all 19 maintained evaluator profiles and both import routes through
-   an independently installed recipient, then replays the 184 signed packs from
-   the retained evaluator campaigns without new model or judge calls;
-8. runs `twine check` on both archives;
-9. installs the wheel alone in a clean environment outside the checkout and
-   exercises the CLI, captured consumer, offline judge consumer, diagnostics,
-   and provider entry-point discovery;
-10. exercises the public CLI, all provider conformance commands, diagnostics,
-   and entry-point discovery;
-11. audits the installed dependency surface and generates an SBOM;
-12. records the wheel and source archive in one SHA-256 ledger and attaches build-provenance
-    attestations during the tag run;
-13. after a complete TestPyPI or PyPI publication, verifies both hosted
-    archives against that tag-run ledger, installs the hosted wheel,
-   and repeats the conformance smoke; and
-14. after a verified production PyPI run, publishes the
-    documentation from that exact tag source to its immutable version path,
-    `latest`, and `stable` in one serialized `gh-pages` commit.
+| Event | Inputs | Result |
+| --- | --- | --- |
+| Manual branch validation | `publish: false`, empty `release_tag`, `candidate_version` without the leading `v` | Validate the event commit without creating a tag or publishable candidate. |
+| Version tag push | Protected tag such as `vX.Y.Z` | Validate the resolved commit, build the distribution pair and attest it. No index upload. |
+| Manual publication | Tag ref, `publish: true`, `release_tag`, empty `candidate_version`, successful tag-push `candidate_run_id` and `target` | Authenticate the earlier candidate, publish those archives and verify the hosted files. |
 
-These checks authenticate and exercise the package set. They do not qualify a
-specific model artifact, runtime image, accelerator, dataset, or evidence pack.
-Those belong to the evaluate/verify trust model.
+For tag builds and publication the resolved tag commit must equal the
+workflow event commit. Before tagging, run branch validation from the
+candidate branch. The branch and tag checks cover the following work.
 
-Before tagging, dispatch the release workflow from the candidate branch with
-`publish` disabled, `release_tag` empty, and `candidate_version` set to the
-package version without a leading `v`. This runs the complete Linux build and
-release gates against the workflow event commit without creating an
-authoritative candidate or publishing anything. The validation job has
-read-only repository permissions. Attestation write access and the OIDC token
-used for provenance are granted only to the short tag-only job that downloads
-the already validated archive set, rechecks its ledger, and creates the
-provenance statement.
-Publication preparation likewise runs without an identity token. The
-environment-gated publish job downloads the two previously validated archives,
-rechecks the immutable tag, and invokes the pinned trusted-publishing action;
-it does not check out or execute candidate Python code.
+1. Run tests in coverage groups, combine the measurements and enforce the
+   required thresholds. Run supplemental tests plus documentation, contract,
+   static and workflow checks.
+2. Audit maintained locks and scan the release history range for secrets.
+3. Build one wheel and one source distribution. Record their SHA-256
+   digests in `SHA256SUMS`. Run `twine check`, verify archive contents
+   against the source and render the package descriptions.
+4. Run preflight from a clean detached checkout. Replay the seven public
+   packs and four evaluator transactions through the isolated candidate CLI.
+5. Exercise installed recipients across 19 evaluator profiles and replay
+   the retained evaluator campaigns. Check minimal and optional wheel
+   installations and qualify the optional judge SDK separately.
+6. Audit the installed core environment and produce its software bill of
+   materials (SBOM). Recheck the ledger before uploading the distributions.
 
-For a tag build or publication, the workflow resolves and checks out the
-release tag's exact commit before it builds. A tag push validates and builds
-the authoritative candidate but does not publish it. Publication is an
-explicit manual action against an existing tag. The manual workflow must be
-dispatched with that tag as its workflow ref and the successful tag-run ID as
-`candidate_run_id`, so the event commit, resolved tag commit, workflow-run
-identity, and downloaded artifact agree.
-Manual publication does not rebuild the archives. The tagged distribution and
-provenance artifacts are retained for 14 days, so publication must complete
-within that interval.
+Validation jobs use read-only repository permissions. Only a tag push
+runs the provenance job after both the build and coverage checks succeed.
+That job downloads the validated distributions, rechecks the ledger and
+uses its own identity token and attestation permissions. Verify the
+[GitHub build attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations)
+against each subject digest, the trusted workflow identity and your
+provenance policy.
 
-Build provenance uses GitHub's [artifact-attestation
-mechanism](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations).
-An attestation is useful only when the release verifier validates its subject digest,
-signer/workflow identity, and trusted transparency or provenance policy.
+| Workflow artifact | Configured retention |
+| --- | --- |
+| `dist` with both archives and `SHA256SUMS` | 14 days |
+| `release-candidate-provenance` from the tag run | 14 days |
+| `release-sbom` | 3 days |
+| `release-cve-audit` | 30 days |
+| `publish-dist` staged for a publication run | 1 day |
+
+Collect the SBOM before its shorter retention expires. Complete publication
+while the original tag-run artifacts are available. These checks establish
+compatibility for the exercised package and fixtures. They cannot qualify
+a new model, image, accelerator, dataset or policy.
 
 ## Local preflight before a tag
 
-Run the release checks from a clean checkout whose `HEAD` is the candidate
-commit. The install smoke builds the one distribution, installs its pinned base
-dependency closure and candidate wheel in a disposable virtual environment,
-runs `pip check`, and exercises diagnostics, provider discovery, and conformance
-without the checkout or user site on `sys.path`.
-The smoke selects the maintained Python 3.12 or 3.13 lock for the invoking
-interpreter and fails closed when no matching lock exists.
-The read-only preflight then inspects the core wheel and source distribution
-against a separately generated `sha256sum`-format manifest, installs the
-candidate wheel in isolation, exercises its runtime surface, replays all eleven
-retained release-evidence packs through `verify` and `report`, and reruns the
-public-evidence audit. Separate closed reference sets must exactly cover the
-seven public-evidence directories and four evaluator-qualification transaction
-directories, so adding or removing a carrier requires an explicit
-release-compatibility update. The evaluator replay must preserve the exact
-declared outcome: one policy pass and three integrity-valid policy rejections.
+Start at the candidate commit in a clean checkout with the development
+dependencies installed. Use Python 3.12 or 3.13 so the matching release
+locks are available. Set the system temporary directory outside the
+checkout. The checks reject tracked changes and untracked files reported
+by Git.
 
-The designated Qwen3.8 reference can be exercised directly against the current
-source-tree verifier with `make release-reference-journey`. Use
-`make release-public-evidence-compatibility` for the seven public packs,
-`make release-evaluator-qualification-compatibility` for the four evaluator
-transactions, or `make release-retained-evidence-compatibility` for both closed
-sets. The release preflight remains authoritative for the isolated
-candidate-wheel path.
+`make dist-check` rebuilds the distribution directory and checks the
+archives against the checkout. `make install-smoke` includes that target
+and tests the minimal and optional installations in separate temporary
+environments. Run it before writing the ledger. Rebuilding afterward can
+invalidate the hashes.
 
-Run the local release gates with:
+Replace `X.Y.Z` with the candidate version without a leading `v`. Run this
+block in a fresh Bash session. Use `sha256sum` in place of `shasum -a 256`
+where appropriate.
 
 ```bash
+set -eu
 make install-smoke
 
 HASH_MANIFEST="$(mktemp)"
@@ -146,177 +111,144 @@ trap 'rm -f -- "$HASH_MANIFEST"' EXIT
   > "$HASH_MANIFEST"
 RELEASE_SHA="$(git rev-parse HEAD)"
 
-make release-preflight RELEASE_PREFLIGHT_ARGS="\
-  --release-sha ${RELEASE_SHA} \
-  --expected-version X.Y.Z \
-  --dist-dir dist \
-  --hash-manifest "$HASH_MANIFEST" \
-  --json"
+preflight_args=(
+  --release-sha "$RELEASE_SHA"
+  --expected-version X.Y.Z
+  --dist-dir dist
+  --hash-manifest "$HASH_MANIFEST"
+  --json
+)
+make release-preflight RELEASE_PREFLIGHT_ARGS="$(printf '%q ' "${preflight_args[@]}")"
 ```
 
-Use `sha256sum` instead of `shasum -a 256` where that is the platform tool.
-Keep the temporary manifest outside the checkout: preflight rejects untracked
-files as well as modified files. The manifest must contain only the two core
-artifacts by base name. `X.Y.Z` is
-the candidate version without a leading `v`; preflight rejects a dirty checkout,
-a different `HEAD`, unexpected artifacts, metadata/content mismatch, or a hash
-change. Each retained replay supplies a fresh verifier key and an external,
-digest-pinned policy and trust profile. It requires the expected artifact,
-runtime, schedule, request, and evidence-signer anchors, a freshly signed
-receipt, and byte-identical repeated HTML reports. The machine-readable result
-records every pack-manifest digest plus its fresh receipt and deterministic
-report digests. It does not rewrite checked-in evidence or receipts, rerun model
-or evaluator inference or conversion, or generalize any retained transaction
-to other artifacts or policies. A passing result is release-candidate
-compatibility evidence, not recipient authorization to deploy. Run the
-non-publishing branch workflow after these local checks to exercise the same
-release surface on the hosted Linux runner before creating a release tag.
+The temporary ledger lists only the two distribution base names and their
+SHA-256 digests. Keep it outside the checkout. Preflight checks the exact
+commit, version, archive pair, metadata, license, source contents and
+hashes. It installs the candidate wheel in isolation, verifies import
+origins, exercises the CLI, replays the retained packs and audits the
+public evidence. A ledger created from local files helps detect later changes.
+Independent provenance review is still required for a published build.
 
-Local preflight validates the one wheel/sdist pair against the checkout,
-including version, source contents, metadata and license. The external hash
-manifest and isolated execution/replay consumer cover that same pair;
-`make dist-check` also validates the archives against the checkout. Provider
-discovery runs from the minimal installed wheel in `make install-smoke`, where
-NumPy and Pillow are asserted absent. The same target creates a second isolated
-environment from the hash-pinned optional-feature lock and runs diagnostics and
-vision-text conformance there.
+Use the following targets to narrow down a replay failure. These use the
+source-tree verifier. The installed candidate is checked by
+`make release-preflight`.
 
-The captured wheel consumer checks the exact three-command root, all three
-synthetic starters, signed trust-v2 handoffs and receipt-v3
-authentication, unsigned rejection, adverse policy gates, repeated destinations,
-unchanged evidence bytes, and report-v2 `requested_outputs`/`written_outputs`.
-The judge core-wheel consumer imports the committed bounded fixture, publishes
-signed evidence, computes independent recipient pins before publication, and
-replays verification and all three report formats. It preserves the fixture's
-`insufficient_evidence` decision and checks wrong signer, plan, subject, and
-unsigned evidence rejection. It runs without provider SDK extras and requires
-Inspect and OpenAI SDK modules to be absent. Provider SDK collection is qualified
-separately by `make inspect-judge-sdk-test`; Langfuse export is qualified by
-`make langfuse-sdk-test`. Offline replay needs only core.
+| Target | Scope |
+| --- | --- |
+| `make release-reference-journey` | The designated Qwen3.8 reference |
+| `make release-public-evidence-compatibility` | All seven public signed packs |
+| `make release-evaluator-qualification-compatibility` | Four evaluator transactions, one pass and three verified policy rejections |
+| `make release-retained-evidence-compatibility` | Both closed sets, eleven transactions in total |
 
-`make evaluator-parity-test` installs the candidate wheel into an independent
-recipient, exercises all 19 maintained evaluator profiles across the supported
-scorer and import routes, and replays the four retained fresh-campaign archives.
-Those archives contain 76 sentinel exact-match/NLL packs, 52 sentinel judge
-packs, 32 priority exact-match/NLL packs and 24 priority judge packs. The gate
-authenticates and preserves their original outcomes; it does not rerun models or
-call judge providers.
+Each set must cover exactly its retained directories. Update the reference
+definitions explicitly when changing that inventory. Each replay checks
+external policy, artifact, runtime, schedule, request and signer inputs.
+It generates a fresh verifier key and receipt, checks the signed result
+and requests HTML and Markdown twice. It checks the v2 reporting result
+with `kind: runtime` and requires byte-identical HTML. The summary records
+manifest, receipt and HTML digests. A successful replay of a rejection
+preserves the rejection.
 
-Routine pull-request jobs run the same 114 installed profile journeys on Python
-3.12 and 3.13 with retained campaign replay disabled. The interpreter-independent
-campaign archives replay once in the full release workflow, avoiding duplicate
-work while keeping the release gate complete.
+The installed-wheel checks cover additional paths.
 
-The three-scorer consumer additionally exercises exact-match, normalized-NLL and
-judge selection through captured v2 requests and public SDK capture/import helpers.
-Its copied fixture inventory includes `collection.json`; tests exercise that
-exact inventory outside the checkout. The NLL contract fixtures are synthetic.
-The separate [Harness likelihood reference](https://github.com/invarlock/invarlock/blob/main/examples/captured-results/references/harness-likelihood/README.md)
-retains real CPU measurements and an installed signed journey for one pinned
-same-model profile. Its file hashes, executed capture source, regenerated anchors,
-receipt and model identity in reports are replayed by the example tests.
+| Check | What it exercises |
+| --- | --- |
+| Minimal core | `pip check`, CLI, all four provider entries, llama.cpp and TensorRT-LLM conformance, quickstart and retained deployment receipt. NumPy and Pillow must be absent. |
+| Captured examples | Classification, extraction and judge starters, trust profile v2, receipt v3, unsigned rejection, adverse decisions and existing destinations. Checks the extracted client handoff and confirms original evidence stays unchanged. |
+| Offline judge | Signed import, independently prepared recipient inputs, all three report formats and the expected `insufficient_evidence` decision. Rejects the wrong signer, plan, subject and unsigned evidence. |
+| Three scorers | Exact match, normalized NLL and judge selection through captured requests and SDK helpers. The copied fixture includes `collection.json`. |
+| Optional environment | Hash-pinned dependencies, seven observation-only diagnostics and vision-text conformance. |
 
-Retained native release consumers request HTML and Markdown and validate report
-v2 with `kind: runtime`; native console-only and HTML-only callers use the same
-result contract.
-Validation preserves historical native receipts, upstream fixture bytes, and
-recorded K2 qualification status. Optional runtime tests are not
-substitutes for observed inference.
+Offline checks need no live model or judge calls. The NLL fixtures above
+are synthetic. The [Harness likelihood reference](https://github.com/invarlock/invarlock/blob/main/examples/captured-results/references/harness-likelihood/README.md)
+retains CPU measurements for one pinned same-model profile. Its example
+tests check source and file identities, regenerated anchors, receipt and
+reported model. Preserve historical receipts, original fixture bytes and
+the recorded K2 qualification status.
 
-For released-wheel examples, follow
-[Matching wheels and examples](../user-guide/getting-started.md#matching-wheels-and-examples):
-select the tag archive from `importlib.metadata.version("invarlock")`. Local
-wheels require their exact build checkout's examples, with no mutable-branch
-fallback when a matching release archive is unavailable.
+`make evaluator-parity-test` exercises 19 profiles, three scorers and two
+import routes for **114 installed comparisons**. Routine pull requests
+run four groups per interpreter on Python 3.12 and 3.13. Each group must
+account for every expected case. A skip, omission or duplicate fails the
+check. These groups omit campaign replay.
 
-## Test index and production publication
+The full release also checks the retained judge example and replays
+**184 signed campaign packs** through the installed recipient.
 
-TestPyPI rehearses publication and installation using the production candidate.
-For changes to package descriptions, packaging, installation or publication,
-complete this rehearsal and inspect the rendered project pages before production.
-Other releases can use it as an optional additional check. Dispatch the release workflow from the
-release tag, select `testpypi`, and provide the successful tag workflow run's
-numeric ID as `candidate_run_id`. The workflow authenticates that the supplied
-run is a successful tag-push execution of the release workflow at the exact tag
-and commit. It then downloads that run's immutable distribution artifact,
-checks the closed two-file set and its ledger, publishes through the
-project-scoped TestPyPI identity, verifies both hosted archives, installs the
-hosted wheel, and reruns the CLI, diagnostics,
-provider-conformance, and entry-point smoke.
+| Campaign | Exact match and NLL | Judge | Total |
+| --- | ---: | ---: | ---: |
+| Sentinel | 76 | 52 | 128 |
+| Priority workflows | 32 | 24 | 56 |
+| Total | 108 | 76 | 184 |
 
-A successful upload does not check presentation. Extract the description from
-both the wheel and source archive, confirm their parity, and render the exact
-text with the PyPI Markdown renderer before tagging. The release check requires exactly
-one image element for each of the logo, quickstart report and workflow diagram,
-with URLs pinned to the candidate tag. Inspect the version-specific TestPyPI
-page for those images, headings, tables, code and release links. Repeat on
-production and record the visual checks separately from CI.
+The gate preserves the original outcomes. For SDK-specific checks, use
+`make inspect-judge-sdk-test` and `make langfuse-sdk-test`. These checks
+do not establish new inference results.
 
-Check the distribution's trusted publisher and matching GitHub environment on
-both indexes before dispatch. TestPyPI registration is separate from production
-registration.
-Submitting a publisher registration, satisfying a deployment approval and
-successfully publishing are separate steps.
+For released wheels, [match examples to the installed version](../user-guide/getting-started.md#matching-wheels-and-examples).
+Use the tag corresponding to `importlib.metadata.version("invarlock")`.
+For a local wheel, use its exact source checkout. Avoid a moving branch
+fallback. After local checks, run non-publishing branch validation on
+the hosted Linux runner before creating the tag.
 
-Production uses the same tagged candidate directly. Once local preflight,
-tag-to-commit checks, release notes, security review, provenance, and the tag
-workflow are complete, dispatch the workflow again from the release tag,
-select `pypi`, and provide the same tag workflow run ID as `candidate_run_id`.
-The production job consumes the exact archives built by the tag run; it does
-not rebuild them or depend on TestPyPI state. A stale, incomplete, or
-filename-colliding TestPyPI project therefore cannot silently select or alter a
-production candidate. Before upload, the publication job downloads and checks
-any already hosted files for its exact version against the candidate ledger.
-Absent files may be uploaded and ledger-identical files may be skipped, making
-an interrupted publication safe to resume. Any conflicting
-filename, metadata digest, or downloaded bytes fail before upload, and the
-post-publication verifier cannot turn a partial or replaced release
-into a successful run.
+## TestPyPI and PyPI publication<span id="test-index-and-production-publication"></span>
 
-Every publication follows one complete path: upload, hosted digest verification,
-installed-wheel smoke, and, for production, documentation publication. A retry
-uses that same path and the same authenticated candidate.
-
-Require the GitHub Actions `release-branch` check in the `main` branch ruleset,
-alongside existing code-owner reviews and required checks. The check accepts only
-versioned `release/vX.Y.Z` branches from the same repository; preparation branches
-target `staging/next`. The branch name does not prove candidate validation or
-staging ancestry, which remain separate release checks. See the
+Protect `v*` tags against updates and deletion. Require the GitHub Actions
+`release-branch` check on `main` alongside code-owner review and other
+required checks. Only versioned `release/vX.Y.Z` branches from the same
+repository may enter `main`. Preparation branches target `staging/next`.
+Check staging ancestry and candidate validation separately. See the
 [workflow guide](https://github.com/invarlock/invarlock/blob/main/.github/WORKFLOWS.md#security-and-release).
 
-Configure a protected `v*` tag ruleset that blocks updates and deletion. Protect
-each project-scoped PyPI environment with an appropriate release authorization
-and deployment policy. These repository controls provide the authorization layer
-around the workflow's commit, tag-run artifact, ledger, and trusted-publisher
-identity.
+Check each index's trusted publisher registration and corresponding
+protected GitHub environment. A registration, a deployment approval and a
+successful upload are separate events.
 
-After production publication, the workflow downloads both archives from PyPI,
-compares their hashes with the tag-run ledger, installs the hosted wheel in a
-clean environment, and repeats the conformance smoke.
-Only after that smoke succeeds does the production workflow invoke the reusable
-documentation publisher. The publisher removes the leading `v` from the
-validated release tag, builds from the caller's exact tag commit, and updates
-the versioned path plus `latest` while making `stable` redirect to the immutable
-version. TestPyPI publication cannot update Pages, and one global
-documentation concurrency group prevents release and branch publishers from
-racing their `gh-pages` pushes.
-Reconcile the published filenames, version, source tag, provenance subjects,
-and release assets before announcing completion.
+1. **Select the candidate.** Dispatch from the tag using the earlier
+   successful tag-push run ID. The workflow checks the repository, workflow,
+   tag, commit and candidate ledger.
+2. **Rehearse when required.** For changes to descriptions, packaging,
+   installation or publication, use `testpypi` first. This rehearsal is
+   optional for other releases. Inspect the rendered version page before
+   production. Complete release notes, security review and provenance
+   checks. Dispatch production with `pypi` and the same tag-push run ID.
+   Production verifies the candidate independently of TestPyPI state.
+3. **Publish the approved archives.** Preparation checks any already hosted
+   files against the ledger. Missing files may be uploaded. Matching files
+   may be skipped. Unexpected names or conflicting metadata or downloaded
+   bytes stop publication. The environment-gated job rechecks the tag and
+   uses trusted publishing without checking out candidate code or rebuilding.
+4. **Verify the hosted release.** Require both hosted distributions to match
+   the ledger. Install the hosted wheel in clean environments and rerun the
+   minimal and optional checks. An interrupted upload must finish this same
+   path with the same candidate.
+5. **Check the published pages.** Inspect headings, tables, code, links
+   and images on the target index's version page. Record that review
+   separately from CI. Reconcile the source tag, filenames, provenance
+   subjects and release assets before announcing completion.
+
+Before tagging, compare the wheel and source descriptions and render their
+exact Markdown with the pinned PyPI renderer. The check requires one image
+for each of `invarlock-logo.svg`, `quickstart-report.png`,
+`mistral-review.gif` and `evaluation-verification-flow.svg`, with URLs
+pinned to the candidate tag. Rendering cannot establish that the remote
+images will load after publication.
+
+The release workflow invokes the documentation publisher only after
+production publication and the installed-wheel check succeed. It builds
+from the tagged commit, removes the leading `v` for the versioned directory,
+updates `latest` and points `stable` to the versioned directory in one
+`gh-pages` commit.
+The publisher serializes writes. A later publication to the same path
+can replace its contents. Check the deployed pages and redirects.
+TestPyPI publication cannot update Pages.
 
 ## Installation and provenance checks
 
-Before installing a release in a controlled environment:
-
-1. select one exact `invarlock` version;
-2. obtain hashes from a trusted release record or package index response;
-3. download artifacts without installing them;
-4. verify every downloaded SHA-256 digest;
-5. install with hash enforcement where the package-management workflow supports
-   it; and
-6. run `invarlock --version` and the provider conformance commands exposed by
-   the installed package.
-
-Example discovery checks after installation:
+Select an exact release version. Obtain the distribution hashes from a
+trusted record and compare them with the index and downloaded archives.
+Verify the provenance separately. After installation, confirm the version
+and provider interfaces.
 
 ```bash
 invarlock --version
@@ -324,25 +256,29 @@ python -m invarlock.runtime_providers.llama_cpp_conformance
 python -m invarlock.runtime_providers.tensorrt_llm_conformance
 ```
 
-Each conformance command must report `ok: true`, its expected provider name,
-and the ABI accepted by the installed core. A conformance pass verifies the
-install surface and lightweight provider contract, not a native runtime model
-run. Before qualification fan-out, produce and strictly verify one signed
-canary through the exact digest-pinned runtime image. Retain its evidence,
-signed receipt, original verifier-owned trust profile and referenced verifier
-private key for the maintained readiness and evidence targets. Reuse requires
-matching image, providers, task, acceptance binding and CPU/CUDA device class;
-see [canary compatibility](runtime-providers.md). A canary does not establish
-model-specific load, memory, backend, or execution success.
+Each conformance command should report `ok: true`, the expected provider
+and `abi_version` matching the installed core. With the vision-text extra,
+also run `python -m invarlock.runtime_providers.hf_vision_text_conformance`.
+These commands check the lightweight interfaces without loading a model.
 
-An example hash-enforced download/install flow is:
+Before qualifying additional models on an image, run and strictly verify
+one representative signed canary. Retain its evidence, signed receipt,
+verifier-owned profile and referenced private key in protected storage.
+Keep the key separate from the evidence. Reuse requires a matching image,
+providers, task, acceptance binding and CPU or CUDA device class. See
+[canary compatibility](runtime-providers.md). Each target model can still
+fail to load, fit or execute.
+
+To install from a verified local wheelhouse, prepare a requirements lock
+with exact versions and independently approved hashes for the package and
+all dependencies.
 
 ```bash
 python -m pip download --only-binary=:all: --dest wheelhouse \
   'invarlock==X.Y.Z'
 
 # Populate requirements.lock with the independently verified hashes, then:
-python -m pip install --require-hashes -r requirements.lock
+python -m pip install --no-index --find-links wheelhouse --require-hashes -r requirements.lock
 ```
 
 `X.Y.Z` and the lockfile are placeholders. Never generate the lockfile from
@@ -366,7 +302,8 @@ decision still belongs to the installer's package and provenance policy.
 
 The repository can package already collected distributions, per-artifact
 Sigstore sidecars, the GitHub provenance bundle, and the CycloneDX SBOM for an
-offline release verifier:
+offline release verifier. Replace the placeholders with approved release
+and signing identities.
 
 ```bash
 scripts/release/make_offline_bundle.sh \
@@ -380,18 +317,21 @@ scripts/release/make_offline_bundle.sh \
   --output-dir release-material/offline
 ```
 
-This script assembles existing material; it does not fetch or manufacture
-provenance. Supply the independently approved certificate identity of the actual
-signing workflow; a repository OIDC subject is not its certificate identity.
-The assembler inventories the release distribution directory. Every
-distribution must have its own adjacent Sigstore sidecar; unlisted files and
-symbolic links are rejected. When the release `SHA256SUMS` ledger is present,
-its entries must match every distribution path and digest; the manifest retains
-the ledger as a supporting file. Inspect the generated `release_manifest.json`,
-verify each file digest, then follow the bundle's `README.txt` identity and issuer checks. The current GitHub workflow
-uploads a build-provenance bundle but does not automatically create this
-offline archive, so maintainers must deliberately collect compatible sidecars
-and run the assembler.
+The assembler uses existing material. It cannot fetch or create missing
+provenance. Supply the actual signing workflow's approved certificate
+identity. A repository OIDC subject alone is insufficient.
+
+- Include a matching `.sigstore` or `.sigstore.json` sidecar next to each
+  distribution. The assembler rejects unlisted files and symbolic links.
+- If `SHA256SUMS` is present, every distribution path and digest must
+  match it. The bundle retains the ledger as supporting material.
+- Check `release_manifest.json`, each file digest, certificate identity
+  and issuer using the bundle's `README.txt`. Verify the provenance
+  subjects independently.
+
+The GitHub workflow uploads a build-provenance bundle. Collect the
+per-artifact sidecars separately and run the assembler to create the
+offline archive.
 
 ## Stop, recover, and supersede
 
@@ -400,52 +340,47 @@ artifacts and logs privately, fix the source or workflow, and cut a fresh
 candidate. Never replace an artifact while retaining its filename, tag, or
 version.
 
-If a defect is discovered after publication:
+For a defect discovered after publication, **fix forward under a new version**.
 
-1. stop recommending and promoting the affected coordinated version;
-2. assess whether the release files require an index yank, and record the
-   user-visible reason;
-3. preserve the tag, provenance, hashes, and incident record needed to explain
-   existing installations;
-4. fix forward under a new version rather than overwriting published files;
-5. rerun the complete local, provenance, production and any selected TestPyPI checks; and
-6. reconcile documentation and public-evidence links to the replacement.
+1. Stop promoting the affected version. Assess whether to yank it from the
+   index and document the user-visible reason.
+2. Preserve its tag, provenance, hashes and incident record.
+3. Run all applicable local, provenance, rehearsal and production checks on
+   the replacement.
+4. Reconcile documentation and public-evidence links with the replacement.
 
-Yanking is a discovery warning, not remote uninstallation or revocation of
-bytes already downloaded. Security-sensitive compromise also requires the key,
-runtime, or dependency response described in the security documentation.
+Yanking a version does not remove existing installations or revoke
+downloaded bytes. If compromise is suspected, also follow the applicable
+key, runtime or dependency response procedures.
 
-## Keep the signature domains separate
+## What each signature covers<span id="keep-the-signature-domains-separate"></span>
 
-Three signature or provenance domains can appear in a deployment:
+| Record | Scope |
+| --- | --- |
+| Package provenance | Distribution digests and the release build |
+| Evidence signature | The signed manifest or judge evidence statement for one comparison |
+| Verifier signature | A receipt binding the technical result to independent inputs |
+| Acceptance envelope signature | Transport of a native receipt and subject binding under the envelope signer's identity |
 
-- package build provenance associates distributions with a release build;
-- the evidence signature authenticates one evidence manifest; and
-- the verifier signature authenticates one receipt and its independent anchors.
-
-None substitutes for another. Package provenance does not approve evaluation
-results, an evidence signer does not choose verifier trust anchors, and a
-verification receipt does not attest how a Python wheel was built.
+Verify the records relevant to your decision separately. Package provenance
+cannot authorize an evaluation result. A signed receipt cannot identify
+how a wheel was built.
 
 ## Version compatibility
 
-Do not infer compatibility from package names alone. Confirm all of:
+Check package and extra requirements, exact runtime-provider ABI equality
+and conformance results. Native execution also depends on the artifact,
+image, backend, device and compute capability.
 
-- coordinated first-party package versions;
-- the package's declared optional dependency boundaries;
-- exact runtime-provider ABI equality;
-- conformance-command success; and
-- for native providers, compatibility of the authenticated artifact, pinned
-  runtime image, runner/backend, device, and compute capability.
+Evidence format versions are independent of package versions. A breaking
+change to an artifact's interpretation requires a new format identifier
+and explicit reader support. See the [compatibility covenant](compatibility.md)
+for retained v0.13 records.
 
-Evidence format versions are independent of package versions. A package update
-may preserve an existing format exactly; a breaking artifact interpretation
-requires a new format identifier and explicit reader support.
+## What a release build establishes<span id="reproducibility-boundaries"></span>
 
-## Reproducibility boundaries
-
-The workflow proves that its uploaded distributions came from one selected
-release commit under the recorded build workflow. It does not claim bit-for-bit
+The tag ledger and verified provenance bind the distributions to a selected
+commit and build workflow. This does not establish bit-for-bit
 reproducibility across arbitrary builders. Operators needing that stronger
 property must independently rebuild the same source, control the full build
 environment, and compare each wheel and source-distribution digest.

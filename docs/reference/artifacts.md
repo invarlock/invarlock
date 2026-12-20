@@ -1,25 +1,27 @@
 # Evidence artifacts
 
-An `invarlock/evidence-pack-v1` bundle is a closed, signed evidence directory. Its paths
-are fixed by the manifest schema; additional files are rejected in strict
-verification.
-
 > **Reference**
 >
-> **Surface:** `invarlock/evidence-pack-v1` directory, manifest, payload inventory, and external outputs
+> **Surface:** The `invarlock/evidence-pack-v1` directory, manifest, payloads
+> and external outputs.
 >
-> **Stability:** Versioned public artifact contract; fixed paths and closed inventory are verification requirements
+> **Stability:** Pack v1 fixes the paths and inventory. Strict verification
+> rejects extra files.
 >
-> **Use this page when:** Inspecting a bundle, implementing artifact storage, or determining which bytes carry a particular claim
+> **Use this page when:** Inspecting a bundle, storing evidence or tracing a
+> claim to its files.
 
-This layout applies to native exact-match/NLL and deterministic-extension
-evidence. Captured comparisons use [evaluation records](evaluation-records.md)
-and pack v2. Native and captured judge requests use the
-[judge evidence envelope](judge-measurements.md); native judge evidence also
-retains its bound runtime capture. A shared CLI does not make these inventories
-or receipt contracts interchangeable.
+Use this inventory for native exact match, normalized NLL and deterministic
+scorer extensions. [Captured comparisons](evaluation-records.md) use pack v2.
+A [judge envelope](judge-measurements.md) has its own layout and can include
+a native runtime capture. Check the format before choosing a verifier.
 
-![Evidence dependency map](../assets/reference-evidence-dependency.svg)
+A native pack without optional observations contains **25 files**.
+The checksum list covers 22 payload files. The manifest binds that list
+and the payload references. The signature authenticates the manifest.
+Each optional observation adds one payload and one checksum entry.
+
+[![Six input identities, fifteen evidence files and one paired-record file form the required payload. The verifier signs a separate receipt.](../assets/reference-evidence-dependency.svg)](../assets/reference-evidence-dependency.svg)
 
 ## Directory layout
 
@@ -45,6 +47,8 @@ evidence/
 ├── runs/
 │   ├── baseline/report.json
 │   └── subject/report.json
+├── observations/                 (optional)
+│   └── <observation_id>.json
 └── providers/
     ├── baseline/
     │   ├── run.yaml
@@ -56,9 +60,9 @@ evidence/
         └── ...the same five files...
 ```
 
-`inputs/*.json` are identity records, not copies of model weights, the dataset,
-or the policy. Each carries a material digest and may carry a stable locator or
-media type. The exact normalized request, schedule, provider material, paired
+`inputs/*.json` contains identity records. Each carries a material digest
+and may carry a stable locator or media type. Obtain the actual model,
+dataset or policy from the approved source. The exact normalized request, schedule, provider material, paired
 records, and canonical report are separate payloads referenced by the manifest.
 
 | Path or group | Cardinality | Authority in replay |
@@ -203,45 +207,40 @@ and `output_sha256` facts and returns one higher-is-better value in `[0, 1]`
 per record. The core verifies result order and digests, computes the arithmetic
 mean and paired percentage-point delta, and owns the interval and verdict.
 
-Normalized NLL is teacher-forced expected-continuation likelihood regression,
-not a general model-quality measure. The paired-record object may also carry a
-verifier-derived perplexity interpretation when the authenticated tokenizer
-contracts and every pair's positive target-token counts match. That object has
-no policy, interval, or verdict authority; an unavailable interpretation does
-not invalidate the byte-normalized NLL comparison.
+For normalized NLL, the target is the expected continuation. Each record
+uses the UTF-8 byte count of that target. The paired records and report
+also carry a derived perplexity measurement. It can be `unavailable`,
+for example when tokenizer identities or target-token counts differ.
+Perplexity has no role in the interval or verdict. See the
+[calculation](../assurance/decision-semantics.md#derived-perplexity-ratio).
 
-The canonical report adds the metric-specific paired interval to the two side
-means and point comparison. New reports use
-`invarlock/comparison-report-v3`; the verifier also replays existing v2 and
-`invarlock/comparison-report-v1` packs under their original semantics. Exact
-match records paired regression and improvement counts, an exact two-sided
-McNemar probability, and the paired Newcombe 95% effect-size interval whose
-lower bound controls policy. Normalized NLL uses the upper bound of its
-authenticated-schedule resampling interval. An authorized scorer extension
-uses the lower bound of the same fixed paired-resampling method against
-`metrics.scorer_extension.delta_min_pp`.
+The canonical report records both means, the change and its paired
+interval. The current format is `invarlock/comparison-report-v3`.
+Verification replays v1 and v2 under their original rules.
 
-When the policy supplies the coupled sample controls, a v2 or v3 report also
-contains `sample_qualification`. It records the minimum and observed paired
-count, maximum and observed interval width, units, each check's result, and the
-combined result. The final verdict is the conjunction of that result and the
-metric-bound result.
+| Current metric | Required check |
+| --- | --- |
+| Exact match | The lower end of the paired Newcombe 95% interval meets `delta_min_pp`. Counts of gains and losses and the two-sided McNemar probability provide context. |
+| Normalized NLL | The upper end of the resampled ratio interval is at most `ratio_max`. |
+| Deterministic extension | The lower end of the resampled score change meets `metrics.scorer_extension.delta_min_pp`. |
 
-When a v3 exact-match policy supplies `minimum_side_accuracy`, the report also
-contains `side_accuracy`. It records the minimum, both observed means, each
-side's result, and the combined result. The final verdict additionally requires
-that combined result to pass. Historical v2 reports have no such section.
+All applicable checks must pass. If the policy sets count and width
+requirements, v2 and v3 reports include `sample_qualification` with the
+observed values, units, limits and results. With `minimum_side_accuracy`,
+a v3 exact-match report also includes `side_accuracy`. Both sides must
+meet that floor.
 
 ## Provider sidecars
 
-Each comparison side includes:
+Each side has five files in `providers/{side}/` and one report in
+`runs/{side}/`.
 
 | File | Binding |
 | --- | --- |
 | `model-artifact.identity.json` | Portable authenticated identity for the actual model artifact |
 | `runtime-scoring.observation.json` | Ordered backend facts bound to provider, artifact, and schedule |
 | `runtime-provider.receipt.json` | Plugin/backend/capability/artifact/settings/device/image provenance bound to the observation |
-| `report.json` | Minimal side report binding provider, artifact, observation, schedule, and count |
+| `runs/{side}/report.json` | Binds the provider, artifact, observation, schedule and count |
 | `run.yaml` | Canonical side configuration copied as exact evaluation-emitted bytes |
 | `runtime.manifest.json` | Report/config/sidecar digests and strict per-side worker-container facts |
 
@@ -272,13 +271,22 @@ a private directory and publish that directory only after all checks succeed.
 
 ## External outputs
 
-| Output | Produced by | May be written inside pack? | Trust meaning |
-| --- | --- | --- | --- |
-| Signed verification receipt | `invarlock verify` | No | Independent verifier assertion over manifest, anchors, and verdict |
-| Console report | `invarlock report` | Not a file | Summary of canonical content after integrity and embedded-signature checks |
-| Self-contained HTML | `invarlock report --html` | No | Unsigned presentation; not independent acceptance |
-| Markdown report | `invarlock report --markdown` | No | Unsigned presentation; not independent acceptance |
-| JUnit report | `invarlock report --junit` | No | CI test results reflecting the recorded comparison; not independent acceptance |
+Keep every output outside the evidence directory, including the receipt.
+Only the verifier signs its decision. The other files below present
+recorded facts and findings.
+
+| Output | What it contains |
+| --- | --- |
+| `invarlock verify --receipt` | The verifier's signed statement about the manifest, expected inputs and verdict |
+| `invarlock report` | Console summary after integrity and embedded-signature checks |
+| `--html` or `--markdown` | A portable view of the comparison |
+| `--junit` | Recorded policy checks for CI |
+| `--insights` | Machine-readable findings for case review |
+| `--package` with `--review-context` | A [client handoff](../user-guide/client-handoff.md) with the original evidence and separately supplied review context |
+
+Choose either individual report files or package mode. `report --json`
+describes the rendering operation. It does not issue a verification
+receipt.
 
 Multiple verifiers can issue separate receipts for the same immutable manifest.
 They can use distinct verifier identities and keys. Each must independently
@@ -293,7 +301,7 @@ different policy requires a newly evaluated evidence bundle.
   and digest rules.
 - [Reports and receipts](reports.md) defines the report and external receipt
   carried by or associated with a bundle.
-- [Evaluation lifecycle](lifecycle.md) explains atomic publication and failure
+- [Evaluation lifecycle and failures](lifecycle.md) explains atomic publication and failure
   boundaries.
 - [Architecture](architecture.md) places the artifact inventory within the
   evidence-signer-verifier trust model.

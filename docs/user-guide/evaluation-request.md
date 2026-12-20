@@ -1,4 +1,15 @@
-# Evaluation request
+# Write an evaluation request<span id="evaluation-request"></span>
+
+> **User guide**
+>
+> **Outcome:** Write a native request to run both models or import complete
+> provider results.
+>
+> **Audience:** Evaluation operators and integration engineers.
+>
+> **Prerequisites:** Pinned inputs, provider settings, a policy for one scorer
+> and a new output path relative to the request. Supply a local JSONL source
+> for a run or a canonical schedule for an import.
 
 Use a native request to compare one baseline with one subject. The
 [request schema](https://github.com/invarlock/invarlock/blob/main/contracts/evaluation_request.schema.json)
@@ -7,18 +18,6 @@ observations and a new evidence destination.
 
 The host controls network access, the OCI engine, executables, secrets and
 approved runtime digests. A request cannot grant itself those permissions.
-
-> **User guide**
->
-> **Outcome:** Author a closed run request for a real paired comparison, or a
-> closed import request for complete provider material produced elsewhere.
->
-> **Audience:** Evaluation operators and integration engineers preparing a
-> release-regression decision.
->
-> **Prerequisites:** Pinned model inputs, a local JSONL source for run mode or
-> a canonical schedule for import mode, a reviewed single-scorer policy,
-> provider settings, and a new request-relative evidence destination.
 
 Choose a request by the inputs you have. All three formats use
 `invarlock evaluate`.
@@ -40,7 +39,7 @@ OCI engine. Give a safe relative path to the canonical schedule JSON.
 Include ordered observations, identities and runtime bindings so InvarLock
 can reconstruct the paired records. An aggregate score alone is insufficient.
 
-## Request anatomy
+## Request fields<span id="request-anatomy"></span>
 
 The root object has four required fields and one optional field:
 
@@ -55,7 +54,7 @@ The root object has four required fields and one optional field:
 Unknown fields are rejected. A misspelling or unsupported setting is therefore
 a request error rather than an ignored option.
 
-## Complete run request
+## Run request example<span id="complete-run-request"></span>
 
 Run mode requires request-relative artifact paths and a pinned local JSONL
 dataset object:
@@ -74,7 +73,7 @@ comparison:
         batch_size: 1
         checkpoint_tree_sha256: "1111111111111111111111111111111111111111111111111111111111111111"
         context_length: 2048
-        immutable_revision: 0123456789abcdef0123456789abcdef01234567
+        immutable_revision: "0123456789abcdef0123456789abcdef01234567"
         max_output_tokens: 64
         offline: true
         seed: 7
@@ -116,11 +115,11 @@ output:
   evidence: evidence/release-001
 ```
 
-The digest values are illustrative. HF provider-setting digests are bare
-lowercase 64-character values. Replace them with values derived from the exact
-artifacts and tokenizer contracts before evaluation.
+Replace the example digests with values derived from the exact files. HF
+provider settings accept 64 lowercase hexadecimal characters with or without
+`sha256:`. The dataset digest must omit the prefix.
 
-### Run-mode dataset object
+### Dataset for a run<span id="run-mode-dataset-object"></span>
 
 | Field | Required | Meaning |
 | --- | --- | --- |
@@ -133,23 +132,26 @@ artifacts and tokenizer contracts before evaluation.
 | `expected_output_field` | Yes | Distinct top-level text field mapped to `expected_output` |
 | `id_field` | No | Distinct top-level text field mapped to stable `record_id` |
 | `content_role` | With any content field | Canonical role assigned to the content part; vision-text uses `image` |
-| `content_id_field` | No | Top-level content identifier mapped to a content-addressed input part |
-| `content_sha256_field` | With any content field | Bare lowercase SHA-256 of the content bytes |
-| `content_byte_length_field` | With any content field | Positive byte length of the content object |
-| `content_media_type_field` | With any content field | Canonical media type for the content object |
+| `content_id_field` | With any content field | Name of the field holding the content ID |
+| `content_sha256_field` | With any content field | Name of the field holding the bare lowercase SHA-256 of the content bytes |
+| `content_byte_length_field` | With any content field | Name of the field holding the positive byte length |
+| `content_media_type_field` | With any content field | Name of the field holding the canonical media type |
 | `limit` | No | Exact prefix length, from 1 through 10,000 |
 
-The transaction verifies `sha256` before parsing. It reads one JSON object per
-line, preserves source order, selects the exact prefix when `limit` is present,
-and derives each `input_sha256`. Without `id_field`, record IDs are
+InvarLock checks the size and digest of the entire source before parsing
+only the selected lines in order. The source and canonical schedule each
+have a 16 MiB limit. Select at most 10,000 records. With `limit: 400`, the
+file must contain at least 400 lines. Even edits after line 400 change the
+source digest. InvarLock derives `input_sha256` for each selected record.
+Without `id_field`, record IDs are
 `record/00000000`, `record/00000001`, and so on. The resulting canonical
 schedule identity binds the source digest, name, fixed config
 `evaluation-records-jsonl-v1`, split, order, and selected records. The normalized
 request separately preserves the exact source path, digest, field mapping, and
 limit; both objects are bound into the evidence.
 
-Blank lines, non-object rows, missing or non-text mapped fields, duplicate IDs,
-digest mismatch, and a requested limit larger than the file fail closed. Fields
+In the selected lines, blank lines, non-object rows, missing fields,
+invalid field types and duplicate record IDs cause an error. Fields
 not named by the mapping may remain in the source, but they are not copied into
 the schedule.
 
@@ -160,10 +162,9 @@ part. The content part carries the declared role, content ID, media type, byte
 length, and SHA-256. The schedule contains no host path or URI. The selected
 provider resolves content IDs inside its separately authorized content store
 and authenticates the bytes before use. `vision_text_generation` requires role
-`image`; another canonical future task may declare its own role through its
-provider contract.
+`image`. The text tasks reject content mappings.
 
-## Task and structured-input contract
+## Task and structured inputs<span id="task-and-structured-input-contract"></span>
 
 `comparison.task` is a canonical provider capability identifier. The request,
 canonical schedule, both provider capability declarations, both evaluation
@@ -198,7 +199,7 @@ Each side has the same shape:
 
 For local HF snapshots, derive `checkpoint_tree_sha256` and
 `tokenizer_metadata_sha256` with the public helpers in
-[Runtime providers](runtime-providers.md#hugging-face-transformers). The
+[Configure runtime providers](runtime-providers.md#hugging-face-transformers). The
 provider verifies the declared tree and tokenizer contract against the loaded
 artifact before and after scoring where required.
 
@@ -207,7 +208,7 @@ selected task and built-in or collection metric. A cross-runtime comparison reco
 authenticated runtime configurations; it does not assert that their generation
 semantics are identical beyond the bound inputs and settings.
 
-## Supported metrics
+## Built-in metrics and derived measurements<span id="supported-metrics"></span>
 
 ### `exact_match`
 
@@ -298,7 +299,7 @@ shown for exact match and NLL. Follow the
 through collection, independent verification, reporting and recovery, and use the
 [judge reference](../reference/judge-measurements.md) for exact contracts.
 
-### Derived perplexity interpretation
+### Derived perplexity ratio<span id="derived-perplexity-interpretation"></span>
 
 For a normalized-NLL report, InvarLock derives token-normalized NLL when both
 artifacts bind the same authenticated tokenizer and each pair has the same
@@ -325,7 +326,7 @@ task and collection metric. Judge and deterministic scorer extensions collect au
 through the exact-match provider surface. Judge then performs separately bounded
 collection against those frozen outputs; deterministic extensions replay locally.
 
-## Deterministic scorer extension
+## Configure a deterministic scorer extension<span id="deterministic-scorer-extension"></span>
 
 `comparison` selects exactly one built-in `metric` or one complete
 `scorer_extension` binding. It cannot contain both. A binding has this closed
@@ -358,8 +359,9 @@ computes both arithmetic means, the subject-minus-baseline percentage-point
 delta, the deterministic paired schedule-resampling interval, and the verdict.
 
 Strict evaluation and verification require an explicitly authorized scorer.
-The CLI discovers the exact installed entry point only when
-`--allow-installed-scorers` is supplied to each transaction. The Python API
+Authorize the installed entry point separately for evaluation and verification
+with `--allow-installed-scorers` or `INVARLOCK_ALLOW_INSTALLED_SCORERS=1`.
+The Python API
 accepts an explicit `ScorerExtensionRegistry` containing an installed or
 caller-injected scorer.
 The scorer ID, version, descriptor digest, configuration digest, task, input
@@ -376,7 +378,7 @@ external models, and LLM judges are excluded from the scorer-extension contract.
 Use the built-in [`judge` scorer](#judge) for bounded rubric-based text grading
 with its separate collection and replay contract.
 
-## Authenticated optional observations
+## Attach optional observations<span id="authenticated-optional-observations"></span>
 
 The optional root `observations` array attaches canonical JSON context to the
 same signed evidence transaction:
@@ -413,7 +415,7 @@ variance summaries from `invarlock[diagnostics]` use this path. The
 shows how to retain an external document, its exact source digest, validation
 status, and an artifact cross-binding without granting it acceptance authority.
 
-## Interval and sample-controlled verdict
+## Check the interval and sample requirements<span id="interval-and-sample-controlled-verdict"></span>
 
 New exact-match reports use `newcombe_hybrid_score_paired_v2`, scope
 `paired_binary_outcomes`, and interval mass `0.95`. The lower bound controls the
@@ -452,7 +454,7 @@ resampling over the authenticated finite schedule. They are not population
 confidence intervals, proof of dataset representativeness, or general
 model-quality claims.
 
-## OCI delegation for run mode
+## Run workers in OCI containers<span id="oci-delegation-for-run-mode"></span>
 
 For host-orchestrated `execution.mode: run`, the CLI launches workers in Docker
 or Podman. An explicit native local judge instead requires the
@@ -536,7 +538,7 @@ InvarLock re-derives paired records from the schedule and observations and
 requires canonical equality with `execution.records`. Do not mix sidecars from
 different executions; their digests and identities cross-bind.
 
-## Paths, validation, and recovery
+## Validate paths and recover from errors<span id="paths-validation-and-recovery"></span>
 
 Request references are relative to the request file. Absolute paths, traversal,
 URLs in path fields, drive prefixes, backslashes, empty components, and symbolic
@@ -558,7 +560,7 @@ Before execution, review:
 fix the request, input, provider, OCI, or publication boundary and retry with a
 new destination. Never repair a distributed bundle in place.
 
-Continue with [Schedule and policy](schedule-and-policy.md) for decision design,
-[Evidence and verification](evidence-and-verification.md) for the resulting
-artifact lifecycle, and [Troubleshooting](troubleshooting.md) for fail-closed
+Continue with [Set the schedule and policy](schedule-and-policy.md) for decision design,
+[Verify evidence and receipts](evidence-and-verification.md) for the resulting
+artifact lifecycle, and [Troubleshoot a comparison](troubleshooting.md) for fail-closed
 recovery.

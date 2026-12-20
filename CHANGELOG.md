@@ -124,6 +124,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sequences for rounding, expert routing and capacity drop diagnostics.
   Previously, conversion could hide a difference of one.
 
+- Correct two documentation examples that showed a passing loss ratio
+  despite an interval wider than the policy allows. The decision rule
+  itself is unchanged.
+
 ### Changed
 
 - Speed up loading captured evidence by checking each run's schema once per
@@ -134,6 +138,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reduce time and memory use for comparisons with overlapping slices.
   Metrics in each slice share the paired records and compute the bootstrap
   seed only when needed. The full policy still counts toward the work budget.
+- Align documentation titles with navigation and give each page type a
+  consistent opening. The assurance notes walk through a verified rejection
+  and explain how to check pairing, uncertainty and the limits of a decision.
+- Show the paired interval from a retained comparison and make the evidence
+  and trust diagrams readable on phones. Clarify which checks run during
+  evaluation, verification and reporting for each evidence type.
 
 ## [0.17.6] - 2026-12-13
 

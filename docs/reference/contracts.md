@@ -1,18 +1,21 @@
 # Public contracts
 
+> **Reference**
+>
+> **Surface:** JSON formats for requests, providers, runtimes, evidence,
+> reports and receipts.
+>
+> **Stability:** Each public format is closed. Incompatible changes to
+> structure or meaning require a new identifier.
+>
+> **Use this page when:** Writing a request, checking canonical bytes or
+> tracing digests and signatures across files.
+
 The workflow uses closed, versioned JSON contracts. Source mirrors live in
 [`contracts/`](https://github.com/invarlock/invarlock/tree/main/contracts), and
 byte-identical package-owned copies ship in the core wheel. Verification always
 loads the package-owned copies: a working directory or environment variable
 cannot substitute a different schema.
-
-> **Reference**
->
-> **Surface:** Versioned request, evidence, provider, runtime, report, and receipt contracts
->
-> **Stability:** Closed public interchange formats; incompatible shape or meaning changes require a new format identifier
->
-> **Use this page when:** Authoring contract objects, validating canonical bytes, or reviewing cross-file digest and signature bindings
 
 ## Schema-backed contracts
 
@@ -66,7 +69,7 @@ acceptance attestations, ModelKit acceptance, or deployment approval. See
 [Captured records](evaluation-records.md) for run, case-set, policy and request
 normalization contracts; these schema identifiers are not product-release pins.
 
-[Evidence sets](evidence-sets.md) compose existing deterministic and judge
+[Combined evidence sets](evidence-sets.md) compose existing deterministic and judge
 components over the same original runs. Their combined decision does not add a
 joint confidence guarantee or change either component's acceptance scope.
 
@@ -81,7 +84,7 @@ These fields do not express adapter maintenance or signed-journey maturity.
 Those independent axes belong to the examples-layer qualification catalog, so
 an export cannot promote itself by claiming support or demonstration status.
 
-## Identity and evaluation-context boundaries
+## Artifact identity and evaluation context<span id="identity-and-evaluation-context-boundaries"></span>
 
 A model name is a display label. It does not select the evaluated artifact,
 package, runtime, scorer or complete execution context. Independent verification
@@ -178,11 +181,15 @@ rejected rather than ignored.
 
 ## Independent trust-input profile
 
-`invarlock/trust-inputs-v1` is the portable caller-owned input to independent
-verification. It contains the policy path, baseline and subject artifact
+For native deterministic evidence, the verifier can supply a
+`invarlock/trust-inputs-v1` profile of at most 256 KiB. It contains the
+policy path, baseline and subject artifact
 digests, schedule digest, both runtime digests, evidence-signer fingerprint,
 verifier identity, verifier signing-key path, and installed-scorer
-authorization. The object and all nested objects are closed.
+authorization. Include `anchors.request_digest` if either side uses
+`llama_cpp`. It is optional for other native providers. Captured deterministic
+evidence uses `invarlock/trust-inputs-v2` and always requires the request
+digest and both run digests.
 
 Policy and key paths are safe relative paths resolved from the profile's
 directory. Absolute paths, traversal, symlinks, duplicate JSON members,
@@ -192,7 +199,7 @@ digest in its signed receipt. The profile never contains private-key bytes.
 
 ## Evaluation request fields
 
-The request root contains four required fields and one optional field:
+A native v1 request requires four fields. Only `observations` is optional.
 
 | Field | Type | Required value or role |
 | --- | --- | --- |
@@ -280,7 +287,7 @@ frozen-answer judge formats provide one such contract for their declared text
 profile; other judge outputs can be attached as authenticated observations
 without acceptance authority.
 
-### Evaluator input boundary
+### External evaluator inputs<span id="evaluator-input-boundary"></span>
 
 Native provider import mode is an extension boundary for measurements produced
 by an external evaluator. Under that contract, output is admissible for an acceptance
@@ -328,7 +335,7 @@ comparison:
     runtime:
       provider: hf_transformers
       settings:
-        immutable_revision: 0123456789abcdef0123456789abcdef01234567
+        immutable_revision: "0123456789abcdef0123456789abcdef01234567"
         checkpoint_tree_sha256: "1111111111111111111111111111111111111111111111111111111111111111"
         tokenizer_metadata_sha256: "3333333333333333333333333333333333333333333333333333333333333333"
         batch_size: 1
@@ -382,8 +389,9 @@ require it.
 For run mode, the transaction verifies the JSONL digest, preserves source
 order, maps the declared top-level text fields, selects the exact prefix named
 by `limit`, derives stable IDs or deterministic position IDs, and builds the
-canonical schedule. Blank lines, invalid JSON objects, missing mapped text,
-duplicate IDs, digest mismatch, or a limit larger than the source fail closed.
+canonical schedule. A digest mismatch anywhere in the file or a limit larger
+than the source stops preparation. Only selected lines are parsed. Each must
+be a JSON object with the mapped fields and a unique record ID after mapping.
 
 ### Import request
 
@@ -437,6 +445,7 @@ These are native v1 request limits. Captured comparisons use the separate
 | --- | --- |
 | Request YAML | At most 1 MiB, 64 nested levels, and 10,000 syntax nodes |
 | Policy input | At most 4 MiB |
+| Observation payload | At most 1 MiB of canonical JSON per attachment, up to 64 attachments |
 | Other request input | At most 64 MiB per file |
 | Local JSONL source or schedule bytes | At most 16 MiB and 1 to 10,000 selected records |
 | References | Relative, root-confined, forward-slash paths; no links, traversal, URLs, drive prefixes, or empty components |
@@ -458,7 +467,7 @@ fixed 2,048-replicate `paired_percentile_bootstrap_sha256_v1` interval over the
 authenticated schedule and apply the policy ceiling to its upper bound. A
 scorer-extension comparison uses the same fixed paired-resampling method over
 unit-interval record values and applies `delta_min_pp` to the lower bound.
-[Decision semantics](../assurance/decision-semantics.md) defines the exact
+[Decision rules and calculations](../assurance/decision-semantics.md) defines the exact
 arithmetic.
 
 Every metric policy contains its threshold and may also contain the coupled
@@ -489,9 +498,9 @@ Nested provider-receipt groups are closed:
 | Group | Fields |
 | --- | --- |
 | `plugin` | provider name, distribution, distribution version, provider ABI |
-| `backend` | name, version, and at least one source, binary, or build SHA-256 |
+| `backend` | `name`, `version`, `source_sha256`, `binary_sha256`, `build_sha256`. Include all three digest fields with at least one non-null digest |
 | `execution_settings` | seed, context length, batch size, output limit, timeout, network permission |
-| `device` | kind, name, optional compute capability, driver, and CUDA runtime |
+| `device` | `device_kind`, `device_name`, `compute_capability`, `driver_version`, `cuda_runtime_version`. The last three fields must be present but may be null |
 | `capabilities` | the complete capability object above |
 | `artifact_identity` | one exact HF, GGUF, or TensorRT-LLM identity variant |
 
@@ -557,12 +566,13 @@ Ed25519 is specified by [RFC 8032](https://www.rfc-editor.org/info/rfc8032/).
 
 ```text
 input/runtime bytes -> typed identity or material digest
-provider observation + receipt + runtime manifest -> side report
+artifact identity + schedule + provider observation -> side report
+side report + configuration + identity + observation + receipt -> runtime manifest
 schedule + both observations -> paired records -> comparison report
 all payload bytes -> checksums.sha256
 payload references + checksum-file digest -> manifest.json
 canonical manifest bytes -> Ed25519 evidence signature
-manifest digest + independent anchors (+ GGUF request digest) + verdict -> verifier-signed receipt
+manifest digest + independent anchors + verdict -> verifier-signed receipt
 ```
 
 A later layer authenticates references to earlier layers; it does not replace
@@ -593,7 +603,7 @@ Schema validity is only the first layer. The verifier also recomputes:
 A custom reader that performs schema validation alone is not equivalent to
 `invarlock verify`.
 
-## Version and change discipline
+## Format versioning rules<span id="version-and-change-discipline"></span>
 
 A format identifier names one exact shape and interpretation. Additive fields
 are not silently accepted by closed objects. A breaking artifact change requires
@@ -618,7 +628,7 @@ provider ABI remains the runtime compatibility gate. Optional host features use
 user-facing extras; model execution dependencies belong to the maintained runtime
 images or source-checkout dependency groups. See [Release verification](release-verification.md).
 
-## Authored client review context
+## Client review context<span id="authored-client-review-context"></span>
 
 The builder accepts `invarlock/client-review-context-v1` and
 `invarlock/client-review-context-v2`. Version 2 adds structured owner decisions,

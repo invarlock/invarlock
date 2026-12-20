@@ -1,21 +1,20 @@
-# Troubleshooting
-
-InvarLock fails closed: a missing binding, unverifiable input, or ambiguous
-destination stops publication or produces a rejected verification result.
+# Troubleshoot a comparison<span id="troubleshooting"></span>
 
 > **User guide**
 >
-> **Outcome:** Identify the earliest failing transaction boundary and recover
-> without mutating signed evidence or weakening independent verification.
+> **Outcome:** Find the first failed step and recover while preserving the
+> original evidence and verification requirements.
 >
-> **Audience:** Evaluation operators, verifier operators, runtime integrators,
-> and decision owners investigating an evaluation, verification, or report error.
+> **Audience:** Evaluators, verifiers, runtime integrators and decision
+> owners.
 >
-> **Prerequisites:** The original command and structured error, unchanged
-> submitted artifacts, independently sourced anchors, and knowledge of which
-> output paths existed before the attempt.
+> **Prerequisites:** The command and error, unchanged inputs, independent
+> trust anchors and a record of which output paths already existed.
 
-## Triage by transaction boundary
+A missing binding, an input that cannot be verified or an ambiguous output
+path can stop publication or cause verification to fail.
+
+## Find the first failing step<span id="triage-by-transaction-boundary"></span>
 
 Start with the first boundary that failed. Later artifacts may not exist and
 should not be synthesized.
@@ -30,7 +29,9 @@ should not be synthesized.
 | Reporting | Invalid evidence, output collision, or failed output write | Evidence unchanged; earlier completed outputs may remain after a later write fails |
 
 Use machine-readable output for evaluation and verification. The example below
-uses native pack-v1 trust anchors; captured and judge evidence need their own
+assumes a native import request that writes `evidence/`. For a run, add
+your pinned runtime options. For GGUF, also supply `--expected-request-digest`
+to `verify`. Captured and judge evidence need their own
 [trust contracts](evidence-and-verification.md).
 
 ```bash
@@ -52,7 +53,7 @@ invarlock verify evidence/ \
 Read the earliest error first. A downstream checksum, report, or policy error
 may be a consequence of an earlier identity or binding failure.
 
-## Safe recovery pattern
+## Recover without changing the evidence<span id="safe-recovery-pattern"></span>
 
 1. Preserve the submitted evidence and any signed rejection receipt.
 2. Classify the failure as request, runtime, import, publication,
@@ -64,7 +65,9 @@ may be a consequence of an earlier identity or binding failure.
 Do not turn a mismatch into a pass by copying the observed digest or signer
 from the failed bundle into verifier configuration.
 
-## `an Ed25519 evidence signing key is required`
+## Requests, inputs and signing
+
+### `an Ed25519 evidence signing key is required`
 
 Pass a PKCS8 Ed25519 private key with `--signing-key` or
 `INVARLOCK_SIGNING_KEY`. Other key algorithms are rejected.
@@ -77,7 +80,7 @@ python generate_keys.py --output-dir .keys
 invarlock evaluate request.yaml --signing-key .keys/evidence-signer.pem
 ```
 
-## Output or receipt destination already exists
+### Output or receipt destination already exists
 
 Evidence publication and receipt creation are no-clobber operations. Choose a
 new destination in the request or verify command. For a disposable tutorial,
@@ -87,7 +90,7 @@ has already been distributed.
 HTML, Markdown and JUnit rendering are also no-clobber. Choose fresh output
 paths and inspect `written_outputs` if a multi-output render failed.
 
-## Request path is rejected
+### Request path is rejected
 
 Request file references must be nonempty, relative, root-confined paths. They
 cannot contain absolute prefixes, URLs, backslashes, `.` or `..` segments,
@@ -96,24 +99,25 @@ trailing slash. Symbolic links and identity changes during the transaction fail
 closed. Put all request inputs beneath one real directory and use forward-slash
 relative paths.
 
-## Run-mode JSONL preparation fails
+### Run-mode JSONL preparation fails
 
 Run mode authenticates the exact JSONL source before deriving the canonical
-schedule. Check that:
+schedule. Check the source and the selection separately.
 
-- `comparison.dataset.sha256` is the bare lowercase SHA-256 of the source bytes;
-- the file contains one nonempty JSON object per line and no blank lines;
-- `input_field`, `expected_output_field`, and optional `id_field` name fields
-  present on every selected record;
-- IDs are unique when `id_field` is supplied;
-- `limit`, when present, selects an available exact prefix; and
-- the source file and its parent path are regular, root-confined, and unchanged
-  during the read.
+- Compare `comparison.dataset.sha256` with the bare lowercase SHA-256 of
+  the entire source file.
+- Keep the source and prepared schedule each within 16 MiB. Select at most
+  10,000 records. A `limit` larger than the number of source lines fails.
+- Check each selected line for one JSON object. Blank lines fail.
+- Check that `input_field`, `expected_output_field` and optional `id_field`
+  exist on every selected record. Mapped IDs must be unique.
+- Use a regular file under the request root. Avoid symbolic links and
+  changes to the file or its parent directories during the read.
 
 Without `id_field`, InvarLock derives stable IDs as
 `record/{source_index:08d}` while preserving source order.
 
-## Import schedule bytes are not canonical
+### The imported schedule is not canonical<span id="import-schedule-bytes-are-not-canonical"></span>
 
 Import mode requires the exact compact, key-sorted UTF-8 serialization that
 InvarLock authenticates. Rebuild it with
@@ -129,7 +133,7 @@ Also confirm:
 - `comparison.dataset` and import-mode `execution.schedule` identify the same
   exact bytes.
 
-## Observation or pairing mismatch
+### Observation or pairing mismatch
 
 Baseline and subject observations must bind the same schedule digest and repeat
 the exact ordered `(record_id, input_sha256)` sequence. The imported paired
@@ -154,12 +158,15 @@ Replacing only the file named by the first error usually creates the next
 cross-binding error. Re-export the complete side from the original provider
 execution.
 
-## Runtime image digest is missing or mismatched
+## Runtime and provider errors
 
-Run mode requires independently known lowercase `sha256:` image digests and
-references embedding the corresponding digest. A shared image can be supplied
-once; cross-runtime comparisons supply the side-specific image bindings
-documented by `invarlock evaluate --help`.
+### Runtime image digest is missing or mismatched
+
+Use a pinned `repository@sha256:…` reference or a full local `sha256:…`
+image ID. A tag needs a separate repository manifest digest that the local
+engine can confirm. Pairing a tag with a local image ID fails. For a local
+build, use the same full ID for the image and digest. Set one shared image
+or use the side-specific options in `invarlock evaluate --help`.
 
 ```bash
 export INVARLOCK_RUNTIME_IMAGE=registry.example/runtime@sha256:PINNED_DIGEST
@@ -172,7 +179,7 @@ expected digest with the value copied from a failed evidence bundle.
 During verification, pass the baseline and subject digests from the decision
 authority. They may be equal when both sides intentionally used one runtime.
 
-## Provider is unavailable
+### Provider is unavailable
 
 The base package includes the HF text provider and can authenticate its local
 snapshot identity for import mode without Torch or Transformers. Run-mode
@@ -203,7 +210,7 @@ same tokenizer contract and runner. For vision-text, confirm the processor
 contract and every content ID, media type, byte length, and digest against the
 caller-authorized content store.
 
-## Strict runtime refuses the environment
+### The runtime rejects the environment<span id="strict-runtime-refuses-the-environment"></span>
 
 Strict run mode expects a real container boundary, a digest-bearing image
 identity, offline execution, remote code disabled, third-party plugins
@@ -213,7 +220,7 @@ Environment switches do not simulate those controls. In particular:
 
 - `INVARLOCK_CONTAINER_EXECUTION=true` does not replace kernel-visible
   container evidence;
-- setting `INVARLOCK_ALLOW_NETWORK` makes the environment unsuitable for the
+- enabling `INVARLOCK_ALLOW_NETWORK` makes the environment unsuitable for the
   strict evidence path;
 - enabling remote code or arbitrary third-party plugins can make strict
   evaluation reject; and
@@ -225,9 +232,9 @@ host launch fails, inspect local engine availability, exact image presence,
 digest agreement, signing-key placement, and device syntax. If a child starts
 but rejects the boundary, inspect its image entrypoint, container markers,
 offline flags, and runtime-integration resources. See
-[Runtime providers](runtime-providers.md) for provider-specific setup.
+[Configure runtime providers](runtime-providers.md) for provider-specific setup.
 
-## Worker output cleanup fails
+### Worker output cleanup fails
 
 A failed or interrupted worker can leave temporary files owned by its numeric
 user. InvarLock first attempts bounded host cleanup. If those permissions block
@@ -244,7 +251,9 @@ then have the machine operator inspect and remove only the reported temporary
 directory using its file ownership. A cleanup failure does not publish a
 completed evidence bundle.
 
-## Policy digest mismatch
+## Verification and receipts
+
+### The policy digest does not match<span id="policy-digest-mismatch"></span>
 
 Verification uses the exact bytes at `--policy`; it never trusts a policy found
 only inside submitted evidence. Obtain the approved policy file from the
@@ -252,14 +261,14 @@ acceptance authority. Reformatting equivalent JSON changes its digest. If the
 policy truly changed, produce a new comparison rather than relabeling the old
 bundle.
 
-## Signer fingerprint is invalid or unexpected
+### Signer fingerprint is invalid or unexpected
 
 Fingerprints must be `sha256:` plus 64 lowercase hexadecimal characters and
 must hash raw Ed25519 public-key bytes. Do not hash PEM text. Read the expected
 evidence-signer value from a trusted registry or the example's independently generated
 `evidence-signer.fingerprint`, not from `manifest.signature.json`.
 
-## Verification fails but a receipt exists
+### Verification fails but a receipt exists
 
 This is expected when enough inputs are available to sign a rejection. Preserve
 the receipt: it records the evidence manifest digest, external anchors, verifier
@@ -270,7 +279,7 @@ new verification attempt.
 Never treat the existence of a receipt as a passing result. Check its signed
 verdict and independently pin the verifier fingerprint.
 
-## A received receipt does not validate
+### A receipt fails validation<span id="a-received-receipt-does-not-validate"></span>
 
 The native receipt reader checks the verifier signature, independently pinned
 verifier identity and fingerprint, pack manifest digest, policy bytes, both
@@ -279,7 +288,7 @@ A v2 native receipt also requires its independent request anchor; GGUF evidence
 requires this form. An optional expected trust-profile digest can constrain the
 verifier configuration. Captured receipts instead require complete-run and
 request pins. Missing native artifact or schedule arguments raise `TypeError`;
-follow the [complete receipt example](evidence-and-verification.md#validate-a-received-receipt).
+follow the [complete receipt example](evidence-and-verification.md#validate-a-receipt).
 
 Classify the error before retrying:
 
@@ -295,14 +304,16 @@ Do not read expected values from the failing receipt to silence these errors.
 Locate the correct evidence/receipt pair and compare both with the independent
 authorization record.
 
-## Exact match is unexpectedly zero
+## Scores, policy and reports
+
+### Exact match is unexpectedly zero
 
 Exact match is literal Unicode string equality. Whitespace, case, punctuation,
 and line endings are significant. If normalization is part of the desired
 metric, define and authenticate it before provider observation; do not normalize
 only one side after execution.
 
-## Judge collection or replay fails
+### Judge collection or replay fails
 
 Confirm the request family first: native v1 `metric: judge` collects model
 answers before judging, captured v2 `metric: judge` uses evaluator records, and
@@ -326,14 +337,14 @@ not a resumable deadline or a provider bill. Review the workload and allowances
 before a new campaign; preserve the stopped evidence. See the
 [capacity fields](../reference/judge-measurements.md#native-scorer).
 
-## Normalized NLL fails closed
+### Normalized NLL cannot be computed<span id="normalized-nll-fails-closed"></span>
 
 Each successful record needs finite `logprob_sum`, positive `token_count`, and
 positive `utf8_byte_count`. InvarLock derives `-logprob_sum / utf8_byte_count`.
 The baseline mean must be greater than zero. Confirm both providers use the same
 scoring target and byte-count definition before comparing them.
 
-## Perplexity interpretation is unavailable
+### Perplexity interpretation is unavailable
 
 The verifier derives a token-weighted perplexity ratio only when normalized-NLL
 evidence binds matching authenticated tokenizer digests and equal positive
@@ -341,7 +352,7 @@ target-token counts for every pair. If those facts differ or are unavailable,
 the report records a closed unavailable reason. The byte-normalized NLL decision
 remains authoritative; do not copy one side's tokenizer facts into the other.
 
-## Point value appears within policy but the verdict fails
+### The estimate meets the limit but the policy fails<span id="point-value-appears-within-policy-but-the-verdict-fails"></span>
 
 The point comparison is descriptive. Exact match passes only when the paired
 Newcombe interval's lower bound meets `delta_min_pp`; normalized NLL passes only
@@ -355,7 +366,7 @@ the policy.
 Review the authenticated schedule, interval method, and record-level variation.
 Changing the threshold or schedule requires a new evidence transaction.
 
-## Report rejects an otherwise visible directory
+### The report command rejects the evidence directory<span id="report-rejects-an-otherwise-visible-directory"></span>
 
 `report` authenticates the closed inventory before rendering. Extra files,
 missing files, changed bytes, non-canonical manifest/report JSON, symbolic links,
@@ -363,7 +374,7 @@ or an invalid evidence signature are fatal. Keep receipts and HTML outside the
 evidence directory. Recover from an immutable trusted copy; do not repair files
 inside a signed bundle.
 
-## Machine-readable diagnostics
+## Read machine-readable diagnostics<span id="machine-readable-diagnostics"></span>
 
 Use `--json` for core evaluation, verification and rendering automation:
 
@@ -400,7 +411,7 @@ selection, including default and HTML-only calls. Inspect `requested_outputs`, `
 may remain. Never
 render stale evidence after a failed evaluation publication.
 
-## Before escalating a bug
+## Prepare a bug report<span id="before-escalating-a-bug"></span>
 
 Collect the smallest non-sensitive reproduction that preserves the failing
 contract:

@@ -1,35 +1,47 @@
-# Dependency-audit exceptions
-
-Dependency auditing is a release and maintenance control. An exception is a
-time-bounded, maintainer-approved statement that one known advisory does not currently
-block the repository; it is not a declaration that the dependency is safe.
+# Dependency audit exceptions
 
 > **Security guidance**
 >
-> **In plain language:** A vulnerability exception buys limited remediation time; it must identify an owner, public tracking issue, exact advisory, rationale, and near-term expiry.
+> **In plain language:** A temporary exception gives a team time to address
+> one advisory. The risk remains until the team resolves it.
 >
-> **Objective:** Keep `pip-audit` exceptions narrow, accountable, and self-expiring while preserving a fail-closed dependency gate.
+> **Objective:** Limit each `pip-audit` exception to a named advisory, owner,
+> public issue, rationale and expiry.
 >
-> **Assets or boundary:** Core, optional feature, and maintained runtime Python dependency sets audited by `make security`.
+> **Assets or boundary:** Python dependencies for the core, optional features
+> and maintained runtimes audited by `make security`.
 >
-> **Use this page when:** Assessing a new advisory, authorizing a temporary exception, reviewing an existing entry, or removing a remediated exception.
+> **Use this page when:** Assessing an advisory or approving, reviewing or
+> retiring an exception.
 
-## Default response
+An approved exception covers specified package versions and source locks
+for a limited time. It leaves every other finding and check in force.
+Keep it distinct from a verified fix in a rebuilt dependency.
 
-When `make security` reports an advisory:
+## Respond to an advisory<span id="default-response"></span>
 
-1. confirm the affected distribution and installed version from the isolated
-   audit environment;
-2. read the upstream advisory and fixed-version information;
-3. determine whether the vulnerable code is reachable in the core, HF runtime,
-   GGUF, TensorRT-LLM, vision-text, Inspect judge collection, diagnostics,
-   build, or documentation surface;
-4. prefer upgrading, removing, or constraining the dependency;
-5. run the relevant package, runtime, and repository checks; and
-6. remove obsolete allowlist entries in the same change.
+Start by identifying which check reported the advisory.
 
-Do not add an exception merely because exploitation was not reproduced. Lack
-of a local proof is not evidence that a vulnerability is unreachable.
+| Check | Inventory |
+| --- | --- |
+| `make supply-chain-security` | The isolated security tool environment. Produces a software bill of materials and runs `pip-audit`. |
+| `make cve-audit` | `uv.lock` and the maintained `.txt` locks under `requirements/workflows/` and `requirements/evidence-packs/`. Queries OSV. |
+| Installed HF audit | The installed distribution inventory and the hardened component bound to the approved locks and wheel. |
+| Documentation and evaluator npm checks | Separate JavaScript lock files and audit thresholds. |
+
+`make security` runs the first two checks. The installed HF and JavaScript
+checks have separate workflows.
+
+1. Confirm the distribution, version and affected lock or installation.
+2. Read the upstream advisory and fixed-version information. Identify the
+   affected core, runtime, evaluator, judge, diagnostics, build or
+   documentation path.
+3. Prefer an upgrade, removal or dependency constraint. Run the affected
+   package, runtime and repository checks.
+4. Remove obsolete exceptions in the same change.
+
+Failure to reproduce a problem locally cannot establish that the affected
+code is unreachable.
 
 ## Installer certificate bundles
 
@@ -37,17 +49,15 @@ Keep installer trust stores in the security review alongside application
 dependencies. Updating the application's `certifi` does not update the separate
 certificate bundles embedded in pip and uv.
 
-The [Python incident notice](https://discuss.python.org/t/information-for-python-users-regarding-emudhra-emsign-ca-certificate-security-incident/109576/1)
-requires pip 26.2.2 or newer and recommends `certifi` 2026.10.19 or newer.
-The [uv advisory](https://github.com/astral-sh/uv/security/advisories/GHSA-hq85-5cpj-mr62)
-identifies 0.13.4 as the first patched uv release. The maintained installer pins
-use those pip and uv versions, including CI, release tooling and the authenticated
-K2 bootstrap wheel. The project also rejects uv versions older than 0.13.4 before
-dependency operations. This remediation is separate from the earlier dependency
-audit findings; affected tooling alone is not evidence of repository compromise.
+The repository pins pip `26.2.2` in the bootstrap, security and K2 workflow
+locks. The workflows pin uv `0.13.4`, and `pyproject.toml` requires at least
+that version. The maintained Python locks use `certifi` `2026.10.19` where
+applicable. For the reason behind these pins, see the
+[Python incident notice](https://discuss.python.org/t/information-for-python-users-regarding-emudhra-emsign-ca-certificate-security-incident/109576/1)
+and the [uv advisory](https://github.com/astral-sh/uv/security/advisories/GHSA-hq85-5cpj-mr62).
 
-For a new or existing development environment, upgrade pip through the maintained
-hash-checked bootstrap before using it to install uv:
+From the repository root, use the hash-checked pip bootstrap before
+installing uv in your development environment.
 
 ```bash
 python -m pip install --require-hashes -r requirements/workflows/pip-bootstrap.txt
@@ -61,8 +71,8 @@ make security
 An OS trust-store update alone does not remove pip's vendored trust anchors.
 Retain artifact hashes while bootstrapping from an older installer. Validate the
 actual installed versions, pip's vendored bundle, hash rejection and the affected
-installation workflows; an application dependency audit alone does not exercise
-these boundaries.
+installation workflows. An application dependency audit alone does not
+exercise these boundaries.
 
 Existing environments and built images need their own update. Rebuild affected
 containers without layer caching and refresh their OS certificates as directed
@@ -70,20 +80,26 @@ by the upstream notice. A pin change does not establish that an existing image
 or deployed environment has been rebuilt. Keep historical evidence and its
 recorded dependency identities unchanged.
 
-## Regenerating patched dependency locks
+## Regenerate dependency locks<span id="regenerating-patched-dependency-locks"></span>
 
-`requirements/security-constraints.in` keeps `filelock` at 4.5.1 or newer and
-setuptools at 84.1.0 or newer when workflow and runtime locks are regenerated.
-The project groups and build requirements carry the same security floors.
-Refresh through `scripts/security/refresh_pinned_requirements.sh --write` and
-run `make lock-sync security verify` after reviewing the resolved changes.
+Review `requirements/security-constraints.in` for the complete set of
+minimum versions. It includes `filelock>=4.5.1`, `setuptools>=84.1.0` and
+constraints on transitive packages. Check the corresponding dependency
+groups and build requirements in `pyproject.toml`.
+
+Run `scripts/security/refresh_pinned_requirements.sh --write` to regenerate
+workflow and runtime locks. The script also prepares the maintained
+Accelerate and Evals wheels. Review the resolved versions and hashes.
+If you changed project dependencies, update `uv.lock` separately.
+Run `make lock-sync security verify` after review. The `lock-sync` target
+checks whether `uv.lock` is current and leaves it unchanged.
 
 The floors address the upstream
 [`filelock` locking fixes](https://py-filelock.readthedocs.io/en/latest/changelog.html) and
 [setuptools namespace-path advisory](https://github.com/pypa/setuptools/security/advisories/GHSA-xmj3-9gf7-h52w).
-Keep hash-checked installation checks alongside the audit: project-wide uv
-constraints also apply during installation and can reject hashed locks if
-their requirements are not exact pins.
+Exercise hash-checked installation alongside the audit. Project-wide uv
+constraints also apply during installation and can reject hashed locks
+without exact pins.
 
 `filelock` 4 changes the on-disk `SoftReadWriteLock` protocol. Any external
 participants using that lock type on a shared path must be stopped, upgraded
@@ -93,22 +109,26 @@ The maintained HF cache path uses `FileLock` and its `SoftFileLock` fallback.
 
 ## Documentation dependencies
 
-Documentation CI runs `npm audit --audit-level=low` after installing the root
-lock. The Markdown CLI uses the existing rule configuration while avoiding the
-unpatched `braces` dependency. Root overrides select patched YAML, TOML,
-Markdown, and nested KaTeX releases. The `run-con` override preserves support
-for the documented Node.js minimum; newer parser dependencies require a newer
-Node.js release. Recheck both lint behavior and the audit when changing these
-constraints.
+The documentation workflow runs `npm ci` against the root lock and
+`npm audit --audit-level=low`. The release workflow uses
+`npm audit --audit-level=high` for that lock. Passing the latter alone
+does not establish the documentation check.
+
+The root `package.json` requires Node.js `22.18.0` or newer. It pins
+selected transitive YAML, TOML, Markdown, pattern-matching and KaTeX
+dependencies. The `run-con` override preserves compatibility with the
+documented Node.js minimum. Recheck Markdown lint, spelling, rendering
+and the audit when changing these constraints.
 
 ## Restricted evaluator images
 
-The separate Promptfoo capture gate audits and installs its reviewed npm lock.
-Its overrides retain patched `body-parser`, `fast-uri`, `ip-address`, `undici`
-and `zod` versions while preserving the pinned Promptfoo archive. Both `undici`
-major versions remain on their compatible patched release lines. Optional
-integrations remain excluded, and the actual SDK capture and recipient checks
-must pass after lock updates.
+The Promptfoo capture check uses
+`examples/evaluator-qualification/locks/promptfoo/package-lock.json`.
+It audits production dependencies at the high threshold with optional
+dependencies omitted, then installs without optional dependencies or
+lifecycle scripts. The overrides keep separate compatible `undici` major
+versions alongside the pinned Promptfoo archive. Run the SDK capture and
+recipient checks after lock changes.
 
 The maintained LM Evaluation Harness and OpenAI Evals example images support
 specific evaluator paths. Their build helpers authenticate the complete
@@ -116,25 +136,22 @@ upstream wheel by SHA-256, validate its `RECORD`, apply exact expected changes,
 and regenerate `RECORD` under an explicit local package version. A changed
 upstream input fails the derivation.
 
-The LM image omits response caching, ROUGE and NLTK. The OpenAI Evals image
-omits LangChain, NLTK and the Snowflake connector. Both images preserve the
-selected exact-match scorer code. These images
-do not provide the removed task and metric dependencies. Their respective
-example READMEs describe the supported execution paths.
+| Image | Derived wheel version | Dependencies or features omitted |
+| --- | --- | --- |
+| LM Evaluation Harness | `0.4.12+invarlock.exactmatch.1` | Response caching, ROUGE and NLTK |
+| OpenAI Evals | `3.0.1.post1+invarlock.match.3` | LangChain, NLTK and the Snowflake connector |
 
-The Evals lock is resolved from the authenticated `invarlock.match.3` wheel,
-prepared by `build_restricted_openai_evals_wheel.py bootstrap`. The local HF
-completion adapter runs without LangChain. Removing its requirement before
-resolution avoids pulling in LangGraph, LangSmith and `orjson`. The builder
-rejects a resolved lock that brings those dependencies back. The original
-upstream Evals wheel remains in the audit inventory.
+Both retain the selected exact-match scorer. See the evaluator READMEs
+for the supported paths. Do not assume unrelated tasks or metrics work
+without their upstream dependencies.
 
-Omitting the Snowflake connector keeps the
-local Match dependencies compatible with patched `filelock`. The older Snowflake
-connector requires `filelock` below 4, while current connectors conflict with the
-protobuf range required by Evals' Gemini dependency. The maintained local Match
-profile does not support Snowflake recording. Bootstrap rebuilds the complete
-wheel before accepting an existing generated artifact.
+The Evals lock is resolved from the wheel prepared by
+`scripts/security/build_restricted_openai_evals_wheel.py bootstrap`.
+The local HF completion adapter works without LangChain. The builder
+rejects locks that restore LangGraph, LangSmith or `orjson`. Removing
+Snowflake recording avoids conflicts with the required `filelock` and
+protobuf versions. Bootstrap rebuilds the complete wheel before accepting
+an existing generated artifact.
 
 Keep the original package names and versions in the hash-pinned
 `requirements/workflows/*-upstream-wheel.txt` inputs. The maintained-lock audit
@@ -148,7 +165,7 @@ and their declared identities are not rewritten to describe a newer image.
 
 The maintained HF closures use `accelerate==1.14.0+invarlock.1`. Bootstrap
 verifies the pinned upstream wheel, derives the checkpoint-loading fix, and
-checks the fixed derived digest before an installer can use the wheel:
+checks the expected digest before the installer can use the wheel.
 
 ```bash
 python scripts/security/build_hardened_accelerate_wheel.py bootstrap
@@ -156,8 +173,8 @@ python scripts/security/build_hardened_accelerate_wheel.py bootstrap
 
 The same source-derived wheel supplies repository runtime groups and OCI
 builds. Runtime requirement locks allow only its SHA-256. The separate
-`accelerate-upstream-wheel.txt` is an authenticated build input, not an
-installable runtime closure.
+`accelerate-upstream-wheel.txt` authenticates the build input. Use the
+runtime lock for installation.
 
 The lock audit verifies the derived artifact before scanning Accelerate under
 its upstream `1.14.0` identity. It retains raw findings and records
@@ -171,123 +188,129 @@ The checkpoint APIs open index-selected paths relative to a pinned directory
 and deserialize through an open file descriptor. They reject traversal,
 symlinks, FIFOs and other special files. Materialize cache links
 before using these direct APIs. The caller selects the checkpoint root and
-must keep its contents immutable while loaded tensors remain in use; pinning a
-file prevents pathname replacement, not writes to that same file. Linux and
-macOS are the supported descriptor implementations.
+must keep its contents immutable while loaded tensors remain in use. An open
+file descriptor protects against pathname replacement but still permits
+changes to the same file. Linux and macOS are supported.
 
 Before replacing this derivation with an upstream release, run the same
 installed adversarial checks and the maintained Transformers, PEFT and Harness
 journeys. Update every runtime lock and image together, retain the upstream
 advisory scan, and preserve historical runtime identities and evidence.
 
-## Exception decision
+## When to approve an exception<span id="exception-decision"></span>
 
-An exception is appropriate only when all of these are true:
+Approve an exception only when all of these conditions hold.
 
-- no non-breaking fixed dependency set is currently available;
-- the affected path and exposure are understood;
-- compensating controls materially reduce the reachable risk;
-- a named maintainer owns remediation;
-- a public issue tracks the work and contains no sensitive exploit detail;
-- the exception expires within 30 days; and
-- release owners explicitly accept the residual risk.
+- No compatible fixed dependency set is available.
+- The affected path and exposure are understood.
+- Compensating controls materially reduce the reachable risk.
+- A named maintainer owns remediation.
+- A public issue tracks the work without sensitive exploit details.
+- The exception expires within 30 days.
+- Release owners explicitly accept the residual risk.
 
-Do not except an advisory with known active exploitation against the deployed
-surface, a credential or signature compromise, or an unauthenticated code path
-that the release intends to expose. Stop the release or remove the affected
+Do not grant an exception for known active exploitation on the deployed
+surface, a credential or signature compromise, or an unauthenticated code
+path that the release intends to expose. Stop the release or remove the affected
 surface instead.
 
 ## Allowlist entry
 
-The source of truth is `scripts/security/pip_audit_allowlist.json`. The checker
-validates exact keys and rejects missing ownership, issue links, malformed
-dates, and expirations more than 30 days ahead. Follow the shape already
-enforced by `scripts/security/run_pip_audit.py`; do not add undocumented fields
-or wildcard advisory IDs.
+The source of truth is `scripts/security/pip_audit_allowlist.json`.
+The top level contains an `owner` and an `entries` array. Each entry has
+exactly the following fields, validated by `scripts/security/run_pip_audit.py`.
 
-Each entry must answer:
-
-| Field | Review question |
+| Field | Required content |
 | --- | --- |
-| Advisory/package identity | Which exact finding is being excepted? |
-| Affected version | Which exact locked version is covered? |
-| Allowed sources | Which exact repository lock files may use the exception? |
-| Rationale | Why is the vulnerable path not currently release-blocking? |
-| Compensating control | What concrete boundary reduces exposure? |
-| Owner | Who is accountable for removal or renewal? |
-| Issue URL | Where is remediation tracked publicly? |
-| Expiration | What date forces re-review, no more than 30 days away? |
+| `advisory` | One exact advisory ID. Do not use a wildcard. |
+| `packages` | Nonempty list of affected distribution names. |
+| `versions` | Nonempty list of exact approved versions. |
+| `allowed_sources` | Nonempty list of repository-relative lock paths without `..` components. |
+| `reason` | Why the advisory can temporarily remain open. |
+| `compensating_control` | The specific control limiting exposure. |
+| `owner` | Maintainer responsible for removal or renewal. |
+| `tracking_issue` | Public GitHub issue URL ending in `/issues/<number>`. |
+| `expires` | ISO date from today through 30 days ahead, inclusive. |
+
+The lock audit checks the package, version and all source paths for a
+matching advisory. A version found in an unapproved lock remains blocking.
+Keep lists narrow so the approval covers only the intended combinations.
 
 Never place unpublished exploit details, credentials, private hosts, or private
 artifact locations in the allowlist or issue.
 
 ## Installed packages and approved locks
 
-An ordinary installed-package audit does not inherit a requirements-file
-exception. The HF audit binds the hardened package to its authenticated lock
-using `--installed-lock`, its literal `--installed-lock-sha256`, and an
-`--installed-wheel`. The wheel must match the package name, version and SHA-256
-recorded in that exact lock. Its authenticated payload must match the installed
-files. Missing, changed, unexpected or symbolic-link payloads, duplicate package
-metadata and unexpected compiled bytecode reject the binding.
+A plain installed-package audit inherits no requirements-file exception.
+The HF check in `.github/workflows/supply-chain-pr.yml` uses additional
+inputs to authenticate the selected installation.
 
-The installed distribution names and versions must also match the complete HF
-lock, the separately pinned bootstrap lock and the built project wheel. Extra
-plugins, duplicate distributions, and missing or different versions reject the
-binding. This checks inventory; it does not authenticate every dependency file.
+| Input | Check |
+| --- | --- |
+| `--installed-lock` and `--installed-lock-sha256` | Verify the exact HF lock against its independently pinned digest. |
+| `--installed-bootstrap-lock` and `--installed-bootstrap-lock-sha256` | Verify the installer lock separately. |
+| `--installed-project-wheel` | Bind the candidate's name, version and installed metadata to the supplied wheel. |
+| `--installed-wheel` | Match the selected component's name, version, hash and installed payload to the approved artifacts. |
 
-The HF installation uses `--no-compile` so unverified bytecode cannot substitute
-for the authenticated Python source. The full installed `pip-audit` scan still
-runs without advisory-ignore flags. The report preserves its raw findings and
-separately identifies accepted, remediated and blocking findings. Only the matching package,
-version and advisory can receive an approved exception or authenticated
-remediation decision; other installed surfaces, changed locks and unmatched
-findings remain blocking. Scanner errors
-and invalid output cannot become successful audits.
+The installed distribution names and versions must match the locks and
+candidate. Extra plugins, duplicate metadata and missing or changed
+versions fail. For the selected component, the check also rejects missing,
+changed, unexpected or symlinked files and unexpected compiled bytecode.
+The workflow uses `--no-compile`. Inventory matching alone does not
+authenticate every file of every other dependency.
 
-Changing the HF lock requires reviewing and updating its literal audit digest.
-For the hardened wheel, the audit verifies its derivation and installed payload,
-then scans the full inventory with Accelerate mapped to its upstream version.
-Its report separates remediated findings from blocking findings. An exception
-for another package would apply only to its approved bytes and would not claim
-that its upstream vulnerability had been fixed.
+The audit scans the full inventory without advisory-ignore flags. For
+the hardened wheel it checks the derivation and installed payload and
+uses Accelerate's upstream version for the scan. It retains raw findings
+and separates temporary exceptions, verified fixes and blocking
+findings. Invalid output, scanner errors and changes to the authenticated
+inputs during the check block approval.
 
-## Review and removal
+Review and update the literal workflow digest whenever its lock changes.
+An exception does not claim that the upstream code has been fixed.
+
+## Review and remove exceptions<span id="review-and-removal"></span>
 
 - Review every entry when dependency locks change and at least once before a
   release candidate is accepted.
-- Treat an expired entry as a failed security gate, not an administrative
-  warning.
-- Renew only after repeating the decision analysis; update the rationale and
-  issue rather than changing the date alone.
+- Treat an expired entry as a failed security check.
+- Repeat the analysis before renewal. Update both the rationale and the issue.
 - Remove the entry as soon as the fixed dependency set passes the same tests
   and audit surface.
-- Preserve Git history as the audit record; do not keep obsolete entries in the
-  live allowlist as an archive.
+- Preserve the history in Git and remove obsolete entries from the active list.
 
 Run `make security` after each change. It includes `make cve-audit` for
 maintained locks as well as the tool environment audit and software bill of
 materials. Use `make cve-audit` alone to investigate a lock finding.
 
-## Incident boundary
+## When to report an incident<span id="incident-boundary"></span>
 
 An allowlist is not a vulnerability-response channel. Report suspected
 exploitable defects through the private process in the repository security
-policy. If an excepted advisory becomes actively exploitable, revoke the
+[policy](https://github.com/invarlock/invarlock/blob/main/SECURITY.md).
+If an excepted advisory becomes actively exploitable, revoke the
 exception, assess affected releases and evaluation environments, and rotate exposed
 secrets or signing keys when the incident analysis requires it.
 
 ## Unpublished release candidates
 
-The installed audit binds the local InvarLock candidate's name, version and
-metadata to the supplied wheel. Before publication, PyPI may have no record for
-that exact version. Only the scanner's explicit not-found result for this bound
-first-party identity is recorded as `unpublished_project`; it is not a clean
-vulnerability result. With no dependency findings, the status is
-`dependencies_clean` rather than `clean`. Source, artifact and release checks cover the candidate.
-All third-party dependencies remain in the audit inventory. Missing dependencies,
-other skip reasons, mismatched candidate versions and reported vulnerabilities
-still block release. Raw scanner output remains attached to the audit report.
+Before publication, the scanner may have no entry for the local InvarLock
+candidate. The installed audit records `unpublished_project` only for the
+explicit not-found result for the first-party name and version bound to
+the wheel and installed metadata.
+
+| Status | Meaning |
+| --- | --- |
+| `clean` | Scan completed with no findings or candidate skip. |
+| `dependencies_clean` | No dependency findings. The bound candidate has no published scan result. |
+| `accepted_exception` | Findings matched an approved temporary exception. |
+| `remediated` | Findings matched the authenticated remediation. |
+| `blocked` | A blocking finding or validation failure remains. |
+
+Review the raw scanner output alongside this status. A skipped candidate
+still needs source, artifact and release checks. Third-party dependencies
+remain in scope. Missing dependencies, other skip reasons and mismatched
+candidate versions block approval.
 
 ## Related documentation
 

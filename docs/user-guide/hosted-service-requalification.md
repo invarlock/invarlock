@@ -2,21 +2,21 @@
 
 > **User guide**
 >
-> **Outcome:** Compare a fresh hosted-service capture with an approved baseline,
-> publish signed evidence, verify it offline, and record a scoped decision.
+> **Outcome:** Compare a fresh service capture with an approved baseline, sign
+> the evidence, verify it offline and record the decision.
 >
-> **Audience:** Evaluation engineers and owners of periodic or incident-triggered
-> service qualification.
+> **Audience:** Teams checking a hosted service periodically or after an
+> incident.
 >
-> **Prerequisites:** A capture harness with service access, a reviewed baseline
-> and case set, policy fixed before capture, the core wheel, and independent trust inputs.
+> **Prerequisites:** A capture tool with service access, an approved baseline
+> and case set, a policy fixed before capture, the core wheel and independent
+> trust inputs.
 
 Use a wheel and example files from the same source revision. For released
-packages, use their matching documentation; see
-[matching wheels and examples](getting-started.md#matching-wheels-and-examples).
+packages, follow [matching wheels and examples](getting-started.md#matching-wheels-and-examples).
 
 Use this workflow when the evaluated subject is a hosted model or an application
-using one. Your harness makes fresh service calls and retains the results;
+using one. Your harness makes fresh service calls and retains the results.
 InvarLock imports those results through `execution.mode: captured`. The core
 provides comparison, signed evidence, offline verification and reports. It does
 not supply a native hosted runtime, scheduling service or continuous monitoring
@@ -28,13 +28,13 @@ between campaigns. A model label or revision tells you what the endpoint
 reported. The saved exchange cannot establish which weights the provider loaded,
 what instructions it applied internally or whether the model is safe.
 
-## Fix the decision before capture
+## Set the criteria before capture<span id="fix-the-decision-before-capture"></span>
 
-Choose the relevant boundary: a model endpoint, a deployment with a fixed system
-prompt, or a complete application including retrieval and tools. Record the
-configuration that can affect that boundary: model selection, decoding, prompts,
-retrieval corpus, tool versions, permissions and environment as applicable. Keep
-secrets out of evidence. Missing configuration limits what differences can be
+Decide whether to test the model endpoint, a deployment with a fixed system
+prompt or the whole application, including retrieval and tools. Record the
+model selection, decoding settings, prompts, retrieval corpus, tool versions,
+permissions and environment that can affect the result. Keep secrets out of
+evidence. Missing configuration limits what differences can be
 attributed to the model or service.
 
 Approve the baseline capture, intended subject, case membership, expected
@@ -42,15 +42,15 @@ answers, scoring method and thresholds before inspecting subject outcomes. Pin
 the reviewed case set with `expected_case_set_digest` when using a deterministic
 comparison policy. Define independent evaluation units, repeat executions,
 exclusions, retries, stopping rules, minimum sample requirements and the handling
-of failed calls. Declare any absolute subject-quality floor as well as allowable
-regression: matching a weak baseline does not establish useful performance.
+of failed calls. Declare any absolute subject-quality floor as well as the
+allowable regression. Matching a weak baseline cannot establish useful performance.
 
 Preserve the historical baseline capture, original policy, signatures and
 receipts. Each campaign writes new files and uses a fresh evidence directory.
-Changing a policy or grader creates a new analysis; it does not rewrite the old
-result. If the baseline endpoint is unavailable, frozen old outputs remain a
-valid declared baseline for an output comparison, but do not represent a fresh
-execution of that old service.
+A different policy or grader requires a separate analysis. If the baseline
+endpoint is unavailable, frozen old outputs remain a valid baseline for
+an output comparison. They cannot establish how the old service would
+respond today.
 
 For periodic qualification, use an external scheduler to start each bounded
 campaign. For an incident-triggered campaign, record the trigger and choose a
@@ -59,10 +59,11 @@ escalation, repeat-confirmation and multiple-alert policy before repeated looks
 at results. Per-campaign intervals are not a joint guarantee across repeated
 campaigns, and incidental alerts do not establish an incident detector.
 
-## Rehearse a later assessment without rewriting history
+## Reassess a result without changing the original<span id="rehearse-a-later-assessment-without-rewriting-history"></span>
 
 The [reassessment example](https://github.com/invarlock/invarlock/blob/main/examples/hosted-service/reassessment.py)
-exercises an initial assessment A, a declared incident, and a later assessment B:
+exercises an initial assessment A, a declared incident and a later assessment B.
+Run it from the matching source checkout.
 
 ```bash
 python examples/hosted-service/reassessment.py --output reassessment-example
@@ -79,30 +80,29 @@ Each has its own request, subject run, complete-run pins, signed evidence direct
 and independently signed verification receipt. The example hashes every file in
 A before producing B and checks that all original bytes remain unchanged. An
 existing output directory is refused. Inspect `scenario.json`, `a/verification.json`
-and `b/verification.json`; a signed B rejection does not invalidate A's historical
-pass. The new receipt is a new verification statement, not proof that old service
-observations are fresh. These receipt formats do not authenticate issuance time.
+and `b/verification.json`. A signed B rejection leaves A's historical pass
+intact. Neither receipt authenticates issuance time or establishes freshness.
 
 `trigger.json` and `scenario.json` are explanatory records outside the evidence
-packs, not new InvarLock contracts or sources of verdict authority. The generated
-keys are disposable example keys; a real handoff uses independently controlled
-signer and verifier keys. Keep private keys out of recipient evidence packages.
+packs. They carry no verdict authority. Replace the disposable example keys
+with independently controlled signer and verifier keys for a real handoff.
+Keep private keys out of recipient evidence packages.
 
-| What changed | Required record | Meaning of A |
+| What changed | What to record | How to use A |
 | --- | --- | --- |
-| Later observed service behavior | New capture, reviewed inputs, signed comparison and receipt B | A still describes its original window and cases; B does not establish when or why the service changed |
-| Recipient trust or acceptance policy | A separate recipient decision referencing the unchanged evidence and current policy | The technical result is unchanged, even if use is now declined |
-| An actually erroneous earlier assessment | Preserve A, identify the specific error and affected conclusion, and issue an explicitly linked correction with independently verified replacement evidence | A remains the historical record of what was asserted; preservation does not require continued reliance on a known error |
+| Later service observations | A new capture, reviewed inputs, signed comparison and receipt B | A describes its original window. B cannot date or explain a service change. |
+| Recipient trust or acceptance policy | A new recipient decision linked to A and the current policy | Keep A's technical result even if the recipient now declines use. |
+| An error in A | The error, affected claim and a linked correction with independently verified replacement evidence | Preserve A for history. Stop relying on the affected conclusion. |
 
 The fixture exercises the first row. Recipient acceptance and any correction are
-separate decisions; it does not automatically supersede earlier approvals. Its
+separate decisions. The fixture cannot supersede earlier approvals. Its
 [tests](https://github.com/invarlock/invarlock/blob/main/tests/examples/test_hosted_reassessment.py)
 authenticate both receipts, require distinct input bindings, detect historical
 mutation, and verify refusal to overwrite a previous campaign.
 
-## Rehearse a correction of an actual error
+## Correct a recorded error<span id="rehearse-a-correction-of-an-actual-error"></span>
 
-The same offline example can exercise the third row of the table above:
+Use the correction scenario to exercise the third row of the table.
 
 ```bash
 python examples/hosted-service/reassessment.py \
@@ -113,25 +113,24 @@ The synthetic source export says `no`, but the deliberately erroneous first
 import maps those outputs to `yes`. Assessment A consequently passes. The
 replacement imports the retained `no` outputs correctly for the same observation
 window and independently verifies a regression under the same policy. Both
-signed packs and receipts are retained; every original file is checked unchanged.
-This illustrates a source-mapping error, not a discovered bug in the importer.
+signed packs and receipts are retained. The example checks that every original
+file remains unchanged. The source-mapping error is deliberate.
 
 `correction.json` identifies the specific error, affected claim, retained source
 digest, original receipt digest and replacement receipt digest. `scenario.json`
-also retains a small dependency graph: the release review depends on A, and a
-deployment approval depends on that review. Both are marked for review; an
-unrelated review is untouched. Missing graph nodes and cycles are rejected.
+also records how the release review depends on A and a deployment approval
+depends on that review. The example flags both for review and leaves an
+unrelated review untouched. It rejects missing graph nodes and cycles.
 
 This impact list covers only the supplied graph. Unknown consumers remain
 unknown, and the record does not automatically revoke or reissue approvals.
-The explanatory correction file is outside the authenticated evidence contracts;
-a digest link is not proof of correction authority or complete distribution.
+The explanatory correction file sits outside the authenticated evidence.
+A digest link cannot establish correction authority or complete distribution.
 A real recipient must establish who can issue corrections, authenticate the
 notice, verify the replacement using independent trust inputs, and reconsider
-its own affected decisions. Preserving erroneous evidence maintains history;
-it does not justify continued reliance on the erroneous conclusion.
+its own affected decisions.
 
-## Capture fresh executions
+## Capture new service responses<span id="capture-fresh-executions"></span>
 
 The [HTTP capture and handoff example](https://github.com/invarlock/invarlock/blob/main/examples/hosted-service/README.md)
 shows how to compare a saved request with the protocol and read the returned
@@ -143,21 +142,22 @@ The four synthetic smoke cases exercise the integration only.
 The [retained local HTTP reference](https://github.com/invarlock/invarlock/blob/main/examples/hosted-service/references/mistral-7b-http/README.md)
 also provides 400 measured pairs from distinct full 7B checkpoints. It preserves
 the original responses, signed comparison and separate offline verification.
-Its low literal exact-match scores remain visible despite passing the declared
-comparative policy; it does not qualify an external provider or production task.
+Literal matches rose from 20 to 24 of 400 (5% to 6%). The paired 95%
+interval for the change ran from about −1.444 to +3.526 percentage points.
+Its lower bound cleared the −2 point limit and its width was below 10 points.
+The policy had no absolute quality floor. That pass leaves both low scores
+visible and qualifies neither an external provider nor a production task.
 
 Run the harness against the approved endpoint and retain complete per-case inputs,
 outputs, errors and source facts. Include actual service requests and responses
 where needed for attribution, after applying the approved secret-handling rules.
 Record the harness source identity and the start and end of the observation
-window. Preserve failed and superseded attempts according to the declared rules;
-do not silently replace them with successful calls.
+window. Preserve failed and superseded attempts according to the declared rules.
 
 The HTTP example enforces request deadlines using elapsed time from a monotonic
-clock. UTC timestamps describe observation windows and request ordering; replay
-checks those bounds separately because the system clock can change during
-capture. Recorded timings are source observations, not independent proof of how
-long a remote service executed.
+clock. UTC timestamps describe observation windows and request ordering.
+Replay checks those bounds separately because the system clock can change
+during capture. These timings cannot establish execution time inside the service.
 
 A hosted canonical run uses `artifact_digest: null` and the explicit
 `service_identity` described in the [record reference](../reference/evaluation-records.md#hosted-service-identity).
@@ -169,36 +169,36 @@ weights. The complete-run digest binds the service identity together with all
 retained records.
 
 Use `capture_evaluator_run` in `invarlock.engine` to normalize the harness's
-explicit per-case rows. The scorer needs the following facts:
+explicit per-case rows. Choose a scorer based on the facts you can retain.
 
 | Scorer | Required capture | What offline replay establishes |
 | --- | --- | --- |
 | Exact match | Outputs and independently reviewed reference strings | String correctness and paired policy arithmetic over retained records |
 | Normalized NLL | Actual reference-continuation log probabilities, byte/token counts, tokenizer and configuration bindings | Recomputed likelihood comparison from supplied measurements |
-| Judge | Frozen task/answer text and bounded retained judge calls under the declared recipe | Admitted ratings, aggregation and policy arithmetic |
+| Judge | Frozen task and answer text, then retained calls under a bounded judge recipe | Admission of ratings, aggregation and policy arithmetic |
 
 NLL is available only if the service exposes the required reference-continuation
-measurements. Its policy declares one shared `configuration_digest`; both hosted
-service descriptors and all likelihood rows must bind that same configuration.
-Different requested models, observations and tokenizer identities may be retained,
-but differing service configurations cannot use this NLL comparison profile. Generated-answer token probabilities, summary scores or guessed
-likelihoods do not supply them. Use [captured results](captured-results.md) for
-scorer selection and explicit input projections.
+measurements. Its policy declares one shared `configuration_digest`. Both
+hosted service descriptors and all likelihood rows must bind that configuration.
+The requested models, observations and tokenizer identities may differ.
+Token probabilities for generated answers and summary scores cannot replace
+the likelihood of the reference continuation. See
+[Import and verify captured results](captured-results.md) for scorer
+selection and explicit input projections.
 
 Repeated ratings of a frozen answer measure grading variability. They are not
 fresh service executions and do not increase the number of independent tasks.
 To study execution variability, capture the separately declared executions and
 retain their identities. Avoid treating executions or ratings of the same task
-as independent cases merely to increase the sample size; use an analysis whose
-unit assumptions match the campaign.
+as independent cases. Use an analysis whose unit assumptions match the campaign.
 
 When judging old and new outputs, freeze both first and grade both within one
 bounded campaign using the same rubric, judge configuration, references,
 repetition plan and declared independent units. Retain the rendered requests,
 responses, attempts and source mappings. Comparing old grades with newly
-collected grades confounds service change with grading change. Replay authenticates
-the retained rating process and its arithmetic; it does not establish that a
-rating is correct. Review rubric suitability and rating validity separately.
+collected grades confounds service change with grading change. Verification
+checks the retained calls and arithmetic. Review rubric suitability and rating
+validity separately.
 
 ## Evaluate an agent's resulting work
 
@@ -213,7 +213,7 @@ The [bounded outcome fixture](https://github.com/invarlock/invarlock/blob/main/e
 is a synthetic integration example. It writes a small inclusive-range bug and
 applies two fixed candidate replacements in separate temporary directories. Both
 candidates claim the same successful completion. A fixed `unittest` check actually
-runs against each resulting file through isolated Python; the correct replacement
+runs against each resulting file through isolated Python. The correct replacement
 passes and the incorrect replacement fails.
 
 ```bash
@@ -231,27 +231,27 @@ bindings, timeout handling, output bounds and offline projection without executi
 
 Use these canonical runs with the captured request below and a policy appropriate
 to an integration fixture. One synthetic task does not establish agent quality.
-The script executes only its fixed sources; it is not a general agent runner and
-accepts no arbitrary code or user-supplied tests for execution. No model or judge
-is called. Imported outcome provenance remains a source assertion: authenticating
-a capture does not attest that the claimed execution happened.
+The script runs only its fixed sources. It accepts no arbitrary code or
+user-supplied tests and calls no model or judge. Authenticating an imported
+capture cannot establish that the claimed execution happened.
 
 A task-specific judge may instead consume an explicitly frozen deterministic text
 representation of retained files, checks and outcomes under the existing bounded
 judge recipe. Declare that evidence projection and rubric, preserve their pins,
 and grade both sides in the same campaign. Grading the completion message alone
-cannot replace the task checks; offline judge replay does not establish the
+cannot replace the task checks. Offline judge replay cannot establish the
 correctness of the check design or the rating.
 
 ## Evaluate the paired captures
 
 Install the core wheel and use the matching checkout for example helpers, following
 the [wheel and example convention](getting-started.md#matching-wheels-and-examples).
-The capture environment may contain provider SDKs; the offline recipient needs
-only the core package and retained inputs.
+The capture environment may contain provider SDKs. The offline recipient
+needs the core package, retained inputs and independent trust materials.
 
-Prepare `baseline.json`, `subject.json` and `policy.json` beneath one campaign
-directory and create this request there:
+Place `baseline.json`, `subject.json` and `policy.json` in `campaign/`.
+For this example, use a comparison policy with a single `exact_match` metric.
+Save the following as `campaign/request.yaml`.
 
 ```yaml
 format_version: invarlock/evaluation-request-v2
@@ -270,7 +270,7 @@ output:
   evidence: evidence
 ```
 
-This request consumes canonical captures; it does not call the hosted service.
+This request consumes canonical captures without calling the hosted service.
 For NLL, select `normalized_nll_per_utf8_byte` and its matching policy. For judge
 scoring, use the [captured judge request](captured-results.md#judge-captured-answers)
 and its separate recipient policy. Import retained measurements for fully
@@ -282,20 +282,23 @@ invarlock evaluate campaign/request.yaml --signing-key evidence-signer.pem \
 invarlock evaluate campaign/request.yaml --signing-key evidence-signer.pem --json
 ```
 
-Preflight checks inputs without inference, judging or publication. Successful
+Run both commands from the parent of `campaign/`. Preflight checks inputs
+without inference, judging or publication. Successful
 publication exits `0` even if the recorded decision is adverse. Add
-`--fail-on-policy` for a CI policy gate; an adverse decision then exits `7` after
+`--fail-on-policy` for a CI policy gate. An adverse decision then exits `7` after
 publishing evidence. An input or publication failure must not cause reporting of
 a stale directory. Inspect the command result and retain diagnostics before
 retrying with a new output destination.
 
-## Verify offline using independent expectations
+## Verify the evidence offline<span id="verify-offline-using-independent-expectations"></span>
 
 The recipient obtains the approved runs, request, policy and signer authorization
 through a channel it controls, derives their canonical pins, and prepares
 `trust/trust-inputs.json` using the [signed handoff](captured-results.md#signed-handoff).
-The hosted identity is covered by complete-run pins; it is not a native artifact
-anchor. Do not derive expected values solely from the submitted evidence pack.
+The complete-run pins cover the hosted identity. Obtain expected values
+independently of the submitted pack. These commands apply to the captured
+exact-match and NLL paths. For judge evidence, follow the
+[judge reference](../reference/judge-measurements.md).
 
 ```bash
 invarlock verify campaign/evidence/ --trust-profile trust/trust-inputs.json \
@@ -306,10 +309,10 @@ invarlock report campaign/evidence/ --html campaign/report.html \
 
 Run verification in a recipient environment without service credentials or
 provider SDKs. Verification makes no fresh service measurement. It checks signed
-bytes, complete identities, policy and permitted deterministic replay; it is not
-execution attestation. A captured receipt cannot authorize native acceptance.
-
-Independent expectations are useful for ordinary handoff mistakes:
+bytes, complete identities, policy and permitted deterministic replay. A captured
+receipt cannot attest to service execution or authorize native acceptance.
+Save the verifier's exit status and JSON before rendering the report. Report
+success alone says nothing about the verification outcome.
 
 | Mistake | Required independent expectation | Check |
 | --- | --- | --- |
@@ -318,24 +321,26 @@ Independent expectations are useful for ordinary handoff mistakes:
 | Altered results or incorrect arithmetic | Authenticated complete records and declared scoring policy | Reject integrity or replay inconsistency |
 
 These checks rely on the expected values being correct. Independence means
-separate control of expectations and verification inputs; it does not require
-two organizations or two people. A copied expectation can agree perfectly with
-the wrong submission. Consult the [verification failure lab](verification-failure-lab.md)
+separate control of expectations and verification inputs. One team can
+maintain that separation. A copied expectation can agree perfectly with
+the wrong submission. See [Diagnose verification failures](verification-failure-lab.md)
 for executable recipient-failure examples under its native evidence contract.
 
-## Read the result and decide what happens next
+## Interpret the result<span id="read-the-result-and-decide-what-happens-next"></span>
 
-Keep four technical states separate from the organizational decision:
+For the captured comparison above, check the verifier status before reading
+the recorded decision. Both adverse decisions produce a verified rejection
+with `integrity_ok: true` and `ok: false` when replay succeeds.
 
-| State | Meaning | Next action |
+| Verification exit | Decision or failure | Next action |
 | --- | --- | --- |
-| Policy satisfied | The retained comparison meets the declared requirements | Review scope, freshness and remaining acceptance criteria |
-| Regression or other policy failure | A comparison requirement was not met | Inspect affected cases and apply the declared escalation or remediation rule |
-| Insufficient evidence | Missing facts, sample size or uncertainty requirements prevent the requested conclusion | Diagnose the missing requirement; collect a new campaign if appropriate |
-| Integrity or verification failure | The submission cannot be authenticated or replayed against approved inputs | Resolve the binding or evidence failure before relying on the comparison |
+| `0` | `pass` | Review scope, absolute scores, freshness and remaining acceptance criteria. |
+| `7` | `regression` | Inspect the interval endpoint and any absolute subject limit. Apply the agreed escalation rule. |
+| `7` | `insufficient_evidence` | Check missing pairs, minimum counts and interval widths. Collect a fresh campaign if appropriate. |
+| Other nonzero | Refusal or verification failure | Resolve input, work allowance, binding or integrity problems before relying on the result. |
 
-A report renders evidence; it does not inherit independent verification from the
-presence of a signature or an adjacent receipt. Retain the external verifier
+A signature or adjacent receipt cannot confer independent verification on a
+report. Retain the external verifier
 result and signed receipt alongside the immutable pack. An authentic rejection
 receipt is still a rejection. Inspect its verdict separately from authentication
 of the receipt itself.
@@ -348,7 +353,7 @@ Keep the decision record outside the pack, with any remediation or follow-up
 campaign linked to the original evidence.
 
 A new execution, a changed policy, or a new judge campaign gets a new record.
-Rerendering or reverifying old evidence preserves its historical meaning; it
-does not refresh the service observation window. Use the
+Rendering a new report or checking old evidence again leaves the service
+observation window unchanged. Use the
 [report reference](../reference/reports.md) to interpret the selected metric's
 interval and assurance scope.

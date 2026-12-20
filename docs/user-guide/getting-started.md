@@ -1,5 +1,17 @@
 # Compare two local Hugging Face models
 
+> **User guide**
+>
+> **Outcome:** Compare two checkpoints, sign the evidence and verify the
+> result independently.
+>
+> **Audience:** Engineers running a model comparison or adding it to a release
+> workflow.
+>
+> **Prerequisites:** Python 3.12+, Docker or Podman, a local InvarLock runtime
+> image pinned by digest, two local SafeTensors snapshots, a pinned JSONL
+> dataset and separate Ed25519 evidence and verifier keys.
+
 Run both models on the same cases and check whether prediction loss stays
 within your chosen limit. This tutorial runs inference in a container.
 
@@ -8,27 +20,15 @@ verifies a saved comparison and produces a signed receipt and an HTML report.
 If you have per-case outputs, [import existing results](captured-results.md).
 If someone sent you a signed pack, [verify their evidence](evidence-and-verification.md).
 
-> **User guide**
->
-> **Outcome:** Compare two checkpoints, sign the evidence and verify the
-> result independently.
->
-> **Audience:** Engineers running a model comparison or adding it to a
-> release workflow.
->
-> **Prerequisites:** Python 3.12+, Docker or Podman, a local InvarLock runtime
-> image pinned by digest, two local SafeTensors snapshots, a pinned JSONL
-> dataset and separate Ed25519 evidence and verifier keys.
-
 This example uses `normalized_nll_per_utf8_byte`. To compare exact answers,
 use `exact_match`. For a rubric, [configure a judge](evaluation-request.md#judge)
 or [use frozen answers](../reference/judge-measurements.md#frozen-answer-requests-and-preflight).
-For a hosted endpoint, [capture fresh responses](hosted-service-requalification.md#capture-fresh-executions)
+For a hosted endpoint, [capture fresh responses](hosted-service-requalification.md#capture-new-service-responses)
 with your own harness.
 
 Use [matching wheels and examples](#matching-wheels-and-examples) throughout.
 If you have complete provider sidecars from a controlled run, skip inference
-and follow the [offline import example](#secondary-offline-import-smoke).
+and follow the [offline import example](#try-an-offline-import).
 
 ## 1. Install the host CLI
 
@@ -48,16 +48,15 @@ must be available locally under a digest-bearing reference or exact image ID.
 The host launcher uses `--pull=never`, so evaluation never substitutes an image
 download for caller-controlled preparation.
 
-For a source checkout, choose the image that matches the worker device:
-
-First create and authenticate the exact Git source archive using the
+For a source checkout, first create and authenticate the exact Git source archive using the
 [runtime-image procedure](runtime-providers.md#build-or-obtain-the-runtime-image).
-Pass its commit, path, and digest to the build target shown below.
+Pass its commit, path and digest to the build target for your worker device.
 
 | Device | Dockerfile | Build and smoke |
 | --- | --- | --- |
 | CPU, including the matching Apple Silicon closure | `runtime/Dockerfile` | `make runtime-image && make runtime-smoke` |
 | x86_64 NVIDIA CUDA 12.6 | `runtime/Dockerfile.cuda` | `make runtime-image-cuda && make runtime-smoke-cuda` |
+| x86_64 NVIDIA CUDA 12.9 | `runtime/Dockerfile.cuda` | `make runtime-image-cuda129 && make runtime-smoke-cuda129` |
 
 The CUDA device flag only exposes a GPU to a CUDA-capable image. It does not
 add CUDA libraries to the CPU image.
@@ -69,9 +68,9 @@ run the checked-in
 The remaining sections
 explain the same transaction field by field for a real release workspace.
 
-Record the resulting `sha256:...` identity. A local image ID authenticates
-local bytes but is not a fetchable reference for another operator; use a pinned
-registry-manifest reference when the evidence must be reproduced elsewhere.
+Record the full `sha256:...` identity from the selected engine. Another
+operator cannot fetch an image by its local ID. Use a pinned repository
+manifest reference when the run must be reproduced elsewhere.
 
 ## 2. Prepare the request workspace
 
@@ -114,11 +113,11 @@ canonical `invarlock/runtime-behavioral-schedule-v1` bytes. If `id_field` is
 omitted, IDs are deterministically generated as `record/00000000`,
 `record/00000001`, and so on. Stable source IDs are preferable for review.
 
-### Pin both HF snapshots
+### Pin both Hugging Face snapshots<span id="pin-both-hf-snapshots"></span>
 
 Derive `checkpoint_tree_sha256` and `tokenizer_metadata_sha256` from each exact
 local snapshot with the public helpers shown in
-[Runtime providers](runtime-providers.md#hugging-face-transformers). The tree
+[Configure runtime providers](runtime-providers.md#hugging-face-transformers). The tree
 digest rejects links, special files, and changes during traversal. The
 tokenizer digest binds the tokenizer contract used to interpret target text.
 
@@ -136,15 +135,17 @@ This example permits a normalized expected-continuation NLL ratio up to `1.05`:
 {"resolved_policy":{"metrics":{"normalized_nll_per_utf8_byte":{"ratio_max":1.05}}}}
 ```
 
-The verdict uses the interval upper bound, not only the point ratio. See
-[Schedule and policy](schedule-and-policy.md) before selecting a production
+The interval’s upper bound must be at most `1.05`. A point ratio of `1.02`
+with an upper bound of `1.07` fails this example policy. See
+[Set the schedule and policy](schedule-and-policy.md) before selecting a production
 threshold.
 
 ## 3. Write the run request
 
 Replace every illustrative digest with the value derived from the exact input.
-Digest fields inside HF provider settings use the exact form returned by their
-public helper; runtime-image identities always use the `sha256:` prefix.
+Use the full lowercase hex digest for the dataset. HF settings accept
+that form or a `sha256:` prefix. Runtime-image identities require the prefix.
+Quote revision IDs to preserve leading zeros.
 
 ```yaml
 format_version: invarlock/evaluation-request-v1
@@ -160,7 +161,7 @@ comparison:
         batch_size: 1
         checkpoint_tree_sha256: "1111111111111111111111111111111111111111111111111111111111111111"
         context_length: 2048
-        immutable_revision: 0123456789abcdef0123456789abcdef01234567
+        immutable_revision: "0123456789abcdef0123456789abcdef01234567"
         max_output_tokens: 64
         offline: true
         seed: 7
@@ -207,7 +208,11 @@ embed private-key bytes.
 
 ## 4. Evaluate through OCI
 
-From the directory containing `release-check/`, run:
+Run the command below from the directory containing `release-check/`.
+The example uses two CUDA devices and separate images. For one CPU image,
+replace the four image options with `--runtime-image sha256:IMAGE_ID`
+and `--runtime-image-digest sha256:IMAGE_ID` using the same full local ID.
+Omit both device options to use the CPU default.
 
 ```bash
 invarlock evaluate release-check/request.yaml \
@@ -221,13 +226,14 @@ invarlock evaluate release-check/request.yaml \
   --subject-runtime-device cuda:1
 ```
 
-`evaluate` performs preflight before it starts either worker. Append
-`--preflight --json` when you want to stop at that boundary and inspect the
-result. It validates the request, referenced inputs, schedule, policy, runtime
-capabilities, signing key, output destination, OCI engine, and both local
-pinned images without starting a container or creating output. Rerun the same
-command without `--preflight` only when you deliberately want to continue into
-the evaluation.
+Run `evaluate` with `--preflight --json` to inspect the setup before
+either worker starts. Preflight checks the request, referenced inputs,
+schedule, policy, runtime capabilities, signing key, output destination,
+OCI engine and both pinned local images. It starts no container and writes
+no evidence.
+
+Once you are ready to run the models, remove `--preflight`. The command
+repeats these checks before starting the workers.
 
 For repeated run requests, put the image, device and
 resource settings in an explicit
@@ -355,9 +361,9 @@ authority.
 
 The NLL interval describes sensitivity to paired resampling of the fixed
 schedule. Broader claims require a sampling design and supporting evidence;
-see [finite-schedule interpretation](../assurance/decision-semantics.md#finite-schedule-interpretation).
+see [What the tested cases establish](../assurance/decision-semantics.md#what-the-tested-cases-establish).
 
-## Secondary offline import smoke
+## Try an offline import<span id="secondary-offline-import-smoke"></span>
 
 The repository's
 [`examples/`](https://github.com/invarlock/invarlock/tree/main/examples)
@@ -392,7 +398,7 @@ invarlock report artifacts/evidence/ --html evidence.html --explain
 Use this fixture to test key handling and artifact transport, not as evidence
 that a runtime-backed model comparison works.
 
-## Apply the transaction to a release change
+## Choose a workflow for a model change<span id="apply-the-transaction-to-a-release-change"></span>
 
 The [model-change workflow guide](change-scenarios.md) maps fine-tuned, pruned,
 quantized, GGUF, TensorRT-LLM, multimodal, harness, endpoint, and evidence
@@ -409,16 +415,16 @@ Evidence, receipt, and HTML destinations are no-clobber. Do not repair a
 published bundle in place. Retain a failed attempt when review policy requires
 it, fix the source boundary, and use a new output name.
 
-Continue with:
+Choose the next step for your comparison.
 
-- [Evaluation request](evaluation-request.md) for every request field;
-- [Schedule and policy](schedule-and-policy.md) for source preparation,
-  thresholds, and interval semantics;
-- [Runtime providers](runtime-providers.md) for artifact identity and provider
-  qualification;
-- [Evidence and verification](evidence-and-verification.md) for transfer and
-  independent review; and
-- [Troubleshooting](troubleshooting.md) for fail-closed recovery.
+- [Write an evaluation request](evaluation-request.md) to review each field.
+- [Set the schedule and policy](schedule-and-policy.md) to choose cases
+  and thresholds and interpret the interval.
+- [Configure runtime providers](runtime-providers.md) to check artifact
+  identities and qualify the runtime.
+- [Verify evidence and receipts](evidence-and-verification.md) for an
+  independent review.
+- [Troubleshoot a comparison](troubleshooting.md) to recover after a failure.
 
 ## Matching wheels and examples
 
@@ -436,14 +442,16 @@ checkout, clear `PYTHONPATH` and run with the wheel's interpreter.
 recipient commands before optional backends are installed. Preserve the
 original evidence if a check fails.
 
-The core package can import saved judge ratings, verify evidence and render
-reports offline. Only Inspect-based collection needs the pinned SDKs from
-`python -m pip install "invarlock[judge]"`. Local and OpenAI-compatible
-collectors use their own runtime or service configuration. Check the
-[collection limits](../reference/judge-measurements.md#frozen-answer-requests-and-preflight)
-before requesting new ratings.
+Use the core package to import saved ratings, verify the evidence and
+render reports offline.
 
-## What each command owns
+For new ratings, check the
+[collection limits](../reference/judge-measurements.md#frozen-answer-requests-and-preflight)
+first. Only Inspect-based collection needs the pinned SDKs. Install them
+with `python -m pip install "invarlock[judge]"`. Local and OpenAI-compatible
+collectors use their own runtime or service configuration.
+
+## What each command writes<span id="what-each-command-owns"></span>
 
 Use fresh output paths and keep the receipt outside the evidence directory.
 

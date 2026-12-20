@@ -1,20 +1,20 @@
 # Environment variables
 
+> **Reference**
+>
+> **Surface:** Environment variables for the CLI, OCI launcher, providers and
+> security controls.
+>
+> **Stability:** Only documented operator inputs are public. Test and internal
+> variables are private.
+>
+> **Use this page when:** Configuring keys, trust anchors, runtime images,
+> devices or provider resources.
+
 InvarLock keeps environment configuration narrow. Comparison intent belongs in
 `request.yaml`. Environment variables are alternatives for command options that
 supply secrets, independent verification anchors, OCI launch choices, and
 caller-owned provider resources.
-
-> **Reference**
->
-> **Surface:** Public CLI, OCI launcher, provider-resource, and security
-> environment variables
->
-> **Stability:** Documented variables are public operator inputs;
-> repository-test and internal-only variables are excluded
->
-> **Use this page when:** Supplying key paths, independent verifier anchors,
-> runtime-image identity, device selection, or caller-owned provider support
 
 An explicit command option wins over its environment alternative. Empty values
 do not satisfy required paths, digests, fingerprints, or identities.
@@ -55,24 +55,26 @@ The receipt destination intentionally has no environment alternative. It must
 be an explicit new path outside the immutable evidence pack.
 
 Variables contain key paths, not private-key bytes. Keep the evidence-signing
-key in a separate, caller-controlled location. Run-mode workers never receive
-that key: the host validates their side results and performs evidence signing
-and publication itself.
+key in a separate, caller-controlled location. For host-launched workers, the key stays on the host. The host validates
+both side results, signs the evidence and publishes the pack. The
+[inline local judge](judge-measurements.md#native-local-judge-collection)
+uses a different arrangement. Its signing key is available inside the
+already running container.
 
 ## Host OCI worker launch
 
 When the host CLI receives a valid `execution.mode: run` request, it
-automatically launches the transaction in Docker or Podman. These variables
-mirror the `evaluate` options:
+launches a worker for each side in Docker or Podman, except for the inline
+local judge described above. These variables mirror the `evaluate` options.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `INVARLOCK_RUNTIME_IMAGE` | None | Local OCI reference; use `repository@sha256:...` or an exact `sha256:...` image identity |
 | `INVARLOCK_RUNTIME_IMAGE_DIGEST` | Embedded image digest when present | Pinned lowercase `sha256:...` runtime-image identity |
 | `INVARLOCK_BASELINE_RUNTIME_IMAGE` | Common image | Baseline image override |
-| `INVARLOCK_BASELINE_RUNTIME_IMAGE_DIGEST` | Baseline embedded or common digest | Baseline image-digest override |
+| `INVARLOCK_BASELINE_RUNTIME_IMAGE_DIGEST` | Common digest, otherwise embedded | Baseline image-digest override |
 | `INVARLOCK_SUBJECT_RUNTIME_IMAGE` | Common image | Subject image override |
-| `INVARLOCK_SUBJECT_RUNTIME_IMAGE_DIGEST` | Subject embedded or common digest | Subject image-digest override |
+| `INVARLOCK_SUBJECT_RUNTIME_IMAGE_DIGEST` | Common digest, otherwise embedded | Subject image-digest override |
 | `INVARLOCK_CONTAINER_ENGINE` | `docker` | Closed engine selection: `docker` or `podman` |
 | `INVARLOCK_RUNTIME_DEVICE` | `cpu` | Shared device: `cpu`, `cuda`, or `cuda:<index>` |
 | `INVARLOCK_BASELINE_RUNTIME_DEVICE` | Shared device | Optional baseline override |
@@ -80,14 +82,15 @@ mirror the `evaluate` options:
 | `INVARLOCK_RUNTIME_ENTRYPOINT` | `auto` | Shared entrypoint profile: `auto`, `python`, or `nvidia` |
 | `INVARLOCK_BASELINE_RUNTIME_ENTRYPOINT` | Shared profile | Optional baseline entrypoint override |
 | `INVARLOCK_SUBJECT_RUNTIME_ENTRYPOINT` | Shared profile | Optional subject entrypoint override |
-| `INVARLOCK_RUNTIME_CPUS` | `4` | Positive decimal CPU ceiling applied to each worker; at most three decimal places |
-| `INVARLOCK_RUNTIME_MEMORY_MIB` | `65536` | Integer MiB memory ceiling applied to each worker |
-| `INVARLOCK_RUNTIME_USER` | `65532:65532` | Numeric non-root `UID:GID` used by each worker |
+| `INVARLOCK_RUNTIME_CPUS` | `4` | Per worker, greater than zero and at most 4,096 CPUs, with up to three decimal places |
+| `INVARLOCK_RUNTIME_MEMORY_MIB` | `65536` | Per worker, an integer from 128 through 4,194,304 MiB |
+| `INVARLOCK_RUNTIME_USER` | `65532:65532` | Numeric `UID:GID` with each value from 1 through 4,294,967,294 |
 
-If the image reference contains `@sha256:...`, it must agree with
-`INVARLOCK_RUNTIME_IMAGE_DIGEST` when both are supplied. If the image reference
-has no embedded digest, the separate digest is required and the launcher forms
-the immutable reference. Mutable tags without a pinned digest are rejected.
+An embedded digest must match any explicit digest for that image. For a
+local build, use the same full `sha256:...` image ID for both values.
+A tag requires a separate **repository manifest digest**. The selected
+engine must list that repository and digest for the local image. A local
+configuration ID cannot pin a tag.
 
 Each side image must already exist locally. The launcher uses `--pull=never`,
 disables networking, sets a read-only container root, drops capabilities,
@@ -121,7 +124,7 @@ attestation and does not prove which physical host executed them.
 ## Canonical Hugging Face runtime images
 
 The repository has distinct CPU and CUDA image definitions. They are not
-interchangeable. Both build targets require the authenticated source commit,
+interchangeable. All build targets require the authenticated source commit,
 bundle path, and bundle digest described in the
 [runtime-provider guide](../user-guide/runtime-providers.md#build-or-obtain-the-runtime-image):
 
@@ -129,12 +132,13 @@ bundle path, and bundle digest described in the
 | --- | --- | --- | --- |
 | CPU | `runtime/Dockerfile` | `make runtime-image` | `make runtime-smoke` |
 | x86_64 CUDA 12.6 | `runtime/Dockerfile.cuda` | `make runtime-image-cuda` | `make runtime-smoke-cuda` |
+| x86_64 CUDA 12.9 | `runtime/Dockerfile.cuda` | `make runtime-image-cuda129` | `make runtime-smoke-cuda129` |
 
 `--runtime-device cuda` and the matching environment variables expose a GPU to
 the selected worker. They do not install CUDA-enabled PyTorch in an image.
 Select an image built from `runtime/Dockerfile.cuda` for CUDA Hugging Face
-evaluation, and require `make runtime-smoke-cuda` on the intended NVIDIA host
-before relying on that image/device combination.
+evaluation. Run the matching smoke check on the intended NVIDIA host
+before relying on that image and device.
 
 ## Example run environment
 
@@ -268,8 +272,7 @@ must make its own authorization decision.
 | --- | --- |
 | Missing required command option and environment alternative | Command rejects before completion |
 | Key path is missing, symbolic, or not a regular file | Transaction rejects before key content is loaded |
-| Signing key is missing, symbolic, or not a regular host file | Transaction rejects before signing |
-| Runtime image is mutable, unavailable, or disagrees with its digest | OCI launch rejects |
+| Runtime image lacks a pinned digest, is unavailable or disagrees with its digest | OCI launch rejects |
 | Container engine is unavailable or not `docker`/`podman` | OCI launch rejects |
 | Invalid or conflicting device selection | OCI launch rejects |
 | Partial GGUF, TensorRT-LLM, or vision-text resource group | Runtime construction rejects |
@@ -295,9 +298,9 @@ internals are not part of this public inventory. Treat this page and
 ## Related documentation
 
 - [Command-line interface](cli.md) lists the matching command options.
-- [Evaluation request](../user-guide/evaluation-request.md) separates comparison
+- [Write an evaluation request](../user-guide/evaluation-request.md) separates comparison
   intent from host authority.
 - [Runtime providers](runtime-providers.md) defines provider-specific identity
   and resource requirements.
-- [Evaluation lifecycle](lifecycle.md) describes validation and publication
+- [Evaluation lifecycle and failures](lifecycle.md) describes validation and publication
   boundaries.
