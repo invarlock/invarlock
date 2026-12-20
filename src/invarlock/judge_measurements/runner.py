@@ -857,15 +857,18 @@ def _check_provider_wire_call(
         _check_openai_wire_call(request, response, expected_request)
 
 
-def _wire_tokens(usage: dict[str, Any], name: str, *, optional: bool = False) -> int:
-    value = usage.get(name)
+def _token_count(
+    value: object, *, optional: bool = False, source: str = "provider"
+) -> int:
     if value is None and optional:
         return 0
     if type(value) is not int or value < 0:
-        raise InspectJudgeError(
-            "provider response token usage must use nonnegative integers"
-        )
+        raise InspectJudgeError(f"{source} token usage must use nonnegative integers")
     return value
+
+
+def _wire_tokens(usage: dict[str, Any], name: str, *, optional: bool = False) -> int:
+    return _token_count(usage.get(name), optional=optional, source="provider response")
 
 
 def _anthropic_wire_response(response: dict[str, Any]) -> dict[str, Any]:
@@ -1008,6 +1011,30 @@ def _check_wire_response(
         raise InspectJudgeError(str(exc)) from None
 
 
+def _project_usage(usage: Any, options: CollectionOptions) -> dict[str, int] | None:
+    if usage is None:
+        return None
+    input_tokens = _token_count(getattr(usage, "input_tokens", None))
+    for name in ("input_tokens_cache_read", "input_tokens_cache_write"):
+        input_tokens += _token_count(getattr(usage, name, None), optional=True)
+    output_tokens = _token_count(getattr(usage, "output_tokens", None))
+
+    total_cost = getattr(usage, "total_cost", None)
+    if total_cost is not None:
+        invalid_cost = "provider cost must be a finite nonnegative amount"
+        try:
+            cost = Decimal(str(total_cost)) * 1_000_000
+        except InvalidOperation:
+            raise InspectJudgeError(invalid_cost) from None
+        if not cost.is_finite() or cost < 0:
+            raise InspectJudgeError(invalid_cost)
+        if cost > options.cost_microusd_per_call:
+            raise InspectJudgeError(
+                "provider cost exceeded the reserved per-call amount"
+            )
+    return {"input_tokens": input_tokens, "output_tokens": output_tokens}
+
+
 def _project_event_config(
     event: Any, config: dict[str, Any], options: CollectionOptions
 ) -> dict[str, Any]:
@@ -1092,43 +1119,7 @@ def _project_event(
     if call_response is not None and not isinstance(call_response, dict):
         raise InspectJudgeError("Inspect provider response must be a JSON object")
     _check_provider_wire_call(call_request, call_response, expected_request)
-    usage = getattr(output, "usage", None)
-    projected_usage = None
-    if usage is not None:
-
-        def tokens(name: str, *, optional: bool = False) -> int:
-            value = getattr(usage, name, None)
-            if value is None and optional:
-                return 0
-            if type(value) is not int or value < 0:
-                raise InspectJudgeError(
-                    "provider token usage must use nonnegative integers"
-                )
-            return value
-
-        input_tokens = tokens("input_tokens")
-        input_tokens += tokens("input_tokens_cache_read", optional=True)
-        input_tokens += tokens("input_tokens_cache_write", optional=True)
-        projected_usage = {
-            "input_tokens": input_tokens,
-            "output_tokens": tokens("output_tokens"),
-        }
-        total_cost = getattr(usage, "total_cost", None)
-        if total_cost is not None:
-            try:
-                cost = Decimal(str(total_cost)) * 1_000_000
-            except InvalidOperation:
-                raise InspectJudgeError(
-                    "provider cost must be a finite nonnegative amount"
-                ) from None
-            if not cost.is_finite() or cost < 0:
-                raise InspectJudgeError(
-                    "provider cost must be a finite nonnegative amount"
-                )
-            if cost > options.cost_microusd_per_call:
-                raise InspectJudgeError(
-                    "provider cost exceeded the reserved per-call amount"
-                )
+    projected_usage = _project_usage(getattr(output, "usage", None), options)
     resolved_model = getattr(output, "model", None)
     completion = getattr(output, "completion", "")
     stop_reason = None
