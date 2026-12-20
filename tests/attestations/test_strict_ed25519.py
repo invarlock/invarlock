@@ -20,7 +20,7 @@ from invarlock.judge_measurements.acceptance import (
     write_signed_judge_verification_receipt,
 )
 from invarlock.judge_measurements.evidence import object_sha256
-from tests.attestations.test_acceptance_attestation import (
+from tests.attestations._support_acceptance import (
     ISSUED_AT,
     SUBJECT_DIGEST,
     _canonical,

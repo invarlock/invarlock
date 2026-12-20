@@ -15,12 +15,10 @@ from invarlock.core.runtime_provider import (
     EvaluationRecord,
     ModelRuntimeSpec,
     RuntimeArtifactResources,
-    RuntimeExecutionContext,
     RuntimeExecutionSettings,
     RuntimeProvider,
     RuntimeProviderInputPreflight,
     RuntimeSession,
-    artifact_identity_sha256,
     build_runtime_behavioral_schedule_from_material,
     evaluation_input_parts_sha256,
 )
@@ -30,7 +28,6 @@ from invarlock.core.runtime_provider.behavioral_observation import (
 from invarlock.runtime_provider_evidence import encode_scoring_observation
 from invarlock.runtime_providers import llama_cpp as llama_cpp
 from invarlock.runtime_providers import llama_cpp_session as llama_cpp_session
-from invarlock.runtime_providers.gguf_identity import read_gguf_artifact_identity
 from invarlock.runtime_providers.llama_cpp import (
     LlamaCppProvider,
     LlamaCppRuntimeBindings,
@@ -38,9 +35,12 @@ from invarlock.runtime_providers.llama_cpp import (
 from invarlock.runtime_providers.llama_cpp_session import LlamaCppExecutionError
 from tests._support_prompt import text_parts
 from tests.runtime._support import _gguf_fixture
+from tests.runtime._support_llama_cpp import (
+    _BACKEND_VERSION,
+    _IMAGE_DIGEST,
+    _runtime_inputs,
+)
 
-_IMAGE_DIGEST = "sha256:" + "a" * 64
-_BACKEND_VERSION = "version: 4242 (test) built with TestCompiler for TestOS"
 _REQUIRES_FD_EXECUTION = pytest.mark.skipif(
     not sys.platform.startswith("linux"),
     reason="descriptor-backed executable launch requires Linux /proc/self/fd",
@@ -79,52 +79,6 @@ def _authenticated_test_container(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(llama_cpp, "strict_container_boundary_present", lambda: True)
     monkeypatch.setattr(llama_cpp, "_require_isolated_network_namespace", lambda: None)
     monkeypatch.setattr(llama_cpp, "_observe_linux_cpu", _authenticated_test_cpu)
-
-
-def _write_fake_llama_completion(path: Path) -> None:
-    path.write_text(
-        f"""#!{sys.executable}
-import json
-import os
-import sys
-import time
-
-if "--version" in sys.argv:
-    print("version: 4242 (test)")
-    print("built with TestCompiler for TestOS")
-    raise SystemExit(0)
-
-prompt = sys.stdin.read()
-
-def write_output(payload, *, framed=True):
-    os.write(1, payload)
-    if framed:
-        os.write(1, b"\\n\\n")
-
-if prompt == "__sleep__":
-    time.sleep(30)
-elif prompt == "__flood__":
-    os.write(1, b"x" * (2 * 1024 * 1024))
-elif prompt == "__stderr__":
-    os.write(2, b"unexpected diagnostic")
-elif prompt == "__fail__":
-    raise SystemExit(7)
-elif prompt == "__invalid_utf8__":
-    write_output(b"\\xff")
-elif prompt == "__bad_framing__":
-    write_output(b"bad", framed=False)
-elif prompt == "__eog_marker__":
-    write_output(b"visible [end of text]\\n")
-elif prompt == "__argv__":
-    write_output(json.dumps(sys.argv[1:], separators=(",", ":")).encode("utf-8"))
-elif prompt == "__env__":
-    write_output(json.dumps(dict(os.environ), sort_keys=True, separators=(",", ":")).encode("utf-8"))
-else:
-    write_output(("OUT:" + prompt).encode("utf-8"))
-""",
-        encoding="utf-8",
-    )
-    path.chmod(0o700)
 
 
 def test_llama_cpp_exact_match_output_contract_is_byte_exact_and_fail_closed() -> None:
@@ -188,60 +142,6 @@ def test_gguf_runtime_build_suppresses_only_backend_eog_console_marker() -> None
     assert "!runtime/llama-completion-user-output.patch" in dockerignore
     assert 'LOG(" [end of text]\\n");' in patch
     assert "--ignore-eos" not in dockerfile
-
-
-def _runtime_inputs(
-    tmp_path: Path,
-) -> tuple[
-    ModelRuntimeSpec,
-    LlamaCppRuntimeBindings,
-    RuntimeExecutionContext,
-]:
-    model_path = tmp_path / "private-model-name.gguf"
-    model_path.write_bytes(_gguf_fixture())
-    executable_path = tmp_path / "private-llama-completion"
-    _write_fake_llama_completion(executable_path)
-    source_archive_path = tmp_path / "private-llama-cpp-source.tar"
-    source_archive_path.write_bytes(b"llama.cpp-source-commit-4242")
-    identity = read_gguf_artifact_identity(model_path)
-    executable_sha256 = hashlib.sha256(executable_path.read_bytes()).hexdigest()
-    source_sha256 = hashlib.sha256(source_archive_path.read_bytes()).hexdigest()
-    spec = ModelRuntimeSpec(
-        provider_name="llama_cpp",
-        model_id=identity.artifact_name,
-        settings={
-            "artifact_sha256": identity.sha256,
-            "artifact_byte_length": identity.byte_length,
-            "gguf_metadata_sha256": identity.gguf_metadata_sha256,
-            "tensor_inventory_sha256": identity.tensor_inventory_sha256,
-            "tokenizer_metadata_sha256": identity.tokenizer_metadata_sha256,
-            "backend_binary_sha256": executable_sha256,
-            "backend_source_sha256": source_sha256,
-            "backend_version": _BACKEND_VERSION,
-            "seed": 7,
-            "context_length": 256,
-            "batch_size": 32,
-            "cpu_threads": 4,
-            "max_output_tokens": 16,
-            "prompt_batch_size": 32,
-            "prompt_microbatch_size": 16,
-            "timeout_seconds": 1,
-        },
-    )
-    bindings = LlamaCppRuntimeBindings(
-        gguf_path=model_path,
-        executable_path=executable_path,
-        source_archive_path=source_archive_path,
-    )
-    context = RuntimeExecutionContext(
-        strict=True,
-        allow_network=False,
-        container_image_digest=_IMAGE_DIGEST,
-        device_kind="cpu",
-        artifact_identity_sha256=artifact_identity_sha256(identity),
-        provider_state=bindings,
-    )
-    return spec, bindings, context
 
 
 def _record(record_id: str, text: str) -> EvaluationRecord:

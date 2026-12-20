@@ -22,6 +22,7 @@ import yaml
 from typer.testing import CliRunner
 
 from invarlock.cli.app import app
+from invarlock.evaluation_oci import _normalized_config_id
 from invarlock.evaluation_records.io import run_digest
 from invarlock.judge_measurements import native_workflow
 from invarlock.judge_measurements.acceptance import (
@@ -35,10 +36,9 @@ from invarlock.judge_measurements.evidence import DECISION_SCOPE, object_sha256
 from invarlock.judge_measurements.native_capture import validate_native_capture
 from invarlock.judge_measurements.native_recipe import finalize_native_plan
 from tests.core._support_native_judge import _completed_measurements, _recipe
-from tests.integration.test_container_front_door_journey import (
+from tests.integration._support_container import (
     _assert_runtime_device,
     _module,
-    _normalized_config_id,
     _private_key,
     _request,
     _run_host,

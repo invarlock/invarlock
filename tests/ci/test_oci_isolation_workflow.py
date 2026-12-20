@@ -65,7 +65,7 @@ def test_front_door_requires_both_engines_without_skip_or_shortened_suite():
 
 def test_front_door_defines_exact_match_and_likelihood_canary_requests(tmp_path):
     from invarlock.core.evaluation_request import load_evaluation_request
-    from tests.integration.test_container_front_door_journey import _request
+    from tests.integration._support_container import _request
 
     for metric in ("exact_match", "normalized_nll_per_utf8_byte"):
         workspace = tmp_path / metric
@@ -98,7 +98,7 @@ def test_front_door_preflight_binds_local_inputs_without_publishing(tmp_path, me
         EvaluationPreflightError,
         preflight_evaluation_request,
     )
-    from tests.integration.test_container_front_door_journey import (
+    from tests.integration._support_container import (
         _private_key,
         _request,
     )
@@ -297,7 +297,7 @@ def test_stable_smoke_status_requires_all_engine_lanes_to_succeed():
 
 @pytest.mark.parametrize("device", [None, "cpu", "cuda", "cuda:0", "cuda:2"])
 def test_container_journey_device_selection_is_explicit(monkeypatch, device):
-    from tests.integration.test_container_front_door_journey import _runtime_device
+    from tests.integration._support_container import _runtime_device
 
     monkeypatch.delenv("INVARLOCK_RUNTIME_DEVICE", raising=False)
     if device is not None:
@@ -307,7 +307,7 @@ def test_container_journey_device_selection_is_explicit(monkeypatch, device):
 
 @pytest.mark.parametrize("device", ["", "auto", "mps", "cuda:-1", "cuda:all"])
 def test_container_journey_rejects_ambiguous_device_selection(monkeypatch, device):
-    from tests.integration.test_container_front_door_journey import _runtime_device
+    from tests.integration._support_container import _runtime_device
 
     monkeypatch.setenv("INVARLOCK_RUNTIME_DEVICE", device)
     with pytest.raises(ValueError, match="must be cpu, cuda, or cuda:index"):
@@ -331,7 +331,7 @@ def test_container_journey_requires_bound_observed_device_facts(
 ):
     import hashlib
 
-    from tests.integration.test_container_front_door_journey import (
+    from tests.integration._support_container import (
         _assert_runtime_device,
     )
 

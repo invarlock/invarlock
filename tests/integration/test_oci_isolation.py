@@ -530,7 +530,7 @@ def test_failed_real_worker_cannot_publish_completed_transaction(
         EvaluationTransactionError,
         evaluate_request_file,
     )
-    from tests.integration.test_container_front_door_journey import (
+    from tests.integration._support_container import (
         _private_key,
         _request,
         _tiny_checkpoint,

@@ -4,58 +4,13 @@ from copy import deepcopy
 
 import pytest
 
-from invarlock.core.scoring import UNICODE_VERSION, score
-from invarlock.engine import compare_runs, evaluator_input_capabilities, make_run
+from invarlock.core.scoring import score
+from invarlock.engine import compare_runs, evaluator_input_capabilities
 from invarlock.evaluation_comparison.comparison import metric_summaries
 from tests._support_likelihood import policy as nll_policy
 from tests._support_likelihood import row as nll_row
 from tests._support_likelihood import run as nll_run
-
-
-def policy(kind="exact_match"):
-    configuration = (
-        {"unicode_version": UNICODE_VERSION}
-        if kind in ("normalized_match", "token_f1")
-        else {"fields": ["/answer"]}
-        if kind == "json_fields"
-        else {}
-    )
-    return {
-        "format": "invarlock/comparison-policy-v1",
-        "metrics": [
-            {
-                "name": kind,
-                "kind": kind,
-                "configuration": configuration,
-                "direction": "higher",
-                "unit": "score",
-                "aggregation": "mean",
-                "minimum_count": 1,
-                "maximum_regression": 1,
-                "maximum_interval_width": 2,
-            }
-        ],
-        "slices": [],
-    }
-
-
-def run(output, *, expected="answer", error=None):
-    return make_run(
-        [
-            {
-                "id": str(i),
-                "input": "question",
-                "expected": expected,
-                "output": output,
-                "error": error,
-                "metadata": {"group": str(i)},
-            }
-            for i in range(2)
-        ],
-        source={"name": "fixture", "version": "1"},
-        run_id="answers",
-        artifact_digest="sha256:" + "1" * 64,
-    )
+from tests.evaluation_comparison._support_answers import policy, run
 
 
 @pytest.mark.parametrize("kind", ["exact_match", "normalized_match", "token_f1"])

@@ -13,7 +13,7 @@ from invarlock.engine import checkpoint_tree_sha256
 from invarlock.judge_measurements.contracts import validate_measurement_plan
 from invarlock.judge_measurements.workflow import load_judge_request
 from invarlock.runtime_providers.gguf_identity import read_gguf_artifact_identity
-from tests.runtime_providers.test_gguf_identity import _fixture
+from tests.runtime_providers._support_gguf import _fixture
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location(

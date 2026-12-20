@@ -172,7 +172,7 @@ def test_cli_local_model_uses_installed_llama_cpp_registry(
     import invarlock.evaluation_transaction as transaction
     from invarlock.cli.evaluation_workflow import EvaluationOptions, execute_evaluation
     from invarlock.judge_measurements import workflow
-    from tests.runtime.test_llama_cpp import _runtime_inputs
+    from tests.runtime._support_llama_cpp import _runtime_inputs
 
     spec, bindings, _ = _runtime_inputs(tmp_path)
     value = collected(tmp_path) if route == "v3" else captured(tmp_path)
@@ -316,7 +316,7 @@ def test_programmatic_captured_model_cannot_be_ignored_with_measurements(tmp_pat
 
 def test_public_captured_file_loader_resolves_llama_cpp(tmp_path):
     from invarlock.evaluation_transaction import _captured_request
-    from tests.runtime.test_llama_cpp import _runtime_inputs
+    from tests.runtime._support_llama_cpp import _runtime_inputs
 
     spec, bindings, _ = _runtime_inputs(tmp_path)
     value = captured(tmp_path)
