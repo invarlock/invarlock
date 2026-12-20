@@ -49,6 +49,7 @@ COVERAGE_TARGET_JOBS ?= 3
 RUNTIME_TEST_ROOTS := tests/diagnostics tests/runtime tests/runtime_providers tests/judge_measurements
 COVERAGE_SHARDS := core runtime support examples core-capacity core-reporting core-evidence judge-offline evidence-replay examples-journeys examples-parity examples-judge examples-judge-review examples-judge-priority examples-comparisons
 VERIFY_TARGET_JOBS ?= 3
+REPOSITORY_CHECKS := public-evidence-audit contracts-check cli-smoke-core lint
 
 MYPY_TYPED_SURFACE := \
 	src/invarlock/engine.py \
@@ -84,6 +85,7 @@ RELEASE_EXAMPLE_COVERAGE_FILES := \
 .PHONY: coverage-examples-summary coverage-examples-thresholds
 .PHONY: coverage-report coverage-core-report coverage-runtime-report coverage-qualification-report coverage-release-report coverage-examples-report coverage-maintenance-report coverage-linux-check
 .PHONY: $(addprefix coverage-collect-,$(COVERAGE_SHARDS)) verify-checks
+.PHONY: verify-ci-checks signed-capacity-test installed-accelerate-test
 .PHONY: compatibility-test trust-smoke example-evidence-handoff example-acceptance-handoff example-quickstart example-hf-transformers example-hf-vision-text example-peft-lora
 .PHONY: evaluator-qualification evaluator-replayable-imports evaluator-upstream-qualification evaluator-replayable-corpus evaluator-docs-matrix-check evaluator-scalar-semantics
 .PHONY: evaluator-inspect-semantics evaluator-batch-semantics
@@ -626,9 +628,17 @@ verify-fast:  ## Run local gates in parallel without network, GPU, or downloads
 		PYTEST_WORKERS=$(PYTEST_WORKERS) TEST_EXCLUDES="--ignore=tests/examples $(addprefix --ignore=,$(LIVE_EXAMPLE_TESTS) $(RUNTIME_TEST_ROOTS))"
 	$(MAKE) examples-check PYTEST_WORKERS=$(PYTEST_WORKERS)
 
-verify-checks:  ## Run non-test repository gates; CI behavioral coverage runs separately
-	$(MAKE) repo-cruft-check
-	$(MAKE) -j $(VERIFY_TARGET_JOBS) public-evidence-audit contracts-check cli-smoke-core lint
+verify-checks: repo-cruft-check  ## Run non-test repository gates
+	$(MAKE) -j $(VERIFY_TARGET_JOBS) $(REPOSITORY_CHECKS)
+
+verify-ci-checks: repo-cruft-check  ## Run independent checks against the installed CI wheel
+	$(MAKE) -j $(VERIFY_TARGET_JOBS) signed-capacity-test installed-accelerate-test $(REPOSITORY_CHECKS)
+
+signed-capacity-test:
+	$(PYTEST) -q 'tests/evaluation_comparison/test_capacity.py::test_full_capacity_signed_independent_recipient[50000]'
+
+installed-accelerate-test:
+	$(PYTHON) -I tests/scripts/hardened_accelerate_checks.py
 
 contracts-check: package-readmes-check  ## Check that packaged contracts match repository contracts
 	PYTHONPATH=src $(PYTHON) scripts/checks/sync_packaged_contracts.py --check

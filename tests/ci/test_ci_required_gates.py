@@ -5,6 +5,8 @@ from typing import Any
 
 import yaml
 
+from tests._support_repository_contracts import MakefileContract
+
 
 def _load(path: str) -> dict[str, Any]:
     workflow = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
@@ -110,9 +112,31 @@ def test_ci_runs_the_repository_gates() -> None:
     assert "coverage-report-py313.txt" in _step(smoke, "Install dependencies")["run"]
     _assert_core_wheel_install(fast)
     assert _step(fast, "Set up uv")["with"]["version"] == "0.13.4"
-    assert _step(fast, "Run repository checks")["run"] == "make verify-checks"
-    assert _step(fast, "Check full-capacity signed verification")["run"] == (
-        "python -m pytest -q 'tests/evaluation_comparison/test_capacity.py::test_full_capacity_signed_independent_recipient[50000]'"
+    assert _step(fast, "Run repository, Accelerate and capacity checks")["run"] == (
+        "make verify-ci-checks"
+    )
+    make = MakefileContract.read(Path("Makefile"))
+    checks = make.target("verify-ci-checks")
+    assert checks.prerequisites == ("repo-cruft-check",)
+    assert (
+        "$(MAKE) -j $(VERIFY_TARGET_JOBS) signed-capacity-test "
+        "installed-accelerate-test $(REPOSITORY_CHECKS)" in checks.text
+    )
+    assert (
+        "$(VERIFY_TARGET_JOBS) $(REPOSITORY_CHECKS)"
+        in make.target("verify-checks").text
+    )
+    assert (
+        "REPOSITORY_CHECKS := public-evidence-audit contracts-check cli-smoke-core lint"
+        in make.text
+    )
+    assert (
+        "$(PYTEST) -q 'tests/evaluation_comparison/test_capacity.py::test_full_capacity_signed_independent_recipient[50000]'"
+        in make.target("signed-capacity-test").text
+    )
+    assert (
+        "$(PYTHON) -I tests/scripts/hardened_accelerate_checks.py"
+        in make.target("installed-accelerate-test").text
     )
     packages = jobs["verify-packages"]
     _assert_core_wheel_install(packages)
