@@ -37,6 +37,7 @@ from invarlock.evidence_receipt import (
     SIGNED_RECEIPT_FORMAT_V1,
     SIGNED_RECEIPT_FORMAT_V2,
     SIGNED_RECEIPT_SIGNATURE_FORMAT,
+    _validate_receipt_verdict,
 )
 from invarlock.filesystem.atomic_file import write_file_no_replace
 from invarlock.filesystem.paths import UnsafePathError, pinned_directory
@@ -61,32 +62,7 @@ RECEIPT_MEDIA_TYPE = "application/vnd.invarlock.verification-receipt+json"
 _DIGEST_RE = re.compile(r"sha256:[a-f0-9]{64}\Z")
 _IDENTITY_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}\Z")
 _MAX_JSON_BYTES = 4 * 1024 * 1024
-_SUPPORTED_V013_RECEIPTS = {
-    SIGNED_RECEIPT_FORMAT_V1,
-    SIGNED_RECEIPT_FORMAT_V2,
-}
-_CONTRACT_RELEASES = {
-    (
-        receipt_format,
-        "invarlock/evidence-pack-v1",
-        report_format,
-    ): "0.13.0"
-    for receipt_format in _SUPPORTED_V013_RECEIPTS
-    for report_format in (
-        "invarlock/comparison-report-v1",
-        "invarlock/comparison-report-v2",
-    )
-}
-_CONTRACT_RELEASES.update(
-    {
-        (
-            receipt_format,
-            "invarlock/evidence-pack-v1",
-            "invarlock/comparison-report-v3",
-        ): "0.15.0"
-        for receipt_format in _SUPPORTED_V013_RECEIPTS
-    }
-)
+_NATIVE_RECEIPTS = (SIGNED_RECEIPT_FORMAT_V1, SIGNED_RECEIPT_FORMAT_V2)
 
 
 class AcceptanceAttestationError(ValueError):
@@ -295,7 +271,7 @@ def _authenticate_receipt(
         raise AcceptanceAttestationError(
             "embedded receipt statement fields are invalid"
         )
-    if statement.get("format") not in _SUPPORTED_V013_RECEIPTS:
+    if statement.get("format") not in _NATIVE_RECEIPTS:
         raise AcceptanceAttestationError("embedded receipt format is unsupported")
     verifier = statement.get("verifier")
     if not isinstance(verifier, dict) or set(verifier) != {
@@ -317,32 +293,8 @@ def _authenticate_receipt(
             trust_profile_digest,
             label="embedded receipt trust-profile digest",
         )
-    verdict = statement.get("verdict")
-    if not isinstance(verdict, dict) or set(verdict) != {
-        "ok",
-        "integrity_ok",
-        "policy_verdict",
-        "verification_status",
-    }:
-        raise AcceptanceAttestationError("embedded receipt verdict is invalid")
-    status = verdict.get("verification_status")
-    if (
-        not isinstance(verdict.get("ok"), bool)
-        or not isinstance(verdict.get("integrity_ok"), bool)
-        or verdict.get("policy_verdict") not in {"pass", "fail", None}
-        or isinstance(status, bool)
-        or not isinstance(status, int)
-        or status < 0
-    ):
-        raise AcceptanceAttestationError("embedded receipt verdict fields are invalid")
-    if verdict.get("ok") is True and (
-        verdict.get("integrity_ok") is not True
-        or verdict.get("policy_verdict") != "pass"
-        or status != 0
-    ):
-        raise AcceptanceAttestationError(
-            "embedded receipt successful verdict is inconsistent"
-        )
+    if errors := _validate_receipt_verdict(statement.get("verdict")):
+        raise AcceptanceAttestationError("; ".join(errors))
     public_key = _receipt_public_key(signature)
     derived_fingerprint = public_key_fingerprint(public_key)
     if derived_fingerprint != recorded_fingerprint:
@@ -475,27 +427,6 @@ def _metric(request: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _contract_release(
-    receipt_format: object,
-    evidence_format: object,
-    report_format: object,
-) -> str:
-    if not (
-        isinstance(receipt_format, str)
-        and isinstance(evidence_format, str)
-        and isinstance(report_format, str)
-    ):
-        raise AcceptanceAttestationError(
-            "receipt, evidence, and report versions are not a supported contract set"
-        )
-    release = _CONTRACT_RELEASES.get((receipt_format, evidence_format, report_format))
-    if release is not None:
-        return release
-    raise AcceptanceAttestationError(
-        "receipt, evidence, and report versions are not a supported contract set"
-    )
-
-
 def write_acceptance_attestation(
     receipt_path: Path,
     evidence_path: Path,
@@ -585,7 +516,7 @@ def write_acceptance_attestation(
         raise AcceptanceAttestationError(
             "only integrity-verified receipts can be transported"
         )
-    if verdict.get("policy_verdict") not in {"pass", "fail"}:
+    if verdict.get("policy_verdict") is None:
         raise AcceptanceAttestationError(
             "receipt has no completed technical policy verdict"
         )
@@ -613,11 +544,7 @@ def write_acceptance_attestation(
         "subject": subject,
         "baseline": baseline,
         "contracts": {
-            "invarlock_release": _contract_release(
-                receipt_statement.get("format"),
-                manifest.get("format"),
-                report.get("format"),
-            ),
+            "invarlock_release": "0.15.0",
             "evidence_pack": manifest.get("format"),
             "comparison_report": report.get("format"),
             "receipt": receipt_statement.get("format"),
@@ -640,8 +567,7 @@ def write_acceptance_attestation(
             "evaluation_completed_at": _timestamp(
                 evaluation_completed_at, label="evaluation completion timestamp"
             ),
-            # v0.13 receipts did not carry an issuance timestamp.  Preserve that
-            # absence instead of manufacturing historical metadata.
+            # Native receipts do not authenticate an issuance time.
             "receipt_issued_at": None,
             "attestation_issued_at": _timestamp(
                 issued_at, label="attestation issuance timestamp"
@@ -730,14 +656,6 @@ def _validate_policy_trust_registries(policy: dict[str, Any]) -> None:
                     f"{registry_name} contains a duplicate identity/fingerprint pair"
                 )
             seen.add(trust_key)
-
-
-def _technical_verdict(predicate: object) -> str | None:
-    if not isinstance(predicate, dict):
-        return None
-    verdict = predicate.get("technical_verdict")
-    value = verdict.get("policy_verdict") if isinstance(verdict, dict) else None
-    return value if value in {"pass", "fail"} else None
 
 
 def _file_sha256(path: Path) -> str:
@@ -914,13 +832,9 @@ def _receipt_consistency_errors(
         errors.append("predicate receipt contract disagrees with embedded receipt")
     if predicate["technical_verdict"] != receipt_statement.get("verdict"):
         errors.append("technical verdict disagrees with embedded receipt")
-    if (
-        receipt_statement.get("format") in _SUPPORTED_V013_RECEIPTS
-        and predicate["timestamps"]["receipt_issued_at"] is not None
-    ):
+    if predicate["timestamps"]["receipt_issued_at"] is not None:
         errors.append(
-            "receipt issuance timestamp is not authenticated by the embedded "
-            "v0.13 receipt"
+            "receipt issuance timestamp is not authenticated by the embedded receipt"
         )
     receipt_anchors = receipt_statement.get("anchors")
     if not isinstance(receipt_anchors, dict):
@@ -1139,7 +1053,7 @@ def verify_acceptance_attestation(
     receipt_authenticated = False
     subject_bound = False
     statement: dict[str, Any] | None = None
-    predicate: dict[str, Any] | None = None
+    verdict: str | None = None
     try:
         statement, keyid = _authenticated_statement(
             Path(envelope_path), trusted_public_keys
@@ -1152,15 +1066,17 @@ def verify_acceptance_attestation(
         _validate_policy_trust_registries(policy)
         if set(statement) != {"_type", "subject", "predicateType", "predicate"}:
             raise AcceptanceAttestationError("in-toto Statement fields are invalid")
-        predicate_value = statement.get("predicate")
-        if not isinstance(predicate_value, dict):
+        predicate = statement.get("predicate")
+        if not isinstance(predicate, dict):
             raise AcceptanceAttestationError("acceptance predicate is invalid")
-        predicate = predicate_value
         jsonschema.Draft202012Validator(load_acceptance_predicate_schema()).validate(
             predicate
         )
         receipt_authenticated, receipt_errors = _receipt_consistency_errors(predicate)
         errors.extend(receipt_errors)
+        if receipt_authenticated:
+            receipt_statement = predicate["receipt"]["content"]["statement"]
+            verdict = receipt_statement["verdict"]["policy_verdict"]
         subject_bound, subject_errors = _subject_binding_errors(
             statement,
             predicate,
@@ -1188,7 +1104,6 @@ def verify_acceptance_attestation(
             else str(exc)
         )
         errors.append(message)
-    verdict = _technical_verdict(predicate)
     accepted = (
         envelope_authenticated
         and receipt_authenticated

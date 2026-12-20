@@ -20,36 +20,6 @@ import yaml
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
-try:
-    from examples.integrations.bounded_command import run_bounded_command
-except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibility
-    if not exc.name or not exc.name.startswith("examples"):
-        raise
-    from bounded_command import run_bounded_command  # type: ignore[no-redef]
-
-try:
-    from examples.integrations.trust_material import (
-        create_trust_material,
-        read_external_file,
-    )
-except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibility
-    if not exc.name or not exc.name.startswith("examples"):
-        raise
-    script_directory = Path(__file__).resolve().parent
-    integration_directory = script_directory.parent
-    for candidate in (script_directory, integration_directory):
-        if str(candidate) not in sys.path:
-            sys.path.insert(0, str(candidate))
-    from trust_material import (  # type: ignore[no-redef]
-        create_trust_material,
-        read_external_file,
-    )
-try:
-    from examples.integrations.launch import inspect_evaluator_image
-except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibility
-    if not exc.name or not exc.name.startswith("examples"):
-        raise
-    from launch import inspect_evaluator_image  # type: ignore[no-redef]
 from invarlock import __version__ as INVARLOCK_VERSION
 from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
 from invarlock.core.runtime_provider import (
@@ -77,17 +47,27 @@ from invarlock.runtime_import_authoring import (
 )
 from invarlock.runtime_providers.hf_transformers import HFTransformersProvider
 
-try:
-    from examples.integrations.evaluator_transaction.worker import (
-        run_evaluator_worker,
+REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
+
+if Path(__file__).with_name("evaluator_transaction").is_dir():
+    # The image installs the transaction package and helpers beside this script.
+    from bounded_command import run_bounded_command
+    from evaluator_transaction.corpora import (
+        CorpusProfile,
+        corpus_profile,
+        corpus_provenance,
+        profile_for_dataset,
+        profile_for_descriptor,
     )
-except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibility
-    if not exc.name or not exc.name.startswith("examples"):
-        raise
-    from evaluator_transaction.worker import (  # type: ignore[no-redef]
-        run_evaluator_worker,
-    )
-try:
+    from evaluator_transaction.model_profiles import ModelProfile, model_profile
+    from evaluator_transaction.worker import run_evaluator_worker
+    from launch import inspect_evaluator_image
+    from trust_material import create_trust_material, read_external_file
+else:
+    if str(REPOSITORY_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPOSITORY_ROOT))
+
+    from examples.integrations.bounded_command import run_bounded_command
     from examples.integrations.evaluator_transaction.corpora import (
         CorpusProfile,
         corpus_profile,
@@ -99,19 +79,11 @@ try:
         ModelProfile,
         model_profile,
     )
-except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibility
-    if not exc.name or not exc.name.startswith("examples"):
-        raise
-    from evaluator_transaction.corpora import (  # type: ignore[no-redef]
-        CorpusProfile,
-        corpus_profile,
-        corpus_provenance,
-        profile_for_dataset,
-        profile_for_descriptor,
-    )
-    from evaluator_transaction.model_profiles import (  # type: ignore[no-redef]
-        ModelProfile,
-        model_profile,
+    from examples.integrations.evaluator_transaction.worker import run_evaluator_worker
+    from examples.integrations.launch import inspect_evaluator_image
+    from examples.integrations.trust_material import (
+        create_trust_material,
+        read_external_file,
     )
 
 VERSION = "0.4.12+invarlock.exactmatch.1"
@@ -252,9 +224,6 @@ def _runtime_image_from_environment() -> str:
     if IMAGE_ID.fullmatch(value) is None:
         raise BridgeError("the worker must receive the inspected runtime image digest")
     return value
-
-
-REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 
 
 def _inspect_runtime_image(

@@ -24,6 +24,13 @@ least 400 pairs. A pass describes the comparison on that schedule. It
 does not establish general model quality, equivalent outputs or deployment
 readiness.
 
+The three GGUF entries are original runs. The Mistral 7B, Qwen2.5 14B,
+Qwen2-VL and TinyLlama entries are signed imports. They reuse the original
+provider observations and paired schedules without running the models again.
+Their new signatures cover the imported comparisons and their verification.
+The [archived runs and original manifest hashes](https://github.com/invarlock/invarlock/tree/main/public_evidence#runs-and-imports)
+identify the source evidence for each import.
+
 **Exact match.** The change and its paired 95% interval are in percentage
 points. The policy required a lower bound of at least −2 points and a width
 of at most 10 points. The three GGUF comparisons also required at least
@@ -57,6 +64,11 @@ Both upper bounds meet the 1.05 ceiling and both interval widths meet the
 | --- | ---: | ---: |
 | Mistral 7B | 0.9979 | 0.9970 to 0.9988 |
 | Qwen2.5 14B | 0.9985 | 0.9955 to 1.0015 |
+
+A ratio of 1 means equal mean loss. The Mistral interval lies entirely
+below 1. The Qwen2.5 interval includes 1, so those observations remain
+consistent with equal mean loss. The policy allows a small increase in
+loss for both comparisons.
 
 The text schedule draws 28 or 29 cases from each of 14 MMLU-Pro test
 domains. The vision-text schedule draws 13 or 14 cases from each of 30
@@ -122,8 +134,11 @@ Before indexing, rerun strict verification with independent inputs and
 a new receipt path outside the pack. Validate the original receipt with
 `verify_signed_verification_receipt`. A local entry requires a signed native
 receipt recording `ok: true`, `integrity_ok: true`, `policy_verdict: pass`
-and `verification_status: 0`. GGUF evidence also requires the request
-binding in a v2 receipt.
+and `verification_status: 0`. All seven entries include the normalized request
+digest in a signed v2 receipt. To check that binding, pass an independently
+approved `--expected-request-digest` to the CLI and the same digest as
+`expected_request_digest` to the receipt verifier. GGUF evidence requires
+this binding.
 
 ## Review what can be shared<span id="disclosure-review"></span>
 

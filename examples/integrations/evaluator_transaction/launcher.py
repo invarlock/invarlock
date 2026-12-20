@@ -14,40 +14,25 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
-try:
-    from examples.integrations.bounded_command import run_bounded_command
-except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibility
-    if not exc.name or not exc.name.startswith("examples"):
-        raise
-    from bounded_command import run_bounded_command  # type: ignore[no-redef]
+from examples.integrations.bounded_command import run_bounded_command
+from examples.integrations.evaluator_transaction.image_cleanup import (
+    OwnedImageTag,
+    normalize_image_id,
+    record_owned_image_tag,
+    remove_owned_image_tags,
+    temporary_image_tag,
+)
+from examples.integrations.launch import (
+    load_builder_public_key,
+    load_builder_signing_key,
+    require_builder_key_pair,
+)
 
 _COMMAND_TIMEOUT_SECONDS = 24 * 60 * 60
 _COMMAND_STDOUT_LIMIT = 4 * 1024 * 1024
 _COMMAND_STDERR_LIMIT = 256 * 1024
 
 REPOSITORY = Path(__file__).resolve().parents[3]
-if str(REPOSITORY) not in sys.path:
-    sys.path.insert(0, str(REPOSITORY))
-
-try:
-    from examples.integrations.evaluator_transaction.image_cleanup import (
-        OwnedImageTag,
-        normalize_image_id,
-        record_owned_image_tag,
-        remove_owned_image_tags,
-        temporary_image_tag,
-    )
-except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibility
-    if not exc.name or not exc.name.startswith("examples"):
-        raise
-    from evaluator_transaction.image_cleanup import (  # type: ignore[no-redef]
-        OwnedImageTag,
-        normalize_image_id,
-        record_owned_image_tag,
-        remove_owned_image_tags,
-        temporary_image_tag,
-    )
-
 DOCKERFILES = {
     "inspect-ai": "examples/integrations/inspect-ai/Dockerfile",
     "openai-evals": "examples/integrations/openai-evals/Dockerfile",
@@ -64,20 +49,6 @@ EVALUATOR_VERSIONS = {
     "inspect-ai": "0.3.263",
     "openai-evals": "3.0.1.post1+invarlock.match.3",
 }
-try:
-    from examples.integrations.launch import (
-        load_builder_public_key,
-        load_builder_signing_key,
-        require_builder_key_pair,
-    )
-except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibility
-    if not exc.name or not exc.name.startswith("examples"):
-        raise
-    from launch import (  # type: ignore[no-redef]
-        load_builder_public_key,
-        load_builder_signing_key,
-        require_builder_key_pair,
-    )
 
 
 def run(command: list[str], *, cwd: Path, stdin_path: Path | None = None) -> str:
@@ -152,26 +123,14 @@ def _build_image(
     cleanup_tags: list[OwnedImageTag],
     runtime_profile: str = "cpu",
 ) -> tuple[str, str, str]:
-    try:
-        from examples.integrations.launch import (
-            _load_image_id_file,
-            _require_child_image_config,
-            _require_child_image_layers,
-            _require_committed_checkout,
-            _runtime_image,
-            write_evaluator_attestation,
-        )
-    except ModuleNotFoundError as exc:
-        if not exc.name or not exc.name.startswith("examples"):
-            raise
-        from launch import (  # type: ignore[no-redef]
-            _load_image_id_file,
-            _require_child_image_config,
-            _require_child_image_layers,
-            _require_committed_checkout,
-            _runtime_image,
-            write_evaluator_attestation,
-        )
+    from examples.integrations.launch import (
+        _load_image_id_file,
+        _require_child_image_config,
+        _require_child_image_layers,
+        _require_committed_checkout,
+        _runtime_image,
+        write_evaluator_attestation,
+    )
 
     commit = _require_committed_checkout(repository)
     if runtime_profile not in {"cpu", "cu129"}:

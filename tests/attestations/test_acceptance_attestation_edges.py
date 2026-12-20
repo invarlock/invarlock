@@ -181,49 +181,11 @@ def _resign_receipt(
             lambda: target._parse_timestamp("2026-01-01T00:00:00", label="timestamp"),
             "timezone",
         ),
-        (
-            lambda: target._contract_release(
-                "invarlock/evidence-verification-receipt-v1",
-                "invarlock/evidence-pack-v2",
-                "invarlock/comparison-report-v2",
-            ),
-            "not a supported contract set",
-        ),
-        (
-            lambda: target._contract_release(
-                1,
-                "invarlock/evidence-pack-v1",
-                "invarlock/comparison-report-v1",
-            ),
-            "not a supported contract set",
-        ),
     ],
 )
 def test_scalar_contract_helpers_fail_closed(action: Any, message: str) -> None:
     with pytest.raises(AcceptanceAttestationError, match=message):
         action()
-
-
-@pytest.mark.parametrize(
-    ("report_format", "expected_release"),
-    [
-        ("invarlock/comparison-report-v1", "0.13.0"),
-        ("invarlock/comparison-report-v2", "0.13.0"),
-        ("invarlock/comparison-report-v3", "0.15.0"),
-    ],
-)
-def test_contract_release_tracks_the_report_semantics(
-    report_format: str,
-    expected_release: str,
-) -> None:
-    assert (
-        target._contract_release(
-            "invarlock/evidence-verification-receipt-v1",
-            "invarlock/evidence-pack-v1",
-            report_format,
-        )
-        == expected_release
-    )
 
 
 def test_object_and_key_loaders_reject_malformed_or_wrong_types(
@@ -351,8 +313,12 @@ def test_writer_rejects_receipt_bound_to_a_different_manifest(tmp_path: Path) ->
             "verdict",
         ),
         (
+            lambda receipt: receipt["statement"]["verdict"].update(policy_verdict=[]),
+            "policy verdict",
+        ),
+        (
             lambda receipt: receipt["statement"]["verdict"].__setitem__("ok", "yes"),
-            "verdict fields",
+            "verdict booleans",
         ),
         (
             lambda receipt: receipt["statement"]["verdict"].__setitem__(

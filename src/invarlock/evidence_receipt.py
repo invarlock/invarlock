@@ -16,6 +16,12 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from invarlock.ed25519 import verify_ed25519_signature
+from invarlock.evidence_pack_contract import (
+    COMPARISON_REPORT_FORMAT,
+    EVIDENCE_PACK_FORMAT,
+    EVIDENCE_PATHS,
+    MAX_EVIDENCE_BYTES,
+)
 from invarlock.evidence_pack_integrity import (
     normalize_expected_fingerprint,
     public_key_fingerprint,
@@ -27,6 +33,7 @@ from invarlock.evidence_pack_json import (
 )
 from invarlock.evidence_pack_support import EvidencePackResult
 from invarlock.filesystem.atomic_file import write_file_no_replace
+from invarlock.filesystem.paths import pinned_directory
 
 SIGNED_RECEIPT_FORMAT_V1 = "invarlock/evidence-verification-receipt-v1"
 SIGNED_RECEIPT_FORMAT_V2 = "invarlock/evidence-verification-receipt-v2"
@@ -230,9 +237,14 @@ def _statement(
     request_digest = _normalized_optional_digest(
         expected_request_digest, label="request anchor"
     )
-    policy_verdict = result.payload.get("policy_verdict")
-    if policy_verdict not in {"pass", "fail", None}:
-        raise EvidenceReceiptError("verification result policy verdict is invalid")
+    verdict = {
+        "ok": result.payload.get("ok"),
+        "integrity_ok": result.payload.get("integrity_ok"),
+        "policy_verdict": result.payload.get("policy_verdict"),
+        "verification_status": int(result.status),
+    }
+    if errors := _validate_receipt_verdict(verdict):
+        raise EvidenceReceiptError("; ".join(errors))
     anchors: dict[str, object] = {
         "policy_digest": _digest(policy),
         "artifact_digests": artifacts,
@@ -258,12 +270,7 @@ def _statement(
                 label="trust profile digest",
             ),
         },
-        "verdict": {
-            "ok": bool(result.payload.get("ok")),
-            "integrity_ok": bool(result.payload.get("integrity_ok")),
-            "policy_verdict": policy_verdict,
-            "verification_status": int(result.status),
-        },
+        "verdict": verdict,
     }
 
 
@@ -411,14 +418,14 @@ def _validate_receipt_verdict(verdict: object) -> list[str]:
         verdict.get("integrity_ok"), bool
     ):
         errors.append("signed receipt verdict booleans are invalid")
-    if verdict.get("policy_verdict") not in {"pass", "fail", None}:
+    if verdict.get("policy_verdict") not in ("pass", "fail", None):
         errors.append("signed receipt policy verdict is invalid")
     status = verdict.get("verification_status")
     if isinstance(status, bool) or not isinstance(status, int) or status < 0:
         errors.append("signed receipt verification status is invalid")
     if verdict.get("ok") is True and (
         verdict.get("integrity_ok") is not True
-        or verdict.get("policy_verdict") == "fail"
+        or verdict.get("policy_verdict") != "pass"
         or status != 0
     ):
         errors.append("signed receipt successful verdict is inconsistent")
@@ -448,21 +455,13 @@ def _receipt_public_key(
 
 def _expected_receipt_anchors(
     *,
-    pack_dir: Path,
     policy_path: Path,
     expected_artifact_digests: dict[str, str],
     expected_schedule_digest: str,
     expected_runtime_digests: dict[str, str],
     expected_pack_signer_fingerprint: str,
     expected_request_digest: str | None,
-) -> tuple[str, dict[str, object]]:
-    manifest_digest = _digest(
-        read_regular_file_bytes(
-            pack_dir / "manifest.json",
-            label="pack manifest",
-            max_bytes=256 * 1024,
-        )
-    )
+) -> dict[str, object]:
     policy_digest = _digest(
         read_regular_file_bytes(
             policy_path,
@@ -503,30 +502,45 @@ def _expected_receipt_anchors(
         anchors["request_digest"] = _normalized_digest(
             expected_request_digest, label="request anchor"
         )
-    return manifest_digest, anchors
+    return anchors
 
 
-def _pack_request_context(pack_dir: Path) -> tuple[str | None, bool]:
-    """Return the manifest-bound request digest and whether it selects llama.cpp."""
-
+def _native_pack_context(pack_dir: Path) -> tuple[str, str, bool]:
+    """Bind the request and current report format to one manifest, without replay."""
     manifest_raw = read_regular_file_bytes(
         pack_dir / "manifest.json", label="pack manifest", max_bytes=256 * 1024
     )
     manifest = parse_json_bytes(manifest_raw, label="pack manifest")
-    evidence = manifest.get("evidence") if isinstance(manifest, dict) else None
-    reference = evidence.get("request") if isinstance(evidence, dict) else None
-    if not isinstance(reference, dict):
-        return None, False
-    if reference.get("path") != "request.json":
-        raise EvidenceReceiptError("pack request reference path is invalid")
-    request_raw = read_regular_file_bytes(
-        pack_dir / "request.json", label="pack request", max_bytes=4 * 1024 * 1024
-    )
-    request_digest = _digest(request_raw)
-    if reference.get("digest") != request_digest:
-        raise EvidenceReceiptError("pack request digest does not match manifest")
-    request = parse_json_bytes(request_raw, label="pack request")
-    comparison = request.get("comparison") if isinstance(request, dict) else None
+    if not isinstance(manifest, dict) or manifest.get("format") != EVIDENCE_PACK_FORMAT:
+        raise EvidenceReceiptError("pack manifest format is invalid")
+    evidence = manifest.get("evidence")
+    if not isinstance(evidence, dict):
+        raise EvidenceReceiptError("pack evidence references are invalid")
+
+    def bound(role: str, limit: int) -> tuple[str, dict[str, Any]]:
+        relative = EVIDENCE_PATHS[role]
+        label = "pack " + role.replace("_", " ")
+        reference = evidence.get(role)
+        if not isinstance(reference, dict) or reference.get("path") != relative:
+            raise EvidenceReceiptError(f"{label} reference path is invalid")
+        path = pack_dir / relative
+        try:
+            with pinned_directory(path.parent):
+                raw = read_regular_file_bytes(path, label=label, max_bytes=limit)
+        except OSError as exc:
+            raise EvidenceReceiptError(
+                f"{label} directory is unavailable or unsafe"
+            ) from exc
+        digest = _digest(raw)
+        if reference.get("digest") != digest:
+            raise EvidenceReceiptError(f"{label} digest does not match manifest")
+        value = parse_json_bytes(raw, label=label)
+        if not isinstance(value, dict):
+            raise EvidenceReceiptError(f"{label} must be a JSON object")
+        return digest, value
+
+    request_digest, request = bound("request", 4 * 1024 * 1024)
+    comparison = request.get("comparison")
     if not isinstance(comparison, dict):
         raise EvidenceReceiptError("pack request comparison is invalid")
     providers: list[object] = []
@@ -534,7 +548,12 @@ def _pack_request_context(pack_dir: Path) -> tuple[str | None, bool]:
         side_value = comparison.get(side)
         runtime = side_value.get("runtime") if isinstance(side_value, dict) else None
         providers.append(runtime.get("provider") if isinstance(runtime, dict) else None)
-    return request_digest, "llama_cpp" in providers
+    _, report = bound("evaluation_report", MAX_EVIDENCE_BYTES)
+    if report.get("format") != COMPARISON_REPORT_FORMAT:
+        raise EvidenceReceiptError(
+            f"comparison report format is invalid, expected {COMPARISON_REPORT_FORMAT}"
+        )
+    return _digest(manifest_raw), request_digest, "llama_cpp" in providers
 
 
 class _Omitted:
@@ -589,7 +608,6 @@ def verify_signed_verification_receipt(
     expected_verifier_fingerprint: str,
     expected_trust_profile_digest: str | None = None,
     expected_request_digest: str | None = None,
-    require_signed: bool = True,
     expected_run_digests: Mapping[str, str] | None = None,
 ) -> ReceiptVerification:
     """Verify a receipt only against independently supplied trust anchors."""
@@ -597,20 +615,14 @@ def verify_signed_verification_receipt(
     errors: list[str] = []
     receipt_path = Path(receipt_path)
     pack_dir = Path(pack_dir)
-    # Captured v3 deliberately authenticates expected anchors without asking
-    # the rejected pack to satisfy them. Keep this branch ahead of the native
-    # request-context checks, whose semantics are preserved for v1/v2.
     try:
-        raw_receipt = read_regular_file_bytes(
-            receipt_path, label="verification receipt", max_bytes=_MAX_RECEIPT_BYTES
-        )
-        decoded_receipt = parse_json_bytes(raw_receipt, label="verification receipt")
-    except (EvidenceReceiptError, StrictJsonError):
-        decoded_receipt = None
+        receipt = _load_receipt(receipt_path)
+    except EvidenceReceiptError as exc:
+        return ReceiptVerification(False, False, None, None, (str(exc),))
+    statement = receipt.get("statement")
     if (
-        isinstance(decoded_receipt, dict)
-        and isinstance(decoded_receipt.get("statement"), dict)
-        and decoded_receipt["statement"].get("format") == SIGNED_RECEIPT_FORMAT_V3
+        isinstance(statement, dict)
+        and statement.get("format") == SIGNED_RECEIPT_FORMAT_V3
     ):
         from invarlock.captured_verification import verify_captured_receipt
 
@@ -658,29 +670,15 @@ def verify_signed_verification_receipt(
         raise TypeError(
             "native receipt verification requires artifact, schedule and runtime anchors"
         )
-    errors.extend(
-        ["run anchors require a captured receipt"]
-        if expected_run_digests is not None
-        else []
-    )
+    if expected_run_digests is not None:
+        errors.append("run anchors require a captured receipt")
     if not _outside_pack(pack_dir, receipt_path):
         errors.append("verification receipt is inside the evidence pack")
-    try:
-        receipt = _load_receipt(receipt_path)
-    except EvidenceReceiptError as exc:
-        return ReceiptVerification(False, False, None, None, (str(exc),))
-    statement = receipt.get("statement")
     signature = receipt.get("signature")
     signed = isinstance(statement, dict) and isinstance(signature, dict)
     if not signed:
-        message = "signed verification receipt is required"
-        return ReceiptVerification(
-            False,
-            False,
-            None,
-            None,
-            tuple([*errors, message] if require_signed else errors),
-        )
+        errors.append("signed verification receipt is required")
+        return ReceiptVerification(False, False, None, None, tuple(errors))
     assert isinstance(statement, dict) and isinstance(signature, dict)
     expected_statement_fields = {
         "format",
@@ -692,7 +690,7 @@ def verify_signed_verification_receipt(
     if set(statement) != expected_statement_fields:
         errors.append("signed receipt statement fields are invalid")
     receipt_format = statement.get("format")
-    if receipt_format not in {SIGNED_RECEIPT_FORMAT_V1, SIGNED_RECEIPT_FORMAT_V2}:
+    if receipt_format not in (SIGNED_RECEIPT_FORMAT_V1, SIGNED_RECEIPT_FORMAT_V2):
         errors.append("signed receipt format is invalid")
     manifest_claim = statement.get("pack_manifest_digest")
     if (
@@ -739,7 +737,9 @@ def verify_signed_verification_receipt(
             errors.append("signed receipt signature verification failed")
 
     try:
-        pack_request_digest, gguf_request = _pack_request_context(pack_dir)
+        manifest_digest, pack_request_digest, gguf_request = _native_pack_context(
+            pack_dir
+        )
         if gguf_request and expected_request_digest is None:
             errors.append(
                 "independent request anchor is required for llama_cpp evidence"
@@ -761,8 +761,7 @@ def verify_signed_verification_receipt(
         )
         if normalized_request is not None and pack_request_digest != normalized_request:
             errors.append("request anchor does not match the supplied pack request")
-        manifest_digest, expected_anchors = _expected_receipt_anchors(
-            pack_dir=pack_dir,
+        expected_anchors = _expected_receipt_anchors(
             policy_path=policy_path,
             expected_artifact_digests=expected_artifact_digests,
             expected_schedule_digest=expected_schedule_digest,

@@ -9,12 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Signed captured evaluations and their reports warn when a selected JSON
-  answer field requires a newer verifier than the published v0.17.6 build.
-  With `--json`, the warning goes to stderr.
-
-- The default local starter now demonstrates gains, regressions and a slower
-  latency tail. Reports identify the comparison up front and connect findings
+- The review starter demonstrates gains, regressions and a slower latency
+  tail. Reports identify the comparison up front and connect findings
   to filtered cases, local answer differences and a downloadable retest list.
 - Review built-in agreement, group uncertainty, source weighting, repeated
   judge ratings and quality alongside timing. Select cases beyond the HTML
@@ -57,13 +53,96 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `evaluate --init` creates the same 80-pair review with or without `--json`.
+  Use `--example classification` for 40 matching pairs. Validators of setup
+  JSON must accept `review` in `details.example` for the default starter.
+
+- Strict Hugging Face loading rejects GPT-2 checkpoints with attention
+  masks that have no matching tensor in the loaded model. GGUF requests
+  require CPU thread count and both prompt batch sizes.
+
+- Four public examples now use signed imports of recorded observations.
+  Each import has a new request, signature and receipt. The model outputs
+  and policy results are unchanged.
+
 - Speed up mixed-sign variance and rounding error summaries for large
   arrays that support exact block sums.
 
 - Reduce the time to sum gate-weighted expert losses when individual
   products underflow. Totals and averages still round independently.
 
+- Read small evidence files without reserving the entire size limit. If a
+  file grows, reads stay bounded and the original identity checks apply.
+  Extremely large limits can now work for small files without overflowing
+  the requested read size. Comparison records use the same buffer limits
+  with less repeated traversal.
+- Limit case selection memory to the requested IDs, even in large reports.
+  The report formats share publication checks and retain the requested case
+  order within each metric.
+- Compute judge intervals with a running exact sum and collapse complete
+  repetitions once per unit. The pilot example now checks each saved analysis
+  against the fresh signed replay before reporting it. It no longer repeats
+  the full replay to retrieve the same analysis.
+- Reuse the validated pairs and work limits within one captured evaluation.
+  Preflight and execution each load current inputs. Publication checks the
+  serialized evidence again and verification independently rebuilds the
+  comparison from those files.
+- Share native import and worker receipt checks while reading imported
+  evidence again after preflight. When wins and losses differ by at most one,
+  the exact two-sided test returns a probability of one without summing
+  the binomial tails.
+- Validate case-pinned runs once per comparison, evidence load or judge
+  replay. Each operation still checks both runs against the full planned
+  case set, including inputs, expected values and metadata.
+- Use each captured run's canonical bytes for size and digest checks when
+  loading evidence. Verification still checks schemas, record identities,
+  input projections and bindings, then independently replays the comparison.
+- Speed up canonical size checks for long lists of token IDs while preserving
+  the encoded bytes, digests and memory limit.
+- Reduce time and memory use for comparisons with overlapping slices.
+  Metrics in each slice share the paired records and compute the bootstrap
+  seed only when needed. The full policy still counts toward the work budget.
+- Align documentation titles with navigation and give each page type a
+  consistent opening. The assurance notes walk through a verified rejection
+  and explain how to check pairing, uncertainty and the limits of a decision.
+- Show the paired interval from a retained comparison and make the evidence
+  and trust diagrams readable on phones. Clarify which checks run during
+  evaluation, verification and reporting for each evidence type.
+
+### Removed
+
+- Native verification, reporting and acceptance no longer support
+  comparison reports v1 or v2. This ends the v0.13 compatibility commitment.
+  To generate report v3, import the original provider observations and
+  paired records or run a new evaluation.
+
+- `verify_signed_verification_receipt` no longer accepts `require_signed`.
+  Unsigned inputs always return an error explaining the missing signature.
+
+- The K2 frozen-answer and pilot examples now read only v2 bundles. Use
+  the supplied archives directly. The separate upgrade command was removed.
+
+- Client handoffs require `client-review-context-v2`. Use the single
+  `context.example.json` template to specify intended use, exclusions,
+  conditions and the owner’s decision state.
+
 ### Fixed
+
+- Native receipt creation, verification and acceptance reject malformed
+  verdict fields consistently. A successful receipt requires an explicit
+  policy pass.
+
+- When an acceptance envelope contradicts its authenticated receipt, the
+  decision reports the receipt’s technical verdict and rejects the envelope.
+
+- The Inspect AI, OpenAI Evals and LM Evaluation Harness launchers now
+  find their local helpers when run directly from another directory.
+
+- The policy engine example checks that the declared receipt format
+  matches the signed receipt and that the contract is supported.
+
+- Reject MLflow tables where a plural column name causes one column to
+  supply both the predicted answer and its reference.
 
 - Keep small residuals in mixed-sign variance means and in gate-weighted
   expert output totals. Respect caller settings for NumPy arithmetic
@@ -93,10 +172,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   report. The terminal now reserves 0% and 100% group regression rates for
   exact counts.
 
-- Keep the 40-pair `classification` starter for `evaluate --init DIRECTORY --json`
-  so existing setup validators accept its output. Plain `--init` creates
-  the 80-pair review. Use `--example review` to select it in either mode.
-
 - Captured preflight now checks the original inputs and projection settings
   for each pair. It rejects mismatches before scoring, even when both
   projections selected the same text.
@@ -120,7 +195,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Keep credit for matching JSON fields when another answer field contains
   an unpaired Unicode surrogate. Previously this stopped the comparison.
-  Upgrade v0.17.6 verifiers before replaying packs that use this behavior.
 
 - Reject masked entries in diagnostic inputs. Previously, the values stored
   under a NumPy mask could change an observation.
@@ -176,47 +250,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Correct two documentation examples that showed a passing loss ratio
   despite an interval wider than the policy allows. The decision rule
   itself is unchanged.
-
-### Changed
-
-- Read small evidence files without reserving the entire size limit. If a
-  file grows, reads stay bounded and the original identity checks apply.
-  Extremely large limits can now work for small files without overflowing
-  the requested read size. Comparison records use the same buffer limits
-  with less repeated traversal.
-- Limit case selection memory to the requested IDs, even in large reports.
-  The report formats share publication checks and retain the requested case
-  order within each metric.
-- Compute judge intervals with a running exact sum and collapse complete
-  repetitions once per unit. The pilot example now checks each saved analysis
-  against the fresh signed replay before reporting it. It no longer repeats
-  the full replay to retrieve the same analysis.
-- Reuse the validated pairs and work limits within one captured evaluation.
-  Preflight and execution each load current inputs. Publication checks the
-  serialized evidence again and verification independently rebuilds the
-  comparison from those files.
-- Share native import and worker receipt checks while reading imported
-  evidence again after preflight. Both exact-match interval methods now
-  share the same bounds calculation and retain their own correlation rules.
-  When wins and losses differ by at most one, the exact two-sided test
-  returns a probability of one without summing the binomial tails.
-- Validate case-pinned runs once per comparison, evidence load or judge
-  replay. Each operation still checks both runs against the full planned
-  case set, including inputs, expected values and metadata.
-- Use each captured run's canonical bytes for size and digest checks when
-  loading evidence. Verification still checks schemas, record identities,
-  input projections and bindings, then independently replays the comparison.
-- Speed up canonical size checks for long lists of token IDs while preserving
-  the encoded bytes, digests and memory limit.
-- Reduce time and memory use for comparisons with overlapping slices.
-  Metrics in each slice share the paired records and compute the bootstrap
-  seed only when needed. The full policy still counts toward the work budget.
-- Align documentation titles with navigation and give each page type a
-  consistent opening. The assurance notes walk through a verified rejection
-  and explain how to check pairing, uncertainty and the limits of a decision.
-- Show the paired interval from a retained comparison and make the evidence
-  and trust diagrams readable on phones. Clarify which checks run during
-  evaluation, verification and reporting for each evidence type.
 
 ## [0.17.6] - 2026-12-13
 

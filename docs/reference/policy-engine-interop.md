@@ -96,8 +96,11 @@ the recipient's control.
 The example does not enforce every field of the full recipient policy. It omits
 receipt-authenticated evidence age, clock-skew allowance, the receipt trust-profile
 pin, countersigning restrictions, and duplicate-free, exactly-one signer lookup.
-It compares the verdict and signer fields between receipt and predicate.
-The full verifier also checks artifact, schedule, policy and contract bindings.
+The converter checks that the declared receipt matches the signed receipt
+format, verdict and signer. Both engines require native pack v1, comparison
+report v3 and contract label `0.15.0`. Adding a retired version to the
+recipient allowlist cannot enable it. The full verifier also checks artifact,
+schedule and policy bindings.
 Passing the example therefore does not establish full recipient acceptance.
 
 Use the [acceptance-attestation verifier](acceptance-attestations.md) for the

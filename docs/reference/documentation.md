@@ -210,9 +210,9 @@ experiment logs out of public references.
 
 Use the [matching source for each wheel](../user-guide/getting-started.md#matching-wheels-and-examples).
 Released wheels use the installed version's tag archive. Local wheels use
-their exact build checkout. Keep version selection in one place. Preserve
-contract versions, dependency constraints, historical evidence provenance
-and the v0.13 compatibility commitment.
+their exact build checkout. Keep version selection in one place. Document
+[supported formats](compatibility.md), dependency constraints and the origin
+of recorded observations used in examples.
 
 ## Links and versioned contracts
 

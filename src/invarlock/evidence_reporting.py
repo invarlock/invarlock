@@ -23,8 +23,6 @@ from invarlock.core.scorer_extension import (
 from invarlock.evidence_explanation import core_policy_checks
 from invarlock.evidence_pack_contract import (
     COMPARISON_REPORT_FORMAT,
-    COMPARISON_REPORT_FORMATS,
-    LEGACY_COMPARISON_REPORT_FORMAT,
     EvidencePackError,
     canonical_json_bytes,
     evidence_observation_errors,
@@ -37,7 +35,7 @@ from invarlock.evidence_pack_json import (
 )
 from invarlock.evidence_pack_snapshot import PackSnapshot
 from invarlock.paired_exact_match import (
-    PAIRED_CONFIDENCE_INTERVAL_METHODS,
+    PAIRED_CONFIDENCE_INTERVAL_METHOD,
     PairedExactMatchError,
     paired_exact_match_statistics,
 )
@@ -575,15 +573,8 @@ def _validate_paired_binary(
     subject = [True] * both_pass + [False] * regressions
     baseline += [False] * improvements + [False] * both_fail
     subject += [True] * improvements + [False] * both_fail
-    method = uncertainty.get("method")
-    if method not in PAIRED_CONFIDENCE_INTERVAL_METHODS:
-        raise EvidenceReportError("canonical report uncertainty method is invalid")
     try:
-        replayed = paired_exact_match_statistics(
-            baseline,
-            subject,
-            confidence_interval_method=cast(str, method),
-        )
+        replayed = paired_exact_match_statistics(baseline, subject)
     except PairedExactMatchError as exc:
         raise EvidenceReportError(
             f"canonical report paired_binary cannot be replayed: {exc}"
@@ -783,10 +774,11 @@ def _validate_side_accuracy(
 
 def _comparison_report_shape(
     report: dict[str, Any],
-) -> tuple[str, str, int, dict[str, float], dict[str, Any], str, float, float]:
-    report_format = report.get("format")
-    if report_format not in COMPARISON_REPORT_FORMATS:
-        raise EvidenceReportError("canonical comparison report format is invalid")
+) -> tuple[str, int, dict[str, float], dict[str, Any], str, float, float]:
+    if report.get("format") != COMPARISON_REPORT_FORMAT:
+        raise EvidenceReportError(
+            f"canonical comparison report format is invalid, expected {COMPARISON_REPORT_FORMAT}"
+        )
     expected = {
         "format",
         "comparison_id",
@@ -808,12 +800,8 @@ def _comparison_report_shape(
         expected.update({"scorer_extension", "scorer_replay"})
     if "sample_qualification" in report:
         expected.add("sample_qualification")
-    if report_format == COMPARISON_REPORT_FORMAT and "side_accuracy" in report:
+    if "side_accuracy" in report:
         expected.add("side_accuracy")
-    elif "side_accuracy" in report:
-        raise EvidenceReportError(
-            "canonical report side_accuracy requires comparison-report-v3"
-        )
     if set(report) != expected:
         raise EvidenceReportError("canonical comparison report fields are invalid")
     for field in ("comparison_id", "metric", "policy_digest"):
@@ -879,7 +867,6 @@ def _comparison_report_shape(
     if report.get("verdict") not in {"pass", "fail"}:
         raise EvidenceReportError("canonical report verdict is invalid")
     return (
-        report_format,
         metric,
         count,
         side_means,
@@ -891,7 +878,7 @@ def _comparison_report_shape(
 
 
 def _comparison_uncertainty(
-    report: dict[str, Any], *, metric: str, report_format: str
+    report: dict[str, Any], *, metric: str
 ) -> tuple[dict[str, Any], float, float]:
     uncertainty = report.get("uncertainty")
     if not isinstance(uncertainty, dict):
@@ -905,12 +892,7 @@ def _comparison_uncertainty(
             "upper",
         }:
             raise EvidenceReportError("canonical report uncertainty is invalid")
-        expected_method = (
-            "newcombe_hybrid_score_paired_v1"
-            if report_format == LEGACY_COMPARISON_REPORT_FORMAT
-            else "newcombe_hybrid_score_paired_v2"
-        )
-        if uncertainty.get("method") != expected_method:
+        if uncertainty.get("method") != PAIRED_CONFIDENCE_INTERVAL_METHOD:
             raise EvidenceReportError("canonical report uncertainty method is invalid")
         if uncertainty.get("scope") != "paired_binary_outcomes":
             raise EvidenceReportError("canonical report uncertainty scope is invalid")
@@ -1040,7 +1022,6 @@ def _comparison_acceptance(
 
 def _closed_comparison_report(report: dict[str, Any]) -> dict[str, Any]:
     (
-        report_format,
         metric,
         count,
         side_means,
@@ -1049,9 +1030,7 @@ def _closed_comparison_report(report: dict[str, Any]) -> dict[str, Any]:
         comparison_value,
         limit,
     ) = _comparison_report_shape(report)
-    uncertainty, lower, upper = _comparison_uncertainty(
-        report, metric=metric, report_format=report_format
-    )
+    uncertainty, lower, upper = _comparison_uncertainty(report, metric=metric)
     passed = _comparison_acceptance(
         report,
         metric=metric,

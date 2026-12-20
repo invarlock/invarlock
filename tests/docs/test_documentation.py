@@ -232,7 +232,32 @@ def test_readme_leads_with_a_runnable_workflow_and_scoped_capabilities() -> None
     )
     assert "without rerunning the original model" in boundary
     assert "recipient's current policy" in boundary
-    assert "v0.13 evidence and receipts remain verifiable and ingestible" in boundary
+    assert "comparison-report-v3" in boundary
+    assert "docs/reference/compatibility.md" in boundary
+
+
+def test_native_verification_guide_tracks_accepted_formats_and_regeneration() -> None:
+    from invarlock.evidence_pack_contract import (
+        COMPARISON_REPORT_FORMAT,
+        EVIDENCE_PACK_FORMAT,
+    )
+    from invarlock.evidence_receipt import (
+        SIGNED_RECEIPT_FORMAT_V1,
+        SIGNED_RECEIPT_FORMAT_V2,
+    )
+
+    guide = _read("docs/reference/compatibility.md")
+    for identifier in (
+        EVIDENCE_PACK_FORMAT,
+        COMPARISON_REPORT_FORMAT,
+        SIGNED_RECEIPT_FORMAT_V1,
+        SIGNED_RECEIPT_FORMAT_V2,
+    ):
+        assert identifier in guide
+    assert "--expected-request-digest" in guide
+    assert "../user-guide/evaluation-request.md#import-mode" in guide
+    assert "invarlock/comparison-report-v1" not in _read("docs/reference/contracts.md")
+    assert "invarlock/comparison-report-v2" not in _read("docs/reference/contracts.md")
 
 
 def test_readme_first_run_commands_track_checked_in_surfaces() -> None:
@@ -369,7 +394,7 @@ def test_runtime_and_report_references_track_current_closed_contracts() -> None:
         assert fragment in gguf_guide
 
     contracts = _read("docs/reference/contracts.md")
-    assert "The v3 comparison report is the current writer format" in contracts
+    assert "invarlock/comparison-report-v3" in contracts
     assert "| Behavioral schedule | `format_version`, `task`," in contracts
     assert "`minimum_side_accuracy`" in contracts
 
@@ -564,7 +589,6 @@ def test_workflow_diagram_tracks_current_transactions() -> None:
     guide = _read("docs/user-guide/schedule-and-policy.md")
     assert "../assets/user-guide-pairing-contract.svg" in guide
     for field in (
-        "newcombe_hybrid_score_paired_v1",
         "newcombe_hybrid_score_paired_v2",
         "delta_min_pp",
         "minimum_record_count",
@@ -754,8 +778,6 @@ def test_complete_docs_cover_current_assurance_and_claim_limits() -> None:
         "execution attestation",
         "representative",
         "paired-records-v1",
-        "comparison-report-v1",
-        "comparison-report-v2",
         "comparison-report-v3",
         "runtime-side-report-v1",
         "minimum_record_count",
@@ -872,44 +894,21 @@ def test_operational_guides_pin_current_failure_publication_and_release_paths() 
         assert fragment in security
 
 
-def test_v0160_release_changelog_is_a_product_synthesis() -> None:
+def test_changelog_has_one_section_per_kind_of_unreleased_change() -> None:
     changelog = _read("CHANGELOG.md")
-    unreleased, current = changelog.split("## [0.16.0]", maxsplit=1)
-    current_release, remainder = current.split("## [0.15.0]", maxsplit=1)
-    for phrase in (
-        "Three built-in scorers",
-        "Bounded judging",
-        "hosted-service",
-        "evaluate",
-        "verify",
-        "report",
-    ):
-        assert phrase in current_release
-    for heading in ("### Added", "### Changed", "### Removed", "### Fixed"):
-        assert heading in current_release
-    release, remainder = remainder.split("## [0.14.0]", maxsplit=1)
-    previous_release = remainder.split("## [0.13.0]", maxsplit=1)[0]
-    normalized = " ".join(release.split())
-    previous_normalized = " ".join(previous_release.split())
-    assert "independently replayable deployment evidence" not in unreleased
-    assert "independently replayable deployment evidence" in normalized
-    assert "Comparison-report v3" in normalized
-    assert "minimum-side accuracy" in normalized
-    assert "BF16, GGUF, QAT, and OCI" in normalized
-    assert "clean-consumer candidate-wheel replay" in normalized
-    assert "SPDX 3.0.1 AI observation" in normalized
-    assert "without expanding core contracts" in normalized
-    assert "evaluator-neutral qualification" not in unreleased
-    assert "evaluator-neutral qualification" in previous_normalized
-    assert "recipient-controlled acceptance handoff" in previous_normalized
-    assert "observation-only" in previous_normalized
-    assert "canonical in-toto/DSSE acceptance envelope" in previous_normalized
-    assert "OPA/Rego and CUE" in previous_normalized
-    assert "clean-checkout v0.13 compatibility corpus" in previous_normalized
-    for heading in ("### Added", "### Changed", "### Removed", "### Fixed"):
-        assert heading in unreleased
-        assert heading in release
-        assert heading in previous_release
+    sections = re.split(r"^## \[([^\]]+)\].*$", changelog, flags=re.MULTILINE)
+    assert sections[1] == "Unreleased"
+    assert re.fullmatch(r"\d+\.\d+\.\d+", sections[3])
+    headings = re.findall(r"^### (.+)$", sections[2], flags=re.MULTILINE)
+    assert len(headings) == len(set(headings))
+    assert set(headings) <= {
+        "Added",
+        "Changed",
+        "Deprecated",
+        "Removed",
+        "Fixed",
+        "Security",
+    }
 
 
 def test_evaluator_docs_preserve_qualification_and_integration_depth() -> None:

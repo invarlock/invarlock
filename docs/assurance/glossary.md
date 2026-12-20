@@ -55,7 +55,7 @@ manifest digest and the required trust inputs. The label alone is insufficient.
 
 **Comparison report** records the scores, interval, policy checks and decision.
 Native `invarlock/comparison-report-v3` supports sample qualification and an
-optional exact-match accuracy floor. Replay retains v1 and v2 semantics.
+optional exact-match accuracy floor.
 Captured evidence uses `invarlock/multi-metric-comparison-v1`.
 
 **Captured comparison** pairs retained evaluator records. The
@@ -175,7 +175,7 @@ the upper end of a paired bootstrap ratio interval. Deterministic extensions
 use the lower end of a paired bootstrap delta interval.
 
 **Sample qualification** combines a minimum pair count and a maximum interval
-width in native v2 and v3 comparison reports. A v3 exact-match policy may
+width in native comparison reports. An exact-match policy may
 also set a separate minimum accuracy for both sides.
 
 **Slice** is a group specified in the captured policy using metadata.

@@ -1,14 +1,14 @@
 {
   "archive": {
     "path": "reference.zip",
-    "sha256": "44966ad7be58b0f0ebe8ca3054cd92c9321ff366c4801e53032005eef60d2d58",
-    "size_bytes": 1497222
+    "sha256": "88c724ce2278cad3820e66b83d12abf15faf32bd95fbfac9dff174e221e772fe",
+    "size_bytes": 1497364
   },
   "corrected_completed_trials": 480,
   "corrected_source_commit": "351cbc8c242a477e6c6f733b6a293f88018238bd",
   "final_plans": "not_activated",
-  "format": "invarlock/judge-pilot-reference-archive-v1",
+  "format": "invarlock/judge-pilot-reference-archive-v2",
   "historical_completed_trials": 430,
   "human_review": "pending",
-  "reference_manifest_sha256": "2915ccd99540f75967672bd7127e83b8903b771b8906a1b064d0580034c6097c"
+  "reference_manifest_sha256": "8c69f3bea82961c9ed51568b43ed3e391cfa6e1bba9ca384b372babf2c94410d"
 }

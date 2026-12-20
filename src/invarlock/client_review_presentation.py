@@ -737,8 +737,6 @@ class _ClientContent:
     metrics: list[tuple[int, MetricView]]
     more: str
     conditions: _Rows
-    structured: bool
-    state: str
     owner_detail: _Rows
     facts: dict[str, str]
     essentials: _Rows
@@ -798,8 +796,16 @@ def brief(
     # Put trust, blockers and requirements before unbounded authored narrative.
     essentials = tuple((k, v) for k, v in facts if k != "Evidence limit")
 
-    fact_map = dict(essentials + view.owner_facts)
-    scoped = tuple(
+    owner = dict(view.owner_facts)
+    required = {
+        "Owner decision state",
+        "Intended use",
+        "Excluded uses",
+        "Decision conditions",
+    }
+    if not review.decision_state or not required <= owner.keys():
+        raise ValueError("a client brief requires explicit owner state and scope")
+    conditions = tuple(
         (k, v)
         for k, v in view.owner_facts
         if k
@@ -810,14 +816,10 @@ def brief(
             "Owner next action",
         }
     )
-    # Legacy prose may contain the only restrictions. Preserve it in the open.
-    conditions = scoped or review.context
-    extras = review.context if scoped else ()
-    state = fact_map.get("Owner decision state", "No structured decision supplied.")
     owner_detail = (
-        ("Owner decision state", state),
+        ("Owner decision state", owner["Owner decision state"]),
         ("Recommendation", review.recommendation),
-    ) + extras
+    ) + review.context
     subject_keys = {k for k, _ in view.subjects}
     deferred = tuple(
         (k, v)
@@ -831,10 +833,8 @@ def brief(
         metrics=metrics,
         more=more,
         conditions=conditions,
-        structured=bool(scoped),
-        state=state,
         owner_detail=owner_detail,
-        facts=fact_map,
+        facts=dict(essentials) | owner,
         essentials=essentials,
         deferred=deferred,
         limits=limits,
@@ -854,8 +854,7 @@ def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -
     clean = markdown_text
     # Keep unbounded commentary and exceptions behind the recorded checks and scope.
     lead_with_owner = (
-        content.structured
-        and len(review.decision) <= 160
+        len(review.decision) <= 160
         and len(review.next_action) <= 160
         and not is_owner_exception(review.decision_state, view.decision)
     )
@@ -1049,9 +1048,11 @@ def _client_html(
 
     if not use_headline:
         conditions = (("Owner decision", review.decision),) + conditions
-    if is_exception or not content.structured:
-        conditions = (("Decision status", content.state),) + conditions
-    elif review.decision_state:
+    if is_exception:
+        conditions = (
+            ("Decision status", content.facts["Owner decision state"]),
+        ) + conditions
+    else:
         conditions = tuple(
             ("Owner scope", f"{review.decision_state.capitalize()} · {v}")
             if k == "Intended use"
@@ -1162,14 +1163,13 @@ def _client_html(
     action = (
         f'<div class="action"><strong>Next action</strong>{e(review.next_action)}</div>'
     )
-    # A long decision, an exception or unstructured conditions may be the
-    # only place that describes what the owner actually authorized.
+    # Keep long decisions and exceptions ahead of the next action.
     heading = (
         f'<h1>{e(title)}</h1><div class="subhead"><span>{e(subtitle)}</span>'
         f"<span>{e(review.byline)}</span></div>"
     )
     follow_up = entries(conditions)
-    if use_headline and content.structured:
+    if use_headline:
         heading = f'<div class="decision"><div>{heading}</div>{action}</div>'
     else:
         follow_up += action

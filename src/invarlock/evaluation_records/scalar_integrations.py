@@ -52,7 +52,10 @@ from invarlock.evaluation_record_contracts.contracts import (
     MAX_RECORDS,
     EvaluationRecordsError,
 )
-from invarlock.evaluation_records.capture_facts import merge_capture_scores
+from invarlock.evaluation_records.capture_facts import (
+    capture_tags,
+    merge_capture_scores,
+)
 
 EVALUATORS = (
     "deepeval",
@@ -370,11 +373,7 @@ def export_records(evaluator: str, results: object) -> list[dict[str, Any]]:
             "expected": expected,
             "output": output,
             "scores": scores,
-            "metadata": {
-                key: value
-                for key, value in metadata.items()
-                if isinstance(value, str) and not key.startswith("invarlock_")
-            },
+            "metadata": capture_tags(metadata),
             "error": error,
             "context": {"upstream_record": entry},
         }

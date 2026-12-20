@@ -1380,10 +1380,15 @@ def test_model_inputs_direct_script_bootstraps_the_repository(
     assert "--benchmark-source" not in completed.stdout
 
 
-def test_model_inputs_do_not_mask_an_unrelated_import_failure(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    "missing",
+    ["unrelated_dependency", "examples.integrations.evaluator_transaction.corpora"],
+)
+def test_model_inputs_propagate_import_failure_without_retry(
+    monkeypatch: pytest.MonkeyPatch, missing: str
 ) -> None:
     real_import = builtins.__import__
+    attempts = 0
 
     def reject_corpus_import(
         name: str,
@@ -1392,17 +1397,18 @@ def test_model_inputs_do_not_mask_an_unrelated_import_failure(
         fromlist: tuple[str, ...] = (),
         level: int = 0,
     ) -> object:
+        nonlocal attempts
         if name == "examples.integrations.evaluator_transaction.corpora":
-            raise ModuleNotFoundError(
-                "No module named 'unrelated_dependency'",
-                name="unrelated_dependency",
-            )
+            attempts += 1
+            raise ModuleNotFoundError(f"No module named '{missing}'", name=missing)
         return real_import(name, globals, locals, fromlist, level)
 
     monkeypatch.setattr(builtins, "__import__", reject_corpus_import)
 
-    with pytest.raises(ModuleNotFoundError, match="unrelated_dependency"):
+    with pytest.raises(ModuleNotFoundError) as exc:
         _model_inputs_module()
+    assert exc.value.name == missing
+    assert attempts == 1
 
 
 def test_model_input_download_accepts_only_the_pinned_bytes(
@@ -1742,62 +1748,26 @@ def test_model_input_authoring_rejects_existing_workspace_and_unsafe_targets(
         module.prepare(tmp_path / "oversize", "sha256:" + "b" * 64)
 
 
+@pytest.mark.parametrize(
+    "profile", [None, "quick", "deployment", "flagship", "portability"]
+)
 def test_model_input_main_resolves_workspace_and_dispatches(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, profile: str | None
 ) -> None:
     module = _model_inputs_module()
     workspace = tmp_path / "parent/../prepared"
     image = "sha256:" + "c" * 64
-    observed: list[tuple[Path, str]] = []
-    real_prepare = module.prepare
-    monkeypatch.setattr(
-        module.argparse.ArgumentParser,
-        "parse_args",
-        lambda _parser: module.argparse.Namespace(
-            workspace=workspace, runtime_image=image
-        ),
-    )
-    monkeypatch.setattr(
-        module,
-        "prepare",
-        lambda root, runtime_image: observed.append((root, runtime_image)),
-    )
-
-    assert module.main() == 0
-    assert observed == [(workspace.expanduser().resolve(), image)]
-
-    missing = tmp_path / "missing-workspace"
-    linked = tmp_path / "linked-workspace"
-    linked.symlink_to(missing, target_is_directory=True)
-    monkeypatch.setattr(
-        module.argparse.ArgumentParser,
-        "parse_args",
-        lambda _parser: module.argparse.Namespace(
-            workspace=linked, runtime_image=image
-        ),
-    )
-    monkeypatch.setattr(module, "prepare", real_prepare)
-    with pytest.raises(RuntimeError, match="prepared workspace must be new"):
-        module.main()
-    assert not missing.exists()
-
-
-def test_model_input_main_forwards_the_flagship_profile(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    module = _model_inputs_module()
-    workspace = tmp_path / "parent/../prepared"
-    image = "sha256:" + "d" * 64
     observed: list[tuple[Path, str, str]] = []
-    monkeypatch.setattr(
-        module.argparse.ArgumentParser,
-        "parse_args",
-        lambda _parser: module.argparse.Namespace(
-            workspace=workspace,
-            runtime_image=image,
-            corpus_profile="flagship",
-        ),
-    )
+    arguments = [
+        str(MODEL_INPUTS),
+        "--workspace",
+        str(workspace),
+        "--runtime-image",
+        image,
+    ]
+    if profile:
+        arguments.extend(["--corpus-profile", profile])
+    monkeypatch.setattr(sys, "argv", arguments)
     monkeypatch.setattr(
         module,
         "prepare",
@@ -1807,7 +1777,30 @@ def test_model_input_main_forwards_the_flagship_profile(
     )
 
     assert module.main() == 0
-    assert observed == [(workspace.expanduser().resolve(), image, "flagship")]
+    assert observed == [(workspace.expanduser().resolve(), image, profile or "quick")]
+
+
+def test_model_input_main_rejects_linked_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = _model_inputs_module()
+    missing = tmp_path / "missing-workspace"
+    linked = tmp_path / "linked-workspace"
+    linked.symlink_to(missing, target_is_directory=True)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            str(MODEL_INPUTS),
+            "--workspace",
+            str(linked),
+            "--runtime-image",
+            "sha256:" + "a" * 64,
+        ],
+    )
+    with pytest.raises(RuntimeError, match="prepared workspace must be new"):
+        module.main()
+    assert not missing.exists()
 
 
 def test_completed_outputs_require_passing_report_and_receipt(tmp_path: Path) -> None:

@@ -374,8 +374,8 @@ image, backend, device and compute capability.
 
 Evidence format versions are independent of package versions. A breaking
 change to an artifact's interpretation requires a new format identifier
-and explicit reader support. See the [compatibility covenant](compatibility.md)
-for retained v0.13 records.
+and explicit reader support. Check [supported formats](compatibility.md)
+against the candidate wheel, including rejection of retired reports.
 
 ## What a release build establishes<span id="reproducibility-boundaries"></span>
 

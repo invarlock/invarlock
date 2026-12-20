@@ -114,8 +114,7 @@ identities, schedule, policy, runtime digests and paired records. Repeating
 the same inputs can produce the same ID. Use a separate attempt ID when
 tracking retries.
 
-New comparisons use `invarlock/comparison-report-v3`. Verification uses
-the original calculation for a v1 or v2 report. See
+Evaluation and verification use `invarlock/comparison-report-v3`. See
 [decision rules and calculations](../assurance/decision-semantics.md).
 
 ## 4. Publish once
@@ -144,7 +143,8 @@ digest. The verifier needs its own identity and signing key.
 
 A completed native verification writes a signed receipt outside the pack.
 It can record an intact comparison that failed policy, or an integrity
-failure. A structural error can prevent receipt creation altogether.
+failure. An unsupported pack or report format stops verification before
+receipt creation.
 Check the command status and the receipt contents separately.
 
 Receipt and report files are written in private staging, synchronized, and

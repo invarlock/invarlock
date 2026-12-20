@@ -527,7 +527,7 @@ def test_prepare_copies_model_pins_and_complete_schedule(modules, monkeypatch, c
             "subject": {"artifact_digest": "b", "tokenizer_digest": "tokenizer-b"},
         },
         "source_implementations": {"source": "pinned"},
-        "configuration": {"seed": 0, "device": "mps"},
+        "configuration": {"seed": 0, "device": "mps", "timeout_seconds": 3600},
     }
     common.write(retained_path, retained)
     monkeypatch.setattr(
@@ -536,7 +536,16 @@ def test_prepare_copies_model_pins_and_complete_schedule(modules, monkeypatch, c
     prepared = modules.prepare.prepare(squad, "sentinel", "cpu")
     assert prepared["models"] == retained["models"]
     assert prepared["source_implementations"] == retained["source_implementations"]
-    assert prepared["configuration"]["device"] == "cpu"
+    assert prepared["configuration"] == {
+        "seed": 0,
+        "device": "cpu",
+        "max_length": 1024,
+        "max_new_tokens": 32,
+    }
+    metric = prepared["acceptance"]["normalized_nll"]["metrics"][0]
+    assert metric["configuration"]["configuration_digest"] == common.digest(
+        prepared["configuration"]
+    )
     assert prepared["limits"] == {"max_requests": 16, "max_seconds": 21600}
     assert set(prepared["versions"]) == set(prepared["evaluators"])
 

@@ -82,7 +82,7 @@ and suggested examples help explain the result.
 | Deterministic extension | The lower bound on the change in percentage points must meet the pinned scorer policy. Check that the authorized scorer reproduced scores in `[0, 1]` twice. Higher is better. |
 
 - [ ] Check the metric, interval method and threshold against the approved
-      policy. For historical reports, use the original method and format.
+      policy and confirm the report uses `invarlock/comparison-report-v3`.
 - [ ] If sample qualification is present, check the minimum count, maximum
       width and their units. Both must pass. For exact match, any separate
       accuracy floor (`minimum_side_accuracy`) applies to **both** sides.

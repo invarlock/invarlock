@@ -96,7 +96,7 @@ Choose the suite that matches your change.
 | --- | --- |
 | `make test-integration` | Integration tests under `tests/integration/` |
 | `make runtime-test` | Diagnostics, runtime, runtime providers and judge measurements |
-| `make compatibility-test` | The permanent v0.13 verification corpus |
+| `make release-retained-evidence-compatibility` | Replay the published native comparisons and signed evaluator transactions |
 
 Useful trust and release checks include:
 

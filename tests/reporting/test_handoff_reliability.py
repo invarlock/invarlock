@@ -15,7 +15,7 @@ from invarlock.report_presentation import (
     ReportView,
 )
 from invarlock.report_reading import range_reading, suggested_action
-from tests.reporting.handoff import REFERENCE, context
+from tests.reporting.handoff import REFERENCE, context, pending_review
 from tests.reporting.test_report_reading import metric
 
 
@@ -63,14 +63,8 @@ def test_all_blockers_precede_passes_and_keep_original_ids(reverse):
         for i in range(8)
     ]
     metrics = tuple(blockers + passes if reverse else passes + blockers)
-    view = ReportView(
-        "Review",
-        "combined",
-        "fail",
-        "summary",
-        metrics,
-        (),
-        review=AuthoredReview("Legacy", "Owner", (), "Review", "Pending", (), "Review"),
+    view = pending_review(
+        ReportView("Review", "combined", "fail", "summary", metrics, ())
     )
     for html in (True, False):
         text = brief(view, digest="sha256:abc", html=html)
@@ -128,15 +122,7 @@ def test_owner_exception_heading_uses_decision_and_policy(
         else REFERENCE
     )
     rationale = "An exception was proposed for a limited evaluation."
-    ctx = context(
-        tmp_path,
-        format="invarlock/client-review-context-v2",
-        intended_use="Internal evaluation",
-        excluded_uses="Customer traffic",
-        decision_conditions="Keep the recorded result.",
-        decision_state=state,
-        exception_rationale=rationale,
-    )
+    ctx = context(tmp_path, decision_state=state, exception_rationale=rationale)
     output = tmp_path / "review"
     build_client_review(reference / "evidence", context_path=ctx, output=output)
     expected = (
@@ -165,7 +151,6 @@ def test_owner_exception_heading_uses_decision_and_policy(
 def test_structured_exception_and_generated_facts(tmp_path):
     ctx = context(
         tmp_path,
-        format="invarlock/client-review-context-v2",
         intended_use="Internal evaluation",
         excluded_uses="No customer traffic",
         decision_conditions="Approval expires after internal exercise",
@@ -197,6 +182,8 @@ def test_structured_exception_and_generated_facts(tmp_path):
     [
         {},
         {"decision_state": "made-up"},
+        {"decision_state": "exception"},
+        {"decision_state": "conditional"},
         {"recipient_verification": "accepted"},
         {"exception_rationale": ""},
     ],
@@ -204,14 +191,7 @@ def test_structured_exception_and_generated_facts(tmp_path):
 def test_structured_invalid_or_unacknowledged_acceptance_fails(tmp_path, change):
     from invarlock.client_review import ClientReviewError
 
-    values = {
-        "format": "invarlock/client-review-context-v2",
-        "intended_use": "Internal",
-        "excluded_uses": "External",
-        "decision_conditions": "Review first",
-        "decision_state": "accepted",
-    }
-    values.update(change)
+    values = {"decision_state": "accepted", **change}
     with pytest.raises(ClientReviewError):
         build_client_review(
             REFERENCE / "evidence",
@@ -227,14 +207,7 @@ def test_pending_structured_decision_preserves_failed_policy_without_an_exceptio
     output = tmp_path / "pending"
     build_client_review(
         REFERENCE / "evidence",
-        context_path=context(
-            tmp_path,
-            format="invarlock/client-review-context-v2",
-            intended_use="Internal evaluation",
-            excluded_uses="Customer traffic",
-            decision_conditions="Review failed requirements first",
-            decision_state="pending",
-        ),
+        context_path=context(tmp_path),
         output=output,
     )
     text = " ".join(visible((output / "brief.html").read_text()).split())
@@ -314,8 +287,32 @@ def test_recorded_case_categories_use_retained_scores_and_canonical_missingness(
     assert "Record ID 3: a retained result is missing" in text
 
 
-def test_legacy_context_does_not_turn_free_text_into_an_owner_state(tmp_path):
-    output = tmp_path / "legacy"
+@pytest.mark.parametrize("state", ["", "pending"])
+def test_brief_requires_owner_state_and_scope_before_rendering(state):
+    view = ReportView(
+        "Review",
+        "combined",
+        "fail",
+        "summary",
+        (),
+        (),
+        review=AuthoredReview(
+            "Review",
+            "Owner",
+            (),
+            "Review",
+            "Approved",
+            (),
+            "Review",
+            decision_state=state,
+        ),
+    )
+    with pytest.raises(ValueError, match="owner state and scope"):
+        brief(view, digest="sha256:abc", html=True)
+
+
+def test_review_prose_does_not_override_explicit_owner_state(tmp_path):
+    output = tmp_path / "handoff"
     build_client_review(
         REFERENCE / "evidence",
         context_path=context(tmp_path, decision="Approved by owner."),
@@ -323,7 +320,7 @@ def test_legacy_context_does_not_turn_free_text_into_an_owner_state(tmp_path):
     )
     for suffix in ("html", "md"):
         text = (output / f"technical-report.{suffix}").read_text()
-        assert "Legacy unstructured commentary" in text
+        assert "Recorded as pending. Authored statement" in text
         assert "Approved by owner." not in text
         assert text.index("Findings to review") < text.index(
             "Owner scope and conditions"

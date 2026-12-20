@@ -405,20 +405,6 @@ unpaired Unicode surrogate such as `"\ud83d"`, the answer scores 0.5 for
 those two fields. A missing answer field also earns no credit for that
 field. If the answer cannot be parsed as JSON, it scores zero overall.
 
-**Verifier compatibility.**<span id="verifier-compatibility"></span>
-The published v0.17.6 verifier cannot replay the
-`json_fields` example with the unpaired surrogate above. `verify` exits
-`2` (`verification_internal_error`) without an integrity result, policy
-verdict or receipt. Upgrade the verifier and rerun `verify` on the unchanged
-pack with the original trust inputs and a new receipt path. Authenticating
-an existing receipt does not repeat scoring.
-
-The warning applies to a selected field on either side of a scored pair.
-A valid surrogate pair, a literal backslash followed by text, an unselected
-field or an unavailable pair does not trigger it. An answer that fails to
-parse as JSON scores zero on both versions. Preflight does not inspect
-answers for this condition.
-
 Supply valid JSON references with every selected field present and encodable
 as UTF-8. Check references before evaluation. When a field is absent from the
 answer, the scorer skips the value comparison and can leave an encoding

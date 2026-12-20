@@ -187,6 +187,47 @@ def test_invalid_context_fails_without_output(tmp_path, change):
     assert not (tmp_path / "handoff").exists()
 
 
+@pytest.mark.parametrize(
+    "missing",
+    ["intended_use", "excluded_uses", "decision_conditions", "decision_state"],
+)
+def test_review_requires_explicit_scope_and_decision_even_with_prose(tmp_path, missing):
+    path = context(tmp_path, decision="Approved by owner.")
+    value = json.loads(path.read_bytes())
+    del value[missing]
+    path.write_text(json.dumps(value))
+    output = tmp_path / "handoff"
+    with pytest.raises(ClientReviewError, match="missing or unsupported fields"):
+        build_client_review(REFERENCE / "evidence", context_path=path, output=output)
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("include_scope", [False, True])
+def test_v1_cannot_supply_an_owner_decision(tmp_path, include_scope):
+    path = context(
+        tmp_path,
+        format="invarlock/client-review-context-v1",
+        decision="Approved by owner.",
+        context=[["Intended use", "Internal evaluation only"]],
+    )
+    if not include_scope:
+        value = json.loads(path.read_bytes())
+        for key in (
+            "intended_use",
+            "excluded_uses",
+            "decision_conditions",
+            "decision_state",
+        ):
+            del value[key]
+        path.write_text(json.dumps(value))
+    output = tmp_path / "handoff"
+    with pytest.raises(
+        ClientReviewError, match="unsupported review context format.*context-v2"
+    ):
+        build_client_review(REFERENCE / "evidence", context_path=path, output=output)
+    assert not output.exists()
+
+
 def test_wrong_receipt_is_not_presented_as_related(tmp_path):
     receipt = json.loads((REFERENCE / "verification.receipt.json").read_text())
     receipt["statement"]["pack_manifest_digest"] = "sha256:" + "0" * 64

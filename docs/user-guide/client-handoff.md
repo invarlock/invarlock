@@ -36,20 +36,26 @@ The release decision remains with the owner.
 
 Start from the [context example](https://github.com/invarlock/invarlock/blob/main/examples/client-review/context.example.json)
 and replace the sample text. Save it as `review-context.json` using
-`invarlock/client-review-context-v1`.
+`invarlock/client-review-context-v2`. If you have an older context, start a
+new one with the owner. The builder rejects v1 and never infers approval from
+prose.
 
 | Field | Meaning |
 | --- | --- |
 | `format`, `title` | Format identifier and client-facing review title |
 | `review_date`, `byline` | Date as `YYYY-MM-DD`, and author, role or accountable team |
 | `context` | Nonempty list of rows, each containing a label and explanation as two strings |
+| `intended_use`, `excluded_uses` | Workloads and users covered by the review and those outside its scope |
+| `decision_conditions` | Conditions and limits on the owner's decision |
+| `decision_state` | `pending`, `accepted`, `rejected`, `conditional` or `exception` |
+| `exception_rationale` | Required for an [owner exception](#structured-decisions-and-generated-facts) |
 | `next_action` | Named follow-up, owner and timing |
 | `label` | Optional attribution label. The default is **Authored client review**. |
-| `recommendation`, `decision` | Optional owner statements. A missing v1 decision appears as pending. |
+| `recommendation`, `decision` | Optional statements that explain the owner's position |
 | `basis` | Optional labeled rationale rows, distinct from recorded measurements |
 | `summary` | Optional plain-language summary of up to four labeled rows, each string at most 600 characters |
 
-In `context`, explain the intended use, what changed, why it matters and how
+In `context`, explain what changed, why it matters and how
 the cases and thresholds were chosen. Record gaps in workload coverage.
 If the sample size has no documented rationale, say so. Name the decision
 owner and put the next step, accountable person and date in `next_action`.
@@ -174,20 +180,16 @@ semantics, see [Verify evidence and receipts](evidence-and-verification.md) and
 
 ## Separate owner decisions from computed results<span id="structured-decisions-and-generated-facts"></span>
 
-The optional `invarlock/client-review-context-v2` format adds required plain-text
-`intended_use`, `excluded_uses`, `decision_conditions` and `decision_state` fields.
-Keep the other v1 required fields. Use explicit text such as “None declared” when
-no exclusion or condition is supplied. Empty strings are rejected. Decision state
-is `pending`, `accepted`, `rejected`, `conditional` or `exception`. An exception
-requires `exception_rationale`. Acceptance or conditional acceptance alongside an
-unmet or unavailable recorded policy also requires that rationale and is displayed
-as an owner exception. It never changes a recorded requirement or verdict.
+Set `decision_state` to `pending` until the owner records a decision. If no
+exclusions or conditions apply, say “None declared” in the relevant field.
+The builder rejects empty strings. An explicit exception requires
+`exception_rationale`. If the recorded policy is unmet or unavailable,
+acceptance and conditional acceptance also require that rationale. The report
+displays either as an owner exception and preserves the recorded verdict.
 
-Version 1 inputs remain supported and their original bytes are retained. They are
-labeled legacy unstructured commentary. The reader never infers an approval
-state from arbitrary prose. A byline supplies attribution without
-authenticating authority. Unknown fields, states and forged verification fields are
-rejected. All conditions remain visible without excerpts, including long inputs.
+A byline supplies attribution without authenticating authority. The builder
+rejects unknown fields, unknown states and attempts to supply verification
+status in the context. The report shows all conditions in full.
 
 All package formats share generated result, authentication, quality-requirement
 and family-limit facts. Authored interpretation remains separate and may be
@@ -271,7 +273,7 @@ precision and absolute quality requirements separately. The linked result
 retains the exact check when a rounded display could hide the difference.
 
 For a proposed release, use the
-[structured example](https://github.com/invarlock/invarlock/blob/main/examples/client-review/context-v2.example.json)
+[context example](https://github.com/invarlock/invarlock/blob/main/examples/client-review/context.example.json)
 to document the most consequential failure still possible, who monitors it,
 which observation would stop the rollout and how to restore the baseline.
 Describe which model, prompt, workload or policy changes reopen the review.

@@ -28,7 +28,6 @@ SHARING_NOTICE = (
     "handoff.zip contains the original evidence, even when reports show only case IDs. "
     "Share it only with authorized recipients."
 )
-CONTEXT_FORMAT = "invarlock/client-review-context-v1"
 CONTEXT_FORMAT_V2 = "invarlock/client-review-context-v2"
 CONTEXT_LIMIT = 64 * 1024
 RECEIPT_LIMIT = 8 * 1024**2
@@ -59,32 +58,38 @@ class ClientReviewError(ValueError):
 
 
 def load_review_context(path: Path) -> tuple[dict[str, Any], bytes]:
-    """Read a closed, bounded commentary document; absent decisions remain pending."""
+    """Require explicit owner scope and state, independent of any free text."""
     raw = read_file(path, CONTEXT_LIMIT)
     value = parse_json_bytes(raw, label="review context")
-    required = {"format", "title", "review_date", "byline", "context", "next_action"}
-    optional = {"label", "recommendation", "decision", "basis", "summary"}
-    structured = isinstance(value, dict) and value.get("format") == CONTEXT_FORMAT_V2
-    if structured:
-        required |= {
-            "intended_use",
-            "excluded_uses",
-            "decision_conditions",
-            "decision_state",
-        }
-        optional |= {"exception_rationale"}
-    if (
-        not isinstance(value, dict)
-        or not required <= value.keys()
-        or value.keys() - required - optional
-    ):
+    if not isinstance(value, dict) or value.get("format") != CONTEXT_FORMAT_V2:
+        raise ClientReviewError(
+            f"unsupported review context format. Use {CONTEXT_FORMAT_V2}."
+        )
+    required = {
+        "format",
+        "title",
+        "review_date",
+        "byline",
+        "context",
+        "next_action",
+        "intended_use",
+        "excluded_uses",
+        "decision_conditions",
+        "decision_state",
+    }
+    optional = {
+        "label",
+        "recommendation",
+        "decision",
+        "basis",
+        "summary",
+        "exception_rationale",
+    }
+    if not required <= value.keys() or value.keys() - required - optional:
         raise ClientReviewError("review context has missing or unsupported fields")
-    if value["format"] not in {CONTEXT_FORMAT, CONTEXT_FORMAT_V2}:
-        raise ClientReviewError("unsupported review context format")
-    for key in (required | optional) - {"context", "basis", "summary"}:
-        if key not in value:
+    for key, field in value.items():
+        if key in {"format", "context", "basis", "summary"}:
             continue
-        field = value[key]
         if (
             not isinstance(field, str)
             or not field.strip()
@@ -94,7 +99,7 @@ def load_review_context(path: Path) -> tuple[dict[str, Any], bytes]:
             raise ClientReviewError(
                 f"review context {key} must be nonempty text of at most 4000 characters"
             )
-    if structured and value["decision_state"] not in {
+    if value["decision_state"] not in {
         "pending",
         "accepted",
         "rejected",
@@ -102,11 +107,7 @@ def load_review_context(path: Path) -> tuple[dict[str, Any], bytes]:
         "exception",
     }:
         raise ClientReviewError("unknown owner decision_state")
-    if (
-        structured
-        and value["decision_state"] == "exception"
-        and not value.get("exception_rationale")
-    ):
+    if value["decision_state"] == "exception" and not value.get("exception_rationale"):
         raise ClientReviewError("an exception requires exception_rationale")
     for key in ("context", "basis", "summary"):
         rows = value.get(key, [])
@@ -132,9 +133,7 @@ def load_review_context(path: Path) -> tuple[dict[str, Any], bytes]:
                     f"review context {key} rows require two nonempty strings of at most {text_limit} characters"
                 )
     if not value["context"]:
-        raise ClientReviewError(
-            "review context requires intended-use or decision context"
-        )
+        raise ClientReviewError("review context requires at least one labeled row")
     try:
         if date.fromisoformat(value["review_date"]).isoformat() != value["review_date"]:
             raise ValueError
@@ -395,7 +394,7 @@ def build_client_review(
                     + (("Report snapshot identity", snapshot_digest),),
                 )
                 authored = AuthoredReview(
-                    decision_state=context.get("decision_state", ""),
+                    decision_state=context["decision_state"],
                     label=context.get("label", "Authored client review"),
                     byline=f"{context['byline']} · {context['review_date']}",
                     context=tuple(tuple(row) for row in context["context"]),
@@ -405,7 +404,7 @@ def build_client_review(
                     decision=context.get("decision")
                     or (
                         "Pending owner decision"
-                        if context.get("decision_state", "pending") == "pending"
+                        if context["decision_state"] == "pending"
                         else f"Owner decision: {context['decision_state']}."
                     ),
                     basis=tuple(tuple(row) for row in context.get("basis", [])),

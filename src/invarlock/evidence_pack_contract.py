@@ -32,8 +32,6 @@ from invarlock.core.scorer_extension import (
 )
 from invarlock.evidence_pack_json import parse_json_bytes
 from invarlock.paired_exact_match import (
-    PAIRED_CONFIDENCE_INTERVAL_METHOD_V1,
-    PAIRED_CONFIDENCE_INTERVAL_METHOD_V2,
     PairedConfidenceInterval,
     PairedExactMatchError,
     paired_exact_match_statistics,
@@ -57,16 +55,7 @@ from invarlock.runtime_provider_evidence import (
 EVIDENCE_PACK_VERIFY_FORMAT = "invarlock/evidence-pack-verify-v1"
 EVIDENCE_INPUT_IDENTITY_FORMAT = "invarlock/evidence-input-identity-v1"
 PAIRED_RECORDS_FORMAT = "invarlock/paired-records-v1"
-LEGACY_COMPARISON_REPORT_FORMAT = "invarlock/comparison-report-v1"
-COMPARISON_REPORT_FORMAT_V2 = "invarlock/comparison-report-v2"
 COMPARISON_REPORT_FORMAT = "invarlock/comparison-report-v3"
-COMPARISON_REPORT_FORMATS = frozenset(
-    {
-        LEGACY_COMPARISON_REPORT_FORMAT,
-        COMPARISON_REPORT_FORMAT_V2,
-        COMPARISON_REPORT_FORMAT,
-    }
-)
 RUNTIME_SIDE_REPORT_FORMAT = "invarlock/runtime-side-report-v1"
 RUNTIME_SIDE_CONFIG_FORMAT = "invarlock/runtime-side-config-v1"
 EVIDENCE_OBSERVATION_FORMAT = EVIDENCE_OBSERVATION_FORMAT_VERSION
@@ -1285,17 +1274,11 @@ def _paired_scores(records: object) -> tuple[list[float], list[float]]:
 def _binary_interval(
     baseline_scores: Sequence[float],
     subject_scores: Sequence[float],
-    report_format: str,
 ) -> tuple[PairedConfidenceInterval, dict[str, object]]:
     try:
         paired_statistics = paired_exact_match_statistics(
             baseline_scores,
             subject_scores,
-            confidence_interval_method=(
-                PAIRED_CONFIDENCE_INTERVAL_METHOD_V1
-                if report_format == LEGACY_COMPARISON_REPORT_FORMAT
-                else PAIRED_CONFIDENCE_INTERVAL_METHOD_V2
-            ),
         )
     except PairedExactMatchError as exc:
         raise EvidencePackError(
@@ -1365,14 +1348,11 @@ def build_comparison_report(
     paired_records: Mapping[str, object],
     policy: Mapping[str, object],
     policy_digest: str,
-    report_format: str = COMPARISON_REPORT_FORMAT,
 ) -> dict[str, object]:
     """Replay the one closed comparison report from verifier-derived pairs."""
 
     if not _IDENTIFIER_RE.fullmatch(comparison_id):
         raise EvidencePackError("comparison_id is invalid")
-    if report_format not in COMPARISON_REPORT_FORMATS:
-        raise EvidencePackError("comparison report format is unsupported")
     metric, scorer_binding, scorer_replay = _paired_metric(paired_records)
     baseline_scores, subject_scores = _paired_scores(paired_records.get("records"))
     baseline_mean = _score_mean(baseline_scores)
@@ -1388,18 +1368,9 @@ def build_comparison_report(
     selected_policy = _resolved_metric_policy(
         policy, metric=metric, scorer_binding=scorer_binding
     )
-    if (
-        "minimum_side_accuracy" in selected_policy
-        and report_format != COMPARISON_REPORT_FORMAT
-    ):
-        raise EvidencePackError(
-            "minimum_side_accuracy requires invarlock/comparison-report-v3"
-        )
     paired_binary: dict[str, object] | None = None
     if metric == "exact_match":
-        interval, paired_binary = _binary_interval(
-            baseline_scores, subject_scores, report_format
-        )
+        interval, paired_binary = _binary_interval(baseline_scores, subject_scores)
         interval_lower = interval.lower_pp
         interval_upper = interval.upper_pp
         uncertainty = {
@@ -1448,7 +1419,7 @@ def build_comparison_report(
     )
     passed = passed and side_accuracy_passed
     report: dict[str, object] = {
-        "format": report_format,
+        "format": COMPARISON_REPORT_FORMAT,
         "comparison_id": comparison_id,
         "metric": metric,
         "record_count": len(baseline_scores),
@@ -1485,8 +1456,6 @@ def schedule_bytes(schedule: RuntimeBehavioralSchedule) -> bytes:
 
 __all__ = [
     "COMPARISON_REPORT_FORMAT",
-    "COMPARISON_REPORT_FORMAT_V2",
-    "COMPARISON_REPORT_FORMATS",
     "DERIVED_PERPLEXITY_METHOD",
     "EVIDENCE_PACK_FORMAT",
     "EVIDENCE_OBSERVATION_FORMAT",
@@ -1496,7 +1465,6 @@ __all__ = [
     "EvidenceObservation",
     "INPUT_ROLES",
     "InputIdentity",
-    "LEGACY_COMPARISON_REPORT_FORMAT",
     "MAX_EVIDENCE_BYTES",
     "MAX_IDENTITY_BYTES",
     "MAX_OBSERVATION_BYTES",

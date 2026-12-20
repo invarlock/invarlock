@@ -333,13 +333,8 @@ reconstructs the runtime-side object exactly.
 
 Native exact-match/NLL and deterministic-extension evaluations write
 `reports/evaluation.report.json` as an
-`invarlock/comparison-report-v3` object. Strict verification also accepts
-signed `invarlock/comparison-report-v2` and `invarlock/comparison-report-v1`
-objects. Version 2 omits side-accuracy qualification. Version 1 additionally
-uses the legacy exact-match interval method. A verifier never silently upgrades
-the arithmetic or policy meaning of an existing pack.
-
-The following fields describe the current native report.
+`invarlock/comparison-report-v3` object. Verification reconstructs this
+report from the recorded observations and checks each field.
 
 | Field | Interpretation |
 | --- | --- |
@@ -441,9 +436,8 @@ baseline-fail to subject-pass improvements, both-pass and both-fail counts, the
 number of discordant pairs, and the exact two-sided McNemar probability. Its
 effect size is the same subject-minus-baseline percentage-point delta. The
 continuity-corrected paired Newcombe hybrid-score 95% interval is repeated as
-the canonical `uncertainty` object in a v2 or v3 report. The policy uses its
-lower bound for the accuracy change check. A v1 report keeps method
-`newcombe_hybrid_score_paired_v1` and is replayed only with that original method.
+the canonical `uncertainty` object. The policy uses its lower bound for
+the accuracy change check.
 
 The exact two-sided McNemar p-value is positive. A very small value can
 round to `0.0` in the report. For example, if all 1,076 discordant pairs
@@ -487,7 +481,7 @@ through `1`. A v3 report then includes `side_accuracy` with the configured
 minimum, each side's observed exact-match mean and pass result, and a combined
 `passed` result. Both sides must meet the inclusive floor. This check is
 independent of the coupled sample controls, and the final verdict also requires
-it to pass. Historical v2 reports do not contain this section.
+it to pass.
 
 ### Normalized NLL per UTF-8 byte
 

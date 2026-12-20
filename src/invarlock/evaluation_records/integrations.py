@@ -13,6 +13,7 @@ from invarlock.evaluation_record_contracts.contracts import (
     EvaluationRecordsError,
     validate,
 )
+from invarlock.evaluation_records import batch_integrations, scalar_integrations
 
 EVALUATORS = (
     "lm-evaluation-harness",
@@ -35,37 +36,14 @@ EVALUATORS = (
     "evidently",
     "trulens",
 )
-_SCALAR = {
-    "deepeval",
-    "ragas",
-    "lighteval",
-    "hugging-face-evaluate",
-    "autoevals",
-    "openevals",
-    "arize-phoenix-evals",
-    "opik",
-}
-_BATCH = {
-    "pydantic-evals",
-    "azure-ai-evaluation",
-    "evidently",
-    "mlflow",
-    "garak",
-    "openai-evals",
-    "trulens",
-}
 FORMAT = "invarlock/evaluator-export-v1"
 
 
 def _serialize(evaluator: str, result: Any, version: str) -> Any:
-    if evaluator in _SCALAR:
-        from invarlock.evaluation_records.scalar_integrations import serialize_results
-
-        return serialize_results(evaluator, result)
-    if evaluator in _BATCH:
-        from invarlock.evaluation_records.batch_integrations import serialize_results
-
-        return serialize_results(evaluator, result)
+    if evaluator in scalar_integrations.EVALUATORS:
+        return scalar_integrations.serialize_results(evaluator, result)
+    if evaluator in batch_integrations.EVALUATORS:
+        return batch_integrations.serialize_results(evaluator, result)
     if evaluator == "langfuse":
         from invarlock.evaluation_records.langfuse import serialize_experiment_result
 
@@ -124,14 +102,10 @@ def _records(
         return parse_langfuse_export(
             payload, source={"name": evaluator, "version": version}, run_id=run_id
         )
-    if evaluator in _SCALAR:
-        from invarlock.evaluation_records.scalar_integrations import export_records
-
-        return export_records(evaluator, payload)
-    if evaluator in _BATCH:
-        from invarlock.evaluation_records.batch_integrations import export_records
-
-        return export_records(evaluator, payload)
+    if evaluator in scalar_integrations.EVALUATORS:
+        return scalar_integrations.export_records(evaluator, payload)
+    if evaluator in batch_integrations.EVALUATORS:
+        return batch_integrations.export_records(evaluator, payload)
     raise EvaluationRecordsError(
         "unsupported evaluator; choose " + ", ".join(EVALUATORS)
     )

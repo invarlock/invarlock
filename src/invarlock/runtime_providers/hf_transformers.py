@@ -538,65 +538,6 @@ def _qwen3_5_native_float32_to_bfloat16_keys(
     }
 
 
-def _is_legacy_gpt2_causal_mask_key(
-    key: str,
-    *,
-    model: object,
-    prefix: str | None,
-) -> bool:
-    config = getattr(model, "config", None)
-    if getattr(config, "model_type", None) != "gpt2":
-        return False
-    positions = getattr(config, "max_position_embeddings", None)
-    layers = getattr(config, "num_hidden_layers", None)
-    if (
-        isinstance(positions, bool)
-        or not isinstance(positions, int)
-        or positions <= 0
-        or isinstance(layers, bool)
-        or not isinstance(layers, int)
-        or layers <= 0
-    ):
-        return False
-    normalized_key = key
-    if prefix is not None and key.startswith(f"{prefix}."):
-        normalized_key = key[len(prefix) + 1 :]
-    match = re.fullmatch(r"h\.(0|[1-9][0-9]*)\.attn\.bias", normalized_key)
-    return match is not None and int(match.group(1)) < layers
-
-
-def _is_authenticated_legacy_gpt2_causal_mask(
-    key: str,
-    tensor: object,
-    *,
-    model: object,
-    prefix: str | None,
-) -> bool:
-    if not _is_legacy_gpt2_causal_mask_key(key, model=model, prefix=prefix):
-        return False
-    positions = getattr(
-        getattr(model, "config", None),
-        "max_position_embeddings",
-        None,
-    )
-    if isinstance(positions, bool) or not isinstance(positions, int):
-        return False
-    shape = getattr(tensor, "shape", None)
-    dtype = getattr(tensor, "dtype", None)
-    new_ones = getattr(tensor, "new_ones", None)
-    equal = getattr(tensor, "equal", None)
-    if (
-        not isinstance(shape, (list, tuple))
-        or tuple(shape) != (1, 1, positions, positions)
-        or str(dtype) != "torch.float32"
-        or not callable(new_ones)
-        or not callable(equal)
-    ):
-        return False
-    expected = new_ones((1, 1, positions, positions)).tril()
-    return bool(equal(expected))
-
-
 def _tensor_storage_identity(value: object) -> tuple[object, ...] | None:
     try:
         detach = getattr(value, "detach", None)
@@ -657,36 +598,15 @@ def load_hf_model_with_strict_loading_info(
     ):
         raise RuntimeError("strict HF loader did not return loading information")
     model, loading_info = loaded
-    fields: dict[str, tuple[object, ...]] = {}
     for name in ("missing_keys", "unexpected_keys", "mismatched_keys", "error_msgs"):
         value = loading_info.get(name)
         if not isinstance(value, (list, tuple, set, frozenset)):
             raise RuntimeError("strict HF loader returned invalid loading information")
-        fields[name] = tuple(value)
-    prefix = getattr(model, "base_model_prefix", None)
-    authenticated_prefix = (
-        prefix if isinstance(prefix, str) and prefix.isidentifier() else None
-    )
-    unexpected = tuple(
-        key
-        for key in fields["unexpected_keys"]
-        if not isinstance(key, str)
-        or not _is_legacy_gpt2_causal_mask_key(
-            key,
-            model=model,
-            prefix=authenticated_prefix,
-        )
-    )
-    if (
-        fields["missing_keys"]
-        or unexpected
-        or fields["mismatched_keys"]
-        or fields["error_msgs"]
-    ):
-        raise ValueError(
-            "strict HF checkpoint loading reported missing, unexpected, "
-            "mismatched, or invalid model tensors"
-        )
+        if value:
+            raise ValueError(
+                "strict HF checkpoint loading reported missing, unexpected, "
+                "mismatched, or invalid model tensors"
+            )
     return model
 
 
@@ -820,7 +740,6 @@ def _verify_authenticated_safetensors(
     authenticated_keys: set[str],
     bindings: Mapping[str, tuple[tuple[str, object], ...]],
     model: object,
-    prefix: str | None,
     safe_open: Callable[..., Any],
     non_executing_keys: set[str],
     authenticated_config: object | None,
@@ -840,21 +759,14 @@ def _verify_authenticated_safetensors(
             for key in handle.keys():
                 observed_keys.add(key)
                 bound_matches = bindings[key]
-                if not bound_matches and key in non_executing_keys:
-                    continue
-                stored = handle.get_tensor(key)
                 if not bound_matches:
-                    if _is_authenticated_legacy_gpt2_causal_mask(
-                        key,
-                        stored,
-                        model=model,
-                        prefix=prefix,
-                    ):
+                    if key in non_executing_keys:
                         continue
                     raise ValueError(
                         "strict HF loaded model is missing authenticated "
                         "checkpoint tensors"
                     )
+                stored = handle.get_tensor(key)
                 live = bound_matches[0][1]
                 detach = getattr(live, "detach", None)
                 if not callable(detach):
@@ -1004,7 +916,6 @@ def _require_safetensors_match(
         authenticated_keys=authenticated_keys,
         bindings=bindings,
         model=model,
-        prefix=authenticated_prefix,
         safe_open=safe_open,
         non_executing_keys=non_executing_keys,
         authenticated_config=authenticated_config,

@@ -313,7 +313,7 @@ def test_safetensors_binding_authenticates_language_component_mapping(
         hf._require_safetensors_match(tmp_path, model=model)
 
 
-def test_safetensors_binding_authenticates_removed_gpt2_causal_masks(
+def test_safetensors_binding_rejects_unbound_gpt2_causal_masks(
     tmp_path: Path,
 ) -> None:
     torch = pytest.importorskip("torch")
@@ -334,8 +334,9 @@ def test_safetensors_binding_authenticates_removed_gpt2_causal_masks(
         tmp_path / "model.safetensors",
     )
 
-    hf._require_safetensors_match(tmp_path, model=model)
-
+    # Even a well-formed mask must correspond to actual model state.
+    with pytest.raises(ValueError, match="missing authenticated"):
+        hf._require_safetensors_match(tmp_path, model=model)
     invalid_mask = causal_mask.clone()
     invalid_mask[0, 0, 0, 1] = 1
     safetensors_torch.save_file(

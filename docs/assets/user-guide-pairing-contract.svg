@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="472" height="565" viewBox="0 0 472 565" role="img" aria-labelledby="title desc">
   <title id="title">How 400 paired Gemma 4 cases led to a rejection</title>
-  <desc id="desc">Both models use the same ordered IDs and input digests. Eight gains and fourteen losses give a change of minus 1.5 percentage points. The paired 95% Newcombe v2 interval runs from minus 3.84 to plus 0.84 points. Its lower end is below the minus 2 point limit. The count, width and side accuracy checks all pass. Historical reports keep their original interval method.</desc>
+  <desc id="desc">Both models use the same ordered IDs and input digests. Eight gains and fourteen losses give a change of minus 1.5 percentage points. The paired 95% Newcombe v2 interval runs from minus 3.84 to plus 0.84 points. Its lower end is below the minus 2 point limit. The count, width and side accuracy checks all pass.</desc>
   <style>
     text { font: 18px Arial, Helvetica, sans-serif; fill: #142631; }
     .title { font: bold 25px Georgia, serif; fill: #fcf9f3; }

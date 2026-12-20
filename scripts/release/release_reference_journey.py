@@ -283,7 +283,7 @@ def _load_reference(
         "verification_scope",
     }:
         raise ReleaseReferenceJourneyError("release reference expectations are invalid")
-    if expected.get("policy_verdict") not in {"fail", "pass"}:
+    if expected.get("policy_verdict") not in ("fail", "pass"):
         raise ReleaseReferenceJourneyError("release reference verdict is invalid")
     if expected.get("verification_scope") != "paired_comparison":
         raise ReleaseReferenceJourneyError("release reference scope is invalid")

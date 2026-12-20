@@ -224,7 +224,11 @@ request until it passes.
 The strict loader accepts canonical single-file or indexed SafeTensors layouts.
 For an indexed checkpoint, every declared shard must be present, every storage
 key must map consistently, no undeclared shard may be substituted, and the
-loaded tensor/config binding is checked again before and after scoring. Pickled
+loaded tensor/config binding is checked again before and after scoring.
+For GPT-2, use a checkpoint that matches the loaded model. A saved attention
+mask with no corresponding model tensor causes loading to fail.
+
+Pickled
 model weights, remote code, symbolic links, and a tokenizer that cannot expose
 a stable contract fail closed.
 

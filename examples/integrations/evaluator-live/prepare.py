@@ -184,6 +184,9 @@ def prepare(squad, stage, device):
         "max_length": 1024,
         "max_new_tokens": 32,
     }
+    # This campaign's wall-clock limit lives in limits.max_seconds. Keep the
+    # source capture's timeout out of the new likelihood configuration digest.
+    configuration.pop("timeout_seconds", None)
     # These example requirements are fixed before collection. A small integration
     # sample can fail their precision requirements; that is not a capture failure.
     acceptance = {

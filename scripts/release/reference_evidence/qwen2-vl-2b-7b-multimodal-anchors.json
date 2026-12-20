@@ -2,15 +2,15 @@
   "anchors": {
     "baseline_artifact_digest": "sha256:b7bed5b5858085fc67a75fabb39bd833d770d6987b971bbd845e6fb500dde6a7",
     "baseline_runtime_digest": "sha256:11961f749a570b57916654b71dfc1b7ec8a2bc7507b9c435a2e47f0de9dff32d",
-    "evidence_signer_fingerprint": "sha256:b32e2fcdb02354ae64a57d19f0434c0eb6af4bdef96d6329700a0faaf26ea60e",
-    "request_digest": "sha256:4219f0f8d35069682a3e1ad1bd4aeaa65de28dc45ab36f6bb84870b6a3333526",
+    "evidence_signer_fingerprint": "sha256:21e1d4ed1475958ce546d3fb1db94d82b925a05efab379bdd97fe5932a2b0086",
+    "request_digest": "sha256:e00a88029266117975390d5d3ecbb76c146aa9ae516a48088b7695dff1365799",
     "schedule_digest": "sha256:62a4d7e96a7d83979d6888f89b3040741c83c66e371408b4b3dd88af3c660b1d",
     "subject_artifact_digest": "sha256:e0c212077d5985587d77d3f25b39c1d4325d1bed413ec27c06d6b2063d5ed4c9",
     "subject_runtime_digest": "sha256:11961f749a570b57916654b71dfc1b7ec8a2bc7507b9c435a2e47f0de9dff32d"
   },
   "evidence": {
-    "comparison_id": "comparison-76b78b07e8766b8f3efdcc13f47700a9",
-    "pack_manifest_digest": "sha256:f85d0b94ccf3f1cb58afb235463d5ea72a2172bc39f1ae278d12f6dc039501fe",
+    "comparison_id": "comparison-26789fe2014337218ca9953cb24fc514",
+    "pack_manifest_digest": "sha256:1380eee9ea50760b8b0de5ec0d7b54bcd1b35f5f9893695211a6d0e1479d2cc6",
     "path": "public_evidence/evidence/qwen2-vl-2b-7b-multimodal/evidence",
     "reference_id": "qwen2-vl-2b-7b-multimodal"
   },

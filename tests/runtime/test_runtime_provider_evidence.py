@@ -388,22 +388,30 @@ def test_gguf_request_binding_authenticates_backend_artifact_and_execution() -> 
     )
 
 
-def test_gguf_request_binding_preserves_closed_v1_evidence_replay() -> None:
+@pytest.mark.parametrize(
+    "missing",
+    [
+        ("cpu_threads", "prompt_batch_size", "prompt_microbatch_size"),
+        ("cpu_threads",),
+        ("prompt_batch_size",),
+        ("prompt_microbatch_size",),
+    ],
+)
+def test_gguf_request_binding_requires_every_execution_control(
+    missing: tuple[str, ...],
+) -> None:
     artifact, _observation_value, receipt = _bundle_values()
     receipt = replace(receipt, backend=replace(receipt.backend, build_sha256=None))
     settings = _llama_cpp_settings(artifact, receipt)
-    for field in ("cpu_threads", "prompt_batch_size", "prompt_microbatch_size"):
+    for field in missing:
         del settings[field]
 
-    assert (
-        runtime_request_binding_errors(
-            provider_name="llama_cpp",
-            settings=settings,
-            artifact_identity=artifact,
-            receipt=receipt,
-        )
-        == ()
-    )
+    assert runtime_request_binding_errors(
+        provider_name="llama_cpp",
+        settings=settings,
+        artifact_identity=artifact,
+        receipt=receipt,
+    ) == ("llama_cpp request settings are not the closed supported set",)
 
 
 @pytest.mark.parametrize("provider_name", [None, ""], ids=("non-string", "empty"))
@@ -780,6 +788,11 @@ def test_gguf_request_binding_rejects_open_settings_and_runtime_substitution() -
     [
         ({"cpu_threads": True}, "'cpu_threads' must be a positive integer"),
         ({"cpu_threads": 257}, "cpu_threads exceeds the supported limit"),
+        ({"prompt_batch_size": 32.0}, "'prompt_batch_size' must be a positive integer"),
+        (
+            {"prompt_microbatch_size": 0},
+            "'prompt_microbatch_size' must be a positive integer",
+        ),
         (
             {"prompt_batch_size": 4097},
             "prompt_batch_size must not exceed context_length",

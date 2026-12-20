@@ -1,68 +1,51 @@
-# Compatibility covenant
+# Supported evidence formats
 
 > **Reference**
 >
-> **Surface:** v0.13 evidence packs and signed verification receipts.
+> **Surface:** Native comparison reports, signed receipts and acceptance attestations.
 >
-> **Stability:** Original parsing, binding, replay and decision rules remain
-> in force for these records.
+> **Stability:** Each format identifier fixes the meaning of its fields.
 >
-> **Use this page when:** Keeping historical receipts or deciding whether an
-> older result meets current requirements.
+> **Use this page when:** Checking a native pack or rebuilding a comparison
+> from recorded observations.
 
-InvarLock preserves verification and dossier ingestion support for the
-v0.13 baseline-versus-subject contract. The recipient decides whether an
-authenticated historical result meets today's policy.
+## What the verifier accepts
 
-## What remains stable
+A native `invarlock/evidence-pack-v1` must contain
+`invarlock/comparison-report-v3` at `reports/evaluation.report.json`.
+The pack, report and receipt have independent version numbers. For exact
+match, evaluation and verification both use `newcombe_hybrid_score_paired_v2`.
 
-A recipient can authenticate a v0.13 receipt using the expected verifier
-identity and fingerprint, pack, policy and independent anchors. Check the
-signed verdict separately. An authentic receipt can record rejection.
+| Native receipt | When to use it |
+| --- | --- |
+| `invarlock/evidence-verification-receipt-v1` | The recipient checks the required anchors without a separate request digest. |
+| `invarlock/evidence-verification-receipt-v2` | The recipient supplies an independently approved normalized request digest with `--expected-request-digest`. This is required for GGUF. |
 
-For full replay, use the original evidence pack. The verifier checks both
-artifact identities, the ordered schedule, provider records, metric or
-authorized scorer, policy and runtime identities. It authenticates the
-evidence signer and recomputes the comparison under the original rules.
+An [acceptance attestation](acceptance-attestations.md) uses contract
+label `0.15.0` for either receipt. This label is independent of the
+installed package version. The recipient still checks the signers, trust
+inputs and technical decision against their own policy.
 
-The historical result recorded by those authenticated bytes is immutable.
-Later software does not reinterpret, upgrade, or silently relabel a v0.13
-evidence pack, report, or receipt as a newer contract. A new representation may
-embed or reference the historical object, but it must retain the original
-format identifier and bytes. Acceptance predicate v2 embeds the exact supplied
-receipt-file bytes in `receipt.raw_base64`. The `receipt.digest` field
-identifies those decoded bytes, preserving the supplied serialization.
+[Captured comparisons](evaluation-records.md) and
+[judge measurements](judge-measurements.md) have separate formats.
 
-A future dossier can retain a v0.13 receipt as a versioned input while
-recording a separate current decision.
+## Regenerate a comparison
 
-## What the recipient decides today<span id="what-remains-a-current-decision"></span>
+If the report format is unsupported, native verification returns exit
+code `4` without a verdict or a new receipt. Editing the format field would
+invalidate the signed evidence. A receipt or summary alone cannot reconstruct
+the comparison.
 
-After authenticating the historical result, apply the recipient's current
-policy. For [acceptance attestations](acceptance-attestations.md), check
-the following requirements.
+1. Obtain the original paired records, schedule and complete provider files
+   for both sides. Check their source before using them. If the inputs are
+   incomplete, collect a new evaluation.
+2. Create a separate [import request](../user-guide/evaluation-request.md#import-mode)
+   with the approved policy and a fresh output directory. Run
+   `invarlock evaluate` on the request. An import checks the recorded
+   observations and rebuilds the comparison without running either model.
+3. Give the recipient the new pack and arrange independent access to its
+   trust inputs. The recipient [verifies the comparison](../user-guide/evidence-and-verification.md)
+   and signs a new receipt. Check integrity and the policy verdict separately.
 
-- Independent trust records for the envelope signer and receipt verifier.
-- Each signer's current authorization and any revocation.
-- Separate limits for envelope and evidence age, including clock skew.
-- Supported release contracts, signature algorithms and digest algorithms.
-- The exact subject supplied by the recipient.
-- The technical verdict required by the recipient.
-
-For example, native v1 and v2 receipts lack an authenticated issuance time.
-A policy requiring a maximum evidence age will reject such a receipt even
-in a freshly signed envelope. The original technical verdict remains intact.
-
-## Compatibility checks for a release<span id="release-blocking-evidence"></span>
-
-The committed v0.13 corpus lives at
-`tests/fixtures/compatibility/v0.13.0/corpus.json` and points only to the
-immutable package beside it. Its 50-record exact-match case uses a native
-v1 pack, v2 comparison report and v1 receipt. Keep newly generated public
-examples separate from this historical case. `make compatibility-test`
-checks fixture digests, replay under the original rules and signed receipts.
-It also tests rejection of tampered, inconsistent and relabeled records.
-
-This covenant is deliberately limited to the tested v0.13 atomic
-baseline-versus-subject contract. It does not promise that every historical
-algorithm or artifact will satisfy every future recipient policy.
+See the [public examples](../user-guide/public-evidence.md#published-evidence)
+for comparisons that identify both the imported observations and their source.

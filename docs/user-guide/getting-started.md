@@ -350,9 +350,7 @@ interval resamples paired schedule positions, so each baseline observation
 stays coupled to its subject observation.
 
 Preflight can establish that the authenticated schedule meets a configured
-minimum count, but interval width remains pending until execution. Strict
-verification also preserves v2 reports without side-accuracy qualification and
-v1 evidence with its original exact-match method.
+minimum count, but interval width remains pending until execution.
 
 Normalized NLL is teacher-forced expected-continuation likelihood regression,
 not a general model-quality measure. A displayed token-weighted perplexity

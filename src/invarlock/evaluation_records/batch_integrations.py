@@ -21,7 +21,11 @@ from invarlock.evaluation_record_contracts.contracts import (
     MAX_RECORDS,
     EvaluationRecordsError,
 )
-from invarlock.evaluation_records.capture_facts import merge_capture_scores
+from invarlock.evaluation_records.capture_facts import (
+    capture_tags,
+    merge_capture_scores,
+    optional_native_object,
+)
 
 EVALUATORS = frozenset(
     {
@@ -164,11 +168,11 @@ def _same_json(left: Any, right: Any) -> bool:
 
 def _alias(value: Mapping[str, Any], names: tuple[str, ...], label: str) -> Any:
     """Select equivalent source fields only when their recorded values agree."""
-    present = [(name, value[name]) for name in names if name in value]
+    present = [value[name] for name in names if name in value]
     if not present:
         return None
-    selected = present[0][1]
-    if any(not _same_json(item, selected) for _, item in present[1:]):
+    selected = present[0]
+    if any(not _same_json(item, selected) for item in present[1:]):
         raise EvaluationRecordsError(f"{label} aliases conflict")
     return selected
 
@@ -184,31 +188,21 @@ def _record(
     error: Any = None,
     summary: Any = None,
 ) -> dict[str, Any]:
-    metadata = native.get("metadata")
-    if metadata is not None and not isinstance(metadata, dict):
-        raise EvaluationRecordsError("native metadata must be an object or null")
+    metadata = optional_native_object(native.get("metadata"), "native metadata")
     record = {
         "id": _id(ident),
         "input": input_value,
         "expected": expected,
         "output": output,
-        "scores": dict(scores) if scores is not None else {},
+        "scores": scores if scores is not None else {},
         "error": _error(error),
-        "metadata": {
-            key: value
-            for key, value in metadata.items()
-            if isinstance(value, str) and not key.startswith("invarlock_")
-        }
-        if isinstance(metadata, dict)
-        else {},
+        "metadata": capture_tags(metadata),
         "context": {"upstream_record": native},
     }
-    record["scores"] = merge_capture_scores(
-        record["scores"], metadata if isinstance(metadata, dict) else {}
-    )
+    record["scores"] = merge_capture_scores(record["scores"], metadata)
     if summary:
         record["context"]["upstream_summary"] = summary
-    for owner in (native, metadata if isinstance(metadata, dict) else {}):
+    for owner in (native, metadata):
         for key in ("likelihood", "invarlock_likelihood"):
             if key in owner:
                 if "likelihood" in record and not _same_json(
@@ -355,12 +349,15 @@ def _columns(report: dict[str, Any], defaults: dict[str, str]) -> dict[str, str]
         not isinstance(value, str) or not value for value in columns.values()
     ):
         raise EvaluationRecordsError("unsupported table column mapping")
-    resolved = {**defaults, **columns}
-    if len(set(resolved.values())) != len(resolved):
+    return _distinct_columns({**defaults, **columns})
+
+
+def _distinct_columns(columns: dict[str, str]) -> dict[str, str]:
+    if len(set(columns.values())) != len(columns):
         raise EvaluationRecordsError(
             "table column mapping must use a different source column for each role"
         )
-    return resolved
+    return columns
 
 
 def _scored_table(value: Any, evaluator: str) -> list[dict[str, Any]]:
@@ -392,7 +389,13 @@ def _scored_table(value: Any, evaluator: str) -> list[dict[str, Any]]:
             "output": "output",
         }
     rows = _table(source)
-    columns = _columns(report, defaults)
+    declared = _columns(report, defaults)
+    # MLflow may use plural column names for either implicit role.
+    aliases = {
+        role: defaults[role]
+        for role in ("output", "expected")
+        if evaluator == "mlflow" and role not in report.get("columns", {})
+    }
     names = report.get("score_columns")
     if names is not None:
         _array(names, "score_columns")
@@ -409,16 +412,13 @@ def _scored_table(value: Any, evaluator: str) -> list[dict[str, Any]]:
     )
     records = []
     for row in rows:
-        output_key = columns["output"]
-        # MLflow's standard LLM table uses plural predictions and targets.
-        if "output" not in report.get("columns", {}) and evaluator == "mlflow":
-            _alias(row, ("prediction", "predictions"), "MLflow prediction")
-            output_key = "predictions" if "predictions" in row else output_key
-        expected_key = columns["expected"]
-        if "expected" not in report.get("columns", {}) and evaluator == "mlflow":
-            _alias(row, ("target", "targets"), "MLflow target")
-            expected_key = "targets" if "targets" in row else expected_key
-        if output_key not in row and not row.get("error"):
+        columns = declared
+        for role, name in aliases.items():
+            plural = name + "s"
+            if plural in row:
+                _alias(row, (name, plural), f"MLflow {name}")
+                columns = _distinct_columns({**columns, role: plural})
+        if columns["output"] not in row and not row.get("error"):
             raise EvaluationRecordsError(
                 f"{evaluator} table lacks actual model output column"
             )
@@ -443,8 +443,8 @@ def _scored_table(value: Any, evaluator: str) -> list[dict[str, Any]]:
                 row,
                 ident=row.get(columns["id"]),
                 input_value=row.get(columns["input"]),
-                expected=row.get(expected_key),
-                output=row.get(output_key),
+                expected=row.get(columns["expected"]),
+                output=row.get(columns["output"]),
                 scores=scores,
                 error=row.get("error"),
                 summary=summary,

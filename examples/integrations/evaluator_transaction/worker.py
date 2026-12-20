@@ -11,7 +11,6 @@ from __future__ import annotations
 import io
 import os
 import re
-import shutil
 import stat
 import subprocess
 import tarfile
@@ -20,7 +19,6 @@ import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType
-from typing import Literal
 
 try:
     from examples.integrations.bounded_command import run_bounded_command
@@ -456,25 +454,6 @@ def _worker_container_handle(
     return value if _CONTAINER_ID_RE.fullmatch(value) is not None else None
 
 
-def _container_control(
-    engine_path: str,
-    action: Literal["stop", "kill"],
-    container_handle: str,
-) -> None:
-    command = [engine_path, action]
-    if action == "stop":
-        command.extend(["--time", str(_CONTAINER_STOP_SECONDS)])
-    command.append(container_handle)
-    try:
-        _run_bounded_command(
-            command,
-            timeout_seconds=_CONTAINER_CONTROL_TIMEOUT_SECONDS,
-            stdout_limit=_MAX_WORKER_DIAGNOSTIC_BYTES,
-        )
-    except OciEvaluationError:
-        return
-
-
 def _remove_worker_container(engine_path: str, container_handle: str) -> None:
     command = [engine_path, "rm", "--force", "--volumes", container_handle]
     try:
@@ -512,14 +491,17 @@ def run_evaluator_worker(
     """Run an evaluator worker and safely transfer its bounded tmpfs result."""
 
     output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(
-        prefix="invarlock-evaluator-control-"
-    ) as raw_control:
+    with (
+        tempfile.TemporaryDirectory(
+            prefix="invarlock-evaluator-control-"
+        ) as raw_control,
+        tempfile.TemporaryDirectory(
+            prefix=".invarlock-evaluator-transfer-", dir=output.parent
+        ) as raw_staging,
+    ):
         control_root = Path(raw_control)
         control_root.chmod(0o700)
-        staging_root = Path(
-            tempfile.mkdtemp(prefix=".invarlock-evaluator-transfer-", dir=output.parent)
-        )
+        staging_root = Path(raw_staging)
         command = compose_evaluator_worker_command(
             engine=engine,
             image=image,
@@ -649,14 +631,7 @@ def run_evaluator_worker(
                     completed.stdout if completed is not None else None,
                 )
             if container_handle is not None:
-                try:
-                    _remove_worker_container(command[0], container_handle)
-                finally:
-                    if cidfile is not None:
-                        cidfile.unlink(missing_ok=True)
-            elif cidfile is not None:
-                cidfile.unlink(missing_ok=True)
-            shutil.rmtree(staging_root, ignore_errors=True)
+                _remove_worker_container(command[0], container_handle)
 
 
 __all__ = [

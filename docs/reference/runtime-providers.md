@@ -191,15 +191,15 @@ Both Hugging Face providers reject a tokenized input that exceeds the declared
 
 ### `llama_cpp`
 
-Newly inspected specifications use the current closed set and require every
-key: `artifact_byte_length`, `artifact_sha256`,
+Inspection and independent verification require
+`artifact_byte_length`, `artifact_sha256`,
 `backend_binary_sha256`, `backend_source_sha256`, `backend_version`,
 `batch_size`, `context_length`, `cpu_threads`, `gguf_metadata_sha256`,
 `max_output_tokens`, `prompt_batch_size`, `prompt_microbatch_size`, `seed`,
 `tensor_inventory_sha256`, `timeout_seconds`, and `tokenizer_metadata_sha256`.
-Digest values are lowercase bare SHA-256 values. Strict verification also
-accepts historical GGUF request profiles that predate the three backend
-execution controls; current inspection never emits that legacy set.
+No additional settings are accepted. Digest values are lowercase bare SHA-256
+values. Verification rejects GGUF requests that omit any of the three backend
+execution controls listed below.
 The provider authenticates the GGUF bytes, typed metadata and tensor inventory,
 tokenizer metadata, and the pinned `llama.cpp` executable and source archive.
 The strict path scores one record at a time. The following controls affect

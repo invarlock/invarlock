@@ -291,6 +291,28 @@ def test_mlflow_native_tables_and_source_prediction_table():
     assert rows[0]["output"] == "y" and rows[0]["expected"] == "x"
 
 
+def test_mlflow_plural_aliases_are_row_local_and_allow_explicit_remapping():
+    first = {
+        "record_id": "a",
+        "input": "q",
+        "prediction": "x",
+        "predictions": "x",
+        "target": "y",
+        "targets": "y",
+    }
+    second = {"record_id": "b", "input": "q", "prediction": "m", "target": "n"}
+    rows = export_records("mlflow", {"rows": [first, second]})
+    assert [(row["output"], row["expected"]) for row in rows] == [
+        ("x", "y"),
+        ("m", "n"),
+    ]
+    swapped = export_records(
+        "mlflow",
+        {"rows": [first], "columns": {"expected": "predictions", "output": "targets"}},
+    )
+    assert (swapped[0]["output"], swapped[0]["expected"]) == ("y", "x")
+
+
 def test_garak_tracks_generations_detectors_and_failed_slots():
     rows = export_records(
         "garak",

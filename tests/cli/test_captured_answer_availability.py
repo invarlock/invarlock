@@ -162,10 +162,7 @@ def test_signed_json_fields_replay_keeps_partial_credit(
     published = json.loads(evaluated.stdout)
     assert published["authentication"] == "signed"
     assert published["decision"] == decision
-    assert "v0.17.6" not in evaluated.stdout
-    assert evaluated.stderr.count("v0.17.6") == 1
-    assert "original trust inputs" in evaluated.stderr
-    assert "currency" not in evaluated.stderr
+    assert evaluated.stderr == ""
     report = tmp_path / "evidence/reports/evaluation.report.json"
     quality = json.loads(report.read_bytes())["metrics"][0]
     assert quality["missing_ids"] == []
@@ -205,7 +202,7 @@ def test_verifier_rejects_old_zero_scored_null_comparison(tmp_path, monkeypatch)
     assert report.read_bytes() == original
 
 
-def test_signed_replay_advice_follows_the_pack_without_changing_it(tmp_path):
+def test_report_renders_selected_json_fields_without_rewriting_signed_inputs(tmp_path):
     baseline, subject, selected = example_project("extraction")
     for row in baseline["records"][:2]:
         row["output"] = r'{"amount":10,"currency":{"\uDE01":"text"}}'
@@ -217,14 +214,13 @@ def test_signed_replay_advice_follows_the_pack_without_changing_it(tmp_path):
         str(tmp_path / "signer.pem"),
     ]
     preflight = RUNNER.invoke(app, [*args, "--preflight"])
-    assert preflight.exit_code == 0 and "v0.17.6" not in preflight.output
+    assert preflight.exit_code == 0, preflight.output
     evaluated = RUNNER.invoke(app, args)
     assert evaluated.exit_code == 0, evaluated.output
-    assert evaluated.stdout.count("v0.17.6") == 1
+    assert "v0.17.6" not in evaluated.stdout
 
     pack = tmp_path / "evidence"
     before = {p: p.read_bytes() for p in pack.rglob("*") if p.is_file()}
-    assert all(b"v0.17.6" not in data for data in before.values())
     html, md = tmp_path / "preview.html", tmp_path / "preview.md"
     shown = RUNNER.invoke(
         app, ["report", str(pack), "--html", str(html), "--markdown", str(md)]
@@ -235,47 +231,8 @@ def test_signed_replay_advice_follows_the_pack_without_changing_it(tmp_path):
         .split('<dl class="recipient-status">', 1)[1]
         .split("</dl>", 1)[0]
     )
-    assert recipient_section.index(
-        "Independent recipient verification"
-    ) < recipient_section.index("Verifier compatibility")
+    assert "Independent recipient verification" in recipient_section
     for surface in (shown.stdout, html.read_text(), md.read_text()):
-        assert surface.count("v0.17.6") == 1
-        assert "unpaired Unicode surrogate" in " ".join(surface.split())
+        assert "Verifier compatibility" not in surface
+        assert "v0.17.6" not in surface
     assert {p: p.read_bytes() for p in pack.rglob("*") if p.is_file()} == before
-
-
-@pytest.mark.parametrize(
-    "answer,mode",
-    [
-        (r'{"amount":1,"extra":"\ud83d"}', "unselected"),
-        (r'{"currency":"\ud83d\ude00"}', "paired"),
-        (r'{"currency":"\\ud83d"}', "escaped"),
-        (r'{"currency":"\ud83d"', "truncated"),
-        (r'{"currency":"\ud83d","currency":"USD"}', "duplicate"),
-        (r'{"currency":"\ud83d"}', "json_exact"),
-        (r'{"currency":"\ud83d"}', "missing"),
-        (r'{"currency":"\ud83d"}', "unsigned"),
-    ],
-)
-def test_no_replay_advice_for_unaffected_handoffs(tmp_path, answer, mode):
-    baseline, subject, selected = example_project("extraction")
-    subject["records"][0]["output"] = answer
-    if mode == "missing":
-        baseline["records"][0]["error"] = "unavailable"
-    if mode == "json_exact":
-        selected["metrics"][0].update(kind="json_exact", configuration={})
-    signed_inputs(tmp_path, baseline, subject, selected)
-    signing = (
-        ["--unsigned"]
-        if mode == "unsigned"
-        else ["--signing-key", str(tmp_path / "signer.pem")]
-    )
-    evaluated = RUNNER.invoke(
-        app, ["evaluate", str(tmp_path / "request.json"), *signing, "--json"]
-    )
-    assert evaluated.exit_code == 0, evaluated.output
-    assert evaluated.stderr == ""
-    assert "v0.17.6" not in evaluated.stdout
-    report = RUNNER.invoke(app, ["report", str(tmp_path / "evidence")])
-    assert report.exit_code == 0, report.output
-    assert "v0.17.6" not in report.output

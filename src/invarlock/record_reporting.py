@@ -10,7 +10,6 @@ from dataclasses import replace
 from typing import Any, cast
 from xml.etree.ElementTree import Element, SubElement, tostring
 
-from invarlock.captured_compatibility import REPLAY_NOTICE, needs_updated_verifier
 from invarlock.captured_contracts import (
     CAPTURED_PACK_FORMAT,
     PAYLOADS,
@@ -226,12 +225,12 @@ def _recorded_model_identity(
         return None
     if artifact != identity["artifact_digest"]:
         raise ValueError("recorded model identity contradicts the attributed artifact")
-    for key, legacy in (("id", "model_id"), ("revision", "model_revision")):
+    for key, context_key in (("id", "model_id"), ("revision", "model_revision")):
         for record in records:
             context = record.get("context")
-            if not isinstance(context, dict) or legacy not in context:
+            if not isinstance(context, dict) or context_key not in context:
                 continue
-            shallow = context[legacy]
+            shallow = context[context_key]
             if not isinstance(shallow, str) or not shallow.strip():
                 raise ValueError("recorded model identity has invalid shallow context")
             if shallow != identity[key]:
@@ -724,10 +723,7 @@ def _metric_views(
                 else f"{confidence}% paired-schedule resampling interval"
             )
             basis: tuple[str, ...]
-            if interval["method"] in {
-                "newcombe_hybrid_score_paired_v1",
-                "newcombe_hybrid_score_paired_v2",
-            }:
+            if interval["method"] == "newcombe_hybrid_score_paired_v2":
                 basis = (
                     f"Baseline and candidate are paired on the same {complete:,} cases in this scope. Newcombe hybrid score uses their paired match outcomes to form a nominal {number(interval['mass'] * 100)}% confidence interval for the accuracy change.",
                     "Change is candidate accuracy minus baseline accuracy in percentage points, not relative percent change. The confidence level describes the interval method, not the share of correct answers."
@@ -763,7 +759,6 @@ def _metric_views(
                 else None,
                 neutral=1.0 if likelihood else 0.0,
                 method={
-                    "newcombe_hybrid_score_paired_v1": "Newcombe hybrid score",
                     "newcombe_hybrid_score_paired_v2": "Newcombe hybrid score",
                     "paired_mean_shake256_percentile_v1": "Paired percentile resampling",
                     "paired_percentile_bootstrap_sha256_v1": "Paired percentile resampling",
@@ -1195,14 +1190,6 @@ def _assemble_view(
     from invarlock.report_cases import captured_case_readings, captured_insights
 
     unsigned = bool(manifest and manifest["authentication"] == "unsigned_local")
-    upgrade = bool(
-        inputs
-        and manifest
-        and not unsigned
-        and needs_updated_verifier(
-            inputs["baseline"], inputs["subject"], inputs["policy"], comparison
-        )
-    )
     view = ReportView(
         unsigned=unsigned,
         explanations=captured_case_readings(inputs, comparison) if inputs else (),
@@ -1235,7 +1222,6 @@ def _assemble_view(
                 if unsigned
                 else "Not performed by report. Use invarlock verify with independently supplied inputs.",
             ),
-            *((REPLAY_NOTICE,) if upgrade else ()),
         ),
         identity=tuple(identity),
         subjects=subjects,

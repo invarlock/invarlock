@@ -46,12 +46,24 @@ standard processing. The 480 trials contain no collector errors, timeouts or
 with no reported cached input or reasoning tokens. The 265.454-second observation
 is one run, not a service level or forecast for the larger final study.
 
+## Archive identity
+
+The [Luna comparison](../k2-32b-luna-xhigh-pilot/README.md) records the
+[original Sol archive](https://github.com/invarlock/invarlock/tree/v0.17.6/examples/judge-measurements/references/k2-32b-pilot).
+The new v2 manifest identifies `corrected/` as the active result and records
+the expected decision for each workflow. The other 77 files are byte-for-byte
+identical, including the signed evidence, receipts and historical attempts.
+Only the corrected trials are replayed. No ratings were collected again.
+
+| Original artifact | SHA-256 |
+| --- | --- |
+| ZIP | `44966ad7be58b0f0ebe8ca3054cd92c9321ff366c4801e53032005eef60d2d58` |
+| Reference manifest | `2915ccd99540f75967672bd7127e83b8903b771b8906a1b064d0580034c6097c` |
+
 ## Replay without model calls
 
-Install the core InvarLock implementation from the pinned source revision or a
-compatible later revision. The reference uses development contracts beyond the
-historical `v0.15.0` release; do not infer compatibility from the package version
-alone. No Inspect package, provider SDK, model, GPU, credential or signing key
+Use the core package and helper from the same source revision.
+No Inspect package, provider SDK, model, GPU, credential or signing key
 is needed for replay.
 
 Use Python 3.12 or newer. Replay reads the checked-in archive, validates it in a
@@ -64,7 +76,7 @@ then run from the source checkout with its core package installed:
 ```bash
 python examples/judge_measurements_pilot_reference.py \
   --bundle examples/judge-measurements/references/k2-32b-pilot/reference.zip \
-  --expected-sha256 44966ad7be58b0f0ebe8ca3054cd92c9321ff366c4801e53032005eef60d2d58
+  --expected-sha256 88c724ce2278cad3820e66b83d12abf15faf32bd95fbfac9dff174e221e772fe
 ```
 
 The command checks every physical file pin, authenticates the corrected signed

@@ -818,6 +818,15 @@ def test_receipt_verifier_validation_rejects_ambiguous_identity(
             {
                 "ok": True,
                 "integrity_ok": True,
+                "policy_verdict": [],
+                "verification_status": 0,
+            },
+            "policy verdict is invalid",
+        ),
+        (
+            {
+                "ok": True,
+                "integrity_ok": True,
                 "policy_verdict": "pass",
                 "verification_status": True,
             },

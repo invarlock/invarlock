@@ -76,8 +76,10 @@ release approval.
 
 ## Use your own evidence and context
 
-Copy `examples/client-review/context.example.json` to `context.json`, replace the
-sample text and point the command at your evidence directory.
+Copy `examples/client-review/context.example.json` to `context.json` and replace
+the sample text. Specify the intended use, excluded uses and decision conditions.
+Keep `decision_state` set to `pending` until the owner records a decision.
+Point the command at your evidence directory.
 
 ```bash
 invarlock report /path/to/evidence --review-context context.json \

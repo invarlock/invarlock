@@ -963,7 +963,7 @@ def test_worker_archive_path_and_stream_error_boundaries(tmp_path: Path) -> None
         )
 
 
-def test_worker_container_controls_and_cleanup_failures(
+def test_worker_removal_command_propagates_cleanup_failures(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[list[str]] = []
@@ -975,14 +975,8 @@ def test_worker_container_controls_and_cleanup_failures(
         return subprocess.CompletedProcess(command, 0, b"", b"")
 
     monkeypatch.setattr(oci, "_run_bounded_command", fake_command)
-    oci._container_control("docker", "stop", "worker")
-    oci._container_control("docker", "kill", "worker")
     oci._remove_worker_container("docker", "worker")
-    assert calls == [
-        ["docker", "stop", "--time", "5", "worker"],
-        ["docker", "kill", "worker"],
-        ["docker", "rm", "--force", "--volumes", "worker"],
-    ]
+    assert calls == [["docker", "rm", "--force", "--volumes", "worker"]]
 
     def failing_command(
         command: list[str], **_kwargs: object
@@ -999,7 +993,51 @@ def test_worker_container_controls_and_cleanup_failures(
             oci.OciEvaluationError("control")
         ),
     )
-    oci._container_control("docker", "stop", "worker")
+    with pytest.raises(oci.OciEvaluationError, match="cleanup did not complete"):
+        oci._remove_worker_container("docker", "worker")
+
+
+@pytest.mark.parametrize("failure", ["timeout is invalid", "cleanup failed"])
+def test_worker_discards_private_transfer_files_on_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    model = tmp_path / "model"
+    model.mkdir()
+    dataset = tmp_path / "records.jsonl"
+    dataset.write_text("{}\n", encoding="utf-8")
+    output = tmp_path / "transaction" / "result"
+    control_files: list[Path] = []
+
+    def failed_launch(
+        command: list[str], *, timeout_seconds: int
+    ) -> subprocess.CompletedProcess[str]:
+        assert timeout_seconds == 30
+        cidfile = Path(command[command.index("--cidfile") + 1])
+        cidfile.write_text("a" * 64, encoding="ascii")
+        control_files.append(cidfile)
+        return subprocess.CompletedProcess(command, 1, "", "engine failed")
+
+    def failed_cleanup(
+        command: list[str], **_kwargs: object
+    ) -> subprocess.CompletedProcess[bytes]:
+        assert command[1:] == ["rm", "--force", "--volumes", "a" * 64]
+        return subprocess.CompletedProcess(command, 4, b"", b"cleanup failed")
+
+    monkeypatch.setattr(oci, "run_side_worker", failed_launch)
+    monkeypatch.setattr(oci, "_run_bounded_command", failed_cleanup)
+    with pytest.raises(oci.OciEvaluationError, match=failure):
+        oci.run_evaluator_worker(
+            engine="docker",
+            image=IMAGE,
+            entrypoint=ENTRYPOINT,
+            worker_arguments=("--output", "/outputs/result"),
+            model_source=model,
+            dataset_source=dataset,
+            output=output,
+            timeout_seconds=30 if failure == "cleanup failed" else 0,
+        )
+    assert all(not path.parent.exists() for path in control_files)
+    assert not list(output.parent.iterdir())
 
 
 def test_worker_returns_engine_failures_and_rejects_missing_handles(

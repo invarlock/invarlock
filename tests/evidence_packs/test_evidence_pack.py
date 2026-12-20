@@ -14,7 +14,6 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
 import invarlock.evidence_pack_contract as evidence_pack_contract
-import invarlock.evidence_pack_publication as evidence_pack_publication
 from invarlock.core.runtime_provider import (
     GGUFArtifactIdentity,
     RuntimeBackendIdentity,
@@ -44,7 +43,6 @@ from invarlock.evidence_pack import (
     verify_comparison_evidence,
 )
 from invarlock.evidence_pack_contract import (
-    LEGACY_COMPARISON_REPORT_FORMAT,
     MAX_OBSERVATION_BYTES,
     canonical_json_bytes,
     evidence_observation_bytes,
@@ -301,8 +299,11 @@ def _request(metric: str = "exact_match") -> dict[str, object]:
                     "backend_version": "test",
                     "batch_size": 1,
                     "context_length": 512,
+                    "cpu_threads": 4,
                     "gguf_metadata_sha256": "1" * 64,
                     "max_output_tokens": 16,
+                    "prompt_batch_size": 32,
+                    "prompt_microbatch_size": 16,
                     "seed": 42,
                     "tensor_inventory_sha256": "2" * 64,
                     "timeout_seconds": 120,
@@ -714,40 +715,6 @@ def test_gguf_verification_requires_exact_independent_request_anchor(
         expected_signer_fingerprint=fingerprint,
     )
     assert accepted.payload["ok"] is True
-
-
-def test_strict_verifier_replays_legacy_comparison_report(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    original = evidence_pack_publication.build_comparison_report
-
-    def legacy_report(**kwargs: object) -> dict[str, object]:
-        return original(**kwargs, report_format=LEGACY_COMPARISON_REPORT_FORMAT)
-
-    monkeypatch.setattr(
-        evidence_pack_publication,
-        "build_comparison_report",
-        legacy_report,
-    )
-    pack, policy, fingerprint, runtimes, _key, arguments = _publish(tmp_path)
-
-    report = json.loads(
-        (pack / "reports/evaluation.report.json").read_text(encoding="utf-8")
-    )
-    assert report["format"] == LEGACY_COMPARISON_REPORT_FORMAT
-    assert report["uncertainty"]["method"] == "newcombe_hybrid_score_paired_v1"
-
-    result = verify_comparison_evidence(
-        pack,
-        policy_path=policy,
-        **_verification_anchors(arguments),
-        expected_runtime_digests=runtimes,
-        expected_signer_fingerprint=fingerprint,
-    )
-
-    assert result.status == 0
-    assert result.payload["ok"] is True
-    assert result.payload["policy_verdict"] == "pass"
 
 
 def test_authenticated_observation_is_verified_without_decision_authority(
@@ -1708,14 +1675,6 @@ def test_comparison_math_and_derived_contract_reject_invalid_boundaries() -> Non
         )
     with pytest.raises(EvidencePackError, match="must be an object"):
         evidence_pack_contract.validated_derived_measurements({"perplexity_ratio": []})
-    with pytest.raises(EvidencePackError, match="format is unsupported"):
-        build_comparison_report(
-            comparison_id="comparison",
-            paired_records={},
-            policy={},
-            policy_digest=_digest("f"),
-            report_format="unsupported",
-        )
 
 
 def test_resigned_runtime_config_role_swap_is_rejected(tmp_path: Path) -> None:

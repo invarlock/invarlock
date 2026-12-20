@@ -23,7 +23,7 @@ the checkout root, validate without model calls:
 ```bash
 python examples/judge_measurements_reference.py validate \
   --bundle examples/judge-measurements/references/k2-32b/reference.zip \
-  --expected-sha256 ee8afde57d48879d9681fe8f3a6a1218aabf371d12b54967eae3246316771363
+  --expected-sha256 4cb747d49029f94240cab93da32880d8619dab24426425fe2592a7a8e02b2830
 ```
 
 The command prints JSON and exits zero when the retained inputs and mappings
@@ -40,13 +40,27 @@ review sheets from the archive alone. Optional campaign-root validation also
 rechecks every original source block, endpoint, protocol and planned QA case.
 Internal consistency does not independently authenticate omitted original files.
 
-For selection rules, exact frozen protocol and the build command, see the
-[K2 reference guide](../../K2-REFERENCE.md). For a blinded label comparison, use
-the guide’s `upgrade` command to produce the current bundle layout, then give
-reviewers only the appropriate sheet under `reference_review/`,
-keeping source roles and native scores withheld until the labels are frozen.
-The sheet itself contains the frozen rubric, allowed labels and empty rating and
-notes fields needed to record the review.
+The [K2 reference guide](../../K2-REFERENCE.md) explains selection, protocol
+and construction. Give reviewers only the appropriate sheet under
+`reference_review/`. Each sheet contains the frozen rubric, allowed labels
+and blank fields for ratings and notes. Withhold source roles and native
+scores until the reviewers freeze their labels.
+
+## Source and review history
+
+The [original frozen-answer archive](https://github.com/invarlock/invarlock/tree/v0.17.6/examples/judge-measurements/references/k2-32b)
+is the source recorded in both pilots and the held-out study. Its digests are
+preserved here so readers can identify the inputs named in those records.
+
+| Original artifact | SHA-256 |
+| --- | --- |
+| ZIP | `23a41eed57e4c541d0f7f1c0bf12e3b80782fe38e898a95a97ef2ad9d66037a6` |
+| Reference manifest | `ee8afde57d48879d9681fe8f3a6a1218aabf371d12b54967eae3246316771363` |
+
+The current v2 archive uses `reference_review` for the selection field and
+sheet directory. The layout, explanation and manifest changed. All case IDs,
+source mappings, answers, sheet contents, plans and policies stayed identical.
+The conversion made no model calls and recorded no new review or approval.
 
 Preserve [source attribution](ATTRIBUTION.md), the
 [SGD data license](SGD-LICENSE.txt), and the accurately scoped
@@ -54,9 +68,8 @@ Preserve [source attribution](ATTRIBUTION.md), the
 README files and pinned dataset source metadata are inside the archive.
 
 The separate [judge pilot reference](../k2-32b-pilot/README.md) retains corrected
-measurements, signed replay receipts and the original incomplete history. This
-frozen-answer archive remains unchanged. Judge outcomes are separate from the
-blinded rating sheets.
+measurements, signed replay receipts and the original incomplete history.
+Judge outcomes are separate from the blinded rating sheets.
 
 The [Luna xHigh pilot reference](../k2-32b-luna-xhigh-pilot/README.md) repeats
 the same pilot schedule with a different judge configuration and retains a

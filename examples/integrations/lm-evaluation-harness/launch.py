@@ -12,13 +12,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-try:
-    from examples.integrations.bounded_command import run_bounded_command
-except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibility
-    if not exc.name or not exc.name.startswith("examples"):
-        raise
-    from bounded_command import run_bounded_command  # type: ignore[no-redef]
-
 REPOSITORY = Path(__file__).resolve().parents[3]
 _COMMAND_TIMEOUT_SECONDS = 24 * 60 * 60
 _COMMAND_STDOUT_LIMIT = 4 * 1024 * 1024
@@ -26,6 +19,7 @@ _COMMAND_STDERR_LIMIT = 4 * 1024 * 1024
 if str(REPOSITORY) not in sys.path:
     sys.path.insert(0, str(REPOSITORY))
 
+from examples.integrations.bounded_command import run_bounded_command  # noqa: E402
 from examples.integrations.evaluator_transaction.image_cleanup import (  # noqa: E402
     OwnedImageTag,
     normalize_image_id,
