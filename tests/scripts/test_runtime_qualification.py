@@ -12,6 +12,7 @@ import sys
 import tarfile
 import zipfile
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
@@ -29,19 +30,29 @@ SOURCE_COMMIT = subprocess.run(
     capture_output=True,
     text=True,
 ).stdout.strip()
-_SOURCE_BUNDLE_CACHE: bytes | None = None
 
 
-def _source_bundle_bytes() -> bytes:
-    global _SOURCE_BUNDLE_CACHE
-    if _SOURCE_BUNDLE_CACHE is not None:
-        return _SOURCE_BUNDLE_CACHE
-    _SOURCE_BUNDLE_CACHE = subprocess.run(
-        ["git", "-C", str(ROOT), "archive", "--format=tar", SOURCE_COMMIT],
-        check=True,
-        capture_output=True,
-    ).stdout
-    return _SOURCE_BUNDLE_CACHE
+class _Candidate(NamedTuple):
+    source: Path
+    wheel: Path
+    manifest: Path
+
+
+@pytest.fixture(scope="module")
+def candidate(tmp_path_factory: pytest.TempPathFactory) -> _Candidate:
+    """Build one read-only candidate per worker, with separate per-test outputs."""
+    root = tmp_path_factory.mktemp("qualification-candidate")
+    source = root / "source.tar"
+    with source.open("xb") as archive:
+        subprocess.run(
+            ["git", "-C", str(ROOT), "archive", "--format=tar", SOURCE_COMMIT],
+            check=True,
+            stdout=archive,
+        )
+    wheel, manifest = _candidate_wheel(root, source)
+    for path in (source, wheel, manifest):
+        path.chmod(0o444)
+    return _Candidate(source, wheel, manifest)
 
 
 def _fake_python(tmp_path: Path) -> tuple[Path, Path]:
@@ -341,7 +352,7 @@ def _candidate_wheel(tmp_path: Path, source_bundle: Path) -> tuple[Path, Path]:
     return wheel, manifest
 
 
-def _inputs(tmp_path: Path) -> dict[str, Path]:
+def _inputs(tmp_path: Path, candidate: _Candidate) -> dict[str, Path]:
     request = tmp_path / "request.yaml"
     request.write_text(
         "format_version: invarlock/evaluation-request-v1\n", encoding="utf-8"
@@ -350,9 +361,6 @@ def _inputs(tmp_path: Path) -> dict[str, Path]:
     signing_key.write_text("private fixture\n", encoding="utf-8")
     trust_profile = tmp_path / "trusted-inputs.json"
     trust_profile.write_text("{}\n", encoding="utf-8")
-    source_bundle = tmp_path / "source.tar.gz"
-    source_bundle.write_bytes(_source_bundle_bytes())
-    _wheel, candidate_manifest = _candidate_wheel(tmp_path, source_bundle)
     canary_evidence = tmp_path / "canary-evidence"
     canary_evidence.mkdir()
     canary_receipt = tmp_path / "canary-receipt.json"
@@ -363,8 +371,8 @@ def _inputs(tmp_path: Path) -> dict[str, Path]:
         "request": request,
         "signing_key": signing_key,
         "trust_profile": trust_profile,
-        "source_bundle": source_bundle,
-        "candidate_manifest": candidate_manifest,
+        "source_bundle": candidate.source,
+        "candidate_manifest": candidate.manifest,
         "evidence": tmp_path / "evidence",
         "receipt": tmp_path / "verification-receipt.json",
         "canary_evidence": canary_evidence,
@@ -474,6 +482,7 @@ def _command(
 
 def _execute(
     tmp_path: Path,
+    candidate: _Candidate,
     *,
     mode: str = "run",
     failure_stage: str | None = None,
@@ -485,7 +494,7 @@ def _execute(
     canary_runtime_digest: str | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], dict[str, Path], Path]:
     python, log = _fake_python(tmp_path)
-    paths = _inputs(tmp_path)
+    paths = _inputs(tmp_path, candidate)
     if preflight_output == "bound":
         controlled_preflight_output = None
     elif preflight_output == "relative":
@@ -522,6 +531,18 @@ def _qualified_invocations(log: Path) -> list[dict[str, object]]:
     return invocations
 
 
+def test_qualification_shares_only_immutable_build_inputs(
+    tmp_path: Path, candidate: _Candidate
+) -> None:
+    workspaces = [tmp_path / name for name in ("first", "second")]
+    for workspace in workspaces:
+        workspace.mkdir()
+    first, second = (_inputs(workspace, candidate) for workspace in workspaces)
+    shared = {name for name in first if first[name] == second[name]}
+    assert shared == {"source_bundle", "candidate_manifest"}
+    assert all(path.stat().st_mode & 0o222 == 0 for path in candidate)
+
+
 def test_qualification_python_preserves_a_venv_symlink(tmp_path: Path) -> None:
     executable, _log = _fake_python(tmp_path)
     venv = tmp_path / "venv" / "bin"
@@ -535,8 +556,10 @@ def test_qualification_python_preserves_a_venv_symlink(tmp_path: Path) -> None:
     assert Path(selected).is_symlink()
 
 
-def test_readiness_runs_preflight_and_repository_precheck_only(tmp_path: Path) -> None:
-    completed, paths, log = _execute(tmp_path, mode="readiness")
+def test_readiness_runs_preflight_and_repository_precheck_only(
+    tmp_path: Path, candidate: _Candidate
+) -> None:
+    completed, paths, log = _execute(tmp_path, candidate, mode="readiness")
 
     assert completed.returncode == 0, completed.stderr
     result = json.loads(completed.stdout)
@@ -588,8 +611,10 @@ def test_readiness_runs_preflight_and_repository_precheck_only(tmp_path: Path) -
     )
 
 
-def test_canary_bootstrap_runs_without_a_prior_canary(tmp_path: Path) -> None:
-    completed, _paths, log = _execute(tmp_path, mode="canary")
+def test_canary_bootstrap_runs_without_a_prior_canary(
+    tmp_path: Path, candidate: _Candidate
+) -> None:
+    completed, _paths, log = _execute(tmp_path, candidate, mode="canary")
 
     assert completed.returncode == 0, completed.stderr
     assert json.loads(completed.stdout)["mode"] == "canary"
@@ -600,9 +625,12 @@ def test_canary_bootstrap_runs_without_a_prior_canary(tmp_path: Path) -> None:
     assert invocations[0]["arguments"][:3] == ["-m", "invarlock", "evaluate"]
 
 
-def test_canary_failure_stops_before_lane_preflight(tmp_path: Path) -> None:
+def test_canary_failure_stops_before_lane_preflight(
+    tmp_path: Path, candidate: _Candidate
+) -> None:
     completed, paths, log = _execute(
         tmp_path,
+        candidate,
         failure_stage="canary_prerequisite",
     )
 
@@ -615,9 +643,12 @@ def test_canary_failure_stops_before_lane_preflight(tmp_path: Path) -> None:
     assert not paths["evidence"].exists()
 
 
-def test_canary_image_mismatch_stops_before_lane_preflight(tmp_path: Path) -> None:
+def test_canary_image_mismatch_stops_before_lane_preflight(
+    tmp_path: Path, candidate: _Candidate
+) -> None:
     completed, paths, log = _execute(
         tmp_path,
+        candidate,
         canary_runtime_digest="sha256:" + "9" * 64,
     )
 
@@ -632,9 +663,11 @@ def test_canary_image_mismatch_stops_before_lane_preflight(tmp_path: Path) -> No
 
 def test_readiness_resolves_relative_output_against_original_request_root(
     tmp_path: Path,
+    candidate: _Candidate,
 ) -> None:
     completed, paths, _log = _execute(
         tmp_path,
+        candidate,
         mode="readiness",
         preflight_output="relative",
     )
@@ -645,9 +678,11 @@ def test_readiness_resolves_relative_output_against_original_request_root(
 
 def test_readiness_rejects_a_preflight_bound_to_another_destination(
     tmp_path: Path,
+    candidate: _Candidate,
 ) -> None:
     completed, paths, log = _execute(
         tmp_path,
+        candidate,
         mode="readiness",
         preflight_output="mismatched",
     )
@@ -664,9 +699,10 @@ def test_readiness_rejects_a_preflight_bound_to_another_destination(
 
 def test_missing_precheck_dependency_is_a_structured_stage_failure(
     tmp_path: Path,
+    candidate: _Candidate,
 ) -> None:
     completed, _paths, _log = _execute(
-        tmp_path, mode="readiness", failure_stage="trust_precheck"
+        tmp_path, candidate, mode="readiness", failure_stage="trust_precheck"
     )
 
     assert completed.returncode == 2
@@ -676,9 +712,11 @@ def test_missing_precheck_dependency_is_a_structured_stage_failure(
     assert "ModuleNotFoundError" in failure["diagnostic"]["output"]
 
 
-def test_readiness_accepts_a_request_in_a_read_only_directory(tmp_path: Path) -> None:
+def test_readiness_accepts_a_request_in_a_read_only_directory(
+    tmp_path: Path, candidate: _Candidate
+) -> None:
     python, log = _fake_python(tmp_path)
-    paths = _inputs(tmp_path)
+    paths = _inputs(tmp_path, candidate)
     request_root = tmp_path / "fixed-inputs"
     request_root.mkdir()
     request = request_root / "request.yaml"
@@ -704,12 +742,14 @@ def test_readiness_accepts_a_request_in_a_read_only_directory(tmp_path: Path) ->
 
 def test_source_bundle_mismatch_fails_before_any_qualification_command(
     tmp_path: Path,
+    candidate: _Candidate,
 ) -> None:
     python, log = _fake_python(tmp_path)
-    paths = _inputs(tmp_path)
+    paths = _inputs(tmp_path, candidate)
     original_digest = (
         "sha256:" + hashlib.sha256(paths["source_bundle"].read_bytes()).hexdigest()
     )
+    paths["source_bundle"] = tmp_path / "substitute.tar"
     paths["source_bundle"].write_bytes(b"substituted bundle\n")
     _write_control(tmp_path, paths)
 
@@ -737,8 +777,9 @@ def test_source_bundle_mismatch_fails_before_any_qualification_command(
 
 def test_source_bundle_and_runtime_image_must_identify_the_declared_commit(
     tmp_path: Path,
+    candidate: _Candidate,
 ) -> None:
-    paths = _inputs(tmp_path)
+    paths = _inputs(tmp_path, candidate)
     bundle_digest = (
         "sha256:" + hashlib.sha256(paths["source_bundle"].read_bytes()).hexdigest()
     )
@@ -757,6 +798,7 @@ def test_source_bundle_and_runtime_image_must_identify_the_declared_commit(
     runtime_root.mkdir()
     completed, _paths, _log = _execute(
         runtime_root,
+        candidate,
         mode="readiness",
         runtime_source_commit="a" * 40,
     )
@@ -833,9 +875,10 @@ def test_live_qualification_code_must_match_authenticated_source(
 
 def test_source_bundle_pax_comment_cannot_forge_git_commit_bytes(
     tmp_path: Path,
+    candidate: _Candidate,
 ) -> None:
     committed = runtime_qualification._source_archive_files(  # noqa: SLF001
-        _source_bundle_bytes(), source_commit=SOURCE_COMMIT
+        candidate.source.read_bytes(), source_commit=SOURCE_COMMIT
     )
     relative = sorted(committed)[0]
     committed[relative] += b"\nforged\n"
@@ -931,9 +974,12 @@ def test_git_replace_ref_cannot_change_authenticated_commit_bytes(
     assert committed["src/invarlock/probe.py"] == b'VALUE = "clean"\n'
 
 
-def test_run_rejects_trust_substitution_before_summary(tmp_path: Path) -> None:
+def test_run_rejects_trust_substitution_before_summary(
+    tmp_path: Path, candidate: _Candidate
+) -> None:
     completed, paths, _log = _execute(
         tmp_path,
+        candidate,
         verified_trust="sha256:" + "f" * 64,
     )
 
@@ -962,9 +1008,11 @@ def test_run_rejects_trust_substitution_before_summary(tmp_path: Path) -> None:
     ),
 )
 def test_run_rejects_every_expanded_trust_binding_substitution(
-    tmp_path: Path, binding_mutation: str
+    tmp_path: Path, candidate: _Candidate, binding_mutation: str
 ) -> None:
-    completed, paths, _log = _execute(tmp_path, binding_mutation=binding_mutation)
+    completed, paths, _log = _execute(
+        tmp_path, candidate, binding_mutation=binding_mutation
+    )
 
     assert completed.returncode == 2
     failure = json.loads(completed.stderr)
@@ -974,9 +1022,10 @@ def test_run_rejects_every_expanded_trust_binding_substitution(
 
 def test_existing_summary_fails_before_any_qualification_command(
     tmp_path: Path,
+    candidate: _Candidate,
 ) -> None:
     python, log = _fake_python(tmp_path)
-    paths = _inputs(tmp_path)
+    paths = _inputs(tmp_path, candidate)
     paths["summary"].write_text("existing\n", encoding="utf-8")
     _write_control(tmp_path, paths)
 
@@ -1009,12 +1058,14 @@ def test_existing_summary_fails_before_any_qualification_command(
 )
 def test_child_failures_preserve_structured_stage_diagnostics(
     tmp_path: Path,
+    candidate: _Candidate,
     failure_stage: str,
     expected_stage: str,
     with_report: bool,
 ) -> None:
     completed, paths, _log = _execute(
         tmp_path,
+        candidate,
         failure_stage=failure_stage,
         report=with_report,
     )
@@ -1028,8 +1079,9 @@ def test_child_failures_preserve_structured_stage_diagnostics(
 
 def test_successful_run_writes_a_private_complete_no_clobber_summary(
     tmp_path: Path,
+    candidate: _Candidate,
 ) -> None:
-    completed, paths, log = _execute(tmp_path, report=True)
+    completed, paths, log = _execute(tmp_path, candidate, report=True)
 
     assert completed.returncode == 0, completed.stderr
     result = json.loads(completed.stdout)
@@ -1137,9 +1189,12 @@ def test_successful_run_writes_a_private_complete_no_clobber_summary(
     )
 
 
-def test_preflight_rejects_container_engine_mutation(tmp_path: Path) -> None:
+def test_preflight_rejects_container_engine_mutation(
+    tmp_path: Path, candidate: _Candidate
+) -> None:
     completed, paths, _log = _execute(
         tmp_path,
+        candidate,
         failure_stage="container_engine_mutation",
     )
 
@@ -1192,9 +1247,12 @@ def test_qualification_accepts_actual_retained_native_report(tmp_path: Path) -> 
             )
 
 
-def test_run_rejects_a_renderer_pack_substitution(tmp_path: Path) -> None:
+def test_run_rejects_a_renderer_pack_substitution(
+    tmp_path: Path, candidate: _Candidate
+) -> None:
     completed, paths, _log = _execute(
         tmp_path,
+        candidate,
         report=True,
         binding_mutation="report_pack",
     )
@@ -1217,12 +1275,14 @@ def test_run_rejects_a_renderer_pack_substitution(tmp_path: Path) -> None:
 )
 def test_run_rejects_cross_stage_binding_drift(
     tmp_path: Path,
+    candidate: _Candidate,
     mutation: str,
     stage: str,
     report: bool,
 ) -> None:
     completed, paths, _log = _execute(
         tmp_path,
+        candidate,
         binding_mutation=mutation,
         report=report,
     )
@@ -1232,9 +1292,12 @@ def test_run_rejects_cross_stage_binding_drift(
     assert not paths["summary"].exists()
 
 
-def test_run_accepts_request_relative_evidence_publication(tmp_path: Path) -> None:
+def test_run_accepts_request_relative_evidence_publication(
+    tmp_path: Path, candidate: _Candidate
+) -> None:
     completed, paths, _log = _execute(
         tmp_path,
+        candidate,
         binding_mutation="evaluation_relative",
     )
 
@@ -1394,10 +1457,10 @@ def test_isolated_bootstrap_does_not_execute_site_hooks(tmp_path: Path) -> None:
 
 def test_candidate_wheel_digest_mismatch_fails_before_extraction(
     tmp_path: Path,
+    candidate: _Candidate,
 ) -> None:
-    source_bundle = tmp_path / "source.tar"
-    source_bundle.write_bytes(_source_bundle_bytes())
-    wheel, _manifest = _candidate_wheel(tmp_path, source_bundle)
+    source_bundle = candidate.source
+    wheel = shutil.copyfile(candidate.wheel, tmp_path / candidate.wheel.name)
     candidate_site = tmp_path / "candidate-site"
     candidate_site.mkdir()
     archived = runtime_qualification._source_archive_files(  # noqa: SLF001
@@ -1469,10 +1532,10 @@ def test_candidate_wheel_manifest_rejects_malformed_or_incomplete_input(
 
 def test_candidate_wheel_source_substitution_fails_with_matching_digest(
     tmp_path: Path,
+    candidate: _Candidate,
 ) -> None:
-    source_bundle = tmp_path / "source.tar"
-    source_bundle.write_bytes(_source_bundle_bytes())
-    wheel, _manifest = _candidate_wheel(tmp_path, source_bundle)
+    source_bundle = candidate.source
+    wheel = shutil.copyfile(candidate.wheel, tmp_path / candidate.wheel.name)
     substituted = tmp_path / "substituted.whl"
     with (
         zipfile.ZipFile(wheel) as source,
@@ -1506,11 +1569,11 @@ def test_candidate_wheel_source_substitution_fails_with_matching_digest(
 
 def test_candidate_wheel_change_during_capture_fails_closed(
     tmp_path: Path,
+    candidate: _Candidate,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    source_bundle = tmp_path / "source.tar"
-    source_bundle.write_bytes(_source_bundle_bytes())
-    wheel, _manifest = _candidate_wheel(tmp_path, source_bundle)
+    source_bundle = candidate.source
+    wheel = shutil.copyfile(candidate.wheel, tmp_path / candidate.wheel.name)
     archived = runtime_qualification._source_archive_files(  # noqa: SLF001
         source_bundle.read_bytes(),
         source_commit=SOURCE_COMMIT,
