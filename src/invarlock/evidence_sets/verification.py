@@ -38,6 +38,7 @@ from invarlock.judge_measurements.acceptance import (
     verify_judge_evidence,
     write_signed_judge_verification_receipt,
 )
+from invarlock.judge_measurements.evidence import object_sha256
 from invarlock.public_contracts import (
     load_evidence_set_verification_schema,
     load_judge_measurement_recipient_policy_schema,
@@ -45,6 +46,7 @@ from invarlock.public_contracts import (
 from invarlock.trust_inputs import CapturedTrustInputs, load_trust_inputs
 
 RESULT_LIMIT = 1024 * 1024
+_SHARED_BINDINGS = ("baseline_run_sha256", "subject_run_sha256", "case_set_sha256")
 
 
 @dataclass(frozen=True)
@@ -139,9 +141,7 @@ def _require_shared_inputs(
     if observed == expected:
         return
     for field in (
-        "baseline_run_sha256",
-        "subject_run_sha256",
-        "case_set_sha256",
+        *_SHARED_BINDINGS,
         "subject_artifact_sha256",
         "subject_service_identity_sha256",
     ):
@@ -254,6 +254,98 @@ def _verify_captured_member(
     )
 
 
+def _check_judge_inputs(
+    member: _MemberInputs, shared: dict[str, Any]
+) -> dict[str, Any]:
+    envelope, raw = read_object(member.path / "envelope.json")
+    if sha(raw) != member.statement_sha256:
+        raise EvidenceSetError("judge statement changed before verification")
+    policy = member.profile
+    validate(
+        policy,
+        load_judge_measurement_recipient_policy_schema(),
+        label="judge recipient policy",
+    )
+    if policy.get("intended_subject") != shared.get(
+        "subject_service_identity_sha256", shared["subject_artifact_sha256"]
+    ):
+        raise EvidenceSetError(
+            "judge intended subject differs from shared recipient pin"
+        )
+    bindings = policy.get("bindings", {})
+    for field in _SHARED_BINDINGS:
+        if bindings.get(field) != shared[field]:
+            raise EvidenceSetError(f"judge {field} differs from shared recipient pin")
+    return envelope
+
+
+def _verify_judge_member(
+    member: _MemberInputs,
+    verifier: CapturedTrustInputs,
+    shared: dict[str, Any],
+    expected_envelope: dict[str, Any],
+    result: dict[str, Any],
+) -> None:
+    judge = verify_judge_evidence(
+        member.path, recipient_policy_path=member.profile_path
+    )
+    with tempfile.TemporaryDirectory(
+        prefix="invarlock-evidence-set-judge-",
+        dir=Path(tempfile.gettempdir()).resolve(),
+    ) as temporary:
+        receipt_path = Path(temporary) / "judge.json"
+        write_signed_judge_verification_receipt(
+            member.path,
+            judge,
+            receipt_path,
+            recipient_policy_path=member.profile_path,
+            verifier_identity=verifier.verifier_identity,
+            verifier_signing_key_path=verifier.verifier_signing_key_path,
+            verifier_signing_key_bytes=verifier.verifier_signing_key_bytes,
+        )
+        receipt = read_file(receipt_path, CONTROL_LIMIT).decode("utf-8")
+    if judge.recipient_policy_sha256 != object_sha256(member.profile):
+        raise EvidenceSetError("judge trust profile changed during verification")
+    if judge.envelope_sha256 is not None and judge.envelope_sha256 != object_sha256(
+        expected_envelope
+    ):
+        raise EvidenceSetError("verified judge statement differs from index pin")
+    result.update(
+        verified=judge.verified,
+        authenticated=judge.authenticated,
+        replayed=judge.replayed,
+        accepted=judge.accepted,
+        decision=judge.decision,
+        receipt=receipt,
+        errors=list(judge.errors),
+    )
+    if not judge.verified:
+        raise EvidenceSetError(
+            "judge component did not authenticate and replay: "
+            + "; ".join(judge.errors)
+        )
+    if judge.bindings is None or any(
+        getattr(judge.bindings, field) != shared[field] for field in _SHARED_BINDINGS
+    ):
+        raise EvidenceSetError(
+            "verified judge shared inputs differ from recipient pins"
+        )
+    if judge.intended_subject != shared.get(
+        "subject_service_identity_sha256", shared["subject_artifact_sha256"]
+    ):
+        raise EvidenceSetError(
+            "verified judge subject identity differs from recipient pin"
+        )
+    # An advisory-only judge cannot become a required accepted component.
+    analysis_policy, _ = read_object(member.path / "analysis_policy.json")
+    if object_sha256(analysis_policy) != judge.bindings.analysis_policy_sha256:
+        raise EvidenceSetError("judge analysis policy changed during composition")
+    if analysis_policy.get("decision_role") != "required":
+        raise EvidenceSetError(
+            "evidence set requires a required judge policy; advisory promotion is forbidden"
+        )
+
+
 def _verify(
     root: Path, policy_path: Path, result: dict[str, Any], maximum: int | None
 ) -> None:
@@ -291,100 +383,19 @@ def _verify(
             statement_sha256=statement,
             trust_profile_sha256=expected,
         )
-    captured = members["deterministic"]
-    judge_inputs = members["judge"]
+
+    captured, judge = members["deterministic"], members["judge"]
     captured_profile = _check_captured_inputs(root, captured, shared)
-    expected_envelope, expected_envelope_raw = read_object(
-        judge_inputs.path / "envelope.json"
-    )
-    if sha(expected_envelope_raw) != judge_inputs.statement_sha256:
-        raise EvidenceSetError("judge statement changed before verification")
-    judge_policy = judge_inputs.profile
-    validate(
-        judge_policy,
-        load_judge_measurement_recipient_policy_schema(),
-        label="judge recipient policy",
-    )
-    if judge_policy.get("intended_subject") != shared.get(
-        "subject_service_identity_sha256", shared["subject_artifact_sha256"]
-    ):
-        raise EvidenceSetError(
-            "judge intended subject differs from shared recipient pin"
-        )
-    for field in ("baseline_run_sha256", "subject_run_sha256", "case_set_sha256"):
-        if judge_policy.get("bindings", {}).get(field) != shared[field]:
-            raise EvidenceSetError(f"judge {field} differs from shared recipient pin")
+    expected_envelope = _check_judge_inputs(judge, shared)
+
     # Child verification is authoritative. Earlier reads only reject mismatches cheaply.
     _verify_captured_member(
         captured, captured_profile, result["members"]["deterministic"], maximum
     )
-    judge = verify_judge_evidence(
-        judge_inputs.path, recipient_policy_path=judge_inputs.profile_path
+    _verify_judge_member(
+        judge, captured_profile, shared, expected_envelope, result["members"]["judge"]
     )
-    with tempfile.TemporaryDirectory(
-        prefix="invarlock-evidence-set-judge-",
-        dir=Path(tempfile.gettempdir()).resolve(),
-    ) as temporary:
-        judge_receipt_path = Path(temporary) / "judge.json"
-        write_signed_judge_verification_receipt(
-            judge_inputs.path,
-            judge,
-            judge_receipt_path,
-            recipient_policy_path=judge_inputs.profile_path,
-            verifier_identity=captured_profile.verifier_identity,
-            verifier_signing_key_path=captured_profile.verifier_signing_key_path,
-            verifier_signing_key_bytes=captured_profile.verifier_signing_key_bytes,
-        )
-        judge_receipt = read_file(judge_receipt_path, CONTROL_LIMIT).decode("utf-8")
-    if (
-        judge.recipient_policy_sha256
-        != sha(canonical_json_bytes(judge_policy, newline=False))[7:]
-    ):
-        raise EvidenceSetError("judge trust profile changed during verification")
-    if (
-        judge.envelope_sha256 is not None
-        and judge.envelope_sha256
-        != sha(canonical_json_bytes(expected_envelope, newline=False))[7:]
-    ):
-        raise EvidenceSetError("verified judge statement differs from index pin")
-    result["members"]["judge"].update(
-        verified=judge.verified,
-        authenticated=judge.authenticated,
-        replayed=judge.replayed,
-        accepted=judge.accepted,
-        decision=judge.decision,
-        receipt=judge_receipt,
-        errors=list(judge.errors),
-    )
-    if not judge.verified:
-        raise EvidenceSetError(
-            "judge component did not authenticate and replay: "
-            + "; ".join(judge.errors)
-        )
-    if judge.bindings is None or any(
-        getattr(judge.bindings, field) != shared[field]
-        for field in ("baseline_run_sha256", "subject_run_sha256", "case_set_sha256")
-    ):
-        raise EvidenceSetError(
-            "verified judge shared inputs differ from recipient pins"
-        )
-    if judge.intended_subject != shared.get(
-        "subject_service_identity_sha256", shared["subject_artifact_sha256"]
-    ):
-        raise EvidenceSetError(
-            "verified judge subject identity differs from recipient pin"
-        )
-    # An advisory-only judge cannot become a required accepted component.
-    analysis_policy, _ = read_object(judge_inputs.path / "analysis_policy.json")
-    if (
-        sha(canonical_json_bytes(analysis_policy, newline=False))[7:]
-        != judge.bindings.analysis_policy_sha256
-    ):
-        raise EvidenceSetError("judge analysis policy changed during composition")
-    if analysis_policy.get("decision_role") != "required":
-        raise EvidenceSetError(
-            "evidence set requires a required judge policy; advisory promotion is forbidden"
-        )
+
     check_statements(root, index)
     if (
         read_file(root / INDEX_FILE, CONTROL_LIMIT) != index_raw
