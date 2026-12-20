@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import math
 import os
 from dataclasses import dataclass, replace
@@ -26,6 +25,7 @@ from invarlock.evidence_pack_contract import (
     EvidencePackError,
     canonical_json_bytes,
     evidence_observation_errors,
+    sha256_digest,
     validated_derived_measurements,
 )
 from invarlock.evidence_pack_json import (
@@ -186,7 +186,7 @@ def _manifest_schema_errors(manifest: dict[str, Any]) -> list[str]:
 
 def _manifest_payload_paths(manifest: dict[str, Any]) -> set[str]:
     paths: set[str] = set()
-    for block_name in ("inputs", "evidence"):
+    for block_name in ("inputs", "evidence", "observations"):
         block = manifest.get(block_name)
         if not isinstance(block, dict):
             continue
@@ -196,11 +196,6 @@ def _manifest_payload_paths(manifest: dict[str, Any]) -> set[str]:
     paired = manifest.get("paired_records")
     if isinstance(paired, dict) and isinstance(paired.get("path"), str):
         paths.add(paired["path"])
-    observations = manifest.get("observations")
-    if isinstance(observations, dict):
-        for reference in observations.values():
-            if isinstance(reference, dict) and isinstance(reference.get("path"), str):
-                paths.add(reference["path"])
     return paths
 
 
@@ -311,14 +306,13 @@ def _load_observations(
             local_errors.append(
                 f"observation {observation_id!r} must use canonical JSON"
             )
-        digest = f"sha256:{hashlib.sha256(raw).hexdigest()}"
-        if digest != reference.get("digest"):
+        if sha256_digest(raw) != reference.get("digest"):
             local_errors.append(
                 f"manifest digest does not bind observation {observation_id!r}"
             )
         observation_payload = payload.get("payload")
         payload_digest = (
-            f"sha256:{hashlib.sha256(canonical_json_bytes(observation_payload)).hexdigest()}"
+            sha256_digest(canonical_json_bytes(observation_payload))
             if isinstance(observation_payload, dict)
             else None
         )
@@ -370,8 +364,7 @@ def _reference_binding_errors(evidence: Path, manifest: dict[str, Any]) -> list[
             except StrictJsonError as exc:
                 errors.append(str(exc))
                 continue
-            digest = f"sha256:{hashlib.sha256(raw).hexdigest()}"
-            if reference.get("digest") != digest:
+            if reference.get("digest") != sha256_digest(raw):
                 errors.append(f"manifest digest does not bind {relative}")
             if block_name == "inputs":
                 try:
@@ -396,8 +389,7 @@ def _reference_binding_errors(evidence: Path, manifest: dict[str, Any]) -> list[
         except StrictJsonError as exc:
             errors.append(str(exc))
         else:
-            digest = f"sha256:{hashlib.sha256(raw).hexdigest()}"
-            if paired.get("digest") != digest:
+            if paired.get("digest") != sha256_digest(raw):
                 errors.append("manifest digest does not bind paired records")
             records = payload.get("records") if isinstance(payload, dict) else None
             if not isinstance(records, list) or len(records) != paired.get("count"):
