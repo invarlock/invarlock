@@ -13,6 +13,7 @@ import stat
 import tarfile
 import tomllib
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from email import policy
 from email.parser import BytesParser
@@ -265,6 +266,7 @@ def _expected_readme(
     readme = project.get("readme")
     if readme is None:
         return None, None
+    filename: object
     if isinstance(readme, str):
         filename = readme
         content_type = {
@@ -712,6 +714,28 @@ def _read_tar_metadata(
     return raw
 
 
+def _index_archive_members[T](
+    members: list[T], name: Callable[[T], str], *, label: str
+) -> dict[str, T]:
+    """Reject oversized or ambiguous archives before checking members in order."""
+
+    if len(members) > MAX_ARCHIVE_MEMBERS:
+        raise ReleasePreflightError(f"{label} contains too many archive members")
+    by_name = {name(member): member for member in members}
+    if len(by_name) != len(members):
+        raise ReleasePreflightError(f"{label} contains duplicate archive members")
+    return by_name
+
+
+def _validate_archive_member_name(name: str, *, label: str) -> None:
+    if not _safe_archive_member_name(name):
+        raise ReleasePreflightError(f"{label} has an unsafe archive member name")
+    if _is_os_metadata_path(name):
+        raise ReleasePreflightError(
+            f"{label} must not contain operating-system metadata"
+        )
+
+
 def _validate_wheel_distribution(
     spec: DistributionValidationSpec,
     wheel: Path,
@@ -723,24 +747,15 @@ def _validate_wheel_distribution(
     try:
         with zipfile.ZipFile(wheel) as archive:
             members = archive.infolist()
-            if len(members) > MAX_ARCHIVE_MEMBERS:
-                raise ReleasePreflightError("wheel contains too many archive members")
-            names = [member.filename for member in members]
-            if len(names) != len(set(names)):
-                raise ReleasePreflightError("wheel contains duplicate archive members")
+            by_name = _index_archive_members(
+                members, lambda member: member.filename, label="wheel"
+            )
             metadata_members: list[zipfile.ZipInfo] = []
             package_prefix = f"{spec.package_path}/"
             namespace_root = PurePosixPath(spec.package_path).parts[0]
             allowed_roots = {namespace_root, spec.dist_info_root}
             for member in members:
-                if not _safe_archive_member_name(member.filename):
-                    raise ReleasePreflightError(
-                        "wheel has an unsafe archive member name"
-                    )
-                if _is_os_metadata_path(member.filename):
-                    raise ReleasePreflightError(
-                        "wheel must not contain operating-system metadata"
-                    )
+                _validate_archive_member_name(member.filename, label="wheel")
                 if stat.S_ISLNK(member.external_attr >> 16):
                     raise ReleasePreflightError("wheel contains a symbolic link")
                 parts = PurePosixPath(member.filename).parts
@@ -797,7 +812,7 @@ def _validate_wheel_distribution(
                 f"{spec.dist_info_root}/RECORD",
                 f"{spec.package_path}/__init__.py",
             }
-            if not required_members.issubset(names):
+            if not required_members.issubset(by_name):
                 raise ReleasePreflightError(
                     "wheel is missing required package or wheel metadata members"
                 )
@@ -808,9 +823,7 @@ def _validate_wheel_distribution(
                 expected=expected_metadata,
             )
             entry_name = f"{spec.dist_info_root}/entry_points.txt"
-            entry_member = next(
-                (member for member in members if member.filename == entry_name), None
-            )
+            entry_member = by_name.get(entry_name)
             entry_raw = (
                 _read_zip_metadata(archive, entry_member, label="wheel entry points")
                 if entry_member is not None
@@ -873,25 +886,15 @@ def _validate_sdist_distribution(
 ) -> None:
     try:
         with tarfile.open(sdist, "r:gz") as archive:
-            members = archive.getmembers()
-            if len(members) > MAX_ARCHIVE_MEMBERS:
-                raise ReleasePreflightError("sdist contains too many archive members")
-            names = [member.name for member in members]
-            if len(names) != len(set(names)):
-                raise ReleasePreflightError("sdist contains duplicate archive members")
+            by_name = _index_archive_members(
+                archive.getmembers(), lambda member: member.name, label="sdist"
+            )
             source_prefix = f"{spec.sdist_root}/"
             package_root = f"src/{spec.package_path}"
             package_prefix = f"{package_root}/"
             egg_info_prefix = f"{spec.egg_info_root}/"
-            for member in members:
-                if not _safe_archive_member_name(member.name):
-                    raise ReleasePreflightError(
-                        "sdist has an unsafe archive member name"
-                    )
-                if _is_os_metadata_path(member.name):
-                    raise ReleasePreflightError(
-                        "sdist must not contain operating-system metadata"
-                    )
+            for member in by_name.values():
+                _validate_archive_member_name(member.name, label="sdist")
                 if not (member.isdir() or member.isreg()):
                     raise ReleasePreflightError(
                         "sdist contains a non-regular archive member"
@@ -967,18 +970,11 @@ def _validate_sdist_distribution(
                         )
                     continue
                 _validate_checkout_bound_sdist_member(spec, archive, member, relative)
-            metadata = next(
-                (
-                    member
-                    for member in members
-                    if member.name == f"{spec.sdist_root}/PKG-INFO"
-                ),
-                None,
-            )
+            metadata = by_name.get(f"{spec.sdist_root}/PKG-INFO")
             if (
                 metadata is None
                 or not metadata.isreg()
-                or f"{spec.sdist_root}/pyproject.toml" not in names
+                or f"{spec.sdist_root}/pyproject.toml" not in by_name
             ):
                 raise ReleasePreflightError(
                     "sdist does not have the expected source-root metadata"
@@ -989,9 +985,7 @@ def _validate_sdist_distribution(
                 expected=expected_metadata,
             )
             entry_name = f"{spec.sdist_root}/{spec.egg_info_root}/entry_points.txt"
-            entry_member = next(
-                (member for member in members if member.name == entry_name), None
-            )
+            entry_member = by_name.get(entry_name)
             entry_raw = (
                 _read_tar_metadata(archive, entry_member, label="sdist entry points")
                 if entry_member is not None
@@ -1002,7 +996,7 @@ def _validate_sdist_distribution(
             )
             observed = {
                 member.name.removeprefix(f"{spec.sdist_root}/{package_prefix}"): member
-                for member in members
+                for member in by_name.values()
                 if member.name.startswith(f"{spec.sdist_root}/{package_prefix}")
                 and member.isreg()
             }
