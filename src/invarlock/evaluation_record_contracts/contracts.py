@@ -145,10 +145,19 @@ def _canonical_chunks(value: Any) -> Iterator[bytes]:
             if raw:
                 yield item
                 continue
-            if _fits_canonical_buffer(item, _CANONICAL_BUFFER_BYTES):
+            kind = type(item)
+            # Plain scalars already encode as one chunk. Leave nonfinite floats
+            # to iterencode so its diagnostic includes the rejected value.
+            if (
+                kind is str
+                or kind is int
+                or kind is bool
+                or item is None
+                or (kind is float and math.isfinite(item))
+                or _fits_canonical_buffer(item, _CANONICAL_BUFFER_BYTES)
+            ):
                 yield encoder.encode(item).encode("utf-8")
                 continue
-            kind = type(item)
             if kind not in (dict, list) or (
                 kind is dict and any(type(key) is not str for key in item)
             ):
