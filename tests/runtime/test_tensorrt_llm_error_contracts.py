@@ -13,16 +13,14 @@ import pytest
 
 from invarlock.core.runtime_provider import (
     EvaluationBatch,
-    EvaluationInputPart,
-    EvaluationRecord,
     RuntimeExecutionSettings,
-    evaluation_input_parts_sha256,
 )
 from invarlock.runtime_providers import _pinned_file
 from invarlock.runtime_providers import _tensorrt_llm_execution as execution
 from invarlock.runtime_providers import _tensorrt_llm_inspection as inspection
 from invarlock.runtime_providers import tensorrt_llm_runner as runner
 from invarlock.runtime_providers import tensorrt_llm_session as session
+from tests._support_prompt import prompt_record as _runtime_record
 
 
 def test_runtime_resource_budgets_match_static_inspection_for_qwen3_contract() -> None:
@@ -939,24 +937,6 @@ def test_tensorrt_network_namespace_requires_loopback_only(
     monkeypatch.setattr(Path, "read_text", routable)
     with pytest.raises(execution.TensorRTLLMExecutionError, match="network-disabled"):
         session._require_isolated_network_namespace()  # noqa: SLF001
-
-
-def _runtime_record(
-    *, role: str = "prompt", digest: str | None = None
-) -> EvaluationRecord:
-    text = "prompt"
-    part = EvaluationInputPart(
-        kind="text",
-        role=role,
-        text=text,
-        sha256=hashlib.sha256(text.encode()).hexdigest(),
-    )
-    return EvaluationRecord(
-        record_id="record",
-        input_text=text,
-        input_sha256=digest or evaluation_input_parts_sha256((part,)),
-        input_parts=(part,),
-    )
 
 
 def _bare_tensorrt_session() -> session.TensorRTLLMSession:

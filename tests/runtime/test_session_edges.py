@@ -14,13 +14,13 @@ import pytest
 
 from invarlock.core.runtime_provider import (
     EvaluationBatch,
-    EvaluationInputPart,
     EvaluationRecord,
     RuntimeExecutionSettings,
     evaluation_input_parts_sha256,
 )
 from invarlock.runtime_providers import _pinned_file
 from invarlock.runtime_providers import llama_cpp_session as session
+from tests._support_prompt import prompt_record as _record
 from tests._support_prompt import text_parts
 
 
@@ -311,22 +311,6 @@ def test_generated_output_rejects_unframed_or_ambiguous_bytes(
 ) -> None:
     with pytest.raises(session.LlamaCppExecutionError, match=message):
         session._extract_generated_output(payload)  # noqa: SLF001
-
-
-def _record(*, role: str = "prompt", digest: str | None = None) -> EvaluationRecord:
-    text = "prompt"
-    part = EvaluationInputPart(
-        kind="text",
-        role=role,
-        text=text,
-        sha256=hashlib.sha256(text.encode()).hexdigest(),
-    )
-    return EvaluationRecord(
-        record_id="record",
-        input_text=text,
-        input_sha256=digest or evaluation_input_parts_sha256((part,)),
-        input_parts=(part,),
-    )
 
 
 def _bare_session() -> session.LlamaCppSession:
