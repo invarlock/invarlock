@@ -202,6 +202,14 @@ def verify_receipt(statement: dict[str, Any]) -> dict[str, Any]:
         decode_base64(signature["value"], label="receipt signature"),
         canonical_bytes(receipt_statement),
     )
+    # This standalone projection does not load the package's predicate schema.
+    if predicate.get("contracts") != {
+        "invarlock_release": "0.15.0",
+        "evidence_pack": "invarlock/evidence-pack-v1",
+        "comparison_report": "invarlock/comparison-report-v3",
+        "receipt": receipt_statement["format"],
+    }:
+        raise ValueError("unsupported or inconsistent native contract declaration")
     verifier = receipt_statement["verifier"]
     signers = predicate["signers"]
     technical = predicate["technical_verdict"]

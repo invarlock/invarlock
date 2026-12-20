@@ -28,8 +28,9 @@ emits one JSON input. It imports no InvarLock module,
 starts no service, and performs no network request. The policy engines then
 apply the example's recipient-controlled signer, subject, envelope-freshness,
 contract-version, and technical-verdict rules. This is a bounded integration
-example, not the full recipient-acceptance verifier. It supports native receipt
-v1/v2 formats, not captured or judge receipts.
+example. It requires native pack v1, comparison report v3 and a native v1
+or v2 receipt. The declared receipt format must match the signed receipt.
+The recipient can restrict this set further.
 
 ## Run the fixtures
 
