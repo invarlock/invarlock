@@ -2,32 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from invarlock.report_analysis import LOSS
+from invarlock.report_presentation import CaseComparison, MetricView
 
 if TYPE_CHECKING:
-    from invarlock.report_presentation import MetricView
     from invarlock.report_trajectory import Trajectory
-
-
-@dataclass(frozen=True)
-class CaseComparison:
-    kind: str
-    title: str
-    summary: str
-    note: str
-    record_count: int
-    groups: tuple[tuple[str, tuple[str, ...]], ...] = ()
-    metrics: tuple[str, ...] = ()
-    excluded: int = 0
-    previous_digest: str = ""
-
-    def applies_to(self, metric: MetricView) -> bool:
-        if self.kind == "metrics":
-            return metric.name in self.metrics
-        return metric.match_changes is not None
 
 
 def metric_comparison(metrics: tuple[MetricView, ...]) -> CaseComparison | None:

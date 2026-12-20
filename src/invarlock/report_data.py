@@ -9,9 +9,9 @@ from dataclasses import replace
 from typing import Any
 
 from invarlock.report_analysis import rate_range
-from invarlock.report_comparisons import CaseComparison, metric_comparison
+from invarlock.report_comparisons import metric_comparison
 from invarlock.report_insights import Case
-from invarlock.report_presentation import MetricView, ReportView
+from invarlock.report_presentation import CaseComparison, MetricView, ReportView
 
 
 def _comparison_filters(

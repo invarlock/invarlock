@@ -16,7 +16,6 @@ from dataclasses import dataclass, field
 from html import escape as html_escape
 from typing import Any, Literal
 
-from invarlock.report_comparisons import CaseComparison
 from invarlock.report_distributions import display_precision
 from invarlock.report_insights import CaseReview
 from invarlock.report_resources import Resource
@@ -381,6 +380,24 @@ def display_explanation(text: str) -> str:
         .replace("subject's observed score", "candidate's observed score")
         .replace("subject's score interval", "candidate's score interval")
     )
+
+
+@dataclass(frozen=True)
+class CaseComparison:
+    kind: str
+    title: str
+    summary: str
+    note: str
+    record_count: int
+    groups: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    metrics: tuple[str, ...] = ()
+    excluded: int = 0
+    previous_digest: str = ""
+
+    def applies_to(self, metric: MetricView) -> bool:
+        if self.kind == "metrics":
+            return metric.name in self.metrics
+        return metric.match_changes is not None
 
 
 @dataclass(frozen=True)
