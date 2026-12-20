@@ -4,20 +4,20 @@ from __future__ import annotations
 
 import base64
 import copy
-import importlib.util
+import hashlib
 import json
 import sys
+from importlib import import_module
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = ROOT / "examples/integrations/evaluator-live/references/priority-workflows"
-SPEC = importlib.util.spec_from_file_location(
-    "priority_workflow_reference", REFERENCE / "replay.py"
-)
-REPLAY = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(REPLAY)
+# Spawned workers import the offline replay functions by name.
+MODULE = "examples.integrations.evaluator-live.references.priority-workflows"
+REPLAY = import_module(f"{MODULE}.replay")
+offline_workers = import_module(f"{MODULE}.judge_replay")._workers
 
 
 def test_execution_summary_preserves_measured_scope_and_missing_values():
@@ -78,8 +78,11 @@ def materialized(tmp_path_factory, retained):
     return root
 
 
-def test_real_source_profiles_and_original_signed_results_replay():
-    result = REPLAY.replay(REFERENCE)
+def test_real_source_profiles_and_original_signed_results_replay(retained):
+    result = REPLAY.replay(REFERENCE, workers=offline_workers(True))
+    assert [row["id"] for row in result["results"]] == [
+        pack["id"] for pack in retained[1]["packs"]
+    ]
     assert result["ok"] and result["original_captures_checked"] == 16
     assert result["evaluators"] == list(REPLAY.EVALUATORS)
     assert result["signed_packs_replayed"] == 32
@@ -224,6 +227,38 @@ def test_manifest_and_member_changes_rejected(retained, monkeypatch, change):
     monkeypatch.setattr(REPLAY.SHARED, "read_archive", incoming)
     with pytest.raises(ValueError, match="reference"):
         REPLAY.read_reference(REFERENCE)
+
+
+def test_sequential_replay_uses_one_local_verifier(retained, monkeypatch):
+    files, manifest = retained
+    # The complete campaign runs above. A pair is enough to check key reuse
+    # and ordering in the command-line path without repeating all 32 packs.
+    subset = {**manifest, "packs": manifest["packs"][-2:]}
+    monkeypatch.setattr(REPLAY, "read_reference", lambda _: (files, subset))
+    original = REPLAY.SHARED.verify_pack
+    fingerprints = set()
+
+    def verify(root, row, receipts, key):
+        fingerprints.add(hashlib.sha256(key).digest())
+        return original(root, row, receipts, key)
+
+    monkeypatch.setattr(REPLAY.SHARED, "verify_pack", verify)
+    result = REPLAY.replay(REFERENCE)
+    assert len(fingerprints) == 1
+    assert [row["id"] for row in result["results"]] == [
+        pack["id"] for pack in subset["packs"]
+    ]
+
+
+def test_parallel_replay_rejects_source_mismatch_before_receipts(retained, monkeypatch):
+    files, manifest = retained
+    altered = copy.deepcopy(manifest)
+    altered["packs"][-1]["anchors"]["subject_run_digest"] = "sha256:" + "0" * 64
+    # Keep the original evaluator list, but exercise just the affected input.
+    altered["packs"] = altered["packs"][-1:]
+    monkeypatch.setattr(REPLAY, "read_reference", lambda _: (files, altered))
+    with pytest.raises(ValueError, match="original native source"):
+        REPLAY.replay(REFERENCE, workers=offline_workers(True))
 
 
 def test_source_protocol_mutation_rejected(materialized, retained):

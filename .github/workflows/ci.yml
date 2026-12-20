@@ -177,7 +177,7 @@ jobs:
           python -m build --wheel --no-isolation
           python -m pip install --no-deps --force-reinstall dist/*.whl
       - name: Build, install, and validate distributions
-        run: make install-smoke inspect-judge-sdk-test langfuse-sdk-test
+        run: make -j 3 install-smoke inspect-judge-sdk-test langfuse-sdk-test
 
   evaluator-parity:
     name: "evaluator-parity (${{ matrix.part }})"
@@ -186,6 +186,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging/next' && 2 || 4 }}
       matrix:
         part: [1, 2, 3, 4]
     env:
@@ -268,7 +269,7 @@ jobs:
       - name: Check command surface
         run: make cli-smoke-core
       - name: Build, install, and validate distributions
-        run: make install-smoke inspect-judge-sdk-test langfuse-sdk-test
+        run: make -j 3 install-smoke inspect-judge-sdk-test langfuse-sdk-test
 
   minimum-python-parity:
     name: "minimum-python-parity (${{ matrix.part }})"
@@ -277,6 +278,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging/next' && 2 || 4 }}
       matrix:
         part: [1, 2, 3, 4]
     env:
@@ -321,6 +323,7 @@ jobs:
       PYTHONWARNINGS: default
     strategy:
       fail-fast: false
+      max-parallel: ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging/next' && 4 || 11 }}
       matrix:
         shard: [core, core-capacity, core-reporting, examples, examples-comparisons, examples-journeys, examples-judge, examples-judge-review, examples-judge-priority, support, runtime]
     steps:
@@ -338,11 +341,22 @@ jobs:
           version: "0.13.4"
           enable-cache: false
       - name: Install dependencies
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
-          python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py312.txt
+          case "$SHARD" in
+            core-capacity|core-reporting|examples-comparisons|examples-parity|examples-journeys|examples-judge|examples-judge-review|examples-judge-priority)
+              python scripts/ci/parity.py --suite-tools requirements/workflows/ci-hf-py312.txt > "$RUNNER_TEMP/suite-tools.txt"
+              uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/release-install-py312.txt -r "$RUNNER_TEMP/suite-tools.txt"
+              ;;
+            *)
+              python scripts/security/build_hardened_accelerate_wheel.py bootstrap
+              uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py312.txt
+              ;;
+          esac
           python -m build --wheel --no-isolation
           python -m pip install --no-deps --force-reinstall dist/*.whl
+          python -m pip check
       - name: Run disjoint minimum-Python tests
         env:
           PYTEST_WORKERS: ${{ matrix.shard == 'examples-judge-priority' && 2 || 4 }}
@@ -371,6 +385,7 @@ jobs:
     timeout-minutes: 35
     strategy:
       fail-fast: false
+      max-parallel: ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging/next' && 6 || 12 }}
       matrix:
         shard: [core, core-capacity, core-reporting, examples, examples-comparisons, examples-parity, examples-journeys, examples-judge, examples-judge-review, examples-judge-priority, support, runtime]
     env:
@@ -392,18 +407,29 @@ jobs:
           version: "0.13.4"
           enable-cache: false
       - name: Install dependencies
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
-          python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
+          case "$SHARD" in
+            core-capacity|core-reporting|examples-comparisons|examples-parity|examples-journeys|examples-judge|examples-judge-review|examples-judge-priority)
+              python scripts/ci/parity.py --suite-tools requirements/workflows/ci-hf-py313.txt > "$RUNNER_TEMP/suite-tools.txt"
+              uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/release-install-py313.txt -r "$RUNNER_TEMP/suite-tools.txt"
+              ;;
+            *)
+              python scripts/security/build_hardened_accelerate_wheel.py bootstrap
+              uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
+              ;;
+          esac
           python -m build --wheel --no-isolation
           python -m pip install --no-deps --force-reinstall dist/*.whl
+          python -m pip check
       - name: Install runtime coverage SDK dependencies
         if: ${{ matrix.shard == 'runtime' }}
         run: |
           uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/inspect-judge-tests-py313.txt
           python -m pip check
       - name: Install examples coverage SDK dependencies
-        if: ${{ startsWith(matrix.shard, 'examples') }}
+        if: ${{ matrix.shard == 'examples' }}
         run: |
           uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/inspect-judge-tests-py313.txt
           uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/langfuse-sdk-tests-py313.txt
@@ -411,8 +437,8 @@ jobs:
       - name: Collect disjoint test coverage
         env:
           PYTEST_WORKERS: ${{ matrix.shard == 'examples-judge-priority' && 2 || 4 }}
-          INVARLOCK_REQUIRE_LANGFUSE_SDK: ${{ startsWith(matrix.shard, 'examples') && '1' || '0' }}
-          INVARLOCK_REQUIRE_INSPECT_SDK: ${{ (matrix.shard == 'runtime' || startsWith(matrix.shard, 'examples')) && '1' || '0' }}
+          INVARLOCK_REQUIRE_LANGFUSE_SDK: ${{ matrix.shard == 'examples' && '1' || '0' }}
+          INVARLOCK_REQUIRE_INSPECT_SDK: ${{ (matrix.shard == 'runtime' || matrix.shard == 'examples') && '1' || '0' }}
         run: make coverage-collect-${{ matrix.shard }} PYTEST_WORKERS="$PYTEST_WORKERS"
       - name: Retain coverage and test timings
         if: ${{ always() }}
@@ -535,7 +561,7 @@ jobs:
           export PATH="${gopath}/bin:$PATH"
           make workflow-lint
       - name: Build, install, and validate distributions
-        run: make install-smoke inspect-judge-sdk-test langfuse-sdk-test
+        run: make -j 3 install-smoke inspect-judge-sdk-test langfuse-sdk-test
       - name: Check all dedicated evaluator profiles with an installed recipient
         run: make evaluator-parity-test
       - name: Report temporary storage after full verification

@@ -1,4 +1,4 @@
-"""Select and verify disjoint installed-recipient tests for standard CI."""
+"""Select locked test tools and verify disjoint installed-recipient journeys."""
 
 from __future__ import annotations
 
@@ -41,16 +41,16 @@ def cases(part: int | None = None, *, catalog: Path = CATALOG) -> list[str]:
     return names if part is None else names[part - 1 :: PARTS]
 
 
-def _tools(lock: Path) -> str:
+def _tools(lock: Path, names: set[str]) -> str:
     entries = {}
     for block in re.split(r"(?m)(?=^\S)", lock.read_text()):
         name = block.partition("==")[0]
-        if name in TOOLS:
+        if name in names:
             if name in entries or "--hash=sha256:" not in block:
-                raise ValueError(f"Invalid parity tools pin for {name}")
+                raise ValueError(f"Invalid tools pin for {name}")
             entries[name] = block
-    if entries.keys() != TOOLS:
-        raise ValueError(f"Missing parity tools pins: {sorted(TOOLS - entries.keys())}")
+    if entries.keys() != names:
+        raise ValueError(f"Missing tools pins: {sorted(names - entries.keys())}")
     return "".join(entries.values())
 
 
@@ -59,11 +59,17 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--part", type=int, choices=range(1, PARTS + 1))
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--tools", type=Path)
+    action.add_argument("--suite-tools", type=Path)
     action.add_argument("--test", type=Path)
     action.add_argument("--check", type=Path)
     args = parser.parse_args(argv)
-    if args.tools:
-        print(_tools(args.tools), end="")
+    if args.tools or args.suite_tools:
+        # Offline workflows also collect coverage and exercise the documented
+        # vision preflight. Wheel-only recipient tests need neither dependency.
+        names = (
+            TOOLS | {"coverage", "pytest-cov", "pillow"} if args.suite_tools else TOOLS
+        )
+        print(_tools(args.tools or args.suite_tools, names), end="")
         return
     expected = cases(args.part)
     if args.test:

@@ -23,7 +23,8 @@ from tests._evaluation_support import (
 )
 
 
-def test_default_supports_one_scalar_over_the_complete_50000_case_schedule():
+@pytest.fixture(scope="module")
+def full_schedule():
     baseline, candidate, policy = example_project("judge")
     policy["metrics"] = policy["metrics"][:1]
     policy["slices"] = []
@@ -32,6 +33,13 @@ def test_default_supports_one_scalar_over_the_complete_50000_case_schedule():
         run["records"] = [
             {**copy.deepcopy(original), "id": f"case-{i}"} for i in range(50000)
         ]
+    return baseline, candidate, policy
+
+
+def test_default_supports_one_scalar_over_the_complete_50000_case_schedule(
+    full_schedule,
+):
+    baseline, candidate, policy = full_schedule
     key = Ed25519PrivateKey.generate()
     evidence = build_pack(baseline, candidate, policy, key)
     replay = replay_pack(
@@ -44,6 +52,10 @@ def test_default_supports_one_scalar_over_the_complete_50000_case_schedule():
     assert replay == pack_json(evidence, "report")
     assert replay["metrics"][0]["count"] == 50000
     assert replay["metrics"][0]["interval"]["replicates"] == 2048
+
+
+def test_full_schedule_refuses_one_draw_below_budget(full_schedule):
+    baseline, candidate, policy = full_schedule
     with pytest.raises(EvaluationRecordsError, match="102400000 bootstrap draws"):
         comparison.compare_runs(
             baseline, candidate, policy, max_bootstrap_draws=102399999

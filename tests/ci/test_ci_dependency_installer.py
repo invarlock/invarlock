@@ -63,7 +63,7 @@ def test_standard_setup_preserves_pins_bytecode_and_selected_python(name):
         assert steps.index(setup) < steps.index(install)
         for line in install["run"].splitlines():
             if "uv pip install" in line:
-                assert line.startswith(
+                assert line.lstrip().startswith(
                     'uv pip install --python "$(command -v python)" '
                     "--compile-bytecode --require-hashes "
                 )
@@ -77,6 +77,31 @@ def test_standard_setup_preserves_pins_bytecode_and_selected_python(name):
         )
         assert '-r "$RUNNER_TEMP/parity-tools.txt"' in install["run"]
         assert "python -m pip check" in install["run"]
+    elif name in {"coverage-tests", "minimum-python-tests"}:
+        from scripts.ci.coverage_runner import CORE_PARTITIONS, EXAMPLE_PARTITIONS
+
+        tag = "313" if name == "coverage-tests" else "312"
+        assert install["env"] == {"SHARD": "${{ matrix.shard }}"}
+        command = install["run"]
+        assert 'case "$SHARD" in' in command
+        pattern = command.splitlines()[1].strip().removesuffix(")")
+        assert (
+            set(pattern.split("|"))
+            == CORE_PARTITIONS.keys() | EXAMPLE_PARTITIONS.keys()
+        )
+        offline, full = command.split("*)")
+        assert f"--suite-tools requirements/workflows/ci-hf-py{tag}.txt" in offline
+        assert (
+            f'-r requirements/workflows/release-install-py{tag}.txt -r "$RUNNER_TEMP/suite-tools.txt"'
+            in offline
+        )
+        assert (
+            "python scripts/security/build_hardened_accelerate_wheel.py bootstrap"
+            in full
+        )
+        assert "--find-links runtime/wheels" in full
+        assert f"-r requirements/workflows/ci-hf-py{tag}.txt" in full
+        assert command.strip().endswith("python -m pip check")
     else:
         assert install["run"].splitlines()[0] == (
             "python scripts/security/build_hardened_accelerate_wheel.py bootstrap"
@@ -157,7 +182,11 @@ def _candidate_command(python, wheels, lock):
         for s in _jobs()["coverage-tests"]["steps"]
         if s["name"] == "Install dependencies"
     )
-    line = next(line for line in step["run"].splitlines() if "uv pip install" in line)
+    line = next(
+        line
+        for line in step["run"].splitlines()
+        if "uv pip install" in line and "--find-links" in line
+    )
     command = shlex.split(line)
     executable = shutil.which("uv")
     assert executable is not None, "the pinned uv installer is required"

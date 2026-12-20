@@ -216,9 +216,53 @@ def test_container_front_door_authenticates_its_runtime_source_bundle() -> None:
     journey = _step(steps, "Exercise installed-wheel OCI and signed canary journey")[
         "run"
     ]
-    assert "make runtime-image" in journey
+    prepare = _step(steps, "Build runtime image and install test dependencies")
+    assert (
+        steps.index(_step(steps, "Authenticate runtime source"))
+        < steps.index(prepare)
+        < steps.index(_step(steps, "Install candidate wheel"))
+    )
+    assert "make runtime-image" in prepare["run"]
+    assert "--require-hashes" in prepare["run"]
+    assert "ci-hf-py312.txt" in prepare["run"]
+    assert (
+        "python scripts/security/build_hardened_accelerate_wheel.py bootstrap"
+        in prepare["run"]
+    )
+    assert "-n 4 --dist=loadgroup" in journey
     assert "INVARLOCK_CONTAINER_SMOKE_INSTALLED_WHEEL=1" in journey
     assert "test_container_front_door_journey.py" in journey
+
+
+@pytest.mark.parametrize("failure", ["", "make", "python", "uv"])
+def test_container_build_and_install_both_gate_the_journey(tmp_path, failure):
+    steps = _load(WORKFLOWS / "container-front-door-smoke.yml")["jobs"]["engine-smoke"][
+        "steps"
+    ]
+    script = _step(steps, "Build runtime image and install test dependencies")["run"]
+    # The image and dependency steps must overlap, join and propagate failures.
+    for command, other in (("make", "python"), ("python", "make"), ("uv", "make")):
+        path = tmp_path / command
+        path.write_text(
+            "#!/bin/bash\n"
+            f"touch {command}.started\n"
+            f"for i in {{1..100}}; do [[ -f {other}.started ]] && break; sleep 0.01; done\n"
+            f"[[ -f {other}.started ]] || exit 11\n"
+            f"touch {command}.done\n"
+            f"exit {7 if failure == command else 0}\n"
+        )
+        path.chmod(0o755)
+    outcome = subprocess.run(
+        ["bash", "-c", script],
+        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
+        cwd=tmp_path,
+        timeout=10,
+        check=False,
+    )
+    assert outcome.returncode == (7 if failure else 0)
+    assert (tmp_path / "make.done").exists()
+    assert (tmp_path / "python.done").exists()
+    assert (tmp_path / "uv.done").exists() == (failure != "python")
 
 
 def test_release_install_dependency_closure_is_hash_pinned_and_refreshable() -> None:

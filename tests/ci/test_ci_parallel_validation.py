@@ -52,7 +52,6 @@ def test_comparison_and_journey_partitions_preserve_all_moved_files():
     assert set(partitions["examples-comparisons"]) == {
         "tests/examples/test_priority_workflow_reference.py",
         "tests/examples/test_captured_reference.py",
-        "tests/examples/test_live_judge_reference.py",
     }
     assert set(partitions["examples-journeys"]) == {
         "tests/examples/test_modelkit_real_journey.py",
@@ -98,20 +97,22 @@ def test_minimum_python_gate_requires_every_independent_check(result, dependency
 
 def test_judge_replays_have_independent_disjoint_partitions():
     expected = {
-        "tests/examples/test_judge_measurements_reference.py",
-        "tests/examples/test_judge_measurements_review.py",
-        "tests/examples/test_priority_judge_reference.py",
+        "examples-judge": ("tests/examples/test_judge_measurements_reference.py",),
+        "examples-judge-review": ("tests/examples/test_judge_measurements_review.py",),
+        "examples-judge-priority": (
+            "tests/examples/test_priority_judge_reference.py",
+            "tests/examples/test_live_judge_reference.py",
+        ),
     }
     partitions = {
         name: paths
         for name, paths in coverage_runner.EXAMPLE_PARTITIONS.items()
         if name.startswith("examples-judge")
     }
-    assert len(partitions) == 3
-    assert all(len(paths) == 1 for paths in partitions.values())
-    assert {path for paths in partitions.values() for path in paths} == expected
-    for path in expected:
-        assert f"--ignore={path}" in coverage_runner.selection("examples")
+    assert partitions == expected
+    for paths in expected.values():
+        for path in paths:
+            assert f"--ignore={path}" in coverage_runner.selection("examples")
 
 
 @pytest.mark.parametrize(

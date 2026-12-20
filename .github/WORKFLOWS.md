@@ -20,13 +20,29 @@ Workflow YAML is linted with `make workflow-lint`.
   them in sequence against already collected measurements. The branch check
   runs after all six reports succeed. Per-test timings are retained to
   diagnose slow runs. CI and release coverage collect report and guide tests
-  separately from large capacity tests. The 24-pack judge test reconstructs
-  the original captures in four offline processes before replaying receipts.
-  It checks the results in catalog order. The command-line replay remains
-  sequential.
+  separately from large capacity tests. The two 50,000-case budget checks
+  exercise the complete signed schedule and the refusal one draw below
+  the required budget independently.
+- Pushes to `staging/next` run at most six coverage groups, four Python
+  3.12 test groups and two groups per installed parity matrix at once. This
+  leaves more runners available for concurrent PRs. Staging can take longer
+  to finish. The same checks run on every push and the other events keep
+  full matrix parallelism.
+- Standard CI installs the locked wheel dependencies, test tools and Pillow
+  for the offline comparison, reporting and reference groups. The main
+  examples and runtime groups still install the SDKs they exercise. The
+  distribution checks build once, then test the wheel, Inspect and Langfuse
+  concurrently in separate environments.
+- The 24-pack judge and 32-pack comparison tests reconstruct the original
+  captures in four offline processes before replaying receipts in catalog
+  order. Each worker generates its own temporary verification keys for the
+  comparisons. Command-line replay remains sequential. The 52-pack judge
+  tests run on one worker so they can reuse the same verified archive.
 - `container-front-door-smoke.yml` builds the final runtime image and exercises
   `evaluate`, `verify`, and `report` through the installed command surface.
-  It also checks network isolation with positive controls, resource limits,
+  Each engine builds from the authenticated source while the host installs
+  its dependencies. Four workers run the journeys against the finished image.
+  They also check network isolation with positive controls, resource limits,
   interruption, exact-container cleanup, and failed evidence publication.
   Docker and Podman must each report every required test exactly once and
   pass it. The workflow matches the module and full test name, including

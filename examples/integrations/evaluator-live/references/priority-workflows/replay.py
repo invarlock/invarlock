@@ -8,6 +8,8 @@ import importlib.util
 import json
 import sys
 import tempfile
+from contextlib import nullcontext
+from itertools import repeat
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -228,28 +230,64 @@ def verify_sources(root, reference):
     return len(captures)
 
 
-def replay(directory):
+def _verifier_key():
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-    files, reference = read_reference(directory)
-    key = Ed25519PrivateKey.generate().private_bytes(
+    return Ed25519PrivateKey.generate().private_bytes(
         serialization.Encoding.PEM,
         serialization.PrivateFormat.PKCS8,
         serialization.NoEncryption(),
     )
+
+
+def _verify_pack(root, row, receipts, key):
+    # A parallel replay generates each temporary verifier in its own process.
+    return SHARED.verify_pack(
+        root, row, receipts, key if key is not None else _verifier_key()
+    )
+
+
+def _for_evaluator(reference, evaluator):
+    return {
+        "source_profiles": reference["source_profiles"],
+        "captures": [
+            row for row in reference["captures"] if row["evaluator"] == evaluator
+        ],
+        "packs": [row for row in reference["packs"] if row["evaluator"] == evaluator],
+    }
+
+
+def replay(directory, *, workers=None):
+    files, reference = read_reference(directory)
     with tempfile.TemporaryDirectory(prefix="priority-reference-") as temporary:
         root = Path(temporary).resolve()
         for name, raw in files.items():
             path = root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(raw)
-        captures = verify_sources(root, reference)
-        receipts = root / "fresh-receipts"
-        receipts.mkdir()
-        results = [
-            SHARED.verify_pack(root, row, receipts, key) for row in reference["packs"]
-        ]
+        # Join all children before removing their inputs, including on errors.
+        with workers if workers is not None else nullcontext() as pool:
+            if pool is None:
+                captures = verify_sources(root, reference)
+                key = _verifier_key()
+                ordered_map = map
+            else:
+                groups = (_for_evaluator(reference, name) for name in EVALUATORS)
+                captures = sum(pool.map(verify_sources, repeat(root), groups))
+                key = None
+                ordered_map = pool.map
+            receipts = root / "fresh-receipts"
+            receipts.mkdir()
+            results = list(
+                ordered_map(
+                    _verify_pack,
+                    repeat(root),
+                    reference["packs"],
+                    repeat(receipts),
+                    repeat(key),
+                )
+            )
     return {
         "ok": True,
         "evaluators": list(EVALUATORS),

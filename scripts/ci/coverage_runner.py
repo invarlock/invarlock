@@ -16,8 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "scripts/ci/coverage.coveragerc"
 CORE_PARTITIONS = {
     "core-capacity": (
-        "tests/evaluation_comparison/test_capacity.py",
         "tests/evaluation_comparison/test_default_resource_budget.py",
+        "tests/evaluation_comparison/test_capacity.py",
     ),
     "core-reporting": (
         "tests/reporting",
@@ -31,7 +31,6 @@ EXAMPLE_PARTITIONS = {
     "examples-comparisons": (
         "tests/examples/test_priority_workflow_reference.py",
         "tests/examples/test_captured_reference.py",
-        "tests/examples/test_live_judge_reference.py",
     ),
     "examples-parity": ("tests/integration/test_evaluator_parity.py",),
     "examples-journeys": (
@@ -44,7 +43,10 @@ EXAMPLE_PARTITIONS = {
     ),
     "examples-judge": ("tests/examples/test_judge_measurements_reference.py",),
     "examples-judge-review": ("tests/examples/test_judge_measurements_review.py",),
-    "examples-judge-priority": ("tests/examples/test_priority_judge_reference.py",),
+    "examples-judge-priority": (
+        "tests/examples/test_priority_judge_reference.py",
+        "tests/examples/test_live_judge_reference.py",
+    ),
 }
 SHARDS = (
     "core",
@@ -202,6 +204,18 @@ def test_selection(shard: str) -> list[str]:
     return [*arguments, "--ignore=tests/compatibility", "-m", FAST_MARKERS]
 
 
+def worker_args(shard: str, workers: int) -> list[str]:
+    if not workers:
+        return []
+    # Each reference file materializes an expensive, module-scoped archive.
+    # Capacity cases are independent, so dispatch the longest one first.
+    strategy = {
+        "examples-judge-priority": "loadfile",
+        "core-capacity": "loadgroup",
+    }.get(shard, "worksteal")
+    return ["-n", str(workers), f"--dist={strategy}"]
+
+
 def test(shard: str, workers: int) -> int:
     """Run a selected behavior partition without coverage."""
     if workers < 0:
@@ -210,8 +224,7 @@ def test(shard: str, workers: int) -> int:
     env = dict(os.environ)
     env["PYTHONPATH"] = os.pathsep.join(str(ROOT / path) for path in ("src", "."))
     command = [sys.executable, "-m", "pytest", "-q", "--durations=20", *arguments]
-    if workers:
-        command.extend(["-n", str(workers), "--dist=worksteal"])
+    command.extend(worker_args(shard, workers))
     return subprocess.run(command, cwd=ROOT, env=env, check=False).returncode
 
 
@@ -329,8 +342,7 @@ def run(shard: str, artifact_dir: Path, workers: int) -> int:
         "-p",
         "xdist.plugin",
     ]
-    if workers:
-        command.extend(["-n", str(workers), "--dist=worksteal"])
+    command.extend(worker_args(shard, workers))
     command.extend(
         [
             "-q",

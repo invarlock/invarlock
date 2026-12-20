@@ -65,6 +65,30 @@ def test_subtree_encoding_preserves_canonical_edge_cases(value, monkeypatch):
     assert b"".join(contracts._canonical_chunks(value)) == expected
 
 
+@pytest.mark.parametrize(
+    "tokens",
+    [
+        [0] * 16,
+        [-32768, 32767] * 50,
+        [0] * 99 + [10**256],
+        [0, -(10**256)] + [1] * 98,
+        [0] * 17 + [True, False, None, "end"],
+        [0] * 15,
+    ],
+)
+def test_integer_vectors_preserve_canonical_bytes_and_buffer_limit(tokens, monkeypatch):
+    value = {"tokens": tokens}
+    expected = canonical_json_bytes(value)
+    # The encoder adds the terminal newline outside the composite buffer.
+    assert not contracts._fits_canonical_buffer(value, len(expected) - 2)
+    assert contracts._fits_canonical_buffer(value, 65536)
+    for size in (len(expected) - 2, len(expected) - 1, 65536):
+        monkeypatch.setattr(contracts, "_CANONICAL_BUFFER_BYTES", size)
+        chunks = list(contracts._canonical_chunks(value))
+        assert b"".join(chunks) == expected
+        assert max(map(len, chunks)) <= size
+
+
 def test_shared_containers_are_not_mistaken_for_cycles():
     shared = {"a": [1, 2, 3]}
     value = [shared, shared]

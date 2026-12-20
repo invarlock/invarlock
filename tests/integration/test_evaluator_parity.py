@@ -187,23 +187,15 @@ def test_source_transaction_keeps_policy_result_and_rejects_tampering(
     # This check exercises the launcher and real CLI transaction with source
     # imports. Installed tests separately enforce the recipient identity guard.
     real_run = subprocess.run
+    source_commands = []
 
     def source_process(command, **kwargs):
-        if command[1:4] == ["-I", "-m", "invarlock"]:
-            # Select this checkout even when the test interpreter has an older
-            # wheel installed. Production recipient calls stay isolated.
-            bootstrap = (
-                "import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); "
-                "sys.argv[0]='invarlock'; runpy.run_module('invarlock',run_name='__main__')"
-            )
-            command = [
-                command[0],
-                "-I",
-                "-c",
-                bootstrap,
-                str(ROOT / "src"),
-                *command[4:],
-            ]
+        if command[1:3] == ["-I", "-c"]:
+            # Keep the launcher's offline bootstrap and prepend this checkout
+            # before it resolves the CLI, even with a different wheel installed.
+            source_commands.append(command[4:])
+            bootstrap = "import sys; sys.path.insert(0, sys.argv.pop(1))\n" + command[3]
+            command = [*command[:3], bootstrap, str(ROOT / "src"), *command[4:]]
         return real_run(command, **kwargs)
 
     monkeypatch.setattr(PARITY.subprocess, "run", source_process)
@@ -233,6 +225,7 @@ def test_source_transaction_keeps_policy_result_and_rejects_tampering(
         sys.argv.extend(["--native-captures", str(captures)])
     PARITY.main()
     result = PARITY.read(output / "result.json")
+    assert source_commands == [entry["command"] for entry in result["commands"]]
     assert '"scope": "source test"' in capsys.readouterr().out
     assert result["input_format"] == input_format
     assert result["tamper_rejected"]
