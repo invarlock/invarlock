@@ -80,6 +80,13 @@ class CoreCommandGroup(TyperGroup):
         _workflow_help(self, ctx, formatter)
 
 
+def terminal_value(value: object) -> str:
+    """Render untrusted dynamic text without active terminal controls."""
+    from invarlock.report_presentation import terminal_text
+
+    return terminal_text(str(value))
+
+
 def show_command(console: Console, action: str, path: Path, *options: str) -> None:
     """Render a single POSIX command only for paths safe to paste verbatim."""
     from invarlock.report_presentation import terminal_text
