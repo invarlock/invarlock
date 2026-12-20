@@ -14,7 +14,7 @@ from invarlock.evidence_pack_json import parse_json_bytes, read_regular_file_byt
 from invarlock.judge_measurements.acceptance import (
     replay_signed_judge_verification_receipt,
 )
-from invarlock.judge_measurements.evidence import replay_judge_evidence
+from invarlock.judge_measurements.evidence import object_sha256, read_object
 
 WORKFLOWS = ("grounded_qa", "extraction")
 LEGACY_EXPECTATION = {
@@ -151,19 +151,28 @@ def validate_reference(
                 expected_verifier_identity=verifier["identity"],
                 expected_verifier_fingerprint=verifier["signing_key_fingerprint"],
             )
-            analysis = replay_judge_evidence(current / "evidence").analysis_result
             if not result.verified or not result.authenticated or not result.replayed:
                 raise ValueError(
                     f"{workflow}: signed receipt or evidence replay failed"
+                )
+            # Receipt verification already recomputed the complete analysis.
+            # Bind the copy we report to that replay without running it again.
+            analysis = read_object(current / "evidence" / "analysis_result.json")
+            if (
+                result.bindings is None
+                or object_sha256(analysis) != result.bindings.analysis_result_sha256
+            ):
+                raise ValueError(
+                    f"{workflow}: analysis differs from the verified binding"
                 )
             expectation = expectations[workflow]
             if (
                 result.accepted != expectation["accepted"]
                 or result.decision != expectation["decision"]
-                or analysis.decision != expectation["decision"]
+                or analysis["decision"] != expectation["decision"]
             ):
                 raise ValueError(f"{workflow}: unexpected recipient outcome")
-            if analysis.reasons != tuple(expectation["analysis_reasons"]):
+            if analysis["reasons"] != expectation["analysis_reasons"]:
                 raise ValueError(f"{workflow}: unexpected analysis reason")
             results[workflow] = {
                 "authenticated": result.authenticated,
@@ -171,7 +180,7 @@ def validate_reference(
                 "verified": result.verified,
                 "accepted": result.accepted,
                 "decision": result.decision,
-                "analysis": analysis.to_dict(),
+                "analysis": analysis,
             }
     return {
         "format": "invarlock/judge-reference-replay-v2",

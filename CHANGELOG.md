@@ -134,6 +134,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Compute judge intervals with a running exact sum and collapse complete
+  repetitions once per unit. The pilot example now checks each saved analysis
+  against the fresh signed replay before reporting it. It no longer repeats
+  the full replay to retrieve the same analysis.
 - Reuse the validated pairs and work limits within one captured evaluation.
   Preflight and execution each load current inputs. Publication checks the
   serialized evidence again and verification independently rebuilds the

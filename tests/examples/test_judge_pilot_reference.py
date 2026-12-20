@@ -4,10 +4,12 @@ import copy
 import json
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
 from examples import judge_measurements_pilot_reference as ref
+from invarlock.judge_measurements import evidence
 from invarlock.judge_measurements.acceptance import (
     replay_signed_judge_verification_receipt,
     verify_judge_evidence_with_policy,
@@ -89,7 +91,11 @@ def test_physical_archive_pins_and_public_inventory(files):
 
 
 def test_complete_signed_pilot_replays_with_unchanged_negative_outcomes():
-    result = ref.validate_reference(REFERENCE / "reference.zip", ARCHIVE_SHA256)
+    with patch.object(
+        evidence, "analyze_measurements", wraps=evidence.analyze_measurements
+    ) as analyze:
+        result = ref.validate_reference(REFERENCE / "reference.zip", ARCHIVE_SHA256)
+    assert analyze.call_count == len(ref.WORKFLOWS)
     assert result["format"] == "invarlock/judge-reference-replay-v2"
     assert "human_review" not in result
     assert result["reference_review"] == {
@@ -574,6 +580,25 @@ def test_version_two_rejects_malformed_outcome(outcome):
                 },
             }
         )
+
+
+def test_reference_rejects_analysis_changed_after_receipt_replay(monkeypatch):
+    def change_analysis(*args, evidence_path, **kwargs):
+        result = replay_signed_judge_verification_receipt(
+            *args, evidence_path=evidence_path, **kwargs
+        )
+        assert result.verified and result.authenticated and result.replayed
+        path = evidence_path / "analysis_result.json"
+        analysis = json.loads(path.read_bytes())
+        analysis["counts"]["completed_trials"] = 0
+        path.write_text(json.dumps(analysis), encoding="utf-8")
+        return result
+
+    monkeypatch.setattr(
+        ref, "replay_signed_judge_verification_receipt", change_analysis
+    )
+    with pytest.raises(ValueError, match="analysis differs from the verified binding"):
+        ref.validate_reference(LUNA_REFERENCE / "reference.zip", LUNA_ARCHIVE_SHA256)
 
 
 def test_pinned_archive_cannot_hide_invalid_receipt_signature(luna_files, tmp_path):

@@ -148,32 +148,54 @@ def collapse_scores(
         observations[slot] = Fraction(score.value)
     if len(observations) != len(scheduled) * 2 * repetitions:
         raise ValueError("missing required score slots")
-    grouped: dict[str, list[tuple[Fraction, Fraction]]] = {}
+    grouped: dict[str, list[str]] = {}
     for case_id, unit_id in sorted(scheduled.items()):
-        baseline = (
-            sum(
-                (observations[case_id, "baseline", r] for r in range(repetitions)),
-                Fraction(),
-            )
-            / repetitions
-        )
-        subject = (
-            sum(
-                (observations[case_id, "subject", r] for r in range(repetitions)),
-                Fraction(),
-            )
-            / repetitions
-        )
-        grouped.setdefault(unit_id, []).append((baseline, subject))
+        grouped.setdefault(unit_id, []).append(case_id)
+
+    def unit_mean(case_ids: list[str], side: Side) -> Fraction:
+        # Complete slots give every case the same repetition count, so
+        # averaging exact totals once preserves equal case weights.
+        total = Fraction()
+        for case_id in case_ids:
+            for r in range(repetitions):
+                total += observations[case_id, side, r]
+        return total / (len(case_ids) * repetitions)
+
     units = tuple(
-        UnitMean(
-            unit_id,
-            sum((b for b, _ in values), Fraction()) / len(values),
-            sum((s for _, s in values), Fraction()) / len(values),
-        )
-        for unit_id, values in sorted(grouped.items())
+        UnitMean(unit_id, unit_mean(ids, "baseline"), unit_mean(ids, "subject"))
+        for unit_id, ids in sorted(grouped.items())
     )
     return CollapsedScores(units, len(scheduled), repetitions)
+
+
+def _bounded_unit_mean(
+    values: Iterable[Decimal | Fraction], lower_bound: Decimal, upper_bound: Decimal
+) -> tuple[Fraction, int]:
+    total = Fraction()
+    count = 0
+    plain_bounds = type(lower_bound) is Decimal and type(upper_bound) is Decimal
+    rational_bounds = None
+    for value in values:
+        if isinstance(value, Decimal):
+            _finite(value, "unit value")
+        elif not isinstance(value, Fraction):
+            raise ValueError("unit values must be finite Decimals or Fractions")
+        item = value if type(value) is Fraction else Fraction(value)
+        # Native Decimal comparisons are exact. For subclasses, validate the
+        # same normalized ratio used by the sum.
+        if plain_bounds and type(value) is Decimal:
+            in_bounds = lower_bound <= value <= upper_bound
+        else:
+            if rational_bounds is None:
+                rational_bounds = Fraction(lower_bound), Fraction(upper_bound)
+            in_bounds = rational_bounds[0] <= item <= rational_bounds[1]
+        if not in_bounds:
+            raise ValueError("unit value is outside the declared bounds")
+        total += item
+        count += 1
+    if not count:
+        raise ValueError("at least one independent unit is required")
+    return total / count, count
 
 
 def hoeffding_interval(
@@ -204,19 +226,7 @@ def hoeffding_interval(
         raise ValueError("alpha must be strictly between zero and one")
     if quantum <= 0 or quantum.as_tuple().digits != (1,):
         raise ValueError("quantum must be a positive power of ten")
-    exact: list[Fraction] = []
-    for value in values:
-        if isinstance(value, Decimal):
-            _finite(value, "unit value")
-        elif not isinstance(value, Fraction):
-            raise ValueError("unit values must be finite Decimals or Fractions")
-        item = Fraction(value)
-        if not Fraction(lower_bound) <= item <= Fraction(upper_bound):
-            raise ValueError("unit value is outside the declared bounds")
-        exact.append(item)
-    if not exact:
-        raise ValueError("at least one independent unit is required")
-    mean = sum(exact, Fraction()) / len(exact)
+    mean, count = _bounded_unit_mean(values, lower_bound, upper_bound)
     # Never inherit caller rounding, precision, or exponent limits. Directed
     # operations bound all arithmetic; ln and sqrt are correctly rounded to
     # nearest by Decimal, so their next representable value bounds them above.
@@ -236,22 +246,21 @@ def hoeffding_interval(
         width = upper_bound - lower_bound
         log_argument = Decimal(2 * comparisons) / alpha
         log_upper = log_argument.ln().next_plus()
-        root_upper = (log_upper / Decimal(2 * len(exact))).sqrt().next_plus()
+        root_upper = (log_upper / Decimal(2 * count)).sqrt().next_plus()
         radius = width * root_upper
-        mean_upper = Decimal(mean.numerator) / Decimal(mean.denominator)
-        upper = min(upper_bound, mean_upper + radius).quantize(
+        # Convert the exact operands once, but divide in each rounding mode.
+        numerator = Decimal(mean.numerator)
+        denominator = Decimal(mean.denominator)
+        upper = min(upper_bound, numerator / denominator + radius).quantize(
             quantum, rounding=ROUND_CEILING
         )
         ctx.rounding = ROUND_FLOOR
-        mean_lower = Decimal(mean.numerator) / Decimal(mean.denominator)
-        lower = max(lower_bound, mean_lower - radius).quantize(
+        lower = max(lower_bound, numerator / denominator - radius).quantize(
             quantum, rounding=ROUND_FLOOR
         )
         ctx.rounding = ROUND_HALF_EVEN
-        reported_mean = (Decimal(mean.numerator) / Decimal(mean.denominator)).quantize(
-            quantum
-        )
-    return Interval(reported_mean, lower, upper, len(exact), alpha, comparisons)
+        reported_mean = (numerator / denominator).quantize(quantum)
+    return Interval(reported_mean, lower, upper, count, alpha, comparisons)
 
 
 def decide_effect(
