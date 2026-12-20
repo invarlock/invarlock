@@ -15,7 +15,7 @@ import math
 import os
 import stat
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 
 class StrictJsonError(ValueError):
@@ -66,6 +66,26 @@ def _regular_file_stat(path: Path, *, label: str) -> os.stat_result:
     return file_stat
 
 
+def _read_bounded(handle: BinaryIO, size: int, max_bytes: int, label: str) -> bytes:
+    """Read up to the limit without reserving it for every small file."""
+    # The caller already rejected reported sizes above the limit. Read one
+    # extra byte to detect growth or an underreported size.
+    first = handle.read(size + 1)
+    if len(first) <= size:
+        return first
+
+    chunks = [first]
+    total = len(first)
+    while total <= max_bytes:
+        amount = min(64 * 1024, max_bytes + 1 - total)
+        chunk = handle.read(amount)
+        chunks.append(chunk)
+        if len(chunk) < amount:
+            return b"".join(chunks)
+        total += len(chunk)
+    raise StrictJsonError(f"{label} exceeds the {max_bytes}-byte size limit")
+
+
 def read_regular_file_bytes(
     path: Path,
     *,
@@ -103,9 +123,11 @@ def read_regular_file_bytes(
         if _file_identity(before) != _file_identity(opened):
             raise StrictJsonError(f"{label} changed while being opened")
         with os.fdopen(descriptor, "rb", closefd=False) as handle:
-            payload = handle.read() if max_bytes is None else handle.read(max_bytes + 1)
-        if max_bytes is not None and len(payload) > max_bytes:
-            raise StrictJsonError(f"{label} exceeds the {max_bytes}-byte size limit")
+            payload = (
+                handle.read()
+                if max_bytes is None
+                else _read_bounded(handle, opened.st_size, max_bytes, label)
+            )
         after_read = os.fstat(descriptor)
         if _file_identity(opened) != _file_identity(after_read):
             raise StrictJsonError(f"{label} changed while being read")

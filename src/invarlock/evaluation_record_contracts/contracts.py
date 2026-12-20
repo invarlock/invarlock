@@ -36,61 +36,65 @@ def _fits_canonical_buffer(value: Any, remaining: int) -> bool:
     stack: list[tuple[Iterator[Any], int | None]] = [(iter((value,)), None)]
     while stack:
         iterator, parent = stack[-1]
-        try:
-            item = next(iterator)
-        except StopIteration:
+        for item in iterator:
+            kind = type(item)
+            if kind is str:
+                # Control characters require six bytes; other Unicode uses at most
+                # four UTF-8 bytes. Quotes add two bytes.
+                remaining -= 6 * len(item) + 2
+            elif item is None:
+                remaining -= 4
+            elif kind is bool:
+                remaining -= 4 if item else 5
+            elif kind is int:
+                # 30103 / 100000 is an upper bound on log10(2).
+                remaining -= max(1, (item.bit_length() * 30103) // 100000 + 1) + (
+                    item < 0
+                )
+            elif kind is float:
+                if not math.isfinite(item):
+                    return False
+                remaining -= 32
+            elif kind in (dict, list):
+                remaining -= 2 + len(item)
+                if remaining < 0:
+                    return False
+                if not item:
+                    continue
+                identity = id(item)
+                if identity in ancestors:
+                    return False
+                if kind is dict:
+                    for key in item:
+                        if type(key) is not str:
+                            return False
+                        remaining -= 6 * len(key) + 3
+                        if remaining < 0:
+                            return False
+                if (
+                    kind is list
+                    and len(item) >= 16
+                    and all(map(is_, map(type, item), repeat(int)))
+                ):
+                    # Token ID arrays have a common upper bound. Account for
+                    # the widest possible signed element on every position.
+                    bits = max(min(item).bit_length(), max(item).bit_length())
+                    remaining -= len(item) * ((bits * 30103) // 100000 + 2)
+                    if remaining < 0:
+                        return False
+                    continue
+                # Resume the parent iterator after the child is exhausted.
+                ancestors.add(identity)
+                stack.append((iter(item.values() if kind is dict else item), identity))
+                break
+            else:
+                return False
+            if remaining < 0:
+                return False
+        else:
             stack.pop()
             if parent is not None:
                 ancestors.remove(parent)
-            continue
-        kind = type(item)
-        if kind is str:
-            # Control characters require six bytes; other Unicode uses at most
-            # four UTF-8 bytes. Quotes add two bytes.
-            remaining -= 6 * len(item) + 2
-        elif item is None:
-            remaining -= 4
-        elif kind is bool:
-            remaining -= 4 if item else 5
-        elif kind is int:
-            # 30103 / 100000 is an upper bound on log10(2).
-            remaining -= max(1, (item.bit_length() * 30103) // 100000 + 1) + (item < 0)
-        elif kind is float:
-            if not math.isfinite(item):
-                return False
-            remaining -= 32
-        elif kind in (dict, list):
-            identity = id(item)
-            if identity in ancestors:
-                return False
-            remaining -= 2 + len(item)
-            if kind is dict:
-                for key in item:
-                    if type(key) is not str:
-                        return False
-                    remaining -= 6 * len(key) + 3
-                    if remaining < 0:
-                        return False
-            if remaining < 0:
-                return False
-            if (
-                kind is list
-                and len(item) >= 16
-                and all(map(is_, map(type, item), repeat(int)))
-            ):
-                # Token ID arrays have a common upper bound. Account for
-                # the widest possible signed element on every position.
-                bits = max(min(item).bit_length(), max(item).bit_length())
-                remaining -= len(item) * ((bits * 30103) // 100000 + 2)
-                if remaining < 0:
-                    return False
-                continue
-            ancestors.add(identity)
-            stack.append((iter(item.values() if kind is dict else item), identity))
-        else:
-            return False
-        if remaining < 0:
-            return False
     return True
 
 
