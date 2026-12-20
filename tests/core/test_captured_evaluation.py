@@ -78,11 +78,27 @@ def test_signed_and_unsigned_captured_evaluation_publish_fixed_inventory(tmp_pat
     assert not (unsigned.evidence / "signature.json").exists()
 
 
+def test_evaluation_binds_the_current_unpinned_run_after_preflight(tmp_path):
+    baseline, subject, policy = example_project("classification")
+    request = _request(tmp_path, baseline, subject, policy)
+    preview = preflight_captured_request(request, unsigned=True)
+    updated = {**baseline, "run_id": "updated"}
+    (tmp_path / "baseline.json").write_bytes(canonical_json_bytes(updated))
+
+    result = evaluate_captured_request(request, unsigned=True)
+
+    assert preview.baseline_run_digest == digest(baseline)
+    assert result.baseline_run_digest == digest(updated)
+    assert result.subject_run_digest == preview.subject_run_digest
+    assert result.request_digest != preview.request_digest
+
+
 def test_captured_run_pin_mismatch_rejects_before_publication(tmp_path):
     baseline, subject, policy = example_project("classification")
     root = tmp_path / "pinned"
     root.mkdir()
     request = _request(root, baseline, subject, policy, pin=True)
+    preflight_captured_request(request, unsigned=True)
     (root / "subject.json").write_bytes(
         canonical_json_bytes({**subject, "run_id": "replaced"})
     )
@@ -107,7 +123,7 @@ def test_captured_preflight_is_structural_and_does_not_publish(
     forbidden = Mock(
         side_effect=AssertionError("preflight must not score, sign or publish")
     )
-    monkeypatch.setattr(captured_evaluation, "compare_runs", forbidden)
+    monkeypatch.setattr(captured_evaluation, "_score_plan", forbidden)
     monkeypatch.setattr(captured_evaluation, "publish_captured_evidence", forbidden)
     monkeypatch.setattr(captured_evidence_publication, "manifest_signature", forbidden)
 

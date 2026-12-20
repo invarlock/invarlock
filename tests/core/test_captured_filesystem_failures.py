@@ -332,7 +332,7 @@ def test_payload_changes_after_inventory_cannot_reach_replay(
 
     monkeypatch.setattr(contracts, "_read_at", replace)
     replay = Mock(side_effect=AssertionError("unstable payload reached replay"))
-    monkeypatch.setattr(verification, "compare_runs", replay)
+    monkeypatch.setattr(verification, "_score_plan", replay)
     with pytest.raises(
         verification.CapturedVerificationError, match="changed during snapshot"
     ):
@@ -345,7 +345,7 @@ def test_payload_changes_after_inventory_cannot_reach_replay(
 
 def test_late_payload_mutation_revokes_positive_receipt(tmp_path, monkeypatch):
     pack, options = _pack(tmp_path), _verify_options(tmp_path)
-    original = verification.compare_runs
+    original = verification._score_plan
 
     def mutate_after_replay(*args, **kwargs):
         result = original(*args, **kwargs)
@@ -353,7 +353,7 @@ def test_late_payload_mutation_revokes_positive_receipt(tmp_path, monkeypatch):
             output.write(b" ")
         return result
 
-    monkeypatch.setattr(verification, "compare_runs", mutate_after_replay)
+    monkeypatch.setattr(verification, "_score_plan", mutate_after_replay)
     with pytest.raises(
         verification.CapturedVerificationError, match="inventory changed after capture"
     ):

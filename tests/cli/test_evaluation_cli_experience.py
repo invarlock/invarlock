@@ -54,10 +54,10 @@ def _forbid_report_work(monkeypatch):
     )
     for module, name in (
         (captured_evaluation, "evaluate_captured_request"),
-        (captured_evaluation, "compare_runs"),
+        (captured_evaluation, "_score_plan"),
         (captured_verification, "verify_captured_evidence"),
         (captured_verification, "verify_captured_receipt"),
-        (captured_verification, "compare_runs"),
+        (captured_verification, "_score_plan"),
         (comparison, "compare_runs"),
         (comparison, "score"),
         (comparison, "_interval"),

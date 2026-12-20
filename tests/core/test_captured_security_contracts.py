@@ -486,7 +486,7 @@ def test_fixed_inventory_rejects_unsafe_or_unexpected_entries(
 
 def test_late_inventory_flood_suppresses_positive_receipt(handoff, monkeypatch):
     pack, kwargs, _, _, _ = handoff
-    original = verification.compare_runs
+    original = verification._score_plan
 
     def flood(*args, **kwargs):
         result = original(*args, **kwargs)
@@ -495,7 +495,7 @@ def test_late_inventory_flood_suppresses_positive_receipt(handoff, monkeypatch):
             (pack / "late" / str(i)).touch()
         return result
 
-    monkeypatch.setattr(verification, "compare_runs", flood)
+    monkeypatch.setattr(verification, "_score_plan", flood)
     monkeypatch.setattr(
         Path, "rglob", Mock(side_effect=AssertionError("unbounded scan"))
     )
@@ -539,7 +539,7 @@ def test_manifest_replacement_after_detector_has_no_receipt(handoff, monkeypatch
 def test_replay_operational_errors_never_issue_rejection_receipts(
     handoff, monkeypatch, error, reason
 ):
-    monkeypatch.setattr(verification, "compare_runs", Mock(side_effect=error))
+    monkeypatch.setattr(verification, "_score_plan", Mock(side_effect=error))
     with pytest.raises(verification.CapturedVerificationIncomplete, match=reason):
         verification.verify_captured_evidence(handoff[0], **handoff[1])
     assert not handoff[1]["receipt_path"].exists()
@@ -548,7 +548,7 @@ def test_replay_operational_errors_never_issue_rejection_receipts(
 def test_deterministic_replay_failure_issues_failed_rejection(handoff, monkeypatch):
     monkeypatch.setattr(
         verification,
-        "compare_runs",
+        "_score_plan",
         Mock(side_effect=EvaluationRecordsError("reference is invalid")),
     )
     with pytest.raises(verification.CapturedVerificationError, match="replay failed"):
@@ -561,7 +561,7 @@ def test_work_refusal_precedes_scoring_and_never_issues_receipt(
     handoff, monkeypatch, budget
 ):
     forbidden = Mock(side_effect=AssertionError("scoring on refused work"))
-    monkeypatch.setattr(verification, "compare_runs", forbidden)
+    monkeypatch.setattr(verification, "_score_plan", forbidden)
     with pytest.raises(verification.CapturedVerificationIncomplete):
         verification.verify_captured_evidence(
             handoff[0], **{**handoff[1], "max_bootstrap_draws": budget}
@@ -884,7 +884,7 @@ def test_unsupported_unicode_environment_is_incomplete_not_corruption(
     pack, kwargs, _, _, _ = handoff
     monkeypatch.setattr(verification.unicodedata, "unidata_version", "0.0.0")
     scorer = Mock(side_effect=AssertionError("unsupported environment scored"))
-    monkeypatch.setattr(verification, "compare_runs", scorer)
+    monkeypatch.setattr(verification, "_score_plan", scorer)
     with pytest.raises(
         verification.CapturedVerificationIncomplete,
         match="unsupported_scoring_environment",

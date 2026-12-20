@@ -22,6 +22,27 @@ from tests.core.test_captured_contract_freeze import (
 from tests.core.test_captured_evaluation import _request
 
 
+@pytest.mark.parametrize("operation", ["preflight", "evaluate"])
+def test_file_commands_validate_each_input_once_and_recheck_published_bytes(
+    tmp_path, monkeypatch, operation
+):
+    request = frozen_request(tmp_path)
+    validator = Mock(wraps=evaluation.contracts._validator)
+    monkeypatch.setattr(evaluation.contracts, "_validator", validator)
+    if operation == "preflight":
+        result = evaluation.preflight_captured_request(request, unsigned=True)
+        assert result.record_count > 0
+        assert not request.evidence.exists()
+        expected_checks = 2
+    else:
+        published = evaluation.evaluate_captured_request(request, unsigned=True)
+        assert (published.evidence_path / "manifest.json").is_file()
+        # The independent check of the serialized pack validates both runs again.
+        expected_checks = 4
+    checks = [call.args[0] for call in validator.call_args_list]
+    assert checks.count("run") == expected_checks
+
+
 @pytest.mark.parametrize("unsigned", [None, 0, 1, "true"])
 def test_callable_preflight_rejects_non_boolean_unsigned(
     tmp_path, monkeypatch, unsigned
@@ -50,7 +71,7 @@ def test_bad_policy_bytes_raise_a_captured_error_before_comparison(
     forbidden = Mock(
         side_effect=AssertionError("invalid policy reached comparison/publication")
     )
-    monkeypatch.setattr(evaluation, "compare_runs", forbidden)
+    monkeypatch.setattr(evaluation, "_score_plan", forbidden)
     monkeypatch.setattr(evaluation, "publish_captured_evidence", forbidden)
     with pytest.raises(evaluation.CapturedEvaluationError, match="captured policy"):
         evaluation.evaluate_captured_request(request, unsigned=True)
@@ -150,7 +171,7 @@ def test_preflight_rejects_pair_or_provenance_drift_without_scoring(
     forbidden = Mock(
         side_effect=AssertionError("preflight performed scoring or publication")
     )
-    monkeypatch.setattr(evaluation, "compare_runs", forbidden)
+    monkeypatch.setattr(evaluation, "_score_plan", forbidden)
     monkeypatch.setattr(evaluation, "publish_captured_evidence", forbidden)
     with pytest.raises(evaluation.CapturedEvaluationError, match=message):
         evaluation.preflight_captured_request(request, unsigned=True)
@@ -185,7 +206,7 @@ def test_signed_preflight_refuses_unusable_keys_without_signing(
     forbidden = Mock(
         side_effect=AssertionError("refused key reached signing or publication")
     )
-    monkeypatch.setattr(evaluation, "compare_runs", forbidden)
+    monkeypatch.setattr(evaluation, "_score_plan", forbidden)
     monkeypatch.setattr(evaluation, "publish_captured_evidence", forbidden)
     monkeypatch.setattr(
         "invarlock.captured_evidence_publication.manifest_signature", forbidden
@@ -251,7 +272,7 @@ def test_output_collision_after_preflight_preserves_foreign_directory(
     tmp_path, monkeypatch
 ):
     request = frozen_request(tmp_path)
-    compare = evaluation.compare_runs
+    compare = evaluation._score_plan
 
     def concurrent_destination(*args, **kwargs):
         result = compare(*args, **kwargs)
@@ -259,7 +280,7 @@ def test_output_collision_after_preflight_preserves_foreign_directory(
         (request.evidence / "foreign").write_bytes(b"must survive")
         return result
 
-    monkeypatch.setattr(evaluation, "compare_runs", concurrent_destination)
+    monkeypatch.setattr(evaluation, "_score_plan", concurrent_destination)
     with pytest.raises(evaluation.CapturedEvaluationError, match="already exists"):
         evaluation.evaluate_captured_request(request, unsigned=True)
     assert list(request.evidence.iterdir()) == [request.evidence / "foreign"]

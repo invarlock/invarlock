@@ -269,7 +269,7 @@ def test_sdk_preflight_and_signed_publication_share_bindings_without_runtime(
     )
     with monkeypatch.context() as context:
         context.setattr("invarlock.evaluation_transaction.CoreRegistry", forbidden)
-        context.setattr(captured_evaluation, "compare_runs", forbidden)
+        context.setattr(captured_evaluation, "_score_plan", forbidden)
         context.setattr(
             "invarlock.captured_evidence_publication.manifest_signature", forbidden
         )

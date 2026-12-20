@@ -76,6 +76,33 @@ def test_pinned_runs_check_both_schemas_and_case_sets_once_per_call(
         assert checks.count("case_set") == 2
 
 
+@pytest.mark.parametrize("pinned", [False, True])
+def test_independent_replay_validates_both_runs_once_per_verification(
+    monkeypatch, pinned
+):
+    baseline, subject, policy = example_project("extraction")
+    if pinned:
+        policy["expected_case_set_digest"] = case_set_digest(planned(baseline))
+    signer = Ed25519PrivateKey.generate()
+    pack = build_pack(baseline, subject, policy, signer)
+    validator = Mock(wraps=contracts._validator)
+    monkeypatch.setattr(contracts, "_validator", validator)
+
+    for _ in range(2):
+        validator.reset_mock()
+        report = replay_pack(
+            pack,
+            public_key=signer.public_key(),
+            expected_baseline_run=digest(baseline),
+            expected_subject_run=digest(subject),
+            policy=policy,
+        )
+        assert report["decision"] == "pass"
+        checks = [call.args[0] for call in validator.call_args_list]
+        assert checks.count("run") == 2
+        assert checks.count("case_set") == (2 if pinned else 0)
+
+
 def test_normalize_pinned_mappings_checks_planned_fields_again_after_mutation(tmp_path):
     baseline, subject, policy = example_project("extraction")
     policy["expected_case_set_digest"] = case_set_digest(planned(baseline))
