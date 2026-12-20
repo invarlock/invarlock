@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from jsonschema import Draft202012Validator
@@ -149,6 +149,21 @@ def normalize_captured_request(
     policy: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Bind effective source intent and approved runs; never access a host path."""
+
+    def resolve_run(side: str) -> tuple[Mapping[str, Any], str]:
+        run = baseline if side == "baseline" else subject
+        return run, run_digest(run)
+
+    return _normalize_request(request, policy=policy, resolve_run=resolve_run)
+
+
+def _normalize_request(
+    request: Mapping[str, Any],
+    *,
+    policy: Mapping[str, Any],
+    resolve_run: Callable[[str], tuple[Mapping[str, Any], str]],
+) -> dict[str, Any]:
+    """Bind each run after its loader has checked the schema and contents."""
     authored = dict(request)
     _validate_request(authored, normalized=False)
     policy_digest = comparison_policy_digest(policy)
@@ -160,9 +175,9 @@ def normalize_captured_request(
                 "selected metric must match the single policy metric"
             )
         comparison["metric"] = selected
-    for side, run in (("baseline", baseline), ("subject", subject)):
+    for side in ("baseline", "subject"):
         source = authored["comparison"][side]
-        actual = run_digest(run)
+        run, actual = resolve_run(side)
         if "expected_case_set_digest" in policy:
             validate_run_case_set(dict(run), policy["expected_case_set_digest"])
         if "expected_run_digest" in source and source["expected_run_digest"] != actual:

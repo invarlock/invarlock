@@ -505,10 +505,11 @@ def load_payloads(
     if ledger != checksums({name: files[name] for name in PAYLOADS.values()}):
         raise CapturedIntegrityError("captured checksum ledger inventory is invalid")
     from invarlock.captured_normalization import (
+        _normalize_request,
         captured_comparison_id,
         captured_request_digest,
-        normalize_captured_request,
     )
+    from invarlock.evaluation_comparison.comparison import _check_run_contents
 
     if manifest["request_digest"] != manifest["files"]["request"]["digest"] or manifest[
         "comparison_id"
@@ -549,12 +550,17 @@ def load_payloads(
     }
     if "metric" in normalized["comparison"]:
         authored["comparison"]["metric"] = normalized["comparison"]["metric"]
+
+    def resolve_run(side: str) -> tuple[Mapping[str, Any], str]:
+        # These private objects were decoded, bounded and schema-checked above.
+        # Recheck their semantics and compute the binding from the actual run.
+        run = values[side]
+        _check_run_contents(run)
+        return run, record_contracts.digest(run)
+
     try:
-        expected_request = normalize_captured_request(
-            authored,
-            baseline=values["baseline"],
-            subject=values["subject"],
-            policy=values["policy"],
+        expected_request = _normalize_request(
+            authored, policy=values["policy"], resolve_run=resolve_run
         )
     except EvaluationRecordsError as exc:
         raise CapturedIntegrityError(str(exc)[:240]) from exc
