@@ -114,22 +114,28 @@ def create_native_capture(
         },
     }
     # Return an independent snapshot so callers cannot mutate captured inputs.
-    frozen = parse_json_object(canonical_json_bytes(capture), label="native capture")
-    validate_native_capture(frozen)
-    return frozen
+    capture = parse_json_object(canonical_json_bytes(capture), label="native capture")
+    validate_native_capture(capture)
+    return capture
 
 
-def validate_native_capture(
-    capture: dict[str, Any],
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Revalidate native provenance without loading any runtime provider."""
-    if not isinstance(capture, dict) or set(capture) != _CAPTURE_FIELDS:
+def _capture_digest(capture: dict[str, Any]) -> str:
+    """Check the envelope and release the serialized copy before decoding files."""
+    if not isinstance(capture, dict) or capture.keys() != _CAPTURE_FIELDS:
         raise ValueError("native capture must contain exactly the defined fields")
     if capture["format"] != NATIVE_CAPTURE_FORMAT:
         raise ValueError("native capture format is unsupported")
     capture_bytes = canonical_json_bytes(capture, newline=False)
     if len(capture_bytes) > NATIVE_CAPTURE_MAX_BYTES:
         raise ValueError("native capture exceeds its aggregate byte limit")
+    return sha256_digest(capture_bytes)
+
+
+def validate_native_capture(
+    capture: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Revalidate native provenance without loading any runtime provider."""
+    digest = _capture_digest(capture)
     request = capture["normalized_request"]
     if not isinstance(request, dict):
         raise ValueError("native capture normalized request must be an object")
@@ -271,7 +277,6 @@ def validate_native_capture(
             baseline_runtime_digest=runtimes["baseline"],
             subject_runtime_digest=runtimes["subject"],
         )
-    digest = sha256_digest(capture_bytes)
     runs = []
     for role in ("baseline", "subject"):
         scoring = decode_scoring_observation(sides[role].scoring_observation)
