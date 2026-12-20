@@ -199,81 +199,69 @@ def _manifest_payload_paths(manifest: dict[str, Any]) -> set[str]:
     return paths
 
 
+def _requested_observations(
+    evidence: Path, manifest: dict[str, Any]
+) -> dict[str, dict[str, Any]]:
+    """Keep only the observation descriptors while loading their files."""
+    block = manifest.get("evidence")
+    entry = block.get("request") if isinstance(block, dict) else None
+    relative = entry.get("path") if isinstance(entry, dict) else None
+    if not isinstance(relative, str):
+        raise EvidenceReportError("manifest request reference is invalid")
+    path = integrity._normalize_pack_path(evidence, relative)
+    if path is None:
+        raise EvidenceReportError("manifest request path is unsafe")
+    raw = read_regular_file_bytes(
+        path, label="normalized request", max_bytes=_MAX_REPORT_BYTES
+    )
+    request = parse_json_bytes(raw, label="normalized request")
+    if not isinstance(request, dict) or canonical_json_bytes(request) != raw:
+        raise EvidenceReportError("normalized request is not canonical JSON")
+    items = request.get("observations", [])
+    if not isinstance(items, list):
+        raise EvidenceReportError("normalized request observations are invalid")
+    requested: dict[str, dict[str, Any]] = {}
+    for item in items:
+        observation_id = item.get("id") if isinstance(item, dict) else None
+        if not isinstance(observation_id, str) or observation_id in requested:
+            raise EvidenceReportError("normalized request observation entry is invalid")
+        requested[observation_id] = item
+    return requested
+
+
 def _load_observations(
     evidence: Path,
     manifest: dict[str, Any],
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    references = manifest.get("observations")
-    request_reference = manifest.get("evidence")
-    request_entry = (
-        request_reference.get("request")
-        if isinstance(request_reference, dict)
-        else None
-    )
-    request_path = (
-        request_entry.get("path") if isinstance(request_entry, dict) else None
-    )
-    if not isinstance(request_path, str):
-        return [], ["manifest request reference is invalid"]
-    safe_request_path = integrity._normalize_pack_path(evidence, request_path)
-    if safe_request_path is None:
-        return [], ["manifest request path is unsafe"]
     try:
-        request_raw = read_regular_file_bytes(
-            safe_request_path,
-            label="normalized request",
-            max_bytes=_MAX_REPORT_BYTES,
-        )
-        request = parse_json_bytes(request_raw, label="normalized request")
-    except StrictJsonError as exc:
+        requested = _requested_observations(evidence, manifest)
+    except (EvidenceReportError, StrictJsonError) as exc:
         return [], [str(exc)]
-    if not isinstance(request, dict) or canonical_json_bytes(request) != request_raw:
-        return [], ["normalized request is not canonical JSON"]
-    requested_items = request.get("observations", [])
-    if not isinstance(requested_items, list):
-        return [], ["normalized request observations are invalid"]
-    requested: dict[str, dict[str, Any]] = {}
-    for item in requested_items:
-        observation_id = item.get("id") if isinstance(item, dict) else None
-        if not isinstance(observation_id, str) or observation_id in requested:
-            return [], ["normalized request observation entry is invalid"]
-        requested[observation_id] = item
+    references = manifest.get("observations")
     if references is None:
-        return (
-            ([], [])
-            if not requested
-            else ([], ["normalized request observations are missing from manifest"])
-        )
+        if requested:
+            return [], ["normalized request observations are missing from manifest"]
+        return [], []
     if not isinstance(references, dict):
         return [], ["manifest observations are invalid"]
-    if set(references) != set(requested):
+    if references.keys() != requested.keys():
         return [], ["manifest observations do not match normalized request"]
     inputs = manifest.get("inputs")
     if not isinstance(inputs, dict):
         return [], ["manifest inputs are invalid"]
 
-    def material_digest(role: str) -> str | None:
-        reference = inputs.get(role)
-        value = (
-            reference.get("material_digest") if isinstance(reference, dict) else None
-        )
-        return value if isinstance(value, str) else None
-
-    schedule_digest = material_digest("dataset")
-    policy_digest = material_digest("policy")
-    artifacts = {
-        side: digest
-        for side in ("baseline", "subject")
-        if isinstance((digest := material_digest(side)), str)
-    }
+    roles = ("dataset", "policy", "baseline", "subject")
+    digests: dict[str, str] = {}
+    for role in roles:
+        entry = inputs.get(role)
+        value = entry.get("material_digest") if isinstance(entry, dict) else None
+        if isinstance(value, str):
+            digests[role] = value
     comparison_id = manifest.get("comparison_id")
-    if (
-        not isinstance(comparison_id, str)
-        or not isinstance(schedule_digest, str)
-        or not isinstance(policy_digest, str)
-        or len(artifacts) != 2
-    ):
+    if not isinstance(comparison_id, str) or len(digests) != len(roles):
         return [], ["manifest observation bindings are unavailable"]
+    artifacts = {side: digests[side] for side in ("baseline", "subject")}
+
     loaded: list[dict[str, Any]] = []
     errors: list[str] = []
     for observation_id, reference in sorted(references.items()):
@@ -332,8 +320,8 @@ def _load_observations(
                 observation_id=observation_id,
                 reference=reference,
                 comparison_id=comparison_id,
-                schedule_digest=schedule_digest,
-                policy_digest=policy_digest,
+                schedule_digest=digests["dataset"],
+                policy_digest=digests["policy"],
                 artifact_digests=artifacts,
             )
         )
