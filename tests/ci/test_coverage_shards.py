@@ -341,7 +341,10 @@ def test_real_collection_is_disjoint_and_preserves_marker_exceptions(
     tmp_path, monkeypatch
 ):
     support = "tests/support/test_support.py"
-    monkeypatch.setattr(runner, "SUPPORT_TESTS", (support,))
+    replay_support = "tests/support/test_replay.py"
+    replay_runtime = "tests/runtime/test_replay_runtime.py"
+    monkeypatch.setattr(runner, "SUPPORT_TESTS", (support, replay_support))
+    monkeypatch.setattr(runner, "REPLAY_TESTS", (replay_support, replay_runtime))
     monkeypatch.setattr(runner, "RUNTIME_TESTS", ("tests/runtime",))
     files = {
         "tests/test_core.py": "def test_core(): pass\n",
@@ -353,6 +356,8 @@ def test_real_collection_is_disjoint_and_preserves_marker_exceptions(
         "tests/evaluation_records/test_sdk_capture.py": "def test_sdk(): pass\n",
         support: "import pytest\n@pytest.mark.integration\ndef test_container(): pass\n",
         "tests/runtime/test_duplicate.py": "def test_runtime(): pass\n",
+        replay_support: "def test_saved_receipt(): pass\n",
+        replay_runtime: "import pytest\n@pytest.mark.slow\ndef test_full_judge(): pass\n",
     }
     for name in runner.EXAMPLE_TESTS:
         if name.endswith(".py"):
@@ -415,6 +420,12 @@ def test_real_collection_is_disjoint_and_preserves_marker_exceptions(
         in inventories[runner.SHARDS.index("core")]
     )
     assert f"{support}::test_container" in union
+    assert inventories[runner.SHARDS.index("evidence-replay")] == {
+        f"{replay_support}::test_saved_receipt",
+        f"{replay_runtime}::test_full_judge",
+    }
+    assert replay_support in runner.test_selection("support")
+    assert runner.test_selection("runtime") == ["tests/runtime", "tests/compatibility"]
     assert "tests/compatibility/test_retained.py::test_retained" in union
     assert not any("test_slow" in node for node in union)
 
@@ -694,6 +705,21 @@ def test_coverage_schedules_large_replays_once_per_file():
     assert runner.selection("core-capacity")[0].endswith(
         "test_default_resource_budget.py"
     )
+
+
+def test_offline_replay_group_preserves_minimum_python_and_sdk_checks():
+    replay = runner.selection("evidence-replay")
+    assert runner.worker_args("evidence-replay", 4) == ["-n", "4", "--dist=loadgroup"]
+    assert "evidence-replay" not in runner.MINIMUM_PYTHON_SHARDS
+    public = "tests/scripts/test_release_reference_journey.py"
+    judge = "tests/judge_measurements/test_inspect_judge.py"
+    assert public in replay and judge in replay
+    assert public not in runner.selection("support")
+    assert public in runner.test_selection("support")
+    assert f"--ignore={judge}" in runner.selection("runtime")
+    assert "tests/judge_measurements" in runner.test_selection("runtime")
+    assert "tests/judge_measurements/test_live_inspect_sdk.py" not in replay
+    assert not any(target.startswith("-") for target in replay)
 
 
 def test_mandatory_sdk_tests_stay_in_full_environments():

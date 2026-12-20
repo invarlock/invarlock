@@ -461,17 +461,18 @@ def test_release_builds_from_the_resolved_tag_and_uses_trusted_publishing() -> N
     assert shards["strategy"]["fail-fast"] is False
     assert set(shards["strategy"]["matrix"]["shard"]) == {
         "core",
+        "runtime",
+        "support",
+        "examples",
         "core-capacity",
         "core-reporting",
-        "examples",
-        "examples-comparisons",
-        "examples-parity",
+        "evidence-replay",
         "examples-journeys",
+        "examples-parity",
         "examples-judge",
         "examples-judge-review",
         "examples-judge-priority",
-        "support",
-        "runtime",
+        "examples-comparisons",
     }
     assert shards["steps"][1]["with"]["ref"] == (
         "${{ needs.resolve_release_ref.outputs.release_sha }}"

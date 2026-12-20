@@ -85,10 +85,10 @@ def test_standard_setup_preserves_pins_bytecode_and_selected_python(name):
         command = install["run"]
         assert 'case "$SHARD" in' in command
         pattern = command.splitlines()[1].strip().removesuffix(")")
-        assert (
-            set(pattern.split("|"))
-            == CORE_PARTITIONS.keys() | EXAMPLE_PARTITIONS.keys()
-        )
+        expected = CORE_PARTITIONS.keys() | EXAMPLE_PARTITIONS.keys()
+        if name == "coverage-tests":
+            expected.add("evidence-replay")
+        assert set(pattern.split("|")) == expected
         offline, full = command.split("*)")
         assert f"--suite-tools requirements/workflows/ci-hf-py{tag}.txt" in offline
         assert (

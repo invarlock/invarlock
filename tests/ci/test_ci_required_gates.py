@@ -146,7 +146,7 @@ def test_ci_runs_the_repository_gates() -> None:
     assert tests["strategy"]["matrix"]["shard"] == [
         shard
         for shard in jobs["coverage-tests"]["strategy"]["matrix"]["shard"]
-        if shard != "examples-parity"
+        if shard not in {"examples-parity", "evidence-replay"}
     ]
     workers = "${{ matrix.shard == 'examples-judge-priority' && 2 || 4 }}"
     minimum = _step(tests, "Run disjoint minimum-Python tests")
@@ -158,17 +158,18 @@ def test_ci_runs_the_repository_gates() -> None:
     _assert_core_wheel_install(coverage_tests)
     assert coverage_tests["strategy"]["matrix"]["shard"] == [
         "core",
+        "runtime",
+        "support",
+        "examples",
         "core-capacity",
         "core-reporting",
-        "examples",
-        "examples-comparisons",
-        "examples-parity",
+        "evidence-replay",
         "examples-journeys",
+        "examples-parity",
         "examples-judge",
         "examples-judge-review",
         "examples-judge-priority",
-        "support",
-        "runtime",
+        "examples-comparisons",
     ]
     measured = _step(coverage_tests, "Collect disjoint test coverage")
     assert measured["env"]["PYTEST_WORKERS"] == workers
