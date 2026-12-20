@@ -15,7 +15,7 @@ from invarlock.evidence_pack_contract import InputIdentity
 from invarlock.evidence_pack_integrity import public_key_fingerprint
 from invarlock.evidence_receipt import verify_signed_verification_receipt
 from invarlock.trust_inputs import load_trust_inputs
-from tests.evidence_packs.test_evidence_pack import _publish
+from tests.evidence_packs._support_publication import _publish
 
 
 def _verifier_key(path: Path) -> tuple[Path, str]:

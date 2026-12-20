@@ -12,7 +12,7 @@ import pytest
 from invarlock import evidence_pack_publication, filesystem, runtime_import_authoring
 from invarlock.filesystem import AtomicDirectoryPublicationError
 from invarlock.filesystem.staged_directory import staged_directory
-from tests.evidence_packs.test_evidence_pack import _publish
+from tests.evidence_packs._support_publication import _publish
 from tests.runtime.test_runtime_import_authoring import _artifact, _write_side
 
 stages = importlib.import_module("invarlock.filesystem.staged_directory")

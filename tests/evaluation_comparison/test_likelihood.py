@@ -412,8 +412,12 @@ def test_signed_captured_likelihood_replay_receipt_and_reports(
     from invarlock.captured_reporting import _load, _view
     from invarlock.captured_verification import verify_captured_evidence
     from invarlock.report_presentation import render_html, render_markdown
-    from tests.core.test_captured_evaluation import _key, _request
-    from tests.core.test_captured_verification import _anchors, _private_key
+    from tests.core._support_captured_transactions import (
+        _anchors,
+        _key,
+        _private_key,
+        _request,
+    )
 
     request = _request(tmp_path, run([row()]), run([row(logprob=logprob)]), policy())
     evaluate_captured_request(request, signing_key_path=_key(tmp_path))

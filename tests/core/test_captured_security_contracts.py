@@ -42,11 +42,7 @@ from invarlock.public_contracts import (
     load_evidence_pack_v2_schema,
     load_evidence_verification_receipt_v3_schema,
 )
-
-
-def _replace(path, raw):
-    path.chmod(0o600)
-    path.write_bytes(raw)
+from tests.core._support_captured_transactions import _rebind, _replace
 
 
 @pytest.fixture
@@ -146,32 +142,6 @@ def _resign_receipt(handoff, mutate):
         key.sign(canonical_json_bytes(receipt["statement"]))
     ).decode("ascii")
     kwargs["receipt_path"].write_bytes(canonical_json_bytes(receipt))
-
-
-def _rebind(pack, key):
-    manifest = json.loads((pack / "manifest.json").read_bytes())
-    payloads = {name: (pack / name).read_bytes() for name in contract.PAYLOADS.values()}
-    for role, name in contract.PAYLOADS.items():
-        manifest["files"][role]["digest"] = contract.sha(payloads[name])
-    manifest["request_digest"] = manifest["files"]["request"]["digest"]
-    manifest["comparison_id"] = digest(
-        {
-            "kind": "captured",
-            "request_digest": manifest["request_digest"],
-            "baseline_run_digest": manifest["files"]["baseline"]["digest"],
-            "subject_run_digest": manifest["files"]["subject"]["digest"],
-            "policy_digest": manifest["files"]["policy"]["digest"],
-        }
-    )
-    ledger = contract.checksums(payloads)
-    manifest["checksums_sha256_digest"] = hashlib.sha256(ledger).hexdigest()
-    raw = canonical_json_bytes(manifest)
-    _replace(pack / "checksums.sha256", ledger)
-    _replace(pack / "manifest.json", raw)
-    _replace(
-        pack / "manifest.signature.json",
-        canonical_json_bytes(contract.manifest_signature(raw, key)),
-    )
 
 
 def test_manifest_wire_and_existing_signature_convention(handoff):

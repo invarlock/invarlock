@@ -203,7 +203,7 @@ def test_changed_proposal_or_frozen_bytes_are_rejected(tmp_path, fault):
 
 def measurement_collector(monkeypatch, *, stop=False):
     import invarlock.judge_measurements as api
-    from tests.core import test_native_judge_transaction as test_measurements
+    from tests.core import _support_native_judge as test_measurements
 
     original = test_measurements.render_judge_request
     calls = []

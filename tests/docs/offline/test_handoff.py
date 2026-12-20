@@ -8,7 +8,7 @@ import pytest
 
 from invarlock.core.scoring import score
 from invarlock.evaluation_records.templates import example_project
-from tests.core.test_captured_evaluation import _request
+from tests.core._support_captured_transactions import _request
 from tests.docs.offline.commands import ROOT, block, read, run
 from tests.judge_measurements.test_langfuse_journeys import comparison_request
 

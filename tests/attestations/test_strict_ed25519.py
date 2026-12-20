@@ -30,12 +30,12 @@ from tests.attestations.test_acceptance_attestation import (
     _replace_embedded_receipt,
     _resign,
 )
-from tests.evidence_packs.test_captured_transaction_receipts import (
+from tests.evidence_packs._support_receipts import _verify
+from tests.evidence_packs._support_receipts import _write as _native_receipt
+from tests.evidence_packs._support_verification import _signed_pack
+from tests.evidence_packs._support_verification import (
     captured_receipt as captured_receipt,
 )
-from tests.evidence_packs.test_evidence_pack_integrity_edges import _signed_pack
-from tests.evidence_packs.test_evidence_receipt import _write as _native_receipt
-from tests.evidence_packs.test_evidence_receipt_edges import _verify
 from tests.examples.test_policy_engine_interop import _verifier_module
 from tests.judge_measurements.support import (
     _publish,

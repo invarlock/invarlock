@@ -9,7 +9,7 @@ import pytest
 from invarlock import captured_normalization as normalization
 from invarlock.evaluation_comparison.comparison import compare_runs
 from invarlock.evaluation_record_contracts.contracts import EvaluationRecordsError
-from tests.core.test_captured_contract_freeze import _digest, _value
+from tests.core._support_captured_corpus import _digest, _value
 
 
 @pytest.mark.parametrize(

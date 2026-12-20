@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from invarlock import captured_contracts as contracts
 from invarlock import captured_evidence_publication as publication
 from invarlock import captured_verification as verification
-from tests.core.test_captured_contract_freeze import (
+from tests.core._support_captured_corpus import (
     _authenticate,
     _canonical,
     _key,
@@ -23,7 +23,7 @@ from tests.core.test_captured_contract_freeze import (
     _value,
     _verify_options,
 )
-from tests.core.test_captured_filesystem_failures import (
+from tests.core._support_captured_corpus import (
     publication_args as publication_args,
 )
 

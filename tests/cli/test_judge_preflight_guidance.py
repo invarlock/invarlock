@@ -8,7 +8,7 @@ from typer.testing import CliRunner
 from invarlock.cli.app import app
 from invarlock.judge_measurements import native_workflow
 from invarlock.judge_measurements.contracts import measurement_plan_digest
-from tests.core.test_native_judge_transaction import _import
+from tests.core._support_native_judge import _import
 from tests.judge_measurements.test_captured_scorer_workflow import _request
 from tests.judge_measurements.test_workflow import staged as staged
 

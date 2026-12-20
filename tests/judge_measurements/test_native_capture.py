@@ -9,7 +9,11 @@ from pathlib import Path
 import pytest
 
 from invarlock.evidence_pack_contract import canonical_json_bytes, sha256_digest
-from tests.evidence_packs.test_evidence_pack import _request, _schedule, _side_evidence
+from tests.evidence_packs._support_publication import (
+    _request,
+    _schedule,
+    _side_evidence,
+)
 
 
 def _capture(tmp_path, *, observations=()):

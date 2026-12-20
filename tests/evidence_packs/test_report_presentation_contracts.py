@@ -19,7 +19,7 @@ from tests._support_native import (
     _materialize_request,
     _text_scorer_registry_and_binding,
 )
-from tests.evidence_packs.test_evidence_reporting import _evidence, _report
+from tests.evidence_packs._support_reports import _evidence, _report
 
 
 def test_display_without_optional_context_does_not_invent_evidence() -> None:

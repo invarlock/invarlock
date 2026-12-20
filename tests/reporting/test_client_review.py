@@ -200,7 +200,7 @@ def test_export_has_resolvable_sources_and_preserves_every_evidence_byte(
     tmp_path, family
 ):
     if family in {"native", "captured"}:
-        from tests.evidence_packs.test_shared_report_v2 import _pack
+        from tests.evidence_packs._support_reports import _pack
 
         root = _pack(tmp_path, family == "captured")
     elif family == "judge":

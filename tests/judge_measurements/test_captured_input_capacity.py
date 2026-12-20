@@ -13,7 +13,7 @@ from invarlock import captured_evaluation
 from invarlock.core.evaluation_request import load_evaluation_request
 from invarlock.judge_measurements import captured_workflow as workflow
 from invarlock.judge_measurements import native_workflow
-from tests.core.test_native_judge_transaction import _completed_measurements
+from tests.core._support_native_judge import _completed_measurements
 from tests.judge_measurements.test_captured_scorer_workflow import _request
 
 

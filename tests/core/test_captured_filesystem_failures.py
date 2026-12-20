@@ -14,30 +14,12 @@ from invarlock import captured_contracts as contracts
 from invarlock import captured_evidence_publication as publication
 from invarlock import captured_verification as verification
 from invarlock.filesystem import AtomicDirectoryPublicationError, atomic_file
-from tests.core.test_captured_contract_freeze import (
+from tests.core._support_captured_corpus import (
     _authenticate,
-    _digest,
     _pack,
-    _pem,
-    _value,
     _verify_options,
 )
-
-
-@pytest.fixture
-def publication_args(tmp_path):
-    key = tmp_path / "signer.pem"
-    key.write_bytes(_pem("signer"))
-    return {
-        "baseline": _value("baseline.json"),
-        "subject": _value("subject-pass.json"),
-        "policy": _value("policy.json"),
-        "comparison": _value("comparison-pass.json"),
-        "normalized_request": _value("request-pass.json"),
-        "request_digest": _digest("request-pass.json"),
-        "signing_key_path": key,
-        "unsigned": False,
-    }
+from tests.core._support_captured_corpus import publication_args as publication_args
 
 
 @pytest.mark.parametrize("component", ["directory", "file", "snapshot-directory"])

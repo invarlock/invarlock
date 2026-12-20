@@ -31,7 +31,7 @@ from invarlock.judge_measurements.workflow import (
     load_judge_request,
     preflight_judge_request,
 )
-from tests.core.test_native_judge_transaction import _recipe
+from tests.core._support_native_judge import _recipe
 from tests.judge_measurements.test_captured_scorer_workflow import (
     _request as captured_request,
 )
@@ -181,7 +181,7 @@ def test_v3_local_collection_publishes_replayable_frozen_answers(tmp_path, local
 
 def native(tmp_path, model):
     from invarlock.evaluation_transaction import _normalized_side
-    from tests.evidence_packs.test_evidence_pack import (
+    from tests.evidence_packs._support_publication import (
         _request,
         _schedule,
         _side_evidence,

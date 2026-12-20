@@ -10,7 +10,7 @@ from invarlock.evidence_reporting import _report_view
 from invarlock.judge_measurements.reporting import _snapshot, _view
 from invarlock.record_reporting import _metric_views
 from invarlock.report_presentation import render_html, render_markdown
-from tests.evidence_packs.test_evidence_reporting import _report
+from tests.evidence_packs._support_reports import _report
 from tests.judge_measurements import support
 from tests.reporting.schema.test_evidence_contract_edges import _pairs
 from tests.reporting.test_captured_summary import binary_comparison

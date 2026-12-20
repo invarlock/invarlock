@@ -548,7 +548,7 @@ def test_job_summary_distinguishes_authenticated_rejection_and_changed_inputs(
         EvidenceVerificationError,
         verify_evidence,
     )
-    from tests.evidence_packs.test_evidence_verification_transaction import (
+    from tests.evidence_packs._support_verification import (
         _verify_kwargs,
     )
 

@@ -8,8 +8,7 @@ from pathlib import Path
 import pytest
 
 from invarlock.judge_measurements.workflow import JudgeWorkflowError, load_judge_request
-from tests.core.test_evaluation_request_contract import _write_request
-from tests.core.test_native_judge_request import collected
+from tests.core._support_requests import _write_request, collected
 
 
 def test_v3_runtime_collection_retains_parsed_model_and_integration(tmp_path):

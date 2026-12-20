@@ -12,43 +12,18 @@ from invarlock import evidence_receipt as receipt_module
 from invarlock.evidence_pack_support import EvidencePackResult, EvidencePackStatus
 from invarlock.evidence_receipt import (
     EvidenceReceiptError,
-    verify_signed_verification_receipt,
     write_signed_verification_receipt,
 )
 from invarlock.filesystem import atomic_file
-from tests.evidence_packs.test_evidence_receipt import (
+from tests.evidence_packs._support_receipts import (
     _digest,
     _input_anchor_kwargs,
     _inputs,
     _key,
     _result,
+    _verify,
     _write,
 )
-
-
-def _verify(
-    receipt: Path,
-    pack: Path,
-    policy: Path,
-    runtimes: dict[str, str],
-    pack_signer: str,
-    verifier: str,
-    **overrides: object,
-):
-    kwargs: dict[str, object] = {
-        "policy_path": policy,
-        **_input_anchor_kwargs(),
-        "expected_runtime_digests": runtimes,
-        "expected_pack_signer_fingerprint": pack_signer,
-        "expected_verifier_identity": "invarlock-verifier/release",
-        "expected_verifier_fingerprint": verifier,
-    }
-    kwargs.update(overrides)
-    return verify_signed_verification_receipt(
-        receipt,
-        pack,
-        **kwargs,  # type: ignore[arg-type]
-    )
 
 
 def _mutate_receipt(receipt: Path, mutate: object) -> None:

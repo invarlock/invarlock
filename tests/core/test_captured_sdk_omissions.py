@@ -407,7 +407,7 @@ def test_profile_digest_anchors_reject_newline_suffixes(tmp_path, field):
 def test_native_output_override_does_not_require_superseded_destination(tmp_path):
     import yaml
 
-    from tests.core.test_evaluation_request_contract import _valid_request
+    from tests.core._support_requests import _valid_request
 
     path = _valid_request(tmp_path)
     request = yaml.safe_load(path.read_text())

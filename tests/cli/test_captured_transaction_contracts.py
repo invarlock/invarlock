@@ -23,7 +23,7 @@ from tests._support_captured import (
 )
 from tests.cli.test_cli_experience import imported_example as imported_example
 from tests.cli.test_trust_profile_cli import _case
-from tests.core.test_evaluation_request_contract import _request_payload, _valid_request
+from tests.core._support_requests import _request_payload, _valid_request
 
 RUNNER = CliRunner()
 

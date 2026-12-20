@@ -24,8 +24,8 @@ from invarlock.judge_measurements.workflow import (
     load_judge_request,
     preflight_judge_request,
 )
-from tests.core.test_native_judge_request import collected, model
-from tests.core.test_native_judge_transaction import _recipe
+from tests.core._support_native_judge import _recipe
+from tests.core._support_requests import collected, model
 from tests.judge_measurements.test_captured_scorer_workflow import _request
 
 

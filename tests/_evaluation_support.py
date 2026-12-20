@@ -51,7 +51,7 @@ def write_snapshot(root: Path, snapshot: CapturedSnapshot) -> None:
 
 def rebind_pack(snapshot, key, **payloads):
     """Author adversarial pack bytes with the existing real pack-signing fixture."""
-    from tests.core.test_captured_security_contracts import _rebind
+    from tests.core._support_captured_transactions import _rebind
 
     with TemporaryDirectory() as temporary:
         root = Path(temporary).resolve()

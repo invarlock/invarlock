@@ -13,7 +13,7 @@ from invarlock.evaluation_comparison.comparison import make_run
 from invarlock.judge_measurements import native_workflow
 from invarlock.judge_measurements.native_recipe import finalize_native_plan
 from tests._support_captured import hosted_identity
-from tests.core.test_native_judge_transaction import _incomplete_measurements, _recipe
+from tests.core._support_native_judge import _incomplete_measurements, _recipe
 
 
 def _request(tmp_path):
@@ -170,7 +170,7 @@ def _loaded(tmp_path):
 def collector(monkeypatch):
     from unittest.mock import Mock
 
-    from tests.core.test_native_judge_transaction import _completed_measurements
+    from tests.core._support_native_judge import _completed_measurements
 
     preflight = Mock(return_value={"credential_available": True, "network_calls": 0})
     collect = Mock(side_effect=_completed_measurements)
@@ -185,7 +185,7 @@ def test_collection_freezes_exact_captured_answers_and_publishes_once(
 ):
     from invarlock.judge_measurements.captured_workflow import evaluate_captured_judge
     from invarlock.judge_measurements.evidence import replay_judge_evidence
-    from tests.core.test_captured_evaluation import _key
+    from tests.core._support_captured_transactions import _key
 
     request = _loaded(tmp_path)
     key = _key(tmp_path) if signed else None
@@ -215,7 +215,7 @@ def test_collection_freezes_exact_captured_answers_and_publishes_once(
 
 def test_signed_preflight_authenticates_key_without_writing(tmp_path, collector):
     from invarlock.judge_measurements.captured_workflow import preflight_captured_judge
-    from tests.core.test_captured_evaluation import _key
+    from tests.core._support_captured_transactions import _key
 
     request = _loaded(tmp_path)
     result = preflight_captured_judge(
@@ -393,7 +393,7 @@ def test_imported_completed_measurements_are_offline_in_preflight_and_execution(
         evaluate_captured_judge,
         preflight_captured_judge,
     )
-    from tests.core.test_native_judge_transaction import _completed_measurements
+    from tests.core._support_native_judge import _completed_measurements
 
     path, _, recipe, runs = _request(tmp_path)
     request = load_evaluation_request(path)
@@ -518,7 +518,7 @@ def test_deadline_retains_same_frozen_workspace_and_can_resume(tmp_path, collect
         JudgeWorkflowError,
         evaluate_captured_judge,
     )
-    from tests.core.test_native_judge_transaction import _completed_measurements
+    from tests.core._support_native_judge import _completed_measurements
 
     request = _loaded(tmp_path)
     collector[1].side_effect = _incomplete_measurements
@@ -584,7 +584,7 @@ def test_workspace_substitution_during_collection_cannot_publish(tmp_path, colle
         JudgeWorkflowError,
         evaluate_captured_judge,
     )
-    from tests.core.test_native_judge_transaction import _completed_measurements
+    from tests.core._support_native_judge import _completed_measurements
 
     request = _loaded(tmp_path)
 

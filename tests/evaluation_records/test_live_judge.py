@@ -222,7 +222,7 @@ def test_source_cli_publishes_and_offline_verifies_new_synthetic_test_measuremen
 ):
     from invarlock.cli.app import app
     from invarlock.judge_measurements import native_workflow
-    from tests.core import test_native_judge_transaction as synthetic
+    from tests.core import _support_native_judge as synthetic
 
     original_render = synthetic.render_judge_request
 

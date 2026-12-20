@@ -23,7 +23,7 @@ from tests._support_native import (
     _side_evidence,
     _text_scorer_registry_and_binding,
 )
-from tests.core.test_evaluation_request_contract import _valid_request
+from tests.core._support_requests import _valid_request
 
 
 @pytest.mark.parametrize("count", [0, MAX_RECORDS + 1])
