@@ -11,6 +11,7 @@ import sys
 import tomllib
 from pathlib import Path
 from urllib.parse import urlsplit
+from xml.etree import ElementTree
 
 import jsonschema
 import markdown
@@ -558,23 +559,62 @@ def test_workflow_diagram_tracks_current_transactions() -> None:
     ):
         assert stale not in diagram
 
-    dependency_svg = _read("docs/assets/reference-evidence-dependency.svg")
-    assert "manifest + anchors + verdict" in dependency_svg
-    assert 'd="M 680 598 L 770 598"' not in dependency_svg
-
     pairing_svg = _read("docs/assets/user-guide-pairing-contract.svg")
-    for phrase in (
-        "Newcombe v2",
-        "legacy v1 replay by report format",
-        "metric bound · record count",
-        "interval-width precision",
+    assert "Newcombe v2" in pairing_svg
+    guide = _read("docs/user-guide/schedule-and-policy.md")
+    assert "../assets/user-guide-pairing-contract.svg" in guide
+    for field in (
+        "newcombe_hybrid_score_paired_v1",
+        "newcombe_hybrid_score_paired_v2",
+        "delta_min_pp",
+        "minimum_record_count",
+        "maximum_interval_width_pp",
     ):
-        assert phrase in pairing_svg
+        assert field in guide
 
     readme = _read("README.md")
     architecture = _read("docs/reference/architecture.md")
     assert 'src="docs/assets/evaluation-verification-flow.svg"' in readme
     assert "../assets/evaluation-verification-flow.svg" in architecture
+
+
+def test_diagrams_have_accessible_names_and_descriptions() -> None:
+    for filename in (
+        "evaluation-verification-flow.svg",
+        "evidence-signer-verifier-trust.svg",
+        "reference-evidence-dependency.svg",
+        "user-guide-pairing-contract.svg",
+    ):
+        svg = ElementTree.parse(REPO_ROOT / "docs/assets" / filename).getroot()
+        assert svg.get("role") == "img", filename
+        labels = svg.attrib["aria-labelledby"].split()
+        for tag in ("title", "desc"):
+            element = svg.find(f"{{*}}{tag}")
+            assert element is not None and element.get("id") in labels, filename
+            assert (element.text or "").strip(), filename
+
+
+def test_native_inventory_diagram_matches_contract_and_fixture() -> None:
+    from invarlock.evidence_pack_contract import (
+        EVIDENCE_PATHS,
+        INPUT_ROLES,
+        MAX_OBSERVATIONS,
+    )
+
+    pack = REPO_ROOT / "examples/acceptance-handoff/golden/evidence"
+    inputs = {f"inputs/{role}.json" for role in INPUT_ROLES}
+    payload = inputs | set(EVIDENCE_PATHS.values()) | {"records/paired-records.json"}
+    bindings = {"checksums.sha256", "manifest.json", "manifest.signature.json"}
+    assert {p.relative_to(pack).as_posix() for p in pack.rglob("*") if p.is_file()} == (
+        payload | bindings
+    )
+    svg = ElementTree.parse(REPO_ROOT / "docs/assets/reference-evidence-dependency.svg")
+    labels = [t.text for t in svg.findall(".//{*}text")]
+    assert f"{len(payload)} required payload files" in labels
+    assert f"{len(bindings)} files bind the inventory" in labels
+    assert bindings <= set(labels)
+    assert str(len(inputs)) in labels and str(len(EVIDENCE_PATHS)) in labels
+    assert f"Plus up to {MAX_OBSERVATIONS} optional diagnostic observations." in labels
 
 
 def test_example_request_conforms_to_the_closed_schema_surface() -> None:
