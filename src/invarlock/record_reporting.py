@@ -356,7 +356,7 @@ def _captured_context(
     services: list[dict[str, Any]] = []
     service_details: list[tuple[str, Any]] = []
     model_keys = []
-    model_identities: list[dict[str, str] | None] = []
+    model_identities: list[dict[str, str]] = []
     sides = ("baseline", "subject")
     messages = [_effective_messages(inputs[side]["records"]) for side in sides]
     message_source = "effective_messages"
@@ -375,20 +375,21 @@ def _captured_context(
         service = run.get("service_identity")
         recorded_model = None
         if service is None:
-            recorded_model = _recorded_model_identity(run, records)
-            model_identities.append(recorded_model)
             model_key, key_label = _common_context(records, "model_key")
             model_keys.append(model_key)
-            model_id, id_label = _common_context(records, "model_id")
-            identity = (
-                "Recorded model ID: " + id_label
-                if model_id is not None
-                else "Recorded model ID: " + _short_context(recorded_model["id"])
-                if recorded_model is not None
-                else "Recorded model key: " + key_label
-                if model_key is not None
-                else "Recorded run: " + _short_context(str(run["run_id"]), 128)
-            )
+            recorded_model = _recorded_model_identity(run, records)
+            if recorded_model is None:
+                model_id, id_label = _common_context(records, "model_id")
+            else:
+                model_identities.append(recorded_model)
+                model_id = recorded_model["id"]
+                id_label = _short_context(model_id)
+            if model_id is not None:
+                identity = "Recorded model ID: " + id_label
+            elif model_key is not None:
+                identity = "Recorded model key: " + key_label
+            else:
+                identity = "Recorded run: " + _short_context(str(run["run_id"]), 128)
         else:
             services.append(service)
             requested = _short_context(service["requested_model"])
@@ -512,10 +513,8 @@ def _captured_context(
             model += " This comparison does not identify the cause of an observed performance change or establish identical hidden weights."
         else:
             model = "The runs use different identity profiles: a model artifact and a hosted service. The service declaration does not identify model weights."
-    elif all(identity is not None for identity in model_identities):
-        left_identity, right_identity = cast(
-            tuple[dict[str, str], dict[str, str]], tuple(model_identities)
-        )
+    elif len(model_identities) == 2:
+        left_identity, right_identity = model_identities
         if left_identity == right_identity:
             model = (
                 "Both runs record model ID "
