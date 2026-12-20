@@ -439,6 +439,31 @@ def _collection_lock(directory_fd: int) -> Iterator[int]:
         os.close(descriptor)
 
 
+def _expected_event_config(
+    config: dict[str, Any], options: CollectionOptions
+) -> dict[str, Any]:
+    """Translate approved request settings into Inspect event fields."""
+    return {
+        "temperature": float(config["temperature"]),
+        "top_p": float(config["top_p"]),
+        "max_tokens": config["max_output_tokens"],
+        "seed": config["seed"],
+        "reasoning_effort": config["reasoning_effort"],
+        "max_retries": 0,
+        "timeout": options.request_timeout_seconds,
+        "attempt_timeout": options.request_timeout_seconds,
+        "max_connections": options.concurrency,
+        "adaptive_connections": False,
+        "num_choices": 1,
+        "internal_tools": False,
+        "parallel_tool_calls": False,
+        "reasoning_summary": "none",
+        "reasoning_history": "none",
+        "cache": False,
+        "batch": False,
+    }
+
+
 def _admission_event(
     *,
     trial_id: str,
@@ -455,25 +480,7 @@ def _admission_event(
         "input": request["messages"],
         "tools": [],
         "tool_choice": "none",
-        "config": {
-            "temperature": float(config["temperature"]),
-            "top_p": float(config["top_p"]),
-            "max_tokens": config["max_output_tokens"],
-            "seed": config["seed"],
-            "reasoning_effort": config["reasoning_effort"],
-            "max_retries": 0,
-            "timeout": options.request_timeout_seconds,
-            "attempt_timeout": options.request_timeout_seconds,
-            "max_connections": options.concurrency,
-            "adaptive_connections": False,
-            "num_choices": 1,
-            "internal_tools": False,
-            "parallel_tool_calls": False,
-            "reasoning_summary": "none",
-            "reasoning_history": "none",
-            "cache": False,
-            "batch": False,
-        },
+        "config": _expected_event_config(config, options),
         "retries": 0,
         "cache": None,
         "call": {"request": request, "response": None, "error": True},
@@ -1001,6 +1008,46 @@ def _check_wire_response(
         raise InspectJudgeError(str(exc)) from None
 
 
+def _project_event_config(
+    event: Any, config: dict[str, Any], options: CollectionOptions
+) -> dict[str, Any]:
+    event_config = getattr(event, "config", None)
+    projected_config = {
+        name: getattr(event_config, name, None)
+        for name in (
+            "temperature",
+            "top_p",
+            "max_tokens",
+            "seed",
+            "reasoning_effort",
+            "max_retries",
+            "timeout",
+            "attempt_timeout",
+            "max_connections",
+            "adaptive_connections",
+            "num_choices",
+            "internal_tools",
+            "parallel_tool_calls",
+            "reasoning_summary",
+            "reasoning_history",
+            "cache",
+            "batch",
+        )
+    }
+    expected_config = _expected_event_config(config, options)
+    if projected_config != expected_config:
+        raise InspectJudgeError("Inspect model event has changed generation settings")
+    dump_config = getattr(event_config, "model_dump", None)
+    retained_config = {
+        key: value for key, value in expected_config.items() if value is not None
+    }
+    if dump_config is not None and dump_config(exclude_none=True) != retained_config:
+        raise InspectJudgeError(
+            "Inspect model event contains hidden generation settings"
+        )
+    return projected_config
+
+
 def _project_event(
     event: Any,
     *,
@@ -1116,55 +1163,7 @@ def _project_event(
         call_response = None
         completion = ""
     config = expected_request["config"]
-    event_config = getattr(event, "config", None)
-    projected_config = {
-        "temperature": getattr(event_config, "temperature", None),
-        "top_p": getattr(event_config, "top_p", None),
-        "max_tokens": getattr(event_config, "max_tokens", None),
-        "seed": getattr(event_config, "seed", None),
-        "reasoning_effort": getattr(event_config, "reasoning_effort", None),
-        "max_retries": getattr(event_config, "max_retries", None),
-        "timeout": getattr(event_config, "timeout", None),
-        "attempt_timeout": getattr(event_config, "attempt_timeout", None),
-        "max_connections": getattr(event_config, "max_connections", None),
-        "adaptive_connections": getattr(event_config, "adaptive_connections", None),
-        "num_choices": getattr(event_config, "num_choices", None),
-        "internal_tools": getattr(event_config, "internal_tools", None),
-        "parallel_tool_calls": getattr(event_config, "parallel_tool_calls", None),
-        "reasoning_summary": getattr(event_config, "reasoning_summary", None),
-        "reasoning_history": getattr(event_config, "reasoning_history", None),
-        "cache": getattr(event_config, "cache", None),
-        "batch": getattr(event_config, "batch", None),
-    }
-    expected_config = {
-        "temperature": float(config["temperature"]),
-        "top_p": float(config["top_p"]),
-        "max_tokens": config["max_output_tokens"],
-        "seed": config["seed"],
-        "reasoning_effort": config["reasoning_effort"],
-        "max_retries": 0,
-        "timeout": options.request_timeout_seconds,
-        "attempt_timeout": options.request_timeout_seconds,
-        "max_connections": options.concurrency,
-        "adaptive_connections": False,
-        "num_choices": 1,
-        "internal_tools": False,
-        "parallel_tool_calls": False,
-        "reasoning_summary": "none",
-        "reasoning_history": "none",
-        "cache": False,
-        "batch": False,
-    }
-    if projected_config != expected_config:
-        raise InspectJudgeError("Inspect model event has changed generation settings")
-    dump_config = getattr(event_config, "model_dump", None)
-    retained_config = {
-        key: value for key, value in expected_config.items() if value is not None
-    }
-    if dump_config is not None and dump_config(exclude_none=True) != retained_config:
-        raise InspectJudgeError(
-            "Inspect model event contains hidden generation settings"
-        )
+    projected_config = _project_event_config(event, config, options)
     retained_response = None
     if call_response is not None:
         _check_wire_response(
