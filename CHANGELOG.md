@@ -140,6 +140,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Report checks convert rates such as `0.555` to `55.5%` without extra
   digits from floating-point multiplication. Close limits remain distinct.
+  The HTML summary gives longer scores room to fit on one line.
 
 - CLI help keeps all three commands visible and lists positional arguments
   under their own heading across supported Typer installations.

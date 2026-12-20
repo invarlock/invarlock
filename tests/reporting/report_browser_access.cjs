@@ -126,7 +126,22 @@ const assert = require('node:assert/strict');
     for (const label of ['Policy satisfied', 'Policy not met', 'More evidence needed']) {
       assert(await plain.locator('.metric .badge').filter({ hasText: label }).first().isVisible());
     }
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(process.argv[5]);
+    const change = page.locator('.scores-at-a-glance > div:last-child dd').first();
+    const lines = await change.evaluate(cell => {
+      // A judge score needs more digits than the example's two-place delta.
+      const value = cell.firstChild;
+      const original = value.data;
+      value.data = '+0.009317';
+      const range = document.createRange();
+      range.selectNodeContents(value);
+      const count = range.getClientRects().length;
+      value.data = original;
+      return count;
+    });
+    assert.equal(lines, 1, 'keep the digits of a score on the same line');
+    await page.setViewportSize({ width: 320, height: 844 });
     const picks = page.locator('.case-picks').first();
     await page.locator('a[href^="#case-shortlist-"]').first().click();
     await picks.locator('table').waitFor();
