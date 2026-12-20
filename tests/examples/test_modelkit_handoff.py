@@ -178,56 +178,39 @@ def test_package_mapping_also_compares_files_excluded_from_checkpoint_identity(
         _verify(store, digest, model)
 
 
+def test_modelkit_handoff_keeps_public_copies_independent(
+    tmp_path, copy_modelkit_handoff
+):
+    original = copy_modelkit_handoff(tmp_path / "original")
+    for entry in original.rglob("*"):
+        assert not entry.is_symlink()
+        if entry.is_file():
+            assert b"PRIVATE KEY" not in entry.read_bytes()
+    policy = original / "recipient/policy.json"
+    expected = policy.read_bytes()
+    policy.write_bytes(b"{}")
+    fresh = copy_modelkit_handoff(tmp_path / "fresh")
+    assert (fresh / "recipient/policy.json").read_bytes() == expected
+    assert policy.read_bytes() == b"{}"
+
+
 @pytest.fixture
-def recipient_request(tmp_path):
+def recipient_request(tmp_path, modelkit_request):
     import shutil
 
-    from examples.run_acceptance_handoff import run_handoff
-
-    workspace = tmp_path / "transaction"
-    run_handoff(workspace)
-    incoming = workspace / "handoff"
-    recipient = workspace / "recipient"
-    sides = {}
-    for role in ("baseline", "subject"):
+    for role, side in modelkit_request["sides"].items():
         packaging = tmp_path / role
         packaging.mkdir()
-        artifact = incoming / "artifacts" / role
+        artifact = Path(side["candidate"])
         members = [
             (f"model/{p.name}", p.read_bytes()) for p in sorted(artifact.iterdir())
         ]
         store, digest, model = _package(packaging, members=members)
         shutil.rmtree(model)
         shutil.copytree(artifact, model)
-        sides[role] = {
-            "blobs": str(store),
-            "package_digest": digest,
-            "candidate": str(model),
-            "content_digest": checkpoint_tree_sha256(model),
-        }
-    anchors = json.loads((recipient / "trust/technical-anchors.json").read_bytes())
-    return {
-        "format": "invarlock/example-modelkit-recipient-v1",
-        "sides": sides,
-        "evidence": str(incoming / "evidence"),
-        "technical_policy": str(incoming / "policy/acceptance.json"),
-        "technical_anchors": {
-            key: anchors[key]
-            for key in (
-                "artifact_digests",
-                "schedule_digest",
-                "runtime_digests",
-                "evidence_signer_fingerprint",
-            )
-        },
-        "envelope": str(incoming / "acceptance.dsse.json"),
-        "recipient_policy": str(recipient / "policy.json"),
-        "trusted_public_keys": {
-            anchors["envelope_signer_fingerprint"]: str(
-                recipient / "trust/envelope-signer.public.pem"
-            )
-        },
-    }
+        assert checkpoint_tree_sha256(model) == side["content_digest"]
+        side.update(blobs=str(store), package_digest=digest, candidate=str(model))
+    return modelkit_request
 
 
 def test_point_of_use_verifies_actual_packages_evidence_and_current_acceptance(
