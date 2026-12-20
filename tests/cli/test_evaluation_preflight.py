@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import dataclasses
-import hashlib
 import json
 import time
 from collections.abc import Callable
@@ -14,7 +13,6 @@ from typer.testing import CliRunner
 import invarlock.evaluation_oci as evaluation_oci
 import invarlock.evaluation_transaction as evaluation_transaction
 from invarlock.cli.app import app
-from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
 
 # The registry checks the ABI of the module defining the test provider.
 from invarlock.core.runtime_provider import (
@@ -28,96 +26,13 @@ from invarlock.evaluation_transaction import (
     preflight_evaluation_request,
 )
 from invarlock.evidence_pack_contract import canonical_json_bytes
-from tests.cli.test_import_journey import (
+from tests._support_evidence_pack_signing import write_signing_key as _key
+from tests._support_native import (
     _CasefoldTextScorer,
-    _key,
     _materialize_request,
+    _materialize_run_request,
     _text_scorer_registry_and_binding,
 )
-
-
-def _materialize_run_request(
-    tmp_path: Path, *, baseline_digest: str | None = None
-) -> tuple[Path, Path]:
-    checkpoint_digests: dict[str, str] = {}
-    for side_name in ("baseline", "subject"):
-        checkpoint = tmp_path / "models" / side_name
-        checkpoint.mkdir(parents=True)
-        checkpoint.joinpath("config.json").write_text(
-            json.dumps({"model_type": "test", "side": side_name}),
-            encoding="utf-8",
-        )
-        checkpoint_digests[side_name] = checkpoint_tree_sha256(checkpoint).removeprefix(
-            "sha256:"
-        )
-    inputs = tmp_path / "inputs"
-    inputs.mkdir()
-    dataset = b'{"id":"one","prompt":"Return A","expected":"A"}\n'
-    (inputs / "records.jsonl").write_bytes(dataset)
-    (inputs / "policy.json").write_bytes(
-        canonical_json_bytes(
-            {"resolved_policy": {"metrics": {"exact_match": {"delta_min_pp": 0.0}}}}
-        )
-    )
-
-    def side(name: str) -> dict[str, object]:
-        digest = (
-            baseline_digest
-            if name == "baseline" and baseline_digest is not None
-            else checkpoint_digests[name]
-        )
-        return {
-            "artifact": {
-                "path": f"models/{name}",
-                "model_id": f"local/{name}",
-                "locator": f"hf://local/{name}@{'b' * 40}",
-            },
-            "runtime": {
-                "provider": "hf_transformers",
-                "settings": {
-                    "batch_size": 1,
-                    "checkpoint_tree_sha256": digest,
-                    "context_length": 8,
-                    "max_output_tokens": 1,
-                    "offline": True,
-                    "seed": 0,
-                    "timeout_seconds": 30,
-                    "tokenizer_metadata_sha256": "d" * 64,
-                },
-            },
-        }
-
-    request = tmp_path / "request.yaml"
-    request.write_text(
-        yaml.safe_dump(
-            {
-                "format_version": "invarlock/evaluation-request-v1",
-                "comparison": {
-                    "baseline": side("baseline"),
-                    "subject": side("subject"),
-                    "dataset": {
-                        "path": "inputs/records.jsonl",
-                        "sha256": hashlib.sha256(dataset).hexdigest(),
-                        "format": "jsonl",
-                        "name": "run-preflight",
-                        "split": "validation",
-                        "input_field": "prompt",
-                        "expected_output_field": "expected",
-                        "id_field": "id",
-                    },
-                    "policy": "inputs/policy.json",
-                    "task": "text_causal",
-                    "metric": "exact_match",
-                },
-                "execution": {"mode": "run"},
-                "output": {"evidence": "artifacts/evidence"},
-            },
-            sort_keys=False,
-        ),
-        encoding="utf-8",
-    )
-    signing_key, _fingerprint = _key(tmp_path / "evidence.pem")
-    return request, signing_key
 
 
 def test_import_preflight_validates_without_creating_output(tmp_path: Path) -> None:

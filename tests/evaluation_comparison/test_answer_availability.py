@@ -7,9 +7,9 @@ import pytest
 from invarlock.core.scoring import UNICODE_VERSION, score
 from invarlock.engine import compare_runs, evaluator_input_capabilities, make_run
 from invarlock.evaluation_comparison.comparison import metric_summaries
-from tests.evaluation_comparison.test_likelihood import policy as nll_policy
-from tests.evaluation_comparison.test_likelihood import row as nll_row
-from tests.evaluation_comparison.test_likelihood import run as nll_run
+from tests._support_likelihood import policy as nll_policy
+from tests._support_likelihood import row as nll_row
+from tests._support_likelihood import run as nll_run
 
 
 def policy(kind="exact_match"):

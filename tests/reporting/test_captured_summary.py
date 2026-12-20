@@ -5,7 +5,9 @@ from copy import deepcopy
 import pytest
 
 from invarlock import captured_reporting, record_reporting
+from invarlock.evaluation_comparison.comparison import compare_runs
 from invarlock.evaluation_records.templates import example_project
+from tests import _support_likelihood as nll
 from tests._evaluation_support import build_pack, pack_json
 
 
@@ -194,11 +196,10 @@ def test_count_sublabels_preserve_included_and_usable_pairs_and_policy_scope(
 
 
 def test_nll_sublabels_do_not_invent_match_counts():
-    from invarlock.evaluation_comparison.comparison import compare_runs
-    from tests.evaluation_comparison.test_likelihood import policy, row, run
-
-    configured = policy()
-    comparison = compare_runs(run([row()]), run([row(logprob=-3)]), configured)
+    configured = nll.policy()
+    comparison = compare_runs(
+        nll.run([nll.row()]), nll.run([nll.row(logprob=-3)]), configured
+    )
     rendered = record_reporting._metric_views(
         comparison, {"nll": configured["metrics"][0]}
     )[0]
@@ -210,11 +211,10 @@ def test_nll_sublabels_do_not_invent_match_counts():
 
 @pytest.mark.parametrize("scope", ["overall", "west"])
 def test_nll_summary_describes_ratio_without_calling_it_a_delta(scope):
-    from invarlock.evaluation_comparison.comparison import compare_runs
-    from tests.evaluation_comparison.test_likelihood import policy, row, run
-
-    configured = policy()
-    comparison = compare_runs(run([row()]), run([row(logprob=-3)]), configured)
+    configured = nll.policy()
+    comparison = compare_runs(
+        nll.run([nll.row()]), nll.run([nll.row(logprob=-3)]), configured
+    )
     comparison["metrics"][0]["slice"] = scope
     metrics = record_reporting._metric_views(
         comparison, {"nll": configured["metrics"][0]}
@@ -261,13 +261,10 @@ def test_unavailable_summary_explains_usable_pairs_without_inventing_scores(miss
 
 
 def test_missing_nll_summary_marks_ratio_unavailable_without_implying_zero():
-    from invarlock.evaluation_comparison.comparison import compare_runs
-    from tests.evaluation_comparison.test_likelihood import policy, row, run
-
-    configured = policy()
-    missing = row()
+    configured = nll.policy()
+    missing = nll.row()
     del missing["likelihood"]
-    comparison = compare_runs(run([row()]), run([missing]), configured)
+    comparison = compare_runs(nll.run([nll.row()]), nll.run([missing]), configured)
     metrics = record_reporting._metric_views(
         comparison, {"nll": configured["metrics"][0]}
     )
@@ -338,14 +335,11 @@ def test_multi_summary_names_first_failed_check_without_ranking_metric_units():
 def test_nll_opening_explains_failed_bound_instead_of_repeating_status(
     scores, maximum, expected
 ):
-    from invarlock.evaluation_comparison.comparison import compare_runs
-    from tests.evaluation_comparison.test_likelihood import policy, row, run
-
-    configured = policy()
+    configured = nll.policy()
     configured["metrics"][0]["ratio_max"] = maximum
     comparison = compare_runs(
-        run([row("a"), row("b")]),
-        run([row("a", scores[0]), row("b", scores[1])]),
+        nll.run([nll.row("a"), nll.row("b")]),
+        nll.run([nll.row("a", scores[0]), nll.row("b", scores[1])]),
         configured,
     )
     before = deepcopy(comparison)
@@ -393,11 +387,12 @@ def test_scalar_opening_respects_direction_and_does_not_call_every_failure_a_los
 @pytest.mark.parametrize("ratio", [0.99999, 1.0, 1.0004, 1.0000000000000002])
 def test_captured_tiny_ratio_preserves_change_and_interval(ratio):
     from invarlock.report_presentation import render_html, render_markdown
-    from tests.evaluation_comparison.test_likelihood import policy, row, run
 
-    configured = policy()
+    configured = nll.policy()
     configured["metrics"][0]["ratio_max"] = 1.0
-    snapshot = build_pack(run([row()]), run([row(logprob=-4 * ratio)]), configured)
+    snapshot = build_pack(
+        nll.run([nll.row()]), nll.run([nll.row(logprob=-4 * ratio)]), configured
+    )
     comparison = pack_json(snapshot, "report")
     before = deepcopy(comparison)
     view = record_reporting._view(comparison, snapshot)

@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 
 from invarlock import engine
 from invarlock.cli.app import app
-from tests.core.test_captured_sdk_omissions import _bytes, _inputs, _key, _profile
+from tests._support_captured import _bytes, _inputs, _key, _profile
 
 RUNNER = CliRunner()
 

@@ -30,8 +30,9 @@ from invarlock.evaluation_record_contracts.contracts import (
     digest,
 )
 from invarlock.evaluation_records.adapters import _parse_run_bytes
-from tests.cli.test_import_journey import _key
-from tests.evaluation_comparison.test_likelihood import policy as nll_policy
+from tests._support_captured import hosted_identity
+from tests._support_evidence_pack_signing import write_signing_key as _key
+from tests._support_likelihood import policy as nll_policy
 
 
 @pytest.fixture
@@ -315,12 +316,11 @@ def test_judge_workspace_cannot_contain_the_request_with_explicit_ancestor_root(
 def test_signed_projected_capture_replays_with_recipient_owned_intent(
     tmp_path, material, metric, decision, hosted
 ):
-    from tests.evaluation_records.test_hosted_service_identity import identity
 
     if hosted:
         for side in ("baseline", "subject"):
             source = material["authored"]["comparison"][side]
-            source.update(artifact_digest=None, service_identity=identity())
+            source.update(artifact_digest=None, service_identity=hosted_identity())
             source["service_identity"]["deployment"] = side
             material[side] = _parse_run_bytes(
                 (tmp_path / source["path"]).read_bytes(),
@@ -332,7 +332,7 @@ def test_signed_projected_capture_replays_with_recipient_owned_intent(
         if hosted:
             material["policy"]["metrics"][0]["configuration"][
                 "configuration_digest"
-            ] = identity()["configuration_digest"]
+            ] = hosted_identity()["configuration_digest"]
         (tmp_path / "policy.json").write_text(json.dumps(material["policy"]))
         for side in ("baseline", "subject"):
             source = material["authored"]["comparison"][side]
@@ -387,7 +387,6 @@ def test_signed_cli_retains_opaque_hosted_configuration_and_replays(tmp_path, ma
     from typer.testing import CliRunner
 
     from invarlock.cli.app import app
-    from tests.evaluation_records.test_hosted_service_identity import identity
 
     configuration = {
         "instructions": "first line\nsecond line",
@@ -410,7 +409,7 @@ def test_signed_cli_retains_opaque_hosted_configuration_and_replays(tmp_path, ma
     }
     for side in ("baseline", "subject"):
         source = material["authored"]["comparison"][side]
-        descriptor = identity()
+        descriptor = hosted_identity()
         descriptor.update(
             configuration=copy.deepcopy(configuration),
             configuration_digest=digest(configuration),
@@ -461,11 +460,10 @@ def test_signed_cli_retains_opaque_hosted_configuration_and_replays(tmp_path, ma
 def test_hosted_configuration_exemption_does_not_allow_request_directives(
     tmp_path, material, target
 ):
-    from tests.evaluation_records.test_hosted_service_identity import identity
 
     authored = material["authored"]
     source = authored["comparison"]["baseline"]
-    source.update(artifact_digest=None, service_identity=identity())
+    source.update(artifact_digest=None, service_identity=hosted_identity())
     if target == "native-lookalike":
         authored["format_version"] = "invarlock/evaluation-request-v1"
         target_object = source["service_identity"]["configuration"]

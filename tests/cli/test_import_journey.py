@@ -4,27 +4,18 @@ import hashlib
 import importlib
 import json
 from collections.abc import Callable
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519
 from rich.console import Console
 from typer.testing import CliRunner
 
 from invarlock.cli.app import app
 from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
 from invarlock.core.runtime_provider import (
-    HFSnapshotArtifactIdentity,
-    RuntimeBackendIdentity,
-    RuntimeDeviceFacts,
-    RuntimeExecutionSettings,
-    RuntimeProviderPluginIdentity,
     RuntimeScoringRecord,
-    build_runtime_behavioral_schedule_from_material,
     canonical_runtime_behavioral_schedule_json,
 )
 from invarlock.core.schedule_preparation import (
@@ -32,16 +23,8 @@ from invarlock.core.schedule_preparation import (
     prepare_local_evaluation_schedule_bytes,
 )
 from invarlock.core.scorer_extension import (
-    SCORER_EXTENSION_ABI_VERSION,
-    ScorerExtensionBinding,
-    ScorerExtensionDescriptor,
     ScorerExtensionRegistry,
-    ScorerExtensionResult,
-    ScorerReplayRequest,
-    build_scorer_binding,
-    build_scorer_result,
     scorer_binding_payload,
-    scorer_configuration_schema_sha256,
 )
 from invarlock.evaluation_run import EvaluationRunResult, load_runtime_side_evidence
 from invarlock.evaluation_runtime import CallerRuntimeResources
@@ -56,311 +39,20 @@ from invarlock.evidence_pack_contract import (
     canonical_json_bytes,
     sha256_digest,
 )
-from invarlock.evidence_pack_integrity import public_key_fingerprint
 from invarlock.evidence_pack_verification import verify_comparison_evidence
 from invarlock.evidence_receipt import verify_signed_verification_receipt
 from invarlock.evidence_reporting import render_evidence
 from invarlock.evidence_verification import verify_evidence
-from invarlock.runtime_import_authoring import (
-    RuntimeImportSideEvidence,
-    write_runtime_import_paired_records,
-    write_runtime_import_side,
+from tests._support_evidence_pack_signing import write_signing_key as _key
+from tests._support_native import (
+    _input_anchors,
+    _install_casefold_scorer_entry_point,
+    _materialize_request,
+    _PhaseDriftTextScorer,
+    _settings,
+    _side_evidence,
+    _text_scorer_registry_and_binding,
 )
-from invarlock.runtime_providers.hf_transformers import HFTransformersProvider
-
-INVARLOCK_SCORER_EXTENSION_ABI = SCORER_EXTENSION_ABI_VERSION
-
-
-def _key(path: Path) -> tuple[Path, str]:
-    key = ed25519.Ed25519PrivateKey.generate()
-    path.write_bytes(
-        key.private_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PrivateFormat.PKCS8,
-            encryption_algorithm=serialization.NoEncryption(),
-        )
-    )
-    path.chmod(0o600)
-    return path, public_key_fingerprint(key.public_key())
-
-
-def _input_anchors(evidence: Path) -> dict[str, str]:
-    return {
-        role: json.loads(
-            (evidence / "inputs" / f"{role}.json").read_text(encoding="utf-8")
-        )["digest"]
-        for role in ("baseline", "subject", "dataset")
-    }
-
-
-def _settings() -> dict[str, object]:
-    return {
-        "batch_size": 1,
-        "checkpoint_tree_sha256": "a" * 64,
-        "context_length": 128,
-        "immutable_revision": "b" * 40,
-        "max_output_tokens": 16,
-        "offline": True,
-        "seed": 0,
-        "timeout_seconds": 30,
-        "tokenizer_metadata_sha256": "c" * 64,
-    }
-
-
-def _side_evidence(
-    root: Path,
-    *,
-    role: str,
-    model_id: str,
-    schedule,
-    records: tuple[RuntimeScoringRecord, ...],
-    runtime_digest: str,
-    policy_digest: str,
-    capability_metrics: tuple[str, ...] | None = None,
-    checkpoint_digest: str = "a" * 64,
-) -> RuntimeImportSideEvidence:
-    identity = HFSnapshotArtifactIdentity(
-        model_id=model_id,
-        immutable_revision="b" * 40,
-        checkpoint_tree_sha256=checkpoint_digest,
-        tokenizer_metadata_sha256="c" * 64,
-    )
-    capabilities = HFTransformersProvider().capabilities()
-    if capability_metrics is not None:
-        capabilities = replace(
-            capabilities,
-            metrics=capability_metrics,  # type: ignore[arg-type]
-        )
-    return write_runtime_import_side(
-        root,
-        role=role,  # type: ignore[arg-type]
-        schedule=schedule,
-        policy_digest=policy_digest,
-        artifact_identity=identity,
-        records=records,
-        plugin=RuntimeProviderPluginIdentity(
-            name="hf_transformers",
-            distribution="invarlock",
-            distribution_version="test",
-        ),
-        backend=RuntimeBackendIdentity(
-            name="transformers",
-            version="test",
-            source_sha256="d" * 64,
-            binary_sha256=None,
-            build_sha256=None,
-        ),
-        capabilities=capabilities,
-        execution_settings=RuntimeExecutionSettings(
-            seed=0,
-            context_length=128,
-            batch_size=1,
-            max_output_tokens=16,
-            timeout_seconds=30,
-            allow_network=False,
-        ),
-        device=RuntimeDeviceFacts(device_kind="cpu", device_name="fixture-cpu"),
-        runtime_image_ref=f"ghcr.io/invarlock/runtime@{runtime_digest}",
-        runtime_image_digest=runtime_digest,
-        generated_at_utc="2026-07-16T12:00:00+00:00",
-    )
-
-
-def _materialize_request(
-    tmp_path: Path,
-    *,
-    capability_metrics: tuple[str, ...] | None = None,
-    scorer_binding: ScorerExtensionBinding | None = None,
-    scorer_registry: ScorerExtensionRegistry | None = None,
-    policy_document: dict[str, Any] | None = None,
-) -> dict[str, object]:
-    (tmp_path / "imports").mkdir()
-    schedule = build_runtime_behavioral_schedule_from_material(
-        dataset_identity={
-            "provider": "local",
-            "dataset_name": "acceptance",
-            "config_name": None,
-            "revision": "e" * 40,
-            "split": "validation",
-        },
-        records=[
-            {
-                "record_id": "one",
-                "input_parts": [
-                    {
-                        "kind": "text",
-                        "role": "prompt",
-                        "text": "Return A",
-                        "sha256": hashlib.sha256(b"Return A").hexdigest(),
-                    }
-                ],
-                "expected_output": "A",
-            },
-            {
-                "record_id": "two",
-                "input_parts": [
-                    {
-                        "kind": "text",
-                        "role": "prompt",
-                        "text": "Return B",
-                        "sha256": hashlib.sha256(b"Return B").hexdigest(),
-                    }
-                ],
-                "expected_output": "B",
-            },
-        ],
-    )
-    schedule_path = tmp_path / "inputs/schedule.json"
-    schedule_path.parent.mkdir(parents=True)
-    schedule_path.write_bytes(canonical_runtime_behavioral_schedule_json(schedule))
-    policy = (
-        policy_document
-        if policy_document is not None
-        else {
-            "resolved_policy": {
-                "metrics": (
-                    {
-                        "scorer_extension": {
-                            "scorer_id": scorer_binding.scorer_id,
-                            "scorer_version": scorer_binding.scorer_version,
-                            "descriptor_sha256": scorer_binding.descriptor_sha256,
-                            "configuration_sha256": scorer_binding.configuration_sha256,
-                            "delta_min_pp": -100.0,
-                        }
-                    }
-                    if scorer_binding is not None
-                    else {"exact_match": {"delta_min_pp": -100.0}}
-                )
-            }
-        }
-    )
-    policy_path = tmp_path / "inputs/policy.json"
-    policy_path.write_bytes(canonical_json_bytes(policy))
-    observation_path = tmp_path / "inputs/subject-variance.json"
-    observation_path.write_bytes(
-        canonical_json_bytes(
-            {
-                "format": "invarlock/diagnostic-observation-v1",
-                "input_sha256": "f" * 64,
-                "kind": "variance",
-                "status": "observation",
-            }
-        )
-    )
-    policy_digest = sha256_digest(policy_path.read_bytes())
-    runtime_digests = {
-        "baseline": "sha256:" + "1" * 64,
-        "subject": "sha256:" + "2" * 64,
-    }
-
-    def records(outputs: tuple[str, str]) -> tuple[RuntimeScoringRecord, ...]:
-        return tuple(
-            RuntimeScoringRecord(
-                record_id=scheduled.record_id,
-                input_sha256=scheduled.input_sha256,
-                status="ok",
-                output_text=output,
-                output_sha256=hashlib.sha256(output.encode("utf-8")).hexdigest(),
-            )
-            for scheduled, output in zip(schedule.records, outputs, strict=True)
-        )
-
-    baseline = _side_evidence(
-        tmp_path / "imports/baseline",
-        role="baseline",
-        model_id="org/baseline",
-        schedule=schedule,
-        records=records(("A", "B")),
-        runtime_digest=runtime_digests["baseline"],
-        policy_digest=policy_digest,
-        capability_metrics=capability_metrics,
-    )
-    subject = _side_evidence(
-        tmp_path / "imports/subject",
-        role="subject",
-        model_id="org/subject",
-        schedule=schedule,
-        records=records(("A", "wrong")),
-        runtime_digest=runtime_digests["subject"],
-        policy_digest=policy_digest,
-        capability_metrics=capability_metrics,
-    )
-    paired = write_runtime_import_paired_records(
-        tmp_path / "imports/paired-records.json",
-        schedule=schedule,
-        metric=(
-            scorer_binding.scorer_id if scorer_binding is not None else "exact_match"
-        ),
-        baseline=baseline,
-        subject=subject,
-        scorer_binding=scorer_binding,
-        scorer_registry=scorer_registry,
-    )
-    records_path = paired.path
-
-    def side(model_id: str) -> dict[str, object]:
-        return {
-            "artifact": {
-                "model_id": model_id,
-                "locator": f"hf://{model_id}@{'b' * 40}",
-            },
-            "runtime": {
-                "provider": "hf_transformers",
-                "settings": _settings(),
-            },
-        }
-
-    def imported(side_name: str) -> dict[str, str]:
-        prefix = f"imports/{side_name}"
-        return {
-            "identity": f"{prefix}/model-artifact.identity.json",
-            "receipt": f"{prefix}/runtime-provider.receipt.json",
-            "observation": f"{prefix}/runtime-scoring.observation.json",
-            "run_report": f"{prefix}/report.json",
-            "runtime_manifest": f"{prefix}/runtime.manifest.json",
-            "runtime_config": f"{prefix}/run.yaml",
-        }
-
-    request = {
-        "format_version": "invarlock/evaluation-request-v1",
-        "comparison": {
-            "baseline": side("org/baseline"),
-            "subject": side("org/subject"),
-            "dataset": "inputs/schedule.json",
-            "policy": "inputs/policy.json",
-            "task": "text_causal",
-        },
-        "execution": {
-            "mode": "import",
-            "records": "imports/paired-records.json",
-            "schedule": "inputs/schedule.json",
-            "baseline": imported("baseline"),
-            "subject": imported("subject"),
-        },
-        "observations": [
-            {
-                "id": "subject-variance",
-                "kind": "variance",
-                "scope": "subject",
-                "path": "inputs/subject-variance.json",
-            }
-        ],
-        "output": {"evidence": "artifacts/evidence"},
-    }
-    comparison = request["comparison"]
-    assert isinstance(comparison, dict)
-    if scorer_binding is None:
-        comparison["metric"] = "exact_match"
-    else:
-        comparison["scorer_extension"] = scorer_binding_payload(scorer_binding)
-    request_path = tmp_path / "request.yaml"
-    request_path.write_text(yaml.safe_dump(request, sort_keys=False), encoding="utf-8")
-    return {
-        "request": request_path,
-        "policy": policy_path,
-        "runtime_digests": runtime_digests,
-        "records": records_path,
-    }
 
 
 def _rewrite_provider_receipt(
@@ -383,88 +75,6 @@ def _rewrite_provider_receipt(
         receipt_path.read_bytes()
     ).hexdigest()
     manifest_path.write_bytes(canonical_json_bytes(manifest))
-
-
-_TEXT_SCORER_CONFIGURATION_SCHEMA: dict[str, object] = {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "type": "object",
-    "additionalProperties": False,
-}
-
-
-class _CasefoldTextScorer:
-    abi_version = SCORER_EXTENSION_ABI_VERSION
-
-    def descriptor(self) -> ScorerExtensionDescriptor:
-        return ScorerExtensionDescriptor(
-            scorer_id="example.casefold_exact",
-            scorer_version="1.0.0",
-            supported_tasks=("text_causal",),
-            supported_input_kinds=("text",),
-            supported_output_kinds=("text",),
-            required_facts=("expected_output", "output_text", "output_sha256"),
-            configuration_schema_sha256=scorer_configuration_schema_sha256(
-                _TEXT_SCORER_CONFIGURATION_SCHEMA
-            ),
-        )
-
-    def configuration_schema(self) -> dict[str, object]:
-        return dict(_TEXT_SCORER_CONFIGURATION_SCHEMA)
-
-    def replay(self, request: ScorerReplayRequest) -> ScorerExtensionResult:
-        return build_scorer_result(
-            request,
-            [
-                float(
-                    str(record.facts["output_text"]).casefold()
-                    == str(record.facts["expected_output"]).casefold()
-                )
-                for record in request.records
-            ],
-        )
-
-
-class _PhaseDriftTextScorer(_CasefoldTextScorer):
-    def __init__(self) -> None:
-        self._calls = 0
-
-    def replay(self, request: ScorerReplayRequest) -> ScorerExtensionResult:
-        self._calls += 1
-        if self._calls <= 4:
-            return super().replay(request)
-        return build_scorer_result(
-            request,
-            [0.0 for _record in request.records],
-        )
-
-
-def _text_scorer_registry_and_binding() -> tuple[
-    ScorerExtensionRegistry, ScorerExtensionBinding
-]:
-    scorer = _CasefoldTextScorer()
-    return (
-        ScorerExtensionRegistry(allow_installed=False, authorized=(scorer,)),
-        build_scorer_binding(scorer.descriptor(), {}),
-    )
-
-
-def _install_casefold_scorer_entry_point(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    site = tmp_path / "installed-scorer"
-    distribution = site / "invarlock_casefold_scorer-1.0.0.dist-info"
-    distribution.mkdir(parents=True)
-    (distribution / "METADATA").write_text(
-        "Metadata-Version: 2.4\nName: invarlock-casefold-scorer\nVersion: 1.0.0\n",
-        encoding="utf-8",
-    )
-    (distribution / "entry_points.txt").write_text(
-        "[invarlock.scorers]\n"
-        f"example.casefold_exact = {__name__}:_CasefoldTextScorer\n",
-        encoding="utf-8",
-    )
-    monkeypatch.syspath_prepend(str(site))
-    importlib.invalidate_caches()
 
 
 def test_text_scorer_extension_evaluate_verify_report_transaction(

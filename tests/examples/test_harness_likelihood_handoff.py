@@ -16,7 +16,7 @@ from typer.testing import CliRunner
 from invarlock.cli.app import app
 from invarlock.engine import case_set_digest, compare_runs, freeze_case_set
 from invarlock.evidence_pack_contract import canonical_json_bytes
-from tests.cli.test_import_journey import _key
+from tests._support_evidence_pack_signing import write_signing_key as _key
 
 SCRIPT = (
     Path(__file__).resolve().parents[2]
@@ -448,7 +448,7 @@ def test_api_sums_are_normalized_per_case_not_pooled_or_token_normalized(
             row["likelihood"]["logprob_sum"] = -value
             row["context"]["harness"]["result"][0] = -value
     runs = _capture(helper, material)
-    from tests.evaluation_comparison.test_likelihood import policy as nll_policy
+    from tests._support_likelihood import policy as nll_policy
 
     policy = nll_policy()
     policy["metrics"][0]["configuration"] = {

@@ -15,14 +15,14 @@ import yaml
 from invarlock import engine, evaluation_transaction
 from invarlock.core import evaluation_request
 from invarlock.evaluation_record_contracts.contracts import MAX_RECORDS
-from tests.cli.test_evaluation_preflight import _materialize_run_request
-from tests.cli.test_import_journey import (
+from tests._support_captured import _bytes, _inputs, _key
+from tests._support_native import (
     _materialize_request,
+    _materialize_run_request,
     _settings,
     _side_evidence,
     _text_scorer_registry_and_binding,
 )
-from tests.core.test_captured_sdk_omissions import _bytes, _inputs, _key
 from tests.core.test_evaluation_request_contract import _valid_request
 
 

@@ -7,7 +7,7 @@ from typer.testing import CliRunner
 
 from invarlock import engine
 from invarlock.cli.app import app
-from tests.core.test_captured_sdk_omissions import _bytes, _digest, _key, _profile
+from tests._support_captured import _bytes, _digest, _key, _profile
 from tests.evaluation_comparison.test_answer_availability import policy, run
 
 RUNNER = CliRunner()

@@ -13,7 +13,7 @@ from typer.testing import CliRunner
 from invarlock.cli.app import app
 from invarlock.evidence_pack_integrity import public_key_fingerprint
 from invarlock.evidence_receipt import verify_signed_verification_receipt
-from tests.cli.test_import_journey import _key
+from tests._support_evidence_pack_signing import write_signing_key as _key
 from tests.examples.test_harness_likelihood_handoff import helper as helper
 
 ROOT = Path(__file__).resolve().parents[2]

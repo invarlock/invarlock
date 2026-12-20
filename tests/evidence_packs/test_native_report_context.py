@@ -15,7 +15,7 @@ from invarlock.evidence_reporting import (
     _report_view,
     render_evidence,
 )
-from tests.cli.test_import_journey import (
+from tests._support_native import (
     _materialize_request,
     _text_scorer_registry_and_binding,
 )

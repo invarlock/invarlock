@@ -15,7 +15,7 @@ from invarlock.cli.app import app
 from invarlock.engine import captured_request_digest, normalize_captured_request
 from invarlock.evaluation_records.adapters import load_run
 from invarlock.evaluation_records.io import run_digest
-from tests.cli.test_import_journey import _key
+from tests._support_evidence_pack_signing import write_signing_key as _key
 from tests.judge_measurements.test_evaluator_capture_journeys import (
     _journey,
     _write_request,
