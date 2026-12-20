@@ -126,38 +126,27 @@ def test_native_conversion_metadata_fails_closed(
         )
 
 
-def test_legacy_gpt2_mask_helpers_validate_config_prefix_and_tensor_shape() -> None:
+@pytest.mark.parametrize("key", ["h.0.attn.bias", "transformer.h.0.attn.bias"])
+def test_strict_loader_rejects_unexpected_gpt2_masks(tmp_path: Path, key: str) -> None:
+    _save_safetensors(tmp_path / "model.safetensors", key)
     model = SimpleNamespace(
+        base_model_prefix="transformer",
         config=SimpleNamespace(
             model_type="gpt2",
             max_position_embeddings=8,
             num_hidden_layers=2,
+        ),
+    )
+    loading_info = {
+        "missing_keys": [],
+        "unexpected_keys": [key],
+        "mismatched_keys": [],
+        "error_msgs": [],
+    }
+    with pytest.raises(ValueError, match="unexpected"):
+        provider.load_hf_model_with_strict_loading_info(
+            lambda *_args, **_kwargs: (model, loading_info), tmp_path
         )
-    )
-    assert provider._is_legacy_gpt2_causal_mask_key(
-        "transformer.h.1.attn.bias", model=model, prefix="transformer"
-    )
-    assert not provider._is_legacy_gpt2_causal_mask_key(
-        "h.2.attn.bias", model=model, prefix=None
-    )
-
-    model.config.num_hidden_layers = True
-    assert not provider._is_legacy_gpt2_causal_mask_key(
-        "h.0.attn.bias", model=model, prefix=None
-    )
-    model.config.num_hidden_layers = 2
-    model.config.max_position_embeddings = "8"
-    assert not provider._is_authenticated_legacy_gpt2_causal_mask(
-        "h.0.attn.bias", object(), model=model, prefix=None
-    )
-    model.config.max_position_embeddings = True
-    assert not provider._is_authenticated_legacy_gpt2_causal_mask(
-        "h.0.attn.bias", object(), model=model, prefix=None
-    )
-    model.config.max_position_embeddings = 8
-    assert not provider._is_authenticated_legacy_gpt2_causal_mask(
-        "h.0.attn.bias", SimpleNamespace(shape=(1,)), model=model, prefix=None
-    )
 
 
 def test_tensor_storage_identity_and_alias_helpers_fail_closed() -> None:

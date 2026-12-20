@@ -57,6 +57,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Use `--example classification` for 40 matching pairs. Validators of setup
   JSON must accept `review` in `details.example` for the default starter.
 
+- Strict Hugging Face loading rejects GPT-2 checkpoints with attention
+  masks that have no matching tensor in the loaded model.
+
 - Speed up mixed-sign variance and rounding error summaries for large
   arrays that support exact block sums.
 
