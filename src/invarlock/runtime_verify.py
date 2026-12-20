@@ -123,6 +123,34 @@ def _load_verification_inputs(
     return report_bytes, manifest, []
 
 
+def _image_ref_binds_digest(image_ref: object, image_digest: str) -> bool:
+    if not isinstance(image_ref, str):
+        return False
+    if image_ref == image_digest:
+        return True
+    # A second separator invalidates the reference, regardless of the suffix.
+    parts = image_ref.split("@", 2)
+    return len(parts) == 2 and bool(parts[0]) and parts[1] == image_digest
+
+
+def _outer_container_errors(
+    runtime: dict[str, object], *, require_strict_runtime: bool
+) -> list[str]:
+    errors: list[str] = []
+    if runtime.get("container_execution") is not True:
+        errors.append("outer_container.container_execution must be true")
+    image_digest = runtime.get("image_digest")
+    if not isinstance(image_digest, str) or not image_digest.strip():
+        errors.append("outer_container.image_digest must be present")
+    elif not _image_ref_binds_digest(runtime.get("image_ref"), image_digest):
+        errors.append("outer_container.image_ref must bind image_digest")
+    if require_strict_runtime:
+        for flag in ("allow_network", "allow_remote_code", "allow_third_party_plugins"):
+            if runtime.get(flag) is not False:
+                errors.append(f"strict runtime forbids {flag}=true")
+    return errors
+
+
 def _verify_loaded_report_manifest(
     report_bytes: bytes,
     manifest: dict[str, object],
@@ -164,28 +192,9 @@ def _verify_loaded_report_manifest(
     runtime = manifest.get("outer_container")
     if not isinstance(runtime, dict):
         runtime = {}
-    if runtime.get("container_execution") is not True:
-        errors.append("outer_container.container_execution must be true")
-    image_digest = runtime.get("image_digest")
-    image_ref = runtime.get("image_ref")
-    if not isinstance(image_digest, str) or not image_digest.strip():
-        errors.append("outer_container.image_digest must be present")
-    elif not isinstance(image_ref, str) or (
-        image_ref != image_digest
-        and (
-            image_ref.count("@") != 1
-            or not image_ref.split("@", 1)[0]
-            or image_ref.rsplit("@", 1)[1] != image_digest
-        )
-    ):
-        errors.append("outer_container.image_ref must bind image_digest")
-    if require_strict_runtime:
-        if runtime.get("allow_network") is not False:
-            errors.append("strict runtime forbids allow_network=true")
-        if runtime.get("allow_remote_code") is not False:
-            errors.append("strict runtime forbids allow_remote_code=true")
-        if runtime.get("allow_third_party_plugins") is not False:
-            errors.append("strict runtime forbids allow_third_party_plugins=true")
+    errors.extend(
+        _outer_container_errors(runtime, require_strict_runtime=require_strict_runtime)
+    )
 
     report = manifest.get("report")
     if not isinstance(report, dict):
@@ -247,14 +256,14 @@ def _verify_loaded_report_manifest(
         )
     )
 
-    errors.extend(
-        _expected_image_digest_errors(
-            declared_image_digest=(
-                str(runtime.get("image_digest") or "").strip().lower() or None
-            ),
-            expected_image_digest=expected_image_digest,
+    if expected_image_digest is not None:
+        declared = str(runtime.get("image_digest") or "").strip().lower() or None
+        errors.extend(
+            _expected_image_digest_errors(
+                declared_image_digest=declared,
+                expected_image_digest=expected_image_digest,
+            )
         )
-    )
 
     return errors
 
