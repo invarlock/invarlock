@@ -736,6 +736,77 @@ def _validate_archive_member_name(name: str, *, label: str) -> None:
         )
 
 
+def _validate_wheel_member(
+    member: zipfile.ZipInfo,
+    *,
+    namespace_root: str,
+    package_path: str,
+    dist_info_root: str,
+) -> None:
+    name = member.filename
+    _validate_archive_member_name(name, label="wheel")
+    if stat.S_ISLNK(member.external_attr >> 16):
+        raise ReleasePreflightError("wheel contains a symbolic link")
+    parts = PurePosixPath(name).parts
+    top_level = parts[0]
+    if _is_import_affecting_path(name):
+        raise ReleasePreflightError("wheel must not contain .pth import payloads")
+    if top_level.endswith(".data"):
+        raise ReleasePreflightError("wheel must not contain .data payloads")
+    if top_level not in (namespace_root, dist_info_root):
+        raise ReleasePreflightError("wheel contains an unexpected top-level payload")
+    if len(parts) == 1 and not member.is_dir():
+        raise ReleasePreflightError("wheel top-level payload must be a directory")
+    if top_level == namespace_root and not (
+        name.startswith(f"{package_path}/")
+        or (member.is_dir() and _package_ancestor(name, package_path))
+    ):
+        raise ReleasePreflightError("wheel contains a source-unbound namespace payload")
+    if top_level == dist_info_root and not member.is_dir():
+        if member.file_size > MAX_METADATA_BYTES:
+            raise ReleasePreflightError("wheel dist-info member is too large")
+        if Path(name).suffix.lower() in EXECUTABLE_PAYLOAD_SUFFIXES:
+            raise ReleasePreflightError(
+                "wheel dist-info must not contain executable payloads"
+            )
+
+
+def _validate_wheel_layout(
+    spec: DistributionValidationSpec, members: dict[str, zipfile.ZipInfo]
+) -> zipfile.ZipInfo:
+    namespace_root = PurePosixPath(spec.package_path).parts[0]
+    dist_info_root = spec.dist_info_root
+    metadata_members: list[zipfile.ZipInfo] = []
+    for name, member in members.items():
+        _validate_wheel_member(
+            member,
+            namespace_root=namespace_root,
+            package_path=spec.package_path,
+            dist_info_root=dist_info_root,
+        )
+        if name.endswith(".dist-info/METADATA"):
+            metadata_members.append(member)
+    if len(metadata_members) != 1:
+        raise ReleasePreflightError(
+            "wheel must contain exactly one dist-info METADATA file"
+        )
+    metadata = metadata_members[0]
+    if metadata.filename.rsplit("/", 1)[0] != dist_info_root:
+        raise ReleasePreflightError(
+            "wheel dist-info root does not match the expected package version"
+        )
+    required_members = {
+        f"{dist_info_root}/WHEEL",
+        f"{dist_info_root}/RECORD",
+        f"{spec.package_path}/__init__.py",
+    }
+    if not required_members.issubset(members):
+        raise ReleasePreflightError(
+            "wheel is missing required package or wheel metadata members"
+        )
+    return metadata
+
+
 def _validate_wheel_distribution(
     spec: DistributionValidationSpec,
     wheel: Path,
@@ -750,72 +821,7 @@ def _validate_wheel_distribution(
             by_name = _index_archive_members(
                 members, lambda member: member.filename, label="wheel"
             )
-            metadata_members: list[zipfile.ZipInfo] = []
-            package_prefix = f"{spec.package_path}/"
-            namespace_root = PurePosixPath(spec.package_path).parts[0]
-            allowed_roots = {namespace_root, spec.dist_info_root}
-            for member in members:
-                _validate_archive_member_name(member.filename, label="wheel")
-                if stat.S_ISLNK(member.external_attr >> 16):
-                    raise ReleasePreflightError("wheel contains a symbolic link")
-                parts = PurePosixPath(member.filename).parts
-                top_level = parts[0]
-                if _is_import_affecting_path(member.filename):
-                    raise ReleasePreflightError(
-                        "wheel must not contain .pth import payloads"
-                    )
-                if top_level.endswith(".data"):
-                    raise ReleasePreflightError("wheel must not contain .data payloads")
-                if top_level not in allowed_roots:
-                    raise ReleasePreflightError(
-                        "wheel contains an unexpected top-level payload"
-                    )
-                if len(parts) == 1 and not member.is_dir():
-                    raise ReleasePreflightError(
-                        "wheel top-level payload must be a directory"
-                    )
-                if top_level == namespace_root and not (
-                    member.filename.startswith(package_prefix)
-                    or (
-                        member.is_dir()
-                        and _package_ancestor(member.filename, spec.package_path)
-                    )
-                ):
-                    raise ReleasePreflightError(
-                        "wheel contains a source-unbound namespace payload"
-                    )
-                if top_level == spec.dist_info_root and not member.is_dir():
-                    if member.file_size > MAX_METADATA_BYTES:
-                        raise ReleasePreflightError(
-                            "wheel dist-info member is too large"
-                        )
-                    if (
-                        Path(member.filename).suffix.lower()
-                        in EXECUTABLE_PAYLOAD_SUFFIXES
-                    ):
-                        raise ReleasePreflightError(
-                            "wheel dist-info must not contain executable payloads"
-                        )
-                if member.filename.endswith(".dist-info/METADATA"):
-                    metadata_members.append(member)
-            if len(metadata_members) != 1:
-                raise ReleasePreflightError(
-                    "wheel must contain exactly one dist-info METADATA file"
-                )
-            metadata = metadata_members[0]
-            if metadata.filename.rsplit("/", 1)[0] != spec.dist_info_root:
-                raise ReleasePreflightError(
-                    "wheel dist-info root does not match the expected package version"
-                )
-            required_members = {
-                f"{spec.dist_info_root}/WHEEL",
-                f"{spec.dist_info_root}/RECORD",
-                f"{spec.package_path}/__init__.py",
-            }
-            if not required_members.issubset(by_name):
-                raise ReleasePreflightError(
-                    "wheel is missing required package or wheel metadata members"
-                )
+            metadata = _validate_wheel_layout(spec, by_name)
             _validate_wheel_record(archive, members, f"{spec.dist_info_root}/RECORD")
             _parse_package_metadata(
                 _read_zip_metadata(archive, metadata, label="wheel metadata"),
@@ -832,21 +838,20 @@ def _validate_wheel_distribution(
             _validate_entry_points(
                 entry_raw, expected=expected_entry_points, label="wheel"
             )
+            package_prefix = f"{spec.package_path}/"
             observed = {
-                member.filename.removeprefix(package_prefix): member
-                for member in members
-                if member.filename.startswith(package_prefix) and not member.is_dir()
+                name.removeprefix(package_prefix): member
+                for name, member in by_name.items()
+                if name.startswith(package_prefix) and not member.is_dir()
             }
             if set(observed) != set(sources):
                 raise ReleasePreflightError(
                     "wheel runtime package files do not match the exact checkout"
                 )
-            for member in members:
-                if not member.is_dir() or not member.filename.startswith(
-                    package_prefix
-                ):
+            for name, member in by_name.items():
+                if not member.is_dir() or not name.startswith(package_prefix):
                     continue
-                relative = member.filename.removeprefix(package_prefix)
+                relative = name.removeprefix(package_prefix)
                 if not _directory_is_needed(relative, sources):
                     raise ReleasePreflightError(
                         "wheel contains an unexpected runtime package directory"
