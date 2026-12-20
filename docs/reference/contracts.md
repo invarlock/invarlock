@@ -630,9 +630,9 @@ images or source-checkout dependency groups. See [Release verification](release-
 
 ## Client review context<span id="authored-client-review-context"></span>
 
-The builder accepts `invarlock/client-review-context-v1` and
-`invarlock/client-review-context-v2`. Version 2 adds structured owner decisions,
-intended use, exclusions and conditions. The [client handoff guide](../user-guide/client-handoff.md)
+The builder requires `invarlock/client-review-context-v2` with an explicit
+owner decision state, intended use, exclusions and conditions.
+The [client handoff guide](../user-guide/client-handoff.md)
 lists required fields, limits and exception rules. Owner statements cannot
 change a recorded policy result.
 

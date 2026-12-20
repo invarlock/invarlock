@@ -13,6 +13,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from invarlock.engine import (
+    CLIENT_REVIEW_CONTEXT_FORMAT_V2,
     CapturedTrustInputs,
     captured_request_digest,
     load_run,
@@ -33,11 +34,15 @@ def check_client_handoff(
     context.write_text(
         json.dumps(
             {
-                "format": "invarlock/client-review-context-v1",
+                "format": CLIENT_REVIEW_CONTEXT_FORMAT_V2,
                 "title": "Installed recipient handoff fixture",
                 "review_date": "2026-10-27",
                 "byline": "Fixture review owner",
-                "context": [["Intended use", "Qualify an offline evidence handoff"]],
+                "context": [["Purpose", "Qualify an offline evidence handoff"]],
+                "intended_use": "Offline package validation",
+                "excluded_uses": "Release approval and production traffic",
+                "decision_conditions": "Independent recipient verification and owner review",
+                "decision_state": "pending",
                 "next_action": "Review the independently verified result before deciding on release.",
             }
         )

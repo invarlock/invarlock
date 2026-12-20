@@ -8,7 +8,6 @@ import pytest
 from invarlock.client_review import _view
 from invarlock.client_review_presentation import _score_chart, brief
 from invarlock.report_presentation import (
-    AuthoredReview,
     CheckView,
     IntervalView,
     MetricView,
@@ -22,6 +21,7 @@ from invarlock.report_reading import (
     score_scale,
     suggested_action,
 )
+from tests.reporting.handoff import pending_review
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -198,18 +198,7 @@ def test_validated_families_supply_semantics_and_fallback_links(tmp_path, family
         expected = {"accuracy", "rubric"}
     view, _, digest = _view(path)
     assert {m.scores.kind for m in view.metrics} == expected
-    view = replace(
-        view,
-        review=AuthoredReview(
-            "Authored review",
-            "Owner",
-            (),
-            "Review the result",
-            "Pending owner decision",
-            (),
-            "Review the checks",
-        ),
-    )
+    view = pending_review(view)
     for html in (True, False):
         result = brief(view, digest=digest, html=html)
         assert "An application-specific interpretation was not supplied" in result
@@ -220,16 +209,8 @@ def test_validated_families_supply_semantics_and_fallback_links(tmp_path, family
 
 
 def test_bounded_brief_does_not_silently_hide_additional_results():
-    view = ReportView(
-        "Review",
-        "Custom",
-        "pass",
-        "summary",
-        (metric(),) * 7,
-        (),
-        review=AuthoredReview(
-            "Authored", "Owner", (), "Review", "Pending", (), "Review"
-        ),
+    view = pending_review(
+        ReportView("Review", "Custom", "pass", "summary", (metric(),) * 7, ())
     )
     for html in (True, False):
         result = brief(view, digest="sha256:abc", html=html)
@@ -519,18 +500,15 @@ def test_limit_without_a_neutral_reference_and_zero_span():
 
 
 def test_empty_review_and_missing_check_details_preserve_uncertainty_and_scope():
-    review = AuthoredReview(
-        "Review", "Owner", (), "Wait", "Pending", (), "Check the inputs"
-    )
-    view = ReportView(
-        "Comparison",
-        "captured",
-        "insufficient_evidence",
-        "Incomplete inputs",
-        (),
-        (),
-        review=review,
-        owner_facts=(("Intended use", "Internal only"),),
+    view = pending_review(
+        ReportView(
+            "Comparison",
+            "captured",
+            "insufficient_evidence",
+            "Incomplete inputs",
+            (),
+            (),
+        )
     )
     empty = brief(view, digest="sha256:abc", html=True)
     assert "No metric results supplied." in empty

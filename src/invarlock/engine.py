@@ -30,7 +30,6 @@ from invarlock.captured_normalization import (
     comparison_policy_digest,
     normalize_captured_request,
 )
-from invarlock.client_review import CONTEXT_FORMAT as CLIENT_REVIEW_CONTEXT_FORMAT
 from invarlock.client_review import CONTEXT_FORMAT_V2 as CLIENT_REVIEW_CONTEXT_FORMAT_V2
 from invarlock.client_review import ClientReviewError, build_client_review
 from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
@@ -258,7 +257,6 @@ def compare_runs(
 
 
 __all__ = [
-    "CLIENT_REVIEW_CONTEXT_FORMAT",
     "CLIENT_REVIEW_CONTEXT_FORMAT_V2",
     "export_client_review",
     "ClientReviewError",

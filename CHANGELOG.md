@@ -66,6 +66,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reduce the time to sum gate-weighted expert losses when individual
   products underflow. Totals and averages still round independently.
 
+### Removed
+
+- Client handoffs require `client-review-context-v2`. Use the single
+  `context.example.json` template to specify intended use, exclusions,
+  conditions and the owner’s decision state.
+
 ### Fixed
 
 - Reject MLflow tables where a plural column name causes one column to

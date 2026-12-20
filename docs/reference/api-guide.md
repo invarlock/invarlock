@@ -20,7 +20,7 @@ The facade deliberately groups these stable surfaces:
 
 | Surface | Exports |
 | --- | --- |
-| Client handoffs | `build_client_review`, `export_client_review`, `ClientReviewError`, `CLIENT_REVIEW_CONTEXT_FORMAT`, `CLIENT_REVIEW_CONTEXT_FORMAT_V2` |
+| Client handoffs | `build_client_review`, `export_client_review`, `ClientReviewError`, `CLIENT_REVIEW_CONTEXT_FORMAT_V2` |
 | Transactions | `evaluate_request_file`, `verify_evidence`, `render_evidence`, native/captured receipt verification, judge verification and signed judge receipts, acceptance attestations |
 | Request | `load_evaluation_request`, `EvaluationRequest`, `EvaluationRequestError` |
 | Captured authoring | `CapturedEvaluationRequest`, `make_run`, `load_run`, `write_run`, `run_digest`, `physical_file_digest`, `freeze_case_set`, `case_set_digest`, `validate_run_case_set`, `compare_runs`, `comparison_policy_digest`, `normalize_captured_request`, `captured_request_digest`, `EvaluationRecordsError`, `DEFAULT_MAX_BOOTSTRAP_DRAWS` |
@@ -999,6 +999,8 @@ result = build_client_review(
 )
 ```
 
+Use `CLIENT_REVIEW_CONTEXT_FORMAT_V2` for the context's `format` field. The
+owner must supply a decision state, intended use, exclusions and conditions.
 The builder returns the same success dictionary as CLI package mode and raises
 `ClientReviewError` on invalid input or publication failure. Optional
 `retained_receipt=Path(...)` attaches a matching historical receipt without
@@ -1011,9 +1013,8 @@ See the [handoff guide](../user-guide/client-handoff.md) for the context contrac
 ## Client review snapshots and PDF delivery
 
 `invarlock.engine.build_client_review` accepts optional `receipt_expectations`
-with `retained_receipt` to authenticate a historical snapshot. Context v1 remains
-supported; `CLIENT_REVIEW_CONTEXT_FORMAT_V2` supplies structured owner decisions,
-exclusions, conditions and exception rationale. `export_client_review` validates a
+with `retained_receipt` to authenticate a historical snapshot.
+`export_client_review` validates a
 package inventory and atomically publishes a fresh PDF delivery with full and
 summary archives. See [client review packages](../user-guide/client-handoff.md)
 for complete signatures, independent trust preparation and family boundaries.

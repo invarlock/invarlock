@@ -67,7 +67,7 @@ def test_worked_examples_keep_original_evidence_and_populate_the_review(tmp_path
                 assert value in unescape(brief)
             technical = (destination / f"technical-report.{suffix}").read_text()
             for report in (brief, review, technical):
-                assert "Legacy unstructured commentary" not in report
+                assert scenario["intended_use"] in unescape(report)
                 assert scenario["decision_state"] + ". Authored statement" in report
                 assert scenario["excluded_uses"] in unescape(report)
                 assert scenario["decision_conditions"] in unescape(report)
