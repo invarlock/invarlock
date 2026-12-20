@@ -146,11 +146,15 @@ def _canonical_chunks(value: Any) -> Iterator[bytes]:
                 yield item
                 continue
             kind = type(item)
-            # Plain scalars already encode as one chunk. Leave nonfinite floats
-            # to iterencode so its diagnostic includes the rejected value.
+            # Exact integers use decimal JSON spelling, including streamed token
+            # IDs. Booleans and integer subclasses stay with the JSON encoder.
+            if kind is int:
+                yield str(item).encode("ascii")
+                continue
+            # Plain scalars already encode as one chunk. Keep iterencode's
+            # diagnostics for nonfinite floats and unusual Python types.
             if (
                 kind is str
-                or kind is int
                 or kind is bool
                 or item is None
                 or (kind is float and math.isfinite(item))
