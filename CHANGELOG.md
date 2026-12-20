@@ -60,6 +60,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Speed up mixed-sign variance and rounding error summaries for large
   arrays that support exact block sums.
 
+- Reduce the time to sum gate-weighted expert losses when individual
+  products underflow. Totals and averages still round independently.
+
 ### Fixed
 
 - Keep small residuals in mixed-sign variance means and in gate-weighted

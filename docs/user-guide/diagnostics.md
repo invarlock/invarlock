@@ -430,8 +430,9 @@ To measure cancellation, retain the norm of the weighted vector sum as well.
 The individual norms alone cannot recover it.
 
 If the product of a gate weight and a norm is too small to represent,
-the observer sums exact products before rounding the summary. This slower
-path keeps contributions that become measurable together.
+the observer adds the products as integers in a common unit and rounds
+each summary value once. This preserves contributions that become
+measurable together. Ordinary inputs use the faster array calculation.
 
 For output magnitudes, evaluate the rejected experts separately on the
 same hidden states. Pass their L2 norms before gating. Retained slots may

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-from fractions import Fraction
 from typing import Literal, TypedDict
 
 import numpy as np
@@ -51,6 +50,41 @@ def _summary(values: npt.NDArray[np.float64]) -> TokenSummary:
     }
 
 
+def _exact_weighted_summary(
+    lost: npt.NDArray[np.float64], norms: npt.NDArray[np.float64]
+) -> TokenSummary:
+    """Sum products exactly when even one multiplication underflows."""
+    # Every binary64 is a multiple of 2**-1074. Accumulate products in
+    # 2**-2148 units, then round each statistic independently by division.
+    product_bits = 2 * 1074
+    scale = 1 << product_bits
+    total = maximum = last = 0
+    for gates, lengths in zip(lost, norms, strict=True):
+        last = 0
+        # Iterate native floats without allocating copies of the rows.
+        for gate, length in zip(memoryview(gates), memoryview(lengths), strict=True):
+            if gate and length:
+                g, gd = gate.as_integer_ratio()
+                n, nd = length.as_integer_ratio()
+                # Both denominators are powers of two.
+                exponent = (gd.bit_length() - 1) + (nd.bit_length() - 1)
+                last += (g * n) << (product_bits - exponent)
+        maximum = max(maximum, last)
+        total += last
+    try:
+        finite_total = total / scale
+    except OverflowError as exc:
+        raise DiagnosticInputError(
+            "drop total is not representable as finite float64"
+        ) from exc
+    return {
+        "total": finite_total,
+        "mean": total / (scale * len(lost)),
+        "maximum": maximum / scale,
+        "last": last / scale,
+    }
+
+
 def _weighted_summary(
     lost: npt.NDArray[np.float64], norms: npt.NDArray[np.float64]
 ) -> TokenSummary:
@@ -58,28 +92,7 @@ def _weighted_summary(
         with np.errstate(under="raise"):
             products = lost * norms
     except FloatingPointError:
-        # A gate is at most one. Its product can underflow even when a sum
-        # across slots or tokens is representable. Round each summary once.
-        total = maximum = last = Fraction()
-        for gates, lengths in zip(lost, norms, strict=True):
-            last = Fraction()
-            for gate, length in zip(gates, lengths, strict=True):
-                if gate and length:
-                    last += Fraction(float(gate)) * Fraction(float(length))
-            maximum = max(maximum, last)
-            total += last
-        try:
-            finite_total = float(total)
-        except OverflowError as exc:
-            raise DiagnosticInputError(
-                "drop total is not representable as finite float64"
-            ) from exc
-        return {
-            "total": finite_total,
-            "mean": float(total / len(lost)),
-            "maximum": float(maximum),
-            "last": float(last),
-        }
+        return _exact_weighted_summary(lost, norms)
     return _summary(products)
 
 
