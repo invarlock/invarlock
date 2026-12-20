@@ -634,6 +634,54 @@ def _ambiguous_labels(identifiers: set[str]) -> set[str]:
     return {key for key, label in labels.items() if counts[label] > 1}
 
 
+class _MetricFormat:
+    """Choose one display scale for the scores, interval and all policy limits."""
+
+    def __init__(self, m: dict[str, Any], policy: dict[str, Any] | None) -> None:
+        self.likelihood = m["kind"] == "normalized_nll_per_utf8_byte"
+        self.change = m["ratio"] if self.likelihood else m["delta"]
+        self.binary = m["kind"] in {
+            "exact_match",
+            "normalized_match",
+            "numeric_tolerance",
+            "json_exact",
+        }
+        self.limits = tuple(
+            policy[key]
+            for key in ("subject_minimum", "subject_maximum")
+            if policy and key in policy
+        )
+        display_values = [m["baseline_mean"], m["subject_mean"], m["delta"]]
+        if self.binary and m["interval"]:
+            lower, upper = m["interval"]["lower"], m["interval"]["upper"]
+            display_values.extend((lower, upper, upper - lower))
+        if policy:
+            display_values.extend(
+                (
+                    policy.get("maximum_regression"),
+                    policy.get("maximum_interval_width"),
+                    *self.limits,
+                )
+            )
+        self.percentage = self.binary and can_display_percent(display_values)
+        self.scale = 100 if self.percentage else 1
+        self.change_unit = (
+            "ratio" if self.likelihood else "pp" if self.percentage else m["unit"]
+        )
+        self.score_unit = "nats / byte" if self.likelihood else m["unit"]
+        self.score_suffix = "%" if self.percentage else " " + self.score_unit
+
+    def change_label(self) -> str:
+        if self.change is None:
+            return "Unavailable"
+        value = number(
+            self.change * self.scale,
+            signed=not self.likelihood,
+            distinct_from=1 if self.likelihood else None,
+        )
+        return f"{value} {self.change_unit}"
+
+
 def _metric_views(
     comparison: dict[str, Any], policy_metrics: dict[str, dict[str, Any]]
 ) -> tuple[MetricView, ...]:
@@ -643,33 +691,7 @@ def _metric_views(
     metrics: list[MetricView] = []
     for source_index, m in enumerate(comparison["metrics"]):
         policy = policy_metrics.get(m["name"])
-        likelihood = m["kind"] == "normalized_nll_per_utf8_byte"
-        change = m["ratio"] if likelihood else m["delta"]
-        binary = m["kind"] in {
-            "exact_match",
-            "normalized_match",
-            "numeric_tolerance",
-            "json_exact",
-        }
-        display_values = [m["baseline_mean"], m["subject_mean"], m["delta"]]
-        if binary and m["interval"]:
-            lower, upper = m["interval"]["lower"], m["interval"]["upper"]
-            display_values.extend((lower, upper, upper - lower))
-        if policy:
-            display_values.extend(
-                policy.get(key)
-                for key in (
-                    "maximum_regression",
-                    "maximum_interval_width",
-                    "subject_minimum",
-                    "subject_maximum",
-                )
-            )
-        percentage = binary and can_display_percent(display_values)
-        scale = 100 if percentage else 1
-        unit = "ratio" if likelihood else "pp" if percentage else m["unit"]
-        display_unit = "nats / byte" if likelihood else m["unit"]
-        suffix = "%" if percentage else " " + display_unit
+        fmt = _MetricFormat(m, policy)
         missing = len(m["missing_ids"])
         complete = m["count"] - missing
         checks: list[CheckView] = [
@@ -706,7 +728,7 @@ def _metric_views(
             threshold = (
                 (
                     policy["ratio_max"]
-                    if likelihood
+                    if fmt.likelihood
                     else -policy["maximum_regression"]
                     if higher
                     else policy["maximum_regression"]
@@ -717,9 +739,9 @@ def _metric_views(
             confidence = number(interval["mass"] * 100)
             label = (
                 f"{confidence}% paired-schedule ratio resampling interval"
-                if likelihood
+                if fmt.likelihood
                 else f"Paired {confidence}% confidence interval"
-                if binary
+                if fmt.binary
                 else f"{confidence}% paired-schedule resampling interval"
             )
             basis: tuple[str, ...]
@@ -727,7 +749,7 @@ def _metric_views(
                 basis = (
                     f"Baseline and candidate are paired on the same {complete:,} cases in this scope. Newcombe hybrid score uses their paired match outcomes to form a nominal {number(interval['mass'] * 100)}% confidence interval for the accuracy change.",
                     "Change is candidate accuracy minus baseline accuracy in percentage points, not relative percent change. The confidence level describes the interval method, not the share of correct answers."
-                    if percentage
+                    if fmt.percentage
                     else "Change is candidate score minus baseline score in the displayed score units, not relative percent change. The confidence level describes the interval method, not the share of correct answers.",
                     "Each metric and scope has its own interval; these intervals do not provide a simultaneous confidence guarantee across all results or establish a representative production sample.",
                 )
@@ -738,8 +760,8 @@ def _metric_views(
                 basis = (
                     f"The declared percentile method resamples the same {complete:,} paired records in this scope with replacement, keeping each baseline and candidate result together. Its retained resampling count is {interval['replicates']:,}.",
                     f"The central {number(interval['mass'] * 100)}% of that distribution describes the candidate-to-baseline mean NLL ratio. Each side's NLL uses nats per expected UTF-8 byte."
-                    if likelihood
-                    else f"The central {number(interval['mass'] * 100)}% of that distribution describes candidate-minus-baseline mean score change in {display_unit} units.",
+                    if fmt.likelihood
+                    else f"The central {number(interval['mass'] * 100)}% of that distribution describes candidate-minus-baseline mean score change in {fmt.score_unit} units.",
                     "This is a fixed-schedule resampling interval, not a population confidence interval. Separate metric and scope intervals do not give a simultaneous confidence guarantee or establish a representative production sample.",
                 )
             else:
@@ -748,16 +770,16 @@ def _metric_views(
                     "The report supplies these endpoints; a calculation explanation is unavailable for this method.",
                 )
             visual = IntervalView(
-                interval["lower"] * scale,
-                interval["upper"] * scale,
-                change * scale,
-                threshold * scale if threshold is not None else None,
+                interval["lower"] * fmt.scale,
+                interval["upper"] * fmt.scale,
+                fmt.change * fmt.scale,
+                threshold * fmt.scale if threshold is not None else None,
                 label,
-                unit,
+                fmt.change_unit,
                 threshold_direction=("minimum" if higher else "maximum")
                 if policy
                 else None,
-                neutral=1.0 if likelihood else 0.0,
+                neutral=1.0 if fmt.likelihood else 0.0,
                 method={
                     "newcombe_hybrid_score_paired_v2": "Newcombe hybrid score",
                     "paired_mean_shake256_percentile_v1": "Paired percentile resampling",
@@ -769,12 +791,16 @@ def _metric_views(
                 bound = interval["lower" if higher else "upper"]
                 checks.append(
                     CheckView(
-                        "Maximum NLL ratio" if likelihood else "Allowed change",
-                        exact_number(bound, percentage=percentage) + " " + unit,
-                        (">= " if higher else "<= ")
-                        + exact_number(cast(float, threshold), percentage=percentage)
+                        "Maximum NLL ratio" if fmt.likelihood else "Allowed change",
+                        exact_number(bound, percentage=fmt.percentage)
                         + " "
-                        + unit,
+                        + fmt.change_unit,
+                        (">= " if higher else "<= ")
+                        + exact_number(
+                            cast(float, threshold), percentage=fmt.percentage
+                        )
+                        + " "
+                        + fmt.change_unit,
                         bound >= threshold if higher else bound <= threshold,
                         "Uses the interval bound, not just the observed change.",
                     )
@@ -783,13 +809,15 @@ def _metric_views(
                 checks.append(
                     CheckView(
                         "Interval width",
-                        exact_number(width, percentage=percentage) + " " + unit,
+                        exact_number(width, percentage=fmt.percentage)
+                        + " "
+                        + fmt.change_unit,
                         "<= "
                         + exact_number(
-                            policy["maximum_interval_width"], percentage=percentage
+                            policy["maximum_interval_width"], percentage=fmt.percentage
                         )
                         + " "
-                        + unit,
+                        + fmt.change_unit,
                         width <= policy["maximum_interval_width"],
                     )
                 )
@@ -802,10 +830,11 @@ def _metric_views(
                         checks.append(
                             CheckView(
                                 label,
-                                exact_number(value, percentage=percentage) + suffix,
+                                exact_number(value, percentage=fmt.percentage)
+                                + fmt.score_suffix,
                                 (">= " if minimum else "<= ")
-                                + exact_number(policy[key], percentage=percentage)
-                                + suffix,
+                                + exact_number(policy[key], percentage=fmt.percentage)
+                                + fmt.score_suffix,
                                 value >= policy[key]
                                 if minimum
                                 else value <= policy[key],
@@ -839,18 +868,18 @@ def _metric_views(
             if m["direction"] == "higher"
             else "Lower values are better.",
             "Recorded scoring basis: captured reference-continuation likelihood facts; NLL means, ratio and interval were recomputed when the comparison was created. Model execution and the supplied likelihood facts are not independently established."
-            if likelihood
+            if fmt.likelihood
             else "Recorded scoring basis: expected and output values, scored when the comparison was created."
             if m["scoring_assurance"] == "recomputed"
             else "Recorded scoring basis: external measurements or judgments, aggregated when the comparison was created.",
             f"{count_summary} Counts in overlapping slices must not be added together.",
         ]
-        counts = _binary_match_counts(m) if binary else None
+        counts = _binary_match_counts(m) if fmt.binary else None
         if counts is not None:
             notes.append(
                 f"Matches: baseline {counts[0]:,} of {m['count']:,}; candidate {counts[1]:,} of {m['count']:,}."
             )
-        if binary and policy is not None and "subject_minimum" not in policy:
+        if fmt.binary and policy is not None and "subject_minimum" not in policy:
             notes.append("No absolute minimum score is required by this policy.")
         if policy is None:
             notes.append(
@@ -858,21 +887,16 @@ def _metric_views(
             )
         scores = ScoreView(
             "loss"
-            if likelihood
+            if fmt.likelihood
             else "accuracy"
-            if binary and m["aggregation"] == "mean"
+            if fmt.binary and m["aggregation"] == "mean"
             else "score",
             m["baseline_mean"],
             m["subject_mean"],
             m["direction"],
         )
-        limits = tuple(
-            policy[key]
-            for key in ("subject_minimum", "subject_maximum")
-            if policy and key in policy
-        )
         baseline, candidate = scores.labels(
-            display_unit, percentage=percentage, limits=limits
+            fmt.score_unit, percentage=fmt.percentage, limits=fmt.limits
         )
         metrics.append(
             MetricView(
@@ -882,7 +906,7 @@ def _metric_views(
                 quality_floor="unknown"
                 if policy is None
                 else "configured"
-                if any(k in policy for k in ("subject_minimum", "subject_maximum"))
+                if fmt.limits
                 else "absent",
                 scores=scores,
                 evidence_source=f"reports/evaluation.report.json#/metrics/{source_index}",
@@ -890,15 +914,7 @@ def _metric_views(
                 decision=m["decision"],
                 baseline=baseline,
                 candidate=candidate,
-                change="Unavailable"
-                if change is None
-                else number(
-                    change * scale,
-                    signed=not likelihood,
-                    distinct_from=1 if likelihood else None,
-                )
-                + " "
-                + unit,
+                change=fmt.change_label(),
                 count=f"{complete:,}",
                 count_label="Usable pairs",
                 baseline_detail=f"{counts[0]:,} of {m['count']:,} matched"
