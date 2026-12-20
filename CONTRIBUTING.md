@@ -417,9 +417,10 @@ A pre-release build targets its future release tag; publish only after that tag
 contains the linked files. The CI badge continues to describe the main branch.
 
 Validate built wheel and source-distribution descriptions as well as rendering
-with `readme-renderer[md]`. Check that the logo, quickstart report and workflow
-diagram render at desktop and phone widths. When the report changes, rerun
-the root quickstart and capture the opening of `evidence.html` for
+with `readme-renderer[md]`. Check that all four images render at desktop
+and phone widths. Inspect the logo, quickstart report, Mistral review GIF
+and workflow diagram. When the report changes, rerun the root quickstart
+and capture the opening of `evidence.html` for
 `docs/assets/quickstart-report.png`. Keep the sample results and alt text in
 sync. See [release verification](docs/reference/release-verification.md) for
 the checks on the published descriptions.

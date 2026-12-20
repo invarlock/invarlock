@@ -10,88 +10,70 @@
 > **Use this page when:** Choosing where to integrate or checking which
 > component signs, verifies or displays a result.
 
-InvarLock separates paired evaluation, independent verification and reporting.
+Three [CLI commands](cli.md) have different responsibilities. Choose the
+evidence type first. It determines what a recipient can check and which
+inputs the recipient must obtain independently.
 
-Use [the CLI reference](cli.md) to choose inputs for `invarlock evaluate`,
-`invarlock verify` and `invarlock report`. Verification needs independently
-supplied trust inputs. The evidence directory alone cannot establish acceptance.
+[![Evaluate produces evidence. Verify checks it against independent inputs. Report presents the result without granting acceptance.](../assets/evaluation-verification-flow.svg)](../assets/evaluation-verification-flow.svg)
 
-![Native, captured and judge evaluation with separate verification and reporting](../assets/evaluation-verification-flow.svg)
-
-`evaluate` executes, imports, or compares captured baseline-versus-subject
-records and publishes evidence for the selected workflow. Native exact-match/NLL and
-deterministic-extension execution/import retain pack v1, native
-artifact/schedule/runtime anchors, and receipt v1/v2. Captured built-in and
-recorded-score comparisons use pack v2, complete-run/request/policy/signer anchors,
-trust profile v2, and receipt v3 scoped to `captured_comparison`.
-The bounded judge workflow collects or imports frozen-answer measurements, validates their
-complete planned schedule, and emits a judge evidence envelope with its own
-recipient policy and verification receipt. It preserves fixed-benchmark judge
-uncertainty separately from deterministic comparison statistics. All three use
-the same CLI; the native and captured SDK facade is `invarlock.engine`. Native-only acceptance APIs reject
-captured scope. `report` renders the stored result without changing the pack or
-discovering an adjacent receipt; unsigned captured packs remain local reports.
+| Evidence | What the reviewer checks |
+| --- | --- |
+| [Native pack v1](artifacts.md) | Exact match, normalized NLL or an authorized deterministic scorer. Check both model and runtime identities, schedule, policy and signer. A request digest selects receipt v2 and is mandatory for GGUF. Otherwise the receipt is v1. |
+| [Captured pack v2](evaluation-records.md) | Check both complete runs, request, policy and signer. Replay eligible scores from retained facts or check the attribution of recorded scores. Receipt v3 identifies the `captured_comparison` scope. |
+| [Judge envelope](judge-measurements.md) | Check the frozen answers, admitted ratings and analysis against the recipient policy. A native judge also retains the runtime capture. |
+| [Combined evidence set](evidence-sets.md) | Check the shared inputs and both component results. The captured comparison and required judge retain separate decision rules. |
 
 ## Transaction boundaries
 
-For native exact-match/NLL and deterministic-extension execution/import:
+| Command | Reads | Produces |
+| --- | --- | --- |
+| `invarlock evaluate` | A request and its inputs | Measurements and the policy result in the selected evidence format |
+| `invarlock verify` | Evidence and independent trust inputs | A verification result and a receipt where required or requested |
+| `invarlock report` | Retained evidence | A view of the findings and optional files outside the evidence directory |
 
-| Transaction | Reads | Writes | Independent trust required | Acceptance authority |
-| --- | --- | --- | --- | --- |
-| `evaluate` | Closed request, referenced inputs, caller runtime resources or imported sidecars | One immutable evidence directory | Evidence-signing private key; authenticated runtime/material inputs | Creates paired measurements, a finite-schedule policy result, and signed evidence |
-| `verify` | Untrusted evidence directory plus independent artifact/schedule/policy/runtime/signer anchors and the request anchor required for GGUF | One signed receipt outside the pack | Expected artifacts, schedule, policy, runtimes, evidence signer, GGUF request when applicable, verifier identity, and private key | Yes, for the exact bound comparison |
-| `report` | Signature-authenticated evidence directory | Console, HTML, Markdown, or JUnit outside the pack | None beyond embedded evidence signature | Presents the canonical report; the verification receipt carries acceptance authority |
+For a native or captured pack, rendering checks the inventory and any
+embedded signature, then reads the stored comparison. It does not discover
+a nearby receipt. [Client packages](../user-guide/client-handoff.md) can
+include an explicitly supplied receipt snapshot. Judge reporting replays
+the retained measurements.
 
-The same pack can be rendered many times and verified by many independent
-authorities without changing a byte in the evidence directory.
+Multiple recipients can verify the same signed pack without changing it.
+Each recipient supplies their own expectations. A signed receipt can
+record rejection. The deployment owner still decides whether the result
+covers the intended use.
 
-Captured exact-match/NLL comparisons score supplied case facts; other declared
-metrics can use explicitly attributed recorded scores. They do not authenticate
-native model execution. Evaluator profiles qualified as observation-only retain
-that limit. Signed captured verification
-replays the complete comparison under independent pins and a recipient-owned
-work budget. Captured judge requests instead collect or import bounded ratings
-and use the judge envelope and recipient policy. They preserve supplied-answer
-provenance; native judge evidence additionally retains the runtime capture.
-An unsigned pack is not independently authenticated, though an
-attempt to verify it can produce an external signed rejection. A valid receipt
-signature does not mean the technical verdict passes. The
-[captured-results guide](../user-guide/captured-results.md) defines both paths.
+An unsigned captured pack can support local review. A verification attempt
+can issue a signed rejection, but it cannot authenticate an absent evidence
+signature. Captured comparisons describe the submitted runs. They cannot
+establish which model executed behind a service. The recipient can limit
+the work spent on replay. See [captured results](../user-guide/captured-results.md)
+for the inputs and limits.
 
 ## Core layers
 
-The native runtime layers are:
+For a native pack, each layer owns a different check.
 
 | Layer | Responsibility |
 | --- | --- |
-| Closed request | Select exactly two artifacts, one pinned dataset source or canonical schedule, one policy, exactly one built-in metric or scorer-extension binding, one execution mode, and one output directory |
-| Runtime integration ABI | Identify artifacts and emit typed receipts and ordered scoring observations |
-| Paired transaction | Prepare or authenticate the schedule, cross-bind both sides, derive built-in scores or replay an authorized scorer, replay the paired interval, and qualify optional count/width and exact-match side-accuracy controls |
-| Canonical bundle | Bind normalized intent, identities, provider material, paired records, report, checksums, and evidence signature |
-| Independent verifier | Recompute integrity, identities, pairs, scores, report, and policy verdict under caller-owned trust anchors |
-| Report renderer | Produce console, HTML, Markdown, and JUnit views from the authenticated canonical report |
+| Request | Select the two artifacts, dataset or schedule, metric or scorer, policy, execution mode and destination. |
+| Runtime provider ABI | Identify each artifact. Emit an ordered scoring observation and a provider receipt. |
+| Comparison | Pair both sides with the schedule. Derive the scores, interval and policy checks. |
+| Evidence writer | Bind the request, identities, provider outputs, pairs and report in one signed inventory. |
+| Independent verifier | Reconstruct the comparison and check its identities and policy against recipient expectations. |
+| Report renderer | Present the retained findings and write the requested external outputs. |
 
 ## Trust boundaries
 
-The following native pack-v1 anchors are not substitutes for captured run/request
-pins or the [judge recipient policy](judge-measurements.md#replay-authentication-and-acceptance).
+The evidence signature binds the submitted bytes to a key. The verifier
+must decide independently which key is authorized and what those bytes
+should describe. For a native pack, obtain the exact policy file, the two
+artifact and runtime digests, the schedule digest and the expected
+evidence-signer fingerprint. Pin the normalized request if either side uses
+`llama_cpp`. These values cannot replace captured run pins or a
+[judge recipient policy](judge-measurements.md#replay-authentication-and-acceptance).
 
-The evidence-signing key authenticates the bundle bytes and identifies the
-signer. It does not make the submitted assertions true. Verification therefore requires inputs that
-are not selected by the bundle:
-
-- the exact policy file;
-- the expected baseline and subject artifact-identity digests;
-- the expected canonical schedule digest;
-- expected baseline and subject runtime image digests;
-- the expected evidence-signer fingerprint; and
-- for GGUF evidence, the expected normalized-request digest.
-
-The verifier signs those anchors, the pack-manifest digest, and its verdict
-with a verifier-controlled key. The recipient's process enforces any required
-separation of signing keys. Keeping the receipt outside the bundle lets
-multiple authorities assess the same immutable evidence using independently
-sourced copies of the policy bytes bound into that bundle.
+Use a verifier-controlled key to sign the receipt outside the pack. Keep
+the two roles separate in the recipient's key-management process.
 
 | Claim | Evidence source | Independent verification action |
 | --- | --- | --- |
@@ -99,9 +81,9 @@ sourced copies of the policy bytes bound into that bundle.
 | Which inputs were scored | Canonical schedule and ordered observation records | Recompute schedule digest, IDs, order, and input digests |
 | Which runtime each side declares | Runtime manifests and provider receipts | Compare both image digests to caller-owned expected values; this does not attest execution |
 | What each backend returned | Scoring observations | Validate per-record facts and observation digests |
-| What score and threshold apply | Paired records, policy, scorer binding when selected, and canonical report | Re-derive scores, means, comparison, paired interval, threshold, optional count/width and exact-match side-accuracy qualification, and verdict; require independently authorized scorer code when selected |
+| Which checks passed | Paired records, policy, scorer binding and report | Replay the metric and every configured limit. Independently authorize any scorer extension. |
 | Who signed the pack | Manifest signature | Compare the public-key fingerprint to the caller anchor |
-| Who accepted or rejected it | External receipt | Verify receipt signature, identity, fingerprint, anchors, and manifest digest |
+| Which verdict the verifier issued | External receipt | Verify the signature, identity, fingerprint, anchors and manifest digest. Read the recorded verdict. |
 
 Host-orchestrated runtime execution has a second boundary. Each side runs in its
 own worker with an independently pinned image, selected device, and entrypoint
@@ -120,26 +102,16 @@ the trusted runtime process; that route does not provide host-separated signing.
 
 ## Package boundaries
 
-The `invarlock` distribution contains:
+The core distribution includes the transactions, public contracts, the
+runtime provider ABI and all four maintained providers. The providers
+register in the `invarlock.runtime_providers` entry-point group.
+Installing the core package alone does not install all backend runtimes.
 
-- the evaluate, verify, and report transactions;
-- the request and evidence contracts;
-- the runtime-provider ABI;
-- the Hugging Face Transformers provider; and
-- the independent verifier and report renderer.
-
-The GGUF, TensorRT-LLM, and Hugging Face vision-text providers ship in the core
-distribution. They implement the same ABI and register through the
-`invarlock.runtime_providers` entry-point group. Numeric diagnostics also live
-in core; their optional NumPy dependency is exposed through
-`invarlock[diagnostics]`, and diagnostics have no acceptance authority.
-The core `invarlock.judge_measurements` module adapts bounded collection logs to
-judge measurements. The `invarlock[judge]` extra supplies its pinned provider SDKs.
-Offline import, schedule replay, analysis, signing,
-independent verification, and reporting live in core and do not import or require
-Inspect or OpenAI SDKs. `evaluate` invokes the core collector when a judge
-request requires new ratings, under its explicit budgets. Preflight, retained-call
-import, verification and reporting make no provider calls.
+The `diagnostics` extra supplies NumPy for observation-only diagnostics.
+The `vision-text` extra supplies Pillow. The `judge` extra supplies SDKs
+for collecting new ratings. Offline imports, verification and reporting
+do not need the Inspect or OpenAI SDKs. Preflight and replay make no
+provider calls.
 
 ```text
 invarlock
@@ -175,16 +147,13 @@ See [Runtime providers](runtime-providers.md) for the extension contract.
    bindings, collects bounded ratings through the selected collector,
    and applies its fixed-benchmark analysis. Each scorer preserves its own
    statistical assumptions and conservative policy bound.
-4. Publication stages a closed inventory, signs its manifest or judge envelope,
-   and renames the directory into place without replacing an existing destination.
-5. Verification treats the submitted bundle as untrusted and replays the
-   selected contract under independent trust inputs. Native pack-v1 verification
-   writes a signed receipt outside the bundle; judge verification returns a local
-   result and signs a separate receipt when requested.
-6. Reporting checks retained evidence and writes optional presentation outputs.
-   Native and captured directory-pack reports display the recorded comparison;
-   judge reports additionally replay retained measurements.
-   It reports authentication and policy state separately from recipient acceptance.
+4. Publication signs the manifest or judge envelope and publishes a
+   complete directory without replacing an existing destination.
+5. Verification replays the chosen contract under independent inputs.
+   Native pack verification writes a separate signed receipt. Judge
+   verification signs a receipt when requested.
+6. Reporting explains the retained outcome. A successful render can
+   describe a failed policy.
 
 For native deterministic evidence, run and import differ before bundle assembly.
 Host-orchestrated run mode asks each

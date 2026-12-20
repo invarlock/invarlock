@@ -11,35 +11,27 @@
 > **Use this page when:** Finding where a run stopped, checking which files to
 > expect or planning a retry.
 
-The evaluate, verify, and report transactions have deliberately separate read
-and write boundaries. The stages below describe native exact-match/NLL and deterministic-extension
-run/import evidence. Native `judge` retains its runtime capture but uses the
-[judge collection, publication and recipient contracts](judge-measurements.md),
-including a private resumable workspace.
-[Captured deterministic, likelihood and recorded-score comparisons](../user-guide/captured-results.md)
-use the same transactions
-with paired runs, a captured directory pack, and independent run/request pins
-in place of native provider, schedule, and runtime bindings.
+This page follows native exact match, normalized NLL and deterministic
+scorers. An evaluation can publish a policy rejection. A verifier can
+then authenticate that rejection. A successful report only tells you
+that rendering completed.
 
-```text
-request parsed
-  -> inputs authenticated
-  -> JSONL prepared or canonical schedule imported
-  -> runtime integrations executed or sidecars imported
-  -> pairs, interval, and report re-derived
-  -> candidate pack validated
-  -> manifest signed
-  -> destination published once
-  -> independently verified
-  -> optionally rendered
-```
+| Stage | Result |
+| --- | --- |
+| Load and run or import | The engine checks inputs, prepares the schedule and obtains both sides' observations. |
+| Compare and publish | The engine derives the paired report, signs the manifest and publishes one complete directory. |
+| Verify | A recipient checks the pack against independent expectations and signs a separate receipt. |
+| Report | A reader can render the same pack before or after verification. |
 
-Only the publication transition creates the evidence directory. A failure at
-an earlier transition leaves no partial public destination.
+For [captured results](../user-guide/captured-results.md), complete runs
+and request digests replace native model and runtime expectations.
+[Judge collection](judge-measurements.md) uses a private resumable workspace
+and its own publication and recipient rules. A native judge retains the
+runtime capture.
 
 ## 1. Load the request
 
-The request loader:
+The request loader applies the following checks.
 
 - accepts one JSON-compatible YAML object no larger than 1 MiB;
 - rejects aliases, tags, duplicate keys, merge keys, include-like directives,
@@ -111,15 +103,20 @@ Run and import therefore converge on the same bundle and verifier semantics.
 
 ## 3. Derive the comparison
 
-The engine requires both observations to have the same ordered record IDs and
-input digests as the schedule. It derives built-in record scores or replays the
-authorized scorer, then derives means, the comparison value, paired interval,
-optional count/interval-width and side-accuracy qualification, and policy verdict from the
-relevant lower or upper bound and any configured sample controls. New
-transactions write `invarlock/comparison-report-v3`; verification preserves
-the report-version-specific meaning of signed v1 and v2 evidence. The comparison ID is
-deterministically derived from normalized intent, both artifact identities,
-schedule, policy, runtime digests, and paired records.
+Both observations must match the schedule's ordered IDs and input digests.
+The engine derives record scores, means, the change and its paired interval.
+A lower limit applies to exact-match and extension score changes. An upper
+limit applies to the normalized NLL ratio. Any configured count, width and
+side-accuracy checks must also pass.
+
+The comparison ID depends on the normalized request, both artifact
+identities, schedule, policy, runtime digests and paired records. Repeating
+the same inputs can produce the same ID. Use a separate attempt ID when
+tracking retries.
+
+New comparisons use `invarlock/comparison-report-v3`. Verification uses
+the original calculation for a v1 or v2 report. See
+[decision rules and calculations](../assurance/decision-semantics.md).
 
 ## 4. Publish once
 
@@ -140,19 +137,15 @@ defense in depth; they are not accepted as cryptographic proof.
 
 ## 5. Verify independently
 
-Verification requires independent baseline and subject artifact digests,
-canonical schedule digest, policy, both runtime digests, evidence signer,
-verifier identity, and verifier-key inputs. It replays the entire comparison
-rather than trusting stored scores or verdicts.
+Supply independent artifact digests for both models, the schedule digest,
+the exact policy, both runtime digests and the expected evidence signer.
+If either provider is `llama_cpp`, also supply the approved normalized-request
+digest. The verifier needs its own identity and signing key.
 
-A completed verification writes a no-clobber, read-only signed receipt outside
-the pack. This includes rejection receipts: integrity or policy failure remains
-a nonzero command result, but the verifier can still authenticate what it
-rejected and under which anchors.
-
-Structural failure that prevents the verification transaction from reaching a
-completed result may prevent receipt creation. Automation must check both exit
-status and expected receipt presence.
+A completed native verification writes a signed receipt outside the pack.
+It can record an intact comparison that failed policy, or an integrity
+failure. A structural error can prevent receipt creation altogether.
+Check the command status and the receipt contents separately.
 
 Receipt and report files are written in private staging, synchronized, and
 published without replacing an existing destination. A synchronization or path
@@ -168,12 +161,14 @@ scores, interval, report, and policy decision under the independent anchors.
 
 ## 6. Render the authenticated report
 
-Reporting authenticates signed evidence bundle integrity and renders its closed
-canonical report. It can write new HTML, Markdown, and JUnit files outside the
-pack. Independent verification and its signed receipt remain the acceptance
-record. Output destinations are checked together before writing. A later write
-failure can leave earlier completed outputs; the v2 rendering result lists them
-in `written_outputs`.
+For a native pack, `report` checks integrity and the embedded signature,
+then reads the canonical report. It does not replay the entire comparison.
+Request HTML, Markdown, JUnit or JSON findings as needed, or use
+[package mode](cli.md#report) for a client review.
+
+The writer checks destinations together before writing individual files.
+A later failure can leave earlier completed files. The v2 rendering result
+lists these in `written_outputs`.
 
 ## Failure classification
 
@@ -182,7 +177,7 @@ in `written_outputs`.
 | Request | Unsafe path, unknown field/provider, unsupported metric | No execution, no bundle |
 | Runtime | Missing worker image, unpinned image, network enabled, incomplete side result | No bundle |
 | Import | Sidecar mismatch, records not equal to derivation | No bundle |
-| Publication | Destination exists, signing failure, parent changes | No partial destination |
+| Publication | Destination exists, signing fails or the parent changes | No partial pack is published. Inspect any complete, competing or staged output. |
 | Verification integrity | Signature, checksum, inventory, runtime, pairing, or report mismatch | Nonzero; rejection receipt when verification completed |
 | Verification policy | Replayed report verdict is `fail` | Integrity may be true, but command is nonzero and receipt records failure |
 | Reporting | Unauthenticated or malformed bundle, existing destination, later write failure | No bundle mutation; earlier completed outputs may remain after a later write failure |
@@ -192,16 +187,22 @@ input. InvarLock never treats overwriting an earlier result as a retry.
 
 ## Transaction outputs
 
-| Transaction result | Evidence directory | Receipt | Rendered files | Exit |
-| --- | --- | --- | --- | --- |
-| Evaluation publishes | New immutable directory | None | None | `0`; `--fail-on-policy` returns `7` for adverse policy or `2` for an unavailable decision |
-| Evaluation fails before publication | No new directory | None | None | Nonzero |
-| Publication or finalization fails | Completed or competing output, or private staging, may remain; authenticate before use | None | None | Nonzero |
-| Verification accepts | Unchanged | Signed success receipt | None | `0` |
-| Verification completes rejection | Unchanged | Signed rejection receipt | None | Nonzero |
-| Verification cannot complete safely | Unchanged | May be absent | None | Nonzero |
-| Reporting succeeds | Unchanged | None | Optional new files | `0` |
-| Reporting fails | Unchanged | None | Earlier completed files may remain; no replacement | Nonzero |
+The statuses below apply to native directory packs. See the
+[CLI exit rules](cli.md#exit-and-write-behavior) for other workflows.
+
+| Native result | Exit and files to check |
+| --- | --- |
+| Evaluation publishes | `0` by default. The pack contains the recorded verdict. With `--fail-on-policy` a rejection returns `7` and an unavailable verdict returns `2`. The pack remains. |
+| Evaluation fails before publication | Nonzero. No new evidence directory. |
+| Publication or finalization fails | Nonzero. Inspect any retained output before retrying. |
+| Verification accepts | `0`. Read the signed success receipt. |
+| Verification completes a policy rejection | `7`. The signed receipt records the rejection. |
+| Verification fails an integrity check | Nonzero. A completed verification can still write a signed rejection. |
+| Verification cannot complete | Nonzero. There may be no receipt. |
+| Reporting succeeds | `0`. Inspect the requested outputs, even if the evidence describes a rejection. |
+| Reporting fails | Nonzero. Earlier completed files may remain. |
+
+Verification and reporting leave the evidence directory unchanged.
 
 For forensic retention, preserve the immutable pack and any external signed
 receipt together. Do not modify either to add annotations; store operator notes

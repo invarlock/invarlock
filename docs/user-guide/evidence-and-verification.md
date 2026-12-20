@@ -23,65 +23,39 @@ Choose the verification procedure by the evidence you received.
 | [Captured pack v2](captured-results.md#signed-handoff) | Use the captured run and request pins and the corresponding receipt. |
 | [Judge evidence](../reference/judge-measurements.md#replay-authentication-and-acceptance) | Use the judge recipient policy for native, captured and frozen-answer requests. Native evidence also retains the runtime capture. |
 
-The steps below apply to native packs from `run` or `import`. A judge receipt
-or captured receipt cannot authorize native pack acceptance.
+The steps below apply to native packs from `run` or `import`. A judge
+receipt or captured receipt cannot authorize native pack acceptance.
+For a required judge on the same captured answers, use the
+[combined evidence checks](../reference/evidence-sets.md).
 
 ## Follow the evidence from evaluation to review<span id="artifact-lifecycle-at-a-glance"></span>
 
-```text
-closed request
-    |
-    | evaluate + evidence-signing key
-    v
-immutable evidence/  ----------------------+
-    |                                       |
-    | verify + independent anchors          | report
-    v                                       v
-verification.receipt.json               evidence.html
-```
+| Role | What to keep |
+| --- | --- |
+| Evaluator | The complete signed `evidence/` directory. Send it unchanged. |
+| Verifier | A separate signed `verification.receipt.json` tied to the pack, independent inputs and decision. |
+| Reader | The original evidence and receipt. Regenerate `evidence.html` when you want a readable summary. |
 
-The evidence directory is the only signed evaluation artifact. The receipt is a
-separate verifier statement. HTML is a reproducible view.
+You can render a report without issuing a receipt. When you need a
+recipient's decision, verify the evidence or check that recipient's receipt.
 
 ## Inspect the evidence directory<span id="canonical-evidence-layout"></span>
 
-A completed bundle contains fixed roles similar to:
+Use the [native file inventory](../reference/artifacts.md#directory-layout)
+to locate the evidence. Start with these files.
 
-```text
-evidence/
-├── manifest.json
-├── checksums.sha256
-├── manifest.signature.json
-├── request.json
-├── inputs/
-│   ├── baseline.json
-│   ├── subject.json
-│   ├── baseline_runtime.json
-│   ├── subject_runtime.json
-│   ├── dataset.json
-│   └── policy.json
-├── schedule/
-│   └── runtime-behavioral-schedule.json
-├── providers/
-│   ├── baseline/...
-│   └── subject/...
-├── runs/
-│   ├── baseline/report.json
-│   └── subject/report.json
-├── records/
-│   └── paired-records.json
-└── reports/
-    └── evaluation.report.json
-```
+| To inspect | Open |
+| --- | --- |
+| Claimed contents and signer | `manifest.json` and `manifest.signature.json` |
+| Evaluation intent | `request.json` and the identity files in `inputs/` |
+| Cases and expected answers | `schedule/runtime-behavioral-schedule.json` |
+| What each provider recorded | The two sets of files in `providers/` and side reports in `runs/` |
+| Paired scores and outcome | `records/paired-records.json` and `reports/evaluation.report.json` |
 
-The schema pins the allowed paths. The signed manifest binds the normalized
-request, every input identity, schedule, policy, provider material, paired
-records, canonical report, and checksum inventory. Unexpected, missing,
-non-canonical, changed, or symbolic-link-backed files fail verification.
-
-For the exact file-by-file contract, see
-[Evidence artifacts](../reference/artifacts.md). A normal user should not
-construct or repair this directory by hand; `evaluate` creates and signs it.
+The verifier checks the entire inventory, including `checksums.sha256`
+and any declared observations. Extra files, missing entries, altered
+bytes and symbolic links can invalidate the pack. Recover the original
+instead of editing a signed file.
 
 ## What the signature proves<span id="evidence-signature"></span>
 
@@ -91,10 +65,11 @@ authorized, that a runtime actually executed as described, or that submitted
 measurements are true. Those questions require independent trust anchors,
 provider controls, and review.
 
-The evidence-signer fingerprint is:
+The fingerprint combines a literal `sha256:` prefix with the 64 lowercase
+hexadecimal digits of the digest of the raw public key.
 
 ```text
-sha256(EVIDENCE_SIGNER_PUBLIC_KEY_RAW_ED25519_BYTES)
+"sha256:" + sha256(raw_ed25519_public_key_bytes).hexdigest()
 ```
 
 It is not the hash of a PEM or DER file. Obtain the expected fingerprint from a
@@ -102,19 +77,14 @@ trusted key registry or authenticated handoff, never from the submitted bundle.
 
 ## Prepare independent verification inputs<span id="independent-verification-inputs"></span>
 
-The verifier supplies all acceptance authority from outside the evidence:
+Use the [independent sources below](#obtain-each-anchor-independently)
+for the policy, both artifact identities, both runtime digests, the schedule
+and the evidence signer. For `llama_cpp` on either side, include the
+normalized-request digest with `--expected-request-digest`. A request pin is
+optional for other providers.
 
-1. exact policy bytes;
-2. expected baseline artifact-identity digest;
-3. expected subject artifact-identity digest;
-4. expected canonical schedule digest;
-5. expected baseline runtime digest;
-6. expected subject runtime digest;
-7. expected evidence-signer fingerprint;
-8. expected normalized-request digest when either side uses `llama_cpp`;
-9. a new receipt destination;
-10. an independent Ed25519 verifier key; and
-11. a stable verifier identity.
+Use a stable verifier identity, a separate Ed25519 signing key and a
+new receipt path outside the evidence directory.
 
 Run this example from `examples/` after signing the bundled import. The
 artifact and schedule digests come from `trusted-inputs/input-digests.json`.
@@ -162,22 +132,15 @@ it as one transaction.
 
 ## What verification replays
 
-The verifier:
+The verifier takes a snapshot before replay. It checks the inventory,
+canonical JSON, checksums and signature, then compares the signer,
+identities, schedule, runtime digests, policy and any required request
+digest with independent inputs.
 
-- snapshots the evidence without trusting manifest-controlled paths;
-- validates the closed manifest and signature structures;
-- pins the evidence-signing public key to the external fingerprint;
-- verifies checksums, inventory, canonical JSON, and signature bytes;
-- compares both artifact identities and the canonical schedule to external
-  digests;
-- compares exact external policy bytes to the bound policy digest;
-- compares both provider runtime identities to external runtime digests;
-- validates artifact, provider, observation, schedule, and report cross-bindings;
-- re-derives every built-in paired score from typed observation facts or,
-  when selected, replays an explicitly authorized deterministic scorer twice;
-- recomputes the metric, its paired interval, threshold comparison, optional
-  count/width and exact-match side-accuracy qualification, and report; and
-- signs the complete result and caller-supplied anchors with the verifier key.
+The verifier reconstructs scores from both observations. For an authorized
+deterministic extension it runs the scorer twice and compares the results.
+It rebuilds the report, including all configured count, interval and
+accuracy checks, and signs the result together with the supplied anchors.
 
 Multiple verifiers may independently obtain the same policy bytes bound into
 the pack and issue receipts under their own verifier identities and keys. If a
@@ -210,34 +173,32 @@ fields instead of matching fragments of terminal output:
 }
 ```
 
-The real output contains additional format, anchor, warning, error, and signer
-details. Treat the example as a field guide, not a replacement schema.
+The example omits format, anchor, warning and error details. Interpret the
+status and fields together.
 
-| Exit/result | Interpretation | Action |
-| --- | --- | --- |
-| Exit `0`, `ok: true`, integrity true, policy pass, signer pinned | Scoped verification passed | Validate and retain the signed receipt. |
-| Nonzero, integrity true, policy fail | Evidence replayed, but the finite-schedule acceptance rule failed | Retain rejection when useful; do not call it an accepted result. |
-| Nonzero, integrity false | Bundle or semantic binding could not be trusted | Quarantine the submission and diagnose the earliest integrity error. |
-| Receipt exists but command failed | The verifier may have signed a rejection | Validate the receipt and inspect its signed verdict; existence alone is not success. |
-| Command failed before receipt exists | Verification did not reach a signable result | Fix the structural or input problem and use a new receipt path. |
+| Native result | Next action |
+| --- | --- |
+| Exit `0`, intact evidence, signer pinned and policy passed | Validate and retain the signed receipt. Review whether the schedule fits the release. |
+| Exit `7`, `integrity_ok: true` and `policy_verdict: fail` | Preserve the verified rejection. Read the observed and required values of each failed check. |
+| Integrity failure | Set the submission aside. Diagnose the first failed check. There may be a signed rejection receipt. |
+| Verification stopped before signing | Correct the input or structural problem. Choose a fresh receipt path for the next attempt. |
+
+An existing receipt alone cannot tell you whether this attempt succeeded.
 
 ## Read the signed receipt<span id="signed-receipt"></span>
 
-The receipt is canonical JSON containing:
+The signed statement binds the pack manifest digest to the independent
+policy, artifact, schedule, runtime and evidence-signer expectations. It also
+records the integrity and policy outcomes, verifier identity and verifier-key
+fingerprint. The signature includes the verifier public key.
 
-- the evidence manifest digest;
-- external policy digest;
-- baseline and subject artifact anchors and canonical schedule anchor;
-- baseline and subject runtime anchors;
-- expected evidence-signer fingerprint;
-- the normalized-request anchor when either side uses `llama_cpp`;
-- verifier identity and verifier-key fingerprint;
-- integrity and policy verdicts; and
-- an Ed25519 signature plus the verifier public key.
+When you pin the request, the native receipt uses v2 and includes that
+anchor. Otherwise it uses v1. A recorded trust-profile digest is a separate
+field in either version.
 
 The receipt destination must be outside the evidence directory and must not
 already exist. It is written read-only. A failed verification can still produce
-a valid receipt that records the rejection; the command then exits nonzero.
+a valid rejection receipt. The command then exits nonzero.
 Validate the verifier fingerprint independently before relying on the receipt.
 
 ### Validate a receipt<span id="validate-a-received-receipt"></span>
@@ -295,45 +256,23 @@ invarlock report artifacts/evidence/
 invarlock report artifacts/evidence/ --html evidence.html --explain
 ```
 
-`report` authenticates the bundle's internal integrity and embedded evidence
-signature before rendering. It shows:
+Start with the policy result. In HTML, compare each limit with its observed
+value. Check both sample requirements if present. Exact match can also
+require minimum accuracy on both sides. Expand the details to inspect
+the scorer, paired interval, observed losses, input identities and
+policy digest.
 
-- comparison identifier, built-in metric or scorer identity, and record count;
-- baseline and subject means;
-- exact-match delta, normalized-NLL ratio, or scorer-extension delta;
-- the metric-specific paired interval;
-- paired exact-match regressions, improvements, exact McNemar probability, and
-  Newcombe 95% interval when exact match is selected;
-- sample qualification showing the required and observed paired count and
-  interval width when the policy enables those coupled controls;
-- side-accuracy qualification showing the required floor and both observed
-  exact-match means when the policy enables that independent control;
-- a token-weighted perplexity interpretation when normalized-NLL tokenizer and
-  token-count facts are comparable;
-- the scorer binding and deterministic per-side replay when a scorer extension
-  is selected;
-- policy limit and the verdict formed from the conservative bound plus any
-  configured count, precision, and side-accuracy requirements;
-- policy digest; and
-- evidence-signer fingerprint.
+The report checks the pack and its embedded signature. The individual
+render command above does not pin the signer to your authorized list or
+read a nearby receipt. Display rounding, case suggestions and exploratory
+scores leave the verdict unchanged.
 
-The HTML starts with the recorded policy decision and named baseline and
-subject. Each configured check shows its own status; expandable sections hold
-exact values, identities and technical details. Display rounding does not
-change the underlying evidence. The self-contained report works offline.
-`report --json` returns `invarlock/evidence-report-v2` for every native and
-captured output selection, including default and HTML-only calls, with requested,
-written and failed output details. All destinations are no-clobber
-and must remain outside evidence. A successful render exits `0` for both
-passing and failing recorded policies. See the
-[report reference](../reference/reports.md) for output contracts and partial-write
-recovery.
-
-Use the report to inspect the comparison and verification to establish
-acceptance under independent anchors. Reporting checks the embedded signature
-without pinning the signer to an independent allowlist or validating a receipt.
-See [rendering and recipient acceptance](../reference/reports.md#report-rendering-and-recipient-acceptance)
-for the distinction.
+For individual native and captured outputs, `report --json` returns
+`invarlock/evidence-report-v2` and identifies requested, written and failed
+files. A successful render exits `0` even for a failed policy. Package mode
+has a separate result and can include a supplied receipt snapshot.
+See [reporting and acceptance](../reference/reports.md#report-rendering-and-recipient-acceptance)
+and the [CLI output rules](../reference/cli.md#report).
 
 ## Store and transfer the evidence<span id="store-and-transfer"></span>
 
@@ -353,33 +292,15 @@ InvarLock's internal verification.
 
 ### Handoff checklist
 
-The evaluation handoff contains:
-
-- the complete immutable evidence directory;
-- the comparison or release identifier needed by the decision process; and
-- no private signing key.
-
-The verifier obtains elsewhere:
-
-- the policy file;
-- expected baseline and subject artifact-identity digests;
-- expected canonical schedule digest;
-- expected baseline and subject runtime digests;
-- expected evidence-signer fingerprint;
-- expected normalized-request digest when either side uses `llama_cpp`;
-- its own identity and private key; and
-- a new receipt destination.
-
-The receipt verifier obtains elsewhere:
-
-- expected verifier identity and fingerprint;
-- the same policy, artifact, schedule, runtime, and evidence-signer anchors
-  named by the receipt; and
-- the request anchor for a v2 native receipt and, when required, the expected
-  verifier trust-profile digest.
-
-After transport, rerun receipt validation against the received evidence and
-anchors. Do not rely solely on a successful check performed before transfer.
+- [ ] Send the intact pack and its comparison or release identifier.
+- [ ] Check that the transfer includes no private keys or unintended sensitive data.
+- [ ] Obtain the [independent inputs](#obtain-each-anchor-independently).
+      A verifier also needs a new receipt destination.
+- [ ] For a received receipt, obtain the expected verifier identity and
+      fingerprint. Include the request digest for v2 and the profile digest
+      if the verifier used a trust profile.
+- [ ] Validate the received bytes again after transfer and read the signed
+      verdict before acting.
 
 ## Recover from verification failures<span id="failure-and-recovery-rules"></span>
 
@@ -392,7 +313,7 @@ anchors. Do not rely solely on a successful check performed before transfer.
 - **Never apply a new policy to an old report.** A policy change requires new
   evidence because the policy identity and canonical report are bound.
 - **Never hide a failed attempt by overwriting it.** Follow the review process
-  for retention, classification, and a new comparison identifier.
+  for retention and record each attempt, even if the comparison ID repeats.
 - **Never put HTML or receipts inside evidence.** Extra files make the closed
   inventory fail.
 
