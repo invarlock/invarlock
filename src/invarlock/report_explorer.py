@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
 from invarlock import report_links as links
@@ -172,6 +173,59 @@ def _outliers(view: ReportView) -> bool:
     )
 
 
+def _metric_lines(
+    metric: MetricView, shown: tuple[str, ...]
+) -> Iterator[tuple[str, str]]:
+    cases = metric.cases
+    ratings = cases.judge_consistency if cases else None
+    separate = ratings.notes() if ratings else ()
+    lines = [
+        line for line in reading(metric) if line not in shown and line not in separate
+    ]
+    if lines:
+        yield _label(metric), ". ".join(s.rstrip(".") for s in lines) + "."
+    for line in separate:
+        title, _, detail = line.partition(" · ")
+        yield title, detail
+    if not cases:
+        return
+    if cases.scores:
+        yield "Paired changes", cases.scores.summary
+    if cases.concentrations:
+        for label in cases.findings:
+            if label not in shown:
+                yield "Affected group", label
+        yield "Group limits", _GROUP_SCOPE
+    if cases.action and cases.action not in shown:
+        yield "Investigate", cases.action
+    if cases.shortlist:
+        yield (
+            _SHORTLIST,
+            " · ".join(f"{c.key} ({reason})" for c, reason in cases.shortlist),
+        )
+
+
+def _resource_lines(view: ReportView, repeat_scores: bool) -> Iterator[tuple[str, str]]:
+    if view.resources and repeat_scores:
+        for metric in _quality(view):
+            yield (
+                _label(metric),
+                f"{metric.baseline} → {metric.candidate} ({metric.change})",
+            )
+    for r in view.resources:
+        yield r.name, f"{r.baseline} → {r.candidate} · {r.change} · {r.source}"
+        if r.issues:
+            yield r.name + " · affected cases", r.gap_examples
+        if r.paired:
+            yield r.name + " by case", r.paired.directions + " · " + r.paired.summary
+    if timing := _timing(view):
+        yield "Timing check", timing
+    if _outliers(view):
+        yield "Outlier rule", _OUTLIERS
+    if missing := missing_resources(view.resources):
+        yield "Coverage", missing
+
+
 def summary_lines(
     view: ReportView,
     *,
@@ -180,93 +234,30 @@ def summary_lines(
     repeat_scores: bool = True,
 ) -> list[tuple[str, str]]:
     result = []
-    has_examples = False
     for item in view.case_comparisons:
         if item.summary not in shown:
             result.append((item.title, item.summary))
         result.append(("Scope", item.note))
         if item.groups:
-            result.append(
-                (
-                    "Cases",
-                    " · ".join(f"{name} {len(ids):,}" for name, ids in item.groups),
-                )
-            )
+            counts = " · ".join(f"{name} {len(ids):,}" for name, ids in item.groups)
+            result.append(("Cases", counts))
         if item.previous_digest:
             result.append(("Earlier evidence", item.previous_digest))
-    for m in view.metrics:
-        ratings = m.cases.judge_consistency if m.cases else None
-        separate = ratings.notes() if ratings else ()
-        if lines := [
-            line for line in reading(m) if line not in shown and line not in separate
-        ]:
-            result.append((_label(m), ". ".join(s.rstrip(".") for s in lines) + "."))
-        for line in separate:
-            title, _, detail = line.partition(" · ")
-            result.append((title, detail))
-        if cases := m.cases:
-            if cases.scores:
-                result.append(("Paired changes", cases.scores.summary))
-            if cases.concentrations:
-                result.extend(
-                    ("Affected group", label)
-                    for label in cases.findings
-                    if label not in shown
+
+    has_examples = False
+    for metric in view.metrics:
+        result.extend(_metric_lines(metric, shown))
+        if show_examples and metric.cases:
+            for case in _examples(metric.cases)[:2]:
+                changes = " · ".join(
+                    f"{label} {a} → {b}" for label, a, b in _differences(case)
                 )
-                result.append(("Group limits", _GROUP_SCOPE))
-            if cases.action and cases.action not in shown:
-                result.append(("Investigate", cases.action))
-            if cases.shortlist:
-                result.append(
-                    (
-                        _SHORTLIST,
-                        " · ".join(
-                            f"{c.key} ({reason})" for c, reason in cases.shortlist
-                        ),
-                    )
-                )
-            if show_examples and (examples := _examples(cases)):
+                result.append((f"Compare {case.key}", changes))
                 has_examples = True
-                for c in examples[:2]:
-                    result.append(
-                        (
-                            f"Compare {c.key}",
-                            " · ".join(
-                                f"{label} {a} → {b}" for label, a, b in _differences(c)
-                            ),
-                        )
-                    )
     if has_examples:
         result.append(("Reading differences", _ALIAS_NOTE))
     if result or view.resources:
-        if view.resources and repeat_scores:
-            for metric in _quality(view):
-                result.append(
-                    (
-                        _label(metric),
-                        f"{metric.baseline} → {metric.candidate} ({metric.change})",
-                    )
-                )
-        for r in view.resources:
-            result.append(
-                (r.name, f"{r.baseline} → {r.candidate} · {r.change} · {r.source}")
-            )
-            if r.issues:
-                result.append((r.name + " · affected cases", r.gap_examples))
-            if r.paired:
-                result.append(
-                    (
-                        r.name + " by case",
-                        r.paired.directions + " · " + r.paired.summary,
-                    )
-                )
-        if timing := _timing(view):
-            result.append(("Timing check", timing))
-        if _outliers(view):
-            result.append(("Outlier rule", _OUTLIERS))
-        missing = missing_resources(view.resources)
-        if missing:
-            result.append(("Coverage", missing))
+        result.extend(_resource_lines(view, repeat_scores))
     return result
 
 
