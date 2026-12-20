@@ -206,16 +206,16 @@ def _verify_project(
     )
     if hosted is None:
         return
-    if allow_missing:
-        unexpected = set(hosted) - set(expected)
-        if unexpected:
-            raise HostedDistributionVerificationError(
-                f"hosted filename set has conflicts for {project}: "
-                f"expected={sorted(expected)} observed={sorted(hosted)}"
-            )
-    elif set(hosted) != set(expected):
+    expected_names = set(expected)
+    matches = (
+        hosted.keys() <= expected_names
+        if allow_missing
+        else hosted.keys() == expected_names
+    )
+    if not matches:
+        reason = "has conflicts" if allow_missing else "differs"
         raise HostedDistributionVerificationError(
-            f"hosted filename set differs for {project}: "
+            f"hosted filename set {reason} for {project}: "
             f"expected={sorted(expected)} observed={sorted(hosted)}"
         )
 
