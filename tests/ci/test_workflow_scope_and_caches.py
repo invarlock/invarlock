@@ -19,6 +19,23 @@ def _load(path: Path) -> dict:
     return document
 
 
+def test_only_staging_pushes_limit_simultaneous_matrix_jobs() -> None:
+    jobs = _load(WORKFLOWS / "ci.yml")["jobs"]
+    for name, limit in {
+        "evaluator-parity": 2,
+        "minimum-python-parity": 2,
+        "minimum-python-tests": 4,
+        "coverage-tests": 6,
+    }.items():
+        strategy = jobs[name]["strategy"]
+        assert strategy["fail-fast"] is False
+        (parts,) = strategy["matrix"].values()
+        assert strategy["max-parallel"] == (
+            "${{ github.event_name == 'push' && github.ref == 'refs/heads/staging/next'"
+            f" && {limit} || {len(parts)} }}}}"
+        )
+
+
 @pytest.mark.parametrize("path", sorted(WORKFLOWS.glob("*.yml")), ids=lambda p: p.name)
 def test_pip_cache_tracks_each_jobs_installed_locks(path: Path) -> None:
     for name, job in _load(path)["jobs"].items():
@@ -177,9 +194,7 @@ def test_runtime_coverage_requires_pinned_sdk_tests_in_its_measured_interpreter(
         step for step in sdk_steps if step["if"] == "${{ matrix.shard == 'runtime' }}"
     )
     examples = next(
-        step
-        for step in sdk_steps
-        if step["if"] == "${{ startsWith(matrix.shard, 'examples') }}"
+        step for step in sdk_steps if step["if"] == "${{ matrix.shard == 'examples' }}"
     )
     assert (
         "--require-hashes --no-config -r requirements/workflows/langfuse-sdk-tests-py313.txt"
@@ -195,7 +210,7 @@ def test_runtime_coverage_requires_pinned_sdk_tests_in_its_measured_interpreter(
     assert steps.index(install) < steps.index(collect)
     assert steps.index(examples) < steps.index(collect)
     assert collect["env"]["INVARLOCK_REQUIRE_INSPECT_SDK"] == (
-        "${{ (matrix.shard == 'runtime' || startsWith(matrix.shard, 'examples')) && '1' || '0' }}"
+        "${{ (matrix.shard == 'runtime' || matrix.shard == 'examples') && '1' || '0' }}"
     )
     assert "INVARLOCK_REQUIRE_INSPECT_SDK" not in jobs["coverage"].get("env", {})
 

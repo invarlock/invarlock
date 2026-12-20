@@ -197,7 +197,7 @@ def test_optional_judge_sdk_has_hashed_release_gate_without_source_shadowing() -
     assert "inspect-judge-tests-py${judge_python/./}.txt" in refresh
     ci = (REPO_ROOT / ".github/workflows/ci.yml").read_text()
     release = (REPO_ROOT / ".github/workflows/release.yml").read_text()
-    assert "make install-smoke inspect-judge-sdk-test" in ci
+    assert "make -j 3 install-smoke inspect-judge-sdk-test" in ci
     assert "bash scripts/inspect_judge_sdk_gate.sh" in release
 
 

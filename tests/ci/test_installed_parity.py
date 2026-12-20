@@ -113,6 +113,17 @@ def test_tool_pins_are_drawn_from_the_interpreter_lock_without_model_packages(
     assert constraints.count("--hash=sha256:") >= len(lines)
 
 
+@pytest.mark.parametrize("version", ["312", "313"])
+def test_offline_suite_uses_locked_tools_and_provider_image_support(version, capsys):
+    lock = ROOT / f"requirements/workflows/ci-hf-py{version}.txt"
+    parity.main(["--suite-tools", str(lock)])
+    pins = capsys.readouterr().out
+    selected = {line.split("==")[0] for line in pins.splitlines() if "==" in line}
+    assert selected == parity.TOOLS | {"coverage", "pytest-cov", "pillow"}
+    assert all(line in lock.read_text() for line in pins.splitlines())
+    assert pins.count("--hash=sha256:") >= len(selected)
+
+
 def test_incomplete_tool_lock_stops_before_install(tmp_path):
     lock = tmp_path / "broken"
     lock.write_text("unrelated==1\n")

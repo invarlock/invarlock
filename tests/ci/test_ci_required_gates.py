@@ -98,7 +98,7 @@ def test_ci_runs_the_repository_gates() -> None:
     assert packages["if"] == fast["if"]
     assert "needs" not in packages
     assert _step(packages, "Build, install, and validate distributions")["run"] == (
-        "make install-smoke inspect-judge-sdk-test langfuse-sdk-test"
+        "make -j 3 install-smoke inspect-judge-sdk-test langfuse-sdk-test"
     )
     assert _step(
         jobs["evaluator-parity"],
@@ -116,7 +116,7 @@ def test_ci_runs_the_repository_gates() -> None:
     assert python["with"]["python-version"] == "3.12"
     assert _step(minimum, "Check command surface")["run"] == "make cli-smoke-core"
     assert _step(minimum, "Build, install, and validate distributions")["run"] == (
-        "make install-smoke inspect-judge-sdk-test langfuse-sdk-test"
+        "make -j 3 install-smoke inspect-judge-sdk-test langfuse-sdk-test"
     )
     parity = jobs["minimum-python-parity"]
     _assert_core_wheel_install(parity)
@@ -199,7 +199,7 @@ def test_manual_full_ci_uses_standard_repository_and_distribution_gates() -> Non
     assert _step(full, "Install documentation linters")["run"] == "npm ci"
     assert _step(full, "Run complete repository gates")["run"] == "make verify"
     assert _step(full, "Build, install, and validate distributions")["run"] == (
-        "make install-smoke inspect-judge-sdk-test langfuse-sdk-test"
+        "make -j 3 install-smoke inspect-judge-sdk-test langfuse-sdk-test"
     )
 
 

@@ -55,20 +55,6 @@ jobs:
           version: "0.13.4"
           enable-cache: false
 
-      - name: Install test dependencies
-        run: |
-          python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py312.txt
-
-      - name: Install candidate wheel
-        shell: bash
-        run: |
-          set -euo pipefail
-          rm -rf wheelhouse
-          python -m build --no-isolation --wheel --outdir wheelhouse
-          python -m pip install --no-deps --force-reinstall wheelhouse/*.whl
-          python -c 'from pathlib import Path; import invarlock; assert not Path(invarlock.__file__).resolve().is_relative_to(Path.cwd().resolve())'
-
       - name: Authenticate runtime source
         shell: bash
         run: |
@@ -92,22 +78,50 @@ jobs:
             echo "RUNTIME_SOURCE_BUNDLE_SHA256=$source_digest"
           } >> "$GITHUB_ENV"
 
+      - name: Build runtime image and install test dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The image only reads the authenticated source bundle. Join both
+          # independent processes before installing the candidate wheel.
+          make runtime-image &
+          image_pid=$!
+          (
+            python scripts/security/build_hardened_accelerate_wheel.py bootstrap
+            uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py312.txt
+          ) &
+          install_pid=$!
+          status=0
+          wait "$image_pid" || status=$?
+          wait "$install_pid" || status=$?
+          exit "$status"
+
+      - name: Install candidate wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf wheelhouse
+          python -m build --no-isolation --wheel --outdir wheelhouse
+          python -m pip install --no-deps --force-reinstall wheelhouse/*.whl
+          python -c 'from pathlib import Path; import invarlock; assert not Path(invarlock.__file__).resolve().is_relative_to(Path.cwd().resolve())'
+
       - name: Exercise installed-wheel OCI and signed canary journey
         shell: bash
         run: |
           set -euo pipefail
-          make runtime-image
+          # Schedule the two front-door cases, native judge and isolation
+          # checks separately. Each test keeps its own working directory.
           INVARLOCK_RUN_CONTAINER_SMOKE=1 \
           INVARLOCK_CONTAINER_SMOKE_INSTALLED_WHEEL=1 \
           INVARLOCK_CONTAINER_ENGINE="$CONTAINER_ENGINE" \
           INVARLOCK_RUNTIME_IMAGE="$INVARLOCK_RUNTIME_IMAGE" \
           INVARLOCK_OCI_ISOLATION_RESULTS="$GITHUB_WORKSPACE/artifacts/oci-isolation/cases" \
           PYTHONPATH='' \
-          python -m pytest -q -m integration --durations=10 \
+          python -m pytest -q -m integration -n 4 --dist=loadgroup --durations=10 \
             --junitxml=artifacts/oci-isolation/results.xml \
             tests/integration/test_container_front_door_journey.py \
-            tests/integration/test_oci_isolation.py \
-            tests/integration/test_container_native_judge_journey.py
+            tests/integration/test_container_native_judge_journey.py \
+            tests/integration/test_oci_isolation.py
 
       - name: Require complete engine journey outcomes
         if: ${{ always() }}
