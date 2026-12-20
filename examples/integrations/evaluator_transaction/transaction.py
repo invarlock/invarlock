@@ -679,26 +679,14 @@ def _validate_completion_paths(
 ) -> None:
     if build_attestation.is_symlink():
         raise BridgeError("build attestation must not be a symlink")
-    try:
-        build_attestation.relative_to(root)
-    except ValueError:
-        pass
-    else:
+    if build_attestation.is_relative_to(root):
         raise BridgeError("build attestation must remain outside the transaction")
     if trust_root.exists() or trust_root.is_symlink():
         raise BridgeError("trust root must be new and outside the transaction")
-    try:
-        trust_root.relative_to(root)
-    except ValueError:
-        pass
-    else:
+    if trust_root.is_relative_to(root):
         raise BridgeError("trust root must remain outside the transaction")
     for key_path, label in key_paths:
-        try:
-            key_path.relative_to(root)
-        except ValueError:
-            pass
-        else:
+        if key_path.is_relative_to(root):
             raise BridgeError(f"{label} must remain outside the transaction")
 
 
@@ -1156,6 +1144,11 @@ def complete(
     return evidence, receipt, report
 
 
+def _absolute_path(path: Path) -> Path:
+    """Keep symlinks visible for the subsequent file and workspace checks."""
+    return Path(os.path.abspath(path.expanduser()))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -1191,25 +1184,19 @@ def main(argv: list[str] | None = None) -> int:
             worker(args.role, args.model, args.dataset, args.output)
         else:
             evidence, receipt, report = complete(
-                Path(os.path.abspath(args.workspace.expanduser())),
-                Path(os.path.abspath(args.prepared.expanduser())),
+                _absolute_path(args.workspace),
+                _absolute_path(args.prepared),
                 args.runtime_image,
                 args.evaluator,
                 container_engine=args.container_engine,
-                evidence_signing_key=Path(
-                    os.path.abspath(args.evidence_signing_key.expanduser())
-                ),
-                verifier_signing_key=Path(
-                    os.path.abspath(args.verifier_signing_key.expanduser())
-                ),
-                trust_root=Path(os.path.abspath(args.trust_root.expanduser())),
+                evidence_signing_key=_absolute_path(args.evidence_signing_key),
+                verifier_signing_key=_absolute_path(args.verifier_signing_key),
+                trust_root=_absolute_path(args.trust_root),
                 source_commit=args.source_commit,
                 base_image_id=args.base_image_id,
-                builder_public_key=Path(
-                    os.path.abspath(args.builder_public_key.expanduser())
-                ),
+                builder_public_key=_absolute_path(args.builder_public_key),
                 build_attestation=(
-                    Path(os.path.abspath(args.build_attestation.expanduser()))
+                    _absolute_path(args.build_attestation)
                     if args.build_attestation is not None
                     else None
                 ),
