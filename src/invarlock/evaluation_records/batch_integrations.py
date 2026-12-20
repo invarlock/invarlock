@@ -534,26 +534,12 @@ def _garak(value: Any) -> list[dict[str, Any]]:
                 raise EvaluationRecordsError(
                     "Garak detector scores and outputs are misaligned"
                 )
-        for index in range(max(1, len(outputs))):
-            output = _garak_text(outputs[index]) if outputs else None
-            error = row.get("error")
-            likelihood_only = any(
-                key in row for key in ("likelihood", "invarlock_likelihood")
-            ) or (
-                isinstance(row.get("metadata"), dict)
-                and any(
-                    key in row["metadata"]
-                    for key in ("likelihood", "invarlock_likelihood")
-                )
-            )
-            if error is None and (
-                row["status"] != 2 or (output is None and not likelihood_only)
-            ):
-                error = (
-                    "Garak attempt incomplete"
-                    if row["status"] != 2
-                    else "Garak generation returned no output"
-                )
+        prompt = _garak_text(row["prompt"], prompt=True)
+        error = row.get("error")
+        if error is None and row["status"] != 2:
+            error = "Garak attempt incomplete"
+        for index, native_output in enumerate(outputs or [None]):
+            output = _garak_text(native_output)
             scores = {
                 name: _number(values[index], name)
                 for name, values in detectors.items()
@@ -564,14 +550,14 @@ def _garak(value: Any) -> list[dict[str, Any]]:
                 _record(
                     native,
                     ident=f"{ident}:{index}",
-                    input_value=_garak_text(row["prompt"], prompt=True),
+                    input_value=prompt,
                     output=output,
                     scores=scores,
                     error=error,
                     summary=summary,
                 )
             )
-    if isinstance(value, dict) and "source_cases" in value:
+    if "source_cases" in value:
         sources = _array(value["source_cases"], "Garak source_cases")
         by_native = {}
         for raw in sources:
@@ -604,14 +590,6 @@ def _garak(value: Any) -> list[dict[str, Any]]:
                 scores=record["scores"],
                 error=record["error"],
             )
-            native_attempt = record["context"]["upstream_record"]
-            if (
-                "likelihood" in captured
-                and record["output"] is None
-                and native_attempt["status"] == 2
-                and native_attempt.get("error") is None
-            ):
-                captured["error"] = None
             if (
                 "likelihood" in captured
                 and "likelihood" in record
@@ -620,10 +598,18 @@ def _garak(value: Any) -> list[dict[str, Any]]:
                 raise EvaluationRecordsError(
                     "Garak source likelihood conflicts with attempt"
                 )
-            record.update(
-                {key: item for key, item in captured.items() if key != "context"}
-            )
+            del captured["context"]
+            record.update(captured)
             record["context"]["source_case"] = case
+    # A completed attempt can carry likelihood alone in either the attempt
+    # or its matched source case. Keep native errors and incomplete attempts.
+    for record in records:
+        if (
+            record["error"] is None
+            and record["output"] is None
+            and "likelihood" not in record
+        ):
+            record["error"] = "Garak generation returned no output"
     return records
 
 
