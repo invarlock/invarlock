@@ -109,15 +109,6 @@ def _require_anchor(value: object, label: str) -> str:
     return value
 
 
-def _require_file(path: Path | None, *, label: str) -> Path:
-    if path is None:
-        raise EvidenceVerificationError(f"{label} is required")
-    candidate = Path(path)
-    if not candidate.is_file() or candidate.is_symlink():
-        raise EvidenceVerificationError(f"{label} must be a real regular file")
-    return candidate
-
-
 def _require_outside_evidence(
     evidence: Path,
     candidate: Path,
@@ -137,6 +128,27 @@ def _require_outside_evidence(
     raise EvidenceVerificationError(
         f"{label} must remain outside the submitted evidence pack"
     )
+
+
+def _native_trust_path(
+    evidence: Path,
+    path: Path | None,
+    supplied: bytes | None,
+    *,
+    label: str,
+    default_name: str,
+) -> Path:
+    """Validate a file-backed trust input. With supplied bytes the path is only a label."""
+    if supplied is not None:
+        if not isinstance(supplied, bytes):
+            raise EvidenceVerificationError(f"{label} bytes must be exact bytes")
+        return Path(path) if path is not None else Path(default_name)
+    if path is None:
+        raise EvidenceVerificationError(f"{label} is required")
+    candidate = Path(path)
+    if not candidate.is_file() or candidate.is_symlink():
+        raise EvidenceVerificationError(f"{label} must be a real regular file")
+    return _require_outside_evidence(evidence, candidate, label=label)
 
 
 def _failed(
@@ -364,18 +376,13 @@ def verify_evidence(
         raise EvidenceVerificationError(
             "captured anchors/work controls require captured evidence"
         )
-    if policy_bytes is None:
-        policy = _require_outside_evidence(
-            evidence,
-            _require_file(policy_path, label="independent policy"),
-            label="independent policy",
-        )
-    else:
-        if not isinstance(policy_bytes, bytes):
-            raise EvidenceVerificationError(
-                "independent policy bytes must be exact bytes"
-            )
-        policy = Path(policy_path) if policy_path is not None else Path("policy.json")
+    policy = _native_trust_path(
+        evidence,
+        policy_path,
+        policy_bytes,
+        label="independent policy",
+        default_name="policy.json",
+    )
     artifacts = {
         "baseline": _require_anchor(
             expected_baseline_artifact, "baseline artifact anchor"
@@ -398,24 +405,13 @@ def verify_evidence(
             "signed verification receipt destination is required for "
             "invarlock/evidence-pack-v1"
         )
-    if verifier_signing_key_bytes is None:
-        verifier_key = _require_outside_evidence(
-            evidence,
-            _require_file(
-                verifier_signing_key_path, label="verifier Ed25519 signing key"
-            ),
-            label="verifier Ed25519 signing key",
-        )
-    else:
-        if not isinstance(verifier_signing_key_bytes, bytes):
-            raise EvidenceVerificationError(
-                "verifier Ed25519 signing key bytes must be exact bytes"
-            )
-        verifier_key = (
-            Path(verifier_signing_key_path)
-            if verifier_signing_key_path is not None
-            else Path("verifier.pem")
-        )
+    verifier_key = _native_trust_path(
+        evidence,
+        verifier_signing_key_path,
+        verifier_signing_key_bytes,
+        label="verifier Ed25519 signing key",
+        default_name="verifier.pem",
+    )
     if not isinstance(verifier_identity, str) or not verifier_identity.strip():
         raise EvidenceVerificationError("verifier identity is required")
     try:
