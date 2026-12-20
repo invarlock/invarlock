@@ -108,6 +108,24 @@ class EvidenceVerification:
         return _verification_json(self.payload)
 
 
+def _is_captured_pack(evidence: Path, expected: bool | None) -> bool:
+    if not evidence.is_dir() or evidence.is_symlink():
+        raise EvidenceVerificationError("evidence must be a real directory")
+    from invarlock.captured_reporting import CapturedReportError, is_captured_manifest
+
+    try:
+        captured = is_captured_manifest(evidence)
+    except CapturedReportError as exc:
+        raise EvidenceVerificationError(str(exc), exit_code=4) from exc
+    if expected is not None and captured != expected:
+        raise EvidenceVerificationError(
+            "evidence family changed while verification was starting",
+            exit_code=4,
+            captured=expected,
+        )
+    return captured
+
+
 def _require_anchor(value: object, label: str) -> str:
     if not isinstance(value, str) or not value:
         raise EvidenceVerificationError(f"independent {label} is required")
@@ -135,6 +153,26 @@ def _require_outside_evidence(
     )
 
 
+def _captured_policy_path(
+    evidence: Path, policy_path: Path | None, verifier_signing_key_path: Path | None
+) -> Path:
+    """Check both external paths even when captured verification receives bytes."""
+    if policy_path is None:
+        raise EvidenceVerificationError(
+            "independent captured policy path is required",
+            captured=True,
+        )
+    try:
+        _require_outside_evidence(evidence, policy_path, label="independent policy")
+        if verifier_signing_key_path is not None:
+            _require_outside_evidence(
+                evidence, verifier_signing_key_path, label="verifier signing key"
+            )
+    except EvidenceVerificationError as exc:
+        raise EvidenceVerificationError(str(exc), captured=True) from exc
+    return policy_path
+
+
 def _native_trust_path(
     evidence: Path,
     path: Path | None,
@@ -154,6 +192,39 @@ def _native_trust_path(
     if not candidate.is_file() or candidate.is_symlink():
         raise EvidenceVerificationError(f"{label} must be a real regular file")
     return _require_outside_evidence(evidence, candidate, label=label)
+
+
+def _native_receipt_inputs(
+    evidence: Path,
+    receipt_path: Path | None,
+    verifier_signing_key_path: Path | None,
+    verifier_signing_key_bytes: bytes | None,
+    verifier_identity: str | None,
+) -> tuple[Path, Path, str]:
+    if receipt_path is None:
+        raise EvidenceVerificationError(
+            "signed verification receipt destination is required for "
+            "invarlock/evidence-pack-v1"
+        )
+    receipt = Path(receipt_path)
+    verifier_key = _native_trust_path(
+        evidence,
+        verifier_signing_key_path,
+        verifier_signing_key_bytes,
+        label="verifier Ed25519 signing key",
+        default_name="verifier.pem",
+    )
+    if not isinstance(verifier_identity, str) or not verifier_identity.strip():
+        raise EvidenceVerificationError("verifier identity is required")
+    try:
+        receipt.resolve().relative_to(evidence.resolve())
+    except ValueError:
+        pass
+    else:
+        raise EvidenceVerificationError(
+            "verification receipt must remain outside the immutable evidence pack"
+        )
+    return receipt, verifier_key, verifier_identity
 
 
 def _failed(
@@ -267,20 +338,7 @@ def verify_evidence(
     """
 
     evidence = Path(evidence_path)
-    if not evidence.is_dir() or evidence.is_symlink():
-        raise EvidenceVerificationError("evidence must be a real directory")
-    from invarlock.captured_reporting import CapturedReportError, is_captured_manifest
-
-    try:
-        captured = is_captured_manifest(evidence)
-    except CapturedReportError as exc:
-        raise EvidenceVerificationError(str(exc), exit_code=4) from exc
-    if _expected_captured is not None and captured != _expected_captured:
-        raise EvidenceVerificationError(
-            "evidence family changed while verification was starting",
-            exit_code=4,
-            captured=_expected_captured,
-        )
+    captured = _is_captured_pack(evidence, _expected_captured)
     native_anchors = (
         expected_baseline_artifact,
         expected_subject_artifact,
@@ -303,23 +361,11 @@ def verify_evidence(
                 "native anchors/scorers are not valid for captured verification",
                 captured=True,
             )
-        if policy_path is None:
-            raise EvidenceVerificationError(
-                "independent captured policy path is required",
-                captured=True,
-            )
-        try:
-            _require_outside_evidence(evidence, policy_path, label="independent policy")
-            if verifier_signing_key_path is not None:
-                _require_outside_evidence(
-                    evidence, verifier_signing_key_path, label="verifier signing key"
-                )
-        except EvidenceVerificationError as exc:
-            raise EvidenceVerificationError(str(exc), captured=True) from exc
+        policy = _captured_policy_path(evidence, policy_path, verifier_signing_key_path)
         try:
             payload = verify_captured_evidence(
                 evidence,
-                policy_path=policy_path,
+                policy_path=policy,
                 expected_baseline_run=expected_baseline_run,
                 expected_subject_run=expected_subject_run,
                 expected_request_digest=expected_request_digest,
@@ -360,6 +406,7 @@ def verify_evidence(
                 receipt_path=receipt,
             )
         return EvidenceVerification(evidence.resolve(), payload, receipt)
+
     if any(isinstance(value, _Omitted) for value in native_anchors):
         raise TypeError(
             "native verification requires artifact, schedule and runtime anchors"
@@ -396,29 +443,13 @@ def verify_evidence(
         "subject": _require_anchor(expected_subject_runtime, "subject runtime anchor"),
     }
     signer = _require_anchor(expected_signer, "evidence signer")
-    receipt = Path(receipt_path) if receipt_path is not None else None
-    if receipt is None:
-        raise EvidenceVerificationError(
-            "signed verification receipt destination is required for "
-            "invarlock/evidence-pack-v1"
-        )
-    verifier_key = _native_trust_path(
+    receipt, verifier_key, verifier_identity = _native_receipt_inputs(
         evidence,
+        receipt_path,
         verifier_signing_key_path,
         verifier_signing_key_bytes,
-        label="verifier Ed25519 signing key",
-        default_name="verifier.pem",
+        verifier_identity,
     )
-    if not isinstance(verifier_identity, str) or not verifier_identity.strip():
-        raise EvidenceVerificationError("verifier identity is required")
-    try:
-        receipt.resolve().relative_to(evidence.resolve())
-    except ValueError:
-        pass
-    else:
-        raise EvidenceVerificationError(
-            "verification receipt must remain outside the immutable evidence pack"
-        )
 
     result = verify_comparison_evidence(
         evidence,
