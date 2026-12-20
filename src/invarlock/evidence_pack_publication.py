@@ -411,16 +411,14 @@ def publish_comparison_evidence(
     payload_files: dict[str, bytes] = {}
     input_manifest: dict[str, object] = {}
     for role in INPUT_ROLES:
-        identity = identities[role]
-        payload = canonical_json_bytes(identity_payload(role, identity))
+        identity = identity_payload(role, identities[role])
+        payload = canonical_json_bytes(identity)
         relative = f"inputs/{role}.json"
         payload_files[relative] = payload
         input_manifest[role] = {
             "path": relative,
             "digest": sha256_digest(payload),
-            "material_digest": normalize_digest(
-                identity.digest, label=f"{role} digest"
-            ),
+            "material_digest": identity["digest"],
         }
 
     payload_files[EVIDENCE_PATHS["request"]] = canonical_json_bytes(
