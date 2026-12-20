@@ -53,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Distinguish close baseline and candidate scores, interval endpoints
+  and limits in the summary. Keep near-perfect accuracy below 100%.
+
 - Keep units on exported 95th-percentile latency, distinguish nearby
   percentiles and retain seconds when conversion would hide a change.
   Group reference ranges include the observed rate even when every

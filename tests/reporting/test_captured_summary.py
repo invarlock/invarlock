@@ -19,6 +19,57 @@ def binary_comparison():
     return snapshot, pack_json(snapshot, "report"), policy
 
 
+def test_recorded_score_headline_preserves_the_direction_of_a_small_change():
+    from invarlock.report_presentation import render_html, render_markdown
+
+    baseline, subject, policy = example_project("judge")
+    policy["metrics"] = policy["metrics"][:1]
+    policy["slices"] = []
+    for run, score in ((baseline, 0.90002), (subject, 0.90001)):
+        for row in run["records"]:
+            row["scores"]["quality"] = score
+    snapshot = build_pack(baseline, subject, policy)
+    report = pack_json(snapshot, "report")
+    before = deepcopy(report)
+    view = record_reporting._view(report, snapshot)
+    metric = view.metrics[0]
+    assert metric.decision == "pass"
+    assert (metric.baseline, metric.candidate) == ("0.90002 score", "0.90001 score")
+    assert "0.90001 score, compared with 0.90002 score" in view.summary
+    for output in (render_markdown(view), render_html(view)):
+        assert "0.9 score" not in output
+    assert report == before
+
+
+@pytest.mark.parametrize("losses", [0, 1])
+def test_accuracy_rounding_does_not_turn_a_near_perfect_run_into_a_perfect_one(losses):
+    _, comparison, _ = binary_comparison()
+    metric = comparison["metrics"][0]
+    metric.update(
+        count=50_000,
+        baseline_mean=49_999 / 50_000,
+        subject_mean=(49_999 - losses) / 50_000,
+        delta=-losses / 50_000,
+    )
+    view = record_reporting._metric_views(comparison, {})[0]
+    assert view.baseline == "99.998%"
+    assert view.candidate == ("99.996%" if losses else "99.998%")
+
+
+def test_recorded_headline_does_not_round_a_failed_score_up_to_the_floor():
+    baseline, subject, policy = example_project("judge")
+    policy["metrics"] = policy["metrics"][:1]
+    policy["slices"] = []
+    for row in subject["records"]:
+        row["scores"]["quality"] = 0.79999
+    snapshot = build_pack(baseline, subject, policy)
+    report = pack_json(snapshot, "report")
+    view = record_reporting._view(report, snapshot)
+    assert view.decision == "regression"
+    assert "0.79999 score" in view.summary
+    assert "must be at least 0.8 score" in view.summary
+
+
 def test_single_metric_summary_includes_values_interval_and_bound_requirements():
     snapshot, comparison, _ = binary_comparison()
     view = record_reporting._view(comparison, snapshot)

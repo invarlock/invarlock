@@ -858,6 +858,24 @@ def _metric_views(
             notes.append(
                 "Requirements are unavailable in this comparison-only view. The original decision is displayed without independent replay."
             )
+        scores = ScoreView(
+            "loss"
+            if likelihood
+            else "accuracy"
+            if binary and m["aggregation"] == "mean"
+            else "score",
+            m["baseline_mean"],
+            m["subject_mean"],
+            m["direction"],
+        )
+        limits = tuple(
+            policy[key]
+            for key in ("subject_minimum", "subject_maximum")
+            if policy and key in policy
+        )
+        baseline, candidate = scores.labels(
+            display_unit, percentage=percentage, limits=limits
+        )
         metrics.append(
             MetricView(
                 name=m["name"],
@@ -868,33 +886,12 @@ def _metric_views(
                 else "configured"
                 if any(k in policy for k in ("subject_minimum", "subject_maximum"))
                 else "absent",
-                scores=ScoreView(
-                    "loss"
-                    if likelihood
-                    else "accuracy"
-                    if binary and m["aggregation"] == "mean"
-                    else "score",
-                    m["baseline_mean"],
-                    m["subject_mean"],
-                    m["direction"],
-                ),
+                scores=scores,
                 evidence_source=f"reports/evaluation.report.json#/metrics/{source_index}",
                 scope=m["slice"],
                 decision=m["decision"],
-                baseline="Unavailable"
-                if m["baseline_mean"] is None
-                else number(
-                    m["baseline_mean"] * scale,
-                    distinct_from=m["subject_mean"] if likelihood else None,
-                )
-                + suffix,
-                candidate="Unavailable"
-                if m["subject_mean"] is None
-                else number(
-                    m["subject_mean"] * scale,
-                    distinct_from=m["baseline_mean"] if likelihood else None,
-                )
-                + suffix,
+                baseline=baseline,
+                candidate=candidate,
                 change="Unavailable"
                 if change is None
                 else number(

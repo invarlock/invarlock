@@ -6,6 +6,8 @@ import math
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
+from invarlock.report_distributions import display_precision
+
 if TYPE_CHECKING:
     from invarlock.report_presentation import MetricView, ReportView
 
@@ -168,14 +170,17 @@ def range_reading(
     relative = loss and interval.unit == "ratio" and interval.neutral == 1
     scale = 100 if relative else 1
     neutral = 1 if relative else 0
+    threshold = interval.threshold
+    points = [interval.lower, interval.upper]
+    if include_requirement and threshold is not None and math.isfinite(threshold):
+        points.append(threshold)
+    digits = display_precision(*((v - neutral) * scale for v in points), digits=4)
 
     def value(raw: float) -> str:
         transformed = (raw - neutral) * scale
         if not math.isfinite(transformed):
             return "unavailable"
-        if transformed and abs(transformed) < 0.001:
-            return f"{transformed:+.3g}"
-        return f"{transformed:+.3f}".rstrip("0").rstrip(".")
+        return f"{transformed:+.{digits}g}"
 
     unit = (
         "%"
@@ -195,7 +200,6 @@ def range_reading(
                 "paired resampling interval",
             )
             reading = f"{label} for loss change · {value(interval.lower)}% to {value(interval.upper)}%."
-    threshold = interval.threshold
     if include_requirement and threshold is not None and math.isfinite(threshold):
         if interval.threshold_direction == "minimum":
             reading += (

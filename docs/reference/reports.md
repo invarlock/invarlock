@@ -70,6 +70,13 @@ or make two different loss values look equal. This also applies to
 the separate perplexity comparison when available. Only the loss
 ratio enters the change check.
 
+Score labels and interval endpoints use extra digits when rounding
+would hide a difference or make a score look equal to its limit.
+For example, 49,999 matches out of 50,000 appear as `99.998%`.
+For recorded scores, case counts and individual outcomes use the same
+floating-point precision as the comparison. If two distinct integers
+round to the same score, the report explains the tie.
+
 A margin describes only that bound check. An unresolved check, unavailable
 threshold or ambiguous rounding leaves the detailed checks as the reference.
 

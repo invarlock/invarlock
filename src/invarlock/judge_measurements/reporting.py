@@ -410,27 +410,25 @@ def _judge_metric(
                 "This concerns expected judge scores on the fixed benchmark. It does not establish representative production performance or the correctness of the judge's ratings.",
             ),
         )
+    scores = ScoreView(
+        "rubric",
+        float(baseline_mean) if baseline_mean is not None else None,
+        float(subject["mean"]) if subject is not None else None,
+        policy["direction"],
+    )
+    baseline, candidate = scores.labels("score")
     return MetricView(
         quality_floor="configured" if policy["subject_bound"] is not None else "absent",
         required=required,
         evidence_source="analysis_result.json#",
         name=policy["metric_name"],
-        scores=ScoreView(
-            "rubric",
-            float(baseline_mean) if baseline_mean is not None else None,
-            float(subject["mean"]) if subject is not None else None,
-            policy["direction"],
-        ),
+        scores=scores,
         scope="Fixed benchmark; equal independent-unit weights"
         if required
         else "Advisory metric; fixed benchmark; equal independent-unit weights",
         decision=analysis["decision"],
-        baseline=number(float(baseline_mean)) + " score"
-        if baseline_mean is not None
-        else "Unavailable",
-        candidate=number(float(subject["mean"])) + " score"
-        if subject is not None
-        else "Unavailable",
+        baseline=baseline,
+        candidate=candidate,
         change=number(float(effect["mean"]), signed=True) + " score"
         if effect is not None
         else "Unavailable",
@@ -1061,8 +1059,8 @@ def _view(
         ),
         summary=metric.display_explanation
         + (
-            f" Across {counts['complete_units']:,} complete {unit_label}, the candidate's mean rubric score was {number(float(subject['mean']))}, "
-            f"compared with {number(float(baseline_mean))} for the baseline, "
+            f" Across {counts['complete_units']:,} complete {unit_label}, the candidate's mean rubric score was {metric.candidate.removesuffix(' score')}, "
+            f"compared with {metric.baseline.removesuffix(' score')} for the baseline, "
             f"a change of {number(float(effect['mean']), signed=True)} score points."
             if effect is not None and subject is not None and baseline_mean is not None
             else " Mean scores and a paired effect are unavailable for the incomplete schedule."
