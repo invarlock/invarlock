@@ -2,19 +2,17 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Mapping
 from typing import Any
 
 from jsonschema import Draft202012Validator
 
 from invarlock._schema_diagnostics import field_issue
-from invarlock.core.scoring import MetricError, validate_configuration
+from invarlock.evaluation_comparison.policy import validate_policy
 from invarlock.evaluation_record_contracts.contracts import (
     EvaluationRecordsError,
     _canonical_chunks,
     digest,
-    validate,
 )
 from invarlock.evaluation_records.cases import validate_run_case_set
 from invarlock.evaluation_records.io import run_digest
@@ -70,55 +68,7 @@ def _validate_request(value: dict[str, Any], *, normalized: bool) -> None:
 def comparison_policy_digest(policy: Mapping[str, Any]) -> str:
     """Hash canonical policy JSON after portable validation, without scoring."""
     value = dict(policy)
-    validate(value, "policy")
-    names = [m["name"] for m in value["metrics"]]
-    slices = [s["name"] for s in value["slices"]]
-    if (
-        len(names) != len(set(names))
-        or len(slices) != len(set(slices))
-        or "overall" in slices
-    ):
-        raise EvaluationRecordsError(
-            "metric and slice names must be unique; overall is reserved"
-        )
-    for metric in value["metrics"]:
-        kind, config = metric["kind"], metric["configuration"]
-        if kind == "normalized_nll_per_utf8_byte":
-            from invarlock.evaluation_comparison.likelihood import (
-                validate_likelihood_policy,
-            )
-
-            validate_likelihood_policy(metric)
-        elif kind == "recorded":
-            provenance = metric.get("accepted_provenance")
-            if not provenance or not metric.get("score_key") or config:
-                raise EvaluationRecordsError(
-                    "recorded metric requires provenance and score_key, without configuration"
-                )
-            if provenance["unit"] != metric["unit"] or (
-                provenance["kind"] in {"judge", "human"}
-                and provenance["rubric_digest"] is None
-            ):
-                raise EvaluationRecordsError(
-                    "recorded metric provenance is inconsistent"
-                )
-        else:
-            if "score_key" in metric or "accepted_provenance" in metric:
-                raise EvaluationRecordsError(
-                    "recomputed metrics cannot accept recorded provenance"
-                )
-            if metric["direction"] != "higher" or metric["unit"] != "score":
-                raise EvaluationRecordsError(
-                    "deterministic scorers require higher-is-better score units"
-                )
-            try:
-                validate_configuration(kind, config, portable=True)
-            except MetricError as exc:
-                raise EvaluationRecordsError(str(exc)) from exc
-        if metric.get("subject_minimum", -math.inf) > metric.get(
-            "subject_maximum", math.inf
-        ):
-            raise EvaluationRecordsError("subject minimum exceeds maximum")
+    validate_policy(value, portable=True)
     return digest(value)
 
 

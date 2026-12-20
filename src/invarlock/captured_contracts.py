@@ -22,10 +22,7 @@ from jsonschema import Draft202012Validator
 
 from invarlock.ed25519 import verify_ed25519_signature
 from invarlock.evaluation_record_contracts import contracts as record_contracts
-from invarlock.evaluation_record_contracts.contracts import (
-    EvaluationRecordsError,
-    validate,
-)
+from invarlock.evaluation_record_contracts.contracts import EvaluationRecordsError
 from invarlock.evaluation_record_contracts.validation_limits import check_record_counts
 from invarlock.evidence_pack_contract import EvidencePackError, canonical_json_bytes
 from invarlock.evidence_pack_integrity import public_key_fingerprint
@@ -455,23 +452,19 @@ def authenticate_manifest(
     return fingerprint
 
 
-def load_payloads(
-    snapshot: CapturedSnapshot,
-) -> tuple[dict[str, Any], dict[str, Any], str]:
-    files = snapshot.files
-    manifest = json_object(snapshot.manifest_bytes, "captured manifest")
-    signer = "Unsigned local evidence"
-    if manifest["authentication"] == "signed":
-        signer = authenticate_manifest(
-            manifest, snapshot.manifest_bytes, files["manifest.signature.json"]
-        )
+def _decode_payloads(
+    files: Mapping[str, bytes], manifest: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """Bind immutable bytes first, then check both counts before any encoding."""
     values = {}
+    digests = {}
     for role, name in PAYLOADS.items():
-        if sha(files[name]) != manifest["files"][role]["digest"]:
+        raw = files[name]
+        digests[role] = sha(raw)
+        if digests[role] != manifest["files"][role]["digest"]:
             raise CapturedIntegrityError(f"captured {role} binding is invalid")
-        values[role] = json_object(files[name], role, canonical=False)
-    # Reject both oversized schedules before encoding or schema diagnostics for
-    # any payload. The directory pack replaces the former nested-record boundary.
+        values[role] = json_object(raw, role, canonical=False)
+
     try:
         for role in ("baseline", "subject"):
             check_record_counts(
@@ -479,51 +472,44 @@ def load_payloads(
             )
     except ValueError as exc:
         raise CapturedContractError(str(exc)) from exc
+
     for role, name in PAYLOADS.items():
-        try:
-            canonical = canonical_json_bytes(values[role])
-        except (EvidencePackError, RecursionError) as exc:
-            raise CapturedContractError(f"{role} is not strict JSON") from exc
-        if canonical != files[name]:
-            raise CapturedContractError(f"{role} must be canonical JSON")
-        if role != "request":
-            try:
-                validate(
-                    values[role],
-                    {
-                        "baseline": "run",
-                        "subject": "run",
-                        "report": "comparison",
-                        "policy": "policy",
-                    }[role],
-                )
-            except EvaluationRecordsError as exc:
-                raise CapturedContractError(str(exc)[:240]) from exc
-    ledger = files["checksums.sha256"]
-    if hashlib.sha256(ledger).hexdigest() != manifest["checksums_sha256_digest"]:
-        raise CapturedIntegrityError("captured checksum ledger binding is invalid")
-    if ledger != checksums({name: files[name] for name in PAYLOADS.values()}):
-        raise CapturedIntegrityError("captured checksum ledger inventory is invalid")
+        _validate_payload(role, values[role], files[name])
+    return values, digests
+
+
+def _validate_payload(role: str, value: dict[str, Any], raw: bytes) -> None:
+    try:
+        canonical = canonical_json_bytes(value)
+    except (EvidencePackError, RecursionError) as exc:
+        raise CapturedContractError(f"{role} is not strict JSON") from exc
+    if canonical != raw:
+        raise CapturedContractError(f"{role} must be canonical JSON")
+    if role == "request":
+        # The normalized request has its own contract and binding checks.
+        return
+    schema = {
+        "baseline": "run",
+        "subject": "run",
+        "report": "comparison",
+        "policy": "policy",
+    }[role]
+    try:
+        record_contracts._validate_document(value, schema, canonical=canonical)
+    except EvaluationRecordsError as exc:
+        raise CapturedContractError(str(exc)[:240]) from exc
+
+
+def _check_request_binding(
+    values: dict[str, Any], digests: dict[str, str], request: bytes
+) -> None:
+    """Reconstruct source intent from the decoded documents and their actual bytes."""
     from invarlock.captured_normalization import (
         _normalize_request,
-        captured_comparison_id,
         captured_request_digest,
     )
     from invarlock.evaluation_comparison.comparison import _check_run_contents
 
-    if manifest["request_digest"] != manifest["files"]["request"]["digest"] or manifest[
-        "comparison_id"
-    ] != captured_comparison_id(
-        request_digest=manifest["request_digest"],
-        baseline_run_digest=manifest["files"]["baseline"]["digest"],
-        subject_run_digest=manifest["files"]["subject"]["digest"],
-        policy_digest=manifest["files"]["policy"]["digest"],
-    ):
-        raise CapturedIntegrityError(
-            "captured request or comparison identity is invalid"
-        )
-    # A signed collection of individually valid documents must also agree about
-    # which inputs and source intent produced its recorded comparison.
     normalized = values["request"]
     try:
         captured_request_digest(normalized)
@@ -552,11 +538,10 @@ def load_payloads(
         authored["comparison"]["metric"] = normalized["comparison"]["metric"]
 
     def resolve_run(side: str) -> tuple[Mapping[str, Any], str]:
-        # These private objects were decoded, bounded and schema-checked above.
-        # Recheck their semantics and compute the binding from the actual run.
+        # The raw bytes matched this run's fresh canonical encoding.
         run = values[side]
         _check_run_contents(run)
-        return run, record_contracts.digest(run)
+        return run, digests[side]
 
     try:
         expected_request = _normalize_request(
@@ -564,14 +549,42 @@ def load_payloads(
         )
     except EvaluationRecordsError as exc:
         raise CapturedIntegrityError(str(exc)[:240]) from exc
-    if canonical_json_bytes(expected_request) != files[PAYLOADS["request"]]:
+    if canonical_json_bytes(expected_request) != request:
         raise CapturedIntegrityError("captured request contradicts its bound inputs")
-    expected_bindings = {
-        "baseline": sha(files[PAYLOADS["baseline"]]),
-        "subject": sha(files[PAYLOADS["subject"]]),
-        "policy": sha(files[PAYLOADS["policy"]]),
-    }
-    if values["report"]["bindings"] != expected_bindings:
+
+
+def load_payloads(
+    snapshot: CapturedSnapshot,
+) -> tuple[dict[str, Any], dict[str, Any], str]:
+    files = snapshot.files
+    manifest = json_object(snapshot.manifest_bytes, "captured manifest")
+    signer = "Unsigned local evidence"
+    if manifest["authentication"] == "signed":
+        signer = authenticate_manifest(
+            manifest, snapshot.manifest_bytes, files["manifest.signature.json"]
+        )
+    values, digests = _decode_payloads(files, manifest)
+    ledger = files["checksums.sha256"]
+    if hashlib.sha256(ledger).hexdigest() != manifest["checksums_sha256_digest"]:
+        raise CapturedIntegrityError("captured checksum ledger binding is invalid")
+    if ledger != checksums({name: files[name] for name in PAYLOADS.values()}):
+        raise CapturedIntegrityError("captured checksum ledger inventory is invalid")
+    from invarlock.captured_normalization import captured_comparison_id
+
+    if manifest["request_digest"] != manifest["files"]["request"]["digest"] or manifest[
+        "comparison_id"
+    ] != captured_comparison_id(
+        request_digest=manifest["request_digest"],
+        baseline_run_digest=manifest["files"]["baseline"]["digest"],
+        subject_run_digest=manifest["files"]["subject"]["digest"],
+        policy_digest=manifest["files"]["policy"]["digest"],
+    ):
+        raise CapturedIntegrityError(
+            "captured request or comparison identity is invalid"
+        )
+    _check_request_binding(values, digests, files[PAYLOADS["request"]])
+    bindings = {role: digests[role] for role in ("baseline", "subject", "policy")}
+    if values["report"]["bindings"] != bindings:
         raise CapturedIntegrityError("captured comparison contradicts its bound inputs")
     return manifest, values, signer
 

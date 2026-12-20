@@ -12,7 +12,7 @@ from invarlock.captured_contracts import atomic_write, read_file, secure_directo
 from invarlock.captured_reporting import _load as load_captured_snapshot
 from invarlock.captured_verification import verify_captured_evidence
 from invarlock.evaluation_comparison.capacity import DEFAULT_MAX_BOOTSTRAP_DRAWS
-from invarlock.evaluation_comparison.comparison import _check_policy
+from invarlock.evaluation_comparison.policy import validate_policy
 from invarlock.evaluation_records.cases import case_set_digest
 from invarlock.evaluation_records.identity import evaluated_subject_digest
 from invarlock.evaluation_records.io import run_digest
@@ -159,7 +159,7 @@ def _require_shared_inputs(
 
 
 def require_deterministic_policy(policy: dict[str, Any]) -> None:
-    _check_policy(policy)
+    validate_policy(policy, portable=False)
     if any(metric["kind"] not in DETERMINISTIC_KINDS for metric in policy["metrics"]):
         raise EvidenceSetError(
             "evidence set requires recomputed deterministic captured metrics; recorded scores are unsupported"

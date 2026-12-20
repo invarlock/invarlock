@@ -719,6 +719,56 @@ def test_physical_per_file_limits_are_inclusive_and_precede_copy(
     assert {call.args[1] for call in read_at.call_args_list} == {"manifest.json"}
 
 
+def test_each_snapshot_encodes_its_runs_only_once(handoff, monkeypatch):
+    pack, _, published, _, _ = handoff
+    encodings = []
+    encode = contract.canonical_json_bytes
+    stream = contract.record_contracts._canonical_chunks
+
+    def record(value):
+        if (
+            isinstance(value, dict)
+            and value.get("format") == "invarlock/evaluation-run-v1"
+        ):
+            encodings.append(value["run_id"])
+
+    def canonical(value, **kwargs):
+        record(value)
+        return encode(value, **kwargs)
+
+    def chunks(value):
+        record(value)
+        return stream(value)
+
+    monkeypatch.setattr(contract, "canonical_json_bytes", canonical)
+    monkeypatch.setattr(contract.record_contracts, "_canonical_chunks", chunks)
+    with contract.captured_snapshot(pack) as snapshot:
+        _, payloads, _ = contract.load_payloads(snapshot)
+        for side in ("baseline", "subject"):
+            assert payloads[side] == published[side]
+            assert payloads["report"]["bindings"][side] == contract.sha(
+                snapshot.files[contract.PAYLOADS[side]]
+            )
+    assert sorted(encodings) == sorted(
+        published[side]["run_id"] for side in ("baseline", "subject")
+    )
+
+
+def test_snapshot_charges_every_canonical_byte_before_schema(handoff, monkeypatch):
+    pack, _, _, _, _ = handoff
+    with contract.captured_snapshot(pack) as snapshot:
+        limit = max(
+            len(snapshot.files[filename])
+            for role, filename in contract.PAYLOADS.items()
+            if role != "request"
+        )
+        monkeypatch.setattr(contract.record_contracts, "MAX_INPUT_BYTES", limit)
+        contract.load_payloads(snapshot)
+        monkeypatch.setattr(contract.record_contracts, "MAX_INPUT_BYTES", limit - 1)
+        with pytest.raises(contract.CapturedContractError, match="byte limit"):
+            contract.load_payloads(snapshot)
+
+
 def test_each_signed_load_validates_both_runs_once_and_owns_its_objects(
     handoff, monkeypatch
 ):

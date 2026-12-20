@@ -53,6 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Captured preflight now checks the original inputs and projection settings
+  for each pair. It rejects mismatches before scoring, even when both
+  projections selected the same text.
+
 - Keep small changes in loss and perplexity visible when rounding a ratio
   would suggest no change. Fix an HTML chart failure for very small limits.
 
@@ -130,9 +134,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Speed up loading captured evidence by checking each run's schema once per
-  read. Verification still checks record identities, input projections and
-  bindings, then independently replays the comparison.
+- Use each captured run's canonical bytes for size and digest checks when
+  loading evidence. Verification still checks schemas, record identities,
+  input projections and bindings, then independently replays the comparison.
 - Speed up canonical size checks for long lists of token IDs while preserving
   the encoded bytes, digests and memory limit.
 - Reduce time and memory use for comparisons with overlapping slices.
