@@ -6,6 +6,7 @@ import base64
 import binascii
 import tempfile
 from dataclasses import fields
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -36,6 +37,7 @@ NATIVE_CAPTURE_FORMAT = "invarlock/native-judge-capture-v1"
 NATIVE_RUN_SOURCE = "invarlock-native-judge"
 NATIVE_CAPTURE_MAX_BYTES = 128 * 1024 * 1024
 _POLICY_MAX_BYTES = 4 * 1024 * 1024
+_OBSERVATION_FIELDS = frozenset({"id", "scope", "kind", "payload_base64"})
 _SIDE_FIELDS = frozenset(field.name for field in fields(RuntimeSideEvidence))
 _CAPTURE_FIELDS = frozenset(
     {
@@ -131,6 +133,25 @@ def _capture_digest(capture: dict[str, Any]) -> str:
     return sha256_digest(capture_bytes)
 
 
+def _observation_binding(value: object) -> dict[str, str]:
+    if not isinstance(value, dict) or value.keys() != _OBSERVATION_FIELDS:
+        raise ValueError("native capture observation fields are invalid")
+    observation = EvidenceObservation(
+        observation_id=value["id"],
+        scope=cast(Literal["baseline", "subject", "comparison"], value["scope"]),
+        kind=value["kind"],
+        payload=_decode(
+            value["payload_base64"], maximum=MAX_OBSERVATION_BYTES, label="observation"
+        ),
+    )
+    return {
+        "id": observation.observation_id,
+        "scope": observation.scope,
+        "kind": observation.kind,
+        "payload_digest": sha256_digest(observation.payload),
+    }
+
+
 def validate_native_capture(
     capture: dict[str, Any],
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -169,37 +190,10 @@ def validate_native_capture(
     retained = capture["observations"]
     if not isinstance(retained, list) or len(retained) > MAX_OBSERVATIONS:
         raise ValueError("native capture observations must be a bounded array")
-    observation_bindings = []
-    for value in retained:
-        if not isinstance(value, dict) or set(value) != {
-            "id",
-            "scope",
-            "kind",
-            "payload_base64",
-        }:
-            raise ValueError("native capture observation fields are invalid")
-        observation = EvidenceObservation(
-            observation_id=value["id"],
-            scope=cast(Literal["baseline", "subject", "comparison"], value["scope"]),
-            kind=value["kind"],
-            payload=_decode(
-                value["payload_base64"],
-                maximum=MAX_OBSERVATION_BYTES,
-                label="observation",
-            ),
-        )
-        observation_bindings.append(
-            {
-                "id": observation.observation_id,
-                "scope": observation.scope,
-                "kind": observation.kind,
-                "payload_digest": sha256_digest(observation.payload),
-            }
-        )
-    ids = [value["id"] for value in observation_bindings]
-    if ids != sorted(set(ids)) or observation_bindings != request.get(
-        "observations", []
-    ):
+    bindings = [_observation_binding(value) for value in retained]
+    if any(
+        a["id"] >= b["id"] for a, b in pairwise(bindings)
+    ) or bindings != request.get("observations", []):
         raise ValueError(
             "native capture observations differ from the normalized request"
         )
