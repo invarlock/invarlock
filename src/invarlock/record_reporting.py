@@ -166,60 +166,53 @@ def _recorded_model_identity(
     run's attributed artifact and any older shallow display fields.
     """
 
-    identities: list[dict[str, str] | None] = []
-    for record in records:
+    def model_from_record(record: dict[str, Any]) -> dict[str, str] | None:
         context = record.get("context")
         if not isinstance(context, dict):
-            identities.append(None)
-            continue
-        candidates: list[Any] = []
-        upstream = context.get("upstream_record")
-        if isinstance(upstream, dict):
-            metadata = upstream.get("metadata")
-            if isinstance(metadata, dict):
-                candidates.append(metadata.get("invarlock_model_execution"))
+            return None
         langfuse = context.get("langfuse")
-        if isinstance(langfuse, dict):
-            item_result = langfuse.get("item_result")
-            item = item_result.get("item") if isinstance(item_result, dict) else None
-            metadata = item.get("metadata") if isinstance(item, dict) else None
-            if isinstance(metadata, dict):
-                candidates.append(metadata.get("invarlock_model_execution"))
-        candidates = [value for value in candidates if value is not None]
-        if not candidates:
-            identities.append(None)
-            continue
-        models: list[dict[str, str]] = []
-        usable = True
-        for value in candidates:
-            model = value.get("model") if isinstance(value, dict) else None
+        result = langfuse.get("item_result") if isinstance(langfuse, dict) else None
+        item = result.get("item") if isinstance(result, dict) else None
+        found = None
+        for source in (context.get("upstream_record"), item):
+            metadata = source.get("metadata") if isinstance(source, dict) else None
+            if not isinstance(metadata, dict):
+                continue
+            execution = metadata.get("invarlock_model_execution")
+            if execution is None:
+                continue
+            model = execution.get("model") if isinstance(execution, dict) else None
             if not isinstance(model, dict):
-                usable = False
-                break
-            selected = {
-                key: model.get(key) for key in ("id", "revision", "artifact_digest")
-            }
-            if any(
-                not isinstance(value, str) or not value.strip()
-                for value in selected.values()
-            ):
-                usable = False
-                break
-            models.append(cast(dict[str, str], selected))
-        if not usable:
-            identities.append(None)
-            continue
-        if any(model != models[0] for model in models[1:]):
-            raise ValueError(
-                "recorded model execution identities contradict each other"
-            )
-        identities.append(models[0])
-    present = [identity for identity in identities if identity is not None]
-    if not present:
+                return None
+            selected = {}
+            for key in ("id", "revision", "artifact_digest"):
+                value = model.get(key)
+                if not isinstance(value, str) or not value.strip():
+                    return None
+                selected[key] = value
+            if found is not None and selected != found:
+                raise ValueError(
+                    "recorded model execution identities contradict each other"
+                )
+            found = selected
+        return found
+
+    identity = None
+    complete = True
+    mixed = False
+    for record in records:
+        candidate = model_from_record(record)
+        if candidate is None:
+            complete = False
+        elif identity is None:
+            identity = candidate
+        elif candidate != identity:
+            # Contradictions within a later record take precedence.
+            mixed = True
+    if identity is None:
         return None
-    if any(identity != present[0] for identity in present[1:]):
+    if mixed:
         raise ValueError("recorded model identities differ across records")
-    identity = present[0]
     artifact = run.get("artifact_digest")
     if not isinstance(artifact, str):
         return None
@@ -235,7 +228,7 @@ def _recorded_model_identity(
                 raise ValueError("recorded model identity has invalid shallow context")
             if shallow != identity[key]:
                 raise ValueError("recorded model identity contradicts shallow context")
-    return identity if len(present) == len(records) else None
+    return identity if complete else None
 
 
 def _effective_messages(
