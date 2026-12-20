@@ -318,13 +318,10 @@ def _schema_validation_errors(
     return [issue] if issue else []
 
 
-def _read_bound_json_object(
-    reference: object,
-    *,
-    manifest_path: Path,
-    label: str,
-    schema: dict[str, object],
-) -> tuple[_BoundJsonObject | None, list[str]]:
+def _read_bound_sibling(
+    reference: object, *, manifest_path: Path, label: str
+) -> tuple[tuple[bytes, str] | None, list[str]]:
+    """Return the exact bytes and digest checked against a manifest reference."""
     if not isinstance(reference, dict):
         return None, [f"{label} reference is missing"]
     filename = reference.get("filename")
@@ -342,6 +339,22 @@ def _read_bound_json_object(
             f"{label} digest mismatch: manifest={expected_sha256} "
             f"actual={actual_sha256}"
         ]
+    return (payload, actual_sha256), []
+
+
+def _read_bound_json_object(
+    reference: object,
+    *,
+    manifest_path: Path,
+    label: str,
+    schema: dict[str, object],
+) -> tuple[_BoundJsonObject | None, list[str]]:
+    bound, errors = _read_bound_sibling(
+        reference, manifest_path=manifest_path, label=label
+    )
+    if bound is None:
+        return None, errors
+    payload, actual_sha256 = bound
     try:
         decoded = parse_json_bytes(payload, label=label)
     except StrictJsonError as exc:
@@ -470,24 +483,8 @@ def _verify_sibling_digest_reference(
     manifest_path: Path,
     label: str,
 ) -> list[str]:
-    if not isinstance(reference, dict):
-        return [f"{label} reference is missing"]
-    filename = reference.get("filename")
-    expected_sha256 = reference.get("sha256")
-    if not isinstance(filename, str) or not isinstance(expected_sha256, str):
-        return [f"{label} reference is invalid"]
-    candidate = manifest_path.parent / filename
-    try:
-        payload = read_regular_file_bytes(candidate, label=label)
-    except StrictJsonError as exc:
-        return [f"unable to read {label}: {exc}"]
-    actual_sha256 = hashlib.sha256(payload).hexdigest()
-    if actual_sha256 != expected_sha256:
-        return [
-            f"{label} digest mismatch: "
-            f"manifest={expected_sha256} actual={actual_sha256}"
-        ]
-    return []
+    _, errors = _read_bound_sibling(reference, manifest_path=manifest_path, label=label)
+    return errors
 
 
 def _verify_file_config_binding(
