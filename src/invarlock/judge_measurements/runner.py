@@ -1301,6 +1301,40 @@ async def _call_one(
     )
 
 
+async def _retain_batch_results(
+    tasks: list[asyncio.Task[tuple[str, dict[str, Any]]]],
+    *,
+    remaining: float,
+    write_result: Callable[[str, dict[str, Any]], None],
+    stopped: Callable[[str], JudgeMeasurements],
+) -> JudgeMeasurements | None:
+    """Retain finished calls once, including any that finish during cancellation."""
+    persisted: set[str] = set()
+
+    def persist(trial_id: str, event: dict[str, Any]) -> None:
+        if trial_id not in persisted:
+            write_result(trial_id, event)
+            persisted.add(trial_id)
+
+    try:
+        async with asyncio.timeout(remaining):
+            for completed_task in asyncio.as_completed(tasks):
+                trial_id, event = await completed_task
+                persist(trial_id, event)
+    except BaseException as exc:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        outcomes = await asyncio.gather(*tasks, return_exceptions=True)
+        for outcome in outcomes:
+            if isinstance(outcome, tuple):
+                persist(*outcome)
+        if isinstance(exc, TimeoutError):
+            return stopped("deadline")
+        raise
+    return None
+
+
 async def _collect_pinned(
     *,
     plan: JudgeMeasurementPlan,
@@ -1401,6 +1435,10 @@ async def _collect_pinned(
             )
             check_directory()
 
+        def write_result(trial_id: str, event: dict[str, Any]) -> None:
+            check_directory()
+            write_event(_RESULT_PREFIX, trial_id, event)
+
         async def run_item(
             trial_id: str, request: dict[str, Any]
         ) -> tuple[str, dict[str, Any]]:
@@ -1457,45 +1495,17 @@ async def _collect_pinned(
                 write_event(_ADMISSION_PREFIX, trial_id, admission)
                 scheduled.append((trial_id, request))
 
-            tasks = [
-                asyncio.create_task(run_item(trial_id, request))
-                for trial_id, request in scheduled
-            ]
-            persisted: set[str] = set()
-
-            def persist(
-                trial_id: str,
-                event: dict[str, Any],
-                persisted_set: set[str] = persisted,
-            ) -> None:
-                if trial_id in persisted_set:
-                    return
-                check_directory()
-                write_event(_RESULT_PREFIX, trial_id, event)
-                persisted_set.add(trial_id)
-
-            async def drain(
-                batch_tasks: list[asyncio.Task[tuple[str, dict[str, Any]]]] = tasks,
-            ) -> None:
-                for pending_task in batch_tasks:
-                    if not pending_task.done():
-                        pending_task.cancel()
-                outcomes = await asyncio.gather(*batch_tasks, return_exceptions=True)
-                for outcome in outcomes:
-                    if isinstance(outcome, tuple):
-                        persist(*outcome)
-
-            try:
-                async with asyncio.timeout(remaining):
-                    for completed_task in asyncio.as_completed(tasks):
-                        trial_id, event = await completed_task
-                        persist(trial_id, event)
-            except TimeoutError:
-                await drain()
-                return stopped("deadline")
-            except BaseException:
-                await drain()
-                raise
+            result = await _retain_batch_results(
+                [
+                    asyncio.create_task(run_item(trial_id, request))
+                    for trial_id, request in scheduled
+                ],
+                remaining=remaining,
+                write_result=write_result,
+                stopped=stopped,
+            )
+            if result is not None:
+                return result
             completed_batches += 1
 
 
