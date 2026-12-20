@@ -49,13 +49,6 @@ def run(command: list[str], *, cwd: Path, stdin_path: Path | None = None) -> str
     return (completed.stdout or "").strip()
 
 
-def mount_source(path: Path) -> str:
-    rendered = str(path)
-    if any(character in rendered for character in (",", "\n", "\r", "\x00")):
-        raise ValueError("workspace path cannot be represented in an OCI mount")
-    return rendered
-
-
 def status(message: str) -> None:
     """Show progress while long-running subprocess output remains captured."""
 

@@ -317,19 +317,6 @@ def _require_distinct_signers(
         )
 
 
-def mount_source(path: Path, *, label: str) -> str:
-    if path.is_symlink():
-        raise BridgeError(f"{label} must not be a symlink")
-    try:
-        resolved = path.resolve(strict=True)
-    except OSError as exc:
-        raise BridgeError(f"{label} could not be resolved") from exc
-    rendered = str(resolved)
-    if any(character in rendered for character in (",", "\n", "\r", "\x00")):
-        raise BridgeError(f"{label} cannot be represented in an OCI mount")
-    return rendered
-
-
 def _tokenizer_metadata_digest(checkpoint: Path) -> str:
     try:
         from transformers import AutoTokenizer

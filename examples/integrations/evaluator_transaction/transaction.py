@@ -384,21 +384,6 @@ def worker(role: str, model: Path, dataset: Path, output: Path) -> None:
     (output / "run-manifest.json").write_bytes(canonical_json_bytes(manifest))
 
 
-def mount_source(path: Path, *, label: str) -> str:
-    """Return a stable, representable host path for a restricted bind mount."""
-
-    if path.is_symlink():
-        raise BridgeError(f"{label} must not be a symlink")
-    try:
-        resolved = path.resolve(strict=True)
-    except OSError as exc:
-        raise BridgeError(f"{label} could not be resolved") from exc
-    rendered = str(resolved)
-    if any(character in rendered for character in (",", "\n", "\r", "\x00")):
-        raise BridgeError(f"{label} cannot be represented in an OCI mount")
-    return rendered
-
-
 def _run_verified_worker(
     *,
     engine: str,
