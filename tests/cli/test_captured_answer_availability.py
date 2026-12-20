@@ -7,6 +7,7 @@ from typer.testing import CliRunner
 
 from invarlock import engine
 from invarlock.cli.app import app
+from tests._evaluation_support import example_project
 from tests._support_captured import _bytes, _digest, _key, _profile
 from tests.evaluation_comparison.test_answer_availability import policy, run
 
@@ -18,6 +19,11 @@ def inputs(root, output, error, selector):
     subject = {**baseline, "run_id": "subject"}
     selected = policy()
     selected["slices"] = [{"name": "first", "where": {"group": "0"}}]
+    profile, verifier = signed_inputs(root, baseline, subject, selected, selector)
+    return baseline, subject, profile, verifier
+
+
+def signed_inputs(root, baseline, subject, selected, selector=None):
     request = {
         "format_version": "invarlock/evaluation-request-v2",
         "execution": {"mode": "captured"},
@@ -47,8 +53,7 @@ def inputs(root, output, error, selector):
         (root / f"{name}.json").write_bytes(_bytes(value))
     signer = _key(root / "signer.pem")
     # Recipient pins come from authored inputs before any evidence is produced.
-    profile, verifier = _profile(root, request, baseline, subject, selected, signer)
-    return baseline, subject, profile, verifier
+    return _profile(root, request, baseline, subject, selected, signer)
 
 
 def evaluate(root):
@@ -139,6 +144,38 @@ def test_signed_cli_missingness_and_zero_scores(
     )
     for metric in comparison["metrics"]:
         assert metric["subject_mean"] == (None if missing else 0)
+
+
+@pytest.mark.parametrize(
+    "minimum,decision,status", [(0.8, "pass", 0), (1.0, "regression", 7)]
+)
+def test_signed_json_fields_replay_keeps_partial_credit(
+    tmp_path, minimum, decision, status
+):
+    baseline, subject, selected = example_project("extraction")
+    subject["records"][0]["output"] = r'{"amount":10,"currency":"\ud83d"}'
+    selected["metrics"][0]["subject_minimum"] = minimum
+    profile, verifier = signed_inputs(tmp_path, baseline, subject, selected)
+
+    evaluated = evaluate(tmp_path)
+    assert evaluated.exit_code == 0, evaluated.output
+    published = json.loads(evaluated.stdout)
+    assert published["authentication"] == "signed"
+    assert published["decision"] == decision
+    report = tmp_path / "evidence/reports/evaluation.report.json"
+    quality = json.loads(report.read_bytes())["metrics"][0]
+    assert quality["missing_ids"] == []
+    assert quality["subject_mean"] == 1 - 0.5 / len(subject["records"])
+
+    verified, receipt = verify(tmp_path, profile, verifier)
+    assert verified.exit_code == status, verified.output
+    result = json.loads(verified.stdout)
+    assert result["integrity_ok"] is True
+    assert result["replay_status"] == receipt["replay_status"] == "completed"
+    assert receipt["scoring_assurance"][0]["scoring_assurance"] == "recomputed"
+    assert result["decision"] == receipt["verdict"]["decision"] == decision
+    assert receipt["verdict"]["integrity_ok"] is True
+    assert receipt["verdict"]["ok"] is (decision == "pass")
 
 
 def test_verifier_rejects_old_zero_scored_null_comparison(tmp_path, monkeypatch):
