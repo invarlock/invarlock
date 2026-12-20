@@ -16,8 +16,9 @@ execution environment on their own.
 
 ## Runtime observation facade
 
-`invarlock.runtime_security` exports constants, immutable manifest value types,
-and pure observations over the current environment.
+Use `invarlock.runtime_security` to inspect environment settings and
+container markers. The Boolean switches recognize `1`, `true`, `yes` and
+`on` after trimming whitespace and ignoring case.
 
 | Export | Return or value | Meaning |
 | --- | --- | --- |
@@ -35,7 +36,7 @@ and pure observations over the current environment.
 | `running_inside_container()` | `bool` | Whether explicit container intent is set |
 | `current_execution_mode()` | `host` or `container` | Intent-derived execution label |
 | `strict_container_boundary_present()` | `bool` | Explicit intent plus kernel-visible container evidence |
-| `resolve_runtime_image_digest()` | digest or `None` | Validated explicit or embedded digest |
+| `resolve_runtime_image_digest(environment=None)` | digest or `None` | Validate an explicit or embedded digest in the supplied mapping or current environment |
 | `resolve_runtime_image()` | image reference | Reference normalized with its declared digest |
 
 `RuntimeManifestExecution` is the immutable execution-fact record written into
@@ -60,21 +61,21 @@ if digest is None:
     raise RuntimeError("strict execution requires a runtime digest")
 ```
 
-When no image input is present, `resolve_runtime_image()` returns the mutable
-development fallback `ghcr.io/invarlock/invarlock-runtime:latest`. That value is
-not acceptable for strict evidence. The strict transaction separately requires
-a canonical digest, a digest-bearing reference, and agreement between them.
-Callers must not interpret the fallback as a pinned runtime identity.
+With neither image variable set, `resolve_runtime_image()` returns
+`ghcr.io/invarlock/invarlock-runtime:latest`. This mutable development
+default alone cannot identify a strict run. If you supply a separate
+digest, the helper can append it to the image reference. For strict
+evaluation, supply an approved image and validate its digest independently.
 
 `running_inside_container()` reads explicit intent only.
 `strict_container_boundary_present()` additionally checks `/.dockerenv`,
 `/run/.containerenv`, or bounded cgroup markers. Neither function proves which
 image ran, supplies host attestation, or validates the container engine.
 
-The host launcher resolves common and per-side image inputs before starting
-workers. Inside each worker, these two common variables identify only that
-side's selected image. The evidence-signing and verifier keys remain in the
-host process and are not part of the worker runtime-security environment.
+The host launcher resolves common and per-side image inputs before it
+starts the workers. Each worker receives its own `INVARLOCK_RUNTIME_IMAGE`
+and `INVARLOCK_RUNTIME_IMAGE_DIGEST`. The launcher keeps the evidence key
+outside the worker. The verifier uses a separate key during verification.
 
 ## Process-security facade
 
@@ -85,11 +86,11 @@ helpers.
 | --- | --- |
 | `NetworkGuard` | Installs or restores a process-global outbound socket guard |
 | `enforce_network_policy(allow)` | Applies the process-global policy under a lock |
-| `enforce_default_security()` | Reads `INVARLOCK_ALLOW_NETWORK`; default is deny |
+| `enforce_default_security()` | Installs the guard unless `INVARLOCK_ALLOW_NETWORK` is enabled |
 | `network_policy_allows()` | Reports the current process/context policy |
 | `temporarily_allow_network()` | Context-local, nested temporary bypass |
-| `secure_tempdir(prefix, base_dir)` | Creates mode `0700` storage and removes it on exit |
-| `is_secure_path(path)` | Checks that a path exists with exact mode `0700` |
+| `secure_tempdir(prefix, base_dir)` | Creates mode `0700` storage and attempts cleanup on exit |
+| `is_secure_path(path)` | Checks only whether the mode of the resolved target is `0700` |
 
 ```python
 from invarlock.security import enforce_default_security, secure_tempdir
@@ -100,42 +101,48 @@ with secure_tempdir(prefix="invarlock-review-") as workspace:
     ...
 ```
 
-The network guard replaces Python's socket constructors in the current
-process. It does not constrain subprocesses, native extensions that bypass
-Python sockets, another process in the same container, or the host. Apply
+The guard wraps `socket.socket` and `socket.create_connection` in the
+current Python process. It cannot constrain subprocesses, native code
+that bypasses Python sockets, other processes in the container or the host. Apply
 container or infrastructure egress controls as the authoritative boundary.
 
 `temporarily_allow_network()` is intended for tightly scoped embedding code.
 Do not use it around provider execution or evidence creation. Context-local
-permission does not authorize a strict evidence path; strict execution observes
-the environment switches independently and requires network disabled.
+permission does not authorize network use in strict execution. The worker
+checks its environment switches independently and requires network access
+turned off.
 
 ## Failure and concurrency behavior
 
-- malformed image digests or disagreeing reference/digest inputs raise
-  `RuntimeError`;
-- socket attempts rejected by the guard raise `RuntimeError`;
-- nested temporary network scopes restore the previous context on exit;
-- repeated guard installation and restoration are idempotent;
-- `secure_tempdir` attempts cleanup even when the body raises; and
-- exact `0700` mode is a local filesystem check, not proof of storage
+- Malformed digests and conflicting image inputs raise `RuntimeError`.
+- Socket operations blocked by the guard raise `RuntimeError`.
+- Nested temporary network scopes restore the previous context on exit.
+- Repeated installation or restoration of the same guard is idempotent.
+- `secure_tempdir` attempts cleanup even if the block raises. Check for
+  leftover files when retention matters.
+- A mode check alone cannot establish directory ownership, storage
   encryption or host isolation.
 
 ## Container user and resource boundary
 
 Repository runtime images inherit the base image's default user, which may be
-root. The automatic `invarlock evaluate` launcher overrides that default with
-numeric non-root `65532:65532`, applies four CPUs and 65536 MiB per worker, and
-accepts validated caller-owned overrides through the CLI or environment. It
-also supplies read-only input mounts, one isolated writable output mount, and
-only the selected device access. Submitted request data cannot choose or relax
-these controls.
+root. The host launcher defaults to non-root user and group `65532:65532`,
+four CPUs and 65,536 MiB per worker. The caller can set validated overrides
+through the CLI or environment. The launcher mounts inputs read-only,
+provides a writable output and a temporary filesystem, and sets a process
+limit of 1,024 per worker.
 
-For a manual container invocation, apply equivalent controls explicitly:
+CPU mode adds no GPU request. A CUDA selection without an index requests all GPUs. Use an indexed
+device to select one. The submitted request cannot relax these controls.
+
+For a manual invocation, adapt this example to the approved image, command,
+device and mount layout. Replace `IMAGE_BY_DIGEST` and the trailing ellipsis
+before running it.
 
 ```bash
-docker run --rm --network none --read-only \
-  --user 10001:10001 \
+docker run --rm --init --pull=never --network none --read-only \
+  --cap-drop=ALL --security-opt no-new-privileges --pids-limit 1024 \
+  --user 65532:65532 \
   --cpus 4 --memory 65536m \
   --mount type=bind,src="$PWD/inputs",dst=/inputs,readonly \
   --mount type=bind,src="$PWD/output",dst=/output \
@@ -145,9 +152,11 @@ docker run --rm --network none --read-only \
 Validate the selected image and mounted paths under that identity before the
 real transaction. The automatic launcher also derives a finite process
 deadline from the validated per-record timeout and schedule length, caps it at
-24 hours, and stops or kills the exact engine-issued container ID on expiry.
-TensorRT-LLM images also inherit NVIDIA's entrypoint and need the target GPU
-device; least privilege must preserve only those required capabilities.
+24 hours, and attempts to stop or kill the worker by its engine-issued container ID
+on expiry.
+
+TensorRT-LLM images inherit NVIDIA's entrypoint and need the target GPU.
+Grant only the device access required for that workload.
 
 ## Related documentation
 

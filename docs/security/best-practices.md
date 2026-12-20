@@ -40,25 +40,25 @@ read-only artifact and support material, the read-only side job, and an
 isolated writable output directory. The signing key remains host-side and is
 never mounted into model workers.
 
-The host coordinator is still a signing trust boundary: compromise of that
-process can reach file-backed key material and can misstate worker execution.
+Protect the host coordinator. A compromised coordinator can read the
+file-backed key or misrepresent worker execution.
 InvarLock does not currently expose a KMS, HSM, or remote-signer interface.
 Treat file-backed signing as the baseline implementation. A deployment needing
 a stronger signing boundary can create complete records in isolated execution,
 then use import mode in a controlled signing environment until an external
 signer interface is available.
 
-The inline native local-judge route is an exception to host-separated signing:
-all three roles run in one already running strict container, and a mounted signing
-key is available to its trusted runtime process. Use frozen-answer collection
-and separate `judge_import` publication when the key must remain outside model
-execution. See the [local judge boundary](../reference/judge-measurements.md#native-local-judge-collection).
+The inline native local-judge route runs all three roles in one strict
+container. Its trusted runtime process can read a mounted signing key.
+Use frozen-answer collection and separate `judge_import` publication when
+the key must remain outside model execution. See the [local judge boundary](../reference/judge-measurements.md#native-local-judge-collection).
 
 ## Separate roles and keys
 
 Use different Ed25519 keys for evidence production and independent
-verification. Generate keys under a restrictive umask when a managed signing
-service is unavailable:
+verification. The commands below illustrate both roles. Generate each
+key in its own protected environment with a restrictive umask and a new
+filename.
 
 ```bash
 umask 077
@@ -66,44 +66,38 @@ openssl genpkey -algorithm ED25519 -out evidence-signer.pem
 openssl genpkey -algorithm ED25519 -out evidence-verifier.pem
 ```
 
-- keep private keys outside request, evidence, logs, shell history, images, and
-  source control;
-- authorize evidence-signer and verifier fingerprints through an authorized channel;
-- pin the expected evidence-signer fingerprint during every verification;
-- pin the verifier identity and fingerprint when consuming receipts;
-- document rotation and revocation; and
-- treat any output signed after suspected compromise as untrusted until
-  independently assessed.
+Keep private keys out of requests, evidence, logs, shell history, images
+and source control. Pin the expected evidence signer for verification.
+When consuming a receipt, pin the verifier identity and fingerprint.
 
-An evidence pack records its signing-key fingerprint in `manifest.json`. A signed
-receipt records the verifier fingerprint. Those embedded values identify the
-signing keys used; they are not their own authorization source.
+A signed native or captured pack records the signing fingerprint in
+`manifest.json`. A signed receipt records the verifier fingerprint.
+Distribute approved values separately. See
+[Manage signing keys](../user-guide/key-management.md) for a worked example.
 
 ### Protect signing keys<span id="key-custody-baseline"></span>
 
 | Lifecycle stage | Minimum practice |
 | --- | --- |
-| Generation | Generate evidence signer and verifier keys in separate controlled contexts with cryptographically secure system randomness. |
-| Storage | Keep private keys in a managed signer, hardware-backed store, or access-controlled file unavailable to untrusted model/provider code. |
-| Authorization | Bind the raw-public-key fingerprint to role, owner, scope, activation, and expiry in authorized configuration. |
-| Use | Restrict each key to its role; log signing requests without logging private material or sensitive evidence content. |
-| Backup | Encrypt, access-control, inventory, and recovery-test any backup; omit backup if recovery policy prefers rotation. |
-| Rotation | Authorize the successor before use, stop new use of the predecessor, and retain historical authorization needed to interpret old signatures. |
-| Revocation | Publish the affected fingerprint and effective time through the same or stronger channel used for authorization. |
-| Destruction | Remove active, cached, staged, and backup copies under a documented process. |
+| Generation | Create each key in its own controlled environment using system randomness. |
+| Storage | Limit read access to the signing role. Keep untrusted model and provider code away from the key. |
+| Authorization | Register the raw public-key fingerprint, owner, role, scope, activation and expiry. |
+| Use | Log signing requests without exposing private material or sensitive content. |
+| Backup | Encrypt, restrict, inventory and recovery-test backups if your recovery policy uses them. |
+| Rotation | Authorize the successor before use. Retire the old private key and retain its public history. |
+| Revocation | Publish the affected fingerprint and effective time through a channel at least as strong as the approval channel. |
+| Destruction | Remove active, cached, staged and backup copies under a documented process. |
 
-File mode `0600` is useful hygiene but not isolation from the same user,
-administrator, debugger, memory reader, or compromised process. High-impact
-signing should place the key behind a narrowly authorized signing interface.
-That last control is deployment guidance: the current CLI accepts a local
-PKCS#8 Ed25519 key path and does not natively call a managed signer.
+Mode `0600` still permits access by the same user. Protect the host and
+signing process against privileged access. The CLI uses an unencrypted
+PKCS#8 Ed25519 key file. A managed signer requires separate integration.
 
 ### Check key fingerprints<span id="fingerprint-handling"></span>
 
 InvarLock fingerprints the raw 32-byte Ed25519 public key with SHA-256 and
 prefixes the lowercase hexadecimal digest with `sha256:`. Do not substitute a
-SHA-256 digest of PEM text or SubjectPublicKeyInfo DER; those are different
-bytes and produce a different value.
+SHA-256 digest of PEM text or SubjectPublicKeyInfo DER. These encodings
+produce different values.
 
 Bootstrap fingerprints through an authorized identity record or out-of-band
 comparison. Reading the first observed fingerprint from an untrusted pack and
@@ -112,25 +106,20 @@ initial substitution attack.
 
 ## Pin and materialize inputs
 
-Before evaluation:
+Before evaluating a candidate, freeze the inputs.
 
-- materialize checkpoint, tokenizer, dataset source, policy, provider
-  executable, and support files;
-- for run-mode JSONL, review the input/expected-output field mapping, optional
-  ID field, exact-prefix limit, source order, and SHA-256 digest before subject
-  results are visible;
-- use immutable upstream revisions and verify local content digests;
-- place request-owned material under one access-controlled request root;
-- configure optional provider support beneath caller-owned resource roots;
-- address the OCI runtime image by SHA-256 digest; and
-- prevent writes to fixed inputs during the transaction.
-
-Do not accept a mutable tag, branch, `latest` reference, or moving dataset
-revision as the identity for an acceptance decision.
-
-Record both a portable locator and authenticated material digest where the
-provider supports them. A locator helps a decision owner find material; only the
-digest or typed immutable identity determines equality.
+1. Materialize the checkpoint, tokenizer, dataset source, policy, provider
+   executable and support files. Pin immutable upstream revisions and
+   check local content digests.
+2. For run-mode JSONL, review the input and expected-output field mapping,
+   optional ID field, exact-prefix limit, source order and SHA-256 digest
+   before seeing subject results.
+3. Keep request-owned material under an access-controlled request root.
+   Configure optional provider support under caller-owned resource roots.
+   Prevent writes to fixed inputs during the transaction.
+4. Pin the OCI image by digest. Retain portable locators alongside content
+   digests or typed immutable identities where supported. A moving branch,
+   tag or dataset revision cannot identify a fixed input.
 
 ## Keep runtime permissions with the host<span id="keep-runtime-configuration-outside-request-authority"></span>
 
@@ -138,137 +127,109 @@ The request expresses comparison intent. Runtime image digest, device, and
 optional provider support resources come from caller-owned configuration. Keep
 network and remote code disabled for native model workers. A risk approval does
 not override strict runtime restrictions. Authorize optional provider and scorer
-code explicitly; live judge collection uses its separate bounded network path.
+code explicitly. Hosted judge collection uses a separately authorized network path.
 
-The in-process network guard is defense in depth, not a sandbox or host
-firewall. Use container or infrastructure-level egress controls for an
-adversarial workload.
-
-Treat the container image as one layer of the trusted computing base. Patch and
-harden the host, container engine, kernel, driver, firmware, and device access;
-containers share host resources and do not by themselves supply execution
-attestation or a complete security boundary.
+Use external egress controls. The in-process network guard cannot isolate
+an adversarial workload. Patch the host, engine, kernel, drivers and firmware
+and restrict device access. Containers share host resources and do not
+attest execution.
 
 ## Authorize scorer extensions explicitly
 
 When `comparison.scorer_extension` is selected, review the scorer
 implementation and configuration before use. Pin its ID, version, descriptor
 digest, and configuration digest in independently controlled policy bytes, and
-pass the same explicit `ScorerExtensionRegistry` to evaluation and
-verification. Installed code or a binding submitted inside evidence is not an
-authorization source.
+resolve that same binding for evaluation and verification. In Python, supply
+an explicit `ScorerExtensionRegistry`. For installed scorers, the CLI requires
+`--allow-installed-scorers` or the corresponding environment opt-in.
+Installation and the submitted request alone do not grant permission.
 
-A deterministic extension scorer executes inside the evaluation and verifier trust
-boundaries. Keep it deterministic and local, and reject implementations that
-use a network, external model, externally assigned ratings, SQL or code execution,
-model-based semantic similarity, or an LLM judge. Selecting the built-in `judge`
-scorer uses its own plan, retained measurements, statistics and recipient policy
-for native or captured answers. Captured `recorded` metrics may also use approved
-externally assigned scores, with explicit provenance; replay checks their
-aggregation rather than reproducing the source judgment. The extension
-declaration and replay checks do not provide
-process isolation; enforce these restrictions with reviewed code and the
-deployment sandbox.
+| Scoring path | What the verifier checks | What to review separately |
+| --- | --- | --- |
+| Deterministic extension | Approved identity, configuration and repeatable replay | The implementation runs in trusted processes. Review it and enforce isolation externally. |
+| Captured `recorded` metric | Approved provenance, retained scores and aggregation | How the original scores were assigned |
+| Built-in `judge` | Retained measurements against the plan, analysis and recipient policy | Judge suitability, collection environment and authorization |
+
+Keep deterministic extensions local. Reject extensions that use network
+calls, external models, externally assigned ratings, SQL or code execution,
+model-based semantic similarity or an LLM judge.
 
 ## Use per-side OCI isolation
 
 For run mode, pin the baseline and subject image digests independently. Common
-image, device, and entrypoint options are convenience defaults; per-side
-options select the exact worker configuration when the sides differ. Keep
+image, device and entrypoint options supply defaults. Override them per
+side when the workers need different configurations. Keep
 schedule preparation, output validation, and evidence signing on the host.
 
-The launcher runs CPU workers together when resources permit. It runs workers
-with the same explicit CUDA index or a generic `cuda` selection sequentially
-to avoid accidental contention. Distinct explicit indexes such as `cuda:0`
-and `cuda:1` permit parallel worker execution. Device isolation remains a
-property of the container engine, driver, and host configuration.
+Two CPU workers or two workers with different explicit CUDA indexes may run
+together. Other combinations run sequentially. A bare `cuda` request can
+expose every GPU to a worker. Use an explicit index such as `cuda:0` to
+select one. The engine, driver and host enforce device isolation.
 
 ## Establish independent anchors
 
-For native pack-v1 evidence, the verification operator should obtain these values independently of the
-submitted pack:
+Choose trust inputs by evidence family and obtain them independently of
+the submission.
 
-- exact acceptance-policy bytes;
-- expected baseline artifact-identity digest;
-- expected subject artifact-identity digest;
-- expected canonical schedule digest;
-- expected baseline runtime digest;
-- expected subject runtime digest;
-- expected evidence-signer fingerprint;
-- expected normalized-request digest when either side uses `llama_cpp`;
-- verifier key authorization; and
-- verifier identity.
+| Evidence | Independent inputs |
+| --- | --- |
+| Native pack v1 | Policy bytes, both artifact-identity digests, canonical schedule digest, both runtime digests and signer fingerprint. Include the normalized-request digest whenever either side uses `llama_cpp`. |
+| Captured pack v2 | Both complete-run digests, normalized-request digest, policy and signer fingerprint. |
+| Bounded judge evidence | Recipient policy pinning the expected signer, subject, runs, cases, plan, measurements, analysis and result. Include the native capture binding when present. |
+| [Combined evidence set](../reference/evidence-sets.md) | Approved inputs for both members and their shared comparison. Reverify both members together. |
 
-Keep approved inputs in protected CI or release configuration. For native
-evidence, review the inputs together in an `invarlock/trust-inputs-v1`
-profile. Protect the referenced verifier key separately. Never populate
-the profile from the evidence you are about to verify.
+For signed receipts, protect the verifier's identity and key separately.
+Use a verifier-owned `invarlock/trust-inputs-v1` profile for native packs or
+`invarlock/trust-inputs-v2` for captured packs. The
+[trust model](trust-model.md#captured-hosted-and-judge-trust-inputs)
+explains the scope of each result.
 
-Captured comparison instead uses `invarlock/trust-inputs-v2` with complete-run
-and normalized-request pins. Bounded judge evidence uses its separate recipient
-policy, including native-capture bindings when present. Keep the evidence format
-and verification scope explicit when selecting trust inputs; see the
-[trust model](trust-model.md#captured-hosted-and-judge-trust-inputs).
+Use `invarlock evaluate --preflight` before allocating compute. Native
+preflight checks the request, signing key and applicable launch settings.
+It loads an authorized extension scorer to validate its descriptor,
+configuration and task compatibility. It does not pull images, start
+containers, load model weights, run inference, sign or publish evidence.
 
-`invarlock evaluate` always completes its execution-free validation before it
-allocates accelerators. Run it with `--preflight` when you want to stop at that
-boundary and inspect the exact request, signing key, and runtime-image options.
-The v2 preflight output can confirm a policy's minimum record count. It reports
-the interval-width requirement as `pending_execution`; do not treat that state
-as proof that precision or the final verdict will pass.
-The check is local
-and non-mutating: it does not pull images, start containers, load model
-weights, run inference, publish evidence, or sign a result. Treat it as
-configuration qualification, not as evidence that execution or policy will
-pass. For a scorer-bound request, the same preflight must load the explicitly
-authorized scorer and validate its exact descriptor, configuration schema, and
-task compatibility before compute is allocated.
+For a native policy with sample requirements, v2 preflight checks the
+minimum record count. The interval width remains `pending_execution`.
+Only observed results can establish precision and the policy decision.
 
 ## Optional runtime release qualification
 
-The following source-bound canary and readiness targets are maintainer and
-runtime-release controls. Ordinary `evaluate`, `verify` and `report` use does
-not require these targets, a retained reference study, or a Git checkout.
-
-Start with `make runtime-qualification-canary` for one representative
-transaction through the exact image digest. Follow the
+These optional maintainer checks qualify a particular source revision and
+runtime image. Ordinary evaluation, verification and reporting do not
+require a Git checkout or retained reference study. See the
 [runtime qualification steps](../user-guide/runtime-providers.md) for the
-required source, image and verifier inputs. Retain that canary's evidence,
-signed receipt, and verifier-owned trust profile. The maintained readiness and
-evidence targets reverify all three and reject a canary bound to another image.
-Changing the image digest requires a new signed canary.
+full commands and inputs.
 
-Then use the maintained readiness and evidence targets with the actual Git
-source archive, its digest and commit, a runtime image built with the matching
-source labels, and fresh target evidence, receipt, report, and private-summary
-destinations. The driver runs from the authenticated source archive through a
-private snapshot and empty working directory. It verifies each caller-digested
-candidate wheel against that archive, then runs the candidate core and maintained
-providers through an isolated interpreter bootstrap that does not process installed
-`.pth` files or `sitecustomize`. The private summary records the candidate-wheel
-and interpreter digests. It compares preflight's complete
-normalized-request digest with the strictly verified pack, independently
-validates the signed receipt, and requires the renderer to report the same pack
-identity. Fixed request material can remain read-only because the driver places
-its byte snapshot in private temporary storage while retaining the original
-request root for relative inputs. All output parents must already exist, be
-real directories without symlink ancestors, and remain outside the evidence
-destination. A readiness result authorizes the bounded execution attempt; it
-is not itself an acceptance result.
+| Target | What it establishes |
+| --- | --- |
+| `make runtime-qualification-canary` | One representative transaction through the exact image. Retain the evidence, signed receipt and verifier-owned trust profile. |
+| `make runtime-qualification-readiness` | Checks the retained canary and frozen target inputs without running the target model. |
+| `make runtime-qualification-evidence` | Rechecks the canary, runs the target, compares preflight and verified request digests, validates its signed receipt and checks that the report identifies the same pack. |
 
-The signed canary prevents broad image-level fan-out after a representative
-transaction fails. It is not evidence that a different model will load, fit
-the device, satisfy backend compatibility, or complete its own evaluation.
-Readiness remains execution-free and model-specific failures remain possible.
+Changing the image digest requires a fresh signed canary. A successful
+canary does not establish that a different model fits the device, loads
+with the backend or completes its comparison.
 
-The named commit must exist in the local qualification repository. The driver
-recreates that commit's archive with system Git and compares the complete
-execution-source inventory and bytes with the supplied bundle. A copied tar
-whose PAX comment merely names another commit is rejected.
+Supply a source archive, its digest and a commit available to local Git.
+The driver recreates the archive and compares the source inventory and
+bytes. A commit label alone is insufficient. The image must carry matching
+source labels. The driver checks caller-pinned candidate wheels against
+the source and starts an isolated interpreter without installed `.pth` or
+`sitecustomize` processing. The private summary identifies the wheels and
+interpreter by digest.
+
+The driver uses a private snapshot and an empty working directory. It
+keeps the original request root for relative inputs, so fixed material
+can remain read-only. Choose fresh evidence, receipt, report and summary
+destinations. Their parents must already exist as real directories outside
+the evidence destination, with no symlink ancestors.
 
 ## Verify the selected evidence
 
-Run the complete native verification transaction:
+For a native pack, run the verifier with your approved profile and a new
+receipt path outside the pack.
 
 ```bash
 invarlock verify evidence/ \
@@ -277,40 +238,36 @@ invarlock verify evidence/ \
   --json
 ```
 
-Treat a nonzero exit as nonacceptance. Retain a signed failure receipt when the
-transaction produced one; it records which anchors and evidence were verified.
+Require exit `0` for acceptance. Native exit `7` means replay completed
+and the policy failed. Preserve any signed rejection receipt. A malformed
+input or setup failure may leave no receipt.
 
-Before automation relies on a receipt, verify it against the expected verifier
-identity and fingerprint from the same independent configuration class. The
-receipt's embedded public key is not an authorization record.
+Before relying on a receipt, verify it against the expected verifier
+identity, fingerprint, original pack and independent inputs. Check the
+signed verdict separately.
 
 ## Live collection and hosted captures
 
-Native model workers remain offline. Live judge collection is an explicitly
-configured external call path with declared call, token, cost, timeout and
-retention bounds. Limit credentials to that collector and keep them out of
-requests, logs and evidence. Inspect task, answer and optional reference content
-against the provider's data-handling requirements before collection. Offline
-measurement import, verification and reporting need no judge credentials.
+Keep native model workers offline. For a hosted judge, authorize network
+access only for the collector. Check the call, token, cost, timeout and
+retention limits. Reservations govern call admission and may differ from
+provider usage or charges. Review prompts, answers and references before
+sending them. Keep credentials out of requests, logs and evidence.
+Offline import, verification and reporting need no judge credentials.
 
-Hosted-service captures retain the declared service configuration and observation
-window, not model-weight identity. Keep capture scripts, retries and scheduling
-under caller control and collect a fresh run for requalification; the engine does
-not continuously monitor the endpoint. See
+Hosted-service captures record a declared service configuration and
+observation window. They cannot establish the provider's hidden model
+weights or later behavior. Control scheduling and retries externally.
+Collect a fresh run for
 [hosted requalification](../user-guide/hosted-service-requalification.md).
 
 ## Fix case and run selection in advance<span id="precommit-schedule-and-run-selection"></span>
 
-Pairing prevents the two sides from seeing different records. It does not
-prevent cherry-picking. Before subject results are visible, approve:
-
-- baseline and subject identities;
-- schedule and expected outputs;
-- metric and acceptance threshold;
-- runtime and provider configuration;
-- seed or decoding choices;
-- run-selection and retry rules; and
-- the treatment of failures and superseded attempts.
+Pairing checks that retained records cover the same cases. It cannot
+rule out cherry-picking. Before seeing results, approve the baseline and
+subject, schedule and expected outputs, metric and threshold, runtime and
+provider settings, seeds and decoding choices. Specify how to select runs,
+retry failures and retain superseded attempts.
 
 Use independent or held-out schedules when repeated tuning would otherwise
 leak evaluation information.
@@ -323,12 +280,12 @@ the schedule and accepts the receipt.
 
 Treat the published evidence directory as immutable. Never edit, normalize,
 compress in place, or insert a receipt after publication. Store related output
-beside it:
+beside it as shown here.
 
 ```text
 review/
 ├── evidence/                    # signed immutable evidence bundle
-├── verification.receipt.json   # verifier-signed acceptance statement
+├── verification.receipt.json   # signed decision, including a possible rejection
 ├── evidence.html               # optional, regenerable presentation
 └── external-attestation/       # optional independently trusted material
 ```
@@ -338,19 +295,22 @@ and copied summaries are not substitutes for the bundle and signed receipt.
 
 Do not include secrets, access tokens, private host names, local filesystem
 paths, environment dumps, or private keys in public evidence or reports.
-Inspect imported provider output before publication; a cryptographically valid
-pack can still disclose sensitive content intentionally placed in a record.
+Inspect imported provider output before publication. A correctly signed
+pack can still disclose sensitive content.
 
 ### Data handling and retention
 
-Provider inputs and outputs can contain prompts, labels, model responses, or
-other regulated data. Encrypt request roots, evidence, receipts, and backups at
-rest when their classification requires it; use encrypted transport; restrict
-read access independently from signing authority; and define retention and
-deletion periods before evaluation. Public-evidence screening detects selected
-disclosure patterns, not every secret, identifier, copyrighted passage, or
-personal-data category. Apply the publication owner's domain-specific disclosure
-review before publication.
+Classify prompts, labels, responses and case IDs before evaluation.
+Define retention and deletion periods. Restrict read access independently
+of signing authority. Protect transfers and encrypt request roots, evidence,
+receipts and backups at rest when required.
+
+Review all attachments and exports before sharing them. A client package
+can include original evidence even when the brief hides scored answers.
+An `--insights` export can include all available cases even when the report
+shows a selection. Public-evidence screening detects selected patterns.
+It cannot clear every secret, identifier, copyrighted passage or personal
+record for publication.
 
 Keep the immutable evidence bundle for as long as the decision must remain
 auditable. Retain receipts and the historical evidence-signer and verifier authorization
@@ -360,31 +320,29 @@ bundle that remains under retention.
 
 ## Harden the execution environment
 
-- run untrusted model and provider material in an isolated, patched runtime;
-- deny network egress at the infrastructure boundary;
-- disable remote model code and plugins that are not explicitly authorized;
-- prefer formats and loaders that avoid executable deserialization;
-- run with least filesystem, device, process, and secret privileges;
-- pin and scan dependencies and images;
-- keep signing keys host-side and unavailable to model/provider workers;
-- collect host or workload attestation when the decision requires proof of
-  execution; and
-- independently rerun high-impact or boundary decisions.
+- Isolate model and provider material in a patched runtime. Restrict
+  files, devices, processes and secrets to what the worker needs.
+- Deny native worker network egress at the infrastructure boundary.
+  Disable remote model code and unauthorized plugins.
+- Prefer formats and loaders that avoid executable deserialization.
+  Pin and scan dependencies and images.
+- Keep signing keys off model workers. Use separate import and signing
+  if an inline local judge cannot meet that requirement.
+- Obtain external attestation when proof of execution is required.
+  Rerun high-impact or borderline comparisons independently.
 
 InvarLock's runtime manifest and provider receipt improve traceability. They do
 not secure the host or attest that the declared image executed.
 
 ## Respond to key or runtime compromise
 
-When compromise is suspected:
-
-1. stop evaluation or verification signing with the affected key;
-2. preserve audit records and identify the exposure interval;
-3. revoke the fingerprint in the authoritative identity source;
-4. enumerate affected packs and receipts by recorded fingerprint;
-5. invalidate downstream acceptance until source evidence is reverified;
-6. rotate keys and independently distribute new fingerprints; and
-7. regenerate evidence or receipts from trusted environments as required.
+1. Stop signing with the affected key and preserve audit records.
+2. Identify the exposure period and revoke the fingerprint in the
+   authoritative registry.
+3. Find affected packs and receipts. Suspend downstream reliance until
+   their evidence and approvals have been checked independently.
+4. Rotate the key, distribute its replacement fingerprint independently
+   and regenerate evidence or receipts in a trusted environment as needed.
 
 Changing an expected fingerprint locally without a recorded authorization
 update hides the incident. Re-signing an old receipt under a new verifier key
@@ -399,13 +357,10 @@ new image is byte-identical or that the old result remains trustworthy.
 ## Review before acceptance
 
 Use the [acceptance checklist](../assurance/acceptance-checklist.md).
-Pay particular attention to:
-
-- whether the finite schedule matches the intended decision scope;
-- whether the policy threshold was chosen before results;
-- whether a pass is close enough to the threshold to merit replication;
-- whether baseline trust is justified independently; and
-- whether execution attestation is required in addition to digest matching.
+Check that the schedule fits the intended decision and the threshold was
+set before results were visible. Confirm baseline trust independently.
+Decide whether a borderline result calls for replication and whether
+digest matching is sufficient for the execution claim.
 
 Read the [Threat model](threat-model.md) before using evidence for a
 high-impact decision.

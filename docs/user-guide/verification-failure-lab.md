@@ -11,15 +11,16 @@
 > `mktemp` and a writable temporary directory. The lab runs offline without a
 > model.
 
-A command that could not run can also return a nonzero exit code. Check
-whether verification completed before interpreting a policy decision.
+Start with a known passing pack. Then change one input at a time. A policy
+failure means the verifier completed replay. An input or integrity error
+means you have no verified policy result for that attempt.
 
 ## Create a test pack with disposable keys<span id="create-a-disposable-valid-transaction"></span>
 
 Start a fresh Bash session in the repository root. Run the Bash blocks in order
 in that session. Stop on any unexpected failure. The example uses disposable
-keys and a native evidence pack. In production, obtain the expected identities
-and policy [independently](evidence-and-verification.md#prepare-independent-verification-inputs).
+keys and a native pack built from recorded results. It never runs a model.
+In production, obtain the expected identities and policy [independently](evidence-and-verification.md#prepare-independent-verification-inputs).
 
 ```bash
 set -eu
@@ -54,9 +55,10 @@ invarlock verify artifacts/evidence "${shared_args[@]}" \
   --receipt accepted.receipt.json --json
 ```
 
-Confirm exit `0`, `ok: true` and a new `accepted.receipt.json` outside the
-evidence. Keep the control pack unchanged. Use a fresh workspace to repeat
-the lab.
+Confirm that verification exits `0` with `ok: true`, `integrity_ok: true`,
+`authenticity: pinned` and `policy_verdict: pass`. Check for a new
+`accepted.receipt.json` outside the evidence directory. Keep this control
+pack unchanged. Use a fresh workspace to repeat the lab.
 
 ## Check the reason for rejection
 
@@ -175,10 +177,10 @@ reviewer's configuration to make the check pass.
 
 ### Unauthorized receipt signer
 
-The accepted receipt embeds a verifier public key, but that key does not
-self-authorize. Verify the receipt through the Python facade with a deliberately
-wrong expected verifier fingerprint. Run this Python block in the same
-working directory.
+The accepted receipt includes the verifier's public key. Check it against
+a deliberately incorrect expected fingerprint. Start Python in the same
+working directory and run the block below. It completes silently only if
+the reader detects the expected mismatch.
 
 ```python
 import json
@@ -216,14 +218,20 @@ verifier fingerprint from a separate trust registry before relying on a receipt.
 
 ## Interpret the outcomes
 
-| Failure | Evidence signature may still be valid? | Integrity may still be valid? | Acceptance |
-| --- | --- | --- | --- |
-| Exact-match regression | Yes | Yes | Reject under the independently replayed policy |
-| Wrong evidence signer anchor | Yes, for the embedded key | No under the verifier's required signer anchor | Reject |
-| Changed report bytes | Yes, for the original manifest | No, the report digest differs | Reject |
-| Extra file | Original signed files may be unchanged | No closed inventory | Reject |
-| Wrong runtime anchor | Yes, signer still pinned | No, the expected runtime differs | Reject |
-| Wrong verifier authorization | Receipt signature may be valid | Pack may be valid | Reject |
+| Input | Check | Expected result |
+| --- | --- | --- |
+| Control | `verify` exits `0` | Integrity verified and policy passed |
+| Exact-match regression | `verify` exits `7` | Integrity verified and policy failed |
+| Wrong signer | `verify` exits `6` | Signer mismatch, integrity false, verdict null |
+| Wrong runtime | `verify` exits `6` | Signer pinned, integrity false, verdict null |
+| Changed report bytes | `report` exits `2` | Checksum mismatch and no report output |
+| Extra file | `report` exits `2` | File outside the signed inventory and no report output |
+| Wrong receipt key | Python reader returns `ok=False` | Verifier fingerprint mismatch |
+
+The two `report` checks exercise the renderer's input checks. They do not
+replay policy. The two `verify` checks that exit `6` show why a matching
+signer alone cannot establish integrity. Each signed rejection records a
+failed check and cannot authorize acceptance.
 
 Delete the disposable `WORK_DIR` after review. Never run tamper exercises on a
 published pack or overwrite a signed receipt that has been distributed.

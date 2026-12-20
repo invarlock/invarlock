@@ -23,63 +23,50 @@ identify what the verifier checks and who owns the remaining risk.
 
 | Objective | Required property |
 | --- | --- |
-| Bundle integrity | Every accepted file is inventoried, checksummed, path-safe, and transitively bound by the signed manifest. |
-| Evidence signer authenticity | The manifest signature verifies under the independently expected evidence-signer fingerprint. |
-| Input and runtime binding | Request, artifact, schedule, provider, observation, and runtime identities agree across all contract layers. |
-| Replay correctness | Pairing, built-in scores or explicitly authorized scorer results, comparison arithmetic, paired interval, optional count/width and exact-match side-accuracy qualification, and policy verdict are reconstructed from lower-level facts. |
-| Independent acceptance | Policy, artifact, schedule, runtime, evidence-signer, and GGUF normalized-request anchors are controlled outside the submitted evidence path. |
-| Receipt accountability | The verdict and exact anchors are bound to a separately recorded verifier identity and key. |
-| Recipient-controlled transport acceptance | The recipient independently authorizes both the DSSE envelope signer and technical receipt verifier, binds the exact subject, and applies current freshness and contract policy. |
-| Fail-closed handling | Missing, malformed, unknown, partial, extra, or inconsistent material cannot become accepted evidence. |
+| Integrity | The signed manifest binds the checksums and the expected payload inventory. |
+| Signer authorization | The signing key matches an independently approved fingerprint. |
+| Input binding | Request, artifacts, schedule, observations and runtime identities agree across the native records. |
+| Replay | The verifier reconstructs pairing, scores, statistics, applicable qualification checks and policy verdict. |
+| Independent decision | The verifier obtains its policy and expected identities outside the submitted evidence. |
+| Receipt accountability | A signed receipt binds the verdict and anchors to a verifier identity and key. |
+| Portable acceptance | The recipient authorizes both signers, checks the subject and applies current policy. |
+| Failure handling | A required check that fails or cannot complete prevents acceptance. |
 
-Availability and confidentiality are not primary bundle-verification
-objectives. Size limits and safe path handling reduce resource abuse, while
-deployment controls must protect sensitive model, dataset, and key material.
+Size and path limits help control resource use. The deployment still owns
+availability and confidentiality. A signature leaves the contents readable.
 
 ## Assets
 
-- baseline and subject artifact identities;
-- schedule, inputs, expected outputs, and dataset coordinates;
-- provider observations, receipts, runtime manifests, and support resources;
-- acceptance policy and artifact, schedule, and runtime trust anchors;
-- scorer binding, configuration, implementation, and independent authorization
-  when an extension is selected;
-- canonical evidence pack and signed verification receipt;
-- the acceptance predicate, DSSE envelope, and exact embedded receipt bytes;
-- recipient-controlled envelope-signer and receipt-verifier registries,
-  freshness rules, contract-version rules, and expected subject binding;
-- evidence signer and verifier private keys; and
-- the authorization mapping from actor identities to public-key fingerprints.
+- Model artifacts, provider resources, schedules, expected outputs,
+  prompts, responses and source metadata.
+- Provider observations, receipts, runtime manifests and scorer code,
+  configuration and authorization.
+- Evidence, verification receipts, acceptance envelopes and the exact
+  receipt bytes they carry.
+- Approved policies, trust profiles, artifact and runtime identities,
+  signing keys, signer registries and authorization history.
 
 ## Adversaries and failure sources
 
-Trusted participants exchanging intended results are the normal workflow.
-Independent expectations catch stale configuration, wrong captures and transport
-mistakes as well as intentional substitution. They can be maintained within one
-team; independence does not require different organizations.
-
-The model considers accidental corruption, unsafe input, a malicious evidence
-submitter, compromised evidence signer or verifier environments, compromised provider
-optional backends, key theft, and a decision owner who obtains trust anchors from the submitted
-evidence. It also considers nonmalicious selection bias and numerical drift.
-
-The model does not assume that an evidence signature makes the evidence signer honest.
-The verifier treats the bundle as untrusted until replay succeeds, but replay
-can only reason about the facts in that bundle.
+The same checks can catch a stale configuration, a damaged transfer or
+a deliberate substitution. One team can maintain independent expectations
+as long as the submitter cannot change the values used to review the
+submission. Consider mistakes and selection bias as well as compromised
+systems or stolen keys.
 
 ### Adversary capabilities<span id="adversary-capability-classes"></span>
 
-| Class | Capability | Expected outcome |
+| Who controls the input | What can go wrong | What limits the risk |
 | --- | --- | --- |
-| Transport attacker | Can add, remove, reorder, or alter bundle files but lacks authorized private keys | Detected by inventory, checksum, canonical-form, or signature verification |
-| Unauthorized evidence signer | Can create internally consistent evidence and sign with an unrecognized key | Rejected by independently pinned evidence-signer fingerprint |
-| Authorized malicious evidence signer | Controls provider facts and authorized evidence-signing key | Can fabricate mutually consistent evidence; requires independent execution control or attestation to address |
-| Configuration attacker | Attempts to replace policy, artifact expectations, schedule, runtime expectations, provider or scorer support, or request paths | Independent anchors, explicit scorer authorization, and root-confined resolution detect covered substitutions |
-| Selection attacker | Chooses favorable schedule, baseline, subject build, seed, retry, or stopping rule | Not detectable from one internally valid pack; prevented or exposed by advance commitment and attempt retention |
-| Verifier attacker | Controls verifier host/key or anchor source | Can issue misleading receipts; requires independent verifier authorization, key custody, and audit |
-| Receipt-verification error | Trusts embedded keys, HTML, or copied summaries without independent checks | Prevented only by independent receipt verification and authorization discipline |
-| Authorized malicious envelope signer | Controls an authorized DSSE key and can wrap or rewrap arbitrary material | Cannot authorize an unknown technical receipt verifier, renew receipt-authenticated evidence freshness, or change the exact subject without recipient-policy rejection |
-| Recipient-policy configuration attacker | Adds contradictory, duplicate, revoked, or attacker-controlled trust records | Duplicate identity/fingerprint pairs and zero-or-multiple signer matches fail closed; policy authorization and distribution remain deployment responsibilities |
+| Transport provider | Changes, removes or adds material | Check the inventory, checksums, canonical form and signature. |
+| Unauthorized submitter | Signs plausible evidence with a different key | Pin the authorized signer independently. |
+| Authorized signer or provider | Supplies consistent but fabricated facts | Obtain an independent rerun or external execution attestation. |
+| Configuration owner | Changes the approved inputs or scorer | Protect configuration and review changes outside the submitted pack. |
+| Experiment owner | Selects a favorable schedule, baseline, seed or retry | Fix selection rules before results and retain all attempts. |
+| Verifier operator | Issues a misleading receipt | Protect verifier keys and anchor sources. Audit consequential decisions independently. |
+| Receipt consumer | Relies on an embedded key, HTML or screenshot | Authenticate the receipt and inspect the signed verdict. |
+| Envelope signer | Wraps an unauthorized or stale receipt | Check both signer registries, exact subject and independent age limits. |
+| Recipient policy owner | Adds contradictory or unauthorized trust records | Reject duplicates and protect policy distribution. A unique record can still be unauthorized. |
 
 ## Threats, controls and residual risk
 
@@ -88,101 +75,82 @@ pack-v1. Captured and judge evidence use the distinct bindings described below.
 
 | Threat | InvarLock control | Residual risk |
 | --- | --- | --- |
-| File changed, removed, inserted, or renamed after publication | Complete checksummed inventory, manifest binding, no-extra-files check, canonical paths, and evidence signature | An evidence signer can sign fabricated but internally consistent files. |
-| Attacker substitutes its own signed bundle | Verifier requires an evidence-signer fingerprint obtained independently | Fingerprint authorization, revocation, and secure distribution are external. |
-| Bundle weakens or replaces acceptance policy | Verifier reads policy bytes from a caller-owned path and requires their digest to match the bundle identity and report | The external policy may itself be poorly chosen or compromised. |
-| Bundle substitutes the baseline or subject | Verifier requires caller-owned artifact-identity digests and cross-checks both sides through the request, provider evidence, runtime manifests, report, and receipt | Digest equality identifies declared authenticated material; it does not establish suitability or execution. |
-| Bundle substitutes the evaluation records | Verifier requires a caller-owned canonical schedule digest and reconstructs the ordered schedule and record bindings | A schedule approved in advance can still be unrepresentative or insufficient. |
-| Bundle claims another runtime | Verifier requires independent per-side image digests and cross-checks manifests, identities, and provider receipts | Digest equality does not prove that the image executed. |
-| Baseline and subject use different records | Canonical schedule, unique record IDs, input digests, exact ordered pairing, and record-level replay | The shared schedule can still be unrepresentative or cherry-picked. |
-| Provider supplies a false aggregate | InvarLock ignores provider aggregates for acceptance and derives per-record scores and the report | A malicious provider can fabricate the underlying record facts. |
-| Bundle selects or substitutes scorer code | Request binding and independent policy pin scorer identity, descriptor, and configuration; verifier requires an explicitly authorized registry and repeats canonical replay | Authorized scorer code executes in the verifier trust boundary and can be malicious or flawed; code review and controlled distribution remain external. |
-| Observation or sidecar is transplanted between artifacts or runs | Artifact, provider, schedule, runtime, observation, report, and receipt cross-bindings | A fully compromised evidence signer can fabricate all bindings together. |
-| Error or record with a value that is not finite is hidden | Every scheduled record must be present, successful, finite where scored, and included in the canonical record-array digest | An evidence signer can select a different successful run unless run-selection policy is external. |
-| Unsafe request path or YAML feature escapes the request root | Strict schema, bounded YAML, no aliases/includes/tags, relative no-follow path traversal, and output revalidation | The surrounding host and dependencies remain trusted computing base. |
-| Host launch substitutes an image, engine argument, device, or input mount | The host CLI requires per-side digest agreement, uses argv-only Docker/Podman execution with `--pull=never`, allowlists environment, validates device selection, and mounts each side's job, artifact, and support material read-only with an isolated writable output | The container engine, host coordinator, kernel, and device remain trusted computing base. |
-| Malicious model or provider code executes during evaluation | Built-in strict HF path authenticates checkpoint/tokenizer material, validates canonical safetensors shard references and regular files before native weight loading, and disables remote code and network access | Native libraries, container runtime, kernel, driver, and optional backends can contain vulnerabilities. InvarLock is not a sandbox. |
-| Report differs from machine evidence | Renderer authenticates the bundle and reads the canonical bound report | Screenshots, copied text, or externally modified HTML are not acceptance records. Verify the bundle and receipt. |
-| Evidence signer or verifier private key is stolen | Ed25519 signatures expose stable fingerprints suitable for pinning and rotation | Key storage, compromise detection, revocation, and incident response are external. |
-| Trusted envelope signer substitutes a self-signed technical receipt | Acceptance verification authenticates the embedded receipt and requires exactly one independently trusted receipt-verifier identity/fingerprint record | The recipient must maintain and securely distribute the receipt-verifier registry and its revocation state. |
-| Old evidence is placed in a newly issued envelope | Envelope age and receipt-authenticated evidence age are evaluated separately; missing authoritative evidence time rejects when an evidence-age limit is configured | Native v1/v2 receipts retain the v0.13 no-timestamp contract, including newly created receipts; they cannot satisfy a recipient policy requiring bounded evidence age. |
-| Recipient policy contains contradictory duplicate trust records | Both trust registries reject repeated identity/fingerprint pairs regardless of array order or status, and signer lookup requires exactly one match | The engine cannot decide which identities or keys the recipient should authorize. |
-| A historical receipt is reformatted during wrapping | The predicate authenticates `receipt.raw_base64` and its digest while requiring parsed content to agree with those exact supplied bytes | Byte preservation does not make the historical receipt current or change its original contract semantics. |
+| File changed, added, removed or renamed | Closed inventory, checksums, path checks and manifest signature | An authorized signer can issue a new pack with invented records. |
+| Different signer | Independent signer fingerprint | The operator must distribute and revoke approved fingerprints. |
+| Different policy | Digest of the independently supplied policy must match the comparison | An approved policy may still be unsuitable. |
+| Different artifact | Both artifact identities must match the approved digests and the records for each side | A digest identifies the declared artifact. Execution needs separate evidence. |
+| Changed cases or mismatched sides | Canonical schedule digest, unique IDs, input digests and exact ordered pairing | A schedule can still be unrepresentative or selected after seeing results. |
+| Changed runtime | Independent image digests checked against both sides' records | Digest equality cannot prove that an image ran. |
+| False aggregate | The verifier derives scores and report statistics from retained facts | The underlying records may be false. |
+| Substituted scorer | Policy pins the extension identity, descriptor and configuration. Replay requires explicit authorization and repeatable results. | Authorized code runs inside the verifier trust boundary. |
+| Observation copied from a different run | Cross-checks among artifacts, provider records, schedule, runtime, observations and report | A compromised signer can fabricate all bindings together. |
+| Omitted failure or invalid score | Checks the scheduled records, success states, finite scores and canonical record-array digest | A different successful run may have been selected. |
+| Unsafe request path or YAML | Bounded parsing, restricted syntax, root-confined paths, no-follow checks and output revalidation | The host and dependencies still require protection. |
+| Changed worker launch | Per-side digest checks, explicit arguments, local images only, restricted environment and validated mounts | The host, engine, kernel and devices remain trusted. |
+| Untrusted model or provider | Strict HF loading checks checkpoint and tokenizer material, regular files and canonical safetensors shards. It disables remote code and network access. | Native code and optional backends still need isolation. |
+| Misleading report | Native rendering checks the bound report against the pack | A copied or altered view cannot authorize acceptance. |
+| Stolen signing key | Stable fingerprints identify affected records | Detection, custody, revocation and replacement are external. |
+| Untrusted receipt in a valid envelope | Recipient verification authenticates the receipt and requires one active verifier match | The recipient controls the registry and its updates. |
+| Old receipt in a new envelope | Envelope and evidence age are checked separately | Native v1 and v2 receipts cannot satisfy a bounded evidence-age requirement. |
+| Duplicate trust records | Both registries reject duplicate identity and fingerprint pairs | Operators still decide who to authorize. |
+| Reformatted historical receipt | The predicate preserves exact receipt bytes, checks their digest and requires parsed-content agreement | Preservation cannot make a historical receipt current. |
 
 ## Captured and hosted evidence
 
-Captured verification authenticates complete baseline and subject runs, normalized
-request, policy and signer against caller-owned pins. It pairs unique IDs and
-checks retained case facts, then recomputes deterministic metrics or aggregates
-recorded scores. Approved externally assigned scores remain source judgments;
-they are not replayable bounded judge trials merely because their provenance is
-pinned. Missing metric facts produce insufficient evidence rather than a
-favorable subset result.
+The verifier checks both complete runs, normalized request, policy and
+signer against independent inputs. It pairs unique IDs and checks the
+retained case facts. Deterministic metrics are recomputed. For `recorded`
+metrics, the verifier checks provenance and aggregates the supplied scores.
+A missing required fact can leave insufficient evidence. Do not discard
+cases to obtain a favorable subset.
 
-For hosted captures, the service descriptor binds declared configuration and an
-observation window. Its digest is not a weight digest, execution attestation or
-guarantee about later requests. Collection, scheduling, credential custody and
-provider data-handling controls belong to the caller's capture environment.
-Verification operates offline without service credentials.
+A hosted run's service identity covers a declared configuration and
+observation window. It cannot identify hidden model weights, attest
+execution or predict later behavior. The caller controls collection,
+scheduling, credentials and data handling. Verification operates offline.
 
 ## Bounded judge collection
 
-Selecting `judge` adds a measurement source to the evaluation transaction.
-Native requests freeze authenticated runtime answers; captured requests retain
-the evaluator's supplied-answer provenance. Both can collect bounded ratings,
-and captured or frozen-answer requests can import retained calls. Native
-`execution.mode: import` imports provider answer evidence before judge collection. Verification
-and reporting replay those measurements offline.
+The built-in `judge` scorer uses frozen answers. Native requests generate
+or import provider answers before collecting ratings. Captured requests
+keep the supplied answer provenance. Captured and frozen-answer requests
+can import retained calls. Verification replays the measurements offline.
 
-The plan binds the original task text, frozen answers, rubric, judge configuration,
-reference mode, declared unit grouping and repetition schedule. Independence
-between units is a statistical assumption; replay cannot establish it from
-recorded scores. Retained attempts and call, token, cost, timeout and storage
-limits constrain collection. They do not
-prove that a compromised operator or provider supplied truthful measurements,
-that the rubric reflects user needs, or that the judge agrees with independent
-reference labels.
+The plan binds task text, answers, rubric, judge settings, reference mode,
+unit grouping and repetitions. Replay cannot establish statistical
+independence, judge accuracy or rubric suitability. Call, token, cost,
+timeout and storage limits constrain collection. Reservations alone cannot
+establish actual usage or charges.
 
-Task text and answers remain untrusted content inside the judge prompt. Explicit
-rendering and digest checks expose changed inputs; they do not eliminate prompt
-injection or semantic bias in a judge model. Optional per-case references are
-sent to the judge only under the declared mode and never added to the evaluated
-model's input. Protect sensitive task, answer and reference content before
-authorizing external collection, and keep provider credentials out of plans,
-evidence and reports. The collector executes within the caller's trust boundary.
+Treat task text and answers as untrusted prompt content. A matching digest
+does not prevent prompt injection or judge bias. Per-case references go to
+the judge only under the selected mode. They are kept out of the evaluated
+model's input. Review sensitive content before collection and keep provider
+credentials out of plans, evidence and reports.
 
-The [judge contract](../reference/judge-measurements.md) specifies its independent
-recipient policy, receipt and analysis checks. A generic external scalar rating
-does not supply the retained requests, responses and trial identities needed
-by that contract.
+A scalar score cannot reconstruct the retained requests, responses and
+trial identities required by the [judge contract](../reference/judge-measurements.md).
+For a [combined evidence set](../reference/evidence-sets.md), check both
+members against the same complete runs and original cases. The composite
+result is unsigned. Reverify both members before relying on it.
 
 ## Data flow across trust boundaries<span id="trust-boundary-data-flow"></span>
 
-For native pack-v1 evidence, the critical transitions are:
+[![The evaluator signs the native evidence manifest. The verifier checks it against independent inputs and signs a separate receipt that can record a rejection.](../assets/evidence-signer-verifier-trust.svg)](../assets/evidence-signer-verifier-trust.svg)
 
-```text
-host CLI -> separately pinned per-side OCI workers -> paired records -> host-signed pack
-signed pack + independent anchors -> verifier replay -> signed receipt
-signed receipt + bound evidence -> DSSE envelope -> recipient verifier + exact subject + current policy
-signed pack -> authenticated renderer -> console/HTML
-```
-
-At the first transition, the host prepares the canonical schedule and launches
-one worker for each side with network disabled, reduced privileges, a read-only
-container root, read-only job and model material, and an isolated writable
-output. The evidence-signing key remains host-side; workers never receive it.
-The host validates both closed outputs before it creates and signs the pack.
-Workers sharing a generic or identical CUDA selection run sequentially; workers
-on distinct explicit CUDA indexes may run in parallel. Model and
-runtime-integration code can still affect reported facts. At the second, the
-verifier treats every pack byte as hostile and must keep policy, artifact,
-schedule, runtime, and signer anchor sources outside the pack. At the third,
-the recipient authenticates both signer roles from separate registries, checks
-the exact subject, applies independent envelope and evidence freshness, and
-evaluates its current policy. At the fourth, presentation is read-only and
-carries no acceptance authority. The
-[evidence signer/verifier diagram](../assets/evidence-signer-verifier-trust.svg) shows the
-separate signing boundaries.
+1. **Evaluate.** For a host-orchestrated native run, the host prepares the
+   schedule. Each side runs in a separately pinned offline worker with
+   reduced privileges, read-only inputs and an isolated output directory.
+   The host validates both outputs and keeps the signing key outside the
+   workers. A separate [inline local judge](../reference/judge-measurements.md#native-local-judge-collection)
+   runs all three roles in one container that can read its mounted key.
+2. **Verify.** The verifier treats the pack as untrusted and checks it
+   against independent inputs. Its signature records the result, including
+   a possible rejection.
+3. **Review a portable attestation.** The recipient checks both signers,
+   the exact subject and current policy, including freshness.
+4. **Report.** A rendered view can help explain a decision. It cannot
+   authorize one.
 
 ## Key attack scenarios
 
@@ -193,13 +161,10 @@ provider observations, reports, and a runtime digest without running the model,
 then signs the pack. Internal replay can pass because every submitted binding
 agrees.
 
-**What helps:** independent evidence-signer authorization prevents an arbitrary
-key from being accepted; external artifact, schedule, and runtime digests keep
-the pack from choosing different declared inputs; an independent rerun or
-measured-execution attestation can test the execution claim.
-
-**What does not help:** checksums, an evidence signature, and digest agreement do
-not prove execution or measurement truth.
+Pinning the signer excludes arbitrary keys. Independent artifact, schedule
+and runtime digests limit which inputs the pack can claim. Neither control
+proves execution. Test that claim with an independent rerun or external
+execution attestation.
 
 ### Biased schedule or run selection
 
@@ -207,50 +172,43 @@ An evidence signer selects favorable records, expected outputs, baseline, subjec
 build, seed, or run after observing results. Exact pairing and deterministic
 replay still pass.
 
-**Mitigation:** approve and retain the schedule digest, policy, artifacts, run
-selection rule, and stopping rule before subject results are visible. Review
-failed and superseded attempts according to the decision process. Use a held-
-out or independently selected schedule where appropriate.
+Approve the schedule digest, policy, artifacts, run-selection rules and
+stopping rule before seeing results. Retain failed and superseded attempts.
+Use an independently selected or held-out schedule when appropriate.
 
 ### Circular trust anchors
 
-A decision owner copies the expected evidence-signer fingerprint, policy,
-artifact identities, schedule digest, runtime digest, or GGUF request digest from the pack and
-passes those values to `verify`. Verification can establish internal
-consistency but not independent acceptance.
+A decision owner copies the signer fingerprint, policy, artifact identities,
+schedule, runtime or GGUF request digest from the pack and passes it to
+`verify`. A match establishes only that the pack is internally consistent.
 
-**Mitigation:** obtain all anchors from authorized configuration or another
-independent channel. Compare the signed receipt with that source before acting.
-For GGUF, approve the execution-free preflight request digest before evaluation;
-the verifier uses it to reject substituted llama.cpp backend, artifact, or
-execution settings even when the submitted bundle is internally consistent.
+Obtain anchors from authorized configuration or another independent
+channel. Compare the signed receipt with that source. For GGUF, review
+and approve the preflight request digest before evaluation. This lets the
+verifier detect changes to the bound backend, artifact or execution
+settings even if the submitted bundle is internally consistent.
 
 ### Compromised verifier
 
 A compromised verifier can sign a misleading receipt or use unauthorized
-anchors. Receipt verifiers that trust only the embedded verifier key may accept it.
+anchors. A consumer who trusts only the embedded key may accept it.
 
-**Mitigation:** pin the expected verifier fingerprint and identity outside the
-receipt, protect verifier keys separately from evidence-signing keys, and retain the
-policy, artifact, schedule, and runtime sources used for the decision. Receipt
-verification must use those external expectations.
+Pin the verifier identity and fingerprint outside the receipt. Separate
+the two private keys and retain the independent policy, artifact, schedule,
+request and runtime approvals. If the expected verifier is compromised,
+require independent review before relying on its prior decisions.
 
 ### Key compromise and replayed history
 
-An attacker obtains an authorized evidence signer or verifier private key and signs
-new material. Cryptographic verification succeeds until receipt verifiers learn that
-the key is no longer authorized.
+A stolen key can produce a valid signature. Revocation withdraws authority
+without changing whether the signature verifies. InvarLock supplies neither
+trusted time nor a revocation lookup.
 
-**Mitigation:** maintain activation, expiry, and revocation records; timestamp
-or log approval events in a trusted system; rotate keys with explicit
-predecessor/successor records; and preserve the decision-time authorization
-state. InvarLock does not provide trusted time or revocation lookup.
-
-After compromise, identify every bundle or receipt signed during the exposure
-window, suspend reliance, re-verify source evidence, and reissue receipts under
-a newly selected verifier key where appropriate. Re-signing fabricated
-evidence does not repair it; obtain new evidence from a trusted evaluation
-environment.
+Record activation, expiry, revocation and rotation history. Log approval
+events independently. Identify every potentially affected pack or receipt,
+suspend reliance and recheck the source evidence. Reissue receipts only
+after independent validation. Replace fabricated records with fresh
+evidence from a trusted evaluation environment.
 
 ### An authorized envelope carries an untrusted receipt<span id="trusted-transport-signer-substitutes-technical-authority"></span>
 
@@ -259,7 +217,7 @@ technical verifier and supplies that verifier's embedded public key. The outer
 DSSE signature is valid, but it does not authorize the inner technical
 decision.
 
-**Mitigation:** maintain separate recipient-controlled envelope-signer and
+Maintain separate recipient-controlled envelope-signer and
 receipt-verifier registries. Acceptance verification authenticates the inner
 receipt and requires exactly one active receipt-verifier record matching both
 identity and fingerprint. Embedded key material alone is not a trust anchor.
@@ -270,7 +228,7 @@ An envelope signer places an old or undated receipt in a newly issued envelope
 and attempts to satisfy a current freshness policy using only the envelope
 time.
 
-**Mitigation:** constrain envelope age and receipt-authenticated evidence age
+Constrain envelope age and receipt-authenticated evidence age
 independently. A missing receipt issuance time rejects whenever evidence age is
 bounded. Wrapper-supplied evaluation context cannot substitute for an
 authenticated receipt timestamp.
@@ -280,49 +238,39 @@ authenticated receipt timestamp.
 A submitter provides oversized, deeply nested, symlinked, sparse, or malformed
 material to consume verifier resources or escape the pack boundary.
 
-**Mitigation:** contract size/count limits, strict JSON/YAML decoding, regular-
-file requirements, path normalization, symlink rejection, exact inventory,
-and bounded reads. Run verification with operating-system resource limits when
-processing adversarial input; parser checks do not replace process isolation.
+The verifier applies contract size and count limits, strict parsing,
+regular-file and path checks, symlink rejection, exact inventory checks
+and bounded reads. Isolate the verification process and apply host resource
+limits for untrusted input.
 
 ## Security boundaries
 
 ### Enforced by the engine
 
-- strict, versioned and bounded request/evidence/provider documents;
-- root-confined and no-follow request paths;
-- authenticated file inventory and canonical encodings;
-- Ed25519 evidence signature with caller-pinned fingerprint;
-- exact provider, artifact, schedule, runtime, and record cross-bindings;
-- verifier-owned deterministic metric or explicitly authorized scorer replay
-  and policy arithmetic; and
-- an external Ed25519 receipt binding independent anchors and verdict;
-- an authenticated DSSE acceptance envelope that independently verifies the
-  embedded receipt, exact subject, both signer roles, and current recipient
-  policy; and
-- exact historical receipt-byte preservation plus separate envelope and
-  receipt-authenticated evidence freshness.
+- Versioned, bounded inputs and restricted request paths.
+- For signed native packs, authenticated inventory, canonical encodings,
+  pinned signer, provider and input bindings, score replay and policy
+  arithmetic.
+- For signed native verification receipts, bindings between the verifier,
+  independent anchors, manifest and decision.
+- For portable acceptance, preservation of the original receipt bytes,
+  authentication of both signer roles, exact subject checks and separate
+  freshness requirements.
 
 ### Required from the deployment
 
-- protected and separately authorized evidence-signing and verifier keys;
-- independently maintained, duplicate-free envelope-signer and
-  receipt-verifier registries for portable acceptance;
-- independently distributed policy, artifact, schedule, runtime,
-  evidence-signer, and verifier anchors;
-- immutable artifact and runtime acquisition;
-- trusted host, container engine, dependencies, drivers, provider code, and any
-  authorized scorer implementation;
-- representative schedule and run-selection governance;
-- external execution attestation or independent rerun when required; and
-- retention, revocation, and incident-response procedures.
+- Protect each signing key and distribute independent trust inputs.
+  Maintain the two recipient registries for portable acceptance.
+- Acquire immutable artifacts and images. Protect the host, engine,
+  dependencies, drivers, providers and authorized extension code.
+- Review schedule and run selection, obtain execution attestation or
+  independent reruns where needed, and maintain retention, revocation and
+  response procedures.
 
-The acceptance envelope is standards-shaped in-toto/DSSE transport. The
-maintained interoperability example separately authenticates the envelope and
-embedded receipt before OPA/Rego or CUE evaluates recipient policy over the
-authenticated projection. It does not imply that arbitrary policy-engine
-configurations perform signature verification, full evidence replay, or safe
-acceptance without equivalent validation.
+The [policy-engine example](../reference/policy-engine-interop.md)
+authenticates the envelope and receipt before passing selected fields to
+OPA/Rego or CUE. A custom integration must also authenticate its inputs
+and account for any recipient checks it omits.
 
 ## Risks in client reports<span id="client-report-boundary"></span>
 
@@ -331,42 +279,41 @@ A byline, an opaque attachment or a key in the package cannot authorize
 acceptance. A summary PDF omits the replay records. Send its companion
 package when the recipient needs to verify the evidence.
 
-Review sensitive inputs and outputs before sharing full evidence. Renderer
-and delivery hashes identify bytes. They are unsigned and grant no authority.
+Check the original evidence and exports for sensitive prompts, answers,
+IDs and labels before sharing. Hiding answers in a brief does not remove
+the full evidence from the client package. Case filters leave the complete
+`--insights` export unchanged. Renderer and delivery hashes identify
+bytes and carry no signing authority.
 
 ## Respond to verification failures<span id="verification-failure-handling"></span>
 
-Do not make a verifier error disappear by deleting files, relaxing signer
-pins, substituting the embedded policy, or changing runtime expectations. Use
-this triage order:
+1. Preserve the original evidence, command output and any receipt.
+2. Separate a completed policy rejection from an input, integrity,
+   authorization, binding or replay error.
+3. Check whether transport, configuration or the source transaction
+   caused the problem. Keep independent pins and policy intact.
+4. Restore an unmodified copy if transport failed. Create new evidence
+   if the signed material or evaluation inputs must change.
 
-1. preserve the original evidence and command output;
-2. classify format/integrity, authentication, binding, replay, or policy
-   failure;
-3. determine whether the source transaction is invalid or infrastructure
-   transport failed;
-4. fix the evaluation or transport cause; and
-5. create new evidence when any signed byte or evaluation input changes.
-
-A valid policy failure is evidence of nonacceptance, not an infrastructure
-error. An invalid bundle is no accepted evidence, not proof that the subject
-failed the metric.
+A verified rejection records a decision against the candidate. An invalid
+pack leaves the metric outcome unverified. See the
+[verification failure lab](../user-guide/verification-failure-lab.md)
+for examples of both outcomes.
 
 ## What the verifier cannot establish<span id="explicit-non-goals"></span>
 
-InvarLock does not claim to:
+A successful verification leaves these questions open.
 
-- prove that a model or runtime actually executed;
-- verify semantic truth of provider measurements;
-- establish population performance, confidence, or statistical power;
-- detect every malicious checkpoint, dependency, backend, or native library;
-- validate model safety, alignment, fairness, privacy, robustness, or content;
-- authorize deployment or replace domain-specific review;
-- secure a host, container engine, kernel, accelerator, or multi-tenant system;
-- issue or revoke identities and keys;
-- guarantee that arbitrary external CUE, Open Policy Agent, or other policy-engine
-  integrations authenticate or evaluate the acceptance envelope correctly; or
-- establish the baseline as correct or trustworthy.
+- Did the declared model and runtime actually execute, and were the
+  supplied measurements truthful?
+- Was the baseline appropriate? Does the schedule support the intended
+  population inference and statistical power?
+- Are the checkpoint, dependencies, native libraries, host, engine and
+  accelerator trustworthy?
+- Have safety, alignment, fairness, privacy, robustness and content risks
+  been addressed for this deployment?
+- Who authorizes deployment, manages identities and keys, and validates
+  external policy-engine integrations?
 
 See [Security practices](best-practices.md) for operating guidance and the
 [acceptance checklist](../assurance/acceptance-checklist.md) for one evidence

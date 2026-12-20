@@ -11,42 +11,32 @@
 > **Use this page when:** Connecting an external policy engine to an
 > authenticated acceptance envelope.
 
-The maintained policy-engine example demonstrates signature verification and a
-bounded set of recipient-policy checks without an InvarLock service or
-policy-engine plugin. It is not the full recipient-acceptance verifier.
+The example pairs standalone signature verification with selected policy
+checks in Open Policy Agent (OPA) and CUE. It runs without an InvarLock
+service or policy-engine plugin. For a complete recipient decision, use
+the [acceptance-attestation verifier](acceptance-attestations.md).
 
 ## Data flow
 
-```text
-acceptance.dsse.json + envelope-signer public key
-recipient policy + expected subject name/digest + evaluation time
-                  |
-                  v
-standalone DSSE and receipt verification
-                  |
-                  v
-invarlock/acceptance-policy-input-v1
-                  |
-                  +----> OPA/Rego decision
-                  |
-                  +----> CUE validation
-```
+| Step | Inputs | Result |
+| --- | --- | --- |
+| Verify signatures | DSSE envelope and an independently trusted envelope key | The standalone verifier checks the envelope and embedded receipt. |
+| Prepare policy input | Verified statement, recipient policy, approved subject name and digest, recipient clock | The converter writes `invarlock/acceptance-policy-input-v1`. |
+| Apply policy | The same protected input for each engine | OPA returns a decision and reasons. CUE checks constraints. |
 
-The standalone verifier checks:
+The standalone verifier checks the DSSE structure and payload type, key ID,
+public-key fingerprint and Ed25519 signature. It also checks the embedded
+receipt digest, signature and verifier identity. The verdict and signer
+fields must agree with their signed sources.
 
-- strict envelope structure and canonical Statement and embedded receipt
-  representations;
-- the DSSE payload type, key ID, Ed25519 signature, and public-key
-  fingerprint;
-- the embedded receipt digest, public key, Ed25519 signature, verifier
-  identity, and fingerprint; and
-- agreement among the signed receipt verdict, predicate verdict, and signed
-  signer projections.
+The example requires canonical JSON for both the Statement and the supplied
+receipt file. The full verifier can also accept other valid formatting of
+the original receipt file when its exact bytes and parsed content agree.
 
 OPA and CUE then enforce the expected predicate type and subject, allowed
 InvarLock release contract, an active matching envelope signer and receipt
 verifier, envelope freshness, and required technical verdict. Only native
-receipt v1/v2 formats are supported; captured and judge receipts are not.
+receipts v1 and v2 are supported.
 
 ## Convert and evaluate an envelope
 
@@ -75,17 +65,18 @@ cue vet examples/policy-engine-interop/policy/acceptance.cue policy-input.json
 
 Continue to policy evaluation only if conversion succeeds, and protect the
 generated input from modification before consumption. OPA returns an `allow`
-boolean and reason codes; a successful `opa eval` exit alone does not mean
-`allow: true`. CUE exits successfully when the input satisfies the example's
-constraints. Neither result establishes checks outside this example's scope.
+boolean and reason codes. Check that `allow` is `true` even when
+`opa eval` exits successfully. CUE exits successfully when the input
+satisfies the example's constraints. Neither result establishes checks
+outside this example's scope.
 
 ## Conformance fixtures
 
 The committed corpus covers positive, policy-rejected, tampered-subject,
 untrusted-signer, stale-envelope, and unsupported-contract inputs. The fixture
-named `stale-evidence` changes envelope age, not receipt-authenticated evidence
-age. OPA returns an explicit allow/deny decision with reason codes. CUE treats
-the same positive input as valid and rejects all five negative inputs.
+named `stale-evidence` changes only the envelope age. OPA returns an
+explicit decision with reason codes. CUE accepts the same positive input
+and rejects all five negative inputs.
 
 ```bash
 make acceptance-policy-interop
@@ -98,16 +89,15 @@ for pinned installation commands.
 
 ## What the example verifies<span id="assurance-boundary"></span>
 
-Rego and CUE evaluate an authenticated projection; they do not themselves
-perform raw Ed25519 verification. This division is explicit in the example and
-its tests. The verifier is a local reference executable, not an InvarLock
-service or hidden plugin.
+Rego and CUE evaluate an authenticated projection. They do not themselves
+perform raw Ed25519 verification. Keep the converter and its output under
+the recipient's control.
 
 The example does not enforce every field of the full recipient policy. It omits
 receipt-authenticated evidence age, clock-skew allowance, the receipt trust-profile
 pin, countersigning restrictions, and duplicate-free, exactly-one signer lookup.
-Its receipt-to-predicate checks cover verdict and signer projections, not all
-artifact, schedule, policy and contract bindings checked by the full verifier.
+It compares the verdict and signer fields between receipt and predicate.
+The full verifier also checks artifact, schedule, policy and contract bindings.
 Passing the example therefore does not establish full recipient acceptance.
 
 Use the [acceptance-attestation verifier](acceptance-attestations.md) for the
