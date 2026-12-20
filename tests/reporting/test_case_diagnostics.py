@@ -1,5 +1,6 @@
 """Diagnostic observations belong to the presentation, never to the decision."""
 
+import json
 from pathlib import Path
 from xml.etree.ElementTree import fromstring
 
@@ -40,14 +41,31 @@ def test_diagnostics_reach_plain_cli_html_and_markdown(tmp_path: Path):
     root = tmp_path / "evidence"
     write_snapshot(root, pack)
     html, md, xml = (tmp_path / f"report.{ext}" for ext in ("html", "md", "xml"))
+    data = tmp_path / "insights.json"
     args = ["report", str(root)]
     runner = CliRunner()
     plain = runner.invoke(app, args)
     generated = runner.invoke(
-        app, [*args, "--html", str(html), "--markdown", str(md), "--junit", str(xml)]
+        app,
+        [
+            *args,
+            "--html",
+            str(html),
+            "--markdown",
+            str(md),
+            "--junit",
+            str(xml),
+            "--insights",
+            str(data),
+        ],
     )
     assert plain.exit_code == generated.exit_code == 0, plain.output
     assert int(fromstring(xml.read_bytes()).get("failures")) == 0
+    resources = json.loads(data.read_bytes())["resources"]
+    assert {r["name"]: r["unit"] for r in resources} == {
+        "Latency": "ms",
+        "P95 latency": "ms",
+    }
     for content in (plain.output, html.read_text(), md.read_text()):
         text = " ".join(content.split())
         for expected in (
@@ -297,7 +315,10 @@ def test_above_average_group_does_not_display_as_a_tie():
 
 
 def test_all_losses_keep_an_exact_upper_reference_bound():
+    from invarlock.report_analysis import rate_range
+    from invarlock.report_data import insights
     from invarlock.report_insights import review_cases, scored_case
+    from invarlock.report_presentation import MetricView, ReportView
 
     rows = [scored_case(str(i), 1, int(i >= 29), True) for i in range(60)]
     metadata = {
@@ -305,6 +326,13 @@ def test_all_losses_keep_an_exact_upper_reference_bound():
     }
     review = review_cases(rows, metadata=metadata, limit=1)
     assert "95% reference range 88.3%–100.0%" in review.findings[0]
+    metric = MetricView(
+        "Quality", "all", "pass", "1", "0.52", "-0.48", "60", "", cases=review
+    )
+    view = ReportView("Title", "Family", "pass", "", (metric,), ())
+    (group,) = insights(view)["metrics"][0]["groups"]
+    assert group["wilson_95"][1] == 1.0
+    assert rate_range(0, 29)[0] == 0.0
 
 
 def test_source_sensitivity_distinguishes_rates_but_preserves_true_ties():
@@ -336,6 +364,27 @@ def test_failure_concentration_reserves_endpoints_for_exact_counts():
         (note,) = concentration(tuple(rows))
         assert f"{count:,} of 4,001 regressions ({share})" in note.text
         assert note.members == tuple(range(count))
+
+
+def test_display_precision_preserves_float_ties_and_separates_neighbors():
+    import math
+
+    from invarlock.report_distributions import display_precision
+
+    assert display_precision(0.25, 0.5, 1, digits=4) == 4
+    assert display_precision(1, math.nextafter(1.0, 2.0)) == 17
+    assert display_precision(2**53, 2**53 + 1) == 5
+    assert display_precision(float("nan"), float("nan"), 0.5) == 5
+
+
+def test_latency_quantiles_share_enough_digits_to_distinguish_every_rank():
+    from invarlock.report_distributions import distribution
+
+    changes = {str(i): 1.000001 + i * 1e-6 for i in range(21)}
+    summary = distribution(changes, "ms", latency=True).summary
+    assert "median +1.000011 ms" in summary
+    assert "middle 50% from +1.000006 ms to +1.000016 ms" in summary
+    assert "5th to 95th percentile of changes +1.000002 ms to +1.00002 ms" in summary
 
 
 def test_distributions_are_paired_and_robust_to_zero_spread():

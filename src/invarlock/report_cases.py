@@ -17,6 +17,7 @@ from invarlock.report_insights import (
     Case,
     evidence_gaps,
     review_cases,
+    score_outcome,
     scored_case,
 )
 from invarlock.report_outputs import compare_outputs
@@ -140,6 +141,9 @@ def with_match_changes(
     )
 
 
+_ROUNDED_TIE = "The retained scores round to the same 64-bit floating-point value"
+
+
 def captured_case_readings(
     inputs: dict[str, dict[str, Any]],
     comparison: dict[str, Any],
@@ -159,6 +163,7 @@ def captured_case_readings(
     for metric in inputs["policy"]["metrics"]:
         recorded = metric["kind"] == "recorded"
         score_key = metric.get("score_key")
+        higher = metric.get("direction") == "higher"
         missing_ids = set(overall[metric["name"]])
         likelihood = metric["kind"] == "normalized_nll_per_utf8_byte"
         categories = (
@@ -177,13 +182,14 @@ def captured_case_readings(
             elif likelihood:
                 category = "paired likelihoods"
             elif recorded:
-                old, new = left["scores"][score_key], right["scores"][score_key]
-                if old == new:
-                    category = "unchanged"
-                elif (new > old) == (metric["direction"] == "higher"):
-                    category = "improved"
-                else:
-                    category = "regressed"
+                # Match the binary64 scores used for the comparison and preview.
+                old = finite_float(left["scores"][score_key])
+                new = finite_float(right["scores"][score_key])
+                category = (
+                    "missing"
+                    if old is None or new is None
+                    else score_outcome(old, new, higher).lower()
+                )
             else:
                 category = (
                     "unchanged"
@@ -228,6 +234,8 @@ def captured_case_readings(
                 old = baseline[key]["scores"][score_key]
                 new = candidate[key]["scores"][score_key]
                 detail = f"retained baseline score {old}; retained candidate score {new} {metric['unit']}"
+                if category == "unchanged" and old != new:
+                    detail += ". " + _ROUNDED_TIE
             else:
                 detail = "retained output comparison only; task-score direction is not inferred"
             rows.append((label, f"Record ID {key}: {detail}."))
@@ -452,13 +460,11 @@ def _captured_cases(
             rows.append(Case(key, "Missing", "—", "—"))
         elif kind == "recorded":
             score = policy["score_key"]
-            row = scored_case(
-                key,
-                finite_float(a["scores"].get(score)),
-                finite_float(b["scores"].get(score)),
-                higher,
-            )
-            if row.outcome == "Regressed":
+            old, new = a["scores"].get(score), b["scores"].get(score)
+            row = scored_case(key, finite_float(old), finite_float(new), higher)
+            if row.outcome == "Unchanged" and old != new:
+                row = row._replace(detail=_ROUNDED_TIE)
+            elif row.outcome == "Regressed":
                 row = row._replace(
                     detail=_output_case(key, a.get("output"), b.get("output")).detail
                 )

@@ -19,7 +19,12 @@ from invarlock.report_analysis import (
     repeatability,
     source_findings,
 )
-from invarlock.report_distributions import Distribution, distribution, percentages
+from invarlock.report_distributions import (
+    Distribution,
+    distribution,
+    paired_numbers,
+    percentages,
+)
 from invarlock.report_outputs import OutputDiff, repeated_changes
 from invarlock.report_resources import Resource
 
@@ -101,13 +106,18 @@ class CaseReview:
         for g in self.concentrations:
             group, overall = percentages(g.lost / g.n, self.overall_rate, digits=2)
             low, high = rate_range(g.lost, g.n)
-            # With all losses the Wilson upper endpoint is exactly one.
-            lower, upper = percentages(low, 1.0 if g.lost == g.n else high)
+            lower, upper = percentages(low, high)
             findings.append(
                 f"{g.rank} · {g.description} ({group} vs {overall} overall) "
                 f"· 95% reference range {lower}–{upper}"
             )
         return tuple(findings)
+
+
+def score_outcome(before: float, after: float, higher: bool) -> str:
+    if before == after:
+        return "Unchanged"
+    return "Improved" if (after > before) == higher else "Regressed"
 
 
 def scored_case(
@@ -120,16 +130,8 @@ def scored_case(
 ) -> Case:
     if before is None or after is None:
         return Case(key, "Missing", "—", "—", detail)
-    outcome = (
-        "Unchanged"
-        if before == after
-        else "Improved"
-        if (after > before) == higher
-        else "Regressed"
-    )
-    a, b = f"{before:.5g}", f"{after:.5g}"
-    if a == b and before != after:
-        a, b = str(before), str(after)
+    outcome = score_outcome(before, after, higher)
+    a, b = paired_numbers(before, after)
     return Case(key, outcome, a, b, detail, after - before)
 
 
@@ -514,8 +516,9 @@ def evidence_gaps(
         and width > maximum
         and math.isfinite(width)
     ):
+        observed, limit = paired_numbers(width, maximum)
         advice.append(
-            f"Interval width {width:.5g} {unit} exceeds {maximum:.5g} {unit}. Plan a wider sample of independent cases. The required count depends on their variation."
+            f"Interval width {observed} {unit} exceeds {limit} {unit}. Plan a wider sample of independent cases. The required count depends on their variation."
         )
     return tuple(advice)
 

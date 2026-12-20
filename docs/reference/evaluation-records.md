@@ -405,6 +405,13 @@ unpaired Unicode surrogate such as `"\ud83d"`, the answer scores 0.5 for
 those two fields. A missing answer field also earns no credit for that
 field. If the answer cannot be parsed as JSON, it scores zero overall.
 
+**Verifier compatibility.** InvarLock v0.17.6 cannot replay the
+`json_fields` example with the unpaired surrogate above. `verify` exits
+`2` (`verification_internal_error`) without an integrity result, policy
+verdict or receipt. Upgrade the verifier and rerun `verify` on the unchanged
+pack with the original trust inputs and a new receipt path. Authenticating
+an existing receipt does not repeat scoring.
+
 Supply valid JSON references with every selected field present and encodable
 as UTF-8. Check references before evaluation. When a field is absent from the
 answer, the scorer skips the value comparison and can leave an encoding

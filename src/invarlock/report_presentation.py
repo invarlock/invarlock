@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from html import escape as html_escape
 from typing import Any, Literal
 
+from invarlock.report_distributions import display_precision
 from invarlock.report_insights import CaseReview
 from invarlock.report_resources import Resource
 
@@ -231,8 +232,12 @@ class IntervalView:
     basis: tuple[str, ...] = ()
 
     def display(self, value: float, *, signed: bool = False) -> str:
-        """Keep a non-neutral ratio distinct from the no-change marker."""
-        return number(value, signed=signed, distinct_from=self.neutral)
+        """Distinguish the bounds and policy markers without magnifying resampling noise."""
+        bounds = (self.lower, self.upper)
+        compared = bounds if value in bounds else (value,)
+        points = (*compared, self.threshold, self.neutral)
+        digits = display_precision(*(v for v in points if v is not None), digits=4)
+        return number(value, signed=signed, digits=digits)
 
 
 def display_label(value: str) -> str:
@@ -279,6 +284,25 @@ class ScoreView:
     baseline: float | None
     candidate: float | None
     direction: str
+
+    def labels(
+        self, unit: str, *, percentage: bool = False, limits: tuple[float, ...] = ()
+    ) -> tuple[str, str]:
+        """Keep scores distinct from each other, policy limits and a perfect score."""
+        scale = 100 if percentage else 1
+        values = (self.baseline, self.candidate, *limits)
+        points = [v * scale for v in values if v is not None]
+        if self.kind in {"accuracy", "rubric"} or percentage:
+            points.append(scale)
+        digits = display_precision(*points, digits=4)
+        suffix = "%" if percentage else " " + unit
+
+        def label(value: float | None) -> str:
+            if value is None:
+                return "Unavailable"
+            return number(value * scale, digits=digits) + suffix
+
+        return label(self.baseline), label(self.candidate)
 
 
 @dataclass(frozen=True)
@@ -525,10 +549,14 @@ def _tone(value: str) -> str:
 
 
 def number(
-    value: float, *, signed: bool = False, distinct_from: float | None = None
+    value: float,
+    *,
+    signed: bool = False,
+    distinct_from: float | None = None,
+    digits: int = 4,
 ) -> str:
     """Use more digits when rounding would make distinct values look equal."""
-    spec = "+.4g" if signed and value != 0 else ".4g"
+    spec = f"+.{digits}g" if signed and value != 0 else f".{digits}g"
     text = format(value, spec)
     if (
         distinct_from is not None
@@ -919,7 +947,11 @@ def _boundary_html(
         label = interval.label.replace(
             "paired-schedule ratio resampling interval", "paired resampling interval"
         )
-        caption = f"{label} for loss change · {(interval.lower - 1) * 100:+.4g}% to {(interval.upper - 1) * 100:+.4g}%"
+        lower, upper = (interval.lower - 1) * 100, (interval.upper - 1) * 100
+        digits = display_precision(lower, upper, digits=4)
+        caption = (
+            f"{label} for loss change · {lower:+.{digits}g}% to {upper:+.{digits}g}%"
+        )
     opening = (
         f"{figure}<figcaption><strong>{boundary_reading(metric)}</strong>"
         f"<span>{escape(caption)}</span></figcaption>"

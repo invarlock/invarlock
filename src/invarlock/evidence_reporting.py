@@ -1290,8 +1290,18 @@ def _report_view(
         notes.append(
             "Authenticated observations are supplementary; the paired metric and policy remain the complete acceptance calculation."
         )
-    value_scale = 100 if exact else 1
-    suffix = "%" if exact else " nats / byte" if ratio else " score"
+    scores = ScoreView(
+        "accuracy" if exact else "loss" if ratio else "score",
+        report["baseline"]["mean_score"],
+        report["subject"]["mean_score"],
+        "lower" if ratio else "higher",
+    )
+    accuracy = report.get("side_accuracy")
+    baseline, candidate = scores.labels(
+        "nats / byte" if ratio else "score",
+        percentage=exact,
+        limits=(accuracy["minimum"],) if accuracy else (),
+    )
     paired = report.get("paired_binary") if exact else None
     baseline_matches = (
         paired["both_pass"] + paired["baseline_pass_subject_fail"] if paired else None
@@ -1332,24 +1342,11 @@ def _report_view(
         else "absent",
         evidence_source="reports/evaluation.report.json#",
         name=names.get(report["metric"], report["metric"]),
-        scores=ScoreView(
-            "accuracy" if exact else "loss" if ratio else "score",
-            report["baseline"]["mean_score"],
-            report["subject"]["mean_score"],
-            "lower" if ratio else "higher",
-        ),
+        scores=scores,
         scope="All paired records",
         decision=report["verdict"],
-        baseline=number(
-            report["baseline"]["mean_score"] * value_scale,
-            distinct_from=report["subject"]["mean_score"] if ratio else None,
-        )
-        + suffix,
-        candidate=number(
-            report["subject"]["mean_score"] * value_scale,
-            distinct_from=report["baseline"]["mean_score"] if ratio else None,
-        )
-        + suffix,
+        baseline=baseline,
+        candidate=candidate,
         change=number(
             comparison["value"], signed=not ratio, distinct_from=1 if ratio else None
         )

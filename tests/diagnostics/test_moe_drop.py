@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 import pytest
 
@@ -58,6 +60,54 @@ def test_all_kept_or_multiple_drops():
     z = moe_drop_observation([[0.2, 0.3]], [[0, 0]], expert_output_l2=[[10, 10]])
     assert z["lost_gate_mass"]["last"] == 0.5
     assert z["weighted_output_l2"]["mean"] == 5
+
+
+def test_weighted_drops_round_after_summing_across_slots_and_tokens():
+    tiny = math.ulp(0.0)
+    with np.errstate(all="raise"):
+        settings = np.geterr()
+        result = moe_drop_observation(
+            [[0.25] * 4, [0.25, 0.25, 0.5, 1.0]],
+            np.zeros((2, 4)),
+            expert_output_l2=np.full((2, 4), tiny),
+        )
+        assert np.geterr() == settings
+    assert result["weighted_output_l2"] == {
+        "total": 3 * tiny,
+        "mean": 2 * tiny,
+        "maximum": 2 * tiny,
+        "last": 2 * tiny,
+    }
+
+
+def test_weighted_drop_total_keeps_subnormal_contributions_from_separate_tokens():
+    tiny = math.ulp(0.0)
+    # A large retained expert must contribute nothing, even on the exact path.
+    result = moe_drop_observation(
+        [[0.25, 0.75]] * 4,
+        [[0, 0.75]] * 4,
+        expert_output_l2=[[tiny, 1e308]] * 4,
+    )
+    assert result["weighted_output_l2"] == {
+        "total": tiny,
+        "mean": 0.0,
+        "maximum": 0.0,
+        "last": 0.0,
+    }
+
+
+def test_weighted_drop_underflow_does_not_hide_an_overflowing_total():
+    upper = np.finfo(float).max
+    # The small additions round away separately but add up to half a step.
+    with (
+        np.errstate(all="raise"),
+        pytest.raises(DiagnosticInputError, match="drop total"),
+    ):
+        moe_drop_observation(
+            [[1, 1, 1, 0.25]],
+            [[0, 0, 0, 0]],
+            expert_output_l2=[[upper, 2.0**969, 2.0**969, math.ulp(0.0)]],
+        )
 
 
 def test_mixed_expert_norms_reject_inexact_integers():

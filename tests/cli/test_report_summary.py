@@ -3,12 +3,14 @@
 from io import StringIO
 from pathlib import Path
 
+import pytest
 from rich.console import Console
 from typer.testing import CliRunner
 
 from invarlock.cli import app
 from invarlock.cli.evaluation_output import print_captured_metrics
 from invarlock.cli.report_summary import print_summary
+from invarlock.report_insights import CaseReview, Concentration
 from invarlock.report_presentation import MetricView, ReportView
 
 PACK = (
@@ -88,6 +90,22 @@ def test_narrow_terminal_keeps_each_label_with_its_score():
     out = StringIO()
     print_summary(Console(file=out, width=32), view)
     assert "Baseline 80%\nCandidate 88%\nChange +8 pp" in out.getvalue()
+
+
+@pytest.mark.parametrize(
+    "lost,total,share",
+    [(2, 4001, "0.05%"), (2000, 2001, "99.95%"), (2001, 2001, "100.0%")],
+)
+def test_summary_reserves_group_rate_endpoints_for_exact_counts(lost, total, share):
+    group = Concentration("category=A", lost, 0, total, (), "Largest net loss")
+    review = CaseReview("Cases", total + 1, (), concentrations=(group,))
+    metric = MetricView(
+        "Quality", "all", "pass", "1", "1", "0", str(total + 1), "OK", cases=review
+    )
+    view = ReportView("Title", "Family", "pass", "Summary", (metric,), ())
+    out = StringIO()
+    print_summary(Console(file=out, width=160), view)
+    assert f"{group.description} ({share})" in out.getvalue()
 
 
 def test_captured_terminal_sorts_unresolved_first_without_mutating_records():

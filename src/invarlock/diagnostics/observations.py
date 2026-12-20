@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import operator
 import statistics
 import sys
 from collections.abc import Mapping, Sequence
@@ -137,6 +138,28 @@ def _check_numeric_entries(candidate: object, *, nested: bool = False) -> None:
         )
     if boolean:
         raise DiagnosticInputError("diagnostics require real numbers, not booleans")
+
+
+def _integer_array(values: object) -> npt.NDArray[Any]:
+    candidate = _tensor_to_array_candidate(values)
+    source = np.asarray(candidate)
+    if (
+        source.dtype.kind == "f"
+        and isinstance(candidate, Sequence)
+        and 0 < source.size <= _MAX_ELEMENTS
+    ):
+        # NumPy can promote uint64 mixed with signed integers to float64.
+        # Read the original scalars, never the potentially rounded floats.
+        original = np.asarray(candidate, dtype=object)
+        try:
+            return np.fromiter(
+                map(operator.index, original.flat), dtype=np.int64, count=original.size
+            ).reshape(source.shape)
+        except (TypeError, OverflowError):
+            # Leave actual floats and out-of-range integers for the caller's
+            # existing input-specific error.
+            pass
+    return source
 
 
 def _has_inexact_integer(candidate: object, source: npt.NDArray[Any]) -> bool:
@@ -273,13 +296,11 @@ def spectral_observation(values: object) -> SpectralObservation:
         raise DiagnosticInputError("exact SVD produced non-finite singular values")
     sigma_max = _finite_float(singular_values[0], label="maximum singular value")
     sigma_min = _finite_float(singular_values[-1], label="minimum singular value")
-    frobenius = (
-        0.0
-        if scale == 0.0
-        else _finite_float(
-            scale * np.linalg.norm(matrix / scale), label="Frobenius norm"
-        )
-    )
+    frobenius = 0.0
+    if scale:
+        with np.errstate(under="ignore"):
+            normalized_norm = float(np.linalg.norm(matrix / scale))
+        frobenius = _finite_float(scale * normalized_norm, label="Frobenius norm")
     stable_rank = (
         0.0
         if sigma_max == 0.0
@@ -337,18 +358,33 @@ def rmt_observation(
     if sample_count < 2:
         raise DiagnosticInputError("RMT input requires at least two sample rows")
     # Rounding the mean of identical values can produce a nonzero deviation.
-    varying = np.min(matrix, axis=0) != np.max(matrix, axis=0)
+    minimum = np.min(matrix, axis=0)
+    maximum = np.max(matrix, axis=0)
+    varying = minimum != maximum
     varying_count = int(np.count_nonzero(varying))
     if varying_count == 0:
         raise DiagnosticInputError("RMT input has no varying feature columns")
     # Hash the private float64 copy before using it as the centering workspace.
     input_sha256 = _input_sha256(matrix)
-    # Keep large constants from overflowing the column sums.
-    matrix[:, ~varying] = 0.0
     with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+        # Subtraction is exact for same-sign values within a factor of two.
+        # Center their offsets so a rounded mean cannot hide a correlation.
+        # This also zeros large constants before they enter the column sums.
+        offsets = ((minimum > 0) & (maximum / 2 <= minimum)) | (
+            (maximum < 0) & (minimum / 2 >= maximum)
+        )
+        if np.any(offsets):
+            np.subtract(matrix, minimum, out=matrix, where=offsets)
+        del minimum, maximum, offsets
         matrix -= np.mean(matrix, axis=0, dtype=np.float64)
-        scales = np.sqrt(np.mean(matrix * matrix, axis=0, dtype=np.float64))
-    scales = scales[varying]
+        variances = np.mean(matrix * matrix, axis=0, dtype=np.float64)
+        # Recompute nonzero subnormal variances in larger units. The power
+        # of two cancels during standardization. Keep rejecting zero scales.
+        tiny = (variances > 0) & (variances < sys.float_info.min)
+        if np.any(tiny):
+            np.multiply(matrix, 2.0**512, out=matrix, where=tiny)
+            variances = np.mean(matrix * matrix, axis=0, dtype=np.float64)
+    scales = np.sqrt(variances)[varying]
     if not np.isfinite(scales).all() or np.any(scales == 0.0):
         raise DiagnosticInputError("RMT normalization is not representable as float64")
     use_dual = method == "smaller_gram" and varying_count > sample_count
@@ -361,8 +397,8 @@ def rmt_observation(
             "input, or an explicit larger budget"
         )
     standardized = matrix[:, varying]
-    standardized /= scales
-    with np.errstate(over="ignore", invalid="ignore"):
+    with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+        standardized /= scales
         covariance = (
             standardized @ standardized.T if use_dual else standardized.T @ standardized
         ) / float(sample_count)
@@ -470,6 +506,15 @@ def _variance_from_sum(
         ) from exc
 
 
+def _signed_mean(values: npt.NDArray[np.float64], magnitude: float) -> float:
+    # Sum in the original units so cancellation preserves small residuals.
+    # Use exact ratios if even an intermediate sum might overflow.
+    samples = memoryview(values.ravel(order="K"))
+    if magnitude >= sys.float_info.max / values.size:
+        return statistics.mean(samples)
+    return math.fsum(samples) / values.size
+
+
 def variance_observation(values: object) -> VarianceObservation:
     """Return a two-pass scalar variance summary over all input elements."""
 
@@ -494,8 +539,10 @@ def variance_observation(values: object) -> VarianceObservation:
         )
     else:
         with np.errstate(over="ignore", invalid="ignore", under="ignore"):
-            mean_value = np.mean(flattened, dtype=np.float64)
-            mean = _finite_float(mean_value, label="mean")
+            if minimum < 0 < maximum:
+                mean = _signed_mean(flattened, max(-minimum, maximum))
+            else:
+                mean = _finite_float(np.mean(flattened, dtype=np.float64), label="mean")
             # For same-sign values within a factor of two, subtracting the
             # minimum is exact. Center these offsets so rounding the reported
             # mean to an endpoint cannot inflate the variance.
@@ -602,9 +649,14 @@ def rounding_observation(reference: object, rounded: object) -> RoundingObservat
         error = b - a
     scale = _finite_float(np.max(np.abs(error)), label="maximum absolute error")
     changed = int(np.count_nonzero(error))
-    # Scaling keeps the sum and sum of squares finite for extreme magnitudes.
+    mean_error = rmse = 0.0
     if scale:
-        error /= scale
+        mean_error = _signed_mean(error, scale)
+        # Only the squares need scaling. At least one scaled magnitude is 1.
+        with np.errstate(under="ignore"):
+            error /= scale
+            np.square(error, out=error)
+            rmse = math.sqrt(float(error.mean())) * scale
     return {
         "format": _FORMAT,
         "kind": "rounding",
@@ -614,9 +666,9 @@ def rounding_observation(reference: object, rounded: object) -> RoundingObservat
         "shape": list(a.shape),
         "count": int(a.size),
         "changed": changed,
-        "mean_error": float(error.mean()) * scale,
+        "mean_error": mean_error,
         "max_abs_error": scale,
-        "rmse": math.sqrt(float(np.mean(error * error))) * scale,
+        "rmse": rmse,
     }
 
 
@@ -675,7 +727,7 @@ def overflow_observation(terms: object, *, bits: int) -> OverflowObservation:
             "signed accumulator bits must be an integer from 2 to 64"
         )
     try:
-        source = np.asarray(_tensor_to_array_candidate(terms))
+        source = _integer_array(terms)
     except DiagnosticInputError:
         raise
     except (TypeError, ValueError, OverflowError) as exc:
@@ -744,7 +796,7 @@ def _routes(
     npt.NDArray[np.int64], npt.NDArray[np.float64], npt.NDArray[np.int64], int, str
 ]:
     try:
-        raw = np.asarray(_tensor_to_array_candidate(ids))
+        raw = _integer_array(ids)
     except DiagnosticInputError:
         raise
     except (TypeError, ValueError, OverflowError) as exc:
@@ -836,6 +888,8 @@ def moe_routing_observation(
     with np.errstate(over="ignore"):
         drift = np.bincount(row, weights=np.abs(x - y), minlength=tokens)
     maximum = _finite_float(drift.max(), label="maximum token routing drift")
+    with np.errstate(under="ignore"):
+        mean_drift = float(np.mean(drift / maximum)) * maximum if maximum else 0.0
     missing = int(removed.sum())
     digest = hashlib.sha256(f"{num_experts}:{capacity}:{ha}:{hb}".encode()).hexdigest()
 
@@ -861,7 +915,7 @@ def moe_routing_observation(
         else None,
         "changed_assignment_tokens": int(changed.sum()),
         "weight_only_tokens": int(np.count_nonzero(~changed & (drift > 0))),
-        "mean_weight_l1": float(np.mean(drift / maximum)) * maximum if maximum else 0.0,
+        "mean_weight_l1": mean_drift,
         "max_weight_l1": maximum,
         "last_token_weight_l1": float(drift[-1]),
         "reference_unrouted_tokens": int(np.count_nonzero(reference == 0)),

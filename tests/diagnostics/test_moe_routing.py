@@ -38,6 +38,16 @@ def test_slot_order_is_irrelevant_but_inputs_remain_bound():
     assert changed["input_sha256"] != same["input_sha256"]
 
 
+def test_mixed_integer_expert_ids_preserve_shape_and_padding():
+    ids = [[0, 1], [1, -1]]
+    gates = [[0.25, 0.75], [1, 0]]
+    mixed = [[np.uint64(0), 1], [np.uint64(1), -1]]
+    rows = [np.array(ids[0], dtype=np.uint64), np.array(ids[1], dtype=np.int64)]
+    assert moe_routing_observation(
+        mixed, gates, rows, gates, num_experts=2
+    ) == moe_routing_observation(ids, gates, ids, gates, num_experts=2)
+
+
 def test_changes_in_width_assignment_capacity_and_empty_rows():
     result = moe_routing_observation(
         [[0, 1], [1, 0], [2, -1]],
@@ -83,6 +93,8 @@ def test_absent_reference_and_zero_capacity():
     [
         ([], []),
         ([0], [1]),
+        ([[np.uint64(0), 1.0]], [[0.25, 0.75]]),
+        ([[np.uint64(0), 2]], [[0.25, 0.75]]),
         ([[0, 0]], [[1, 2]]),
         ([[0.0]], [[1]]),
         ([[True]], [[1]]),
@@ -155,6 +167,18 @@ def test_sparse_expert_space_and_bounded_inputs():
         moe_routing_observation(
             np.broadcast_to(0, (5_000_001, 1)), weights, ids, weights, num_experts=2
         )
+
+
+def test_mean_drift_preserves_strict_error_settings_for_mixed_scales():
+    ids = [[0], [0]]
+    with np.errstate(all="raise"):
+        settings = np.geterr()
+        result = moe_routing_observation(
+            ids, [[2.0**260], [2.0**-1000]], ids, [[0], [0]], num_experts=1
+        )
+        assert result["mean_weight_l1"] == 2.0**259
+        assert result["last_token_weight_l1"] == 2.0**-1000
+        assert np.geterr() == settings
 
 
 def test_mixed_routing_weights_cannot_hide_a_unit_change():

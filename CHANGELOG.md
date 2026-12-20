@@ -53,6 +53,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep small residuals in mixed-sign variance means and in gate-weighted
+  expert output totals. Respect caller settings for NumPy arithmetic
+  when normalizing inputs with very different magnitudes.
+
+- Distinguish close baseline and candidate scores, interval endpoints
+  and limits in the summary. Keep near-perfect accuracy below 100%.
+
+- Keep units on exported 95th-percentile latency, distinguish nearby
+  percentiles and retain seconds when conversion would hide a change.
+  Group reference ranges include the observed rate even when every
+  case regressed.
+
+- Show captured likelihood scores, the ratio and any unmet upper limit
+  in GitHub Actions verification summaries.
+
+- Preserve correlations when column means round to an endpoint or tiny
+  squared deviations lose precision. Both covariance methods use the same
+  corrected standardization.
+
+- Preserve small residuals in the signed mean rounding error. Accept mixed
+  Python and NumPy integers for overflow terms and expert IDs without
+  rounding them through floating point.
+
+- Show distinct values when an interval barely exceeds its limit. Use the
+  comparison's scoring precision for recorded case outcomes throughout a
+  report. The terminal now reserves 0% and 100% group regression rates for
+  exact counts.
+
+- Keep the 40-pair `classification` starter for `evaluate --init DIRECTORY --json`
+  so existing setup validators accept its output. Plain `--init` creates
+  the 80-pair review. Use `--example review` to select it in either mode.
+
 - Captured preflight now checks the original inputs and projection settings
   for each pair. It rejects mismatches before scoring, even when both
   projections selected the same text.
@@ -76,6 +108,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Keep credit for matching JSON fields when another answer field contains
   an unpaired Unicode surrogate. Previously this stopped the comparison.
+  Upgrade v0.17.6 verifiers before replaying packs that use this behavior.
 
 - Reject masked entries in diagnostic inputs. Previously, the values stored
   under a NumPy mask could change an observation.

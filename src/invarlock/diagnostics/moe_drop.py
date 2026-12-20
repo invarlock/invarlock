@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from fractions import Fraction
 from typing import Literal, TypedDict
 
 import numpy as np
@@ -50,6 +51,38 @@ def _summary(values: npt.NDArray[np.float64]) -> TokenSummary:
     }
 
 
+def _weighted_summary(
+    lost: npt.NDArray[np.float64], norms: npt.NDArray[np.float64]
+) -> TokenSummary:
+    try:
+        with np.errstate(under="raise"):
+            products = lost * norms
+    except FloatingPointError:
+        # A gate is at most one. Its product can underflow even when a sum
+        # across slots or tokens is representable. Round each summary once.
+        total = maximum = last = Fraction()
+        for gates, lengths in zip(lost, norms, strict=True):
+            last = Fraction()
+            for gate, length in zip(gates, lengths, strict=True):
+                if gate and length:
+                    last += Fraction(float(gate)) * Fraction(float(length))
+            maximum = max(maximum, last)
+            total += last
+        try:
+            finite_total = float(total)
+        except OverflowError as exc:
+            raise DiagnosticInputError(
+                "drop total is not representable as finite float64"
+            ) from exc
+        return {
+            "total": finite_total,
+            "mean": float(total / len(lost)),
+            "maximum": float(maximum),
+            "last": float(last),
+        }
+    return _summary(products)
+
+
 def moe_drop_observation(
     gate_weights: object,
     delivered_weights: object,
@@ -86,7 +119,7 @@ def moe_drop_observation(
             )
         inputs.append(_input_sha256(norms))
         raw = _summary(np.where(dropped, norms, 0.0))
-        weighted = _summary(lost * norms)
+        weighted = _weighted_summary(lost, norms)
     return {
         "format": _FORMAT,
         "kind": "moe_drop",

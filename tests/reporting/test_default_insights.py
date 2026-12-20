@@ -86,6 +86,44 @@ def test_incomplete_plan_gives_a_count_without_promising_a_pass():
     assert "10 more" in render_markdown(view)
 
 
+def test_width_advice_keeps_a_nearby_policy_limit_distinct():
+    baseline, candidate, policy = example_project("classification")
+    policy["metrics"] = policy["metrics"][:1]
+    policy["metrics"][0]["maximum_interval_width"] = 0.17524
+    policy["slices"] = []
+    snap = build_pack(baseline, candidate, policy)
+    report = pack_json(snap, "report")
+    view = _view(report, snap)
+    assert view.decision == "insufficient_evidence"
+    interval = report["metrics"][0]["interval"]
+    width = interval["upper"] - interval["lower"]
+    assert width > 0.17524
+    for text in (render_html(view), render_markdown(view)):
+        assert "Interval width 0.175243 score exceeds 0.17524 score" in text
+        assert f"{width * 100} pp" in text
+
+
+def test_recorded_case_counts_and_preview_use_the_comparison_precision():
+    baseline, candidate, policy = example_project("judge")
+    policy["metrics"] = policy["metrics"][:1]
+    policy["slices"] = []
+    # Only the second difference survives conversion to binary64.
+    for i in range(2):
+        baseline["records"][i]["scores"]["quality"] = 2**53 + i + 1
+        candidate["records"][i]["scores"]["quality"] = 2**53
+    snap = build_pack(baseline, candidate, policy)
+    view = _view(pack_json(snap, "report"), snap)
+    cases = view.metrics[0].cases
+    assert cases.summary == "1 regressed · 39 unchanged"
+    details = dict(view.explanations)
+    assert "1 regressed, 39 unchanged" in details["quality case population"]
+    assert "Record ID case-1:" in details["quality: regressed"]
+    for text in (render_html(view), render_markdown(view)):
+        assert "Record ID case-0: retained baseline score 9007199254740993" in text
+        assert "retained candidate score 9007199254740992" in text
+        assert "same 64-bit floating-point value" in text
+
+
 def test_reordered_results_keep_the_correct_measurement_and_scope():
     a, b, p = example_project("judge")
     for i, r in enumerate(b["records"]):
@@ -267,6 +305,7 @@ def test_native_observation_ambiguity_and_units():
         for side, value in (("baseline", 100), ("subject", 80), ("comparison", 50))
     ]
     tokens, memory = observed_resources(records)
+    assert (tokens.unit, memory.unit) == ("tokens", "bytes")
     assert memory.change == "-20 bytes (-20%)" and tokens.change == "No change"
     assert (
         missing_resources((tokens, memory)) == "No comparable measurements for latency."
@@ -365,6 +404,37 @@ def test_faster_mean_can_hide_slower_tail_and_measures_require_paired_ids():
     right["records"][-1]["context"]["http_observation"]["id"] = "other"
     (unavailable,) = measured_resources(left, right)
     assert unavailable.change == "Unavailable" and "19/20" in unavailable.source
+
+
+def test_latency_keeps_seconds_when_milliseconds_obscure_the_mean_or_p95():
+    from invarlock.report_resources import measured_resources
+
+    def run(times):
+        return {
+            "records": [
+                {"id": str(i), "context": {"elapsed_seconds": t}}
+                for i, t in enumerate(times)
+            ]
+        }
+
+    a, b = 0.0021, 0.0021000000000000003
+    assert a < b and a * 1000 == b * 1000
+    (single,) = measured_resources(run([a]), run([b]))
+    assert (single.baseline, single.candidate) == (f"{a} s", f"{b} s")
+    assert single.latency_changes == {"0": b - a}
+    assert single.change != "No change"
+
+    # The two P95 values come from different cases. The means remain distinct.
+    left = run([0.001] * 18 + [a, 0.010])
+    right = run([0.001] * 17 + [b, 0.004, 0.0009])
+    mean, tail = measured_resources(left, right)
+    assert mean.unit == tail.unit == "s"
+    assert (tail.baseline, tail.candidate) == (f"{a} s", f"{b} s")
+    assert mean.latency_changes["17"] == b - 0.001
+    assert tail.change != "No change"
+
+    (extreme,) = measured_resources(run([1e306]), run([1e307]))
+    assert extreme.unit == "s" and "inf" not in extreme.change
 
 
 def test_extreme_values_do_not_produce_nonfinite_or_contradictory_summaries():

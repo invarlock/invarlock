@@ -45,7 +45,11 @@ def rate_range(lost: int, total: int) -> tuple[float, float]:
     d = total + z * z
     mid = (lost + z * z / 2) / d
     radius = z * math.sqrt(lost * (1 - p) + z * z / 4) / d
-    return max(0.0, mid - radius), min(1.0, mid + radius)
+    # At either extreme the interval includes the observed rate exactly.
+    return (
+        0.0 if lost == 0 else max(0.0, mid - radius),
+        1.0 if lost == total else min(1.0, mid + radius),
+    )
 
 
 def source_findings(

@@ -219,14 +219,19 @@ For setup, run `evaluate` without a request and choose exactly one action.
 
 | Action | Purpose |
 | --- | --- |
-| `--init DIRECTORY` | Create a starter. Choose `--example` with `review` (default), `classification`, `extraction`, `judge` or `native-judge`. |
+| `--init DIRECTORY` | Create a starter. Choose `--example` with `review`, `classification`, `extraction`, `judge` or `native-judge`. |
 | `--keygen DIRECTORY` | Generate an Ed25519 key pair in a new directory. |
 | `--freeze-cases FILE` | Freeze the cases. Optionally save the canonical set with `--case-set-output FILE`. |
 
 With `--json`, these actions emit `invarlock/evaluation-setup-v1`. They
-perform no evaluation and establish no assurance. The `review` starter
-shows gains, losses and a slower tail on 80 synthetic pairs. Choose
-`classification` for a smaller example where all answers match.
+perform no evaluation and establish no assurance.
+
+Plain `--init` defaults to `review`, with gains, losses and a slower tail
+on 80 synthetic pairs. For compatibility with the v0.17.6 setup schema,
+`--init DIRECTORY --json` defaults to `classification`, with 40 matching pairs.
+An explicit `--example` selects the same files in either output mode.
+To use `--example review --json`, update any pinned setup schema to one that
+accepts `review` in `details.example`.
 
 ```bash
 invarlock evaluate --freeze-cases cases.json --case-set-output frozen-cases.json --json

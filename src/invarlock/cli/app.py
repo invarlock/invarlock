@@ -88,7 +88,7 @@ def _run_setup_action(
     action: str,
     *,
     directory: Path | None,
-    example: str,
+    example: str | None,
     case_file: Path | None,
     case_set_output: Path | None,
     json_out: bool,
@@ -113,6 +113,9 @@ def _run_setup_action(
             assert directory is not None
             if directory.exists():
                 raise EvaluationRecordsError("init directory must not already exist")
+            if example is None:
+                # Existing setup-v1 validators do not recognize "review".
+                example = "classification" if json_out else "review"
             _publish_setup_directory(directory, starter_artifacts(example))
             details = {
                 "directory": str(directory),
@@ -373,10 +376,14 @@ def evaluate(
         help="Create a captured example or native judge starter without a request.",
         rich_help_panel="Evaluation setup",
     ),
-    example: str = typer.Option(
-        "review",
+    example: str | None = typer.Option(
+        None,
         "--example",
-        help="Starter for --init: review (default), classification, extraction, judge (recorded ratings), or native-judge (model generation and judging).",
+        help=(
+            "Choose an --init starter. Defaults to review in text mode and "
+            "classification with --json. Also accepts extraction, judge "
+            "(recorded ratings) and native-judge (model generation and judging)."
+        ),
         rich_help_panel="Evaluation setup",
     ),
     keygen_directory: Path | None = typer.Option(

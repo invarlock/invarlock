@@ -57,6 +57,35 @@ def test_low_accuracy_uses_full_scale_without_invented_match_counts():
 
 
 @pytest.mark.parametrize(
+    "kind, unit, percent, expected",
+    [
+        ("accuracy", "score", True, ("99.999%", "100%")),
+        ("rubric", "score", False, ("0.99999 score", "1 score")),
+        ("loss", "nats / byte", False, ("0.99999 nats / byte", "1 nats / byte")),
+    ],
+)
+def test_score_labels_do_not_round_away_a_change(kind, unit, percent, expected):
+    scores = ScoreView(kind, 0.99999, 1, "lower" if kind == "loss" else "higher")
+    assert scores.labels(unit, percentage=percent) == expected
+
+
+def test_narrow_change_range_stays_distinct_from_the_policy_limit():
+    interval = IntervalView(
+        0.90001, 0.90003, 0.90002, 0.90004, "Paired interval", "score", "minimum", 0
+    )
+    value = metric(interval=interval, scores=ScoreView("score", 0, 0.90002, "higher"))
+    assert interval.display(interval.lower) == "0.90001"
+    assert interval.display(interval.upper) == "0.90003"
+    for concise in (True, False):
+        text = range_reading(value, concise=concise)
+        assert "+0.90001 to +0.90003 score" in text
+        assert "+0.90004 score" in text
+    assert "+0.90001 to +0.90003 score" in range_reading(
+        value, include_requirement=False
+    )
+
+
+@pytest.mark.parametrize(
     "scores",
     [
         None,
