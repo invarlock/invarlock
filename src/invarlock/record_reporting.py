@@ -682,6 +682,173 @@ class _MetricFormat:
         return f"{value} {self.change_unit}"
 
 
+def _interval_view(
+    m: dict[str, Any], fmt: _MetricFormat, complete: int, threshold: float | None
+) -> IntervalView:
+    interval = m["interval"]
+    confidence = number(interval["mass"] * 100)
+    label = (
+        f"{confidence}% paired-schedule ratio resampling interval"
+        if fmt.likelihood
+        else f"Paired {confidence}% confidence interval"
+        if fmt.binary
+        else f"{confidence}% paired-schedule resampling interval"
+    )
+    basis: tuple[str, ...]
+    if interval["method"] == "newcombe_hybrid_score_paired_v2":
+        method = "Newcombe hybrid score"
+        basis = (
+            f"Baseline and candidate are paired on the same {complete:,} cases in this scope. Newcombe hybrid score uses their paired match outcomes to form a nominal {confidence}% confidence interval for the accuracy change.",
+            "Change is candidate accuracy minus baseline accuracy in percentage points, not relative percent change. The confidence level describes the interval method, not the share of correct answers."
+            if fmt.percentage
+            else "Change is candidate score minus baseline score in the displayed score units, not relative percent change. The confidence level describes the interval method, not the share of correct answers.",
+            "Each metric and scope has its own interval; these intervals do not provide a simultaneous confidence guarantee across all results or establish a representative production sample.",
+        )
+    elif interval["method"] in {
+        "paired_mean_shake256_percentile_v1",
+        "paired_percentile_bootstrap_sha256_v1",
+    }:
+        method = "Paired percentile resampling"
+        basis = (
+            f"The declared percentile method resamples the same {complete:,} paired records in this scope with replacement, keeping each baseline and candidate result together. Its retained resampling count is {interval['replicates']:,}.",
+            f"The central {confidence}% of that distribution describes the candidate-to-baseline mean NLL ratio. Each side's NLL uses nats per expected UTF-8 byte."
+            if fmt.likelihood
+            else f"The central {confidence}% of that distribution describes candidate-minus-baseline mean score change in {fmt.score_unit} units.",
+            "This is a fixed-schedule resampling interval, not a population confidence interval. Separate metric and scope intervals do not give a simultaneous confidence guarantee or establish a representative production sample.",
+        )
+    else:
+        method = ""
+        basis = (
+            f"Retained interval method: {interval['method']}.",
+            "The report supplies these endpoints; a calculation explanation is unavailable for this method.",
+        )
+    return IntervalView(
+        interval["lower"] * fmt.scale,
+        interval["upper"] * fmt.scale,
+        fmt.change * fmt.scale,
+        threshold * fmt.scale if threshold is not None else None,
+        label,
+        fmt.change_unit,
+        threshold_direction=("minimum" if m["direction"] == "higher" else "maximum")
+        if threshold is not None
+        else None,
+        neutral=1.0 if fmt.likelihood else 0.0,
+        method=method,
+        basis=basis,
+    )
+
+
+def _interval_checks(
+    m: dict[str, Any], policy: dict[str, Any], fmt: _MetricFormat, threshold: float
+) -> list[CheckView]:
+    """Compare the original values, never scaled endpoints or display text."""
+
+    def check(
+        name: str,
+        value: float,
+        limit: float,
+        *,
+        minimum: bool = False,
+        suffix: str = " " + fmt.change_unit,
+        explanation: str = "",
+    ) -> CheckView:
+        return CheckView(
+            name,
+            exact_number(value, percentage=fmt.percentage) + suffix,
+            (">= " if minimum else "<= ")
+            + exact_number(limit, percentage=fmt.percentage)
+            + suffix,
+            value >= limit if minimum else value <= limit,
+            explanation,
+        )
+
+    interval = m["interval"]
+    higher = m["direction"] == "higher"
+    checks = [
+        check(
+            "Maximum NLL ratio" if fmt.likelihood else "Allowed change",
+            interval["lower" if higher else "upper"],
+            threshold,
+            minimum=higher,
+            explanation="Uses the interval bound, not just the observed change.",
+        ),
+        check(
+            "Interval width",
+            interval["upper"] - interval["lower"],
+            policy["maximum_interval_width"],
+        ),
+    ]
+    for key, label, minimum in (
+        ("subject_minimum", "Subject minimum", True),
+        ("subject_maximum", "Subject maximum", False),
+    ):
+        if key in policy:
+            checks.append(
+                check(
+                    label,
+                    m["subject_mean"],
+                    policy[key],
+                    minimum=minimum,
+                    suffix=fmt.score_suffix,
+                )
+            )
+    return checks
+
+
+def _metric_requirements(
+    m: dict[str, Any], policy: dict[str, Any] | None, fmt: _MetricFormat, complete: int
+) -> tuple[tuple[CheckView, ...], IntervalView | None]:
+    checks = [
+        CheckView(
+            "Complete paired results",
+            f"{complete:,} of {m['count']:,}",
+            "All included pairs",
+            not m["missing_ids"],
+            "Missing results are retained; they cannot be dropped to obtain a pass.",
+        ),
+        CheckView(
+            "Included pair count",
+            f"{m['count']:,}",
+            f">= {policy['minimum_count']:,}",
+            m["count"] >= policy["minimum_count"],
+        )
+        if policy
+        else CheckView(
+            "Policy thresholds",
+            "Not supplied to renderer",
+            "Bound policy to explain requirements",
+            None,
+        ),
+    ]
+    visual = None
+    if m["interval"]:
+        threshold = None
+        if policy:
+            if fmt.likelihood:
+                threshold = policy["ratio_max"]
+            elif m["direction"] == "higher":
+                threshold = -policy["maximum_regression"]
+            else:
+                threshold = policy["maximum_regression"]
+        visual = _interval_view(m, fmt, complete, threshold)
+        if policy:
+            checks.extend(_interval_checks(m, policy, fmt, cast(float, threshold)))
+    elif policy:
+        checks.append(
+            CheckView(
+                "Score and uncertainty",
+                "Not evaluated",
+                "Complete results and sufficient count",
+                None,
+            )
+        )
+    if m["decision"] == "pass" and any(check.passed is False for check in checks):
+        raise EvaluationRecordsError(
+            "captured recorded pass contradicts a displayed policy requirement"
+        )
+    return tuple(checks), visual
+
+
 def _metric_views(
     comparison: dict[str, Any], policy_metrics: dict[str, dict[str, Any]]
 ) -> tuple[MetricView, ...]:
@@ -694,165 +861,7 @@ def _metric_views(
         fmt = _MetricFormat(m, policy)
         missing = len(m["missing_ids"])
         complete = m["count"] - missing
-        checks: list[CheckView] = [
-            CheckView(
-                "Complete paired results",
-                f"{complete:,} of {m['count']:,}",
-                "All included pairs",
-                missing == 0,
-                "Missing results are retained; they cannot be dropped to obtain a pass.",
-            )
-        ]
-        if policy:
-            checks.append(
-                CheckView(
-                    "Included pair count",
-                    f"{m['count']:,}",
-                    f">= {policy['minimum_count']:,}",
-                    m["count"] >= policy["minimum_count"],
-                )
-            )
-        else:
-            checks.append(
-                CheckView(
-                    "Policy thresholds",
-                    "Not supplied to renderer",
-                    "Bound policy to explain requirements",
-                    None,
-                )
-            )
-        interval = m["interval"]
-        visual = None
-        if interval:
-            higher = m["direction"] == "higher"
-            threshold = (
-                (
-                    policy["ratio_max"]
-                    if fmt.likelihood
-                    else -policy["maximum_regression"]
-                    if higher
-                    else policy["maximum_regression"]
-                )
-                if policy
-                else None
-            )
-            confidence = number(interval["mass"] * 100)
-            label = (
-                f"{confidence}% paired-schedule ratio resampling interval"
-                if fmt.likelihood
-                else f"Paired {confidence}% confidence interval"
-                if fmt.binary
-                else f"{confidence}% paired-schedule resampling interval"
-            )
-            basis: tuple[str, ...]
-            if interval["method"] == "newcombe_hybrid_score_paired_v2":
-                basis = (
-                    f"Baseline and candidate are paired on the same {complete:,} cases in this scope. Newcombe hybrid score uses their paired match outcomes to form a nominal {number(interval['mass'] * 100)}% confidence interval for the accuracy change.",
-                    "Change is candidate accuracy minus baseline accuracy in percentage points, not relative percent change. The confidence level describes the interval method, not the share of correct answers."
-                    if fmt.percentage
-                    else "Change is candidate score minus baseline score in the displayed score units, not relative percent change. The confidence level describes the interval method, not the share of correct answers.",
-                    "Each metric and scope has its own interval; these intervals do not provide a simultaneous confidence guarantee across all results or establish a representative production sample.",
-                )
-            elif interval["method"] in {
-                "paired_mean_shake256_percentile_v1",
-                "paired_percentile_bootstrap_sha256_v1",
-            }:
-                basis = (
-                    f"The declared percentile method resamples the same {complete:,} paired records in this scope with replacement, keeping each baseline and candidate result together. Its retained resampling count is {interval['replicates']:,}.",
-                    f"The central {number(interval['mass'] * 100)}% of that distribution describes the candidate-to-baseline mean NLL ratio. Each side's NLL uses nats per expected UTF-8 byte."
-                    if fmt.likelihood
-                    else f"The central {number(interval['mass'] * 100)}% of that distribution describes candidate-minus-baseline mean score change in {fmt.score_unit} units.",
-                    "This is a fixed-schedule resampling interval, not a population confidence interval. Separate metric and scope intervals do not give a simultaneous confidence guarantee or establish a representative production sample.",
-                )
-            else:
-                basis = (
-                    f"Retained interval method: {interval['method']}.",
-                    "The report supplies these endpoints; a calculation explanation is unavailable for this method.",
-                )
-            visual = IntervalView(
-                interval["lower"] * fmt.scale,
-                interval["upper"] * fmt.scale,
-                fmt.change * fmt.scale,
-                threshold * fmt.scale if threshold is not None else None,
-                label,
-                fmt.change_unit,
-                threshold_direction=("minimum" if higher else "maximum")
-                if policy
-                else None,
-                neutral=1.0 if fmt.likelihood else 0.0,
-                method={
-                    "newcombe_hybrid_score_paired_v2": "Newcombe hybrid score",
-                    "paired_mean_shake256_percentile_v1": "Paired percentile resampling",
-                    "paired_percentile_bootstrap_sha256_v1": "Paired percentile resampling",
-                }.get(interval.get("method", ""), ""),
-                basis=basis,
-            )
-            if policy:
-                bound = interval["lower" if higher else "upper"]
-                checks.append(
-                    CheckView(
-                        "Maximum NLL ratio" if fmt.likelihood else "Allowed change",
-                        exact_number(bound, percentage=fmt.percentage)
-                        + " "
-                        + fmt.change_unit,
-                        (">= " if higher else "<= ")
-                        + exact_number(
-                            cast(float, threshold), percentage=fmt.percentage
-                        )
-                        + " "
-                        + fmt.change_unit,
-                        bound >= threshold if higher else bound <= threshold,
-                        "Uses the interval bound, not just the observed change.",
-                    )
-                )
-                width = interval["upper"] - interval["lower"]
-                checks.append(
-                    CheckView(
-                        "Interval width",
-                        exact_number(width, percentage=fmt.percentage)
-                        + " "
-                        + fmt.change_unit,
-                        "<= "
-                        + exact_number(
-                            policy["maximum_interval_width"], percentage=fmt.percentage
-                        )
-                        + " "
-                        + fmt.change_unit,
-                        width <= policy["maximum_interval_width"],
-                    )
-                )
-                for key, label, minimum in (
-                    ("subject_minimum", "Subject minimum", True),
-                    ("subject_maximum", "Subject maximum", False),
-                ):
-                    if key in policy:
-                        value = m["subject_mean"]
-                        checks.append(
-                            CheckView(
-                                label,
-                                exact_number(value, percentage=fmt.percentage)
-                                + fmt.score_suffix,
-                                (">= " if minimum else "<= ")
-                                + exact_number(policy[key], percentage=fmt.percentage)
-                                + fmt.score_suffix,
-                                value >= policy[key]
-                                if minimum
-                                else value <= policy[key],
-                            )
-                        )
-        elif policy:
-            checks.append(
-                CheckView(
-                    "Score and uncertainty",
-                    "Not evaluated",
-                    "Complete results and sufficient count",
-                    None,
-                )
-            )
-        if m["decision"] == "pass" and any(check.passed is False for check in checks):
-            raise EvaluationRecordsError(
-                "captured recorded pass contradicts a displayed policy requirement"
-            )
+        checks, visual = _metric_requirements(m, policy, fmt, complete)
         explanation = (
             "The policy thresholds are unavailable in this report; the retained decision has not been independently replayed."
             if policy is None
@@ -929,7 +938,7 @@ def _metric_views(
                     + (f" · ≥ {policy['minimum_count']:,} required" if policy else "")
                 ),
                 explanation=explanation,
-                checks=tuple(checks),
+                checks=checks,
                 interval=visual,
                 notes=tuple(notes),
             )
