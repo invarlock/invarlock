@@ -99,7 +99,8 @@ def test_width_advice_keeps_a_nearby_policy_limit_distinct():
     width = interval["upper"] - interval["lower"]
     assert width > 0.17524
     for text in (render_html(view), render_markdown(view)):
-        assert f"Interval width {width} score exceeds 0.17524 score" in text
+        assert "Interval width 0.175243 score exceeds 0.17524 score" in text
+        assert f"{width * 100} pp" in text
 
 
 def test_recorded_case_counts_and_preview_use_the_comparison_precision():

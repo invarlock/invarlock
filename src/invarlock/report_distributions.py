@@ -6,14 +6,6 @@ import math
 from dataclasses import dataclass
 
 
-def paired_numbers(left: float, right: float) -> tuple[str, str]:
-    """Keep compact labels unless rounding would hide a difference."""
-    a, b = f"{left:.5g}", f"{right:.5g}"
-    if a == b and left != right:
-        return str(left), str(right)
-    return a, b
-
-
 def _distinct_digits(values: set[float], digits: int, style: str) -> int:
     """Use one precision for all numbers displayed together."""
     while len({f"{v:.{digits}{style}}" for v in values}) < len(values):
@@ -26,6 +18,16 @@ def display_precision(*values: float, digits: int = 5) -> int:
     # Only distinguish values representable by the general-format renderer.
     distinct = {float(v) for v in values if math.isfinite(v)}
     return _distinct_digits(distinct, digits, "g")
+
+
+def paired_numbers(left: float, right: float) -> tuple[str, str]:
+    """Add only the digits needed to show how two values compare."""
+    digits = display_precision(left, right)
+
+    def label(value: float) -> str:
+        return min(f"{value:.{digits}g}", str(value), key=len)
+
+    return label(left), label(right)
 
 
 def percentages(*rates: float, digits: int = 1) -> tuple[str, ...]:

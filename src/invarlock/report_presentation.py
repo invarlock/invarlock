@@ -232,8 +232,10 @@ class IntervalView:
     basis: tuple[str, ...] = ()
 
     def display(self, value: float, *, signed: bool = False) -> str:
-        """Keep the bounds, estimate, policy limit and no-change marker distinct."""
-        points = (self.lower, self.upper, self.estimate, self.threshold, self.neutral)
+        """Distinguish the bounds and policy markers without magnifying resampling noise."""
+        bounds = (self.lower, self.upper)
+        compared = bounds if value in bounds else (value,)
+        points = (*compared, self.threshold, self.neutral)
         digits = display_precision(*(v for v in points if v is not None), digits=4)
         return number(value, signed=signed, digits=digits)
 

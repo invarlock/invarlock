@@ -36,6 +36,7 @@ def test_recorded_score_headline_preserves_the_direction_of_a_small_change():
     assert metric.decision == "pass"
     assert (metric.baseline, metric.candidate) == ("0.90002 score", "0.90001 score")
     assert "0.90001 score, compared with 0.90002 score" in view.summary
+    assert "interval for the change runs from -1e-05 to -1e-05 score" in view.summary
     for output in (render_markdown(view), render_html(view)):
         assert "0.9 score" not in output
     assert report == before
