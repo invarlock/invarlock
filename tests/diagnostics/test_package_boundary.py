@@ -19,13 +19,14 @@ def test_diagnostics_are_a_core_optional_feature() -> None:
     assert not (REPO_ROOT / "addins").exists()
 
 
-def test_public_api_is_closed_to_seven_observations_and_one_input_error() -> None:
+def test_public_api_exposes_only_documented_diagnostics() -> None:
     assert diagnostics.__all__ == [
         "DiagnosticInputError",
         "canonical_observation_bytes",
         "moe_drop_observation",
         "moe_routing_observation",
         "overflow_observation",
+        "paired_settings",
         "rmt_observation",
         "rounding_observation",
         "spectral_observation",
@@ -52,14 +53,19 @@ assert "invarlock.diagnostics.observations" not in sys.modules
 assert not hasattr(diagnostics, "unknown_observation")
 assert attempts == []
 
-for name in diagnostics.__all__:
+arm = [("id", "expected", 0)]
+assert diagnostics.paired_settings(arm, arm, arm, arm, limit=1)["id"]["interaction"] == 0
+assert attempts == []
+
+observations = set(diagnostics.__all__) - {"paired_settings"}
+for name in observations:
     try:
         getattr(diagnostics, name)
     except ImportError as exc:
         assert "invarlock[diagnostics]" in str(exc), str(exc)
     else:
         raise AssertionError(f"{name} unexpectedly resolved without NumPy")
-assert len(attempts) == len(diagnostics.__all__)
+assert len(attempts) == len(observations)
 """
     environment = os.environ.copy()
     environment["PYTHONPATH"] = str(REPO_ROOT / "src")
@@ -78,12 +84,12 @@ assert len(attempts) == len(diagnostics.__all__)
 def test_star_import_exposes_the_original_diagnostic_objects() -> None:
     import invarlock.diagnostics.moe_drop as moe_drop
     import invarlock.diagnostics.observations as observations
+    import invarlock.diagnostics.settings as settings
 
     exported: dict[str, object] = {}
     exec("from invarlock.diagnostics import *", exported)
 
     assert set(exported) - {"__builtins__"} == set(diagnostics.__all__)
+    sources = {"paired_settings": settings, "moe_drop_observation": moe_drop}
     for name in diagnostics.__all__:
-        assert exported[name] is getattr(
-            moe_drop if name == "moe_drop_observation" else observations, name
-        )
+        assert exported[name] is getattr(sources.get(name, observations), name)

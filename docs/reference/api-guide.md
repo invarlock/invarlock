@@ -59,6 +59,7 @@ acceptance. They are not automatically added to comparison reports.
 | `invarlock.diagnostics.moe_routing_observation` | [Compare sparse expert assignments](../user-guide/diagnostics.md#compare-mixture-of-experts-routing) with `moe_routing_observation(reference_ids, reference_weights, subject_ids, subject_weights, *, num_experts, capacity=None)` |
 | `invarlock.diagnostics.rounding_observation` | `rounding_observation(reference, rounded, *, axis=None, permutation=None)` measures signed and absolute errors in the same units. Supply both options to [check a declared channel permutation](../user-guide/diagnostics.md#check-a-declared-channel-permutation). |
 | `invarlock.diagnostics.overflow_observation` | `overflow_observation(terms, *, bits)` counts signed wrapping additions and affected final sums along the last axis of an integer array |
+| `invarlock.diagnostics.paired_settings` | `paired_settings(control, a_only, b_only, joint, *, limit)` compares [four matched sets of case losses](../user-guide/diagnostics.md#compare-two-changes-across-four-settings) and returns a crossing flag and interaction per ID. Requires only the core package. |
 | `invarlock.exact_match_sensitivity.exact_match_sensitivity` | `exact_match_sensitivity(baseline, subject, *, policy, max_changes=8, max_states=2048)`; core-only hypothetical subject flips for current native v3 exact-match decisions |
 
 The RMT helper returns a `RmtObservation` and raises `DiagnosticInputError` for

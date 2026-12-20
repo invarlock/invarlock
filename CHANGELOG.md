@@ -16,8 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   losses and recoveries across two aligned, signed comparisons. Each report
   keeps its own decision.
 - Check the estimated minimum error for a linear rank limit or account for
-  a declared axis permutation in optional diagnostics. A worked example
-  shows how to test two changes together on the same cases.
+  a declared axis permutation in optional diagnostics. Use
+  `invarlock.diagnostics.paired_settings` in the core package to check
+  whether cases cross a loss limit only when two changes are combined.
 - The review starter demonstrates gains, regressions and a slower latency
   tail. Reports identify the comparison up front and connect findings
   to filtered cases, local answer differences and a downloadable retest list.

@@ -2,18 +2,18 @@
 
 > **User guide**
 >
-> **Outcome:** Measure numerical changes between two sets of arrays without
-> changing the acceptance decision.
+> **Outcome:** Measure changes in arrays or compare per-case losses across
+> four settings without changing the acceptance decision.
 >
 > **Audience:** Engineers investigating a conversion, quantization or other
 > model change.
 >
-> **Prerequisites:** Fixed baseline and subject arrays and a record of how you
-> obtained them.
+> **Prerequisites:** Fixed arrays or matched case losses and a record of how
+> you obtained them.
 
-Use `invarlock[diagnostics]` to investigate a change. You can attach the
-canonical JSON observations to a paired evaluation for authenticated review.
-The paired scorer and approved policy determine the verdict.
+Use `invarlock.diagnostics` to investigate a change. You can attach the
+canonical JSON from array observations to a paired evaluation for authenticated
+review. The paired scorer and approved policy determine the verdict.
 
 ## Decide when to use diagnostics<span id="decide-whether-you-need-it"></span>
 
@@ -30,7 +30,9 @@ to investigate a specific change.
 | Did rounding or addition change an output? | Values on both sides of rounding, or integer terms in the order the accumulator receives them. |
 | Did two changes interact? | [Four matched settings](#compare-two-changes-across-four-settings) with the same cases, targets and loss scale. |
 
-Install the optional NumPy dependency with the core package.
+The [four-setting comparison](#compare-two-changes-across-four-settings)
+works with the core package alone. For array observations, install the
+optional NumPy dependency.
 
 ```bash
 python -m pip install 'invarlock[diagnostics]'
@@ -663,50 +665,20 @@ Keep the inputs, targets, scoring rule and other settings fixed. Choose a
 review limit in advance. A case reaches it at equality. Only a case below
 the limit in the first three settings can cross it solely in the joint run.
 
-This standard-library recipe takes `(case_id, target, loss)` rows. Use a
-stable ID and the exact reference text or a digest of the input and target.
-Supply a loss or a loss increase relative to one shared reference. Use finite
-integers or floats throughout. The calculation uses their decimal spellings
-so it adds no further rounding error.
+`paired_settings` takes `(case_id, target, loss)` rows in any order.
+Use a stable ID and the exact reference text or a digest of the input and
+target. Both fields must be strings with at least one character other than
+whitespace. When you supply only the target text, check separately that
+the input stayed the same. Supply a loss or a loss increase relative to
+one shared reference.
+The helper raises `ValueError` for empty settings, duplicate or mismatched
+IDs, different targets or invalid numbers. Use finite Python integers or
+floats for losses and the limit.
 
 ```python
 from fractions import Fraction
-from math import isfinite
 
-
-def paired_settings(control, a_only, b_only, joint, *, limit):
-    def number(value):
-        if type(value) is int:
-            return Fraction(value)
-        if type(value) is not float or not isfinite(value):
-            raise ValueError("Expected a finite loss or limit")
-        return Fraction(str(value))
-
-    limit = number(limit)
-    settings = []
-    for rows in (control, a_only, b_only, joint):
-        cases = {}
-        for case_id, target, loss in rows:
-            if not all(isinstance(s, str) and s.strip() for s in (case_id, target)):
-                raise ValueError("Each case needs a nonempty ID and target")
-            if case_id in cases:
-                raise ValueError(f"Duplicate case {case_id}")
-            cases[case_id] = target, number(loss)
-        if not cases or (settings and cases.keys() != settings[0].keys()):
-            raise ValueError("All four settings need the same nonempty case set")
-        settings.append(cases)
-
-    result = {}
-    for key in sorted(settings[0]):
-        if len({cases[key][0] for cases in settings}) != 1:
-            raise ValueError(f"Target differs for case {key}")
-        base, a, b, both = (cases[key][1] for cases in settings)
-        result[key] = {
-            "joint_only": max(base, a, b) < limit <= both,
-            "interaction": (both - a) - (b - base),
-        }
-    return result
-
+from invarlock.diagnostics import paired_settings
 
 cases = paired_settings(
     control=[("x", "yes", 0), ("y", "no", 0)],
@@ -719,17 +691,24 @@ assert cases["x"]["joint_only"] and cases["x"]["interaction"] == 0
 assert not cases["y"]["joint_only"] and cases["y"]["interaction"] == Fraction(1, 10)
 ```
 
+The helper returns one entry per ID in sorted order. `joint_only` checks
+whether only the joint loss reached the limit. `interaction` is
+`joint - a_only - b_only + control`, a `Fraction` computed exactly from
+the decimal spellings of the supplied values.
+
 In these synthetic cases, two additive losses reach the limit for `x`.
 For `y` the joint loss exceeds the additive prediction by 0.1 but stays
 below the limit. Positive interaction means extra loss on this scale.
 The contrast depends on the chosen scale and can include run variability.
 Retain repeated measurements separately. This check supplies no uncertainty
-estimate and makes no change to the acceptance policy.
+estimate and makes no change to the acceptance policy. The helper runs
+locally on supplied rows. It neither calls a model nor produces a signed
+observation.
 
 ## Validate an observation
 
 Check the status, units, selection and alignment before interpreting a
-result. A successful diagnostic returns `status: observation`. Check the
+result. A successful array observation returns `status: observation`. Check the
 documented meaning of any `null` value. For example, one value has a
 population variance of zero and no sample variance.
 
