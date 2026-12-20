@@ -925,6 +925,47 @@ def test_installed_sdk_native_objects_offline(provider, monkeypatch, tmp_path):
     assert rows[0]["error"] is None
 
 
+def _ungraded_result(provider, metadata):
+    if provider == "pydantic-evals":
+        case = {"name": "a", "inputs": "q", "output": "a", "metadata": metadata}
+        return {"cases": [case]}
+    if provider == "azure-ai-evaluation":
+        row = {
+            "inputs.record_id": "a",
+            "inputs.input": "q",
+            "inputs.response": "a",
+            "inputs.metadata": metadata,
+        }
+        return {"rows": [row]}
+    if provider == "evidently":
+        row = {"record_id": "a", "input": "q", "output": "a", "metadata": metadata}
+        return {"rows": [row]}
+    if provider == "mlflow":
+        row = {"record_id": "a", "input": "q", "prediction": "a", "metadata": metadata}
+        return {"prediction_table": [row]}
+    if provider == "garak":
+        attempt = {
+            "uuid": "a",
+            "status": 2,
+            "prompt": "q",
+            "outputs": ["a"],
+            "metadata": metadata,
+        }
+        return {"attempts": [attempt]}
+    if provider == "openai-evals":
+        data = {"prompt": "q", "sampled": "a", "metadata": metadata}
+        return {"events": [event("sampling", data)]}
+    if provider == "trulens":
+        record = {
+            "record_id": "a",
+            "main_input": "q",
+            "main_output": "a",
+            "meta": metadata,
+        }
+        return {"records": [record]}
+    raise KeyError(provider)
+
+
 @pytest.mark.parametrize(
     "provider",
     [
@@ -943,62 +984,7 @@ def test_upstream_grading_is_optional_and_explicit_observations_are_portable(pro
         "invarlock_scores": {"custom": 0.8},
         "invarlock_likelihood": {"explicit": True},
     }
-    native = {
-        "pydantic-evals": {
-            "cases": [{"name": "a", "inputs": "q", "output": "a", "metadata": metadata}]
-        },
-        "azure-ai-evaluation": {
-            "rows": [
-                {
-                    "inputs.record_id": "a",
-                    "inputs.input": "q",
-                    "inputs.response": "a",
-                    "inputs.metadata": metadata,
-                }
-            ]
-        },
-        "evidently": {
-            "rows": [
-                {"record_id": "a", "input": "q", "output": "a", "metadata": metadata}
-            ]
-        },
-        "mlflow": {
-            "prediction_table": [
-                {
-                    "record_id": "a",
-                    "input": "q",
-                    "prediction": "a",
-                    "metadata": metadata,
-                }
-            ]
-        },
-        "garak": {
-            "attempts": [
-                {
-                    "uuid": "a",
-                    "status": 2,
-                    "prompt": "q",
-                    "outputs": ["a"],
-                    "metadata": metadata,
-                }
-            ]
-        },
-        "openai-evals": {
-            "events": [
-                event("sampling", {"prompt": "q", "sampled": "a", "metadata": metadata})
-            ]
-        },
-        "trulens": {
-            "records": [
-                {
-                    "record_id": "a",
-                    "main_input": "q",
-                    "main_output": "a",
-                    "meta": metadata,
-                }
-            ]
-        },
-    }[provider]
+    native = _ungraded_result(provider, metadata)
     row = export_records(provider, native)[0]
     assert row["scores"] == {"custom": 0.8}
     assert row["metadata"] == {"slice": "short"}
@@ -1008,33 +994,21 @@ def test_upstream_grading_is_optional_and_explicit_observations_are_portable(pro
 
 
 def test_explicit_observation_cannot_override_native_score():
-    with pytest.raises(EvaluationRecordsError, match="conflicts"):
-        export_records(
-            "evidently",
-            {
-                "rows": [
-                    {
-                        "record_id": "a",
-                        "output": "a",
-                        "exact_match": True,
-                        "metadata": {"invarlock_scores": {"exact_match": 0}},
-                    }
-                ]
-            },
-        )
-    row = export_records(
-        "evidently",
-        {
+    def native(score):
+        return {
             "rows": [
                 {
                     "record_id": "a",
                     "output": "a",
                     "exact_match": True,
-                    "metadata": {"invarlock_scores": {"exact_match": 1}},
+                    "metadata": {"invarlock_scores": {"exact_match": score}},
                 }
             ]
-        },
-    )[0]
+        }
+
+    with pytest.raises(EvaluationRecordsError, match="conflicts"):
+        export_records("evidently", native(0))
+    row = export_records("evidently", native(1))[0]
     assert row["scores"] == {"exact_match": 1}
 
 
