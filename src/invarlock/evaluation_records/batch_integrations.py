@@ -569,7 +569,7 @@ def _garak(value: Any) -> list[dict[str, Any]]:
                     "Garak source cases require unique native_id, input and expected"
                 )
             by_native[native_id] = case
-        if set(by_native) != {row["id"] for row in records}:
+        if by_native.keys() != {row["id"] for row in records}:
             raise EvaluationRecordsError(
                 "Garak source case membership differs from attempt generations"
             )
@@ -890,7 +890,6 @@ def export_records(evaluator: str, results: object) -> list[dict[str, Any]]:
     else:
         records = functions[evaluator](results)
     _array(records, f"{evaluator} captured records")
-    ids = [row["id"] for row in records]
-    if len(ids) != len(set(ids)):
+    if len({row["id"] for row in records}) != len(records):
         raise EvaluationRecordsError(f"{evaluator} duplicate independent record IDs")
     return cast(list[dict[str, Any]], _json(records))
