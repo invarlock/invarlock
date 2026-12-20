@@ -2,10 +2,10 @@
   "format": "invarlock/judge-reference-archive-v1",
   "archive": {
     "path": "reference.zip",
-    "sha256": "23a41eed57e4c541d0f7f1c0bf12e3b80782fe38e898a95a97ef2ad9d66037a6",
-    "size_bytes": 3045657
+    "sha256": "c3b6e4c6827d44da994894005bbe15c6667837d48cd72efeea87adf943d01b06",
+    "size_bytes": 3045769
   },
-  "reference_manifest_sha256": "ee8afde57d48879d9681fe8f3a6a1218aabf371d12b54967eae3246316771363",
+  "reference_manifest_sha256": "4cb747d49029f94240cab93da32880d8619dab24426425fe2592a7a8e02b2830",
   "final_plan_status": "candidate_pending_pilot_review",
   "pilot_cases_per_workflow": 40,
   "final_cases": {

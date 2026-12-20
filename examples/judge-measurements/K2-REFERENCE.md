@@ -59,24 +59,11 @@ is a measurement or policy pass.
 
 ## Reuse or update a frozen reference
 
-Current bundles use `invarlock/k2-judge-answer-reference-v2`, with
-`reference_review` selection fields and review-sheet directories. To use the
-retained v1 archive with the current layout, create a new bundle offline:
-
-```bash
-python examples/judge_measurements_reference.py upgrade \
-  --bundle examples/judge-measurements/references/k2-32b/reference.zip \
-  --output reference \
-  --expected-sha256 ee8afde57d48879d9681fe8f3a6a1218aabf371d12b54967eae3246316771363
-```
-
-Obtain the input pin from an independent trusted copy. Upgrading changes the
-bundle format, review paths, selection-field name and explanatory README. It
-preserves every selected case, source record, answer, blinded sheet, judge plan
-and policy byte-for-byte. It makes no model calls and does not change the review
-or qualification status. The output has a new manifest digest; record it through
-the same independent approval process before using it as a verification anchor.
-Original v1 bundles remain verifiable with their original pins.
+Use the [published frozen answers](references/k2-32b/README.md) directly.
+The current `invarlock/k2-judge-answer-reference-v2` bundle uses
+`reference_review` for both the selection field and the review sheets.
+Validate the archive with its independently obtained manifest digest before
+sharing a sheet or changing a rubric.
 
 If pilot review changes a rubric, first unpack and validate the retained reference,
 then rebuild only its derived plans and review sheets from the independently pinned
@@ -105,10 +92,10 @@ membership in original source files that are not included.
 
 ## Frozen selection
 
-The public seed is `invarlock-k2-32b-judge-reference-v1`. Format upgrades retain
-the original ranking salts, including the final review-subset salt, so they
-cannot change which cases are selected. SHA-256 ranks the compact
-sorted UTF-8 JSON array `[seed, workflow, split, case_id]`; case ID breaks ties.
+The public seed remains `invarlock-k2-32b-judge-reference-v1`. The review
+subset uses the original `human_review` ranking salt to preserve membership.
+SHA-256 ranks the compact, sorted UTF-8 JSON array
+`[seed, workflow, split, case_id]`. Case ID breaks ties.
 Ranking uses case IDs and source metadata, never outputs or scores. English QA
 requires complete A/B captures and a matching planned case. Extraction requires
 complete A/B captures. Source endpoint records must exactly equal raw blocks.

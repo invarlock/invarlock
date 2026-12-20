@@ -26,11 +26,6 @@ from invarlock.judge_measurements.contracts import (
 )
 
 FORMAT = "invarlock/k2-judge-answer-reference-v2"
-LEGACY_FORMAT = "invarlock/k2-judge-answer-reference-v1"
-# Authenticate the original explanation without retaining it as current copy.
-LEGACY_README_SHA256 = (
-    "281b7f7a8ff6b2c9646809e6b0847ccc6322baef664f1c6ce821093f65955fbb"
-)
 SEED = "invarlock-k2-32b-judge-reference-v1"
 WORKFLOWS = {
     "grounded_qa": ("answerable", "unanswerable"),
@@ -73,38 +68,19 @@ def rank(workflow: str, split: str, case_id: str) -> str:
     return sha(canonical_payload([SEED, workflow, split, case_id]))
 
 
-def review_key(reference_format: str = FORMAT) -> str:
-    if reference_format == FORMAT:
-        return "reference_review"
-    if reference_format == LEGACY_FORMAT:
-        return "human_review"
-    raise ValueError("unsupported reference format")
-
-
-def reference_format(files: dict[str, bytes]) -> str:
-    manifest = parse_json_bytes(files["reference.json"], label="reference manifest")
-    value = manifest["format"]
-    review_key(value)
-    return value
-
-
-def review_path(stage: str, workflow: str, reference_format: str = FORMAT) -> str:
+def review_path(stage: str, workflow: str) -> str:
     if (
         stage not in {"rubric_development", "final_validation"}
         or workflow not in WORKFLOWS
     ):
         raise ValueError("unsupported blinded review stage or workflow")
-    return f"{review_key(reference_format)}/{stage}/{workflow}.json"
+    return f"reference_review/{stage}/{workflow}.json"
 
 
 def review_case_ids(selection: dict) -> list[str]:
-    keys = {"reference_review", "human_review"} & selection.keys()
-    if len(keys) != 1:
-        raise ValueError("missing or ambiguous reference review selection")
-    key = next(iter(keys))
-    if set(selection) != {"pilot", "final", key}:
+    if set(selection) != {"pilot", "final", "reference_review"}:
         raise ValueError("unexpected reference selection fields")
-    ids = selection[key]
+    ids = selection["reference_review"]
     if (
         not isinstance(ids, list)
         or not 0 < len(ids) <= 4000
@@ -511,10 +487,7 @@ def reference_review(
     }
 
 
-def derive(
-    campaign: dict, templates: dict | None, *, reference_format: str = FORMAT
-) -> dict[str, bytes]:
-    selection_key = review_key(reference_format)
+def derive(campaign: dict, templates: dict | None) -> dict[str, bytes]:
     if templates is not None and set(templates) != set(WORKFLOWS):
         raise ValueError("judge templates must explicitly cover both workflows")
     if set(campaign) != {"sources", "workflows"} or set(campaign["workflows"]) != set(
@@ -537,7 +510,6 @@ def derive(
     }
     for workflow, value in campaign["workflows"].items():
         selection = select(value["inventory"], workflow)
-        selection[selection_key] = selection.pop("reference_review")
         inventory_by_id = {row["id"]: row for row in value["inventory"]}
         selected = set(selection["pilot"] + selection["final"])
         for role in ("A", "B"):
@@ -591,15 +563,13 @@ def derive(
         output[f"{workflow}/selection.json"] = canonical_payload(selection)
         if templates is not None:
             for stage in ("rubric_development", "final_validation"):
-                output[review_path(stage, workflow, reference_format)] = (
-                    canonical_payload(
-                        reference_review(
-                            workflow,
-                            value["raw"],
-                            selection,
-                            templates[workflow],
-                            stage,
-                        )
+                output[review_path(stage, workflow)] = canonical_payload(
+                    reference_review(
+                        workflow,
+                        value["raw"],
+                        selection,
+                        templates[workflow],
+                        stage,
                     )
                 )
         for split in ("pilot", "final"):
@@ -749,7 +719,10 @@ def build(campaign_root: Path, output: Path, templates: dict | None = None) -> d
     campaign = capture_campaign(campaign_root)
     notice_files, pins = notices(campaign_root)
     campaign["sources"].update(pins)
-    files = {**derive(campaign, templates), **notice_files}
+    return _write_bundle(output, {**derive(campaign, templates), **notice_files})
+
+
+def _write_bundle(output: Path, files: dict[str, bytes]) -> dict:
     if sum(map(len, files.values())) > MAX_BUNDLE_BYTES:
         raise ValueError("reference bundle exceeds total byte budget")
     manifest = {
@@ -816,43 +789,9 @@ def rebind_bundle(
     expected_sha256: str,
 ) -> dict:
     """Rebuild derived plans and review sheets over an authenticated frozen subset."""
-    retained = authenticated_bundle_files(bundle, expected_sha256)
-    return rebuild_bundle(retained, output, templates)
-
-
-def upgrade_bundle(bundle: Path, output: Path, expected_sha256: str) -> dict:
-    """Publish the current reference format without changing the frozen study."""
-    require_manifest_pin(expected_sha256)
-    # Fail before replaying an entire study for an unusable destination.
-    # Publication still rechecks the path and creates it exclusively.
     if output.exists() or output.is_symlink():
         raise ValueError("reference output must be new")
-    if bundle.is_dir():
-        retained = authenticated_bundle_files(bundle, expected_sha256)
-    else:
-        # Validate the same bounded snapshot used for reconstruction, not a path
-        # that could be replaced between validation and reading.
-        payload = read(bundle, MAX_ARCHIVE_BYTES)
-        with tempfile.TemporaryDirectory(
-            prefix="invarlock-reference-upgrade-"
-        ) as directory:
-            snapshot = Path(directory) / "reference.zip"
-            snapshot.write_bytes(payload)
-            validate_archive(snapshot, expected_sha256=expected_sha256)
-        with zipfile.ZipFile(io.BytesIO(payload)) as packed:
-            retained = {name: packed.read(name) for name in packed.namelist()}
-    templates = (
-        parse_json_bytes(retained["judge_templates.json"], label="judge templates")
-        if "judge_templates.json" in retained
-        else None
-    )
-    return rebuild_bundle(retained, output, templates)
-
-
-def rebuild_bundle(
-    retained: dict[str, bytes], output: Path, templates: dict | None
-) -> dict:
-    """Reconstruct derived outputs from an already authenticated snapshot."""
+    retained = authenticated_bundle_files(bundle, expected_sha256)
 
     def retained_json(name: str) -> Any:
         return parse_json_bytes(retained[name], label=name)
@@ -875,32 +814,8 @@ def rebuild_bundle(
     files = {
         **derive(campaign, templates),
         **{name: retained[name] for name in notice_names},
-        "README.md": README.encode(),
     }
-    if sum(map(len, files.values())) > MAX_BUNDLE_BYTES:
-        raise ValueError("reference bundle exceeds total byte budget")
-    rebound_manifest = {
-        "format": FORMAT,
-        "seed": SEED,
-        "selection": "pilot-balanced-then-all-remaining-clusters-v1",
-        "files": {
-            name: {"sha256": sha(data), "size_bytes": len(data)}
-            for name, data in sorted(files.items())
-        },
-        "new_model_calls": 0,
-        "assurance": "retained-source-derivation-not-independent-authentication",
-    }
-    if output.exists() or output.is_symlink():
-        raise ValueError("reference output must be new")
-    output.mkdir(parents=False)
-    for name, data in files.items():
-        path = safe_path(output, name)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("xb") as stream:
-            stream.write(data)
-    with (output / "reference.json").open("xb") as stream:
-        stream.write(canonical_payload(rebound_manifest))
-    return validate_bundle(output)
+    return _write_bundle(output, files)
 
 
 def validate_bundle(
@@ -913,7 +828,7 @@ def validate_bundle(
     if (
         set(manifest)
         != {"format", "seed", "selection", "files", "new_model_calls", "assurance"}
-        or manifest["format"] not in (FORMAT, LEGACY_FORMAT)
+        or manifest["format"] != FORMAT
         or manifest["seed"] != SEED
         or manifest["selection"] != "pilot-balanced-then-all-remaining-clusters-v1"
         or manifest["new_model_calls"] != 0
@@ -964,7 +879,7 @@ def validate_bundle(
     templates = (
         json_file("judge_templates.json") if "judge_templates.json" in files else None
     )
-    reproduced = derive(campaign, templates, reference_format=manifest["format"])
+    reproduced = derive(campaign, templates)
     if any(files.get(name) != value for name, value in reproduced.items()):
         raise ValueError("reference derivation does not reproduce retained artifacts")
     notice_names = set(NOTICE_FILES) | {
@@ -975,12 +890,7 @@ def validate_bundle(
     if set(files) != set(reproduced) | notice_names:
         raise ValueError("unexpected derived artifact inventory")
     if (
-        sha(files["README.md"])
-        != (
-            sha(README.encode())
-            if manifest["format"] == FORMAT
-            else LEGACY_README_SHA256
-        )
+        files["README.md"] != README.encode()
         or files["attribution/ATTRIBUTION.md"] != ATTRIBUTION.encode()
     ):
         raise ValueError("reference explanation or attribution was changed")
@@ -993,10 +903,6 @@ def validate_bundle(
     if campaign_root is not None:
         restored = capture_campaign(campaign_root)
         restored_notices, pins = notices(campaign_root)
-        # The legacy explanation was independently checked against its exact
-        # published digest above; source notices must still match byte-for-byte.
-        if manifest["format"] == LEGACY_FORMAT:
-            restored_notices["README.md"] = files["README.md"]
         restored["sources"].update(pins)
         if restored != campaign or any(
             files[name] != value for name, value in restored_notices.items()
@@ -1133,10 +1039,6 @@ def main() -> None:
     rebind.add_argument("--output", type=Path, required=True)
     rebind.add_argument("--judge-templates", type=Path, required=True)
     rebind.add_argument("--expected-sha256", required=True)
-    upgrade = commands.add_parser("upgrade")
-    upgrade.add_argument("--bundle", type=Path, required=True)
-    upgrade.add_argument("--output", type=Path, required=True)
-    upgrade.add_argument("--expected-sha256", required=True)
     args = parser.parse_args()
     try:
         result = (
@@ -1155,8 +1057,6 @@ def main() -> None:
                 args.expected_sha256,
             )
             if args.command == "rebind"
-            else upgrade_bundle(args.bundle, args.output, args.expected_sha256)
-            if args.command == "upgrade"
             else validate_reference(
                 args.bundle, args.campaign_root, args.expected_sha256
             )
