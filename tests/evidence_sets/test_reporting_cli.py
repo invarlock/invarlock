@@ -113,11 +113,19 @@ def test_cli_missing_profile_and_legacy_override_are_rejected(tmp_path):
 
 def test_cli_nonpassing_required_component_returns_seven(tmp_path):
     root, policy = fixture(tmp_path, incomplete=True)
-    result = CliRunner().invoke(
-        app, ["verify", str(root), "--trust-profile", str(policy), "--json"]
-    )
+    runner = CliRunner()
+    arguments = ["verify", str(root), "--trust-profile", str(policy)]
+    result = runner.invoke(app, [*arguments, "--json"])
     assert result.exit_code == 7, result.output
-    assert not json.loads(result.output)["accepted"]
+    payload = json.loads(result.output)
+    assert payload["authenticated"] and payload["replayed"]
+    assert payload["accepted"] is False
+    assert payload["decision"] == "insufficient_evidence"
+
+    terminal = runner.invoke(app, arguments, env={"COLUMNS": "100", "NO_COLOR": "1"})
+    assert terminal.exit_code == result.exit_code, terminal.output
+    assert "Authenticated: True; replayed: True; accepted: False" in terminal.output
+    assert "Policy result: insufficient_evidence" in terminal.output
 
 
 def test_report_rejects_different_original_answers(tmp_path):

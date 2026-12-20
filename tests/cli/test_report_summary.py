@@ -7,6 +7,7 @@ from rich.console import Console
 from typer.testing import CliRunner
 
 from invarlock.cli import app
+from invarlock.cli.evaluation_output import print_captured_metrics
 from invarlock.cli.report_summary import print_summary
 from invarlock.report_presentation import MetricView, ReportView
 
@@ -89,12 +90,8 @@ def test_narrow_terminal_keeps_each_label_with_its_score():
     assert "Baseline 80%\nCandidate 88%\nChange +8 pp" in out.getvalue()
 
 
-def test_captured_terminal_sorts_unresolved_first_without_mutating_records(monkeypatch):
-    from importlib import import_module
-
-    cli = import_module("invarlock.cli.app")
+def test_captured_terminal_sorts_unresolved_first_without_mutating_records():
     out = StringIO()
-    monkeypatch.setattr(cli, "console", Console(file=out, width=80, color_system=None))
     metrics = tuple(
         {
             "name": name,
@@ -110,7 +107,7 @@ def test_captured_terminal_sorts_unresolved_first_without_mutating_records(monke
             ("Sparse", "insufficient_evidence"),
         )
     )
-    cli._print_captured_metrics(metrics)
+    print_captured_metrics(Console(file=out, width=80, color_system=None), metrics)
     result = out.getvalue()
     assert result.index("Adverse") < result.index("Sparse") < result.index("Steady")
     assert metrics[0]["name"] == "Steady"

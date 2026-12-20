@@ -225,6 +225,27 @@ def test_verify_terminal_failure_without_signed_receipt_does_not_invent_one(
     assert "Receipt" not in result.stdout
 
 
+def test_verify_unsigned_failure_guides_inspection_without_claiming_acceptance(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(*_args: object, **_kwargs: object) -> object:
+        raise evidence_verification.EvidenceVerificationError(
+            "Unsigned evidence cannot be authenticated", exit_code=4, captured=True
+        )
+
+    monkeypatch.setattr(evidence_verification, "verify_evidence", refuse)
+    result = _RUNNER.invoke(app, ["verify", str(tmp_path)])
+
+    assert result.exit_code == 4, result.output
+    text = " ".join(result.output.split())
+    assert "Evidence integrity: not verified; no acceptance established" in text
+    assert "Inspect this copy locally with invarlock report." in text
+    assert "Ask for new signed evidence for verification." in text
+    assert "Policy result:" not in text
+    assert "--trust-profile" not in text
+
+
 def test_report_renders_text_and_html_location(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -116,6 +116,63 @@ class EvaluationOutcome:
     launch: OciEvaluationLaunch | None = None
 
 
+def select_setup_action(
+    *,
+    request: Path | None,
+    init_directory: Path | None,
+    keygen_directory: Path | None,
+    freeze_cases: Path | None,
+    case_set_output: Path | None,
+    command_line: frozenset[str],
+) -> str | None:
+    """Check the complete command before allowing any setup writes."""
+    selected = [
+        action
+        for action, value in (
+            ("init", init_directory),
+            ("keygen", keygen_directory),
+            ("freeze_cases", freeze_cases),
+        )
+        if value is not None
+    ]
+    if len(selected) > 1:
+        raise ValueError("setup actions are mutually exclusive")
+    if not selected:
+        if request is None:
+            raise ValueError("a request or exactly one setup action is required")
+        if case_set_output is not None or "example" in command_line:
+            raise ValueError("--example and --case-set-output require a setup action")
+        return None
+    if request is not None:
+        raise ValueError("setup actions do not accept a positional request")
+
+    # New execution flags must not silently reach a setup action. Defaults and
+    # environment settings do not count as explicit command-line options.
+    controls = command_line - {
+        "init_directory",
+        "keygen_directory",
+        "freeze_cases",
+        "example",
+        "case_set_output",
+        "json_out",
+    }
+    if controls:
+        raise ValueError(
+            "setup actions cannot be combined with evaluation options: "
+            + ", ".join(sorted(controls))
+        )
+    action = selected[0]
+    if action == "init" and case_set_output is not None:
+        raise ValueError("--init cannot be combined with other setup actions")
+    if action == "keygen" and (
+        "example" in command_line or case_set_output is not None
+    ):
+        raise ValueError("--keygen accepts no setup options")
+    if action == "freeze_cases" and "example" in command_line:
+        raise ValueError("--freeze-cases cannot use --example")
+    return action
+
+
 def _direct_judge_runtime_resources(
     profile: ResolvedRuntimeConfig, environment: Mapping[str, str]
 ) -> tuple[CallerRuntimeResources, dict[str, str]]:
