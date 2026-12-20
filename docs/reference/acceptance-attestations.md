@@ -177,8 +177,11 @@ The complete offline journey and committed package are documented in
 
 Use `decision.accepted` for recipient acceptance. The fields
 `envelope_authenticated`, `receipt_authenticated`, `subject_bound` and
-`errors` help diagnose a refusal. A historical verdict alone cannot authorize
-the current decision.
+`errors` help diagnose a refusal. When the receipt authenticates,
+`historical_technical_verdict` reports the policy verdict in that receipt.
+If the envelope claims a different verdict, the recipient rejects the
+envelope and retains the receipt’s verdict for diagnosis. An unauthenticated
+receipt gives no historical verdict.
 
 To replay the original native pack, supply the evidence directory and an
 independently approved trust profile. Choose a fresh receipt path outside it.

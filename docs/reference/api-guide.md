@@ -298,9 +298,12 @@ trust, and one recipient-supplied current policy.
 It does not replay the complete evidence pack; use `verify_evidence` or
 `invarlock verify` for that authoritative technical replay.
 
-The result separates `historical_technical_verdict` from `accepted`, and also
-reports envelope authentication, receipt authentication, subject binding, and
-closed errors. See [Acceptance attestations](acceptance-attestations.md) for
+Read `accepted` for the recipient’s current decision.
+`historical_technical_verdict` comes from the authenticated receipt, even
+if the envelope disagrees and acceptance fails. It is `None` when the
+receipt cannot be authenticated. The result also reports envelope
+authentication, receipt authentication, subject binding and errors.
+See [Acceptance attestations](acceptance-attestations.md) for
 the TypeURI, canonical serialization, signer relationship, and reference
 policy.
 

@@ -681,14 +681,6 @@ def _validate_policy_trust_registries(policy: dict[str, Any]) -> None:
             seen.add(trust_key)
 
 
-def _technical_verdict(predicate: object) -> str | None:
-    if not isinstance(predicate, dict):
-        return None
-    verdict = predicate.get("technical_verdict")
-    value = verdict.get("policy_verdict") if isinstance(verdict, dict) else None
-    return value if value in {"pass", "fail"} else None
-
-
 def _file_sha256(path: Path) -> str:
     def identity(value: os.stat_result) -> tuple[int, ...]:
         return (
@@ -1084,7 +1076,7 @@ def verify_acceptance_attestation(
     receipt_authenticated = False
     subject_bound = False
     statement: dict[str, Any] | None = None
-    predicate: dict[str, Any] | None = None
+    verdict: str | None = None
     try:
         statement, keyid = _authenticated_statement(
             Path(envelope_path), trusted_public_keys
@@ -1097,15 +1089,17 @@ def verify_acceptance_attestation(
         _validate_policy_trust_registries(policy)
         if set(statement) != {"_type", "subject", "predicateType", "predicate"}:
             raise AcceptanceAttestationError("in-toto Statement fields are invalid")
-        predicate_value = statement.get("predicate")
-        if not isinstance(predicate_value, dict):
+        predicate = statement.get("predicate")
+        if not isinstance(predicate, dict):
             raise AcceptanceAttestationError("acceptance predicate is invalid")
         jsonschema.Draft202012Validator(load_acceptance_predicate_schema()).validate(
-            predicate_value
+            predicate
         )
-        predicate = predicate_value
         receipt_authenticated, receipt_errors = _receipt_consistency_errors(predicate)
         errors.extend(receipt_errors)
+        if receipt_authenticated:
+            receipt_statement = predicate["receipt"]["content"]["statement"]
+            verdict = receipt_statement["verdict"]["policy_verdict"]
         subject_bound, subject_errors = _subject_binding_errors(
             statement,
             predicate,
@@ -1133,7 +1127,6 @@ def verify_acceptance_attestation(
             else str(exc)
         )
         errors.append(message)
-    verdict = _technical_verdict(predicate) if receipt_authenticated else None
     accepted = (
         envelope_authenticated
         and receipt_authenticated

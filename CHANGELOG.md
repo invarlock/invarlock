@@ -128,6 +128,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- When an acceptance envelope contradicts its authenticated receipt, the
+  decision reports the receipt’s technical verdict and rejects the envelope.
+
 - The Inspect AI, OpenAI Evals and LM Evaluation Harness launchers now
   find their local helpers when run directly from another directory.
 
