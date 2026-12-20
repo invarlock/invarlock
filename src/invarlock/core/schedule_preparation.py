@@ -370,27 +370,19 @@ def prepare_local_evaluation_schedule_bytes(
             source.input_field,
             line_number=line_number,
         )
-        record: dict[str, object] = {
-            "record_id": _record_id(
-                decoded,
-                source,
-                source_index=source_index,
-                line_number=line_number,
-            ),
-            "input_parts": [
-                {
-                    "kind": "text",
-                    "role": "prompt",
-                    "text": prompt,
-                    "sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
-                }
-            ],
-            "expected_output": _mapped_text(
-                decoded,
-                source.expected_output_field,
-                line_number=line_number,
-            ),
+        record_id = _record_id(
+            decoded, source, source_index=source_index, line_number=line_number
+        )
+        prompt_part: dict[str, object] = {
+            "kind": "text",
+            "role": "prompt",
+            "text": prompt,
+            "sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
         }
+        expected_output = _mapped_text(
+            decoded, source.expected_output_field, line_number=line_number
+        )
+        input_parts: list[dict[str, object]] = []
         if has_content:
             assert source.content_role is not None
             assert source.content_id_field is not None
@@ -406,7 +398,7 @@ def prepare_local_evaluation_schedule_bytes(
             content_media_type = _mapped_text(
                 decoded, source.content_media_type_field, line_number=line_number
             )
-            record["input_parts"] = [
+            input_parts.append(
                 {
                     "kind": "content",
                     "role": source.content_role,
@@ -418,15 +410,16 @@ def prepare_local_evaluation_schedule_bytes(
                         line_number=line_number,
                     ),
                     "sha256": content_sha256,
-                },
-                {
-                    "kind": "text",
-                    "role": "prompt",
-                    "text": prompt,
-                    "sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
-                },
-            ]
-        records.append(record)
+                }
+            )
+        input_parts.append(prompt_part)
+        records.append(
+            {
+                "record_id": record_id,
+                "input_parts": input_parts,
+                "expected_output": expected_output,
+            }
+        )
 
     return build_runtime_behavioral_schedule_from_material(
         dataset_identity={
