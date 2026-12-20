@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
 import os
 import subprocess
 import sys
@@ -23,6 +22,8 @@ from examples.integrations.evaluator_transaction.image_cleanup import (
     temporary_image_tag,
 )
 from examples.integrations.launch import (
+    inspect_image_config,
+    inspect_image_layers,
     load_builder_public_key,
     load_builder_signing_key,
     require_builder_key_pair,
@@ -72,45 +73,16 @@ def run(command: list[str], *, cwd: Path, stdin_path: Path | None = None) -> str
     return (completed.stdout or "").strip()
 
 
-def mount_source(path: Path) -> str:
-    rendered = str(path)
-    if any(character in rendered for character in (",", "\n", "\r", "\x00")):
-        raise ValueError("workspace path cannot be represented in an OCI mount")
-    return rendered
-
-
 def status(message: str) -> None:
     print(message, flush=True)
 
 
 def _image_layers(engine: str, image: str, repository: Path) -> tuple[str, ...]:
-    """Read the immutable filesystem-layer chain for one local image."""
-
-    raw = run(
-        [engine, "image", "inspect", "--format", "{{json .RootFS.Layers}}", image],
-        cwd=repository,
-    )
-    try:
-        layers = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise RuntimeError("container image layer inspection was not JSON") from exc
-    if (
-        not isinstance(layers, list)
-        or not layers
-        or any(not isinstance(layer, str) or not layer for layer in layers)
-    ):
-        raise RuntimeError("container image layer inspection is invalid")
-    return tuple(layers)
+    return inspect_image_layers(run, engine, image, repository)
 
 
 def _image_config(engine: str, image: str, repository: Path) -> dict[str, object]:
-    from examples.integrations.launch import _parse_image_config
-
-    raw = run(
-        [engine, "image", "inspect", "--format", "{{json .Config}}", image],
-        cwd=repository,
-    )
-    return _parse_image_config(raw, label=image)
+    return inspect_image_config(run, engine, image, repository)
 
 
 def _build_image(

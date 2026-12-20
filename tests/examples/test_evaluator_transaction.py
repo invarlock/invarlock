@@ -9,6 +9,7 @@ import sys
 import types
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 import yaml
@@ -23,6 +24,7 @@ from examples.integrations.evaluator_transaction.build_attestation import (
 from invarlock.core.runtime_provider import (
     build_runtime_behavioral_schedule_from_material,
 )
+from tests._support_scripts import load_script
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -888,44 +890,94 @@ def test_shared_image_inspection_rechecks_the_signed_oci_observation(
     assert observed["statement"] == attestation
 
 
-def test_workers_mount_role_private_output_parents(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.fixture(params=["inspect-ai", "openai-evals", "lm-evaluation-harness"])
+def worker_bridge(request: pytest.FixtureRequest) -> tuple[ModuleType, dict[str, str]]:
+    if request.param == "lm-evaluation-harness":
+        script = ROOT / "examples/integrations/lm-evaluation-harness/example.py"
+        return load_script("lm_eval_example", script), {}
+    return _module(), {"selected": request.param, "lock_digest": "sha256:" + "b" * 64}
+
+
+@pytest.mark.parametrize("role", ["baseline", "subject"])
+def test_workers_mount_role_private_inputs_and_outputs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    worker_bridge: tuple[ModuleType, dict[str, str]],
+    role: str,
 ) -> None:
-    module = _module()
-    prepared = tmp_path / "prepared"
-    for role in ("baseline", "subject"):
-        (prepared / f"evaluation/models/{role}").mkdir(parents=True)
-    (prepared / "evaluation/inputs").mkdir(parents=True)
-    (prepared / "evaluation/inputs/records.jsonl").write_text("{}\n", encoding="utf-8")
-    commands: list[dict[str, object]] = []
+    module, options = worker_bridge
+    model = tmp_path / f"evaluation/models/{role}"
+    model.mkdir(parents=True)
+    dataset = tmp_path / "evaluation/inputs/records.jsonl"
+    dataset.parent.mkdir()
+    dataset.write_text("{}\n", encoding="utf-8")
+    output = tmp_path / f"upstream/{role}/result"
+    worker = Mock(return_value=SimpleNamespace(returncode=0))
+    monkeypatch.setattr(module, "run_evaluator_worker", worker)
 
-    def fake_worker(**kwargs: object) -> SimpleNamespace:
-        commands.append(kwargs)
-        assert kwargs["timeout_seconds"] == module.WORKER_TIMEOUT_SECONDS
-        return SimpleNamespace(returncode=0, stderr="", stdout="")
-
-    monkeypatch.setattr(
-        module,
-        "run_evaluator_worker",
-        fake_worker,
+    module._run_verified_worker(
+        engine="docker",
+        image="sha256:" + "a" * 64,
+        role=role,
+        prepared=tmp_path,
+        output=output,
+        **options,
     )
 
-    for role in ("baseline", "subject"):
+    worker.assert_called_once()
+    call = worker.call_args.kwargs
+    assert call["timeout_seconds"] == module.WORKER_TIMEOUT_SECONDS
+    assert call["model_source"] == model
+    assert call["dataset_source"] == dataset
+    assert call["output"] == output
+    assert call["worker_arguments"] == (
+        "--role",
+        role,
+        "--model",
+        "/model",
+        "--dataset",
+        "/records.jsonl",
+        "--output",
+        "/outputs/result",
+    )
+
+
+@pytest.mark.parametrize("name", ["missing", "symlink", "bad,path", "bad\tpath"])
+def test_worker_rejects_unsafe_mount_before_launch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    worker_bridge: tuple[ModuleType, dict[str, str]],
+    name: str,
+) -> None:
+    from examples.integrations.evaluator_transaction import worker
+
+    module, options = worker_bridge
+    prepared = tmp_path / name
+    dataset = prepared / "evaluation/inputs/records.jsonl"
+    dataset.parent.mkdir(parents=True)
+    dataset.write_text("{}\n", encoding="utf-8")
+    model = prepared / "evaluation/models/baseline"
+    model.parent.mkdir()
+    message = "missing or unsafe"
+    if name == "symlink":
+        model.symlink_to(dataset.parent, target_is_directory=True)
+    elif name != "missing":
+        model.mkdir()
+        message = "evaluator model path.*OCI mount"
+    output = tmp_path / "upstream/baseline/result"
+    monkeypatch.setattr(
+        worker, "run_side_worker", lambda *_a, **_kw: pytest.fail("worker started")
+    )
+    with pytest.raises(module.BridgeError, match=message):
         module._run_verified_worker(
             engine="docker",
             image="sha256:" + "a" * 64,
-            selected="inspect-ai",
-            role=role,
+            role="baseline",
             prepared=prepared,
-            output=tmp_path / f"upstream/{role}/result",
-            lock_digest="sha256:" + "b" * 64,
+            output=output,
+            **options,
         )
-
-    assert [call["worker_arguments"][1] for call in commands] == [
-        "baseline",
-        "subject",
-    ]
-    assert all(call["output"].name == "result" for call in commands)
+    assert not output.exists()
 
 
 @pytest.mark.parametrize("inspection_prefix", ["sha256:", ""])
@@ -1502,7 +1554,7 @@ def test_evaluator_transaction_cli_preserves_symlink_for_nofollow_rejection(
     )
 
 
-def test_evaluator_transaction_image_and_mount_validation_fail_closed(
+def test_evaluator_transaction_image_validation_fails_closed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     module = _module()
@@ -1533,16 +1585,6 @@ def test_evaluator_transaction_image_and_mount_validation_fail_closed(
     )
     with pytest.raises(module.BridgeError, match="did not authenticate"):
         module._inspect_runtime_image("docker", **kwargs)
-
-    missing = tmp_path / "missing"
-    with pytest.raises(module.BridgeError, match="could not be resolved"):
-        module.mount_source(missing, label="missing")
-    mount_link = tmp_path / "mount-link"
-    regular = tmp_path / "mount-source"
-    regular.write_text("x", encoding="utf-8")
-    mount_link.symlink_to(regular)
-    with pytest.raises(module.BridgeError, match="must not be a symlink"):
-        module.mount_source(mount_link, label="link")
 
 
 def test_hf_generator_and_compatibility_adapter_are_exercised_without_model_weights(
@@ -2050,8 +2092,6 @@ def test_evaluator_transaction_launcher_command_and_inspection_helpers_fail_clos
         launcher.run([str(tmp_path / "missing")], cwd=tmp_path)
     with pytest.raises(RuntimeError, match="status 3"):
         launcher.run([sys.executable, "-c", "import sys; sys.exit(3)"], cwd=tmp_path)
-    with pytest.raises(ValueError, match="OCI mount"):
-        launcher.mount_source(Path("bad,path"))
 
     monkeypatch.setattr(launcher, "run", lambda *_args, **_kwargs: "not-json")
     with pytest.raises(RuntimeError, match="not JSON"):
@@ -2062,7 +2102,7 @@ def test_evaluator_transaction_launcher_command_and_inspection_helpers_fail_clos
 
 
 def test_evaluator_transaction_native_runner_and_worker_failure_boundaries(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     module = _module()
     monkeypatch.setenv("INVARLOCK_EVALUATOR", "inspect-ai")
@@ -2167,12 +2207,6 @@ def test_evaluator_transaction_native_runner_and_worker_failure_boundaries(
         module.adapters._run_openai_evals(Path("/model"), _records_bytes(module))
 
     assert module._run_local_cli([sys.executable, "-c", "print('ok')"]) == "ok\n"
-    mount_target = tmp_path / "mount-target"
-    mount_target.write_text("x", encoding="utf-8")
-    mount_link = tmp_path / "mount-link"
-    mount_link.symlink_to(mount_target)
-    with pytest.raises(module.BridgeError, match="must not be a symlink"):
-        module.mount_source(mount_link, label="mount")
 
 
 def test_completion_cli_accepts_only_an_explicit_policy_rejection(

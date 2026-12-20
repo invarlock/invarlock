@@ -13,6 +13,7 @@ import stat
 import tarfile
 import tomllib
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from email import policy
 from email.parser import BytesParser
@@ -265,6 +266,7 @@ def _expected_readme(
     readme = project.get("readme")
     if readme is None:
         return None, None
+    filename: object
     if isinstance(readme, str):
         filename = readme
         content_type = {
@@ -712,6 +714,99 @@ def _read_tar_metadata(
     return raw
 
 
+def _index_archive_members[T](
+    members: list[T], name: Callable[[T], str], *, label: str
+) -> dict[str, T]:
+    """Reject oversized or ambiguous archives before checking members in order."""
+
+    if len(members) > MAX_ARCHIVE_MEMBERS:
+        raise ReleasePreflightError(f"{label} contains too many archive members")
+    by_name = {name(member): member for member in members}
+    if len(by_name) != len(members):
+        raise ReleasePreflightError(f"{label} contains duplicate archive members")
+    return by_name
+
+
+def _validate_archive_member_name(name: str, *, label: str) -> None:
+    if not _safe_archive_member_name(name):
+        raise ReleasePreflightError(f"{label} has an unsafe archive member name")
+    if _is_os_metadata_path(name):
+        raise ReleasePreflightError(
+            f"{label} must not contain operating-system metadata"
+        )
+
+
+def _validate_wheel_member(
+    member: zipfile.ZipInfo,
+    *,
+    namespace_root: str,
+    package_path: str,
+    dist_info_root: str,
+) -> None:
+    name = member.filename
+    _validate_archive_member_name(name, label="wheel")
+    if stat.S_ISLNK(member.external_attr >> 16):
+        raise ReleasePreflightError("wheel contains a symbolic link")
+    parts = PurePosixPath(name).parts
+    top_level = parts[0]
+    if _is_import_affecting_path(name):
+        raise ReleasePreflightError("wheel must not contain .pth import payloads")
+    if top_level.endswith(".data"):
+        raise ReleasePreflightError("wheel must not contain .data payloads")
+    if top_level not in (namespace_root, dist_info_root):
+        raise ReleasePreflightError("wheel contains an unexpected top-level payload")
+    if len(parts) == 1 and not member.is_dir():
+        raise ReleasePreflightError("wheel top-level payload must be a directory")
+    if top_level == namespace_root and not (
+        name.startswith(f"{package_path}/")
+        or (member.is_dir() and _package_ancestor(name, package_path))
+    ):
+        raise ReleasePreflightError("wheel contains a source-unbound namespace payload")
+    if top_level == dist_info_root and not member.is_dir():
+        if member.file_size > MAX_METADATA_BYTES:
+            raise ReleasePreflightError("wheel dist-info member is too large")
+        if Path(name).suffix.lower() in EXECUTABLE_PAYLOAD_SUFFIXES:
+            raise ReleasePreflightError(
+                "wheel dist-info must not contain executable payloads"
+            )
+
+
+def _validate_wheel_layout(
+    spec: DistributionValidationSpec, members: dict[str, zipfile.ZipInfo]
+) -> zipfile.ZipInfo:
+    namespace_root = PurePosixPath(spec.package_path).parts[0]
+    dist_info_root = spec.dist_info_root
+    metadata_members: list[zipfile.ZipInfo] = []
+    for name, member in members.items():
+        _validate_wheel_member(
+            member,
+            namespace_root=namespace_root,
+            package_path=spec.package_path,
+            dist_info_root=dist_info_root,
+        )
+        if name.endswith(".dist-info/METADATA"):
+            metadata_members.append(member)
+    if len(metadata_members) != 1:
+        raise ReleasePreflightError(
+            "wheel must contain exactly one dist-info METADATA file"
+        )
+    metadata = metadata_members[0]
+    if metadata.filename.rsplit("/", 1)[0] != dist_info_root:
+        raise ReleasePreflightError(
+            "wheel dist-info root does not match the expected package version"
+        )
+    required_members = {
+        f"{dist_info_root}/WHEEL",
+        f"{dist_info_root}/RECORD",
+        f"{spec.package_path}/__init__.py",
+    }
+    if not required_members.issubset(members):
+        raise ReleasePreflightError(
+            "wheel is missing required package or wheel metadata members"
+        )
+    return metadata
+
+
 def _validate_wheel_distribution(
     spec: DistributionValidationSpec,
     wheel: Path,
@@ -723,84 +818,10 @@ def _validate_wheel_distribution(
     try:
         with zipfile.ZipFile(wheel) as archive:
             members = archive.infolist()
-            if len(members) > MAX_ARCHIVE_MEMBERS:
-                raise ReleasePreflightError("wheel contains too many archive members")
-            names = [member.filename for member in members]
-            if len(names) != len(set(names)):
-                raise ReleasePreflightError("wheel contains duplicate archive members")
-            metadata_members: list[zipfile.ZipInfo] = []
-            package_prefix = f"{spec.package_path}/"
-            namespace_root = PurePosixPath(spec.package_path).parts[0]
-            allowed_roots = {namespace_root, spec.dist_info_root}
-            for member in members:
-                if not _safe_archive_member_name(member.filename):
-                    raise ReleasePreflightError(
-                        "wheel has an unsafe archive member name"
-                    )
-                if _is_os_metadata_path(member.filename):
-                    raise ReleasePreflightError(
-                        "wheel must not contain operating-system metadata"
-                    )
-                if stat.S_ISLNK(member.external_attr >> 16):
-                    raise ReleasePreflightError("wheel contains a symbolic link")
-                parts = PurePosixPath(member.filename).parts
-                top_level = parts[0]
-                if _is_import_affecting_path(member.filename):
-                    raise ReleasePreflightError(
-                        "wheel must not contain .pth import payloads"
-                    )
-                if top_level.endswith(".data"):
-                    raise ReleasePreflightError("wheel must not contain .data payloads")
-                if top_level not in allowed_roots:
-                    raise ReleasePreflightError(
-                        "wheel contains an unexpected top-level payload"
-                    )
-                if len(parts) == 1 and not member.is_dir():
-                    raise ReleasePreflightError(
-                        "wheel top-level payload must be a directory"
-                    )
-                if top_level == namespace_root and not (
-                    member.filename.startswith(package_prefix)
-                    or (
-                        member.is_dir()
-                        and _package_ancestor(member.filename, spec.package_path)
-                    )
-                ):
-                    raise ReleasePreflightError(
-                        "wheel contains a source-unbound namespace payload"
-                    )
-                if top_level == spec.dist_info_root and not member.is_dir():
-                    if member.file_size > MAX_METADATA_BYTES:
-                        raise ReleasePreflightError(
-                            "wheel dist-info member is too large"
-                        )
-                    if (
-                        Path(member.filename).suffix.lower()
-                        in EXECUTABLE_PAYLOAD_SUFFIXES
-                    ):
-                        raise ReleasePreflightError(
-                            "wheel dist-info must not contain executable payloads"
-                        )
-                if member.filename.endswith(".dist-info/METADATA"):
-                    metadata_members.append(member)
-            if len(metadata_members) != 1:
-                raise ReleasePreflightError(
-                    "wheel must contain exactly one dist-info METADATA file"
-                )
-            metadata = metadata_members[0]
-            if metadata.filename.rsplit("/", 1)[0] != spec.dist_info_root:
-                raise ReleasePreflightError(
-                    "wheel dist-info root does not match the expected package version"
-                )
-            required_members = {
-                f"{spec.dist_info_root}/WHEEL",
-                f"{spec.dist_info_root}/RECORD",
-                f"{spec.package_path}/__init__.py",
-            }
-            if not required_members.issubset(names):
-                raise ReleasePreflightError(
-                    "wheel is missing required package or wheel metadata members"
-                )
+            by_name = _index_archive_members(
+                members, lambda member: member.filename, label="wheel"
+            )
+            metadata = _validate_wheel_layout(spec, by_name)
             _validate_wheel_record(archive, members, f"{spec.dist_info_root}/RECORD")
             _parse_package_metadata(
                 _read_zip_metadata(archive, metadata, label="wheel metadata"),
@@ -808,9 +829,7 @@ def _validate_wheel_distribution(
                 expected=expected_metadata,
             )
             entry_name = f"{spec.dist_info_root}/entry_points.txt"
-            entry_member = next(
-                (member for member in members if member.filename == entry_name), None
-            )
+            entry_member = by_name.get(entry_name)
             entry_raw = (
                 _read_zip_metadata(archive, entry_member, label="wheel entry points")
                 if entry_member is not None
@@ -819,21 +838,20 @@ def _validate_wheel_distribution(
             _validate_entry_points(
                 entry_raw, expected=expected_entry_points, label="wheel"
             )
+            package_prefix = f"{spec.package_path}/"
             observed = {
-                member.filename.removeprefix(package_prefix): member
-                for member in members
-                if member.filename.startswith(package_prefix) and not member.is_dir()
+                name.removeprefix(package_prefix): member
+                for name, member in by_name.items()
+                if name.startswith(package_prefix) and not member.is_dir()
             }
             if set(observed) != set(sources):
                 raise ReleasePreflightError(
                     "wheel runtime package files do not match the exact checkout"
                 )
-            for member in members:
-                if not member.is_dir() or not member.filename.startswith(
-                    package_prefix
-                ):
+            for name, member in by_name.items():
+                if not member.is_dir() or not name.startswith(package_prefix):
                     continue
-                relative = member.filename.removeprefix(package_prefix)
+                relative = name.removeprefix(package_prefix)
                 if not _directory_is_needed(relative, sources):
                     raise ReleasePreflightError(
                         "wheel contains an unexpected runtime package directory"
@@ -847,13 +865,29 @@ def _validate_wheel_distribution(
         raise ReleasePreflightError("wheel is not a readable wheel archive") from exc
 
 
-def _validate_checkout_bound_sdist_member(
+def _validate_sdist_supplement(
     spec: DistributionValidationSpec,
     archive: tarfile.TarFile,
     member: tarfile.TarInfo,
-    relative: PurePosixPath,
+    relative_text: str,
 ) -> None:
+    relative = PurePosixPath(relative_text)
+    if relative.parts and relative.parts[0] == "src":
+        if len(relative.parts) == 1 and member.isdir():
+            return
+        raise ReleasePreflightError("sdist contains an unexpected source package")
+    if relative_text == "PKG-INFO":
+        return
+    if relative_text == "setup.cfg" and not (spec.project_root / "setup.cfg").exists():
+        _validate_generated_sdist_setup_cfg(archive, member)
+        return
     checkout_path = spec.project_root.joinpath(*relative.parts)
+    if member.isdir():
+        if checkout_path.is_symlink() or not checkout_path.is_dir():
+            raise ReleasePreflightError(
+                "sdist contains an unexpected supplemental directory"
+            )
+        return
     _require_regular_file(checkout_path, "sdist supplemental source")
     if member.size != checkout_path.stat().st_size or _tar_member_sha256(
         archive, member
@@ -861,6 +895,77 @@ def _validate_checkout_bound_sdist_member(
         raise ReleasePreflightError(
             "sdist supplemental source does not match the exact checkout"
         )
+
+
+def _sdist_relative_name(member: tarfile.TarInfo, source_root: str) -> str | None:
+    """Check the archive path and type, returning None for the root directory."""
+
+    _validate_archive_member_name(member.name, label="sdist")
+    if not (member.isdir() or member.isreg()):
+        raise ReleasePreflightError("sdist contains a non-regular archive member")
+    if member.name == source_root:
+        if not member.isdir():
+            raise ReleasePreflightError("sdist source root must be a directory")
+        return None
+    source_prefix = f"{source_root}/"
+    if not member.name.startswith(source_prefix):
+        raise ReleasePreflightError("sdist contains an unexpected top-level payload")
+    relative = member.name.removeprefix(source_prefix)
+    if _is_import_affecting_path(relative):
+        raise ReleasePreflightError("sdist must not contain .pth import payloads")
+    return relative
+
+
+def _validate_sdist_layout(
+    spec: DistributionValidationSpec,
+    archive: tarfile.TarFile,
+    members: dict[str, tarfile.TarInfo],
+    sources: dict[str, CheckoutSource],
+) -> tarfile.TarInfo:
+    source_root = spec.sdist_root
+    package_root = f"src/{spec.package_path}"
+    package_prefix = f"{package_root}/"
+    egg_info_root = spec.egg_info_root
+    egg_info_prefix = f"{egg_info_root}/"
+    for member in members.values():
+        relative_text = _sdist_relative_name(member, source_root)
+        if relative_text is None:
+            continue
+        if relative_text == package_root or _package_ancestor(
+            relative_text, package_root
+        ):
+            if not member.isdir():
+                raise ReleasePreflightError(
+                    "sdist runtime package root must be a directory"
+                )
+            continue
+        if relative_text.startswith(package_prefix):
+            package_relative = relative_text.removeprefix(package_prefix)
+            if member.isdir() and not _directory_is_needed(package_relative, sources):
+                raise ReleasePreflightError(
+                    "sdist contains an unexpected runtime package directory"
+                )
+            continue
+        if relative_text == egg_info_root:
+            if not member.isdir():
+                raise ReleasePreflightError("sdist egg-info root must be a directory")
+            continue
+        if relative_text.startswith(egg_info_prefix):
+            _validate_egg_info_member(
+                member, relative_text.removeprefix(egg_info_prefix)
+            )
+            continue
+        _validate_sdist_supplement(spec, archive, member, relative_text)
+    metadata = members.get(f"{source_root}/PKG-INFO")
+    if (
+        metadata is None
+        or not metadata.isreg()
+        or f"{source_root}/pyproject.toml" not in members
+    ):
+        raise ReleasePreflightError(
+            "sdist does not have the expected source-root metadata"
+        )
+    return metadata
 
 
 def _validate_sdist_distribution(
@@ -873,125 +978,17 @@ def _validate_sdist_distribution(
 ) -> None:
     try:
         with tarfile.open(sdist, "r:gz") as archive:
-            members = archive.getmembers()
-            if len(members) > MAX_ARCHIVE_MEMBERS:
-                raise ReleasePreflightError("sdist contains too many archive members")
-            names = [member.name for member in members]
-            if len(names) != len(set(names)):
-                raise ReleasePreflightError("sdist contains duplicate archive members")
-            source_prefix = f"{spec.sdist_root}/"
-            package_root = f"src/{spec.package_path}"
-            package_prefix = f"{package_root}/"
-            egg_info_prefix = f"{spec.egg_info_root}/"
-            for member in members:
-                if not _safe_archive_member_name(member.name):
-                    raise ReleasePreflightError(
-                        "sdist has an unsafe archive member name"
-                    )
-                if _is_os_metadata_path(member.name):
-                    raise ReleasePreflightError(
-                        "sdist must not contain operating-system metadata"
-                    )
-                if not (member.isdir() or member.isreg()):
-                    raise ReleasePreflightError(
-                        "sdist contains a non-regular archive member"
-                    )
-                if member.name != spec.sdist_root and not member.name.startswith(
-                    source_prefix
-                ):
-                    raise ReleasePreflightError(
-                        "sdist contains an unexpected top-level payload"
-                    )
-                if member.name == spec.sdist_root:
-                    if not member.isdir():
-                        raise ReleasePreflightError(
-                            "sdist source root must be a directory"
-                        )
-                    continue
-                relative_text = member.name.removeprefix(source_prefix)
-                relative = PurePosixPath(relative_text)
-                if _is_import_affecting_path(relative_text):
-                    raise ReleasePreflightError(
-                        "sdist must not contain .pth import payloads"
-                    )
-                if relative_text == package_root or _package_ancestor(
-                    relative_text, package_root
-                ):
-                    if not member.isdir():
-                        raise ReleasePreflightError(
-                            "sdist runtime package root must be a directory"
-                        )
-                    continue
-                if relative_text.startswith(package_prefix):
-                    package_relative = relative_text.removeprefix(package_prefix)
-                    if member.isdir() and not _directory_is_needed(
-                        package_relative, sources
-                    ):
-                        raise ReleasePreflightError(
-                            "sdist contains an unexpected runtime package directory"
-                        )
-                    continue
-                if relative_text == spec.egg_info_root:
-                    if not member.isdir():
-                        raise ReleasePreflightError(
-                            "sdist egg-info root must be a directory"
-                        )
-                    continue
-                if relative_text.startswith(egg_info_prefix):
-                    _validate_egg_info_member(
-                        member, relative_text.removeprefix(egg_info_prefix)
-                    )
-                    continue
-                if relative.parts and relative.parts[0] == "src":
-                    if len(relative.parts) == 1 and member.isdir():
-                        continue
-                    raise ReleasePreflightError(
-                        "sdist contains an unexpected source package"
-                    )
-                if relative_text == "PKG-INFO":
-                    continue
-                if (
-                    relative_text == "setup.cfg"
-                    and not (spec.project_root / "setup.cfg").exists()
-                ):
-                    _validate_generated_sdist_setup_cfg(archive, member)
-                    continue
-                if member.isdir():
-                    checkout_directory = spec.project_root.joinpath(*relative.parts)
-                    if (
-                        checkout_directory.is_symlink()
-                        or not checkout_directory.is_dir()
-                    ):
-                        raise ReleasePreflightError(
-                            "sdist contains an unexpected supplemental directory"
-                        )
-                    continue
-                _validate_checkout_bound_sdist_member(spec, archive, member, relative)
-            metadata = next(
-                (
-                    member
-                    for member in members
-                    if member.name == f"{spec.sdist_root}/PKG-INFO"
-                ),
-                None,
+            by_name = _index_archive_members(
+                archive.getmembers(), lambda member: member.name, label="sdist"
             )
-            if (
-                metadata is None
-                or not metadata.isreg()
-                or f"{spec.sdist_root}/pyproject.toml" not in names
-            ):
-                raise ReleasePreflightError(
-                    "sdist does not have the expected source-root metadata"
-                )
+            metadata = _validate_sdist_layout(spec, archive, by_name, sources)
             _parse_package_metadata(
                 _read_tar_metadata(archive, metadata, label="sdist metadata"),
                 label="sdist",
                 expected=expected_metadata,
             )
             entry_name = f"{spec.sdist_root}/{spec.egg_info_root}/entry_points.txt"
-            entry_member = next(
-                (member for member in members if member.name == entry_name), None
-            )
+            entry_member = by_name.get(entry_name)
             entry_raw = (
                 _read_tar_metadata(archive, entry_member, label="sdist entry points")
                 if entry_member is not None
@@ -1000,11 +997,11 @@ def _validate_sdist_distribution(
             _validate_entry_points(
                 entry_raw, expected=expected_entry_points, label="sdist"
             )
+            package_prefix = f"{spec.sdist_root}/src/{spec.package_path}/"
             observed = {
-                member.name.removeprefix(f"{spec.sdist_root}/{package_prefix}"): member
-                for member in members
-                if member.name.startswith(f"{spec.sdist_root}/{package_prefix}")
-                and member.isreg()
+                name.removeprefix(package_prefix): member
+                for name, member in by_name.items()
+                if name.startswith(package_prefix) and member.isreg()
             }
             if set(observed) != set(sources):
                 raise ReleasePreflightError(

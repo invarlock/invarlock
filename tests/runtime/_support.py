@@ -13,7 +13,6 @@ import pytest
 
 from invarlock.core.runtime_provider import (
     EvaluationBatch,
-    EvaluationInputPart,
     EvaluationRecord,
     ModelRuntimeSpec,
     RuntimeExecutionContext,
@@ -29,6 +28,7 @@ from invarlock.runtime_providers.tensorrt_llm import TensorRTLLMRuntimeBindings
 from invarlock.runtime_providers.tensorrt_llm_identity import (
     read_tensorrt_llm_artifact_identity,
 )
+from tests._support_prompt import text_parts
 
 _IMAGE_DIGEST = "sha256:" + "a" * 64
 _BACKEND_BUILD_SHA256 = "b" * 64
@@ -335,14 +335,7 @@ def _runtime_inputs(
 
 
 def _record(record_id: str, text: str) -> EvaluationRecord:
-    parts = (
-        EvaluationInputPart(
-            kind="text",
-            role="prompt",
-            text=text,
-            sha256=hashlib.sha256(text.encode()).hexdigest(),
-        ),
-    )
+    parts = text_parts(text)
     return EvaluationRecord(
         record_id=record_id,
         input_text=text,

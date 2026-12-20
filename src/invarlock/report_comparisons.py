@@ -105,6 +105,8 @@ _PATHS = {
     "111": "Matched throughout",
     "000": "Missed throughout",
 }
+# The linked summary already covers earlier losses. Show earlier gains and new changes.
+LINKED_CHANGE_LABELS = tuple(_PATHS[path] for path in ("010", "011", "110", "001"))
 _PAIRS = {"10": "Lost", "01": "Gained", "11": "Both matched", "00": "Both missed"}
 
 

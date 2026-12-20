@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import typer
 from rich.console import Console
@@ -23,6 +23,9 @@ from invarlock.cli.guidance import (
 )
 from invarlock.evaluation_comparison.capacity import DEFAULT_MAX_BOOTSTRAP_DRAWS
 from invarlock.security import enforce_default_security
+
+if TYPE_CHECKING:
+    from invarlock.cli.evaluation_workflow import EvaluationOptions
 
 app = typer.Typer(
     name="invarlock",
@@ -529,8 +532,6 @@ def evaluate(
 
     from invarlock.cli.evaluation_workflow import (
         EvaluationOptions,
-        RequestMode,
-        execute_evaluation,
         select_setup_action,
     )
 
@@ -569,17 +570,58 @@ def evaluate(
         )
         return
 
+    assert request is not None
+    _run_evaluation(
+        EvaluationOptions(
+            request=request,
+            signing_key=signing_key,
+            allow_installed_scorers=allow_installed_scorers,
+            preflight=preflight,
+            unsigned=unsigned,
+            max_bootstrap_draws=max_bootstrap_draws,
+            request_root=request_root,
+            baseline_run=baseline_run,
+            subject_run=subject_run,
+            output=output,
+            runtime_profile=runtime_profile,
+            runtime_image=runtime_image,
+            runtime_image_digest=runtime_image_digest,
+            baseline_runtime_image=baseline_runtime_image,
+            baseline_runtime_image_digest=baseline_runtime_image_digest,
+            subject_runtime_image=subject_runtime_image,
+            subject_runtime_image_digest=subject_runtime_image_digest,
+            container_engine=container_engine,
+            runtime_device=runtime_device,
+            baseline_runtime_device=baseline_runtime_device,
+            subject_runtime_device=subject_runtime_device,
+            runtime_entrypoint=runtime_entrypoint,
+            baseline_runtime_entrypoint=baseline_runtime_entrypoint,
+            subject_runtime_entrypoint=subject_runtime_entrypoint,
+            runtime_cpus=runtime_cpus,
+            runtime_memory_mib=runtime_memory_mib,
+            runtime_user=runtime_user,
+        ),
+        command_line=command_line,
+        json_out=json_out,
+        fail_on_policy=fail_on_policy,
+    )
+
+
+def _run_evaluation(
+    options: EvaluationOptions,
+    *,
+    command_line: frozenset[str],
+    json_out: bool,
+    fail_on_policy: bool,
+) -> None:
+    """Preserve the original request family for error messages and exit handling."""
     from invarlock.captured_evaluation import (
         CapturedEvaluationError,
         CapturedEvaluationTransactionResult,
     )
-    from invarlock.core.evaluation_request import (
-        EvaluationRequestError,
-        evaluation_request_mode,
-    )
-    from invarlock.evaluation_oci import (
-        OciEvaluationError,
-    )
+    from invarlock.cli.evaluation_workflow import execute_evaluation, probe_request_mode
+    from invarlock.core.evaluation_request import EvaluationRequestError
+    from invarlock.evaluation_oci import OciEvaluationError
     from invarlock.evaluation_transaction import (
         EvaluationPreflightError,
         EvaluationTransactionError,
@@ -591,45 +633,11 @@ def evaluate(
         JudgeWorkflowResult,
     )
 
-    assert request is not None
-    initial_mode: RequestMode | None = None
+    initial_mode = None
     try:
-        try:
-            initial_mode = evaluation_request_mode(request)
-        except EvaluationRequestError:
-            pass
+        initial_mode = probe_request_mode(options.request)
         outcome = execute_evaluation(
-            EvaluationOptions(
-                request=request,
-                signing_key=signing_key,
-                allow_installed_scorers=allow_installed_scorers,
-                preflight=preflight,
-                unsigned=unsigned,
-                max_bootstrap_draws=max_bootstrap_draws,
-                request_root=request_root,
-                baseline_run=baseline_run,
-                subject_run=subject_run,
-                output=output,
-                runtime_profile=runtime_profile,
-                runtime_image=runtime_image,
-                runtime_image_digest=runtime_image_digest,
-                baseline_runtime_image=baseline_runtime_image,
-                baseline_runtime_image_digest=baseline_runtime_image_digest,
-                subject_runtime_image=subject_runtime_image,
-                subject_runtime_image_digest=subject_runtime_image_digest,
-                container_engine=container_engine,
-                runtime_device=runtime_device,
-                baseline_runtime_device=baseline_runtime_device,
-                subject_runtime_device=subject_runtime_device,
-                runtime_entrypoint=runtime_entrypoint,
-                baseline_runtime_entrypoint=baseline_runtime_entrypoint,
-                subject_runtime_entrypoint=subject_runtime_entrypoint,
-                runtime_cpus=runtime_cpus,
-                runtime_memory_mib=runtime_memory_mib,
-                runtime_user=runtime_user,
-            ),
-            command_line=command_line,
-            initial_mode=initial_mode,
+            options, command_line=command_line, initial_mode=initial_mode
         )
     except (
         JudgeWorkflowError,
@@ -646,22 +654,16 @@ def evaluate(
         if isinstance(exc, JudgeWorkflowError):
             failure = exc
         else:
-            if preflight:
-                failure = (
-                    exc
-                    if isinstance(exc, EvaluationPreflightError)
-                    else EvaluationPreflightError(str(exc))
-                )
-            else:
-                failure = (
-                    exc
-                    if isinstance(exc, EvaluationTransactionError)
-                    else EvaluationTransactionError(str(exc))
-                )
+            error_type = (
+                EvaluationPreflightError
+                if options.preflight
+                else EvaluationTransactionError
+            )
+            failure = exc if isinstance(exc, error_type) else error_type(str(exc))
             if initial_mode == "captured" or isinstance(exc, CapturedEvaluationError):
                 failure.captured = True
                 if isinstance(failure, EvaluationPreflightError):
-                    failure.unsigned = unsigned
+                    failure.unsigned = options.unsigned
         if json_out:
             _echo_json(failure.as_json())
         else:
@@ -673,9 +675,9 @@ def evaluate(
     if json_out:
         _echo_json(result.as_json())
     else:
-        print_evaluation(console, outcome, preflight=preflight)
+        print_evaluation(console, outcome, preflight=options.preflight)
     if (
-        preflight
+        options.preflight
         and isinstance(result, JudgeWorkflowResult)
         and not result.payload["ready"]
     ):

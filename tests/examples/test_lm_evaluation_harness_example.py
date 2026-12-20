@@ -1279,44 +1279,6 @@ def test_harness_accepts_only_an_explicit_policy_rejection_status() -> None:
     assert not module._transaction_command_succeeded(6, allow_policy_failure=True)
 
 
-def test_harness_workers_mount_role_private_output_parents(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    module = _module()
-    prepared = tmp_path / "prepared"
-    for role in ("baseline", "subject"):
-        (prepared / f"evaluation/models/{role}").mkdir(parents=True)
-    (prepared / "evaluation/inputs").mkdir(parents=True)
-    (prepared / "evaluation/inputs/records.jsonl").write_text("{}\n", encoding="utf-8")
-    commands: list[dict[str, object]] = []
-
-    def fake_worker(**kwargs: object) -> SimpleNamespace:
-        commands.append(kwargs)
-        assert kwargs["timeout_seconds"] == module.WORKER_TIMEOUT_SECONDS
-        return SimpleNamespace(returncode=0, stderr="", stdout="")
-
-    monkeypatch.setattr(
-        module,
-        "run_evaluator_worker",
-        fake_worker,
-    )
-
-    for role in ("baseline", "subject"):
-        module._run_verified_worker(
-            engine="docker",
-            image="sha256:" + "a" * 64,
-            role=role,
-            prepared=prepared,
-            output=tmp_path / f"upstream/{role}/result",
-        )
-
-    assert [call["worker_arguments"][1] for call in commands] == [
-        "baseline",
-        "subject",
-    ]
-    assert all(call["output"].name == "result" for call in commands)
-
-
 def test_model_inputs_pin_public_qwen35_snapshots_and_closed_records() -> None:
     module = _model_inputs_module()
 
@@ -1898,13 +1860,6 @@ def test_completed_outputs_reject_non_object_json(tmp_path: Path) -> None:
 
     with pytest.raises(module.BridgeError, match="returned invalid outputs"):
         module.validate_completed_outputs(evidence, receipt, rendered)
-
-
-def test_launcher_rejects_unsafe_mount_paths() -> None:
-    module = _launcher_module()
-
-    with pytest.raises(ValueError, match="OCI mount"):
-        module.mount_source(Path("bad,path"))
 
 
 def test_launcher_command_runner_and_existing_workspace_fail_closed(

@@ -7,6 +7,7 @@ from collections.abc import Callable
 from rich.cells import cell_len
 from rich.console import Console
 
+from invarlock.report_comparisons import LINKED_CHANGE_LABELS
 from invarlock.report_distributions import percentages
 from invarlock.report_explorer import _counts, _label, _timing, opening_findings
 from invarlock.report_presentation import (
@@ -110,8 +111,13 @@ def _brief_insights(view: ReportView, shown: tuple[str, ...]) -> list[str]:
         lines.append(item.note)
         if item.previous_digest:
             if item.kind == "linked":
+                groups = dict(item.groups)
                 lines.append(
-                    " · ".join(f"{name} {len(ids):,}" for name, ids in item.groups[2:6])
+                    " · ".join(
+                        f"{label} {len(groups[label]):,}"
+                        for label in LINKED_CHANGE_LABELS
+                        if label in groups
+                    )
                 )
             lines.append("Earlier evidence · " + item.previous_digest)
     for metric in view.metrics:

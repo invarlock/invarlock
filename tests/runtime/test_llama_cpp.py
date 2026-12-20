@@ -11,7 +11,6 @@ import pytest
 
 from invarlock.core.runtime_provider import (
     EvaluationBatch,
-    EvaluationInputPart,
     EvaluationRecord,
     ModelRuntimeSpec,
     RuntimeArtifactResources,
@@ -34,7 +33,7 @@ from invarlock.runtime_providers.llama_cpp import (
 )
 from invarlock.runtime_providers.llama_cpp_session import LlamaCppExecutionError
 from tests._support_prompt import text_parts
-from tests.runtime._support import _gguf_fixture
+from tests.runtime._support import _gguf_fixture, _record
 from tests.runtime._support_llama_cpp import (
     _BACKEND_VERSION,
     _IMAGE_DIGEST,
@@ -142,24 +141,6 @@ def test_gguf_runtime_build_suppresses_only_backend_eog_console_marker() -> None
     assert "!runtime/llama-completion-user-output.patch" in dockerignore
     assert 'LOG(" [end of text]\\n");' in patch
     assert "--ignore-eos" not in dockerfile
-
-
-def _record(record_id: str, text: str) -> EvaluationRecord:
-    parts = (
-        EvaluationInputPart(
-            kind="text",
-            role="prompt",
-            text=text,
-            sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
-        ),
-    )
-    return EvaluationRecord(
-        record_id=record_id,
-        input_text=text,
-        input_sha256=evaluation_input_parts_sha256(parts),
-        expected_output=f"OUT:{text}",
-        input_parts=parts,
-    )
 
 
 def _batch(*records: EvaluationRecord) -> EvaluationBatch:

@@ -11,7 +11,7 @@ from invarlock.cli import app
 from invarlock.cli.evaluation_output import print_captured_metrics
 from invarlock.cli.report_summary import print_summary
 from invarlock.report_insights import CaseReview, Concentration
-from invarlock.report_presentation import MetricView, ReportView
+from invarlock.report_presentation import CaseComparison, MetricView, ReportView
 
 PACK = (
     Path(__file__).resolve().parents[2] / "examples/acceptance-handoff/golden/evidence"
@@ -82,6 +82,34 @@ def test_terminal_shows_the_comparison_once_and_keeps_the_reason_on_failure():
         full = CliRunner().invoke(app, ["report", str(pack), "--explain"])
         assert full.exit_code == 0, full.output
         assert detail in " ".join(full.stdout.split())
+
+
+def test_summary_selects_linked_change_counts_by_path_in_display_order():
+    linked = CaseComparison(
+        "linked",
+        "Earlier and current exact matches",
+        "Earlier losses recovered.",
+        "Keep each decision separate.",
+        5,
+        groups=(
+            ("New gain", ()),
+            ("Matched throughout", ("a",)),
+            ("Earlier gain persisted", ("b", "c")),
+            ("New loss", ("d",)),
+            ("Earlier gain reversed", ("e",)),
+        ),
+        previous_digest="earlier",
+    )
+    view = ReportView(
+        "Title", "Family", "pass", "Summary", (), (), case_comparisons=(linked,)
+    )
+    out = StringIO()
+    print_summary(Console(file=out, width=120), view)
+    assert (
+        "Earlier gain reversed 1 · Earlier gain persisted 2 · New loss 1 · New gain 0"
+        in out.getvalue()
+    )
+    assert "Matched throughout" not in out.getvalue()
 
 
 def test_narrow_terminal_keeps_each_label_with_its_score():

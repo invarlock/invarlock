@@ -35,6 +35,44 @@ from tests._support_native import (
 )
 
 
+@pytest.mark.parametrize(
+    "first,second",
+    [
+        ("request.yaml", "request-collect.yaml"),
+        ("request-collect.yaml", "request.yaml"),
+    ],
+)
+def test_judge_preflight_rejects_a_switch_between_import_and_collection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first: str, second: str
+) -> None:
+    from invarlock.core import evaluation_request
+    from invarlock.judge_measurements import workflow
+
+    examples = Path(__file__).resolve().parents[2] / "examples/judge-measurements"
+    request = tmp_path / "request.yaml"
+    request.write_bytes((examples / first).read_bytes())
+    detect = evaluation_request.evaluation_request_mode
+
+    def replace_after_detection(path: Path) -> str:
+        mode = detect(path)
+        path.write_bytes((examples / second).read_bytes())
+        return mode
+
+    monkeypatch.setattr(
+        evaluation_request, "evaluation_request_mode", replace_after_detection
+    )
+    monkeypatch.setattr(
+        workflow, "preflight_judge_request", lambda _: pytest.fail("mode changed")
+    )
+    result = CliRunner().invoke(
+        app, ["evaluate", str(request), "--preflight", "--json"]
+    )
+    assert result.exit_code == 2, result.output
+    assert json.loads(result.stdout)["errors"] == [
+        "judge request execution mode changed while loading"
+    ]
+
+
 def test_import_preflight_validates_without_creating_output(tmp_path: Path) -> None:
     material = _materialize_request(tmp_path)
     signing_key, _fingerprint = _key(tmp_path / "evidence.pem")
