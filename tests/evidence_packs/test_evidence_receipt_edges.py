@@ -538,8 +538,10 @@ def test_v1_receipt_rejects_unexpected_independent_request_anchor(
     )
 
     assert result.ok is False
-    assert "request anchors require signed receipt format v2" in result.errors
-    assert "request anchor does not match the supplied pack request" in result.errors
+    assert result.errors == (
+        "request anchors require signed receipt format v2",
+        "request anchor does not match the supplied pack request",
+    )
 
 
 @pytest.mark.parametrize(
