@@ -784,8 +784,9 @@ def judge_review(
     if analysis["decision"] == "insufficient_evidence":
         incomplete = counts["expected_trials"] - counts["completed_trials"]
         if incomplete:
+            label = "rating" if incomplete == 1 else "ratings"
             advice.append(
-                f"Review {incomplete:,} missing or incomplete ratings before interpreting the bounds."
+                f"Review {incomplete:,} missing or incomplete {label} before interpreting the bounds."
             )
         try:
             decoded = decode_analysis_policy(policy, plan=plan)  # type: ignore[arg-type]
@@ -809,7 +810,13 @@ def judge_review(
             )
         else:
             target = max(policy["minimum_units"], *targets)
-            advice.append(
-                f"Plan for {target:,} complete independent units ({max(0, target - complete):,} more than this sample) to meet the count and worst-case width limits under this design. A pass still depends on scores."
-            )
+            if target <= complete:
+                advice.append(
+                    "The sample already meets the count and worst-case width limits. A pass still depends on a complete schedule and the scores."
+                )
+            else:
+                label = "unit" if target == 1 else "units"
+                advice.append(
+                    f"Plan for {target:,} complete independent {label} ({target - complete:,} more than this sample) to meet the count and worst-case width limits under this design. A pass still depends on scores."
+                )
     return cases, tuple(advice)

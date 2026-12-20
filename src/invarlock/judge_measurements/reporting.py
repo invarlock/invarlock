@@ -298,7 +298,7 @@ def _policy_checks(
         CheckView(
             name="Independent units",
             observed=f"{counts['complete_units']} complete / {counts['scheduled_units']} scheduled",
-            required=f"at least {policy['minimum_units']} complete independent units ({role})",
+            required=f"at least {_count_label(policy['minimum_units'], 'complete independent unit')} ({role})",
             passed=True
             if complete and counts["complete_units"] >= policy["minimum_units"]
             else None,
@@ -336,7 +336,7 @@ def _policy_checks(
             if name == "paired_effect"
             else policy["subject_bound"]
         )
-        if name == "paired_effect" and policy["direction"] == "higher":
+        if name == "paired_effect" and policy["direction"] == "higher" and threshold:
             threshold = threshold.copy_negate()
         requirement = (
             f"lower >= {threshold}; adverse if upper < {threshold}"

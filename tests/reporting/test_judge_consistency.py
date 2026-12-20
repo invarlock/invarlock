@@ -139,3 +139,25 @@ def test_variation_before_last_rating_is_not_agreement():
     assert "revealed no new cases" in text
     assert "Review the cases where scores varied" in text
     assert not earlier.consistency_groups
+
+
+def test_missing_rating_and_sufficient_precision_use_the_actual_shortfall(tmp_path):
+    from invarlock.judge_measurements.reporting import _snapshot, _view
+    from tests.judge_measurements.support import _publish
+
+    path = _publish(tmp_path, incomplete=True)[0].path
+    view, _ = _view(*_snapshot(path))
+    metric = view.metrics[0]
+    assert "1 missing or incomplete rating before" in metric.guidance[0]
+    assert "already meets the count and worst-case width limits" in metric.guidance[-1]
+    assert "0 more than" not in " ".join(metric.guidance)
+    checks = {c.name: c for c in metric.checks}
+    assert (
+        checks["Independent units"].required
+        == "at least 1 complete independent unit (required)"
+    )
+    assert (
+        checks["Paired score change"].required
+        == "lower >= 0; adverse if upper < 0 (required)"
+    )
+    assert view.decision == "insufficient_evidence"
