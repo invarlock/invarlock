@@ -95,7 +95,7 @@ from .corpora import (
     profile_for_dataset,
     profile_for_descriptor,
 )
-from .model_profiles import model_profile
+from .model_profiles import ModelProfile, model_profile
 from .worker import run_evaluator_worker
 
 IMAGE_ID = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -700,6 +700,62 @@ def _worker_device(profile: CorpusProfile, requested: str | None) -> str:
     return device
 
 
+def _validate_checkpoint_settings(
+    role: str,
+    checkpoint: Path,
+    settings: dict[str, Any],
+    profile: CorpusProfile,
+    selected_models: ModelProfile,
+) -> None:
+    """Check the pinned tree and tokenizer before handing the model to the provider."""
+    observed_tree_digest = checkpoint_tree_sha256(checkpoint)
+    snapshot = selected_models.snapshot(role)
+    if (
+        snapshot.checkpoint_tree_sha256 is not None
+        and observed_tree_digest != snapshot.checkpoint_tree_sha256
+    ):
+        raise BridgeError(f"{role} checkpoint tree does not match its pinned model")
+    expected_settings = {
+        "batch_size": selected_models.batch_size,
+        "checkpoint_tree_sha256": observed_tree_digest,
+        "context_length": profile.context_length,
+        "max_output_tokens": MAX_GENERATION_TOKENS,
+        "offline": True,
+        "seed": SEED,
+        "timeout_seconds": PER_RECORD_TIMEOUT_SECONDS,
+    }
+    generation_config = checkpoint / "generation_config.json"
+    if generation_config.exists() or generation_config.is_symlink():
+        raise BridgeError(
+            f"{role} snapshot does not leave generation defaults to the task"
+        )
+    try:
+        from transformers import AutoTokenizer
+
+        from invarlock.runtime_providers.hf_transformers import (
+            hf_tokenizer_contract_sha256,
+        )
+
+        tokenizer = AutoTokenizer.from_pretrained(
+            checkpoint, local_files_only=True, trust_remote_code=False
+        )
+        observed_tokenizer_digest = hf_tokenizer_contract_sha256(tokenizer)
+    except (ImportError, OSError, RuntimeError, ValueError) as exc:
+        raise BridgeError(
+            f"{role} tokenizer identity could not be authenticated"
+        ) from exc
+    if (
+        snapshot.tokenizer_contract_sha256 is not None
+        and observed_tokenizer_digest != snapshot.tokenizer_contract_sha256
+    ):
+        raise BridgeError(f"{role} tokenizer does not match its pinned contract")
+    expected_settings["tokenizer_metadata_sha256"] = observed_tokenizer_digest
+    if set(settings) != set(expected_settings) or any(
+        settings.get(key) != value for key, value in expected_settings.items()
+    ):
+        raise BridgeError(f"{role} runtime settings are not canonical")
+
+
 def complete(
     root: Path,
     prepared: Path,
@@ -940,53 +996,9 @@ def complete(
         if not isinstance(settings, dict):
             raise BridgeError(f"{role} runtime settings are not canonical")
         checkpoint = prepared / f"evaluation/models/{role}"
-        observed_tree_digest = checkpoint_tree_sha256(checkpoint)
-        snapshot = selected_models.snapshot(role)
-        if (
-            snapshot.checkpoint_tree_sha256 is not None
-            and observed_tree_digest != snapshot.checkpoint_tree_sha256
-        ):
-            raise BridgeError(f"{role} checkpoint tree does not match its pinned model")
-        expected_settings = {
-            "batch_size": selected_models.batch_size,
-            "checkpoint_tree_sha256": observed_tree_digest,
-            "context_length": profile.context_length,
-            "max_output_tokens": MAX_GENERATION_TOKENS,
-            "offline": True,
-            "seed": SEED,
-            "timeout_seconds": PER_RECORD_TIMEOUT_SECONDS,
-        }
-        if (checkpoint / "generation_config.json").exists() or (
-            checkpoint / "generation_config.json"
-        ).is_symlink():
-            raise BridgeError(
-                f"{role} snapshot does not leave generation defaults to the task"
-            )
-        try:
-            from transformers import AutoTokenizer
-
-            from invarlock.runtime_providers.hf_transformers import (
-                hf_tokenizer_contract_sha256,
-            )
-
-            tokenizer = AutoTokenizer.from_pretrained(
-                checkpoint, local_files_only=True, trust_remote_code=False
-            )
-            observed_tokenizer_digest = hf_tokenizer_contract_sha256(tokenizer)
-        except (ImportError, OSError, RuntimeError, ValueError) as exc:
-            raise BridgeError(
-                f"{role} tokenizer identity could not be authenticated"
-            ) from exc
-        if (
-            snapshot.tokenizer_contract_sha256 is not None
-            and observed_tokenizer_digest != snapshot.tokenizer_contract_sha256
-        ):
-            raise BridgeError(f"{role} tokenizer does not match its pinned contract")
-        expected_settings["tokenizer_metadata_sha256"] = observed_tokenizer_digest
-        if set(settings) != set(expected_settings) or any(
-            settings.get(key) != value for key, value in expected_settings.items()
-        ):
-            raise BridgeError(f"{role} runtime settings are not canonical")
+        _validate_checkpoint_settings(
+            role, checkpoint, settings, profile, selected_models
+        )
         identity = provider.authenticate_artifact(
             ModelRuntimeSpec(
                 "hf_transformers", original["artifact"]["model_id"], settings
