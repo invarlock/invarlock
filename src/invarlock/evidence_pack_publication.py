@@ -498,6 +498,8 @@ def publish_comparison_evidence(
         "checksums_sha256_digest": hashlib.sha256(checksums).hexdigest(),
         "signing_key_fingerprint": fingerprint,
     }
+    # Only the serialized pairs and their count are needed during staging.
+    del paired, records
     if observation_manifest:
         manifest["observations"] = observation_manifest
     manifest_bytes = canonical_json_bytes(manifest)
