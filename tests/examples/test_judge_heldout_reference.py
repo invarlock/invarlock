@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from examples import judge_measurements_pilot_reference as ref
-from examples.judge_measurements_review import agreement, reconcile
+from examples.judge_measurements_review import agreement, pinned_files, reconcile
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = ROOT / "examples/judge-measurements/references/k2-32b-luna-xhigh-heldout"
@@ -46,13 +46,24 @@ def test_heldout_review_is_explicit_and_physically_bound(files):
     assert manifest["ratings_frozen_before_luna_comparison"] is True
     for name, pin in manifest["files"].items():
         assert ref.sha(files[f"review/{name}"]) == pin
+    answers = REFERENCE.parent / "k2-32b"
+    current = pinned_files(
+        answers / "reference.zip",
+        json.loads((answers / "archive.json").read_bytes())[
+            "reference_manifest_sha256"
+        ],
+    )
     for wf, matches in [("grounded_qa", 334), ("extraction", 463)]:
         comparison = json.loads(files[f"heldout/{wf}/ai-review-comparison.json"])
         assert comparison["exact_matches"] == matches
-        labels = reconcile(
-            json.loads(files[f"review/{wf}-completed.json"]),
-            json.loads(files[f"review/{wf}-selection.json"]),
-        )
+        # The held-out archive freezes the exact pilot, final and review order.
+        selection = json.loads(current[f"{wf}/selection.json"])
+        assert json.loads(files[f"review/{wf}-selection.json"]) == {
+            "pilot": selection["pilot"],
+            "final": selection["final"],
+            "human_review": selection["reference_review"],
+        }
+        labels = reconcile(json.loads(files[f"review/{wf}-completed.json"]), selection)
         recomputed = agreement(
             labels, json.loads(files[f"heldout/{wf}/evidence/measurements.json"])
         )
