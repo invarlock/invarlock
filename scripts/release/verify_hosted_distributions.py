@@ -13,7 +13,8 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO, cast
 
@@ -127,6 +128,28 @@ def _open_url(url: str, *, timeout: float) -> BinaryIO:
     )
 
 
+@contextmanager
+def _stage_wheel(destination: Path | None) -> Iterator[BinaryIO | None]:
+    if destination is None:
+        yield None
+        return
+
+    handle = destination.open("xb")
+    try:
+        os.chmod(destination, 0o600)
+        yield handle
+    except BaseException:
+        handle.close()
+        destination.unlink(missing_ok=True)
+        raise
+    else:
+        try:
+            handle.flush()
+            os.fsync(handle.fileno())
+        finally:
+            handle.close()
+
+
 def _verify_project(
     *,
     api_root: str,
@@ -206,32 +229,19 @@ def _verify_project(
             if wheel_destination is not None and name.endswith(".whl")
             else None
         )
-        handle = destination.open("xb") if destination is not None else None
-        try:
-            if handle is not None:
-                os.chmod(destination, 0o600)
-            with _open_url(url, timeout=timeout) as response:
-                while chunk := response.read(1024 * 1024):
-                    total += len(chunk)
-                    if total > _MAX_DISTRIBUTION_BYTES:
-                        raise HostedDistributionVerificationError(
-                            f"hosted artifact is too large for {name}"
-                        )
-                    observed.update(chunk)
-                    if handle is not None:
-                        handle.write(chunk)
-        except BaseException:
-            if handle is not None:
-                handle.close()
-                destination.unlink(missing_ok=True)
-            raise
-        else:
-            if handle is not None:
-                try:
-                    handle.flush()
-                    os.fsync(handle.fileno())
-                finally:
-                    handle.close()
+        with (
+            _stage_wheel(destination) as handle,
+            _open_url(url, timeout=timeout) as response,
+        ):
+            while chunk := response.read(1024 * 1024):
+                total += len(chunk)
+                if total > _MAX_DISTRIBUTION_BYTES:
+                    raise HostedDistributionVerificationError(
+                        f"hosted artifact is too large for {name}"
+                    )
+                observed.update(chunk)
+                if handle is not None:
+                    handle.write(chunk)
         if observed.hexdigest() != expected_digest:
             if destination is not None:
                 destination.unlink(missing_ok=True)
