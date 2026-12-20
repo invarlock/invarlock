@@ -67,15 +67,11 @@ surrounding predicate duplicates receipt-carried anchors, verdict and signer
 fields, which must agree with the authenticated receipt. Other selected fields
 are authenticated by the envelope signer and retain that distinct authority.
 
-Only native evidence pack v1 and signed native receipt v1 or v2 are
-supported. The combination of formats determines the release label.
-The label identifies the contract, independently of the installed package
-version. Wrapping preserves the original receipt bytes and format.
-
-| Comparison report | Release contract |
-| --- | --- |
-| v1 or v2 | `0.13.0` |
-| v3 | `0.15.0` |
+An acceptance attestation requires native evidence pack v1, comparison
+report v3 and a signed native receipt v1 or v2. The release label `0.15.0`
+identifies that contract independently of the installed package version.
+A recipient allowlist can restrict acceptance further. Wrapping preserves
+the supplied receipt bytes and format.
 
 Neither supported receipt authenticates its issuance time.
 `timestamps.receipt_issued_at` must be `null`. The envelope signer supplies

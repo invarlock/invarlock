@@ -178,9 +178,9 @@ For hosted models, reviewers can inspect saved requests and responses and
 replay the scoring. Those records cannot establish the provider's hidden
 weights, internal instructions or overall model safety.
 
-Under the [compatibility policy](docs/reference/compatibility.md),
-v0.13 evidence and receipts remain verifiable and ingestible.
-Acceptance uses the recipient's current policy.
+Native verification requires `invarlock/comparison-report-v3`. See
+[supported formats and how to regenerate evidence](docs/reference/compatibility.md).
+Acceptance follows the recipient's current policy.
 
 ## Documentation and contributing
 

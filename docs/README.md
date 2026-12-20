@@ -195,6 +195,6 @@ before running your comparison.
 | How do I integrate InvarLock? | [Python API](reference/api-guide.md) · [Supported evaluators](reference/evaluator-qualification.md) · [Configure runtime providers](user-guide/runtime-providers.md) · [Examples](https://github.com/invarlock/invarlock/tree/main/examples) |
 | Where can I inspect published comparisons? | [Public evidence](user-guide/public-evidence.md#published-evidence) |
 
-The [compatibility covenant](reference/compatibility.md) preserves verification
-and ingestion of v0.13 evidence and receipts. Acceptance follows the recipient's
-current policy. The pre-1.0 Python API may change between minor releases.
+Check the [supported formats](reference/compatibility.md) before sharing
+native evidence. Acceptance follows the recipient's current policy. The
+pre-1.0 Python API may change between minor releases.

@@ -421,9 +421,6 @@ New exact-match reports use `newcombe_hybrid_score_paired_v2`, scope
 `paired_binary_outcomes`, and interval mass `0.95`. The lower bound controls the
 exact-match policy. Paired regression and improvement counts plus the exact
 McNemar probability provide supporting context but do not override that bound.
-Strict verification continues to reconstruct
-`newcombe_hybrid_score_paired_v1` for a signed
-`invarlock/comparison-report-v1` pack.
 
 Normalized-NLL reports use `paired_percentile_bootstrap_sha256_v1` with:
 

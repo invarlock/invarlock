@@ -188,16 +188,13 @@ lower endpoint. The report counts gains, losses and both kinds of ties.
 The two-sided McNemar probability describes the evidence against
 equal marginal accuracy and has no role in acceptance.
 
-Replay uses `newcombe_hybrid_score_paired_v1` for historical
-`invarlock/comparison-report-v1` reports. Reports v2 and v3 use
-`newcombe_hybrid_score_paired_v2`. Keep the original format and method
-when checking old evidence.
+Evaluation and verification use `newcombe_hybrid_score_paired_v2` in
+`invarlock/comparison-report-v3`.
 
 For exact match, policy may also set `minimum_side_accuracy` to a finite value
 from 0 through 1. Both arithmetic side means must meet the floor. The v3 report
-records each observed mean and result in `side_accuracy`; this requirement is
-combined with the paired-delta bound and any sample qualification. V1 and v2
-reports cannot carry this field.
+records each observed mean and result in `side_accuracy`. The final verdict
+combines that check with the paired-delta bound and any sample qualification.
 
 Normalized NLL uses paired resampling. The endpoints here illustrate the
 output format. They are independent of the policy examples that follow.

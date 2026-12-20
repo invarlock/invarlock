@@ -329,8 +329,9 @@ Describe the current revision without temporary publication-availability notices
 Keep the installation convention in getting-started: released wheels use the tag
 archive matching `importlib.metadata.version("invarlock")`; local builds use the
 same checkout as the wheel. Missing matching archives fail closed without a
-mutable-branch fallback. Preserve schema identifiers, dependency constraints,
-historical evidence provenance, and the v0.13 compatibility covenant.
+mutable-branch fallback. Document changes to [supported formats](docs/reference/compatibility.md).
+Keep original evidence and its provenance separate from regenerated examples.
+Check that retired formats fail clearly and that current examples verify.
 
 Formatting and spelling lint discover every tracked Markdown file through Git.
 The public-text check also includes new Markdown files that Git does not ignore

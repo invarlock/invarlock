@@ -60,10 +60,10 @@ cannot substitute a different schema.
 The acceptance predicate and recipient policy are described in
 [Acceptance attestations](acceptance-attestations.md). The detailed InvarLock
 receipt remains the authoritative replayable result.
-Native pack v1 and receipt v1/v2 retain their published meanings. Captured pack
-v2 and receipt v3 are the deterministic captured evidence family; captured
-`metric: judge` uses the separate judge envelope and receipt. Legacy monolithic
-comparison evidence is not accepted. A captured receipt's
+Native pack v1 requires comparison report v3 and supports receipt v1 or v2.
+Captured pack v2 and receipt v3 form the deterministic captured evidence
+family. Captured `metric: judge` uses the separate judge envelope and receipt.
+A captured receipt's
 `verification_scope: captured_comparison` does not qualify native execution,
 acceptance attestations, ModelKit acceptance, or deployment approval. See
 [Captured records](evaluation-records.md) for run, case-set, policy and request
@@ -459,10 +459,9 @@ first parse cannot be replaced with a symbolic link unnoticed.
 The built-in deterministic native metrics are `exact_match` and
 `normalized_nll_per_utf8_byte`; native `judge` uses the separately described
 [judge analysis policy](judge-measurements.md). Exact-match reports include paired outcome
-counts, an exact two-sided McNemar probability, and a versioned paired Newcombe
-95% interval whose lower bound controls policy. Current v3 reports and
-historical v2 reports use the continuity-corrected method; strict verification
-preserves the original method for legacy v1 reports. Normalized-NLL reports include the
+counts, an exact two-sided McNemar probability and a continuity-corrected
+paired Newcombe 95% interval whose lower bound controls policy.
+Normalized-NLL reports include the
 fixed 2,048-replicate `paired_percentile_bootstrap_sha256_v1` interval over the
 authenticated schedule and apply the policy ceiling to its upper bound. A
 scorer-extension comparison uses the same fixed paired-resampling method over
@@ -475,9 +474,8 @@ Every metric policy contains its threshold and may also contain the coupled
 extensions use `maximum_interval_width_pp`; normalized NLL uses
 `maximum_interval_width_ratio`. Exact match may independently add
 `minimum_side_accuracy`, a finite value from `0` through `1` that both side
-means must meet. A v3 report passes only when the metric-bound check and every
-configured sample-qualification and side-accuracy check pass. Historical v2
-reports have no side-accuracy section and retain their original semantics.
+means must meet. The report passes only when the metric-bound check and
+every configured sample-qualification and side-accuracy check pass.
 
 ## Provider document field map
 
@@ -530,8 +528,6 @@ separate JSON Schema file:
 | `invarlock/paired-records-v1` | Verifier-derived baseline/subject scores in schedule order |
 | `invarlock/runtime-side-report-v1` | Minimal link from one side to its provider observation |
 | `invarlock/comparison-report-v3` | Current canonical means, point comparison, metric-specific paired interval, optional sample and exact-match side-accuracy qualification, threshold, and verdict |
-| `invarlock/comparison-report-v2` | Historical canonical report without side-accuracy qualification; accepted for backward verification, not emitted for new evaluations |
-| `invarlock/comparison-report-v1` | Legacy canonical report replayed with its original exact-match interval method; accepted for backward verification, not emitted for new evaluations |
 | `invarlock/evidence-pack-signature-v1` | Ed25519 signature over canonical `manifest.json` bytes |
 | `invarlock/evidence-pack-verify-v1` | Machine-readable independent verification result |
 | `invarlock/evidence-verification-receipt-v1` | Signed statement binding the pack, artifact/schedule/policy/runtime/signer anchors, verifier, optional trust-profile digest, and verdict |
@@ -610,10 +606,9 @@ are not silently accepted by closed objects. A breaking artifact change requires
 a new format identifier and explicit reader behavior. Runtime providers must
 also match ABI `1` exactly.
 
-The v3 comparison report is the current writer format. Strict verification
-continues to reconstruct v2 and v1 reports under their original shapes and
-arithmetic when signed historical packs identify those formats; it never
-relabels a reconstructed report as another version.
+Native evaluation, verification and reporting require
+`invarlock/comparison-report-v3`. See [supported formats](compatibility.md)
+for how to regenerate a comparison from recorded observations.
 
 For native pack v1, an independent request digest selects receipt v2. Without
 that digest, receipt v1 remains valid where the runtime permits it. GGUF

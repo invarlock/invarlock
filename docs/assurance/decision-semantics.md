@@ -33,10 +33,8 @@ the eligible captured comparison and the required judge. Each keeps its own
 statistical scope.
 
 The native derivations below apply to one ordered schedule of at most 10,000
-records. New evaluations emit `invarlock/comparison-report-v3`. Verification
-preserves historical `comparison-report-v2` without side-accuracy qualification
-and `comparison-report-v1` with its original exact-match interval. Captured
-comparisons and judge plans have separate limits.
+records. Evaluation and verification use `invarlock/comparison-report-v3`.
+Captured comparisons and judge plans have separate limits.
 
 ## Arithmetic and replay
 
@@ -99,8 +97,8 @@ The default search examines at most 2,048 candidate tables through eight edits.
 The supported upper bounds are 5,000 tables, 32 edits and 10,000 paired records.
 The input digest binds the supplied outcomes and policy. Establish provenance separately.
 Keep this advisory separate from signed evidence and the official decision.
-It does not authenticate outcomes, estimate rerun risk, support historical v1/v2
-arithmetic, or apply to captured multi-slice, continuous or judge comparisons.
+It does not authenticate outcomes, estimate rerun risk or apply to captured
+multi-slice, continuous or judge comparisons.
 
 ## Notation
 
@@ -211,7 +209,7 @@ See the [report reference](../reference/reports.md).
 
 ### Paired interval
 
-Current v3 and historical v2 reports use the paired Newcombe hybrid-score
+Native exact-match reports use the paired Newcombe hybrid-score
 95% interval with method `newcombe_hybrid_score_paired_v2`. The following
 example lower bound of −1.8 clears a floor of −2 points. The other configured
 checks still apply.
@@ -225,9 +223,6 @@ checks still apply.
   "upper": 0.7
 }
 ```
-
-A signed v1 report uses `newcombe_hybrid_score_paired_v1`. Replay preserves
-the original method.
 
 ## Normalized NLL per UTF-8 byte
 

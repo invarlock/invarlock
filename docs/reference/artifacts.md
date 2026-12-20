@@ -215,8 +215,7 @@ Perplexity has no role in the interval or verdict. See the
 [calculation](../assurance/decision-semantics.md#derived-perplexity-ratio).
 
 The canonical report records both means, the change and its paired
-interval. The current format is `invarlock/comparison-report-v3`.
-Verification replays v1 and v2 under their original rules.
+interval. Native verification requires `invarlock/comparison-report-v3`.
 
 | Current metric | Required check |
 | --- | --- |
@@ -225,9 +224,9 @@ Verification replays v1 and v2 under their original rules.
 | Deterministic extension | The lower end of the resampled score change meets `metrics.scorer_extension.delta_min_pp`. |
 
 All applicable checks must pass. If the policy sets count and width
-requirements, v2 and v3 reports include `sample_qualification` with the
+requirements, the report includes `sample_qualification` with the
 observed values, units, limits and results. With `minimum_side_accuracy`,
-a v3 exact-match report also includes `side_accuracy`. Both sides must
+an exact-match report also includes `side_accuracy`. Both sides must
 meet that floor.
 
 ## Provider sidecars
