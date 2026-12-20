@@ -20,10 +20,10 @@ import pytest
 
 from invarlock.evaluation_oci import _normalized_config_id
 from invarlock.evidence_pack_support import EvidencePackStatus
+from tests._support_evidence_pack_signing import write_signing_key
 from tests.integration._support_container import (
     _assert_runtime_device,
     _module,
-    _private_key,
     _request,
     _run_host,
     _runtime_device,
@@ -123,10 +123,10 @@ def test_runtime_image_host_front_door_evaluate_verify_report_and_fail_closed(
     _checkpoint, checkpoint_digest, tokenizer_digest = _tiny_checkpoint(
         workspace, metric=metric
     )
-    evidence_signer_key, evidence_signer_fingerprint = _private_key(
+    evidence_signer_key, evidence_signer_fingerprint = write_signing_key(
         key_root / "evidence-signer.pem"
     )
-    verifier_key, _verifier_fingerprint = _private_key(key_root / "verifier.pem")
+    verifier_key, _verifier_fingerprint = write_signing_key(key_root / "verifier.pem")
     request = _request(
         workspace,
         checkpoint_digest=checkpoint_digest,

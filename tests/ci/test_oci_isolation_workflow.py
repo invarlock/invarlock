@@ -98,10 +98,8 @@ def test_front_door_preflight_binds_local_inputs_without_publishing(tmp_path, me
         EvaluationPreflightError,
         preflight_evaluation_request,
     )
-    from tests.integration._support_container import (
-        _private_key,
-        _request,
-    )
+    from tests._support_evidence_pack_signing import write_signing_key
+    from tests.integration._support_container import _request
 
     # Preflight authenticates local bytes without loading a model or starting an engine.
     checkpoint = tmp_path / "models/tiny-hf"
@@ -115,7 +113,7 @@ def test_front_door_preflight_binds_local_inputs_without_publishing(tmp_path, me
         output="evidence",
         metric=metric,
     )
-    key, fingerprint = _private_key(tmp_path / "signer.pem")
+    key, fingerprint = write_signing_key(tmp_path / "signer.pem")
     runtime = "sha256:" + "a" * 64
     images = {"baseline": runtime, "subject": runtime}
 

@@ -14,6 +14,7 @@ from invarlock import engine
 from invarlock import evidence_pack_integrity as integrity
 from invarlock.evidence_pack_contract import canonical_json_bytes, sha256_digest
 from tests._support_captured import _inputs, _key, _profile
+from tests._support_evidence_pack_signing import write_signing_key
 from tests.evidence_packs._support_publication import _publish
 
 
@@ -61,20 +62,6 @@ def _signed_pack(
     return root, fingerprint
 
 
-def _verifier_key(tmp_path: Path) -> Path:
-    path = tmp_path / "verifier-key.pem"
-    key = ed25519.Ed25519PrivateKey.generate()
-    path.write_bytes(
-        key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
-    path.chmod(0o600)
-    return path
-
-
 def _verify_kwargs(
     tmp_path: Path,
     *,
@@ -86,6 +73,7 @@ def _verify_kwargs(
     baseline = arguments["baseline"]
     subject = arguments["subject"]
     dataset = arguments["dataset"]
+    verifier_key, _ = write_signing_key(tmp_path / "verifier-key.pem")
     return pack, {
         "policy_path": policy,
         "expected_baseline_artifact": baseline.digest,
@@ -96,7 +84,7 @@ def _verify_kwargs(
         "expected_signer": signer,
         "expected_request_digest": sha256_digest((pack / "request.json").read_bytes()),
         "receipt_path": tmp_path / "verification.receipt.json",
-        "verifier_signing_key_path": _verifier_key(tmp_path),
+        "verifier_signing_key_path": verifier_key,
         "verifier_identity": "invarlock-verifier/release",
     }
 

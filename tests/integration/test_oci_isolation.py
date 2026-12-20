@@ -530,8 +530,8 @@ def test_failed_real_worker_cannot_publish_completed_transaction(
         EvaluationTransactionError,
         evaluate_request_file,
     )
+    from tests._support_evidence_pack_signing import write_signing_key
     from tests.integration._support_container import (
-        _private_key,
         _request,
         _tiny_checkpoint,
     )
@@ -539,7 +539,7 @@ def test_failed_real_worker_cannot_publish_completed_transaction(
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     _checkpoint, checkpoint_digest, tokenizer_digest = _tiny_checkpoint(workspace)
-    key, _fingerprint = _private_key(tmp_path / "private.pem")
+    key, _fingerprint = write_signing_key(tmp_path / "private.pem")
     request = _request(
         workspace,
         checkpoint_digest=checkpoint_digest,

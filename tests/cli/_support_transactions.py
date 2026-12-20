@@ -8,12 +8,9 @@ import shutil
 from pathlib import Path
 
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from invarlock.evidence_pack_contract import InputIdentity
-from invarlock.evidence_pack_integrity import public_key_fingerprint
+from tests._support_evidence_pack_signing import write_signing_key
 from tests.evidence_packs._support_publication import _publish
 
 
@@ -26,17 +23,7 @@ def imported_example(tmp_path: Path) -> tuple[Path, list[str]]:
         shutil.copyfile(examples / name, tmp_path / name)
     fingerprints = {}
     for name in ("evidence", "verifier"):
-        key = Ed25519PrivateKey.generate()
-        path = tmp_path / f"{name}.pem"
-        path.write_bytes(
-            key.private_bytes(
-                serialization.Encoding.PEM,
-                serialization.PrivateFormat.PKCS8,
-                serialization.NoEncryption(),
-            )
-        )
-        path.chmod(0o600)
-        fingerprints[name] = public_key_fingerprint(key.public_key())
+        _, fingerprints[name] = write_signing_key(tmp_path / f"{name}.pem")
     anchors = json.loads((tmp_path / "trusted-inputs/input-digests.json").read_text())
     return tmp_path, [
         "--policy",
@@ -60,19 +47,6 @@ def imported_example(tmp_path: Path) -> tuple[Path, list[str]]:
     ]
 
 
-def _verifier_key(path: Path) -> tuple[Path, str]:
-    key = ed25519.Ed25519PrivateKey.generate()
-    path.write_bytes(
-        key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
-    path.chmod(0o600)
-    return path, public_key_fingerprint(key.public_key())
-
-
 def _case(tmp_path: Path) -> dict[str, object]:
     pack, policy, signer, runtimes, _evidence_key, arguments = _publish(tmp_path)
     baseline = arguments["baseline"]
@@ -85,7 +59,7 @@ def _case(tmp_path: Path) -> dict[str, object]:
     trust_root.mkdir()
     profile_policy = trust_root / "policy.json"
     profile_policy.write_bytes(policy.read_bytes())
-    verifier_key, verifier_fingerprint = _verifier_key(trust_root / "verifier.pem")
+    verifier_key, verifier_fingerprint = write_signing_key(trust_root / "verifier.pem")
     request_digest = (
         "sha256:" + hashlib.sha256((pack / "request.json").read_bytes()).hexdigest()
     )

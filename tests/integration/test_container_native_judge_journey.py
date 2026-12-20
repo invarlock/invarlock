@@ -35,11 +35,11 @@ from invarlock.judge_measurements.analysis import (
 from invarlock.judge_measurements.evidence import DECISION_SCOPE, object_sha256
 from invarlock.judge_measurements.native_capture import validate_native_capture
 from invarlock.judge_measurements.native_recipe import finalize_native_plan
+from tests._support_evidence_pack_signing import write_signing_key
 from tests.core._support_native_judge import _completed_measurements, _recipe
 from tests.integration._support_container import (
     _assert_runtime_device,
     _module,
-    _private_key,
     _request,
     _run_host,
     _runtime_device,
@@ -93,8 +93,8 @@ def test_native_judge_container_capture_evaluate_verify_report(tmp_path, monkeyp
         judge={"workspace": "judge-workspace", "signer_identity": SIGNER},
     )
     request.write_text(yaml.safe_dump(document))
-    signer, fingerprint = _private_key(tmp_path / "signer.pem")
-    verifier, verifier_fingerprint = _private_key(tmp_path / "verifier.pem")
+    signer, fingerprint = write_signing_key(tmp_path / "signer.pem")
+    verifier, verifier_fingerprint = write_signing_key(tmp_path / "verifier.pem")
     recipient_path = tmp_path / "recipient.json"
     admitted = []
 

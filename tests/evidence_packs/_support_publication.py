@@ -46,6 +46,7 @@ from invarlock.runtime_security_helpers import (
     RuntimeManifestExecution,
     RuntimeProviderManifestFiles,
 )
+from tests._support_evidence_pack_signing import write_signing_key
 
 
 def _digest(character: str) -> str:
@@ -53,17 +54,7 @@ def _digest(character: str) -> str:
 
 
 def _signing_key(tmp_path: Path) -> tuple[Path, str]:
-    key = ed25519.Ed25519PrivateKey.generate()
-    path = tmp_path / "release-key.pem"
-    path.write_bytes(
-        key.private_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PrivateFormat.PKCS8,
-            encryption_algorithm=serialization.NoEncryption(),
-        )
-    )
-    path.chmod(0o600)
-    return path, public_key_fingerprint(key.public_key())
+    return write_signing_key(tmp_path / "release-key.pem")
 
 
 def _schedule() -> RuntimeBehavioralSchedule:

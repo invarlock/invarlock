@@ -14,12 +14,9 @@ from types import ModuleType
 
 import pytest
 import yaml
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
 from invarlock.evidence_pack_contract import canonical_json_bytes
-from invarlock.evidence_pack_integrity import public_key_fingerprint
 
 
 def _module(name: str) -> ModuleType:
@@ -55,19 +52,6 @@ def _assert_runtime_device(
         assert re.fullmatch(r"[0-9]+\.[0-9]+", facts["compute_capability"] or "")
         assert "CPU" not in facts["device_name"]
     return facts
-
-
-def _private_key(path: Path) -> tuple[Path, str]:
-    key = ed25519.Ed25519PrivateKey.generate()
-    path.write_bytes(
-        key.private_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PrivateFormat.PKCS8,
-            encryption_algorithm=serialization.NoEncryption(),
-        )
-    )
-    path.chmod(0o600)
-    return path, public_key_fingerprint(key.public_key())
 
 
 def _run_host(
