@@ -199,6 +199,29 @@ def test_exact_match_links_distinguish_joint_misses_from_punctuation_only_losses
     assert "reverses" in highlight and "Inspect cases" in explore(view(cases))
 
 
+def test_punctuation_links_use_the_recorded_rule_if_detail_wording_changes():
+    from invarlock.report_links import filters
+
+    rows = [
+        Case(
+            key, outcome, "", "", "Edited wording", sensitive=("trailing punctuation",)
+        )
+        for key, outcome in (
+            ("loss", "Lost"),
+            ("gain", "Gained"),
+            ("joint", "Both missed"),
+        )
+    ]
+    rows.append(Case("detail", "Lost", "Match", "Miss", "Trailing punctuation only"))
+    review = review_cases(rows)
+    groups = filters(review, view(review))
+    assert {review.population[i].key for i in groups["Punctuation-only changes"]} == {
+        "loss",
+        "gain",
+        "detail",
+    }
+
+
 def test_scope_finding_uses_exact_slice_even_if_identical_to_a_group():
     from dataclasses import replace
 

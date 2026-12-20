@@ -13,6 +13,7 @@ SHORTLIST = "Regression test shortlist"
 REPEATED = "Recurring answer"
 TRANSITION = "Frequent transition"
 SENSITIVE = "Formatting differences"
+PUNCTUATION = "Punctuation-only changes"
 MISSED = "Candidate misses"
 SLOW = "Slower cases"
 CHANGED = "Changed outputs"
@@ -42,11 +43,14 @@ def filters(cases: CaseReview, view: ReportView) -> dict[str, tuple[int, ...]]:
             i for i, r in enumerate(rows) if rule in r.sensitive
         )
 
-    groups["Punctuation-only changes"] = tuple(
+    groups[PUNCTUATION] = tuple(
         i
         for i, r in enumerate(rows)
         if r.outcome in ("Lost", "Gained")
-        and r.detail.startswith("Trailing punctuation only")
+        and (
+            "trailing punctuation" in r.sensitive
+            or (not r.sensitive and r.detail.startswith("Trailing punctuation only"))
+        )
     )
     for g in cases.concentrations:
         if g.label in groups:
@@ -129,7 +133,7 @@ def note_target(cases: CaseReview, note: str) -> str:
     if note.startswith("Confirm which formatting"):
         return SENSITIVE
     if note.startswith("Only trailing punctuation"):
-        return "Punctuation-only changes"
+        return PUNCTUATION
     if note.startswith("Output differences"):
         return CHANGED
     return ""
