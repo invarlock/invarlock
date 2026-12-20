@@ -239,25 +239,45 @@ def validate_local_dataset_preparation(
         raise ValueError(
             "run dataset preparation positional IDs do not match the schedule"
         )
-    all_records_have_content = all(
-        any(part.kind == "content" for part in record.input_parts)
-        for record in schedule.records
+    _validate_prepared_inputs(schedule, content_role)
+
+
+def _validate_prepared_inputs(
+    schedule: RuntimeBehavioralSchedule, content_role: str | None
+) -> None:
+    # One mapping applies to every selected row in a local run.
+    expected = (
+        (("text", "prompt"),)
+        if content_role is None
+        else (("content", content_role), ("text", "prompt"))
     )
-    if has_content_mapping != all_records_have_content:
-        raise ValueError(
-            "run dataset preparation content mappings do not match the schedule"
-        )
-    if schedule.task == "vision_text_generation" and not has_content_mapping:
-        raise ValueError(
-            "vision_text_generation requires run dataset content field mappings"
-        )
-    if schedule.task == "vision_text_generation" and content_role != "image":
-        raise ValueError("vision_text_generation requires content_role 'image'")
+    layout_mismatch = False
+    for record in schedule.records:
+        parts = tuple((part.kind, part.role) for part in record.input_parts)
+        if parts == expected:
+            continue
+        if any(kind == "content" for kind, _ in parts) != (content_role is not None):
+            raise ValueError(
+                "run dataset preparation content mappings do not match the schedule"
+            )
+        layout_mismatch = True
+
+    if schedule.task == "vision_text_generation":
+        if content_role is None:
+            raise ValueError(
+                "vision_text_generation requires run dataset content field mappings"
+            )
+        if content_role != "image":
+            raise ValueError("vision_text_generation requires content_role 'image'")
     if schedule.task in {"text_causal", "text_seq2seq", "masked_language"} and (
-        has_content_mapping
+        content_role is not None
     ):
         raise ValueError(
             f"{schedule.task} does not accept run dataset content field mappings"
+        )
+    if layout_mismatch:
+        raise ValueError(
+            "run dataset preparation input roles or order do not match the schedule"
         )
 
 

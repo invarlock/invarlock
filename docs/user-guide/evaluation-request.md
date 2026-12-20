@@ -156,13 +156,15 @@ not named by the mapping may remain in the source, but they are not copied into
 the schedule.
 
 `content_role` and all four content-field mappings are supplied together or
-omitted together. A text-only record becomes one `prompt` text part. A record
-with content mappings becomes one content part followed by one `prompt` text
-part. The content part carries the declared role, content ID, media type, byte
-length, and SHA-256. The schedule contains no host path or URI. The selected
-provider resolves content IDs inside its separately authorized content store
-and authenticates the bytes before use. `vision_text_generation` requires role
-`image`. The text tasks reject content mappings.
+omitted together. In run mode, verification checks every selected record
+against the same mapping. Each record must contain exactly one `prompt`
+text part, preceded by one content part with the declared role when content
+fields are mapped. The content part carries the declared role, content ID,
+media type, byte length, and SHA-256. The schedule contains no host path or
+URI. The selected provider resolves content IDs inside its separately
+authorized content store and authenticates the bytes before use.
+`vision_text_generation` requires role `image`. The text tasks reject
+content mappings.
 
 ## Task and structured inputs<span id="task-and-structured-input-contract"></span>
 
