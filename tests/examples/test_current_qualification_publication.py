@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import argparse
 import errno
-import importlib.util
 import sys
 from pathlib import Path
 
 import pytest
+
+from tests._support_scripts import load_script
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "examples/evaluator-qualification"
 
@@ -17,13 +18,10 @@ def qualification(request, monkeypatch, tmp_path):
     import runner_support
 
     kind = request.param
-    spec = importlib.util.spec_from_file_location(
+    module = load_script(
         f"qualification_publication_{kind}",
         EXAMPLE / "maintained" / f"qualify_{kind}.py",
     )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
     version = "0.3.254" if kind == "inspect" else "0.7.21"
     monkeypatch.setattr(runner_support.importlib.metadata, "version", lambda _: version)
     output = tmp_path / "qualified"

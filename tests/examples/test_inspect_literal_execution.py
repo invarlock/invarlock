@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import hashlib
-import importlib.util
 import json
 import subprocess
 from pathlib import Path
@@ -11,17 +10,14 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests._support_scripts import load_script
 from tests.examples._support_qualification import EXAMPLE, _upstream
 
 MAINTAINED = EXAMPLE / "maintained"
 
 
 def _load(name, filename):
-    spec = importlib.util.spec_from_file_location(name, MAINTAINED / filename)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script(name, MAINTAINED / filename)
 
 
 def test_versioned_runner_uses_native_results_and_rejects_other_profiles(monkeypatch):

@@ -18,10 +18,10 @@ from unittest.mock import patch
 
 import pytest
 
+from tests._support_scripts import load_script
+
 HERE = Path(__file__).resolve().parents[2] / "examples/integrations/evaluator-live"
-SPEC = importlib.util.spec_from_file_location("live_cli_common", HERE / "common.py")
-COMMON = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(COMMON)
+COMMON = load_script("live_cli_common", HERE / "common.py")
 PINS = COMMON.versions()
 HTTP_CAPABILITY = "a" * 64
 

@@ -18,15 +18,13 @@ from uuid import UUID
 import pytest
 
 from invarlock.evaluation_records.batch_integrations import export_records
+from tests._support_scripts import load_script
 
 SOURCE = (
     Path(__file__).resolve().parents[2]
     / "examples/integrations/evaluator-live/batch.py"
 )
-SPEC = importlib.util.spec_from_file_location("live_batch_example", SOURCE)
-assert SPEC and SPEC.loader
-LIVE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(LIVE)
+LIVE = load_script("live_batch_example", SOURCE)
 
 
 def _cases():

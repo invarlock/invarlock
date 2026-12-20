@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import copy
-import importlib.util
 from pathlib import Path
 
 import pytest
 
+from tests._support_scripts import load_script
 from tests.examples._support_qualification import native, rows_for
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,11 +23,7 @@ PROVIDERS = (
 
 @pytest.fixture
 def semantics():
-    spec = importlib.util.spec_from_file_location("batch_semantics_test", MODULE)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("batch_semantics_test", MODULE)
 
 
 @pytest.fixture

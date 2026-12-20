@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib.util
 import json
 import sys
 from datetime import UTC, datetime
@@ -14,6 +13,7 @@ from invarlock.acceptance_attestation import verify_acceptance_attestation
 from invarlock.evidence_pack_verification import verify_comparison_evidence
 from invarlock.evidence_receipt import verify_signed_verification_receipt
 from invarlock.public_contracts import load_recipient_acceptance_policy_schema
+from tests._support_scripts import load_script
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "examples/run_acceptance_handoff.py"
@@ -24,11 +24,7 @@ REFERENCE_POLICY = (
 
 
 def _module() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("acceptance_handoff", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("acceptance_handoff", SCRIPT)
 
 
 def test_reference_recipient_policy_is_schema_valid() -> None:

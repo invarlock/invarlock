@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import threading
 import time
@@ -10,15 +9,14 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from tests._support_scripts import load_script
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "examples/hosted-service/capture.py"
 
 
 def module():
-    spec = importlib.util.spec_from_file_location("hosted_capture", SCRIPT)
-    result = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(result)
-    return result
+    return load_script("hosted_capture", SCRIPT)
 
 
 def response(content="yes", model="simulation-model"):

@@ -7,7 +7,6 @@ is the opt-in integration rehearsal, whose original native logs are retained.
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 import io
 import json
 import sys
@@ -17,15 +16,14 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
+from tests._support_scripts import load_script
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "examples/captured-results/native_rehearsal.py"
 
 
 def load():
-    spec = importlib.util.spec_from_file_location("capture_test", SCRIPT)
-    value = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(value)
-    return value
+    return load_script("capture_test", SCRIPT)
 
 
 def install(monkeypatch, name, **exports):

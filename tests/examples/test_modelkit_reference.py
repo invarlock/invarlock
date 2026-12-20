@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import json
 import stat
 import sys
@@ -12,14 +11,11 @@ from pathlib import Path
 
 import pytest
 
+from tests._support_scripts import load_script
+
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = ROOT / "examples/integrations/modelkit-handoff/references/mistral-7b"
-spec = importlib.util.spec_from_file_location(
-    "modelkit_reference", REFERENCE / "replay.py"
-)
-assert spec and spec.loader
-reference = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(reference)
+reference = load_script("modelkit_reference", REFERENCE / "replay.py")
 
 
 def test_signed_rejection_replays_without_becoming_acceptance(monkeypatch, capsys):

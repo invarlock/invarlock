@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import os
 import subprocess
 import sys
@@ -12,6 +11,7 @@ import pytest
 from typer.testing import CliRunner
 
 from invarlock.cli.app import app
+from tests._support_scripts import load_script
 
 ROOT = Path(__file__).resolve().parents[2]
 WHEEL_SCRIPT = ROOT / "examples/captured-results/wheel_smoke.py"
@@ -85,19 +85,11 @@ LIKELIHOOD_SCRIPT = (
 
 @pytest.fixture
 def helper():
-    spec = importlib.util.spec_from_file_location("harness_handoff", LIKELIHOOD_SCRIPT)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("harness_handoff", LIKELIHOOD_SCRIPT)
 
 
 MODEL_SCRIPT = ROOT / "examples/captured-results/harness_model_handoff.py"
 
 
 def module(path=MODEL_SCRIPT):
-    spec = importlib.util.spec_from_file_location(path.stem, path)
-    assert spec and spec.loader
-    value = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(value)
-    return value
+    return load_script(path.stem, path)

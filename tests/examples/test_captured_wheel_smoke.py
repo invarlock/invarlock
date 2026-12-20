@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import sys
@@ -10,16 +9,13 @@ from types import ModuleType
 
 import pytest
 
+from tests._support_scripts import load_script
 from tests.examples._support_handoff import WHEEL_SCRIPT as SCRIPT
 from tests.examples._support_handoff import _real_cli_transport
 
 
 def _module() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("captured_wheel_smoke", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("captured_wheel_smoke", SCRIPT)
 
 
 def test_wheel_smoke_rehearses_real_signed_handoffs_and_all_gate_exits(

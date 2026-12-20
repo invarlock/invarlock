@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import importlib.util
 import json
 import stat
 import sys
@@ -13,13 +12,11 @@ from pathlib import Path
 
 import pytest
 
+from tests._support_scripts import load_script
+
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = ROOT / "examples/integrations/evaluator-live/references/mistral-7b-sentinel"
-SPEC = importlib.util.spec_from_file_location(
-    "live_evaluator_reference", REFERENCE / "replay.py"
-)
-REPLAY = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(REPLAY)
+REPLAY = load_script("live_evaluator_reference", REFERENCE / "replay.py")
 
 
 @pytest.fixture(scope="module")

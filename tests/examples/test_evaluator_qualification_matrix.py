@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import re
 import subprocess
@@ -24,6 +23,7 @@ from invarlock.runtime_import_authoring import (
     RuntimeImportAuthoringError,
     load_external_scoring_records_jsonl,
 )
+from tests._support_scripts import load_script
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / "examples" / "evaluator-qualification"
@@ -38,13 +38,7 @@ def _load(path: Path) -> dict[str, object]:
 
 
 def _matrix_module() -> ModuleType:
-    spec = importlib.util.spec_from_file_location(
-        "evaluator_qualification_matrix_example", EXAMPLE / "matrix.py"
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("evaluator_qualification_matrix_example", EXAMPLE / "matrix.py")
 
 
 def test_retained_matrix_requalifies_offline() -> None:

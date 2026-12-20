@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import builtins
-import importlib.util
 import json
 import shutil
 import sys
 from pathlib import Path
 
 import pytest
+
+from tests._support_scripts import load_script
 
 ROOT = Path(__file__).parents[2]
 EXAMPLE = ROOT / "examples/judge-measurements"
@@ -26,10 +27,7 @@ def example(tmp_path, monkeypatch):
         "analysis_policy.json",
     ):
         shutil.copyfile(EXAMPLE / name, tmp_path / name)
-    spec = importlib.util.spec_from_file_location("judge_import_example", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = load_script("judge_import_example", SCRIPT)
     return module, tmp_path
 
 

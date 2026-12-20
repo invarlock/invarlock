@@ -2,25 +2,17 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib.util
 import json
 import subprocess
 from pathlib import Path
 
 import pytest
 
+from tests._support_scripts import load_script as load
 from tests.examples import _support_qualification
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / "examples/evaluator-qualification"
-
-
-def load(name, path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 @pytest.fixture

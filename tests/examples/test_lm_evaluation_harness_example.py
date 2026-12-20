@@ -22,6 +22,7 @@ from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
 from invarlock.core.runtime_provider import (
     build_runtime_behavioral_schedule_from_material,
 )
+from tests._support_scripts import load_script
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / "examples" / "integrations" / "lm-evaluation-harness" / "example.py"
@@ -31,19 +32,11 @@ MODEL_INPUTS = EXAMPLE.with_name("model_inputs.py")
 
 
 def _module() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("lm_eval_example", EXAMPLE)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("lm_eval_example", EXAMPLE)
 
 
 def _launcher_module() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("lm_eval_launcher", LAUNCHER)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("lm_eval_launcher", LAUNCHER)
 
 
 def _model_inputs_module() -> ModuleType:

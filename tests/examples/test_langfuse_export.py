@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._support_scripts import load_script
 from tests.examples._support_langfuse import experiment
 from tests.examples._support_langfuse import sdk as sdk
 
@@ -20,13 +21,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @pytest.fixture
 def exporter():
-    spec = importlib.util.spec_from_file_location(
+    return load_script(
         "langfuse_export_test", ROOT / "examples/integrations/langfuse_export.py"
     )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def test_real_sdk_result_exports_and_imports_without_summary_loss(

@@ -1,23 +1,18 @@
 from __future__ import annotations
 
-import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+
+from tests._support_scripts import load_script
 
 ROOT = Path(__file__).resolve().parents[2]
 SEMANTICS = ROOT / "examples/evaluator-qualification/maintained/inspect_semantics.py"
 
 
 def _module():
-    spec = importlib.util.spec_from_file_location(
-        "inspect_literal_semantics", SEMANTICS
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("inspect_literal_semantics", SEMANTICS)
 
 
 @pytest.mark.parametrize(

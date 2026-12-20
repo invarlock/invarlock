@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import importlib.util
 from pathlib import Path
 
+from tests._support_scripts import load_script
 from tests.evaluation_records._support_recipient import fixture
 
 HERE = Path(__file__).resolve().parents[2] / "examples/integrations/evaluator-live"
-SPEC = importlib.util.spec_from_file_location("live_judge_example", HERE / "judge.py")
-LIVE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(LIVE)
+LIVE = load_script("live_judge_example", HERE / "judge.py")
 COMMON = LIVE.common
 
 

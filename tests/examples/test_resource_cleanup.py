@@ -5,7 +5,6 @@ from __future__ import annotations
 import ast
 import errno
 import hashlib
-import importlib.util
 import io
 import os
 import stat
@@ -22,6 +21,7 @@ from examples.qualification import (
     k2_runtime_finalize,
     k2_runtime_source,
 )
+from tests._support_scripts import load_script
 
 
 def _assert_closed(descriptors):
@@ -63,13 +63,11 @@ def test_stream_creation_failure_releases_owned_descriptor(
         raise error
 
     if reader == "native":
-        spec = importlib.util.spec_from_file_location(
+        native = load_script(
             "native_cleanup",
             Path(__file__).resolve().parents[2]
             / "examples/captured-results/native_handoff.py",
         )
-        native = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(native)
         action = partial(native.read, source)
     elif reader == "source":
         action = partial(k2_runtime_source.prepare, source, tmp_path / "output")

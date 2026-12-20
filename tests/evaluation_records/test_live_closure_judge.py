@@ -3,21 +3,17 @@
 from __future__ import annotations
 
 import copy
-import importlib.util
 import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from tests._support_scripts import load_script
 from tests.evaluation_records._support_judge import inputs
 
 HERE = Path(__file__).resolve().parents[2] / "examples/integrations/evaluator-live"
-SPEC = importlib.util.spec_from_file_location(
-    "closure_judge_tests", HERE / "closure_judge.py"
-)
-LIVE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(LIVE)
+LIVE = load_script("closure_judge_tests", HERE / "closure_judge.py")
 COMMON = LIVE.common
 
 

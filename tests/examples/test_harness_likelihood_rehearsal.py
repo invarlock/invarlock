@@ -1,11 +1,11 @@
 """Adversarial validation of the standalone, real Harness capture boundary."""
 
-import importlib.util
 from pathlib import Path
 
 import pytest
 
 from invarlock.evidence_pack_contract import canonical_json_bytes
+from tests._support_scripts import load_script
 
 
 @pytest.fixture
@@ -14,10 +14,7 @@ def rehearsal():
         Path(__file__).resolve().parents[2]
         / "examples/captured-results/harness_likelihood_rehearsal.py"
     )
-    spec = importlib.util.spec_from_file_location("harness_rehearsal", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("harness_rehearsal", path)
 
 
 def test_canonical_binding_and_native_pair_preserve_multibyte_reference(rehearsal):

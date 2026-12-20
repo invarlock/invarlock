@@ -4,7 +4,6 @@ These are contract tests using authored native records, not live qualification.
 """
 
 import hashlib
-import importlib.util
 import json
 from pathlib import Path
 
@@ -17,15 +16,13 @@ from invarlock.engine import (
     load_run,
 )
 from tests._support_captured import hosted_identity
+from tests._support_scripts import load_script
 
 SHAPES_PATH = (
     Path(__file__).resolve().parents[2]
     / "examples/integrations/evaluator-parity/native_shapes.py"
 )
-SPEC = importlib.util.spec_from_file_location("capability_shapes", SHAPES_PATH)
-assert SPEC and SPEC.loader
-SHAPES = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(SHAPES)
+SHAPES = load_script("capability_shapes", SHAPES_PATH)
 
 
 @pytest.mark.parametrize("evaluator", EVALUATORS)

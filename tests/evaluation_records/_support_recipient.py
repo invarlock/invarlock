@@ -4,15 +4,12 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import importlib.util
 from pathlib import Path
 
+from tests._support_scripts import load_script
+
 HERE = Path(__file__).resolve().parents[2] / "examples/integrations/evaluator-live"
-SPEC = importlib.util.spec_from_file_location(
-    "live_recipient_example", HERE / "recipient.py"
-)
-LIVE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(LIVE)
+LIVE = load_script("live_recipient_example", HERE / "recipient.py")
 COMMON = LIVE.common
 
 

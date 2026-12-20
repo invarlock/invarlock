@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import importlib.util
 import json
 from pathlib import Path
 
 import pytest
 
 from invarlock.evidence_sets.verification import verify_evidence_set
+from tests._support_scripts import load_script
 
 SCRIPT = (
     Path(__file__).resolve().parents[2] / "examples/judge-with-deterministic/demo.py"
@@ -14,10 +14,7 @@ SCRIPT = (
 
 
 def module():
-    spec = importlib.util.spec_from_file_location("evidence_set_demo", SCRIPT)
-    value = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(value)
-    return value
+    return load_script("evidence_set_demo", SCRIPT)
 
 
 def test_documented_demo_preserves_an_inconclusive_result(

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 from pathlib import Path
 
@@ -15,6 +14,7 @@ from invarlock.evaluation_record_contracts.contracts import digest
 from invarlock.evaluation_records.adapters import load_run
 from invarlock.evaluator_capture import capture_evaluator_run
 from invarlock.judge_measurements import native_workflow
+from tests._support_scripts import load_script
 from tests.judge_measurements._support_capture import _journey, _write_request
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,11 +37,7 @@ def no_collection(monkeypatch):
 @pytest.fixture
 def capture_helper():
     path = ROOT / "examples/evaluator-qualification/maintained/capture.py"
-    spec = importlib.util.spec_from_file_location("capture_journey_helper", path)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("capture_journey_helper", path)
 
 
 @pytest.mark.parametrize(

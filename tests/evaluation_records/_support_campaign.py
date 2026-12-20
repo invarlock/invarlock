@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import socket
 import sys
@@ -14,6 +13,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests._support_scripts import load_script
+
 HERE = Path(__file__).resolve().parents[2] / "examples/integrations/evaluator-live"
 
 
@@ -23,11 +24,7 @@ def modules():
     saved = {key: sys.modules.get(key) for key in ("common", "bindings")}
     try:
         for name in ("common", "bindings", "capture", "prepare"):
-            spec = importlib.util.spec_from_file_location(
-                f"campaign_test_{name}", HERE / f"{name}.py"
-            )
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
+            module = load_script(f"campaign_test_{name}", HERE / f"{name}.py")
             loaded[name] = module
             if name in saved:
                 sys.modules[name] = module
