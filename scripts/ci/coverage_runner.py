@@ -28,11 +28,6 @@ CORE_PARTITIONS = {
     ),
 }
 EXAMPLE_PARTITIONS = {
-    "examples-comparisons": (
-        "tests/examples/test_priority_workflow_reference.py",
-        "tests/examples/test_captured_reference.py",
-    ),
-    "examples-parity": ("tests/integration/test_evaluator_parity.py",),
     "examples-journeys": (
         "tests/examples/test_evaluator_real_judge_journey.py",
         "tests/examples/test_live_evaluator_reference.py",
@@ -41,24 +36,34 @@ EXAMPLE_PARTITIONS = {
         "tests/examples/test_modelkit_real_journey.py",
         "tests/examples/test_harness_model_reference.py",
     ),
+    "examples-parity": ("tests/integration/test_evaluator_parity.py",),
     "examples-judge": ("tests/examples/test_judge_measurements_reference.py",),
     "examples-judge-review": ("tests/examples/test_judge_measurements_review.py",),
     "examples-judge-priority": (
         "tests/examples/test_priority_judge_reference.py",
         "tests/examples/test_live_judge_reference.py",
     ),
+    "examples-comparisons": (
+        "tests/examples/test_priority_workflow_reference.py",
+        "tests/examples/test_captured_reference.py",
+    ),
 }
+# Start the larger groups early when staging caps simultaneous jobs.
 SHARDS = (
     "core",
-    *CORE_PARTITIONS,
-    "examples",
-    *EXAMPLE_PARTITIONS,
-    "support",
     "runtime",
+    "support",
+    "examples",
+    *CORE_PARTITIONS,
+    "evidence-replay",
+    *EXAMPLE_PARTITIONS,
 )
 # The minimum-Python marker policy excludes every integration parity case.
 # Keep those paths in its comparison group instead of creating an empty job.
-MINIMUM_PYTHON_SHARDS = tuple(shard for shard in SHARDS if shard != "examples-parity")
+# Only the instrumented suite needs separate workers for offline evidence replay.
+MINIMUM_PYTHON_SHARDS = tuple(
+    shard for shard in SHARDS if shard not in {"examples-parity", "evidence-replay"}
+)
 FAST_MARKERS = "not integration and not slow and not manual and not gpu"
 EXAMPLE_TESTS = (
     "tests/examples",
@@ -79,6 +84,17 @@ EXAMPLE_TESTS = (
     "tests/evaluation_records/test_live_recovery.py",
     "tests/evaluation_records/test_live_scalar_capture.py",
     "tests/evaluation_records/test_live_supervisor.py",
+)
+# These CLI and judge replays dominated the support and runtime coverage jobs.
+# They use the core recipient. Tests of installed SDKs remain in their own jobs.
+REPLAY_TESTS = (
+    "tests/scripts/test_release_reference_journey.py",
+    "tests/judge_measurements/test_inspect_judge.py",
+    "tests/judge_measurements/test_judge_policy_boundary_matrix.py",
+    "tests/judge_measurements/test_langfuse_journeys.py",
+    "tests/judge_measurements/test_evaluator_capture_journeys.py",
+    "tests/judge_measurements/test_interval_report_semantics.py",
+    "tests/judge_measurements/test_evidence_acceptance.py",
 )
 RUNTIME_TESTS = (
     "tests/diagnostics",
@@ -161,14 +177,16 @@ def selection(shard: str) -> list[str]:
             *(path for path in EXAMPLE_TESTS if path not in moved),
             *(f"--ignore={path}" for path in sorted(moved)),
         ]
+    if shard == "evidence-replay":
+        return list(REPLAY_TESTS)
     if shard == "support":
-        return list(SUPPORT_TESTS)
+        return [path for path in SUPPORT_TESTS if path not in REPLAY_TESTS]
     if shard == "runtime":
         return [
             *RUNTIME_TESTS,
             *(
                 f"--ignore={path}"
-                for path in SUPPORT_TESTS
+                for path in (*SUPPORT_TESTS, *REPLAY_TESTS)
                 if any(path.startswith(f"{root}/") for root in RUNTIME_TESTS)
             ),
         ]
@@ -192,15 +210,16 @@ def test_selection(shard: str) -> list[str]:
         return arguments
     if shard == "runtime":
         return [*RUNTIME_TESTS, "tests/compatibility"]
-    arguments = selection(shard)
-    if shard == "examples-comparisons":
-        arguments.extend(EXAMPLE_PARTITIONS["examples-parity"])
     if shard == "support":
         arguments = [
             path
-            for path in arguments
+            for path in SUPPORT_TESTS
             if not any(path.startswith(f"{root}/") for root in RUNTIME_TESTS)
         ]
+    else:
+        arguments = selection(shard)
+    if shard == "examples-comparisons":
+        arguments.extend(EXAMPLE_PARTITIONS["examples-parity"])
     return [*arguments, "--ignore=tests/compatibility", "-m", FAST_MARKERS]
 
 
@@ -208,10 +227,12 @@ def worker_args(shard: str, workers: int) -> list[str]:
     if not workers:
         return []
     # Each reference file materializes an expensive, module-scoped archive.
-    # Capacity cases are independent, so dispatch the longest one first.
+    # Dispatch independent capacity and replay cases individually so that
+    # one worker doesn't start with a block of expensive cases.
     strategy = {
         "examples-judge-priority": "loadfile",
         "core-capacity": "loadgroup",
+        "evidence-replay": "loadgroup",
     }.get(shard, "worksteal")
     return ["-n", str(workers), f"--dist={strategy}"]
 

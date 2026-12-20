@@ -140,7 +140,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [core, core-capacity, core-reporting, examples, examples-comparisons, examples-parity, examples-journeys, examples-judge, examples-judge-review, examples-judge-priority, support, runtime]
+        shard: [core, runtime, support, examples, core-capacity, core-reporting, evidence-replay, examples-journeys, examples-parity, examples-judge, examples-judge-review, examples-judge-priority, examples-comparisons]
     env:
       PYTHON: python
       PYTHONPATH: ${{ github.workspace }}/src

@@ -25,9 +25,14 @@ Workflow YAML is linted with `make workflow-lint`.
   the required budget independently.
 - Pushes to `staging/next` run at most six coverage groups, four Python
   3.12 test groups and two groups per installed parity matrix at once. This
-  leaves more runners available for concurrent PRs. Staging can take longer
-  to finish. The same checks run on every push and the other events keep
-  full matrix parallelism.
+  leaves more runners available for concurrent PRs. Both test matrices
+  list core, runtime, support and examples first so these longer jobs can
+  start in the first batch. Staging can take longer to finish. The same
+  checks run on every push and other events keep full matrix parallelism.
+- Coverage groups offline judge and evidence replay tests separately from
+  SDK integration and qualification tests. The `evidence-replay` group is
+  required in both PR and release coverage. Python 3.12 keeps these tests in
+  the existing support and runtime groups.
 - Standard CI installs the locked wheel dependencies, test tools and Pillow
   for the offline comparison, reporting and reference groups. The main
   examples and runtime groups still install the SDKs they exercise. The

@@ -325,7 +325,7 @@ jobs:
       fail-fast: false
       max-parallel: ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging/next' && 4 || 11 }}
       matrix:
-        shard: [core, core-capacity, core-reporting, examples, examples-comparisons, examples-journeys, examples-judge, examples-judge-review, examples-judge-priority, support, runtime]
+        shard: [core, runtime, support, examples, core-capacity, core-reporting, examples-journeys, examples-judge, examples-judge-review, examples-judge-priority, examples-comparisons]
     steps:
       - name: Use disk-backed temporary storage
         run: printf 'TMPDIR=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
@@ -385,9 +385,9 @@ jobs:
     timeout-minutes: 35
     strategy:
       fail-fast: false
-      max-parallel: ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging/next' && 6 || 12 }}
+      max-parallel: ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging/next' && 6 || 13 }}
       matrix:
-        shard: [core, core-capacity, core-reporting, examples, examples-comparisons, examples-parity, examples-journeys, examples-judge, examples-judge-review, examples-judge-priority, support, runtime]
+        shard: [core, runtime, support, examples, core-capacity, core-reporting, evidence-replay, examples-journeys, examples-parity, examples-judge, examples-judge-review, examples-judge-priority, examples-comparisons]
     env:
       PYTHON: python
       PYTHONPATH: ${{ github.workspace }}/src
@@ -411,7 +411,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           case "$SHARD" in
-            core-capacity|core-reporting|examples-comparisons|examples-parity|examples-journeys|examples-judge|examples-judge-review|examples-judge-priority)
+            core-capacity|core-reporting|examples-comparisons|examples-parity|examples-journeys|examples-judge|examples-judge-review|examples-judge-priority|evidence-replay)
               python scripts/ci/parity.py --suite-tools requirements/workflows/ci-hf-py313.txt > "$RUNNER_TEMP/suite-tools.txt"
               uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/release-install-py313.txt -r "$RUNNER_TEMP/suite-tools.txt"
               ;;
