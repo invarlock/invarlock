@@ -399,7 +399,7 @@ def test_real_collection_is_disjoint_and_preserves_marker_exceptions(
     files = {
         "tests/test_core.py": "def test_core(): pass\n",
         "tests/test_slow.py": "import pytest\n@pytest.mark.slow\ndef test_slow(): pass\n",
-        "tests/compatibility/test_retained.py": "def test_retained(): pass\n",
+        "tests/evidence_packs/test_receipt.py": "def test_receipt(): pass\n",
         "tests/judge_measurements/test_collector.py": (
             "import pytest\n@pytest.mark.slow\ndef test_collector(): pass\n"
         ),
@@ -484,8 +484,11 @@ def test_real_collection_is_disjoint_and_preserves_marker_exceptions(
         f"{replay_runtime}::test_full_judge",
     }
     assert replay_support in runner.test_selection("support")
-    assert runner.test_selection("runtime") == ["tests/runtime", "tests/compatibility"]
-    assert "tests/compatibility/test_retained.py::test_retained" in union
+    assert runner.test_selection("runtime") == ["tests/runtime"]
+    assert (
+        "tests/evidence_packs/test_receipt.py::test_receipt"
+        in inventories[runner.SHARDS.index("core-evidence")]
+    )
     assert not any("test_slow" in node for node in union)
 
 
@@ -565,12 +568,12 @@ def test_run_collects_real_xdist_inventory_and_coverage(tmp_path, monkeypatch):
 def test_minimum_python_preserves_marker_and_runtime_exceptions(shard):
     selected = runner.test_selection(shard)
     if shard == "runtime":
-        assert selected == [*runner.RUNTIME_TESTS, "tests/compatibility"]
+        assert selected == list(runner.RUNTIME_TESTS)
     elif shard == "judge-offline":
         assert selected == list(runner.OFFLINE_JUDGE_TESTS)
     else:
-        assert selected[-2:] == ["-m", runner.FAST_MARKERS]
-        assert "--ignore=tests/compatibility" in selected
+        assert selected.count("-m") == 1
+        assert selected[selected.index("-m") + 1] == runner.FAST_MARKERS
         if shard == "support":
             assert not any(
                 path.startswith(root + "/")

@@ -270,7 +270,7 @@ def selection(shard: str) -> list[str]:
 
 
 def test_selection(shard: str) -> list[str]:
-    """Keep unrestricted runtime and compatibility tests out of fast partitions."""
+    """Keep runtime and offline judge cases unrestricted in the behavior suite."""
     if shard == "supplement":
         # Supplemental release checks must still include non-fast cases from
         # files whose fast tests moved to independent measured partitions.
@@ -284,8 +284,10 @@ def test_selection(shard: str) -> list[str]:
             "integration or slow or manual or gpu"
         )
         return arguments
+    if shard == "core" or shard in CORE_PARTITIONS:
+        return selection(shard)
     if shard == "runtime":
-        return [*RUNTIME_TESTS, "tests/compatibility"]
+        return list(RUNTIME_TESTS)
     if shard == "judge-offline":
         return list(OFFLINE_JUDGE_TESTS)
     if shard == "support":
@@ -302,7 +304,7 @@ def test_selection(shard: str) -> list[str]:
         arguments = selection(shard)
     if shard == "examples-comparisons":
         arguments.extend(EXAMPLE_PARTITIONS["examples-parity"])
-    return [*arguments, "--ignore=tests/compatibility", "-m", FAST_MARKERS]
+    return [*arguments, "-m", FAST_MARKERS]
 
 
 def worker_args(shard: str, workers: int) -> list[str]:

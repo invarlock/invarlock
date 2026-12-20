@@ -18,7 +18,6 @@ from invarlock.evidence_pack_contract import (
     build_comparison_report,
 )
 from invarlock.paired_exact_match import (
-    PAIRED_CONFIDENCE_INTERVAL_METHOD_V2,
     ExactMatchOutcome,
     _binary_outcomes,
     _paired_effect_confidence_interval,
@@ -41,13 +40,11 @@ def _native_report(baseline, subject, policy) -> dict[str, object]:
         },
         policy={"resolved_policy": {"metrics": {"exact_match": policy}}},
         policy_digest="sha256:" + "0" * 64,
-        report_format="invarlock/comparison-report-v3",
     )
 
 
 def _table(n: int, b: int, a: int, c: int, policy: Mapping[str, object]):
     interval = _paired_effect_confidence_interval(
-        method=PAIRED_CONFIDENCE_INTERVAL_METHOD_V2,
         pair_count=n,
         both_pass_count=a,
         baseline_pass_subject_fail_count=b - a,

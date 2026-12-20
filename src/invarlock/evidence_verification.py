@@ -12,7 +12,7 @@ from invarlock.evaluation_comparison.capacity import DEFAULT_MAX_BOOTSTRAP_DRAWS
 from invarlock.evidence_explanation import core_policy_checks
 from invarlock.evidence_pack import verify_comparison_evidence
 from invarlock.evidence_pack_json import StrictJsonError
-from invarlock.evidence_pack_support import EvidencePackResult
+from invarlock.evidence_pack_support import EvidencePackResult, EvidencePackStatus
 from invarlock.evidence_receipt import (
     _OMITTED,
     EvidenceReceiptError,
@@ -448,6 +448,9 @@ def verify_evidence(
         policy_bytes=policy_bytes,
     )
     payload = dict(result.payload)
+    if result.status == EvidencePackStatus.FORMAT:
+        # Unsupported formats cannot bind a verifiable receipt.
+        _failed(result, payload)
     try:
         verifier_fingerprint = write_signed_verification_receipt(
             evidence,

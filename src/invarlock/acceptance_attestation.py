@@ -61,32 +61,7 @@ RECEIPT_MEDIA_TYPE = "application/vnd.invarlock.verification-receipt+json"
 _DIGEST_RE = re.compile(r"sha256:[a-f0-9]{64}\Z")
 _IDENTITY_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}\Z")
 _MAX_JSON_BYTES = 4 * 1024 * 1024
-_SUPPORTED_V013_RECEIPTS = {
-    SIGNED_RECEIPT_FORMAT_V1,
-    SIGNED_RECEIPT_FORMAT_V2,
-}
-_CONTRACT_RELEASES = {
-    (
-        receipt_format,
-        "invarlock/evidence-pack-v1",
-        report_format,
-    ): "0.13.0"
-    for receipt_format in _SUPPORTED_V013_RECEIPTS
-    for report_format in (
-        "invarlock/comparison-report-v1",
-        "invarlock/comparison-report-v2",
-    )
-}
-_CONTRACT_RELEASES.update(
-    {
-        (
-            receipt_format,
-            "invarlock/evidence-pack-v1",
-            "invarlock/comparison-report-v3",
-        ): "0.15.0"
-        for receipt_format in _SUPPORTED_V013_RECEIPTS
-    }
-)
+_NATIVE_RECEIPTS = (SIGNED_RECEIPT_FORMAT_V1, SIGNED_RECEIPT_FORMAT_V2)
 
 
 class AcceptanceAttestationError(ValueError):
@@ -295,7 +270,7 @@ def _authenticate_receipt(
         raise AcceptanceAttestationError(
             "embedded receipt statement fields are invalid"
         )
-    if statement.get("format") not in _SUPPORTED_V013_RECEIPTS:
+    if statement.get("format") not in _NATIVE_RECEIPTS:
         raise AcceptanceAttestationError("embedded receipt format is unsupported")
     verifier = statement.get("verifier")
     if not isinstance(verifier, dict) or set(verifier) != {
@@ -475,27 +450,6 @@ def _metric(request: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _contract_release(
-    receipt_format: object,
-    evidence_format: object,
-    report_format: object,
-) -> str:
-    if not (
-        isinstance(receipt_format, str)
-        and isinstance(evidence_format, str)
-        and isinstance(report_format, str)
-    ):
-        raise AcceptanceAttestationError(
-            "receipt, evidence, and report versions are not a supported contract set"
-        )
-    release = _CONTRACT_RELEASES.get((receipt_format, evidence_format, report_format))
-    if release is not None:
-        return release
-    raise AcceptanceAttestationError(
-        "receipt, evidence, and report versions are not a supported contract set"
-    )
-
-
 def write_acceptance_attestation(
     receipt_path: Path,
     evidence_path: Path,
@@ -613,11 +567,7 @@ def write_acceptance_attestation(
         "subject": subject,
         "baseline": baseline,
         "contracts": {
-            "invarlock_release": _contract_release(
-                receipt_statement.get("format"),
-                manifest.get("format"),
-                report.get("format"),
-            ),
+            "invarlock_release": "0.15.0",
             "evidence_pack": manifest.get("format"),
             "comparison_report": report.get("format"),
             "receipt": receipt_statement.get("format"),
@@ -640,8 +590,7 @@ def write_acceptance_attestation(
             "evaluation_completed_at": _timestamp(
                 evaluation_completed_at, label="evaluation completion timestamp"
             ),
-            # v0.13 receipts did not carry an issuance timestamp.  Preserve that
-            # absence instead of manufacturing historical metadata.
+            # Native receipts do not authenticate an issuance time.
             "receipt_issued_at": None,
             "attestation_issued_at": _timestamp(
                 issued_at, label="attestation issuance timestamp"
@@ -914,13 +863,9 @@ def _receipt_consistency_errors(
         errors.append("predicate receipt contract disagrees with embedded receipt")
     if predicate["technical_verdict"] != receipt_statement.get("verdict"):
         errors.append("technical verdict disagrees with embedded receipt")
-    if (
-        receipt_statement.get("format") in _SUPPORTED_V013_RECEIPTS
-        and predicate["timestamps"]["receipt_issued_at"] is not None
-    ):
+    if predicate["timestamps"]["receipt_issued_at"] is not None:
         errors.append(
-            "receipt issuance timestamp is not authenticated by the embedded "
-            "v0.13 receipt"
+            "receipt issuance timestamp is not authenticated by the embedded receipt"
         )
     receipt_anchors = receipt_statement.get("anchors")
     if not isinstance(receipt_anchors, dict):
@@ -1155,10 +1100,10 @@ def verify_acceptance_attestation(
         predicate_value = statement.get("predicate")
         if not isinstance(predicate_value, dict):
             raise AcceptanceAttestationError("acceptance predicate is invalid")
-        predicate = predicate_value
         jsonschema.Draft202012Validator(load_acceptance_predicate_schema()).validate(
-            predicate
+            predicate_value
         )
+        predicate = predicate_value
         receipt_authenticated, receipt_errors = _receipt_consistency_errors(predicate)
         errors.extend(receipt_errors)
         subject_bound, subject_errors = _subject_binding_errors(
@@ -1188,7 +1133,7 @@ def verify_acceptance_attestation(
             else str(exc)
         )
         errors.append(message)
-    verdict = _technical_verdict(predicate)
+    verdict = _technical_verdict(predicate) if receipt_authenticated else None
     accepted = (
         envelope_authenticated
         and receipt_authenticated

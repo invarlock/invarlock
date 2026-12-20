@@ -19,15 +19,7 @@ type ExactMatchOutcome = bool | int | float
 
 MAX_PAIRED_EXACT_MATCH_OUTCOMES: Final = 50_000
 PAIRED_CONFIDENCE_LEVEL: Final = 0.95
-PAIRED_CONFIDENCE_INTERVAL_METHOD_V1: Final = "newcombe_hybrid_score_paired_v1"
-PAIRED_CONFIDENCE_INTERVAL_METHOD_V2: Final = "newcombe_hybrid_score_paired_v2"
-PAIRED_CONFIDENCE_INTERVAL_METHOD: Final = PAIRED_CONFIDENCE_INTERVAL_METHOD_V2
-PAIRED_CONFIDENCE_INTERVAL_METHODS: Final = frozenset(
-    {
-        PAIRED_CONFIDENCE_INTERVAL_METHOD_V1,
-        PAIRED_CONFIDENCE_INTERVAL_METHOD_V2,
-    }
-)
+PAIRED_CONFIDENCE_INTERVAL_METHOD: Final = "newcombe_hybrid_score_paired_v2"
 _Z_975: Final = 1.959963984540054
 
 
@@ -162,26 +154,12 @@ def _continuity_corrected_phi(
 
 def _paired_effect_confidence_interval(
     *,
-    method: str,
     pair_count: int,
     both_pass_count: int,
     baseline_pass_subject_fail_count: int,
     baseline_fail_subject_pass_count: int,
 ) -> PairedConfidenceInterval:
-    """Use the selected correlation rule with the same Wilson bounds on each side."""
-
-    legacy = method == PAIRED_CONFIDENCE_INTERVAL_METHOD_V1
-    if (
-        legacy
-        and baseline_pass_subject_fail_count == 0
-        and baseline_fail_subject_pass_count == 0
-    ):
-        return PairedConfidenceInterval(
-            method=method,
-            confidence_level=PAIRED_CONFIDENCE_LEVEL,
-            lower_pp=0.0,
-            upper_pp=0.0,
-        )
+    """Use the continuity-corrected paired score interval (Newcombe method 10)."""
 
     both_fail_count = pair_count - (
         both_pass_count
@@ -199,24 +177,13 @@ def _paired_effect_confidence_interval(
     baseline_lower, baseline_upper = _wilson_score_interval(
         successes=baseline_pass_count, count=pair_count
     )
-    if legacy:
-        denominator = math.sqrt(
-            subject_rate * (1.0 - subject_rate) * baseline_rate * (1.0 - baseline_rate)
-        )
-        if denominator == 0.0:
-            correlation = 0.0
-        else:
-            joint_pass_rate = both_pass_count / pair_count
-            correlation = (joint_pass_rate - subject_rate * baseline_rate) / denominator
-            correlation = max(-1.0, min(1.0, correlation))
-    else:
-        correlation = _continuity_corrected_phi(
-            pair_count=pair_count,
-            both_pass_count=both_pass_count,
-            both_fail_count=both_fail_count,
-            baseline_pass_subject_fail_count=baseline_pass_subject_fail_count,
-            baseline_fail_subject_pass_count=baseline_fail_subject_pass_count,
-        )
+    correlation = _continuity_corrected_phi(
+        pair_count=pair_count,
+        both_pass_count=both_pass_count,
+        both_fail_count=both_fail_count,
+        baseline_pass_subject_fail_count=baseline_pass_subject_fail_count,
+        baseline_fail_subject_pass_count=baseline_fail_subject_pass_count,
+    )
 
     lower_subject_distance = subject_rate - subject_lower
     upper_baseline_distance = baseline_upper - baseline_rate
@@ -235,7 +202,7 @@ def _paired_effect_confidence_interval(
     lower = max(-1.0, effect - math.sqrt(max(0.0, lower_radicand)))
     upper = min(1.0, effect + math.sqrt(max(0.0, upper_radicand)))
     return PairedConfidenceInterval(
-        method=method,
+        method=PAIRED_CONFIDENCE_INTERVAL_METHOD,
         confidence_level=PAIRED_CONFIDENCE_LEVEL,
         lower_pp=lower * 100.0,
         upper_pp=upper * 100.0,
@@ -245,8 +212,6 @@ def _paired_effect_confidence_interval(
 def paired_exact_match_statistics(
     baseline_outcomes: Sequence[ExactMatchOutcome],
     subject_outcomes: Sequence[ExactMatchOutcome],
-    *,
-    confidence_interval_method: str = PAIRED_CONFIDENCE_INTERVAL_METHOD,
 ) -> PairedExactMatchStatistics:
     """Replay paired exact-match statistics from binary per-record outcomes.
 
@@ -256,8 +221,6 @@ def paired_exact_match_statistics(
     number of discordant pairs.
     """
 
-    if confidence_interval_method not in PAIRED_CONFIDENCE_INTERVAL_METHODS:
-        raise PairedExactMatchError("confidence interval method is unsupported")
     baseline = _binary_outcomes(baseline_outcomes, label="baseline")
     subject = _binary_outcomes(subject_outcomes, label="subject")
     if len(baseline) != len(subject):
@@ -302,7 +265,6 @@ def paired_exact_match_statistics(
         ),
         effect_size_pp=effect_size_pp,
         effect_size_confidence_interval=_paired_effect_confidence_interval(
-            method=confidence_interval_method,
             pair_count=pair_count,
             both_pass_count=both_pass,
             baseline_pass_subject_fail_count=baseline_pass_subject_fail,
@@ -314,9 +276,6 @@ def paired_exact_match_statistics(
 __all__ = [
     "MAX_PAIRED_EXACT_MATCH_OUTCOMES",
     "PAIRED_CONFIDENCE_INTERVAL_METHOD",
-    "PAIRED_CONFIDENCE_INTERVAL_METHODS",
-    "PAIRED_CONFIDENCE_INTERVAL_METHOD_V1",
-    "PAIRED_CONFIDENCE_INTERVAL_METHOD_V2",
     "PAIRED_CONFIDENCE_LEVEL",
     "PairedConfidenceInterval",
     "PairedExactMatchError",

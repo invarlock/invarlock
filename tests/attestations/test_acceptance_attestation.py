@@ -341,6 +341,30 @@ def test_recipient_authenticates_and_accepts_with_its_current_policy(
     assert decision.errors == ()
 
 
+@pytest.mark.parametrize("version", [1, 2])
+def test_resigned_attestation_cannot_reinstate_retired_comparisons(
+    tmp_path: Path, version: int
+) -> None:
+    envelope, public, fingerprint = _envelope(tmp_path)
+    statement = _payload(envelope)
+    statement["predicate"]["contracts"].update(
+        comparison_report=f"invarlock/comparison-report-v{version}",
+        invarlock_release="0.13.0",
+    )
+    _resign(envelope, tmp_path / "envelope-signer.private.pem", statement)
+    decision = verify_acceptance_attestation(
+        envelope,
+        trusted_public_keys={fingerprint: public},
+        recipient_policy=_policy(fingerprint, versions=["0.13.0"]),
+        expected_subject_digest=SUBJECT_DIGEST,
+        now=ISSUED_AT + timedelta(minutes=10),
+    )
+    assert decision.envelope_authenticated
+    assert not decision.accepted
+    assert decision.historical_technical_verdict is None
+    assert decision.errors
+
+
 def test_valid_technical_receipt_can_fail_stricter_current_policy(
     tmp_path: Path,
 ) -> None:
@@ -611,7 +635,7 @@ def test_fresh_rewrap_cannot_renew_receipt_without_authoritative_evidence_time(
         ),
     ],
 )
-def test_v013_wrapper_cannot_manufacture_an_evidence_timestamp(
+def test_wrapper_cannot_manufacture_an_evidence_timestamp(
     tmp_path: Path,
     receipt_issued_at: datetime,
     expected_error: str,
@@ -638,11 +662,11 @@ def test_v013_wrapper_cannot_manufacture_an_evidence_timestamp(
     assert decision.receipt_authenticated is True
     assert decision.accepted is False
     errors = " ".join(decision.errors)
-    assert "timestamp is not authenticated by the embedded v0.13 receipt" in errors
+    assert "timestamp is not authenticated by the embedded receipt" in errors
     assert expected_error in errors
 
 
-def test_noncanonical_v013_receipt_bytes_are_preserved_in_wrapper(
+def test_noncanonical_receipt_bytes_are_preserved_in_wrapper(
     tmp_path: Path,
 ) -> None:
     receipt = json.loads(RECEIPT.read_bytes())

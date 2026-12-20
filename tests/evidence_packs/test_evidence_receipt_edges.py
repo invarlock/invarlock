@@ -160,6 +160,10 @@ def test_receipt_writer_maps_destination_open_failure_without_cleanup_race(
             "policy verdict",
         ),
         (
+            lambda value: value["statement"]["verdict"].update(policy_verdict=[]),
+            "policy verdict",
+        ),
+        (
             lambda value: value["statement"]["verdict"].update(
                 verification_status=True
             ),
@@ -224,10 +228,9 @@ def test_receipt_verifier_rejects_invalid_external_verifier_roots(
 
 def test_receipt_binds_current_pack_and_policy_bytes(tmp_path: Path) -> None:
     receipt, pack, policy, runtimes, pack_signer, verifier = _write(tmp_path)
-    (pack / "manifest.json").write_text(
-        '{"format":"invarlock/evidence-pack-v1","tampered":true}\n',
-        encoding="utf-8",
-    )
+    manifest = json.loads((pack / "manifest.json").read_bytes())
+    manifest["tampered"] = True
+    (pack / "manifest.json").write_text(json.dumps(manifest))
     policy.write_text('{"policy":"changed"}\n', encoding="utf-8")
 
     result = _verify(receipt, pack, policy, runtimes, pack_signer, verifier)
@@ -586,4 +589,61 @@ def test_receipt_verifier_rejects_malformed_pack_request_binding(
     result = _verify(receipt, pack, policy, runtimes, pack_signer, verifier)
 
     assert result.ok is False
+    assert message in " ".join(result.errors)
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_signed_receipt_rejects_retired_native_report(
+    tmp_path: Path, version: int
+) -> None:
+    result = _verify(*_write(tmp_path, report_version=version))
+    assert not result.ok
+    assert "comparison-report-v3" in " ".join(result.errors)
+
+
+def test_receipt_checks_the_bound_report_before_trusting_its_format(
+    tmp_path: Path,
+) -> None:
+    args = _write(tmp_path, report_version=2)
+    report = args[1] / "reports/evaluation.report.json"
+    report.write_text('{"format":"invarlock/comparison-report-v3"}')
+    result = _verify(*args)
+    assert not result.ok
+    assert "digest does not match manifest" in " ".join(result.errors)
+
+
+@pytest.mark.parametrize(
+    "broken,message",
+    [
+        ("pack", "manifest format"),
+        ("evidence", "evidence references"),
+        ("report_path", "evaluation report reference path"),
+        ("list", "must be a JSON object"),
+        ("symlink", "directory is unavailable or unsafe"),
+    ],
+)
+def test_receipts_require_the_native_report_reference(
+    tmp_path: Path, broken: str, message: str
+) -> None:
+    args = _write(tmp_path)
+    pack = args[1]
+    manifest_path = pack / "manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    entry = manifest["evidence"]["evaluation_report"]
+    if broken == "pack":
+        manifest["format"] = "invarlock/evidence-pack-v2"
+    elif broken == "evidence":
+        del manifest["evidence"]
+    elif broken == "report_path":
+        entry["path"] = "other.json"
+    elif broken == "list":
+        (pack / entry["path"]).write_bytes(b"[]")
+        entry["digest"] = "sha256:" + hashlib.sha256(b"[]").hexdigest()
+    else:
+        outside = tmp_path / "reports"
+        (pack / "reports").rename(outside)
+        (pack / "reports").symlink_to(outside, target_is_directory=True)
+    manifest_path.write_text(json.dumps(manifest))
+    result = _verify(*args)
+    assert not result.ok
     assert message in " ".join(result.errors)

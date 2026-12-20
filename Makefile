@@ -86,7 +86,7 @@ RELEASE_EXAMPLE_COVERAGE_FILES := \
 .PHONY: coverage-report coverage-core-report coverage-runtime-report coverage-qualification-report coverage-release-report coverage-examples-report coverage-maintenance-report coverage-linux-check
 .PHONY: $(addprefix coverage-collect-,$(COVERAGE_SHARDS)) verify-checks
 .PHONY: verify-ci-checks signed-capacity-test installed-accelerate-test
-.PHONY: compatibility-test trust-smoke example-evidence-handoff example-acceptance-handoff example-quickstart example-hf-transformers example-hf-vision-text example-peft-lora
+.PHONY: trust-smoke example-evidence-handoff example-acceptance-handoff example-quickstart example-hf-transformers example-hf-vision-text example-peft-lora
 .PHONY: evaluator-qualification evaluator-replayable-imports evaluator-upstream-qualification evaluator-replayable-corpus evaluator-docs-matrix-check evaluator-scalar-semantics
 .PHONY: evaluator-inspect-semantics evaluator-batch-semantics
 .PHONY: acceptance-policy-interop
@@ -122,16 +122,16 @@ lock-sync:  ## Check that uv.lock matches pyproject.toml
 	UV_NO_CACHE=1 uv lock --check
 
 ##@ Test
-test: compatibility-test  ## Run the complete test suite
+test:  ## Run the complete test suite
 	$(MAKE) ensure-python
 	PYTHONPATH=src $(PYTEST) $(PYTEST_WORKER_ARGS) -q \
-		--ignore=tests/compatibility $(TEST_EXCLUDES) tests
+		$(TEST_EXCLUDES) tests
 
-test-fast: compatibility-test  ## Run tests that need no network, GPU, or long-lived runtime
+test-fast:  ## Run tests that need no network, GPU, or long-lived runtime
 	$(MAKE) ensure-python
 	PYTHONPATH=src $(PYTEST) $(PYTEST_WORKER_ARGS) -q \
 		-m "not integration and not slow and not manual and not gpu" \
-		--ignore=tests/compatibility $(TEST_EXCLUDES) tests
+		$(TEST_EXCLUDES) tests
 
 test-parallel: PYTEST_WORKERS = auto
 test-parallel:  ## Run the fast suite with pytest-xdist
@@ -355,9 +355,6 @@ coverage-enforce-parallel:  ## Enforce coverage with pytest-xdist
 
 trust-smoke:  ## Exercise pack tamper rejection and signed receipt verification
 	PYTHONPATH=src $(PYTEST) -q tests/evidence_packs
-
-compatibility-test:  ## Replay the permanent v0.13 compatibility corpus
-	PYTHONPATH=src $(PYTEST) -q tests/compatibility
 
 example-evidence-handoff:  ## Run signed acceptance, rejection, and tamper handoff
 	PYTHONPATH=src $(PYTHON) examples/run_trust_boundary_demo.py

@@ -128,13 +128,12 @@ def test_signed_paired_counts_require_nonnegative_integers(
         render_evidence(evidence)
 
 
-def test_older_signed_report_cannot_claim_new_side_accuracy_contract(
-    tmp_path: Path,
-) -> None:
+@pytest.mark.parametrize("version", [1, 2])
+def test_report_rejects_signed_retired_comparison(tmp_path: Path, version: int) -> None:
     report = _report()
-    report["format"] = "invarlock/comparison-report-v2"
-    report["side_accuracy"] = {"qualified": True}
+    report["format"] = f"invarlock/comparison-report-v{version}"
     evidence, _ = _evidence(tmp_path, report_payload=report)
-
-    with pytest.raises(EvidenceReportError, match="requires comparison-report-v3"):
-        render_evidence(evidence)
+    output = tmp_path / "report.html"
+    with pytest.raises(EvidenceReportError, match="comparison-report-v3"):
+        render_evidence(evidence, html_path=output)
+    assert not output.exists()

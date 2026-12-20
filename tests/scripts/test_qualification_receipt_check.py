@@ -119,7 +119,11 @@ def _case(
         + "\n"
     ).encode()
     evidence.joinpath("request.json").write_bytes(request)
-    payloads = {"request.json": request}
+    report_path = "reports/evaluation.report.json"
+    report = b'{"format":"invarlock/comparison-report-v3","verdict":"pass"}'
+    (evidence / "reports").mkdir()
+    (evidence / report_path).write_bytes(report)
+    payloads = {"request.json": request, report_path: report}
     for role, provider, device_kind in (
         (
             "baseline",
@@ -151,6 +155,16 @@ def _case(
             {
                 "checksums_sha256_digest": hashlib.sha256(checksums).hexdigest(),
                 "format": "invarlock/evidence-pack-v1",
+                "evidence": {
+                    role: {
+                        "path": path,
+                        "digest": f"sha256:{hashlib.sha256(payloads[path]).hexdigest()}",
+                    }
+                    for role, path in (
+                        ("request", "request.json"),
+                        ("evaluation_report", report_path),
+                    )
+                },
             },
             separators=(",", ":"),
             sort_keys=True,
@@ -184,6 +198,7 @@ def _case(
                     "baseline_runtime_digest": baseline_runtime or _digest("d"),
                     "subject_runtime_digest": subject_runtime or _digest("e"),
                     "evidence_signer_fingerprint": _digest("f"),
+                    "request_digest": "sha256:" + hashlib.sha256(request).hexdigest(),
                 },
                 "verifier": {
                     "identity": "invarlock-verifier/qualification",
@@ -212,6 +227,7 @@ def _case(
                 "schedule_digest": loaded.expected_schedule_digest,
                 "runtime_digests": dict(loaded.expected_runtime_digests),
                 "signer_fingerprint": loaded.expected_signer_fingerprint,
+                "request_digest": loaded.expected_request_digest,
             },
         },
         status=result_status,
@@ -227,6 +243,7 @@ def _case(
         expected_schedule_digest=loaded.expected_schedule_digest,
         expected_runtime_digests=dict(loaded.expected_runtime_digests),
         expected_pack_signer_fingerprint=loaded.expected_signer_fingerprint,
+        expected_request_digest=loaded.expected_request_digest,
         verifier_identity=loaded.verifier_identity,
         verifier_signing_key_path=verifier,
         trust_profile_digest=loaded.profile_digest,
@@ -319,6 +336,17 @@ def test_qualification_receipt_check_rejects_substituted_bytes(
         raise AssertionError("substituted receipt was accepted")
 
 
+def test_qualification_receipt_check_rejects_changed_report(tmp_path: Path) -> None:
+    receipt, evidence, profile, _ = _case(tmp_path)
+    report = evidence / "reports/evaluation.report.json"
+    changed = json.loads(report.read_bytes())
+    changed["verdict"] = "fail"
+    report.write_text(json.dumps(changed), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="evaluation report digest does not match"):
+        validate(receipt=receipt, evidence=evidence, trust_profile=profile)
+
+
 def test_qualification_receipt_check_rejects_substituted_canary_evidence(
     tmp_path: Path,
 ) -> None:
@@ -328,9 +356,10 @@ def test_qualification_receipt_check_rejects_substituted_canary_evidence(
         baseline_runtime=runtime,
         subject_runtime=runtime,
     )
-    evidence.joinpath("manifest.json").write_text(
-        '{"format":"substituted"}\n', encoding="utf-8"
-    )
+    manifest = evidence / "manifest.json"
+    changed = json.loads(manifest.read_bytes())
+    changed["checksums_sha256_digest"] = "0" * 64
+    manifest.write_text(json.dumps(changed), encoding="utf-8")
 
     with pytest.raises(ValueError, match="does not bind the supplied pack manifest"):
         validate(
@@ -641,7 +670,7 @@ def test_qualification_receipt_check_rejects_unbound_canary_request_substitution
         encoding="utf-8",
     )
 
-    with pytest.raises(ValueError, match="canary evidence integrity failed"):
+    with pytest.raises(ValueError, match="pack request digest does not match manifest"):
         validate(
             receipt=receipt,
             evidence=evidence,
@@ -771,17 +800,21 @@ def test_qualification_receipt_check_rejects_any_canary_image_mismatch(
 
 
 @pytest.mark.parametrize(
-    ("case_overrides",),
+    ("case_overrides", "message"),
     (
-        ({"result_ok": False},),
-        ({"integrity_ok": False},),
-        ({"policy_verdict": "fail"},),
-        ({"result_status": EvidencePackStatus.INTEGRITY_ONLY},),
+        ({"result_ok": False}, "strict passing verdict"),
+        ({"integrity_ok": False}, "successful verdict is inconsistent"),
+        ({"policy_verdict": "fail"}, "successful verdict is inconsistent"),
+        (
+            {"result_status": EvidencePackStatus.INTEGRITY_ONLY},
+            "successful verdict is inconsistent",
+        ),
     ),
 )
 def test_qualification_receipt_check_rejects_signed_nonpassing_canary(
     tmp_path: Path,
     case_overrides: dict[str, object],
+    message: str,
 ) -> None:
     runtime = _digest("d")
     receipt, evidence, profile, _manifest_digest = _case(
@@ -791,10 +824,7 @@ def test_qualification_receipt_check_rejects_signed_nonpassing_canary(
         **case_overrides,  # type: ignore[arg-type]
     )
 
-    with pytest.raises(
-        ValueError,
-        match="strict passing verdict|successful verdict is inconsistent",
-    ):
+    with pytest.raises(ValueError, match=message):
         validate(
             receipt=receipt,
             evidence=evidence,

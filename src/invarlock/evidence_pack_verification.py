@@ -19,6 +19,7 @@ from invarlock.core.runtime_provider import (
 )
 from invarlock.core.scorer_extension import ScorerExtensionRegistry
 from invarlock.evidence_pack_contract import (
+    COMPARISON_REPORT_FORMAT,
     EVIDENCE_INPUT_IDENTITY_FORMAT,
     EVIDENCE_PACK_FORMAT,
     EVIDENCE_PACK_VERIFY_FORMAT,
@@ -900,6 +901,15 @@ def _verify_comparison_evidence_snapshot(
         required_loaded = set(EVIDENCE_PATHS)
         if required_loaded.issubset(loaded):
             try:
+                report = parse_json_object(
+                    loaded["evaluation_report"], label="comparison report"
+                )
+                if report.get("format") != COMPARISON_REPORT_FORMAT:
+                    message = f"comparison report format is invalid, expected {COMPARISON_REPORT_FORMAT}"
+                    format_errors.append(message)
+                    raise EvidencePackError(message)
+                if canonical_json_bytes(report) != loaded["evaluation_report"]:
+                    errors.append("comparison report is not canonical JSON")
                 request = parse_json_object(
                     loaded["request"], label="normalized request"
                 )
@@ -1082,22 +1092,11 @@ def _verify_comparison_evidence_snapshot(
                             "observations"
                         )
                     if policy_payload is not None and policy_digest is not None:
-                        report = parse_json_object(
-                            loaded["evaluation_report"], label="comparison report"
-                        )
-                        if canonical_json_bytes(report) != loaded["evaluation_report"]:
-                            errors.append("comparison report is not canonical JSON")
-                        report_format = report.get("format")
-                        if not isinstance(report_format, str):
-                            raise EvidencePackError(
-                                "comparison report format is invalid"
-                            )
                         expected_report = build_comparison_report(
                             comparison_id=manifest["comparison_id"],
                             paired_records=derived,
                             policy=policy_payload,
                             policy_digest=policy_digest,
-                            report_format=report_format,
                         )
                         if report != expected_report:
                             errors.append(
