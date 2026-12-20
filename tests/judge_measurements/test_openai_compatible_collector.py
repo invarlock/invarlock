@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from invarlock.judge_measurements._retained import parse_rating
 from invarlock.judge_measurements.contracts import (
     JudgeMeasurementContractError,
     _check_openai_compatible_sources,
@@ -32,7 +33,6 @@ from invarlock.judge_measurements.openai_compatible import (
     _checkpoint_sources_pinned,
     _client,
     _exchange_once,
-    _parse_rating,
     _request_body,
     _safe_headers,
     _validate_cached,
@@ -602,8 +602,8 @@ def test_header_and_rating_helpers_cover_closed_failure_shapes(tmp_path):
     with pytest.raises(OpenAICompatibleJudgeError, match="invalid retained header"):
         _safe_headers(SimpleNamespace(headers=Headers("x" * 513)), None)
     plan, *_ = _inputs(tmp_path)
-    assert _parse_rating("not-json", plan)["status"] == "invalid"
-    assert _parse_rating('{"rating":"unknown"}', plan)["status"] == "invalid"
+    assert parse_rating("not-json", plan)["status"] == "invalid"
+    assert parse_rating('{"rating":"unknown"}', plan)["status"] == "invalid"
     plan["judge"]["config"]["seed"] = None
     request = render_judge_request(
         plan, input_text="input", answer_text="answer", reference_text=None
@@ -1057,6 +1057,41 @@ def test_replay_rejects_repeated_non_null_compatible_response_ids(
             baseline_run=baseline,
             subject_run=subject,
         )
+
+
+@pytest.mark.parametrize("status", [200, 503])
+def test_checkpoint_admission_reserves_exact_retained_bytes(
+    tmp_path, monkeypatch, status
+):
+    from invarlock.judge_measurements import openai_compatible as collector
+
+    transport = {"status": status, "headers": {"server": 'é"\\'}}
+    result, (plan, collection, baseline, subject), _ = _collect(
+        tmp_path, monkeypatch, **transport
+    )
+    prefix = deepcopy(result)
+    prefix["trials"] = prefix["trials"][:2]
+    prefix["sources"] = prefix["sources"][:2]
+    prefix["completeness"].update(
+        recorded_trials=2, completed_trials=2 if status == 200 else 0
+    )
+    size = len(canonical_payload(prefix))
+    calls = _install_transport(monkeypatch, **transport)
+    options = OpenAICompatibleJudgeOptions(checkpoint_directory=tmp_path / "resume")
+    capacity = collector.MEASUREMENTS_MAX_BYTES - collector._MEASUREMENTS_ENVELOPE_BYTES
+    for available, admitted in ((0, 1), (size - 1, 2), (size, 3)):
+        monkeypatch.setattr(
+            collector, "_NEXT_SOURCE_RESERVATION_BYTES", capacity - available
+        )
+        with pytest.raises(OpenAICompatibleJudgeError, match="capacity was exhausted"):
+            collect_openai_compatible(
+                plan,
+                configuration=collection,
+                baseline_run=baseline,
+                subject_run=subject,
+                options=options,
+            )
+        assert len(calls) == admitted
 
 
 def test_checkpoint_resume_uses_zero_network_calls(tmp_path, monkeypatch):
