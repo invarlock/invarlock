@@ -823,17 +823,17 @@ def _check_retained_inspect_event(
         _fail("retained Inspect provider call is incomplete")
     _bounded_canonical(call, JUDGE_REQUEST_MAX_BYTES, "retained Inspect provider call")
     _check_retained_provider_secrets(call)
+    completed = attempt.get("status") == "completed"
     _check_inspect_provider_projection(
         call=call,
         output=output,
         normalized_request=normalized_request,
-        completed=attempt.get("status") == "completed",
+        completed=completed,
         inspect_version=collection.get("inspect_version"),
     )
     if output.get("model") != attempt.get("resolved_model"):
         _fail("retained Inspect resolved model does not match its attempt")
     response = attempt.get("response")
-    completed = attempt.get("status") == "completed"
     _check_retained_inspect_usage(
         output.get("usage"),
         attempt.get("usage"),
@@ -873,14 +873,11 @@ def _check_retained_inspect_event(
             _fail("retained Inspect error differs from its attempt")
     if response is not None:
         completion = output.get("completion")
-        try:
-            if not isinstance(completion, str):
-                raise AttributeError
-            decoded_completion = parse_json_bytes(
-                completion.encode("utf-8"), label="Inspect model completion"
-            )
-        except (AttributeError, StrictJsonError):
-            decoded_completion = completion
+        decoded_completion = (
+            _decode_inspect_completion(completion, label="Inspect model completion")
+            if isinstance(completion, str)
+            else completion
+        )
         if canonical_payload(decoded_completion).decode("utf-8") != response.get(
             "text"
         ):
@@ -1018,6 +1015,14 @@ def _check_retained_provider_secrets(value: object) -> None:
             stack.extend(current)
 
 
+def _decode_inspect_completion(content: str, *, label: str) -> object:
+    """Preserve malformed completions as text for deterministic replay."""
+    try:
+        return parse_json_bytes(content.encode("utf-8"), label=label)
+    except StrictJsonError:
+        return content
+
+
 def _provider_completion(response: dict[str, Any]) -> object:
     if response.get("format") == "invarlock/judge-provider-response-v1":
         if set(response) != {
@@ -1029,13 +1034,9 @@ def _provider_completion(response: dict[str, Any]) -> object:
             "usage",
         } or not isinstance(response.get("content"), str):
             _fail("retained normalized provider response has an unsupported shape")
-        content = response["content"]
-        try:
-            return parse_json_bytes(
-                content.encode("utf-8"), label="provider completion"
-            )
-        except StrictJsonError:
-            return content
+        return _decode_inspect_completion(
+            response["content"], label="provider completion"
+        )
     if set(response) == {"rating"}:
         return response
     choices = response.get("choices")
@@ -1056,13 +1057,9 @@ def _provider_completion(response: dict[str, Any]) -> object:
             _fail(
                 "retained Inspect provider response must be a tool-free assistant message without refusal"
             )
-        content = message["content"]
-        try:
-            return parse_json_bytes(
-                content.encode("utf-8"), label="provider completion"
-            )
-        except StrictJsonError:
-            return content
+        return _decode_inspect_completion(
+            message["content"], label="provider completion"
+        )
     raise JudgeMeasurementContractError(
         "retained Inspect provider response uses an unsupported shape"
     )
@@ -1126,12 +1123,9 @@ def _check_inspect_provider_response(
     completion = output.get("completion")
     if not isinstance(completion, str):
         _fail("retained Inspect output completion must be text")
-    try:
-        projected_completion: object = parse_json_bytes(
-            completion.encode("utf-8"), label="Inspect output completion"
-        )
-    except StrictJsonError:
-        projected_completion = completion
+    projected_completion = _decode_inspect_completion(
+        completion, label="Inspect output completion"
+    )
     if canonical_payload(provider_completion) != canonical_payload(
         projected_completion
     ):
