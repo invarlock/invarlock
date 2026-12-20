@@ -53,6 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Preserve small residuals in the signed mean rounding error. Accept mixed
+  Python and NumPy integers for overflow terms and expert IDs without
+  rounding them through floating point.
+
 - Show distinct values when an interval barely exceeds its limit. Use the
   comparison's scoring precision for recorded case outcomes throughout a
   report. The terminal now reserves 0% and 100% group regression rates for

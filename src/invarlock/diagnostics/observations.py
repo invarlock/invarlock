@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import operator
 import statistics
 import sys
 from collections.abc import Mapping, Sequence
@@ -137,6 +138,28 @@ def _check_numeric_entries(candidate: object, *, nested: bool = False) -> None:
         )
     if boolean:
         raise DiagnosticInputError("diagnostics require real numbers, not booleans")
+
+
+def _integer_array(values: object) -> npt.NDArray[Any]:
+    candidate = _tensor_to_array_candidate(values)
+    source = np.asarray(candidate)
+    if (
+        source.dtype.kind == "f"
+        and isinstance(candidate, Sequence)
+        and 0 < source.size <= _MAX_ELEMENTS
+    ):
+        # NumPy can promote uint64 mixed with signed integers to float64.
+        # Read the original scalars, never the potentially rounded floats.
+        original = np.asarray(candidate, dtype=object)
+        try:
+            return np.fromiter(
+                map(operator.index, original.flat), dtype=np.int64, count=original.size
+            ).reshape(source.shape)
+        except (TypeError, OverflowError):
+            # Leave actual floats and out-of-range integers for the caller's
+            # existing input-specific error.
+            pass
+    return source
 
 
 def _has_inexact_integer(candidate: object, source: npt.NDArray[Any]) -> bool:
@@ -602,9 +625,20 @@ def rounding_observation(reference: object, rounded: object) -> RoundingObservat
         error = b - a
     scale = _finite_float(np.max(np.abs(error)), label="maximum absolute error")
     changed = int(np.count_nonzero(error))
-    # Scaling keeps the sum and sum of squares finite for extreme magnitudes.
+    mean_error = rmse = 0.0
     if scale:
-        error /= scale
+        # Sum signed errors before scaling so cancelling large terms cannot
+        # erase a small residual. Only extreme inputs risk overflowing the sum.
+        samples = memoryview(error.ravel(order="K"))
+        if scale >= sys.float_info.max / error.size:
+            mean_error = statistics.mean(samples)
+        else:
+            mean_error = math.fsum(samples) / error.size
+        # Only the squares need scaling. At least one scaled magnitude is 1.
+        with np.errstate(under="ignore"):
+            error /= scale
+            np.square(error, out=error)
+            rmse = math.sqrt(float(error.mean())) * scale
     return {
         "format": _FORMAT,
         "kind": "rounding",
@@ -614,9 +648,9 @@ def rounding_observation(reference: object, rounded: object) -> RoundingObservat
         "shape": list(a.shape),
         "count": int(a.size),
         "changed": changed,
-        "mean_error": float(error.mean()) * scale,
+        "mean_error": mean_error,
         "max_abs_error": scale,
-        "rmse": math.sqrt(float(np.mean(error * error))) * scale,
+        "rmse": rmse,
     }
 
 
@@ -675,7 +709,7 @@ def overflow_observation(terms: object, *, bits: int) -> OverflowObservation:
             "signed accumulator bits must be an integer from 2 to 64"
         )
     try:
-        source = np.asarray(_tensor_to_array_candidate(terms))
+        source = _integer_array(terms)
     except DiagnosticInputError:
         raise
     except (TypeError, ValueError, OverflowError) as exc:
@@ -744,7 +778,7 @@ def _routes(
     npt.NDArray[np.int64], npt.NDArray[np.float64], npt.NDArray[np.int64], int, str
 ]:
     try:
-        raw = np.asarray(_tensor_to_array_candidate(ids))
+        raw = _integer_array(ids)
     except DiagnosticInputError:
         raise
     except (TypeError, ValueError, OverflowError) as exc:

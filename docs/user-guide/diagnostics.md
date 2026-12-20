@@ -78,6 +78,11 @@ be recovered.
 | `rounding_observation` → `RoundingObservation` | Two arrays of the same shape in the same units. A scalar alone is invalid. |
 | `overflow_observation` → `OverflowObservation` | Integer terms that fit `int64`, ordered along the last axis. Choose a signed accumulator width from 2 to 64 bits. |
 
+Expert IDs and overflow terms can mix Python and NumPy integers. Pass
+the original integer sequence or an integer array. Converting mixed
+integers to a floating-point array first can lose precision. These inputs
+reject floats and booleans.
+
 Catch `DiagnosticInputError` when a caller needs to distinguish an invalid
 investigation input from an unexpected implementation failure:
 
@@ -514,7 +519,9 @@ assert overflow["net_wrapped"] == 0
 
 `rounding_observation` reports the count of changed values, signed mean
 error (rounded minus reference), maximum absolute error and root mean square
-error. The input digest covers both normalized arrays in order. The caller
+error. It sums signed differences before scaling for the root mean square
+so that large opposing errors do not hide a small residual. The input
+digest covers both normalized arrays in order. The caller
 chooses the reference and rounding rule. Differences can also reflect any
 other changes between the supplied arrays.
 

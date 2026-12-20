@@ -30,6 +30,26 @@ def test_rounding_measures_paired_errors_and_binds_both_arrays():
     )
 
 
+def test_rounding_mean_keeps_the_sign_after_cancellation():
+    values = np.array([-0.5, -(2.0**-55), 0.5, 2.0**-56])
+    for reference in (values, values[[0, 2, 1, 3]]):
+        result = rounding_observation(reference, np.rint(reference))
+        assert result["mean_error"] == 2.0**-58
+        assert result["changed"] == 4 and result["max_abs_error"] == 0.5
+
+
+@pytest.mark.parametrize("large", [2.0**500, np.finfo(float).max])
+def test_rounding_mean_retains_subnormal_residuals_and_finite_extremes(large):
+    tiny = math.ulp(0.0)
+    errors = [large, large, -large, -large, 5 * tiny]
+    with np.errstate(all="raise"):
+        result = rounding_observation(np.zeros(5), errors)
+        same = rounding_observation([0, 0], [large, large])
+    assert result["mean_error"] == tiny
+    assert result["rmse"] == large * math.sqrt(4 / 5)
+    assert same["mean_error"] == same["rmse"] == large
+
+
 def test_overflow_distinguishes_wrapping_adds_from_final_overflow():
     # First two rows cross a boundary twice and return. Third crosses
     # several moduli in a single addition. Last stays in range.
@@ -56,13 +76,38 @@ def test_integer_prefixes_do_not_wrap_in_the_observer():
     )
 
 
+def test_overflow_mixed_integer_terms_preserve_the_low_bits():
+    # Float promotion would change the first term from 127 to 128 modulo 256.
+    value = 2**53 + 127
+    result = overflow_observation([np.uint64(value), 1], bits=8)
+    assert result == overflow_observation([value, 1], bits=8)
+    assert result["overflow_additions"] == 2
+    bounds = [-(2**63), 2**63 - 1]
+    assert overflow_observation(
+        (bounds[0], np.uint64(bounds[1])), bits=64
+    ) == overflow_observation(bounds, bits=64)
+
+
 @pytest.mark.parametrize("bits", [True, 1, 65, 8.0])
 def test_reject_invalid_width(bits):
     with pytest.raises(DiagnosticInputError):
         overflow_observation([1], bits=bits)
 
 
-@pytest.mark.parametrize("terms", [[], 1, [True], [1.5], [2**63], [[1], [1, 2]]])
+@pytest.mark.parametrize(
+    "terms",
+    [
+        [],
+        1,
+        [True],
+        [1.5],
+        [2**63],
+        [[1], [1, 2]],
+        [np.uint64(127), 1.0],
+        [np.uint64(127), True],
+        [np.uint64(2**63), 1],
+    ],
+)
 def test_overflow_requires_signed_representable_terms(terms):
     with pytest.raises(DiagnosticInputError):
         overflow_observation(terms, bits=8)
