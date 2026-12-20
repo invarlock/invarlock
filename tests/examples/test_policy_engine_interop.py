@@ -14,8 +14,8 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 
-ROOT = Path(__file__).resolve().parents[2]
-EXAMPLE = ROOT / "examples" / "policy-engine-interop"
+from tests.examples._support_policy_engine import EXAMPLE, ROOT, _verifier_module
+
 GOLDEN = ROOT / "examples" / "acceptance-handoff" / "golden"
 SUBJECT_SHA256 = "a9fcf5a7cb042b0f4db67dead3d64fad8c3775d7ea25c91ee6759b019b5603cb"
 UNSUPPORTED_CONTRACTS = [
@@ -30,15 +30,6 @@ UNSUPPORTED_CONTRACTS = [
 def _runner_module() -> ModuleType:
     script = EXAMPLE / "run.py"
     spec = importlib.util.spec_from_file_location("policy_engine_runner", script)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def _verifier_module() -> ModuleType:
-    script = EXAMPLE / "verify_envelope.py"
-    spec = importlib.util.spec_from_file_location("policy_envelope_verifier", script)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

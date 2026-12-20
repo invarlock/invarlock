@@ -10,8 +10,8 @@ import socket
 import pytest
 
 from invarlock.evaluation_records.scalar_integrations import export_records
+from tests.evaluation_records._support_integrations import native_entry
 from tests.evaluation_records.sdk_scalar_roundtrip import VERSIONS, roundtrip
-from tests.evaluation_records.test_scalar_integrations import native_entry
 
 
 def _set_output(evaluator, entry, output):

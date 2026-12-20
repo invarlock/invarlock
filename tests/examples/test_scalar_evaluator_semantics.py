@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.examples._support_qualification import result
+
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / "examples/evaluator-qualification"
 PROVIDERS = [
@@ -41,27 +43,6 @@ def pair(output="same", reference="same"):
         "output": output,
         "reference": reference,
     }
-
-
-def result(provider, correct=True):
-    value = float(correct)
-    if provider == "openevals":
-        return {"score": correct, "key": "exact_match"}
-    if provider == "deepeval":
-        return {
-            "score": value,
-            "metric_score": value,
-            "successful": correct,
-            "threshold": 1,
-            "error": None,
-        }
-    if provider in {"autoevals", "opik"}:
-        return {
-            "score": value,
-            "name": "ExactMatch" if provider == "autoevals" else "equals_metric",
-            "error": None,
-        }
-    return {"score": value}
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)

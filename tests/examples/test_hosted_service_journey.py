@@ -12,13 +12,13 @@ import pytest
 from typer.testing import CliRunner
 
 from invarlock.cli.app import app
-from tests.examples.test_hosted_service_capture import (
+from tests.examples._support_hosted_service import (
     SCRIPT,
     collect_fixture,
     protocol,
     response,
 )
-from tests.examples.test_hosted_service_capture import (
+from tests.examples._support_hosted_service import (
     module as capture_module,
 )
 

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import importlib.util
 import json
 import sys
 from pathlib import Path
 
 import pytest
+
+from tests.evaluation_records._support_recipient import fixture
 
 HERE = Path(__file__).resolve().parents[2] / "examples/integrations/evaluator-live"
 sys.path.insert(0, str(HERE))
@@ -18,15 +19,9 @@ import common  # noqa: E402
 import recipient  # noqa: E402
 import recover_harness  # noqa: E402
 
-SPEC = importlib.util.spec_from_file_location(
-    "harness_recovery_fixture", Path(__file__).with_name("test_live_recipient.py")
-)
-FIXTURE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(FIXTURE)
-
 
 def captured(tmp_path):
-    protocol, args = FIXTURE.fixture(tmp_path, "lm-evaluation-harness")
+    protocol, args = fixture(tmp_path, "lm-evaluation-harness")
     protocol["cases"][1]["metadata"]["only_second"] = "retained"
     args[0].write_bytes(common.encoded(protocol))
     args[1] = common.digest(protocol)

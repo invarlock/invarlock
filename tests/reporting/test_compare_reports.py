@@ -248,7 +248,7 @@ def test_projected_inputs_still_bind_the_original_case(tmp_path):
 
 def test_linked_captured_evaluator_keeps_output_context(tmp_path):
     from invarlock.evaluation_records.adapters import _inspect
-    from tests.evaluation_records.test_integration_audit import inspect_log
+    from tests.evaluation_records._support_integrations import inspect_log
 
     a, b, policy = example_project("classification")
     policy["slices"] = []

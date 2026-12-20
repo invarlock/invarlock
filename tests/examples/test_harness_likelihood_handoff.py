@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import importlib.util
 import json
 import runpy
 import sys
-from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -17,20 +15,8 @@ from invarlock.cli.app import app
 from invarlock.engine import case_set_digest, compare_runs, freeze_case_set
 from invarlock.evidence_pack_contract import canonical_json_bytes
 from tests._support_evidence_pack_signing import write_signing_key as _key
-
-SCRIPT = (
-    Path(__file__).resolve().parents[2]
-    / "examples/captured-results/harness_likelihood_handoff.py"
-)
-
-
-@pytest.fixture
-def helper():
-    spec = importlib.util.spec_from_file_location("harness_handoff", SCRIPT)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+from tests.examples._support_handoff import LIKELIHOOD_SCRIPT as SCRIPT
+from tests.examples._support_handoff import helper as helper
 
 
 @pytest.fixture

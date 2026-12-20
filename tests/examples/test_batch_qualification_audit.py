@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.examples import _support_qualification
+
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / "examples/evaluator-qualification"
 
@@ -24,10 +26,7 @@ def load(name, path):
 @pytest.fixture
 def fixture(monkeypatch):
     monkeypatch.syspath_prepend(str(EXAMPLE))
-    return load(
-        "native_projection_fixtures",
-        ROOT / "tests/examples/test_batch_native_projection.py",
-    )
+    return _support_qualification
 
 
 @pytest.mark.parametrize(

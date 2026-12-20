@@ -11,23 +11,7 @@ from invarlock.evaluation_record_contracts.contracts import EvaluationRecordsErr
 from invarlock.evaluation_records.adapters import _harness, _inspect, _promptfoo, _rows
 from invarlock.evaluation_records.batch_integrations import export_records
 from invarlock.evaluation_records.integrations import export_evaluator_result
-
-
-def inspect_log():
-    return {
-        "version": 2,
-        "status": "success",
-        "samples": [
-            {
-                "id": "a",
-                "input": "q",
-                "target": "a",
-                "output": {"choices": [{"message": {"content": "a"}}]},
-                "scores": {},
-                "epoch": 1,
-            }
-        ],
-    }
+from tests.evaluation_records._support_integrations import inspect_log
 
 
 def harness_row():

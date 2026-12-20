@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 
 from invarlock import ed25519
 from scripts.release import release_reference_journey
-from tests.examples.test_policy_engine_interop import _verifier_module
+from tests.examples._support_policy_engine import _verifier_module
 
 # RFC 8032 section 7.1, TEST 1 (empty message).
 RFC_KEY = bytes.fromhex(

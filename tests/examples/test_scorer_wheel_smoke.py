@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.examples.test_captured_wheel_smoke import _real_cli_transport
+from tests.examples._support_handoff import _real_cli_transport
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "examples/captured-results/scorer_wheel_smoke.py"

@@ -36,7 +36,7 @@ from tests.evidence_packs._support_verification import _signed_pack
 from tests.evidence_packs._support_verification import (
     captured_receipt as captured_receipt,
 )
-from tests.examples.test_policy_engine_interop import _verifier_module
+from tests.examples._support_policy_engine import _verifier_module
 from tests.judge_measurements.support import (
     _publish,
     _verifier_key_path,

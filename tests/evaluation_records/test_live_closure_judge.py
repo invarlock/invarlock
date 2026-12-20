@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.evaluation_records.test_live_judge import inputs
+from tests.evaluation_records._support_judge import inputs
 
 HERE = Path(__file__).resolve().parents[2] / "examples/integrations/evaluator-live"
 SPEC = importlib.util.spec_from_file_location(
@@ -492,7 +492,7 @@ def test_real_loopback_hosted_capture_freezes_and_verifies_judge_subject(
     from invarlock.evaluation_records.identity import evaluated_subject_digest
     from invarlock.judge_measurements import CollectionOptions, RunnerOptions
     from invarlock.judge_measurements.evidence import publish_judge_evidence
-    from tests.evaluation_records import test_live_http_service as http_fixture
+    from tests.evaluation_records import _support_http as http_fixture
 
     original_fixture = http_fixture.FIXTURE.fixture
     monkeypatch.setattr(
