@@ -45,8 +45,11 @@ advisory judge alone does not establish acceptance.
 After a completed verification, the summary checks the reported evidence
 identity and decision against the verification result. It shows up to six
 results in report order with recognized numeric changes and unmet or
-unresolved checks. Open the local report for names, custom units and
-individual cases. The summary omits submitted labels, answers, case IDs,
+unresolved checks. For captured likelihood comparisons, it shows both
+losses in nats per byte and the candidate-to-baseline ratio. When the
+ratio check fails, compare the reported upper bound with the allowed
+maximum. Open the local report for names, custom units and individual
+cases. The summary omits submitted labels, answers, case IDs,
 paths and raw errors. If the runner's summary file is unavailable, the
 verification output, receipt and exit status still apply.
 

@@ -53,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Show captured likelihood scores, the ratio and any unmet upper limit
+  in GitHub Actions verification summaries.
+
 - Preserve correlations when column means round to an endpoint or tiny
   squared deviations lose precision. Both covariance methods use the same
   corrected standardization.

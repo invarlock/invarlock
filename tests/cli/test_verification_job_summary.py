@@ -6,6 +6,9 @@ import pytest
 from typer.testing import CliRunner
 
 from invarlock.cli.app import app
+from tests import _support_likelihood as likelihood
+from tests._evaluation_support import materialize_captured_request
+from tests._support_captured import _key, _profile
 from tests.evidence_sets.support import fixture
 
 
@@ -62,6 +65,55 @@ def test_automatic_summary(tmp_path, summary, kind, path, policy, options, statu
     assert "case-" not in text and str(tmp_path) not in text and "sha256" not in text
     if status and not options.get("role"):
         assert "Unmet or unresolved" in text
+
+
+@pytest.mark.parametrize(
+    "logprob,candidate,ratio,status", [(-4.0, 2, 1, 0), (-6.0, 3, 1.5, 7)]
+)
+def test_likelihood_summary_shows_scores_and_ratio_limit(
+    tmp_path, summary, logprob, candidate, ratio, status
+):
+    baseline = likelihood.run([likelihood.row()])
+    subject = likelihood.run([likelihood.row(logprob=logprob)])
+    policy = likelihood.policy()
+    policy["metrics"][0]["name"] = "custom-metric"
+    request = materialize_captured_request(tmp_path, baseline, subject, policy)
+    signer = tmp_path / "signer.pem"
+    authored = json.loads(request.read_bytes())
+    _profile(tmp_path, authored, baseline, subject, policy, _key(signer))
+    runner = CliRunner()
+    evaluated = runner.invoke(
+        app, ["evaluate", str(request), "--signing-key", str(signer)]
+    )
+    assert evaluated.exit_code == 0, evaluated.output
+
+    result = runner.invoke(
+        app,
+        [
+            "verify",
+            str(tmp_path / "evidence"),
+            "--trust-profile",
+            str(tmp_path / "trust.json"),
+            "--receipt",
+            str(tmp_path / "receipt.json"),
+            "--json",
+        ],
+    )
+    assert result.exit_code == status, result.output
+    data = json.loads(result.stdout)
+    assert data["integrity_ok"] and data["replay_status"] == "completed"
+    assert data["decision"] == ("regression" if status == 7 else "pass")
+    text = summary.read_text()
+    assert "Reference NLL" in text and "custom-metric" not in text
+    assert f"Baseline `2 nats / byte` → Candidate `{candidate} nats / byte`" in text
+    assert f"Change `{ratio} ratio`" in text
+    if status == 7:
+        assert (
+            "Maximum NLL ratio · Upper bound `1.5 ratio` · Required `<= 1.1 ratio`"
+            in text
+        )
+    else:
+        assert "Unmet" not in text
 
 
 def test_invalid_trust_never_publishes_a_decision(tmp_path, summary):

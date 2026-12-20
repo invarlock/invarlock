@@ -19,6 +19,7 @@ _CHECKS = {
     "Complete paired results",
     "Included pair count",
     "Allowed change",
+    "Maximum NLL ratio",
     "Interval width",
     "Score and uncertainty",
     "Subject score bound",
@@ -34,7 +35,8 @@ _CHECKS = {
 # Only format known numeric expressions and fixed check labels for a shared log.
 _DECIMAL = r"[+−-]?\d[\d,]*(?:\.\d+)?(?:[eE][+\-]?\d+)?"
 _VALUE = re.compile(
-    rf"(?:[<>]=? )?{_DECIMAL}(?:%| (?:pp|score|ms|milliseconds|s|seconds|tokens|bytes|MiB|MB|nats/byte|of [\d,]+))?"
+    rf"(?:[<>]=? )?{_DECIMAL}"
+    r"(?:%| (?:pp|score|ms|milliseconds|s|seconds|tokens|bytes|MiB|MB|nats/byte|nats / byte|ratio|of [\d,]+))?"
     r"|Unavailable|Not evaluated|Complete results and sufficient count|All included pairs"
     r"|\d+/\d+ completed trials|\d+ complete / \d+ scheduled|at least \d+ complete independent units"
     rf"|(?:interval width <=|lower >=|upper <=) {_DECIMAL}"
@@ -78,9 +80,11 @@ def _details(evidence: Path, kind: str, digest: str, decision: str) -> list[str]
         ]
     lines = []
     for i, m in enumerate(view.metrics[:6], 1):
-        label = {"accuracy": "Accuracy", "rubric": "Judge rating"}.get(
-            m.scores.kind if m.scores else "", "Comparison"
-        )
+        label = {
+            "accuracy": "Accuracy",
+            "rubric": "Judge rating",
+            "loss": "Reference NLL",
+        }.get(m.scores.kind if m.scores else "", "Comparison")
         if m.baseline == m.candidate == m.change == "Unavailable":
             values_line = "Baseline, candidate and change unavailable"
         else:
@@ -90,8 +94,9 @@ def _details(evidence: Path, kind: str, digest: str, decision: str) -> list[str]
             if c.passed is not True:
                 check = c.name if c.name in _CHECKS else "requirement"
                 values = (_value(c.observed), _value(c.required))
+                observed = "Upper bound" if check == "Maximum NLL ratio" else "Observed"
                 extra = (
-                    f" · Observed {values[0]} · Required {values[1]}"
+                    f" · {observed} {values[0]} · Required {values[1]}"
                     if "see report" not in values
                     else ""
                 )
