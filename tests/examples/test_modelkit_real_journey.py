@@ -469,49 +469,14 @@ def test_missing_engine_does_not_fall_back(tmp_path, monkeypatch, engine):
 
 
 @pytest.fixture
-def real_native_journey(tmp_path):
+def real_native_journey(tmp_path, modelkit_request):
     """A fake package CLI transports a genuinely signed native fixture."""
     from pathlib import Path
 
     from examples.integrations import modelkit_handoff as handoff
-    from examples.run_acceptance_handoff import run_handoff
-    from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
 
-    source = tmp_path / "source"
-    run_handoff(source)
-    incoming = source / "handoff"
-    recipient = source / "recipient"
-    anchors = journey.read_json(recipient / "trust/technical-anchors.json")
-    request = {
-        "format": "invarlock/example-modelkit-recipient-v1",
-        "sides": {
-            role: {
-                "candidate": str(incoming / "artifacts" / role),
-                "content_digest": checkpoint_tree_sha256(incoming / "artifacts" / role),
-            }
-            for role in ("baseline", "subject")
-        },
-        "evidence": str(incoming / "evidence"),
-        "technical_policy": str(incoming / "policy/acceptance.json"),
-        "technical_anchors": {
-            key: anchors[key]
-            for key in (
-                "artifact_digests",
-                "schedule_digest",
-                "runtime_digests",
-                "evidence_signer_fingerprint",
-            )
-        },
-        "envelope": str(incoming / "acceptance.dsse.json"),
-        "recipient_policy": str(recipient / "policy.json"),
-        "trusted_public_keys": {
-            anchors["envelope_signer_fingerprint"]: str(
-                recipient / "trust/envelope-signer.public.pem"
-            )
-        },
-    }
     request_path = tmp_path / "source-recipient.json"
-    journey.write_json(request_path, request)
+    journey.write_json(request_path, modelkit_request)
     kit = tmp_path / "kit"
     # This subprocess implements only the exercised local pack/inspect/unpack
     # protocol. Production package verification checks every emitted OCI blob.

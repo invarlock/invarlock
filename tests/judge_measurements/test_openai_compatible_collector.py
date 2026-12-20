@@ -1436,6 +1436,7 @@ def test_whole_call_timeout_cancels_a_hanging_stream():
 
 class _LoopbackHandler(BaseHTTPRequestHandler):
     mode = "valid"
+    release_response: threading.Event
 
     def log_message(self, *_: object) -> None:
         return None
@@ -1450,7 +1451,9 @@ class _LoopbackHandler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.end_headers()
             self.wfile.flush()
-            time.sleep(0.2)
+            # Keep the body pending until the client finishes. Closing on a
+            # timer can race a delayed event loop and produce a read error.
+            self.release_response.wait(timeout=5)
             return
         body = _success_payload()
         if self.mode == "compressed":
@@ -1475,12 +1478,17 @@ class _LoopbackHandler(BaseHTTPRequestHandler):
     ],
 )
 def test_real_httpx_loopback_transport_boundaries(mode, timeout, outcome):
-    handler = type("Handler", (_LoopbackHandler,), {"mode": mode})
+    class Handler(_LoopbackHandler):
+        release_response = threading.Event()
+
+    Handler.mode = mode
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     except PermissionError:
         pytest.skip("the current sandbox forbids loopback socket binding")
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+    )
     thread.start()
     config = configuration()
     config["base_url"] = f"http://127.0.0.1:{server.server_port}/v1/"
@@ -1508,6 +1516,7 @@ def test_real_httpx_loopback_transport_boundaries(mode, timeout, outcome):
                 )
                 assert result["outcome"] == outcome
     finally:
+        Handler.release_response.set()
         server.shutdown()
         server.server_close()
         thread.join(timeout=1)
