@@ -56,7 +56,7 @@ HF_VISION_TEXT_REQUIRED_REQUEST_SETTINGS = frozenset(
     }
 )
 
-LLAMA_CPP_REQUEST_SETTINGS_V1 = frozenset(
+LLAMA_CPP_REQUEST_SETTINGS = frozenset(
     {
         *RUNTIME_EXECUTION_REQUEST_SETTINGS,
         "artifact_byte_length",
@@ -64,21 +64,13 @@ LLAMA_CPP_REQUEST_SETTINGS_V1 = frozenset(
         "backend_binary_sha256",
         "backend_source_sha256",
         "backend_version",
+        "cpu_threads",
         "gguf_metadata_sha256",
+        "prompt_batch_size",
+        "prompt_microbatch_size",
         "tensor_inventory_sha256",
         "tokenizer_metadata_sha256",
     }
-)
-LLAMA_CPP_REQUEST_SETTINGS = frozenset(
-    {
-        *LLAMA_CPP_REQUEST_SETTINGS_V1,
-        "cpu_threads",
-        "prompt_batch_size",
-        "prompt_microbatch_size",
-    }
-)
-LLAMA_CPP_VERIFIABLE_REQUEST_SETTING_SETS = frozenset(
-    {LLAMA_CPP_REQUEST_SETTINGS_V1, LLAMA_CPP_REQUEST_SETTINGS}
 )
 
 
@@ -154,8 +146,6 @@ __all__ = [
     "LLAMA_CPP_MAX_CPU_THREADS",
     "LLAMA_CPP_MAX_PROMPT_BATCH_SIZE",
     "LLAMA_CPP_REQUEST_SETTINGS",
-    "LLAMA_CPP_REQUEST_SETTINGS_V1",
-    "LLAMA_CPP_VERIFIABLE_REQUEST_SETTING_SETS",
     "llama_cpp_execution_profile_errors",
     "RUNTIME_EXECUTION_REQUEST_SETTINGS",
     "TENSORRT_LLM_ARTIFACT_REQUEST_BINDINGS",
