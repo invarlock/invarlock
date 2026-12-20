@@ -9,45 +9,11 @@ from typer.testing import CliRunner
 from invarlock.cli.app import app
 from invarlock.core.evaluation_request import load_evaluation_request
 from invarlock.engine import evaluate_request_file, preflight_evaluation_request
-from invarlock.evaluation_comparison.comparison import make_run
 from invarlock.judge_measurements import native_workflow
 from invarlock.judge_measurements.native_recipe import finalize_native_plan
 from tests._support_captured import hosted_identity
-from tests.core._support_native_judge import _incomplete_measurements, _recipe
-
-
-def _request(tmp_path):
-    records = [
-        {"id": case, "input": f"Task {case}", "expected": answer, "output": answer}
-        for case, answer in (("one", "A"), ("two", "B"))
-    ]
-    runs = []
-    for side, marker in (("baseline", "a"), ("subject", "b")):
-        run = make_run(
-            records,
-            source={"name": "existing-evaluator", "version": "1"},
-            run_id=side,
-            artifact_digest="sha256:" + marker * 64,
-        )
-        (tmp_path / f"{side}.json").write_text(json.dumps(run))
-        runs.append(run)
-    recipe = _recipe()
-    (tmp_path / "policy.json").write_text(json.dumps(recipe))
-    value = {
-        "format_version": "invarlock/evaluation-request-v2",
-        "execution": {"mode": "captured"},
-        "comparison": {
-            "baseline": {"path": "baseline.json", "adapter": "invarlock"},
-            "subject": {"path": "subject.json", "adapter": "invarlock"},
-            "metric": "judge",
-            "policy": "policy.json",
-            "judge": {"workspace": "judge-work", "signer_identity": "reviewed-signer"},
-        },
-        "output": {"evidence": "evidence"},
-    }
-    path = tmp_path / "request.yaml"
-    path.write_text(yaml.safe_dump(value))
-    return path, value, recipe, runs
+from tests.core._support_native_judge import _incomplete_measurements
+from tests.judge_measurements._support_workflow import _request
 
 
 def test_captured_judge_preflight_never_collects_or_writes(tmp_path, monkeypatch):

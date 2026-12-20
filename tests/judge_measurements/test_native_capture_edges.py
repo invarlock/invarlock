@@ -14,7 +14,7 @@ from invarlock.evidence_pack_contract import (
     canonical_json_bytes,
 )
 from invarlock.judge_measurements import native_capture as capture_contract
-from tests.judge_measurements.test_native_capture import _capture
+from tests.judge_measurements._support_native import _capture
 
 
 @pytest.fixture

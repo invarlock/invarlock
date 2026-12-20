@@ -10,8 +10,8 @@ import pytest
 
 from invarlock.judge_measurements import runner
 from invarlock.judge_measurements.contracts import canonical_payload
-from tests.judge_measurements.test_runner_boundaries import inputs as inputs
-from tests.judge_measurements.test_runner_boundaries import sdk_event as sdk_event
+from tests.judge_measurements._support_runner import inputs as inputs
+from tests.judge_measurements._support_runner import sdk_event as sdk_event
 
 SECRET = "Bearer secret-token https://private.invalid/path?key=secret-token"
 

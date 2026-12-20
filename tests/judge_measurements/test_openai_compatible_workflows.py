@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 from dataclasses import replace
 from types import MappingProxyType
@@ -13,7 +12,6 @@ import yaml
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from invarlock.core.evaluation_request import load_evaluation_request
 from invarlock.evaluation_comparison.comparison import make_run
 from invarlock.judge_measurements import native_workflow
 from invarlock.judge_measurements.captured_workflow import preflight_captured_judge
@@ -26,65 +24,12 @@ from invarlock.judge_measurements.workflow import (
 )
 from tests.core._support_native_judge import _recipe
 from tests.core._support_requests import collected, model
-from tests.judge_measurements.test_captured_scorer_workflow import _request
-
-
-def configuration(max_calls=4):
-    return {
-        "profile": "openai-compatible-text-frozen-answer-v1",
-        "service": "vllm",
-        "base_url": "http://127.0.0.1:8000/v1/",
-        "model": "test/judge",
-        "authentication": "none",
-        "request_timeout_seconds": 30,
-        "max_calls": max_calls,
-        "max_input_bytes": 100000,
-        "max_output_tokens": max_calls * 128,
-    }
-
-
-def recipe(case_ids=("one", "two")):
-    value = _recipe(list(case_ids))
-    value["plan"]["judge"].update(
-        provider="openai_compatible",
-        requested_model="test/judge",
-        approved_resolved_models=["test/judge"],
-        model_identity={"kind": "hosted_api", "weights_sha256": None},
-        service_identity={
-            "service": configuration()["service"],
-            "endpoint_sha256": hashlib.sha256(
-                configuration()["base_url"].encode()
-            ).hexdigest(),
-        },
-    )
-    value["plan"]["judge"]["config"].update(
-        temperature="0", top_p="1", max_output_tokens=128, reasoning_effort=None, seed=7
-    )
-    value["plan"]["schedule"]["retry_on"] = []
-    value["collection"] = configuration(len(case_ids) * 2)
-    value["runner"] = {"scorer_id": "judge"}
-    return value
-
-
-def stage(tmp_path, route):
-    path, value, _, runs = _request(tmp_path)
-    policy = recipe()
-    (tmp_path / "policy.json").write_bytes(canonical_payload(policy))
-    if route == "captured":
-        return load_evaluation_request(path)
-    plan, analysis = finalize_native_plan(policy, *runs)
-    for name, payload in (
-        ("plan", plan),
-        ("analysis", analysis),
-        ("collection", policy["collection"]),
-    ):
-        (tmp_path / (name + ".json")).write_bytes(canonical_payload(payload))
-    value = collected(tmp_path)
-    value["execution"]["collection"].pop("model")
-    value["execution"]["collection"]["integration"] = "openai-compatible-judge"
-    value["comparison"]["policy"] = "analysis.json"
-    path.write_text(yaml.safe_dump(value))
-    return load_judge_request(path)
+from tests.judge_measurements._support_workflow import (
+    _request,
+    configuration,
+    recipe,
+    stage,
+)
 
 
 def stage_functional_control(tmp_path):
@@ -327,7 +272,7 @@ def native_request(tmp_path, monkeypatch):
         ComparisonSideRequest,
         RuntimeRequest,
     )
-    from tests.judge_measurements import test_local_workflow_routes as routes
+    from tests.judge_measurements import _support_local as routes
 
     # Reuse authentic synthetic native side receipts with the endpoint policy.
     # The temporary local binding is removed before the authored request is used.

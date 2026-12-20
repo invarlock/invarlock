@@ -10,7 +10,7 @@ from invarlock.core.scoring import score
 from invarlock.evaluation_records.templates import example_project
 from tests.core._support_captured_transactions import _request
 from tests.docs.offline.commands import ROOT, block, read, run
-from tests.judge_measurements.test_langfuse_journeys import comparison_request
+from tests.judge_measurements._support_capture import comparison_request
 
 KEYS = "docs/user-guide/key-management.md"
 CAPTURED = "docs/user-guide/captured-results.md"

@@ -8,7 +8,6 @@ from types import SimpleNamespace
 
 import pytest
 import yaml
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from invarlock.core.evaluation_request import (
     ArtifactRequest,
@@ -16,7 +15,6 @@ from invarlock.core.evaluation_request import (
     RuntimeRequest,
     load_evaluation_request,
 )
-from invarlock.evidence_pack_contract import canonical_json_bytes, sha256_digest
 from invarlock.judge_measurements import native_workflow
 from invarlock.judge_measurements.captured_workflow import (
     evaluate_captured_judge,
@@ -31,33 +29,20 @@ from invarlock.judge_measurements.workflow import (
     load_judge_request,
     preflight_judge_request,
 )
-from tests.core._support_native_judge import _recipe
-from tests.judge_measurements.test_captured_scorer_workflow import (
-    _request as captured_request,
-)
-from tests.judge_measurements.test_runtime_provider_judge import (
+from tests.judge_measurements._support_local import native, recipe
+from tests.judge_measurements._support_provider import (
     _load,
     _plan,
     _Provider,
     _resources,
     _spec,
 )
-from tests.judge_measurements.test_runtime_provider_judge import (
+from tests.judge_measurements._support_provider import (
     _strict_boundary as _strict_boundary,
 )
-
-
-def recipe(case_ids):
-    value = _recipe(case_ids)
-    value["plan"]["judge"] = _plan()["judge"]
-    value["plan"]["schedule"]["retry_on"] = []
-    value["collection"] = {
-        "profile": "runtime-provider-text-frozen-answer-v1",
-        "max_calls": len(case_ids) * 2,
-        "max_output_tokens": len(case_ids) * 256,
-    }
-    value["runner"] = {"scorer_id": "judge"}
-    return value
+from tests.judge_measurements._support_workflow import (
+    _request as captured_request,
+)
 
 
 @pytest.fixture
@@ -176,68 +161,6 @@ def test_v3_local_collection_publishes_replayable_frozen_answers(tmp_path, local
     assert (
         replay_judge_evidence(request.evidence).analysis_result.to_dict()["decision"]
         == "insufficient_evidence"
-    )
-
-
-def native(tmp_path, model):
-    from invarlock.evaluation_transaction import _normalized_side
-    from tests.evidence_packs._support_publication import (
-        _request,
-        _schedule,
-        _side_evidence,
-    )
-
-    schedule = _schedule()
-    policy = recipe([row.record_id for row in schedule.records])
-    raw = canonical_json_bytes(policy)
-    sides = [
-        _side_evidence(
-            tmp_path / side,
-            schedule=schedule,
-            image_digest="sha256:" + image * 64,
-            artifact_marker=artifact,
-            outputs=("A", "B"),
-            role=side,
-            policy_digest=sha256_digest(raw),
-        )
-        for side, image, artifact in (("baseline", "a", "c"), ("subject", "b", "d"))
-    ]
-    normalized = _request("judge")
-    normalized["comparison"]["judge"] = {
-        "workspace": "judge-work",
-        "signer_identity": "local-test",
-        "model": _normalized_side(model),
-    }
-    request = SimpleNamespace(
-        root=tmp_path,
-        comparison=SimpleNamespace(
-            judge=SimpleNamespace(
-                model=model,
-                workspace=tmp_path / "judge-work",
-                signer_identity="local-test",
-            )
-        ),
-        execution=SimpleNamespace(mode="import"),
-        output=SimpleNamespace(evidence=tmp_path / "native-evidence"),
-    )
-    return (
-        request,
-        {
-            "request": request,
-            "normalized_request": normalized,
-            "schedule": schedule.to_payload(),
-            "policy_bytes": raw,
-            "signing_key": Ed25519PrivateKey.generate(),
-            "expected_artifact_digests": {
-                role: sha256_digest(side.artifact_identity)
-                for role, side in zip(("baseline", "subject"), sides, strict=True)
-            },
-            "expected_runtime_digests": {
-                "baseline": "sha256:" + "a" * 64,
-                "subject": "sha256:" + "b" * 64,
-            },
-        },
-        sides,
     )
 
 

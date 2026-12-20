@@ -13,17 +13,9 @@ from typer.testing import CliRunner
 from invarlock.cli.app import app
 from invarlock.evaluation_record_contracts.contracts import digest
 from invarlock.evaluation_records.adapters import load_run
-from invarlock.evaluation_records.io import run_digest
 from invarlock.evaluator_capture import capture_evaluator_run
 from invarlock.judge_measurements import native_workflow
-from invarlock.judge_measurements.analysis import (
-    analyze_measurements,
-    decode_analysis_policy,
-)
-from invarlock.judge_measurements.captured_workflow import prepare_evaluator_judge
-from invarlock.judge_measurements.evidence import DECISION_SCOPE, object_sha256
-from tests._support_evidence_pack_signing import write_signing_key as _key
-from tests.core._support_native_judge import _completed_measurements, _recipe
+from tests.judge_measurements._support_capture import _journey, _write_request
 
 ROOT = Path(__file__).resolve().parents[2]
 EXPORTS = ROOT / "tests/evaluation_records/fixtures"
@@ -31,7 +23,6 @@ PROFILES = json.loads(
     (ROOT / "examples/evaluator-qualification/matrix.json").read_bytes()
 )["profiles"]
 ECOSYSTEMS = [profile["profile_id"] for profile in PROFILES]
-SIGNER = "reviewed-capture-signer"
 
 
 @pytest.fixture(autouse=True)
@@ -51,101 +42,6 @@ def capture_helper():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-def _write_request(tmp_path, sources, runs):
-    recipe = _recipe([row["id"] for row in runs[0]["records"]])
-    recipe["analysis"]["allowed_degradation"] = "1"
-    plan, policy = prepare_evaluator_judge(recipe, *runs)
-    measurements = _completed_measurements(
-        plan=plan, baseline_run=runs[0], subject_run=runs[1]
-    )
-    analysis = analyze_measurements(
-        plan,
-        measurements,
-        decode_analysis_policy(policy, plan=plan),
-        baseline_run=runs[0],
-        subject_run=runs[1],
-    ).to_dict()
-    assert analysis["decision"] == "pass"
-    (tmp_path / "policy.json").write_text(json.dumps(recipe))
-    (tmp_path / "measurements.json").write_text(json.dumps(measurements))
-    value = {
-        "format_version": "invarlock/evaluation-request-v2",
-        "execution": {"mode": "captured"},
-        "comparison": {
-            "baseline": sources[0],
-            "subject": sources[1],
-            "metric": "judge",
-            "policy": "policy.json",
-            "judge": {
-                "workspace": "judge-work",
-                "signer_identity": SIGNER,
-                "measurements": "measurements.json",
-            },
-        },
-        "output": {"evidence": "evidence"},
-    }
-    request = tmp_path / "request.yaml"
-    request.write_text(yaml.safe_dump(value))
-    key, fingerprint = _key(tmp_path / "signer.pem")
-    recipient = {
-        "format": "invarlock/judge-measurement-recipient-policy-v1",
-        "decision_scope": DECISION_SCOPE,
-        "intended_subject": runs[1]["artifact_digest"],
-        "required_metric_name": policy["metric_name"],
-        "trusted_signer": {"identity": SIGNER, "public_key_sha256": fingerprint},
-        "bindings": {
-            "baseline_run_sha256": run_digest(runs[0]),
-            "subject_run_sha256": run_digest(runs[1]),
-            "case_set_sha256": plan["case_set_sha256"],
-            "plan_sha256": object_sha256(plan),
-            "measurements_sha256": object_sha256(measurements),
-            "analysis_policy_sha256": object_sha256(policy),
-            "analysis_result_sha256": object_sha256(analysis),
-        },
-        "required_decision": "pass",
-    }
-    recipient_path = tmp_path / "recipient.json"
-    recipient_path.write_text(json.dumps(recipient))
-    return request, key, recipient_path
-
-
-def _journey(tmp_path, request, key, recipient, runs):
-    runner = CliRunner()
-    evaluation = runner.invoke(
-        app, ["evaluate", str(request), "--signing-key", str(key), "--json"]
-    )
-    assert evaluation.exit_code == 0, evaluation.output
-    result = json.loads(evaluation.stdout)
-    assert result["kind"] == "judge"
-    assert result["authentication"] == "signed"
-    assert result["source_assurance"] == "captured_inputs"
-    assert result["decision"] == "pass"
-    evidence = tmp_path / "evidence"
-    assert not (evidence / "native_capture.json").exists()
-    assert not (tmp_path / "judge-work").exists()
-    for side, expected in zip(("baseline", "subject"), runs, strict=True):
-        assert json.loads((evidence / f"{side}_run.json").read_bytes()) == expected
-    verification = runner.invoke(
-        app, ["verify", str(evidence), "--trust-profile", str(recipient), "--json"]
-    )
-    assert verification.exit_code == 0, verification.output
-    verified = json.loads(verification.stdout)
-    assert verified["kind"] == "judge"
-    assert verified["authenticated"] and verified["replayed"] and verified["accepted"]
-    report = runner.invoke(app, ["report", str(evidence), "--json"])
-    assert report.exit_code == 0, report.output
-    rendered = json.loads(report.stdout)
-    assert rendered["analysis"]["decision"] == "pass"
-    assert (
-        rendered["assurance"]["authentication"]
-        == "signature_present_not_recipient_authorized"
-    )
-    html_path = tmp_path / "report.html"
-    html = runner.invoke(app, ["report", str(evidence), "--html", str(html_path)])
-    assert html.exit_code == 0, html.output
-    assert runs[0]["source"]["name"] in html_path.read_text()
 
 
 @pytest.mark.parametrize(

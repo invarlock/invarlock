@@ -10,7 +10,7 @@ from invarlock.judge_measurements.native_recipe import (
     finalize_native_plan,
     prepare_native_judge,
 )
-from tests.judge_measurements.test_native_capture import _capture
+from tests.judge_measurements._support_native import _capture
 
 
 @pytest.fixture

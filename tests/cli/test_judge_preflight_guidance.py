@@ -9,8 +9,8 @@ from invarlock.cli.app import app
 from invarlock.judge_measurements import native_workflow
 from invarlock.judge_measurements.contracts import measurement_plan_digest
 from tests.core._support_native_judge import _import
-from tests.judge_measurements.test_captured_scorer_workflow import _request
-from tests.judge_measurements.test_workflow import staged as staged
+from tests.judge_measurements._support_workflow import _request
+from tests.judge_measurements._support_workflow import staged as staged
 
 MATCH = "Same answer and normalized judge request on both sides"
 

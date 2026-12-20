@@ -5,14 +5,12 @@ import copy
 import json
 import os
 from dataclasses import replace
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from invarlock.filesystem.paths import pinned_directory
 from invarlock.judge_measurements import (
-    CollectionOptions,
     InspectJudgeError,
     RunnerOptions,
     collect,
@@ -20,29 +18,9 @@ from invarlock.judge_measurements import (
 )
 from invarlock.judge_measurements import runner as live
 from invarlock.judge_measurements.contracts import canonical_payload
-
-FIXTURES = Path(__file__).with_name("fixtures")
-
-
-class Config(SimpleNamespace):
-    def model_dump(self, *, exclude_none=False):
-        return {
-            key: value
-            for key, value in vars(self).items()
-            if not exclude_none or value is not None
-        }
-
-
-@pytest.fixture
-def inputs():
-    documents = {
-        name: json.loads((FIXTURES / f"{name}.json").read_text())
-        for name in ("plan", "export", "baseline_run", "subject_run")
-    }
-    documents["options"] = CollectionOptions.from_mapping(
-        documents["export"]["collection"]
-    )
-    return documents
+from tests.judge_measurements._support_runner import Config
+from tests.judge_measurements._support_runner import inputs as inputs
+from tests.judge_measurements._support_runner import sdk_event as sdk_event
 
 
 @pytest.fixture
@@ -58,28 +36,6 @@ def _set_attribute(value, path, replacement):
         value[key] = replacement
     else:
         setattr(value, key, replacement)
-
-
-@pytest.fixture
-def sdk_event(inputs):
-    event = copy.deepcopy(inputs["export"]["samples"][0]["events"][0])
-    output = event.pop("output")
-    return SimpleNamespace(
-        **{
-            **event,
-            "input": [SimpleNamespace(**message) for message in event["input"]],
-            "config": Config(**event["config"]),
-            "call": SimpleNamespace(**event["call"]),
-        },
-        output=SimpleNamespace(
-            model=output["model"],
-            completion=output["completion"],
-            metadata={"request_id": output["request_id"]},
-            error=None,
-            choices=[SimpleNamespace(stop_reason=output["finish_reason"])],
-            usage=SimpleNamespace(**output["usage"]),
-        ),
-    )
 
 
 def _project(inputs, event):
