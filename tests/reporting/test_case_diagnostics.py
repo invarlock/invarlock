@@ -11,29 +11,7 @@ from invarlock.evaluation_records.templates import example_project
 from invarlock.record_reporting import _view
 from invarlock.report_presentation import render_html, render_markdown
 from tests._evaluation_support import build_pack, pack_json, write_snapshot
-
-
-def changed_pack():
-    a, b, p = example_project("judge")
-    p["slices"] = []
-    for side in (a, b):
-        for i, row in enumerate(side["records"]):
-            row["metadata"] = {
-                "source_cluster_id": f"private-dialogue-{i // 4}",
-                "category": "short" if i < 4 else "long",
-            }
-            if i < 10:
-                row["metadata"]["conversation_id"] = f"private-conversation-{i}"
-            row["metadata"]["document_id"] = f"private-document-{i // 8}"
-            row["output"] = "private original"
-            if i == 39:
-                row["output"] = [2**53 + 1, 1.0] if side is a else [2**53, 1]
-            if side is b:
-                row["scores"]["latency_ms"] = 121 if i < 39 else 20
-                if i < 6:
-                    row["scores"]["quality"] = 0.5
-                    row["output"] = "private fallback"
-    return build_pack(a, b, p)
+from tests.reporting._support_evidence import changed_pack
 
 
 def test_diagnostics_reach_plain_cli_html_and_markdown(tmp_path: Path):

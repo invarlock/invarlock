@@ -7,7 +7,7 @@ import pytest
 from invarlock.evidence_pack_contract import build_comparison_report
 from invarlock.evidence_reporting import _report_view
 from invarlock.report_presentation import render_html, render_markdown
-from tests.reporting.schema.test_evidence_contract_edges import _pairs
+from tests.reporting.schema._support_contracts import _pairs
 
 
 def comparison(outcomes, *, metric="exact_match", **requirements):

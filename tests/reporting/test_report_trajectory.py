@@ -5,21 +5,13 @@ from __future__ import annotations
 import json
 import shutil
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 
 from invarlock.evidence_pack_contract import canonical_json_bytes
 from invarlock.evidence_reporting import _render_native_evidence
 from invarlock.report_trajectory import compare_traces, native_trace
-
-ROOT = Path(__file__).resolve().parents[2]
-TRANSACTIONS = ROOT / "examples/evaluator-qualification/signed-transactions"
-PUBLIC = ROOT / "public_evidence/evidence"
-INSPECT = TRANSACTIONS / "qwen35-inspect-ai/evidence"
-HARNESS = TRANSACTIONS / "qwen35-lm-evaluation-harness/evidence"
-GGUF = PUBLIC / "qwen3.5-9b-bf16-to-q5-k-m-gguf/evidence"
-DIFFERENT_SCHEDULE = PUBLIC / "qwen3.8-27b-bf16-to-q5-k-m-gguf/evidence"
+from tests.reporting._support_evidence import DIFFERENT_SCHEDULE, GGUF, HARNESS, INSPECT
 
 
 @pytest.fixture(scope="module")

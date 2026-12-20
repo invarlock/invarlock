@@ -1,7 +1,5 @@
 """Reviewers can follow findings without disclosing source IDs or original values."""
 
-import html
-import json
 import re
 
 from invarlock.report_analysis import Case
@@ -11,6 +9,7 @@ from invarlock.report_insights import review_cases, scored_case
 from invarlock.report_outputs import OutputDiff
 from invarlock.report_presentation import MetricView, ReportView, comparison_label
 from invarlock.report_resources import measured_resources
+from tests.reporting._support_review import index
 
 
 def view(cases=None, resources=(), **kw):
@@ -19,12 +18,6 @@ def view(cases=None, resources=(), **kw):
     )
     return ReportView(
         "Review", "Captured", "pass", "", (metric,), (), resources=resources, **kw
-    )
-
-
-def index(body):
-    return json.loads(
-        html.unescape(re.search(r"<template>(.*?)</template>", body, re.S).group(1))
     )
 
 
@@ -257,7 +250,7 @@ def test_unresolved_check_on_a_passing_result_links_to_its_cases():
 def test_incomplete_latency_appears_once_with_its_reason():
     from invarlock.evaluation_records.templates import example_project
     from invarlock.record_reporting import _view
-    from tests.reporting.test_report_experience import build_pack, pack_json
+    from tests._evaluation_support import build_pack, pack_json
 
     baseline, subject, policy = example_project("classification")
     subject["records"][-1]["scores"].pop("latency_ms")

@@ -9,7 +9,8 @@ import pytest
 from invarlock.evidence_reporting import render_evidence
 from invarlock.record_reporting import _view
 from invarlock.report_presentation import render_html, render_markdown
-from tests.reporting.test_report_experience import evidence, pack_json
+from tests._evaluation_support import pack_json
+from tests.reporting._support_evidence import evidence
 
 
 def test_authored_review_is_complete_separate_and_escaped_in_both_formats():

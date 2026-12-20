@@ -12,7 +12,7 @@ from typer.testing import CliRunner
 from invarlock.cli.app import app
 from invarlock.evidence_reporting import EvidenceReportError, render_evidence
 from tests._evaluation_support import build_pack, example_project, write_snapshot
-from tests.reporting.test_report_trajectory import (
+from tests.reporting._support_evidence import (
     DIFFERENT_SCHEDULE,
     GGUF,
     HARNESS,

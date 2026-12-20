@@ -12,8 +12,8 @@ from invarlock.record_reporting import _metric_views
 from invarlock.report_presentation import render_html, render_markdown
 from tests.evidence_packs._support_reports import _report
 from tests.judge_measurements import support
-from tests.reporting.schema.test_evidence_contract_edges import _pairs
-from tests.reporting.test_captured_summary import binary_comparison
+from tests.reporting._support_evidence import binary_comparison
+from tests.reporting.schema._support_contracts import _pairs
 
 
 def test_native_exact_basis_describes_paired_counts_and_percentage_points():

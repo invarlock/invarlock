@@ -124,8 +124,8 @@ def test_two_declines_and_one_improvement_share_one_case_without_counting_aliase
 
 def test_handoff_preserves_the_same_case_diagnostics(tmp_path):
     from invarlock.client_review import build_client_review
+    from tests.reporting._support_evidence import changed_pack
     from tests.reporting.handoff import context
-    from tests.reporting.test_case_diagnostics import changed_pack
 
     pack, handoff = tmp_path / "pack", tmp_path / "handoff"
     write_snapshot(pack, changed_pack())

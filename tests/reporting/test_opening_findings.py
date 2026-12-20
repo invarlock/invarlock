@@ -23,10 +23,9 @@ from invarlock.report_presentation import (
     ScoreView,
     render_html,
 )
+from tests.reporting._support_evidence import GGUF, HARNESS, INSPECT
+from tests.reporting._support_review import A, B, _review, index
 from tests.reporting.handoff import pending_review
-from tests.reporting.test_judge_rating_changes import A, B, _review
-from tests.reporting.test_report_trajectory import GGUF, HARNESS, INSPECT
-from tests.reporting.test_review_followup import index
 
 
 def _opening(html):

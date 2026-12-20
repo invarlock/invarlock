@@ -14,13 +14,7 @@ from invarlock.evaluation_records.templates import example_project
 from invarlock.evidence_pack_contract import canonical_json_bytes
 from invarlock.record_reporting import _view, render_html, render_markdown
 from tests._evaluation_support import build_pack, pack_json
-
-
-def evidence(kind="classification", key=None):
-    baseline, candidate, policy = example_project(kind)
-    policy["metrics"] = policy["metrics"][:1]
-    policy["slices"] = []
-    return build_pack(baseline, candidate, policy, key)
+from tests.reporting._support_evidence import evidence
 
 
 @pytest.mark.parametrize(

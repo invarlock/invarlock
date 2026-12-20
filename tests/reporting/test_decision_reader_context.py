@@ -12,7 +12,7 @@ from invarlock.judge_measurements.reporting import _snapshot, _view
 from invarlock.report_presentation import render_html, render_markdown
 from tests.evidence_packs._support_reports import _report
 from tests.judge_measurements import support
-from tests.reporting.schema.test_evidence_contract_edges import _pairs
+from tests.reporting.schema._support_contracts import _pairs
 
 
 def test_native_summary_explains_observed_result_and_exact_match_counts():

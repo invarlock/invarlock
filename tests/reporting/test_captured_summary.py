@@ -9,14 +9,7 @@ from invarlock.evaluation_comparison.comparison import compare_runs
 from invarlock.evaluation_records.templates import example_project
 from tests import _support_likelihood as nll
 from tests._evaluation_support import build_pack, pack_json
-
-
-def binary_comparison():
-    baseline, subject, policy = example_project("classification")
-    policy["metrics"] = policy["metrics"][:1]
-    policy["slices"] = []
-    snapshot = build_pack(baseline, subject, policy)
-    return snapshot, pack_json(snapshot, "report"), policy
+from tests.reporting._support_evidence import binary_comparison
 
 
 def test_recorded_score_headline_preserves_the_direction_of_a_small_change():
