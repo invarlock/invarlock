@@ -367,6 +367,43 @@ def _canonical_records_sha256(records: list[dict[str, object]]) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def _read_metadata_records(
+    reader: _HeaderReader, metadata_count: int
+) -> tuple[int, list[dict[str, object]], list[dict[str, object]]]:
+    budget = _ParseBudget()
+    records: dict[str, dict[str, object]] = {}
+    alignment = 32
+    for _ in range(metadata_count):
+        key = _decode_metadata_key(reader)
+        if key in records:
+            raise GGUFIdentityError(f"duplicate metadata key {key!r}")
+        value_type = reader.uint32(label="metadata value type")
+        value_sha256, scalar = _read_metadata_value(
+            reader,
+            value_type,
+            budget=budget,
+        )
+        records[key] = {
+            "key": key,
+            "value_type": value_type,
+            "value_sha256": value_sha256,
+        }
+        if key == "general.alignment":
+            if value_type != 4 or not isinstance(scalar, int):
+                raise GGUFIdentityError("GGUF general.alignment must be uint32")
+            alignment = scalar
+
+    if alignment < 8 or alignment > _MAX_ALIGNMENT or alignment & (alignment - 1) != 0:
+        raise GGUFIdentityError("GGUF general.alignment is invalid")
+
+    keys = sorted(records)
+    return (
+        alignment,
+        [records[key] for key in keys],
+        [records[key] for key in keys if key.startswith("tokenizer.")],
+    )
+
+
 def _tensor_byte_length(
     *, dimensions: list[int], element_count: int, tensor_type: int
 ) -> int:
@@ -464,41 +501,10 @@ def _parse_gguf(
     if metadata_count > _MAX_METADATA_COUNT:
         raise GGUFIdentityError("GGUF metadata count exceeds the configured bound")
 
-    budget = _ParseBudget()
-    metadata_records: list[dict[str, object]] = []
-    tokenizer_records: list[dict[str, object]] = []
-    metadata_keys: set[str] = set()
-    alignment = 32
-    for _ in range(metadata_count):
-        key = _decode_metadata_key(reader)
-        if key in metadata_keys:
-            raise GGUFIdentityError(f"duplicate metadata key {key!r}")
-        metadata_keys.add(key)
-        value_type = reader.uint32(label="metadata value type")
-        value_sha256, scalar = _read_metadata_value(
-            reader,
-            value_type,
-            budget=budget,
-        )
-        record: dict[str, object] = {
-            "key": key,
-            "value_type": value_type,
-            "value_sha256": value_sha256,
-        }
-        metadata_records.append(record)
-        if key.startswith("tokenizer."):
-            tokenizer_records.append(record)
-        if key == "general.alignment":
-            if value_type != 4 or not isinstance(scalar, int):
-                raise GGUFIdentityError("GGUF general.alignment must be uint32")
-            alignment = scalar
-
-    if alignment < 8 or alignment > _MAX_ALIGNMENT or alignment & (alignment - 1) != 0:
-        raise GGUFIdentityError("GGUF general.alignment is invalid")
-
+    alignment, metadata_records, tokenizer_records = _read_metadata_records(
+        reader, metadata_count
+    )
     tensor_records = _read_tensor_records(reader, tensor_count, alignment=alignment)
-    metadata_records.sort(key=lambda record: str(record["key"]))
-    tokenizer_records.sort(key=lambda record: str(record["key"]))
     return (
         _canonical_records_sha256(metadata_records),
         _canonical_records_sha256(tensor_records),
