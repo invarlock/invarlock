@@ -134,6 +134,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Read small evidence files without reserving the entire size limit. If a
+  file grows, reads stay bounded and the original identity checks apply.
+  Extremely large limits can now work for small files without overflowing
+  the requested read size. Comparison records use the same buffer limits
+  with less repeated traversal.
 - Limit case selection memory to the requested IDs, even in large reports.
   The report formats share publication checks and retain the requested case
   order within each metric.

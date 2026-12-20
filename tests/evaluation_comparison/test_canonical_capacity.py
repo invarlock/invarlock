@@ -89,6 +89,13 @@ def test_integer_vectors_preserve_canonical_bytes_and_buffer_limit(tokens, monke
         assert max(map(len, chunks)) <= size
 
 
+def test_empty_containers_and_later_siblings_count_toward_the_buffer():
+    value = [[], {}, [[1]], {}, [[], []]]
+    encoded = canonical_json_bytes(value)
+    assert not contracts._fits_canonical_buffer(value, len(encoded) - 2)
+    assert contracts._fits_canonical_buffer(value, 65536)
+
+
 def test_shared_containers_are_not_mistaken_for_cycles():
     shared = {"a": [1, 2, 3]}
     value = [shared, shared]

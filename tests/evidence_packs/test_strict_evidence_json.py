@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import os
 import stat
 import subprocess
@@ -440,6 +441,57 @@ def test_regular_reader_rejects_nonregular_open_descriptor(
 
     with pytest.raises(StrictJsonError, match="must be a regular file"):
         read_regular_file_bytes(source, label="input")
+
+
+@pytest.mark.parametrize(
+    ("size", "limit"), [(4, sys.maxsize), (8, 1024), (150_000, 2**24)]
+)
+def test_bounded_reader_sizes_first_read_to_file_and_preserves_extra_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, size: int, limit: int
+) -> None:
+    payload = b"x" * size
+    source = tmp_path / "input.json"
+    source.write_bytes(payload[:4])
+    requests = []
+
+    class Reader(io.BytesIO):
+        def read(self, size: int = -1) -> bytes:
+            requests.append(size)
+            return super().read(size)
+
+    monkeypatch.setattr(strict_json.os, "fdopen", lambda *a, **kw: Reader(payload))
+    assert read_regular_file_bytes(source, label="input", max_bytes=limit) == payload
+    assert requests[0] == 5
+    assert max(requests) <= 64 * 1024
+    assert sum(requests) <= limit + 1
+
+
+def test_small_file_with_large_limit_does_not_reserve_limit(tmp_path: Path) -> None:
+    source = tmp_path / "input.json"
+    source.write_bytes(b"1234")
+    assert (
+        read_regular_file_bytes(source, label="input", max_bytes=sys.maxsize) == b"1234"
+    )
+
+
+@pytest.mark.parametrize(
+    ("grown", "message"),
+    [(b"123456", "changed while being read"), (b"123456789", "8-byte size limit")],
+)
+def test_bounded_reader_distinguishes_changes_from_growth_past_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, grown: bytes, message: str
+) -> None:
+    source = tmp_path / "input.json"
+    source.write_bytes(b"1234")
+    real_fdopen = strict_json.os.fdopen
+
+    def grow(descriptor: int, mode: str, *, closefd: bool):
+        source.write_bytes(grown)
+        return real_fdopen(descriptor, mode, closefd=closefd)
+
+    monkeypatch.setattr(strict_json.os, "fdopen", grow)
+    with pytest.raises(StrictJsonError, match=message):
+        read_regular_file_bytes(source, label="input", max_bytes=8)
 
 
 def test_regular_reader_enforces_bound_against_post_open_growth(

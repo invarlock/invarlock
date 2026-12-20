@@ -30,8 +30,17 @@ def full_schedule():
     policy["slices"] = []
     for run in (baseline, candidate):
         original = run["records"][0]
+        # The judge row contains scalar fields and three flat mappings. Keep
+        # each case independent without recursively copying immutable values.
         run["records"] = [
-            {**copy.deepcopy(original), "id": f"case-{i}"} for i in range(50000)
+            {
+                **original,
+                "id": f"case-{i}",
+                "scores": original["scores"].copy(),
+                "metadata": original["metadata"].copy(),
+                "context": original["context"].copy(),
+            }
+            for i in range(50000)
         ]
     return baseline, candidate, policy
 
