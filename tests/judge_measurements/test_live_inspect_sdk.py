@@ -666,7 +666,7 @@ def _exercise_live_chat_completion(
         )
         try:
             if stop_after_batches is not None:
-                stops = []
+                stops: list[str] = []
                 first = await collect(
                     plan=plan,
                     options=options,
@@ -771,23 +771,27 @@ def _exercise_live_chat_completion(
                 "events": record["events"],
             }
         )
-    imported = import_export(
-        canonical_payload(
-            {
-                "format": exported["format"],
-                "profile": exported["profile"],
-                "inspect_version": version,
-                "collection": asdict(options),
-                "samples": samples,
-            }
-        ),
-        plan=plan,
-        options=options,
-        **runs,
-    )
+
+    def replay(samples):
+        return import_export(
+            canonical_payload(
+                {
+                    "format": exported["format"],
+                    "profile": exported["profile"],
+                    "inspect_version": version,
+                    "collection": asdict(options),
+                    "samples": samples,
+                }
+            ),
+            plan=plan,
+            options=options,
+            **runs,
+        )
+
+    imported = replay(samples)
     assert imported == measurements
     # Check the provider-neutral retained projection during offline import too.
-    mutations = (
+    mutations: tuple[str, ...] = (
         "role",
         "temperature",
         "top_p",
@@ -801,39 +805,30 @@ def _exercise_live_chat_completion(
         mutations += ("reference",)
     for mutation in mutations:
         changed = copy.deepcopy(samples)
-        request = changed[0]["events"][0]["call"]["request"]
-        if mutation == "role":
-            request["messages"][0]["role"] = "developer"
-        elif mutation == "temperature":
-            request["config"]["temperature"] = "0.5"
-        elif mutation == "top_p":
-            request["config"]["top_p"] = "0.5"
-        elif mutation == "reference":
-            content = json.loads(request["messages"][-1]["content"])
-            content["reference"] = "substituted gold"
-            request["messages"][-1]["content"] = json.dumps(content)
-        elif mutation == "response_model":
-            changed[0]["events"][0]["call"]["response"]["model"] = "changed"
-        elif mutation == "response_id":
-            changed[0]["events"][0]["call"]["response"]["id"] = "changed"
-        elif mutation == "response_finish":
-            changed[0]["events"][0]["call"]["response"]["finish_reason"] = "changed"
-        elif mutation == "response_usage":
-            changed[0]["events"][0]["call"]["response"]["usage"]["input_tokens"] += 1
-        else:
-            request["config"]["max_output_tokens"] += 1
+        _corrupt_projection(changed[0]["events"][0]["call"], mutation)
         with pytest.raises(JudgeMeasurementContractError, match="provider|projection"):
-            import_export(
-                canonical_payload(
-                    {
-                        "format": exported["format"],
-                        "profile": exported["profile"],
-                        "inspect_version": version,
-                        "collection": asdict(options),
-                        "samples": changed,
-                    }
-                ),
-                plan=plan,
-                options=options,
-                **runs,
-            )
+            replay(changed)
+
+
+def _corrupt_projection(call, mutation):
+    request = call["request"]
+    response = call["response"]
+    if mutation == "role":
+        request["messages"][0]["role"] = "developer"
+    elif mutation in {"temperature", "top_p"}:
+        request["config"][mutation] = "0.5"
+    elif mutation == "reference":
+        message = request["messages"][-1]
+        content = json.loads(message["content"])
+        content["reference"] = "substituted gold"
+        message["content"] = json.dumps(content)
+    elif mutation == "response_model":
+        response["model"] = "changed"
+    elif mutation == "response_id":
+        response["id"] = "changed"
+    elif mutation == "response_finish":
+        response["finish_reason"] = "changed"
+    elif mutation == "response_usage":
+        response["usage"]["input_tokens"] += 1
+    else:
+        request["config"]["max_output_tokens"] += 1
