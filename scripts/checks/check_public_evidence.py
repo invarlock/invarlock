@@ -11,7 +11,7 @@ import json
 import re
 import sys
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, TypeGuard
 from urllib.parse import urlsplit
 
 from cryptography.exceptions import InvalidSignature
@@ -94,6 +94,14 @@ def _valid_digest(value: object) -> bool:
     return isinstance(value, str) and _DIGEST.fullmatch(value) is not None
 
 
+def _valid_digest_pair(value: object) -> TypeGuard[dict[str, str]]:
+    return (
+        isinstance(value, dict)
+        and value.keys() == {"baseline", "subject"}
+        and all(_valid_digest(digest) for digest in value.values())
+    )
+
+
 def _check_receipt_anchors(
     errors: list[str],
     receipt: Path,
@@ -117,21 +125,11 @@ def _check_receipt_anchors(
         errors.append(f"{receipt}: signed receipt policy digest is invalid")
     if not _valid_digest(anchors.get("pack_signer_fingerprint")):
         errors.append(f"{receipt}: signed receipt pack signer is invalid")
-    artifacts = anchors.get("artifact_digests")
-    if (
-        not isinstance(artifacts, dict)
-        or set(artifacts) != {"baseline", "subject"}
-        or any(not _valid_digest(digest) for digest in artifacts.values())
-    ):
+    if not _valid_digest_pair(anchors.get("artifact_digests")):
         errors.append(f"{receipt}: signed receipt artifact anchors are invalid")
     if not _valid_digest(anchors.get("schedule_digest")):
         errors.append(f"{receipt}: signed receipt schedule anchor is invalid")
-    runtimes = anchors.get("runtime_digests")
-    if (
-        not isinstance(runtimes, dict)
-        or set(runtimes) != {"baseline", "subject"}
-        or any(not _valid_digest(digest) for digest in runtimes.values())
-    ):
+    if not _valid_digest_pair(anchors.get("runtime_digests")):
         errors.append(f"{receipt}: signed receipt runtime anchors are invalid")
     if require_request and not _valid_digest(anchors.get("request_digest")):
         errors.append(f"{receipt}: signed receipt request digest is invalid")
@@ -252,7 +250,6 @@ def _check_signed_receipt(
         errors.append(f"{receipt}: signed receipt fields are not closed")
 
     statement = value.get("statement")
-    signature = value.get("signature")
     if not isinstance(statement, dict):
         errors.append(f"{receipt}: signed verification receipt statement is required")
         return
@@ -291,13 +288,8 @@ def _check_signed_receipt(
         errors.append(
             f"{receipt}: llama_cpp evidence requires signed receipt format v2"
         )
-    _check_receipt_anchors(
-        errors,
-        receipt,
-        statement.get("anchors"),
-        require_request=require_request,
-    )
     anchors = statement.get("anchors")
+    _check_receipt_anchors(errors, receipt, anchors, require_request=require_request)
     if require_request and (
         not isinstance(anchors, dict) or anchors.get("request_digest") != request_digest
     ):
@@ -308,7 +300,7 @@ def _check_signed_receipt(
         errors, receipt, statement.get("verifier")
     )
     _check_receipt_verdict(errors, receipt, statement.get("verdict"))
-    public_key = _receipt_public_key(errors, receipt, signature)
+    public_key = _receipt_public_key(errors, receipt, value.get("signature"))
     if public_key is None:
         return
 
@@ -317,7 +309,7 @@ def _check_signed_receipt(
             f"{receipt}: signed receipt verifier fingerprint does not match its key"
         )
     try:
-        encoded_signature = signature.get("value")
+        encoded_signature = value["signature"]["value"]
         if not isinstance(encoded_signature, str):
             raise ValueError("signature value is not text")
         signature_bytes = base64.b64decode(encoded_signature, validate=True)
@@ -476,21 +468,17 @@ def _check_local_entry(errors: list[str], entry_root: Path) -> None:
     )
     statement = receipt_value.get("statement")
     anchors = statement.get("anchors") if isinstance(statement, dict) else None
-    artifacts = anchors.get("artifact_digests") if isinstance(anchors, dict) else None
-    schedule = anchors.get("schedule_digest") if isinstance(anchors, dict) else None
-    runtimes = anchors.get("runtime_digests") if isinstance(anchors, dict) else None
-    policy_digest = anchors.get("policy_digest") if isinstance(anchors, dict) else None
-    signer = (
-        anchors.get("pack_signer_fingerprint") if isinstance(anchors, dict) else None
-    )
+    if not isinstance(anchors, dict):
+        return
+    artifacts = anchors.get("artifact_digests")
+    schedule = anchors.get("schedule_digest")
+    runtimes = anchors.get("runtime_digests")
+    policy_digest = anchors.get("policy_digest")
+    signer = anchors.get("pack_signer_fingerprint")
     if (
-        isinstance(artifacts, dict)
-        and set(artifacts) == {"baseline", "subject"}
-        and all(_valid_digest(value) for value in artifacts.values())
+        _valid_digest_pair(artifacts)
         and _valid_digest(schedule)
-        and isinstance(runtimes, dict)
-        and set(runtimes) == {"baseline", "subject"}
-        and all(_valid_digest(value) for value in runtimes.values())
+        and _valid_digest_pair(runtimes)
         and _valid_digest(policy_digest)
         and _valid_digest(signer)
     ):
