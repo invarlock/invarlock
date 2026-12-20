@@ -8,7 +8,6 @@ import importlib.metadata
 import json
 import os
 import socket
-import sys
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -28,6 +27,31 @@ from invarlock.judge_measurements.contracts import (
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _collection_inputs(provider, model_name, *, prompt_variant=None):
+    """Load fresh documents so prompt and model edits stay local to one case."""
+
+    def read(name):
+        return json.loads((FIXTURES / f"{name}.json").read_text())
+
+    plan = read("plan")
+    exported = read("export")
+    frozen = read("frozen")
+    runs = {name: read(name) for name in ("baseline_run", "subject_run")}
+    plan["judge"].update(
+        provider=provider,
+        requested_model=f"{provider}/{model_name}",
+        approved_resolved_models=[model_name],
+    )
+    if prompt_variant == "no_system":
+        plan["prompt"]["system"] = ""
+    elif prompt_variant is not None:
+        plan["prompt"]["demonstrations"] = [
+            {"input": f"Example {index}", "answer": "Answer", "rating": "correct"}
+            for index in range(1 if prompt_variant == "one_demo" else 2)
+        ]
+    return plan, exported, frozen, runs
 
 
 def _isolate_sdk_calls(monkeypatch):
@@ -142,6 +166,51 @@ def _corrupt_wire_request(request, provider, outcome):
 def test_configured_provider_wire_collection_replays_without_network(
     tmp_path, monkeypatch, provider, model_name, credential, reasoning_effort, outcome
 ):
+    _exercise_configured_provider(
+        tmp_path,
+        monkeypatch,
+        provider,
+        model_name,
+        credential,
+        reasoning_effort=reasoning_effort,
+        outcome=outcome,
+    )
+
+
+@pytest.mark.parametrize(
+    ("provider", "model_name", "credential"),
+    [
+        ("openai", "gpt-4o-2024-08-06", "OPENAI_API_KEY"),
+        ("anthropic", "claude-sonnet-4-5", "ANTHROPIC_API_KEY"),
+        ("google", "gemini-2.5-flash", "GOOGLE_API_KEY"),
+        ("openrouter", "openai/gpt-4o-mini", "OPENROUTER_API_KEY"),
+    ],
+)
+@pytest.mark.parametrize("prompt_variant", ["no_system", "one_demo", "two_demos"])
+def test_configured_provider_binds_optional_prompt_shapes(
+    tmp_path, monkeypatch, provider, model_name, credential, prompt_variant
+):
+    _exercise_configured_provider(
+        tmp_path,
+        monkeypatch,
+        provider,
+        model_name,
+        credential,
+        prompt_variant=prompt_variant,
+    )
+
+
+def _exercise_configured_provider(
+    tmp_path,
+    monkeypatch,
+    provider,
+    model_name,
+    credential,
+    *,
+    reasoning_effort=None,
+    outcome="success",
+    prompt_variant=None,
+):
     from invarlock.judge_measurements import configured
 
     required = os.environ.get("INVARLOCK_REQUIRE_INSPECT_SDK") == "1"
@@ -182,26 +251,19 @@ def test_configured_provider_wire_collection_replays_without_network(
     for config in configured._PROVIDERS.values():
         for name in (*config.endpoint_variables, *config.forbidden_variables):
             monkeypatch.delenv(name, raising=False)
-    documents = {
-        name: json.loads((FIXTURES / f"{name}.json").read_text())
-        for name in ("plan", "export", "frozen", "baseline_run", "subject_run")
-    }
-    grader = f"{provider}/{model_name}"
-    documents["plan"]["judge"].update(
-        provider=provider,
-        requested_model=grader,
-        approved_resolved_models=[model_name],
+    plan, exported, frozen, runs = _collection_inputs(
+        provider, model_name, prompt_variant=prompt_variant
     )
     if reasoning_effort is not None:
-        documents["plan"]["judge"]["config"].update(
+        plan["judge"]["config"].update(
             reasoning_effort=reasoning_effort,
             temperature="1" if reasoning_effort == "high" else "0",
             **({"max_output_tokens": 20000} if reasoning_effort == "high" else {}),
         )
-    plan = bind_requests(documents["plan"], documents["frozen"])
+    plan = bind_requests(plan, frozen)
     options = replace(
-        CollectionOptions.from_mapping(documents["export"]["collection"]),
-        grader=grader,
+        CollectionOptions.from_mapping(exported["collection"]),
+        grader=f"{provider}/{model_name}",
         requests_per_minute=10000,
         max_calls=2,
         max_input_tokens=200,
@@ -356,8 +418,7 @@ def test_configured_provider_wire_collection_replays_without_network(
             "plan": plan,
             "options": options,
             "runner": runner,
-            "baseline_run": documents["baseline_run"],
-            "subject_run": documents["subject_run"],
+            **runs,
             "environment": {credential: "offline-test-key"},
         }
         try:
@@ -414,43 +475,6 @@ def test_configured_provider_wire_collection_replays_without_network(
                 "output_tokens": 5,
             }
             assert trial["attempts"][0]["request_id"]
-
-
-@pytest.mark.parametrize(
-    ("provider", "model_name", "credential"),
-    [
-        ("openai", "gpt-4o-2024-08-06", "OPENAI_API_KEY"),
-        ("anthropic", "claude-sonnet-4-5", "ANTHROPIC_API_KEY"),
-        ("google", "gemini-2.5-flash", "GOOGLE_API_KEY"),
-        ("openrouter", "openai/gpt-4o-mini", "OPENROUTER_API_KEY"),
-    ],
-)
-@pytest.mark.parametrize("prompt_variant", ["no_system", "one_demo", "two_demos"])
-def test_configured_provider_binds_optional_prompt_shapes(
-    tmp_path, monkeypatch, provider, model_name, credential, prompt_variant
-):
-    original_bind = bind_requests
-
-    def bind_variant(plan, frozen):
-        if prompt_variant == "no_system":
-            plan["prompt"]["system"] = ""
-        else:
-            plan["prompt"]["demonstrations"] = [
-                {"input": f"Example {index}", "answer": "Answer", "rating": "correct"}
-                for index in range(1 if prompt_variant == "one_demo" else 2)
-            ]
-        return original_bind(plan, frozen)
-
-    monkeypatch.setattr(sys.modules[__name__], "bind_requests", bind_variant)
-    test_configured_provider_wire_collection_replays_without_network(
-        tmp_path,
-        monkeypatch,
-        provider,
-        model_name,
-        credential,
-        None,
-        "success",
-    )
 
 
 def test_google_client_rejects_model_target_outside_approved_grader():
@@ -576,23 +600,11 @@ def _exercise_live_chat_completion(
     monkeypatch.setattr(
         httpx.AsyncHTTPTransport, "handle_async_request", forbid_network
     )
-    plan, exported, frozen = [
-        json.loads((FIXTURES / f"{name}.json").read_text())
-        for name in ("plan", "export", "frozen")
-    ]
-    runs = {
-        f"{side}_run": json.loads((FIXTURES / f"{side}_run.json").read_text())
-        for side in ("baseline", "subject")
-    }
+    plan, exported, frozen, runs = _collection_inputs("openai", judge_model)
     if reference_mode is not None:
         plan["prompt"]["reference_mode"] = reference_mode
         for row in runs["baseline_run"]["records"]:
             frozen[row["id"]]["expected"] = row["expected"]
-    plan["judge"].update(
-        provider="openai",
-        requested_model=f"openai/{judge_model}",
-        approved_resolved_models=[judge_model],
-    )
     if judge_model in {"gpt-5.6-sol", "gpt-5.6-luna"}:
         plan["judge"]["config"].update(
             temperature="1",
@@ -600,12 +612,15 @@ def _exercise_live_chat_completion(
             **({"max_output_tokens": 25000} if judge_model == "gpt-5.6-luna" else {}),
         )
     plan = bind_requests(plan, frozen)
+    defaults = CollectionOptions.from_mapping(exported["collection"])
     options = replace(
-        CollectionOptions.from_mapping(exported["collection"]),
+        defaults,
         grader=plan["judge"]["requested_model"],
         requests_per_minute=10000,
-        **({"concurrency": 1} if stop_after_batches is not None else {}),
-        **({"max_output_tokens": 50000} if judge_model == "gpt-5.6-luna" else {}),
+        concurrency=1 if stop_after_batches is not None else defaults.concurrency,
+        max_output_tokens=50000
+        if judge_model == "gpt-5.6-luna"
+        else defaults.max_output_tokens,
     )
     requests = []
 
