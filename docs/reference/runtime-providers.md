@@ -36,6 +36,10 @@ def prepare_execution(
 def open(spec: ModelRuntimeSpec, context: RuntimeExecutionContext) -> RuntimeSession: ...
 ```
 
+The optional `validate_evaluation_inputs(spec, resources, schedule)` hook
+checks external inputs before loading a model. For example, `hf_vision_text`
+uses it to authenticate and decode the selected images.
+
 The opened session provides `score(batch)`, `runtime_receipt()`, and `close()`.
 Provider state is opaque. Backend imports must be lazy so discovery and contract
 inspection remain usable without loading a model runtime.
@@ -197,7 +201,16 @@ Digest values are lowercase bare SHA-256 values. Strict verification also
 accepts historical GGUF request profiles that predate the three backend
 execution controls; current inspection never emits that legacy set.
 The provider authenticates the GGUF bytes, typed metadata and tensor inventory,
-tokenizer metadata, and the pinned `llama.cpp` executable and source tree.
+tokenizer metadata, and the pinned `llama.cpp` executable and source archive.
+The strict path scores one record at a time. The following controls affect
+processing within that record.
+
+| Setting | Accepted positive integer |
+| --- | --- |
+| `cpu_threads` | At most 256 |
+| `prompt_batch_size` | At most 4,096 and no larger than `context_length` |
+| `prompt_microbatch_size` | No larger than `prompt_batch_size` |
+
 Independent verification also requires the normalized-request digest from the
 reviewed preflight result. It reconciles every GGUF identity, backend, and shared
 execution setting in that request with the authenticated provider receipt.
@@ -361,8 +374,8 @@ does not execute a representative model or certify GPU compatibility.
 
 Artifact inspection for either native provider executes backend code. Run it in
 the exact digest-pinned, network-disabled runtime image with read-only artifact
-mounts. TensorRT-LLM inspection also requires the target GPU. The provider docs
-contain the binding constructors and inspection examples.
+mounts. TensorRT-LLM inspection also requires the target GPU. See the [provider guide](../user-guide/runtime-providers.md) for the
+binding constructors and inspection examples.
 
 The conformance output is one JSON object:
 
@@ -418,13 +431,14 @@ installed InvarLock runtime therefore cannot substitute for a
 manifest candidate. Model-runtime dependencies such as Torch, Transformers, or
 TensorRT-LLM remain inside the digest-pinned runtime image.
 
-The GGUF package documents a tiny `evaluate -> verify` canary using a real GGUF
-artifact and `llama.cpp`. The Hugging Face vision-text package documents a
-prompt-and-image `evaluate -> verify -> report` qualification using a local
-checkpoint and authenticated content store. Its host preflight uses the same
+Use the [GGUF example](https://github.com/invarlock/invarlock/blob/main/examples/integrations/gguf-llama-cpp/README.md)
+to compare two real GGUF artifacts with `llama.cpp`. The
+[vision-text example](https://github.com/invarlock/invarlock/blob/main/examples/integrations/hf-vision-text/README.md)
+runs a prompt-and-image comparison with local checkpoints and an authenticated
+content store. Its host preflight uses the same
 frozen caller-owned side resources as execution and authenticates every
 schedule-selected media object before any worker or GPU starts; workers repeat
-the check before model preparation. The TensorRT-LLM package ships
+the check before model preparation. The core wheel includes
 `python -m invarlock.runtime_providers.tensorrt_llm_canary`, which checks the authenticated
 engine bundle, exact runner protocol, selected GPU, image digest, and one
 representative request. Run each qualification only inside its intended
@@ -486,18 +500,20 @@ entry-point metadata come from `CANDIDATE_WHEEL_MANIFEST`, not from
 environment additionally needs Pillow; its Torch and Transformers inference
 dependencies remain in the runtime image.
 
-The root and built-in provider wrappers forward one shared resource-control
-surface: `QUALIFICATION_DEVICE`, `QUALIFICATION_CPUS`,
-`QUALIFICATION_MEMORY_MIB`, and `QUALIFICATION_USER`. The root wrapper requires
-an explicit device; provider wrappers use provider-appropriate defaults when it
-is omitted. Keep the resolved image and digest plus all supplied resource
-controls identical across signed canary, readiness, and evidence.
+All four providers use the repository-root targets. Supply
+`QUALIFICATION_DEVICE` explicitly. Optional `QUALIFICATION_CPUS`,
+`QUALIFICATION_MEMORY_MIB` and `QUALIFICATION_USER` apply to each worker.
+Keep the image, digest and worker limits fixed across the signed canary,
+readiness check and evidence run.
 
-The TensorRT-LLM runner protocol accepts one canonical JSON request on standard
-input and returns one canonical JSON response on standard output. Inspection
-and evaluation are separate modes, nonzero exit is failure, unknown response
-fields fail closed, and configured input/output byte and timeout bounds apply.
-The provider documentation is the normative operator example for those bounds.
+The TensorRT-LLM runner reads one canonical JSON evaluation request from
+standard input and returns one canonical JSON response on standard output.
+A nonzero exit or an unknown response field fails the call.
+
+| Runner operation | Limits |
+| --- | --- |
+| Inspection | 120 seconds and 16 KiB each for standard output and standard error |
+| Evaluation | 1 MiB request, 2 MiB standard output and 256 KiB standard error |
 
 ## Third-party provider requirements<span id="authoring-an-abi-provider"></span>
 

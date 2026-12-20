@@ -10,54 +10,34 @@
 > **Prerequisites:** Stable case IDs, a representative schedule, a policy
 > and independent records of the expected artifacts, runtimes and signers.
 
-Create the candidate with your usual tools. The system that trained, pruned,
-quantized, converted or compiled it remains responsible for creating that
-artifact.
-
-Give InvarLock the immutable before-and-after artifacts or complete results
-for each case. It compares the baseline and candidate on the same cases,
-applies your policy and produces evidence another party can verify.
+Keep the original and changed artifacts, or the complete per-case results
+for both versions. InvarLock applies your policy to the same cases and
+produces evidence another party can verify.
 
 ## Choose how to evaluate the change<span id="choose-the-execution-boundary"></span>
 
-| Candidate form | InvarLock path | Maintained implementation |
-| --- | --- | --- |
-| Hugging Face causal checkpoint | Run mode | Built-in `hf_transformers` provider |
-| PEFT adapter merged into a checkpoint | Run mode | Built-in provider; [runnable PEFT journey](https://github.com/invarlock/invarlock/tree/main/examples/integrations/peft-lora) |
-| TorchAO weight-only quantization materialized as a checkpoint | Run mode | Built-in provider; [runnable TorchAO journey](https://github.com/invarlock/invarlock/tree/main/examples/integrations/torchao-int8) |
-| GGUF artifact | Run mode | Built-in `llama_cpp` provider; [runnable llama.cpp journey](https://github.com/invarlock/invarlock/tree/main/examples/integrations/gguf-llama-cpp) |
-| Vision-text checkpoint | Run mode | Built-in `hf_vision_text` provider |
-| TensorRT-LLM engine | Run mode | Built-in `tensorrt_llm` provider |
-| Complete InvarLock provider sidecars produced by a harness | Native import mode | Runtime-import authoring API and closed request contract; [runnable LM Evaluation Harness journey](https://github.com/invarlock/invarlock/tree/main/examples/integrations/lm-evaluation-harness) |
-| Evaluator exports or hosted endpoint captures | Captured mode | [Import and verify captured results](captured-results.md), with complete-run pins and captured assurance |
-
-The runtime must match the artifact that will be released. A quantized model
-loaded by llama.cpp should be evaluated through the GGUF provider rather than a
-different Hugging Face representation. A compiled TensorRT-LLM engine remains
-the subject; InvarLock does not rebuild it from its source checkpoint.
+| What you have | How to compare it |
+| --- | --- |
+| Hugging Face causal checkpoint | Run `hf_transformers` on the saved artifacts. [Example](https://github.com/invarlock/invarlock/tree/main/examples/integrations/hf-transformers) |
+| PEFT adapter | [Merge the adapter](https://github.com/invarlock/invarlock/tree/main/examples/integrations/peft-lora) and evaluate the resulting checkpoint. |
+| TorchAO weight-only conversion | Run `hf_transformers` on the [materialized dense checkpoint](https://github.com/invarlock/invarlock/tree/main/examples/integrations/torchao-int8). This checks the saved values. Test the live INT8 kernel separately. |
+| GGUF artifact | Run `llama_cpp` on the exact [GGUF files](https://github.com/invarlock/invarlock/tree/main/examples/integrations/gguf-llama-cpp). Pin the normalized request for verification. |
+| Vision-text checkpoint | Run `hf_vision_text` with the authenticated image inputs. |
+| TensorRT-LLM engine | Run `tensorrt_llm` on the engine you intend to ship. InvarLock does not rebuild it from the source checkpoint. |
+| A harness export with the schedule, both sets of provider sidecars and paired records | Use native import. See the [LM Evaluation Harness example](https://github.com/invarlock/invarlock/tree/main/examples/integrations/lm-evaluation-harness). |
+| Evaluator exports or hosted endpoint captures | [Import and verify captured results](captured-results.md). Pin both complete runs and the request. |
 
 ## Separate model creation from evaluation<span id="keep-the-change-boundary-explicit"></span>
 
-```text
-training · pruning · quantization · conversion · compilation
-                             |
-                             v
-              immutable candidate or paired records
-                             |
-                             v
-                invarlock evaluate request.yaml
-                             |
-                             v
-                 signed canonical evidence bundle
-                             |
-                             v
-                independent verify → report
-```
+The system that trained, pruned, quantized or converted the candidate
+remains responsible for creating that artifact. Record the inputs, tool
+versions and settings needed to reproduce the change. For quantization,
+include the format and any calibration data. Testing the original checkpoint
+cannot tell you how a compiled engine or a different kernel will behave.
 
-Native requests can attach configuration, lineage, throughput, memory, sparsity,
-and similar facts as authenticated observations. Observation payloads have no
-acceptance authority; the selected scorer and its policy use their own
-authenticated inputs.
+Native requests can attach [observations](diagnostics.md) such as throughput,
+sparsity, lineage or rounding error. Signing binds those records to the
+comparison. The scorer and policy still determine the verdict.
 
 ## Choose a metric for the task<span id="select-a-metric-that-matches-the-task"></span>
 
@@ -81,22 +61,28 @@ authenticated inputs.
 
 ## Prepare the same cases for both models<span id="prepare-a-meaningful-paired-schedule"></span>
 
-Every conclusion is limited by its schedule. Native baseline and subject
-observations must use the same stable IDs in schedule order. Captured
-deterministic comparisons require identical ID sets and matching input,
-reference and metadata facts; they pair records in sorted ID order. Select
-records from the real task distribution, record the source revision and selection method, and include
-important subgroups.
+For a native comparison, both providers must return the same IDs and
+input digests in schedule order. Captured comparisons match on case ID,
+check inputs, references and metadata, then pair in sorted ID order.
+An independently frozen case set can detect an omission shared by both exports.
 
-A small tutorial can prove that integration code works; it cannot support a
-release conclusion. The maintained public qualification suites use 400
-balanced records. Production policies should set both a minimum record count
-and a maximum interval width, then increase the sample when the observed
-precision or subgroup coverage is inadequate.
+Select cases from the intended task and record the source revision and
+selection method. Include the groups you need to protect. A small example
+can confirm that an integration works. It gives little information about
+rare failures.
+
+The [hosted Mistral example](hosted-service-requalification.md) and the
+[Gemma 4 example](schedule-and-policy.md) each use 400 pairs. Choose your
+own count and allowable uncertainty before evaluating. If the evidence
+is too imprecise, preserve the result and plan a new comparison. Repeatedly
+adding cases until a result passes can bias the decision.
 
 ## Evaluate, verify and report<span id="execute-verify-and-report"></span>
 
-Run execution-free preflight before allocating model compute:
+For a native run, prepare a [request](evaluation-request.md) that writes
+to `evidence/`. The example assumes a shared runtime image for both sides.
+Use its approved name and digest for `RUNTIME_IMAGE` and `RUNTIME_DIGEST`.
+Check the configuration before allocating model compute.
 
 ```console
 invarlock evaluate request.yaml --signing-key evidence-signer.pem \
@@ -105,11 +91,12 @@ invarlock evaluate request.yaml --signing-key evidence-signer.pem \
 ```
 
 Resolve each artifact, provider, schedule, policy, runtime, and destination
-error. Preflight validates deterministic prerequisites; it cannot predict model
-behavior.
+error. Preflight cannot predict model behavior.
 
-Run the same request without `--preflight`, deliver the immutable evidence pack
-to the verifier, and provide expected identities through a separate channel:
+Evaluate with the evidence key. The verifier supplies a separate
+[trust profile](evidence-and-verification.md#prepare-independent-verification-inputs)
+and chooses new output paths under `verifier/`. Read each exit status
+before continuing.
 
 ```console
 invarlock evaluate request.yaml --signing-key evidence-signer.pem \
@@ -122,24 +109,25 @@ invarlock report evidence/ --html verifier/report.html --explain
 Import mode uses the same public transaction without runtime-image arguments.
 It requires complete provider sidecars and paired records, not aggregate scores.
 For evaluator exports and hosted captures, use captured mode and its independent
-run/request pins. Deterministic scorers replay retained facts; judge verification
-replays admitted ratings and analysis without calling the judge again.
+run and request pins. Deterministic scorers replay retained facts.
+Judge verification replays admitted ratings and analysis without calling
+the judge again.
 
 ## Interpret the outcome
 
-A passing receipt says that the named subject met the named policy relative to
-the named baseline on the authenticated paired schedule under the recorded
-runtime identities. A policy failure can still be intact evidence. An integrity
-or trust mismatch means the submitted comparison is not independently
-acceptable.
+Confirm that the verifier authenticated the evidence, then read the policy
+verdict. A completed native verification with exit `7` can mean the policy
+rejected an intact comparison. Inspect the failed bound or sample check.
+If integrity failed, resolve that problem before interpreting model quality.
 
-Read every result together with the schedule composition, paired effect and
-interval, metric semantics, artifact and runtime identities, policy thresholds,
-and separately authenticated operational observations.
+A pass covers the named change, cases, scorer and limits. Compare those
+with your deployment requirements before approving a release.
 
 ## Run the integration examples<span id="run-the-maintained-journeys"></span>
 
-The repository examples exercise real public commands:
+Choose one target from the repository root. The model examples can download
+weights, build images and use GPUs. For a local handoff without model
+calls, use `make example-evidence-handoff`.
 
 ```console
 make example-hf-transformers
@@ -152,14 +140,11 @@ make example-tensorrt-llm
 make example-evidence-handoff
 ```
 
-The TensorRT-LLM showcase downloads one pinned Qwen3-0.6B revision and builds
-BF16 and ModelOpt-calibrated FP8 engines on separate compatible CUDA GPUs before
-completing the signed transaction.
-It remains a backend-compatibility fixture because the pinned TensorRT-LLM
-1.2.1 runtime supports Qwen3 but does not provide a Qwen3.5 adapter; the other
-compact examples use Qwen3.5 0.8B.
-Its README also documents the lower-level command for qualified,
-caller-prepared engines. Both paths bind the observed engine identities rather
-than assuming independently compiled engine bytes will be identical. Optional
-runtime providers also expose conformance and evidence-qualification targets
-beside their implementations.
+The [TensorRT-LLM example](https://github.com/invarlock/invarlock/tree/main/examples/integrations/tensorrt-llm)
+uses Qwen3-0.6B with TensorRT-LLM 1.2.1. It builds BF16 and calibrated
+FP8 engines on two compatible CUDA GPUs. For existing engines, use
+`make example-tensorrt-llm-prepared` with the inputs listed in that guide.
+
+Other targets have different resource needs. For example, the vision-text
+comparison uses Qwen2-VL checkpoints at 2B and 7B. A compact text example
+using Qwen3.5 0.8B exercises a different interface and workload.

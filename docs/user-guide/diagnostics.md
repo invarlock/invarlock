@@ -17,24 +17,27 @@ The paired scorer and approved policy determine the verdict.
 
 ## Decide when to use diagnostics<span id="decide-whether-you-need-it"></span>
 
-| Question | Use the diagnostics package? |
-| --- | --- |
-| Does the subject pass the paired metric under the caller-approved policy? | No. Use `invarlock verify`; diagnostics have no acceptance authority. |
-| Did a model conversion produce an unexpected numerical shape? | Possibly. Compare observations from fixed baseline and subject arrays. |
-| Do you need a calibrated safety, quality, or anomaly verdict? | No. The package produces observations, not calibrated verdicts. |
-| Do you need a small deterministic summary for an investigation record? | Yes, provided the input array and its provenance are retained separately. |
+Start with the question you need to answer. Use `invarlock verify` to
+check a policy decision. Use a diagnostic when you have the inputs needed
+to investigate a specific change.
 
-Install it independently of the core runtime providers:
+| Question | What to retain |
+| --- | --- |
+| Did a conversion change the matrix? | Aligned arrays or the same predefined slice on both sides. A shared spectrum can hide a change in direction. |
+| Did the numerical range change? | The original values, units and population or sample convention. |
+| Did the router send tokens to different experts? | Token positions, expert identities and effective weights in the same layer. |
+| Did a capacity limit drop assignments? | The gates before and after admission, before any renormalization. |
+| Did rounding or addition change an output? | Values on both sides of rounding, or integer terms in the order the accumulator receives them. |
+
+Install the optional NumPy dependency with the core package.
 
 ```bash
 python -m pip install 'invarlock[diagnostics]'
 ```
 
-The package has no provider hook or policy threshold. Its canonical JSON output
-can be supplied as an `EvidenceObservation` when a caller publishes evidence;
-the core wraps it in an authenticated, content-addressed envelope and renders
-it in a separate report section. This keeps exploratory numerical analysis
-visible without silently making it acceptance policy.
+The caller collects these arrays. InvarLock can sign the resulting
+observation with a native comparison. The signature binds the supplied
+summary to the evidence. It cannot establish how the traces were collected.
 
 ## Available observations
 
@@ -65,15 +68,15 @@ integers in scalar tensors. If you convert the input to a floating-point
 array first, any precision already lost during that conversion cannot
 be recovered.
 
-| Function | Required shape | Additional constraints | Result type |
-| --- | --- | --- | --- |
-| `spectral_observation` | Exactly two dimensions | At least one row and column | `SpectralObservation` |
-| `rmt_observation` | Exactly two dimensions | At least two rows and one varying column; constant columns are reported and excluded | `RmtObservation` |
-| `variance_observation` | One or more dimensions | At least one value; scalar/zero-dimensional input is rejected; singleton input reports population variance `0.0` and sample variance `null` | `VarianceObservation` |
-| `moe_drop_observation` | Gates before and after admission, optional expert output norms | Same token, slot and expert order | `MoeDropObservation` |
-| `moe_routing_observation` | Paired token by slot matrices of expert IDs and weights | Matching token order and expert identities | `MoeRoutingObservation` |
-| `rounding_observation` | Two matching arrays with one or more dimensions | Same units and ordering, integer inputs within ±2^53 | `RoundingObservation` |
-| `overflow_observation` | One or more dimensions, additions on the last axis | Integer terms that fit `int64`, signed accumulator width from 2 to 64 bits | `OverflowObservation` |
+| Function and result | Required input |
+| --- | --- |
+| `spectral_observation` → `SpectralObservation` | A matrix with at least one row and one column |
+| `rmt_observation` → `RmtObservation` | A matrix with at least two rows and one varying column |
+| `variance_observation` → `VarianceObservation` | An array with at least one dimension. The calculation flattens it. |
+| `moe_drop_observation` → `MoeDropObservation` | Token-by-slot gate matrices before and after admission. Optional output norms use the same slots. |
+| `moe_routing_observation` → `MoeRoutingObservation` | Expert IDs and weights for each side. Match token order and expert identities. Slot counts may differ. |
+| `rounding_observation` → `RoundingObservation` | Two arrays of the same shape in the same units. A scalar alone is invalid. |
+| `overflow_observation` → `OverflowObservation` | Integer terms that fit `int64`, ordered along the last axis. Choose a signed accumulator width from 2 to 64 bits. |
 
 Catch `DiagnosticInputError` when a caller needs to distinguish an invalid
 investigation input from an unexpected implementation failure:
@@ -89,8 +92,9 @@ except DiagnosticInputError as exc:
 
 ### Summarize singular values<span id="singular-value-summary"></span>
 
-`spectral_observation` computes exact singular values and a compact summary for
-one finite matrix:
+`spectral_observation` uses a full floating-point singular value decomposition
+of one finite matrix. The returned summary includes the largest and
+smallest singular values.
 
 ```python
 import json
@@ -122,8 +126,10 @@ too expensive. Record that choice.
 ### Check covariance with the Marchenko–Pastur reference<span id="covariance-and-marchenko-pastur-reference"></span>
 
 `rmt_observation` excludes constant columns, standardizes the remaining columns
-by population deviation, computes covariance eigenvalues, and reports theoretical
-Marchenko--Pastur reference edges:
+by population standard deviation and computes covariance eigenvalues.
+For `n` samples and `p` varying features, the Marchenko–Pastur reference
+edges are `(1 - sqrt(p/n))**2` and `(1 + sqrt(p/n))**2`. The count above the
+upper edge uses a strict comparison.
 
 ```python
 import numpy as np
@@ -156,8 +162,9 @@ layers, preprocessing, and low sample counts can all dominate the result.
 
 The default `method="covariance"` retains the original feature-covariance
 calculation and result fields. Both methods check `max_gram_bytes` before
-allocating the square Gram matrix. The default budget is 128 MiB; callers can
-supply a positive integer byte budget. Inputs previously accepted above this
+allocating the square Gram matrix. The default budget is 128 MiB. The square matrix needs
+`8 * dimension**2` bytes, so the default fits a dimension of 4,096. A caller
+can supply a positive integer byte budget. Inputs previously accepted above this
 allocation now raise `DiagnosticInputError`, even if they fit the separate
 five-million-value limit. Choose a smaller input, explicitly select
 `smaller_gram`, or approve a larger budget for the available resources.
@@ -345,6 +352,11 @@ assert routing["subject_excess_assignments"] == 0
 assert routing["last_token_weight_l1"] == 1.0
 ```
 
+Here the last row is the last token of one sequence. If you concatenate
+many sequences, `last_token_weight_l1` describes only the last row of the
+combined input. For one final-token statistic per request, keep request
+boundaries and compute the summary separately for each request.
+
 The first token merely changes slot order. The second keeps both experts
 with new weights. The third loses its only active expert. Interpret the
 result using these distinctions.
@@ -395,8 +407,11 @@ assert drops["weighted_output_l2"]["total"] == 1.0
 
 For each token the observer sums rejected weights, rejected expert output
 norms and the products of weights and norms. Each summary gives the total,
-mean, maximum and final token value. The weighted sum bounds the norm of
-the missing contribution before rounding because vectors can cancel.
+mean, maximum and final token value. The weighted sum is an upper bound on
+the magnitude of the missing contribution in exact arithmetic. Two equally
+weighted opposite vectors can sum to zero even when that bound is large.
+To measure cancellation, retain the norm of the weighted vector sum as well.
+The individual norms alone cannot recover it.
 
 For output magnitudes, evaluate the rejected experts separately on the
 same hidden states. Pass their L2 norms before gating. Retained slots may
@@ -548,19 +563,16 @@ values before accumulation or clipping.
 
 ## Validate an observation
 
-Before interpreting or retaining an observation, confirm that:
+Check the status, units, selection and alignment before interpreting a
+result. A successful diagnostic returns `status: observation`. Check the
+documented meaning of any `null` value. For example, one value has a
+population variance of zero and no sample variance.
 
-- the operation returned `status: observation`, not a policy verdict;
-- both sides used the same array-selection, reshape, projection, and dtype
-  rules;
-- all reported values are finite and the documented population or sample
-  convention matches the investigation;
-- the exact input or its content digest can be recovered; and
-- rerunning the operation over the same bytes produces the same JSON values.
-
-If any check fails, correct the input preparation or investigation record and
-recompute the observation. Do not compensate by changing evidence, policy, or
-a signed receipt.
+Retain the original arrays or a digest and a location from which you can
+recover them. Repeat the measurement with the same method and numerical
+environment. If the JSON changes, compare input digests, versions and
+operation order before interpreting the difference. Preserve the original
+observation and any signed receipt.
 
 ## Attach an authenticated observation
 
@@ -623,7 +635,7 @@ and a new evidence transaction. Do not reinterpret an existing signed receipt.
 ## References and next steps<span id="next-step-and-upstream-references"></span>
 
 - [NumPy singular-value decomposition](https://numpy.org/doc/stable/reference/generated/numpy.linalg.svd.html)
-  documents the underlying exact SVD operation.
+  describes the underlying numerical operation.
 - [NumPy variance](https://numpy.org/doc/stable/reference/generated/numpy.var.html)
   documents population and degrees-of-freedom conventions.
 

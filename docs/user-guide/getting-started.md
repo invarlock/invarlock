@@ -48,16 +48,15 @@ must be available locally under a digest-bearing reference or exact image ID.
 The host launcher uses `--pull=never`, so evaluation never substitutes an image
 download for caller-controlled preparation.
 
-For a source checkout, choose the image that matches the worker device:
-
-First create and authenticate the exact Git source archive using the
+For a source checkout, first create and authenticate the exact Git source archive using the
 [runtime-image procedure](runtime-providers.md#build-or-obtain-the-runtime-image).
-Pass its commit, path, and digest to the build target shown below.
+Pass its commit, path and digest to the build target for your worker device.
 
 | Device | Dockerfile | Build and smoke |
 | --- | --- | --- |
 | CPU, including the matching Apple Silicon closure | `runtime/Dockerfile` | `make runtime-image && make runtime-smoke` |
 | x86_64 NVIDIA CUDA 12.6 | `runtime/Dockerfile.cuda` | `make runtime-image-cuda && make runtime-smoke-cuda` |
+| x86_64 NVIDIA CUDA 12.9 | `runtime/Dockerfile.cuda` | `make runtime-image-cuda129 && make runtime-smoke-cuda129` |
 
 The CUDA device flag only exposes a GPU to a CUDA-capable image. It does not
 add CUDA libraries to the CPU image.
@@ -69,9 +68,9 @@ run the checked-in
 The remaining sections
 explain the same transaction field by field for a real release workspace.
 
-Record the resulting `sha256:...` identity. A local image ID authenticates
-local bytes but is not a fetchable reference for another operator; use a pinned
-registry-manifest reference when the evidence must be reproduced elsewhere.
+Record the full `sha256:...` identity from the selected engine. Another
+operator cannot fetch an image by its local ID. Use a pinned repository
+manifest reference when the run must be reproduced elsewhere.
 
 ## 2. Prepare the request workspace
 
@@ -136,15 +135,17 @@ This example permits a normalized expected-continuation NLL ratio up to `1.05`:
 {"resolved_policy":{"metrics":{"normalized_nll_per_utf8_byte":{"ratio_max":1.05}}}}
 ```
 
-The verdict uses the interval upper bound, not only the point ratio. See
+The interval’s upper bound must be at most `1.05`. A point ratio of `1.02`
+with an upper bound of `1.07` fails this example policy. See
 [Set the schedule and policy](schedule-and-policy.md) before selecting a production
 threshold.
 
 ## 3. Write the run request
 
 Replace every illustrative digest with the value derived from the exact input.
-Digest fields inside HF provider settings use the exact form returned by their
-public helper; runtime-image identities always use the `sha256:` prefix.
+Use the full lowercase hex digest for the dataset. HF settings accept
+that form or a `sha256:` prefix. Runtime-image identities require the prefix.
+Quote revision IDs to preserve leading zeros.
 
 ```yaml
 format_version: invarlock/evaluation-request-v1
@@ -160,7 +161,7 @@ comparison:
         batch_size: 1
         checkpoint_tree_sha256: "1111111111111111111111111111111111111111111111111111111111111111"
         context_length: 2048
-        immutable_revision: 0123456789abcdef0123456789abcdef01234567
+        immutable_revision: "0123456789abcdef0123456789abcdef01234567"
         max_output_tokens: 64
         offline: true
         seed: 7
@@ -207,7 +208,11 @@ embed private-key bytes.
 
 ## 4. Evaluate through OCI
 
-From the directory containing `release-check/`, run:
+Run the command below from the directory containing `release-check/`.
+The example uses two CUDA devices and separate images. For one CPU image,
+replace the four image options with `--runtime-image sha256:IMAGE_ID`
+and `--runtime-image-digest sha256:IMAGE_ID` using the same full local ID.
+Omit both device options to use the CPU default.
 
 ```bash
 invarlock evaluate release-check/request.yaml \

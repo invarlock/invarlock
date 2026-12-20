@@ -120,9 +120,9 @@ evaluation = evaluate_request_file(
                 None,
                 explicit={
                     "container_engine": "docker",
-                    "baseline_runtime_image": "registry.example/baseline:local",
+                    "baseline_runtime_image": "registry.example/baseline@sha256:" + "1" * 64,
                     "baseline_runtime_image_digest": "sha256:" + "1" * 64,
-                    "subject_runtime_image": "registry.example/subject:local",
+                    "subject_runtime_image": "registry.example/subject@sha256:" + "2" * 64,
                     "subject_runtime_image_digest": "sha256:" + "2" * 64,
                 },
                 environment=dict(os.environ),
@@ -177,8 +177,10 @@ if not receipt_check.statement["verdict"]["ok"]:
 
 Replace the illustrative anchors with independently approved values. Before a
 run, inspect both selected images with Docker or Podman and supply those exact
-local identities in `runtime_image_digests`; the executor cannot provide its own
-trust inputs. This example is for native deterministic evidence.
+identities in `runtime_image_digests`. For these repository references,
+use the matching manifest digests from the engine’s `RepoDigests`. For a
+local build, use its full image ID as both the reference and the digest.
+This example assumes native deterministic evidence without GGUF.
 
 The result types are:
 
@@ -187,7 +189,7 @@ The result types are:
 | `EvaluationPreflightResult` | `execution_mode`, `output`, input digests, providers, checks, `as_json()` |
 | `EvaluationTransactionResult` | `evidence_path`, `comparison_id`, `pack_manifest_digest`, optional `policy_verdict`, `as_json()` |
 | `EvidenceVerification` | `evidence_path`, `payload`, `receipt_path`, `summary`, `as_json()` |
-| `EvidenceReportV2` | `text`, `kind`, `pack_manifest_digest`, `requested_outputs`, `written_outputs`, `failed_output`, `errors`, `as_json()` |
+| `EvidenceReportV2` | `text`, `insights`, `kind`, `pack_manifest_digest`, `requested_outputs`, `written_outputs`, `failed_output`, `errors`, `as_json()` |
 | `CapturedEvaluationPreflightResult` | `requested_authentication`, run/policy/request digests, record/scope counts, required/allowed draws, `output`, `checks`, `as_json()` |
 | `CapturedEvaluationTransactionResult` | `evidence_path`, `comparison_id`, run/policy/request/manifest digests, `authentication`, `policy_verdict`, `as_json()` |
 | `ReceiptVerification` | `ok`, `signed`, `statement`, `verifier_fingerprint`, `errors` |
@@ -385,10 +387,10 @@ is dispatched after loading and returns the corresponding union.
 For captured calls, omit native runtime/executor/registry/scorer keywords entirely,
 including explicit `None`. Frozen-answer v3 requests use the CLI judge workflow;
 these request-loader annotations do not include v3. `render_evidence` additionally
-accepts judge evidence and evidence sets; `case_ids` selects up to 50 retained
-judge cases and is rejected for native or captured deterministic packs.
-Omission and explicit null preserve their distinct
-native validation semantics; do not forward a bag of unrelated keyword defaults.
+accepts judge evidence and evidence sets. Across all four families, pass
+up to 50 unique retained IDs in `case_ids`. Unknown or repeated IDs raise
+`EvidenceReportError`. Selection changes the displayed cases. The full
+`insights` export and recorded decision stay the same.
 
 Captured `verify_evidence` uses `policy_path`, `expected_baseline_run`,
 `expected_subject_run`, `expected_request_digest`, `expected_signer`,
@@ -814,7 +816,9 @@ request digest. The request digest is required for GGUF evidence. It verifies th
 signature and embedded public-key fingerprint, then compares every statement
 binding with those caller-owned values and the supplied pack manifest.
 
-The function returns `ReceiptVerification`; check `ok` before using `statement`.
+The function returns `ReceiptVerification`. Check `ok` before reading the
+statement, then check `statement["verdict"]["ok"]` separately. A valid
+signature can authenticate a rejection.
 `signed` reports whether a signed envelope was present, while `errors` contains
 closed failure details. `require_signed` defaults to true and should remain true
 for evidence-pack v1 acceptance.
@@ -973,7 +977,7 @@ promise that every enum member is emitted by every public command. Accept only
 | `EvaluationPreflightError` | Execution-free request, input, runtime-availability, key, or output qualification fails | `as_json()` uses `invarlock/evaluation-preflight-v2` |
 | `EvaluationTransactionError` | Execute/import/publication cannot produce evidence | `exit_code`; `as_json()` uses `invarlock/evaluation-result-v1` |
 | `EvidenceVerificationError` | Trust input, pack replay, receipt write, or acceptance failure | `exit_code`, `payload`, and `as_json()` |
-| `EvidenceReportError` | Signature-authenticated report cannot be rendered safely | `exit_code` |
+| `EvidenceReportError` | Invalid evidence, case selection, destination or write failure | `exit_code`, optional `payload`, `written_outputs` and `failed_output` |
 | `EvidenceReceiptError` | Receipt parsing or processing cannot complete safely | Exception; ordinary authenticity mismatches remain in `ReceiptVerification.errors` |
 | `TrustInputsError` | Trust profile parsing, schema, path, or referenced-file validation fails | Message only; no verification is attempted |
 

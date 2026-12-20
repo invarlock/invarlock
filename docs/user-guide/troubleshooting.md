@@ -29,7 +29,9 @@ should not be synthesized.
 | Reporting | Invalid evidence, output collision, or failed output write | Evidence unchanged; earlier completed outputs may remain after a later write fails |
 
 Use machine-readable output for evaluation and verification. The example below
-uses native pack-v1 trust anchors; captured and judge evidence need their own
+assumes a native import request that writes `evidence/`. For a run, add
+your pinned runtime options. For GGUF, also supply `--expected-request-digest`
+to `verify`. Captured and judge evidence need their own
 [trust contracts](evidence-and-verification.md).
 
 ```bash
@@ -100,16 +102,17 @@ relative paths.
 ### Run-mode JSONL preparation fails
 
 Run mode authenticates the exact JSONL source before deriving the canonical
-schedule. Check that:
+schedule. Check the source and the selection separately.
 
-- `comparison.dataset.sha256` is the bare lowercase SHA-256 of the source bytes;
-- the file contains one nonempty JSON object per line and no blank lines;
-- `input_field`, `expected_output_field`, and optional `id_field` name fields
-  present on every selected record;
-- IDs are unique when `id_field` is supplied;
-- `limit`, when present, selects an available exact prefix; and
-- the source file and its parent path are regular, root-confined, and unchanged
-  during the read.
+- Compare `comparison.dataset.sha256` with the bare lowercase SHA-256 of
+  the entire source file.
+- Keep the source and prepared schedule each within 16 MiB. Select at most
+  10,000 records. A `limit` larger than the number of source lines fails.
+- Check each selected line for one JSON object. Blank lines fail.
+- Check that `input_field`, `expected_output_field` and optional `id_field`
+  exist on every selected record. Mapped IDs must be unique.
+- Use a regular file under the request root. Avoid symbolic links and
+  changes to the file or its parent directories during the read.
 
 Without `id_field`, InvarLock derives stable IDs as
 `record/{source_index:08d}` while preserving source order.
@@ -159,10 +162,11 @@ execution.
 
 ### Runtime image digest is missing or mismatched
 
-Run mode requires independently known lowercase `sha256:` image digests and
-references embedding the corresponding digest. A shared image can be supplied
-once; cross-runtime comparisons supply the side-specific image bindings
-documented by `invarlock evaluate --help`.
+Use a pinned `repository@sha256:…` reference or a full local `sha256:…`
+image ID. A tag needs a separate repository manifest digest that the local
+engine can confirm. Pairing a tag with a local image ID fails. For a local
+build, use the same full ID for the image and digest. Set one shared image
+or use the side-specific options in `invarlock evaluate --help`.
 
 ```bash
 export INVARLOCK_RUNTIME_IMAGE=registry.example/runtime@sha256:PINNED_DIGEST
@@ -216,7 +220,7 @@ Environment switches do not simulate those controls. In particular:
 
 - `INVARLOCK_CONTAINER_EXECUTION=true` does not replace kernel-visible
   container evidence;
-- setting `INVARLOCK_ALLOW_NETWORK` makes the environment unsuitable for the
+- enabling `INVARLOCK_ALLOW_NETWORK` makes the environment unsuitable for the
   strict evidence path;
 - enabling remote code or arbitrary third-party plugins can make strict
   evaluation reject; and

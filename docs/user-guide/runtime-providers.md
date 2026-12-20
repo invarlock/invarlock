@@ -21,7 +21,8 @@ and publishes evidence for independent verification.
 For `run` mode, the core package includes the providers. Install their
 execution dependencies in the runtime image. For complete sidecars from
 another run, go directly to [Import provider evidence](#import-provider-evidence).
-The named provider must be built in or explicitly allowed and available.
+Use the matching installed core wheel. Strict execution disables third-party
+provider discovery.
 
 | Artifact and provider | Preparation |
 | --- | --- |
@@ -76,8 +77,9 @@ Provider conformance and evidence verification answer different questions:
 - an evaluation authenticates one concrete artifact and execution record; and
 - `invarlock verify` replays one concrete bundle under independent anchors.
 
-A conformance pass is therefore a prerequisite, not evidence that a model or
-engine ran successfully.
+A conformance pass tells you the provider is discoverable and implements
+the expected interface. Run a signed canary to check a model on its target
+runtime.
 
 ### Prepare the qualification host<span id="qualification-host-environment"></span>
 
@@ -143,9 +145,9 @@ group uses the generated `runtime/wheels` directory. The public package has no
 full inference extra; use the maintained image or this source-bound setup.
 
 Strict run mode expects locally materialized safetensors and tokenizer files.
-It binds the immutable revision or checkpoint-tree digest, tokenizer metadata
-digest, deterministic scalar settings, backend and device facts, and the outer
-runtime image digest.
+Pin the checkpoint tree and tokenizer metadata, even when you also record
+an immutable upstream revision. The receipt binds the execution settings,
+backend, device and outer runtime image digest.
 
 ### Prepare local material
 
@@ -167,7 +169,7 @@ runtime:
     batch_size: 1
     checkpoint_tree_sha256: PINNED_64_HEX_DIGEST
     context_length: 2048
-    immutable_revision: 0123456789abcdef0123456789abcdef01234567
+    immutable_revision: "0123456789abcdef0123456789abcdef01234567"
     max_output_tokens: 64
     offline: true
     seed: 0
@@ -228,8 +230,9 @@ a stable contract fail closed.
 
 ### Build or obtain the runtime image
 
-The repository maintains separate CPU and x86_64 CUDA images. Both include the
-core wheel plus a provider-matched pinned Hugging Face runtime closure:
+Create the source archive once. Run only the build and smoke commands for
+your target. The CPU and x86_64 CUDA images include the core wheel and
+pinned Hugging Face dependencies.
 
 ```bash
 SOURCE_COMMIT="$(git rev-parse HEAD)"
@@ -261,9 +264,10 @@ RUNTIME_SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)" \
 make runtime-smoke-cuda
 ```
 
-The CPU target uses `runtime/Dockerfile`; the NVIDIA CUDA 12.6 target uses
-`runtime/Dockerfile.cuda`. A CUDA device flag only exposes a GPU to a
-CUDA-capable image.
+The CPU target uses `runtime/Dockerfile`. Both CUDA profiles use
+`runtime/Dockerfile.cuda`. The commands above select CUDA 12.6. For 12.9,
+substitute `runtime-image-cuda129` and `runtime-smoke-cuda129` and use a new
+build statement path, such as `artifacts/runtime-build/cuda129.json`.
 
 Each build statement records the authenticated source identity, Dockerfile
 digest, normalized build arguments, requested platform and base image, and
@@ -303,15 +307,17 @@ IMAGE="$(docker image inspect --format '{{.Id}}' "$IMAGE_TAG")"
 DIGEST="$IMAGE"
 ```
 
-For the local CUDA image, use
-`IMAGE_TAG=invarlock-runtime:hf-cuda-local` and an explicit device such as
-`export QUALIFICATION_DEVICE=cuda:0`. For a portable registry image, set
+For CUDA 12.6, set `IMAGE_TAG=invarlock-runtime:hf-cuda-local` before
+inspection. For CUDA 12.9, use `IMAGE_TAG=invarlock-runtime:hf-cuda129-local`.
+Set an explicit device such as `export QUALIFICATION_DEVICE=cuda:0`.
+For a portable registry image, set
 `IMAGE=registry.example/invarlock-runtime@sha256:PINNED_DIGEST` and
 `DIGEST="${IMAGE##*@}"`. Keep the selected `IMAGE`, `DIGEST`, and
 `QUALIFICATION_DEVICE` unchanged through all three qualification stages.
 
-Invoke `evaluate` on the host with the pinned image and device. The CLI creates
-the closed Docker or Podman boundary and re-enters the transaction inside it:
+Invoke `evaluate` on the host with the pinned image and device. The host
+starts a separate Docker or Podman worker for each side. This example uses
+two CUDA devices and two pinned images.
 
 ```bash
 invarlock evaluate request.yaml \
@@ -476,6 +482,14 @@ filename beneath the caller-authorized content store, opens it without following
 links, and verifies file identity, length, digest, image format, frame count,
 dimensions, and aggregate media limits before local inference.
 
+| Scope | Limit |
+| --- | --- |
+| One image | Single-frame JPEG, PNG or WebP, up to 64 MiB and 50,000,000 pixels |
+| All unique image IDs in the selected schedule | Up to 2,048 IDs, 512 MiB and 2,000,000,000 decoded pixels |
+
+Repeated uses of an ID count once and must agree on media type, length
+and digest.
+
 Set the content resources outside `request.yaml` because they authorize host
 material rather than express comparison intent:
 
@@ -507,10 +521,10 @@ the decoded exact-match output. For a newly qualified model family, render a
 frozen record from the exact offline processor snapshot before GPU allocation and
 confirm the template is deterministic and binds exactly one image placeholder.
 
-Build the provider image from the exact digest of the canonical CUDA image and
-qualify it through `evaluate`, `verify`, and `report` on the target GPU. The
-[runtime provider guide](https://github.com/invarlock/invarlock/blob/main/docs/reference/runtime-providers.md)
-contains the build, content-contract, and qualification commands.
+Build `runtime/Dockerfile.hf-vision-text` on the CUDA 12.6 image. Supply
+its exact repository manifest reference as `RUNTIME_BASE_IMAGE`. The
+[vision-text example](https://github.com/invarlock/invarlock/blob/main/examples/integrations/hf-vision-text/README.md)
+builds this layer and runs `evaluate`, `verify` and `report` on the target GPU.
 
 ## GGUF and `llama.cpp`
 
@@ -544,7 +558,7 @@ from invarlock.runtime_providers.llama_cpp_session import LlamaCppRuntimeBinding
 
 bindings = LlamaCppRuntimeBindings(
     gguf_path=Path("model.gguf"),
-    executable_path=Path("llama-cli"),
+    executable_path=Path("llama-completion"),
     source_archive_path=Path("llama.cpp-source.tar"),
 )
 spec = LlamaCppProvider().inspect_runtime_spec(
@@ -562,12 +576,15 @@ print(spec.model_id)
 print(spec.settings)
 ```
 
-Use those exact values for the request side with `provider: llama_cpp`. At
-evaluation time, map the same pinned files through caller-owned resources:
+Use those exact values for the request side with `provider: llama_cpp`.
+Set the worker CPU ceiling to match the resources you intend to allocate.
+The example’s 16 threads do not raise the default four-CPU ceiling. Pass
+`--runtime-cpus 16` if the host can provide 16 CPUs per worker. Map the same
+pinned files through caller-owned resources.
 
 ```bash
 export INVARLOCK_GGUF_RESOURCE_ROOT=/pinned/gguf-runtime
-export INVARLOCK_GGUF_BACKEND_EXECUTABLE=bin/llama-cli
+export INVARLOCK_GGUF_BACKEND_EXECUTABLE=bin/llama-completion
 export INVARLOCK_GGUF_BACKEND_SOURCE=source/llama.cpp-source.tar
 export INVARLOCK_RUNTIME_IMAGE='registry.example/invarlock-gguf@sha256:PINNED_DIGEST'
 export INVARLOCK_RUNTIME_IMAGE_DIGEST='sha256:PINNED_DIGEST'
@@ -643,10 +660,10 @@ CUDA, or accelerator targets.
 ## Import provider evidence
 
 Import mode is appropriate when execution occurs outside the core transaction
-but the evaluation environment can supply the complete provider contract. It requires, for
-both sides, the artifact identity, provider receipt, scoring observation,
-runtime-side report, runtime manifest, runtime configuration, schedule, and
-paired-record file.
+but the evaluation environment can supply the complete provider contract.
+Supply one shared schedule and one paired-record file. For each side, supply
+the artifact identity, provider receipt, scoring observation, runtime-side
+report, runtime manifest and runtime configuration.
 
 Import is not a generic endpoint adapter and does not accept a score summary.
 The installed provider must reproduce the artifact identity from request
@@ -768,9 +785,9 @@ runtime-image identities, evidence signer, and verifier signer.
 
 | Symptom | First check |
 | --- | --- |
-| Provider is not discovered | Install the matching optional backend dependencies and run its conformance command in the same environment as `invarlock`. |
+| Provider is not discovered | Check the installed core wheel and its entry points in the same interpreter as `invarlock`. Run provider conformance before testing model execution. |
 | Artifact identity mismatch | Re-run inspection over the exact artifact; look for changed files, metadata, tokenizer material, or request settings. |
-| Backend digest mismatch | Confirm the executable, source archive, or runner came from the pinned runtime root. |
+| Backend digest mismatch | Check the GGUF executable and source archive under the resource root or the TensorRT-LLM runner in the pinned image. |
 | Runtime image mismatch | Resolve the image reference to an immutable digest and make the reference and separate digest agree. |
 | Device or compute-capability mismatch | Rebuild or select an engine for the actual accelerator and repeat controlled inspection. |
 | Records are missing or reordered | Fix the provider execution; do not patch paired records or the comparison report. |

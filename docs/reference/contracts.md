@@ -181,11 +181,15 @@ rejected rather than ignored.
 
 ## Independent trust-input profile
 
-`invarlock/trust-inputs-v1` is the portable caller-owned input to independent
-verification. It contains the policy path, baseline and subject artifact
+For native deterministic evidence, the verifier can supply a
+`invarlock/trust-inputs-v1` profile of at most 256 KiB. It contains the
+policy path, baseline and subject artifact
 digests, schedule digest, both runtime digests, evidence-signer fingerprint,
 verifier identity, verifier signing-key path, and installed-scorer
-authorization. The object and all nested objects are closed.
+authorization. Include `anchors.request_digest` if either side uses
+`llama_cpp`. It is optional for other native providers. Captured deterministic
+evidence uses `invarlock/trust-inputs-v2` and always requires the request
+digest and both run digests.
 
 Policy and key paths are safe relative paths resolved from the profile's
 directory. Absolute paths, traversal, symlinks, duplicate JSON members,
@@ -195,7 +199,7 @@ digest in its signed receipt. The profile never contains private-key bytes.
 
 ## Evaluation request fields
 
-The request root contains four required fields and one optional field:
+A native v1 request requires four fields. Only `observations` is optional.
 
 | Field | Type | Required value or role |
 | --- | --- | --- |
@@ -331,7 +335,7 @@ comparison:
     runtime:
       provider: hf_transformers
       settings:
-        immutable_revision: 0123456789abcdef0123456789abcdef01234567
+        immutable_revision: "0123456789abcdef0123456789abcdef01234567"
         checkpoint_tree_sha256: "1111111111111111111111111111111111111111111111111111111111111111"
         tokenizer_metadata_sha256: "3333333333333333333333333333333333333333333333333333333333333333"
         batch_size: 1
@@ -385,8 +389,9 @@ require it.
 For run mode, the transaction verifies the JSONL digest, preserves source
 order, maps the declared top-level text fields, selects the exact prefix named
 by `limit`, derives stable IDs or deterministic position IDs, and builds the
-canonical schedule. Blank lines, invalid JSON objects, missing mapped text,
-duplicate IDs, digest mismatch, or a limit larger than the source fail closed.
+canonical schedule. A digest mismatch anywhere in the file or a limit larger
+than the source stops preparation. Only selected lines are parsed. Each must
+be a JSON object with the mapped fields and a unique record ID after mapping.
 
 ### Import request
 
@@ -440,6 +445,7 @@ These are native v1 request limits. Captured comparisons use the separate
 | --- | --- |
 | Request YAML | At most 1 MiB, 64 nested levels, and 10,000 syntax nodes |
 | Policy input | At most 4 MiB |
+| Observation payload | At most 1 MiB of canonical JSON per attachment, up to 64 attachments |
 | Other request input | At most 64 MiB per file |
 | Local JSONL source or schedule bytes | At most 16 MiB and 1 to 10,000 selected records |
 | References | Relative, root-confined, forward-slash paths; no links, traversal, URLs, drive prefixes, or empty components |
@@ -492,9 +498,9 @@ Nested provider-receipt groups are closed:
 | Group | Fields |
 | --- | --- |
 | `plugin` | provider name, distribution, distribution version, provider ABI |
-| `backend` | name, version, and at least one source, binary, or build SHA-256 |
+| `backend` | `name`, `version`, `source_sha256`, `binary_sha256`, `build_sha256`. Include all three digest fields with at least one non-null digest |
 | `execution_settings` | seed, context length, batch size, output limit, timeout, network permission |
-| `device` | kind, name, optional compute capability, driver, and CUDA runtime |
+| `device` | `device_kind`, `device_name`, `compute_capability`, `driver_version`, `cuda_runtime_version`. The last three fields must be present but may be null |
 | `capabilities` | the complete capability object above |
 | `artifact_identity` | one exact HF, GGUF, or TensorRT-LLM identity variant |
 
@@ -560,12 +566,13 @@ Ed25519 is specified by [RFC 8032](https://www.rfc-editor.org/info/rfc8032/).
 
 ```text
 input/runtime bytes -> typed identity or material digest
-provider observation + receipt + runtime manifest -> side report
+artifact identity + schedule + provider observation -> side report
+side report + configuration + identity + observation + receipt -> runtime manifest
 schedule + both observations -> paired records -> comparison report
 all payload bytes -> checksums.sha256
 payload references + checksum-file digest -> manifest.json
 canonical manifest bytes -> Ed25519 evidence signature
-manifest digest + independent anchors (+ GGUF request digest) + verdict -> verifier-signed receipt
+manifest digest + independent anchors + verdict -> verifier-signed receipt
 ```
 
 A later layer authenticates references to earlier layers; it does not replace

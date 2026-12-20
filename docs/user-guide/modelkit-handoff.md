@@ -88,7 +88,9 @@ independent trust decision.
 
 Create `recipient.json` using the closed
 [recipient schema](https://github.com/invarlock/invarlock/blob/main/examples/integrations/modelkit-handoff/recipient.schema.json).
-Paths are relative to that file. Its fields are:
+Relative paths resolve from the directory containing `recipient.json`.
+For each side, set `blobs` to the directory containing the hex-named files
+and `candidate` to the unpacked directory the consumer will load.
 
 | Field | Recipient input |
 | --- | --- |
@@ -152,7 +154,7 @@ candidate directories again before returning.
 
 | Exit | Meaning |
 | --- | --- |
-| `0` | Package and content checks, technical replay, and current recipient acceptance all passed |
+| `0` | `accepted` is true. Package and content checks, technical replay and current recipient acceptance all passed |
 | `1` | Authentic bound material was rejected by technical or current recipient policy |
 | `2` | Inputs were invalid, unsupported, altered, incomplete, unauthenticated, or inconsistently bound |
 
@@ -160,10 +162,18 @@ An expired or revoked acceptance may fail while the historical technical result
 still passes. Preserve both results and apply the recipient's delivery and
 deployment controls after the package and evidence checks.
 
-Default limits are 2 MiB per JSON document, 160 GiB per stored blob, decompressed
-archive and model contents, and 200,000 archive members or candidate entries.
-The optional keys are `max_json_bytes`, `max_blob_bytes`, `max_archive_bytes`,
-`max_model_bytes`, and `max_members`. Choose smaller limits for smaller models.
+The verifier reads `recipient.json` with a fixed 2 MiB limit before applying
+the optional `limits` object. Use positive integers for these settings.
+
+| Setting | Default | Applies to |
+| --- | --- | --- |
+| `max_json_bytes` | 2 MiB | Each manifest or configuration blob |
+| `max_blob_bytes` | 160 GiB | Stored model layer |
+| `max_archive_bytes` | 160 GiB | Decompressed tar archive |
+| `max_model_bytes` | 160 GiB | Total file bytes in one model |
+| `max_members` | 200,000 | Archive members or candidate directory entries |
+
+Set byte limits in bytes. Choose smaller limits for smaller models.
 Archive and model bytes are streamed, but verification needs temporary disk space
 for the stored layer, decompressed archive, and extracted model. Large models also
 require repeated content reads. Apply an outer execution deadline and disk quota
@@ -230,7 +240,8 @@ and acceptance binding, and confirms that the repack has different package
 identities but the same model identities. It rejects a changed candidate,
 missing package blob, altered evidence, wrong runtime anchor and revoked signer.
 It then checks acceptance again and loads the exact unpacked subject for up to
-eight generated tokens by default. The Docker or Podman smoke uses CPU execution,
+eight generated tokens by default. Set `--tokens` to an integer from 1 to 32.
+The Docker or Podman smoke uses CPU execution,
 no network, a non-root user, a read-only model mount, and explicit resource limits.
 
 `result.json` records the package digests, individual acceptance decisions and

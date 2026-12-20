@@ -73,7 +73,7 @@ comparison:
         batch_size: 1
         checkpoint_tree_sha256: "1111111111111111111111111111111111111111111111111111111111111111"
         context_length: 2048
-        immutable_revision: 0123456789abcdef0123456789abcdef01234567
+        immutable_revision: "0123456789abcdef0123456789abcdef01234567"
         max_output_tokens: 64
         offline: true
         seed: 7
@@ -115,9 +115,9 @@ output:
   evidence: evidence/release-001
 ```
 
-The digest values are illustrative. HF provider-setting digests are bare
-lowercase 64-character values. Replace them with values derived from the exact
-artifacts and tokenizer contracts before evaluation.
+Replace the example digests with values derived from the exact files. HF
+provider settings accept 64 lowercase hexadecimal characters with or without
+`sha256:`. The dataset digest must omit the prefix.
 
 ### Dataset for a run<span id="run-mode-dataset-object"></span>
 
@@ -132,23 +132,26 @@ artifacts and tokenizer contracts before evaluation.
 | `expected_output_field` | Yes | Distinct top-level text field mapped to `expected_output` |
 | `id_field` | No | Distinct top-level text field mapped to stable `record_id` |
 | `content_role` | With any content field | Canonical role assigned to the content part; vision-text uses `image` |
-| `content_id_field` | No | Top-level content identifier mapped to a content-addressed input part |
-| `content_sha256_field` | With any content field | Bare lowercase SHA-256 of the content bytes |
-| `content_byte_length_field` | With any content field | Positive byte length of the content object |
-| `content_media_type_field` | With any content field | Canonical media type for the content object |
+| `content_id_field` | With any content field | Name of the field holding the content ID |
+| `content_sha256_field` | With any content field | Name of the field holding the bare lowercase SHA-256 of the content bytes |
+| `content_byte_length_field` | With any content field | Name of the field holding the positive byte length |
+| `content_media_type_field` | With any content field | Name of the field holding the canonical media type |
 | `limit` | No | Exact prefix length, from 1 through 10,000 |
 
-The transaction verifies `sha256` before parsing. It reads one JSON object per
-line, preserves source order, selects the exact prefix when `limit` is present,
-and derives each `input_sha256`. Without `id_field`, record IDs are
+InvarLock checks the size and digest of the entire source before parsing
+only the selected lines in order. The source and canonical schedule each
+have a 16 MiB limit. Select at most 10,000 records. With `limit: 400`, the
+file must contain at least 400 lines. Even edits after line 400 change the
+source digest. InvarLock derives `input_sha256` for each selected record.
+Without `id_field`, record IDs are
 `record/00000000`, `record/00000001`, and so on. The resulting canonical
 schedule identity binds the source digest, name, fixed config
 `evaluation-records-jsonl-v1`, split, order, and selected records. The normalized
 request separately preserves the exact source path, digest, field mapping, and
 limit; both objects are bound into the evidence.
 
-Blank lines, non-object rows, missing or non-text mapped fields, duplicate IDs,
-digest mismatch, and a requested limit larger than the file fail closed. Fields
+In the selected lines, blank lines, non-object rows, missing fields,
+invalid field types and duplicate record IDs cause an error. Fields
 not named by the mapping may remain in the source, but they are not copied into
 the schedule.
 
@@ -159,8 +162,7 @@ part. The content part carries the declared role, content ID, media type, byte
 length, and SHA-256. The schedule contains no host path or URI. The selected
 provider resolves content IDs inside its separately authorized content store
 and authenticates the bytes before use. `vision_text_generation` requires role
-`image`; another canonical future task may declare its own role through its
-provider contract.
+`image`. The text tasks reject content mappings.
 
 ## Task and structured inputs<span id="task-and-structured-input-contract"></span>
 
@@ -357,8 +359,9 @@ computes both arithmetic means, the subject-minus-baseline percentage-point
 delta, the deterministic paired schedule-resampling interval, and the verdict.
 
 Strict evaluation and verification require an explicitly authorized scorer.
-The CLI discovers the exact installed entry point only when
-`--allow-installed-scorers` is supplied to each transaction. The Python API
+Authorize the installed entry point separately for evaluation and verification
+with `--allow-installed-scorers` or `INVARLOCK_ALLOW_INSTALLED_SCORERS=1`.
+The Python API
 accepts an explicit `ScorerExtensionRegistry` containing an installed or
 caller-injected scorer.
 The scorer ID, version, descriptor digest, configuration digest, task, input

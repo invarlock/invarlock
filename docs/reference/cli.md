@@ -68,8 +68,8 @@ qualification](evaluator-qualification.md).
 
 | Form | Result |
 | --- | --- |
-| `invarlock` | Show help; no transaction runs |
-| `invarlock --help` | Show the three transactions and exit |
+| `invarlock` | Show help and exit `2` without running a transaction |
+| `invarlock --help` | Show the three transactions and exit `0` |
 | `invarlock --version` | Print `InvarLock <installed-version>` and exit |
 | `invarlock COMMAND --help` | Show the exact arguments and options for one transaction |
 
@@ -78,6 +78,9 @@ also applies the process security defaults used by every transaction before a
 command implementation imports a runtime backend.
 
 ## `evaluate`
+
+For a native run or import, use this form. See [captured evaluation controls](#captured-evaluation-controls)
+for the setup actions, path overrides and unsigned local mode.
 
 ```text
 invarlock evaluate REQUEST \
@@ -100,7 +103,7 @@ invarlock evaluate REQUEST \
   [--runtime-cpus DECIMAL] \
   [--runtime-memory-mib INTEGER] \
   [--runtime-user UID:GID] \
-  [--preflight] \
+  [--preflight | --fail-on-policy] \
   [--json]
 ```
 
@@ -152,12 +155,12 @@ publishes the evidence directory. Import requests do not launch workers.
 | `--signing-key PATH` | For signed publication; native run/import requires it | `INVARLOCK_SIGNING_KEY` | Ed25519 evidence-signing private-key file; captured and frozen-answer judge requests permit explicit `--unsigned` |
 | `--allow-installed-scorers` | Only for a separately installed scorer | `INVARLOCK_ALLOW_INSTALLED_SCORERS` | Authorize loading and executing the exact installed scorer bound by the request and policy |
 | `--runtime-profile FILE` | No | None | Explicit closed JSON runtime settings for run requests; maximum 16 KiB |
-| `--runtime-image IMAGE` | Run mode from host | `INVARLOCK_RUNTIME_IMAGE` | Local OCI image reference; must contain a digest or be paired with the digest option |
+| `--runtime-image IMAGE` | Host run unless both sides supply images | `INVARLOCK_RUNTIME_IMAGE` | Local OCI image reference with an embedded or separately supplied digest |
 | `--runtime-image-digest DIGEST` | When not embedded in image; recommended explicitly | `INVARLOCK_RUNTIME_IMAGE_DIGEST` | Pinned lowercase OCI `sha256:...` identity |
 | `--baseline-runtime-image IMAGE` | No | `INVARLOCK_BASELINE_RUNTIME_IMAGE` | Baseline image override; otherwise the common image is used |
-| `--baseline-runtime-image-digest DIGEST` | No | `INVARLOCK_BASELINE_RUNTIME_IMAGE_DIGEST` | Baseline image-digest override; otherwise the embedded or common digest is used |
+| `--baseline-runtime-image-digest DIGEST` | No | `INVARLOCK_BASELINE_RUNTIME_IMAGE_DIGEST` | Baseline digest override. An explicit common digest must agree with an embedded digest unless overridden |
 | `--subject-runtime-image IMAGE` | No | `INVARLOCK_SUBJECT_RUNTIME_IMAGE` | Subject image override; otherwise the common image is used |
-| `--subject-runtime-image-digest DIGEST` | No | `INVARLOCK_SUBJECT_RUNTIME_IMAGE_DIGEST` | Subject image-digest override; otherwise the embedded or common digest is used |
+| `--subject-runtime-image-digest DIGEST` | No | `INVARLOCK_SUBJECT_RUNTIME_IMAGE_DIGEST` | Subject digest override. The same precedence applies as for the baseline |
 | `--container-engine ENGINE` | No | `INVARLOCK_CONTAINER_ENGINE` | `docker` or `podman`; defaults to `docker` |
 | `--runtime-device DEVICE` | No | `INVARLOCK_RUNTIME_DEVICE` | Shared device: `cpu`, `cuda`, or `cuda:<index>`; defaults to `cpu` |
 | `--baseline-runtime-device DEVICE` | No | `INVARLOCK_BASELINE_RUNTIME_DEVICE` | Baseline override |
@@ -168,6 +171,7 @@ publishes the evidence directory. Import requests do not launch workers.
 | `--runtime-cpus DECIMAL` | No | `INVARLOCK_RUNTIME_CPUS` | Per-worker CPU ceiling; defaults to `4` and accepts up to three decimal places |
 | `--runtime-memory-mib INTEGER` | No | `INVARLOCK_RUNTIME_MEMORY_MIB` | Per-worker memory ceiling in MiB; defaults to `65536` |
 | `--runtime-user UID:GID` | No | `INVARLOCK_RUNTIME_USER` | Numeric non-root worker identity; defaults to `65532:65532` |
+| `--fail-on-policy` | No | None | Return a nonzero status after publication if the recorded decision fails or is unavailable. Incompatible with setup and preflight. |
 | `--preflight` | No | None | Perform the selected workflow's execution-free validation; native requests emit `invarlock/evaluation-preflight-v2` |
 | `--json` | No | None | Emit the selected workflow's versioned status JSON, described below |
 
@@ -238,8 +242,9 @@ Deterministic captured preflight emits `invarlock/evaluation-preflight-v3`; capt
 emits `invarlock/evaluation-result-v2`. The
 [captured-results guide](../user-guide/captured-results.md) gives the request,
 complete trust profile, and output fields. `--fail-on-policy` applies after either
-native or captured publication, retaining its success JSON: passing decisions
-exit `0`, adverse decisions exit `7`, and unknown/unavailable decisions exit `2`.
+native or captured publication. The success JSON still describes publication.
+The gate exits `0` for `pass`, `7` for `fail`, `regression` or
+`insufficient_evidence`, and `2` for an unavailable or unknown decision.
 It cannot be combined with preflight or setup actions.
 
 ### Reusable runtime profiles
@@ -395,9 +400,10 @@ invarlock verify EVIDENCE \
   [--json]
 ```
 
-Native exact-match/NLL and deterministic-extension evidence uses one closed
-`invarlock/trust-inputs-v1` object. Native judge evidence instead requires the
-[judge recipient policy](judge-measurements.md#replay-authentication-and-acceptance):
+For native exact match, normalized NLL or a deterministic extension, use
+this `invarlock/trust-inputs-v1` profile. Replace every `sha256:...` with
+an independently approved digest. For native judge evidence, use the
+[judge recipient policy](judge-measurements.md#replay-authentication-and-acceptance).
 
 ```json
 {
@@ -537,8 +543,11 @@ invarlock report EVIDENCE --package DIR --review-context FILE [--retained-receip
 For native and captured directory packs, `report` checks the closed inventory,
 checksums, reference digests, canonical JSON and embedded signature when signed,
 then renders `reports/evaluation.report.json` without a full comparison replay.
-Judge and evidence-set reports replay their retained judge measurements under
-their own contracts. Individual rendering does not perform recipient acceptance; package mode can authenticate a retained receipt snapshot with independent expectations.
+Judge and evidence-set reports replay the retained judge measurements and
+show whether a judge signature is present. Use `verify` to authenticate
+that signature against the recipient's policy. Rendering an individual
+report does not perform recipient acceptance. Package mode can authenticate
+a retained receipt snapshot against independent expectations.
 
 The default text view, HTML and Markdown include [case changes and resource
 comparisons](reports.md#investigate-the-observed-change) when the evidence
@@ -557,13 +566,13 @@ out of the case index.
 | `EVIDENCE` | Yes | Existing readable evidence-pack directory |
 | `--html PATH` | No | Write a new self-contained HTML report outside the pack |
 | `--markdown PATH` | No | Write Markdown outside the pack |
-| `--junit PATH` | No | Write recorded policy checks as JUnit XML outside the pack |
+| `--junit PATH` | No | Write policy checks as JUnit XML outside the pack. Advisory judge metrics appear as skipped. |
 | `--explain` | No | Show the full comparison, checks and evidence bindings |
 | `--case-id ID` | No | Inspect a retained case in any evidence family. Repeat for up to 50 unique IDs |
 | `--insights PATH` | No | Write local findings, all available case outcomes, measurements and retest IDs as JSON |
 | `--review-context PATH` | With `--package` | Read separately attributed client context |
 | `--package PATH` | With `--review-context` | Publish a new client handoff directory and ZIP |
-| `--retained-receipt PATH` | No | Attach a matching historical receipt |
+| `--retained-receipt PATH` | Optional with `--package` | Attach a matching historical receipt. Authentication also requires `--receipt-expectations`. |
 | `--include-scored-answers` | Optional with `--package` | Show short expected, baseline and candidate answers on **Changed answers**. Use only for text cleared for sharing. |
 | `--receipt-expectations PATH` | Optional with `--retained-receipt` | Authenticate the snapshot using independent family-specific expectations |
 | `--json` | No | Emit one compact machine-readable rendering result instead of the text view |
@@ -632,9 +641,11 @@ safe renderer, not a substitute for `invarlock verify`.
 
 Core text output separates operation completion, recorded policy result and
 independent verification. `evaluate` prints `Evidence created` and the recorded
-policy result. A published policy failure exits `0` unless `--fail-on-policy` requests a
-nonzero policy gate; publication does not establish recipient acceptance. Preflight shows the mode, paired record count,
-destination and number of validated checks, without execution or publication.
+policy result. Publishing a policy failure exits `0` unless you request a
+nonzero exit with `--fail-on-policy`. Publication does not establish
+recipient acceptance. Preflight shows the mode, paired record count,
+destination and number of validated checks without running models or
+publishing evidence.
 
 `verify` distinguishes an authentic policy rejection from evidence integrity or
 input failures. On policy rejection, it shows failed checks with observed and
@@ -664,14 +675,15 @@ resolution remain unchanged.
 
 ## Exit and write behavior
 
-All three commands fail closed. A nonzero exit indicates that the requested
-transaction did not succeed. Evaluation does not publish a partial destination;
-verification does not write inside the pack; and reporting does not mutate pack
-bytes. Output files and directories are no-clobber by design.
+Check the exit status and the output separately. `evaluate --fail-on-policy`
+can return `7` after publishing a complete pack. `verify` can sign a rejection
+receipt. A later report write can fail after earlier files were written.
+Verification and reporting leave the pack unchanged. All output destinations
+must be new.
 
 | Status | Public meaning |
 | --- | --- |
-| `0` | Requested transaction completed successfully |
+| `0` | The requested operation succeeded. For `verify`, the evidence met the supplied acceptance requirements. |
 | `1` | Operational write failure where the command reports one explicitly, such as an HTML output error |
 | `2` | Invalid invocation, missing trust input, request/evaluation failure, or high-level verification/report rejection |
 | `4` | Native format error, captured structural or contract error, judge or evidence-set verification failure (including mismatched shared inputs for a set) |
@@ -687,8 +699,10 @@ available.
 
 ## Automation pattern
 
-Use a fresh output name for every immutable transaction and capture JSON on a
-dedicated stream:
+This example assumes the request writes `artifacts/evidence`. Stop if
+evaluation fails so a previous run cannot supply the verification input.
+Use new filenames for both JSON results. The shell redirects each command’s
+output separately.
 
 ```bash
 invarlock evaluate request.yaml \
@@ -697,7 +711,7 @@ invarlock evaluate request.yaml \
   --runtime-image-digest sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
   --container-engine docker \
   --runtime-device cuda \
-  --json
+  --json > evaluation.json || exit "$?"
 invarlock verify artifacts/evidence \
   --policy policy/acceptance.json \
   --expected-baseline-artifact sha256:... \
@@ -709,7 +723,7 @@ invarlock verify artifacts/evidence \
   --receipt receipts/verification.json \
   --verifier-signing-key verifier.pem \
   --verifier-identity release-verifier \
-  --json
+  --json > verification.json
 ```
 
 The `aaaaaaaa...` value above is illustrative and must be replaced. Ellipses in
