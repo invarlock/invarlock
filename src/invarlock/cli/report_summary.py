@@ -212,11 +212,6 @@ def print_summary(console: Console, view: ReportView) -> None:
         line("Unsigned local evidence · Recipient verification unavailable.", bold=True)
     if view.decision_scope:
         line(view.decision_scope)
-    multiple = len(view.metrics) > 1
-    if multiple:
-        line(
-            f"{len(view.metrics)} results · {_result_counts(view)}. Scopes may overlap."
-        )
     findings = opening_findings(view)
     action = _review_action(view)
 
@@ -224,21 +219,47 @@ def print_summary(console: Console, view: ReportView) -> None:
         for value, bold in _next_step(action, findings, view.unsigned):
             line(value, bold=bold)
 
+    _results(view, console, line, comparison, next_step)
+    shown = (action, *(detail for _, detail in findings))
+    if insights := _brief_insights(view, shown):
+        console.print()
+        line("Exploratory observations · policy unchanged", bold=True)
+        for detail in insights:
+            line(detail)
+    _assurance(view, console, line, comparison)
+
+
+def _results(
+    view: ReportView,
+    console: Console,
+    line: Callable[..., None],
+    comparison: Callable[..., None],
+    next_step: Callable[[], None],
+) -> None:
+    """Show results needing review first while preserving their original numbers."""
+    multiple = len(view.metrics) > 1
+    if multiple:
+        line(
+            f"{len(view.metrics)} results · {_result_counts(view)}. Scopes may overlap."
+        )
+    if not view.metrics:
+        line(view.summary)
+        next_step()
+        return
+
     # Only elide the narrative for a single, fully described comparison.
     # Retain judge qualifications and any independent score requirements.
+    first = view.metrics[0]
     compact = (
         can_summarize_change(view)
-        and view.metrics[0].quality_floor == "absent"
-        and view.metrics[0].scores is not None
-        and view.metrics[0].scores.kind in {"accuracy", "loss"}
+        and first.quality_floor == "absent"
+        and first.scores is not None
+        and first.scores.kind in {"accuracy", "loss"}
     )
     ordered = sorted(
         enumerate(view.metrics, 1),
         key=lambda item: (not needs_review(item[1]), not item[1].required),
     )
-    if not ordered:
-        line(view.summary)
-        next_step()
     for position, (index, metric) in enumerate(ordered):
         role = "required" if metric.required else "advisory"
         kind = metric.scores.kind if metric.scores else None
@@ -293,13 +314,6 @@ def print_summary(console: Console, view: ReportView) -> None:
     # Captured multi-result narratives repeat the counts and first adverse reason.
     if _show_narrative(view, compact):
         line(view.summary)
-    shown = (action, *(detail for _, detail in findings))
-    if insights := _brief_insights(view, shown):
-        console.print()
-        line("Exploratory observations · policy unchanged", bold=True)
-        for detail in insights:
-            line(detail)
-    _assurance(view, console, line, comparison)
 
 
 def _assurance(
