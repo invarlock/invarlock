@@ -28,6 +28,47 @@ def runner_options(tmp_path):
     return RunnerOptions(tmp_path / "checkpoint", "correctness", 30)
 
 
+def test_batch_cancellation_retains_finished_calls_once_and_propagates():
+    async def exercise():
+        started = asyncio.Event()
+        saved = asyncio.Event()
+        writes = []
+
+        async def first():
+            await started.wait()
+            return "first", {"rating": "yes"}
+
+        async def pending():
+            started.set()
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                # The provider returned a result as the caller stopped the batch.
+                return "last", {"rating": "no"}
+
+        def write(trial, event):
+            writes.append((trial, event))
+            saved.set()
+
+        calls = [asyncio.create_task(first()), asyncio.create_task(pending())]
+        batch = asyncio.create_task(
+            live._retain_batch_results(
+                calls,
+                remaining=30,
+                write_result=write,
+                stopped=lambda reason: pytest.fail(f"unexpected stop: {reason}"),
+            )
+        )
+        await asyncio.wait_for(saved.wait(), timeout=5)
+        batch.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await batch
+        assert all(call.done() for call in calls)
+        assert writes == [("first", {"rating": "yes"}), ("last", {"rating": "no"})]
+
+    asyncio.run(exercise())
+
+
 def _set_attribute(value, path, replacement):
     for key in path[:-1]:
         value = value[key] if isinstance(key, int) else getattr(value, key)

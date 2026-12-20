@@ -439,6 +439,31 @@ def _collection_lock(directory_fd: int) -> Iterator[int]:
         os.close(descriptor)
 
 
+def _expected_event_config(
+    config: dict[str, Any], options: CollectionOptions
+) -> dict[str, Any]:
+    """Translate approved request settings into Inspect event fields."""
+    return {
+        "temperature": float(config["temperature"]),
+        "top_p": float(config["top_p"]),
+        "max_tokens": config["max_output_tokens"],
+        "seed": config["seed"],
+        "reasoning_effort": config["reasoning_effort"],
+        "max_retries": 0,
+        "timeout": options.request_timeout_seconds,
+        "attempt_timeout": options.request_timeout_seconds,
+        "max_connections": options.concurrency,
+        "adaptive_connections": False,
+        "num_choices": 1,
+        "internal_tools": False,
+        "parallel_tool_calls": False,
+        "reasoning_summary": "none",
+        "reasoning_history": "none",
+        "cache": False,
+        "batch": False,
+    }
+
+
 def _admission_event(
     *,
     trial_id: str,
@@ -455,25 +480,7 @@ def _admission_event(
         "input": request["messages"],
         "tools": [],
         "tool_choice": "none",
-        "config": {
-            "temperature": float(config["temperature"]),
-            "top_p": float(config["top_p"]),
-            "max_tokens": config["max_output_tokens"],
-            "seed": config["seed"],
-            "reasoning_effort": config["reasoning_effort"],
-            "max_retries": 0,
-            "timeout": options.request_timeout_seconds,
-            "attempt_timeout": options.request_timeout_seconds,
-            "max_connections": options.concurrency,
-            "adaptive_connections": False,
-            "num_choices": 1,
-            "internal_tools": False,
-            "parallel_tool_calls": False,
-            "reasoning_summary": "none",
-            "reasoning_history": "none",
-            "cache": False,
-            "batch": False,
-        },
+        "config": _expected_event_config(config, options),
         "retries": 0,
         "cache": None,
         "call": {"request": request, "response": None, "error": True},
@@ -850,15 +857,18 @@ def _check_provider_wire_call(
         _check_openai_wire_call(request, response, expected_request)
 
 
-def _wire_tokens(usage: dict[str, Any], name: str, *, optional: bool = False) -> int:
-    value = usage.get(name)
+def _token_count(
+    value: object, *, optional: bool = False, source: str = "provider"
+) -> int:
     if value is None and optional:
         return 0
     if type(value) is not int or value < 0:
-        raise InspectJudgeError(
-            "provider response token usage must use nonnegative integers"
-        )
+        raise InspectJudgeError(f"{source} token usage must use nonnegative integers")
     return value
+
+
+def _wire_tokens(usage: dict[str, Any], name: str, *, optional: bool = False) -> int:
+    return _token_count(usage.get(name), optional=optional, source="provider response")
 
 
 def _anthropic_wire_response(response: dict[str, Any]) -> dict[str, Any]:
@@ -1001,6 +1011,70 @@ def _check_wire_response(
         raise InspectJudgeError(str(exc)) from None
 
 
+def _project_usage(usage: Any, options: CollectionOptions) -> dict[str, int] | None:
+    if usage is None:
+        return None
+    input_tokens = _token_count(getattr(usage, "input_tokens", None))
+    for name in ("input_tokens_cache_read", "input_tokens_cache_write"):
+        input_tokens += _token_count(getattr(usage, name, None), optional=True)
+    output_tokens = _token_count(getattr(usage, "output_tokens", None))
+
+    total_cost = getattr(usage, "total_cost", None)
+    if total_cost is not None:
+        invalid_cost = "provider cost must be a finite nonnegative amount"
+        try:
+            cost = Decimal(str(total_cost)) * 1_000_000
+        except InvalidOperation:
+            raise InspectJudgeError(invalid_cost) from None
+        if not cost.is_finite() or cost < 0:
+            raise InspectJudgeError(invalid_cost)
+        if cost > options.cost_microusd_per_call:
+            raise InspectJudgeError(
+                "provider cost exceeded the reserved per-call amount"
+            )
+    return {"input_tokens": input_tokens, "output_tokens": output_tokens}
+
+
+def _project_event_config(
+    event: Any, config: dict[str, Any], options: CollectionOptions
+) -> dict[str, Any]:
+    event_config = getattr(event, "config", None)
+    projected_config = {
+        name: getattr(event_config, name, None)
+        for name in (
+            "temperature",
+            "top_p",
+            "max_tokens",
+            "seed",
+            "reasoning_effort",
+            "max_retries",
+            "timeout",
+            "attempt_timeout",
+            "max_connections",
+            "adaptive_connections",
+            "num_choices",
+            "internal_tools",
+            "parallel_tool_calls",
+            "reasoning_summary",
+            "reasoning_history",
+            "cache",
+            "batch",
+        )
+    }
+    expected_config = _expected_event_config(config, options)
+    if projected_config != expected_config:
+        raise InspectJudgeError("Inspect model event has changed generation settings")
+    dump_config = getattr(event_config, "model_dump", None)
+    retained_config = {
+        key: value for key, value in expected_config.items() if value is not None
+    }
+    if dump_config is not None and dump_config(exclude_none=True) != retained_config:
+        raise InspectJudgeError(
+            "Inspect model event contains hidden generation settings"
+        )
+    return projected_config
+
+
 def _project_event(
     event: Any,
     *,
@@ -1045,43 +1119,7 @@ def _project_event(
     if call_response is not None and not isinstance(call_response, dict):
         raise InspectJudgeError("Inspect provider response must be a JSON object")
     _check_provider_wire_call(call_request, call_response, expected_request)
-    usage = getattr(output, "usage", None)
-    projected_usage = None
-    if usage is not None:
-
-        def tokens(name: str, *, optional: bool = False) -> int:
-            value = getattr(usage, name, None)
-            if value is None and optional:
-                return 0
-            if type(value) is not int or value < 0:
-                raise InspectJudgeError(
-                    "provider token usage must use nonnegative integers"
-                )
-            return value
-
-        input_tokens = tokens("input_tokens")
-        input_tokens += tokens("input_tokens_cache_read", optional=True)
-        input_tokens += tokens("input_tokens_cache_write", optional=True)
-        projected_usage = {
-            "input_tokens": input_tokens,
-            "output_tokens": tokens("output_tokens"),
-        }
-        total_cost = getattr(usage, "total_cost", None)
-        if total_cost is not None:
-            try:
-                cost = Decimal(str(total_cost)) * 1_000_000
-            except InvalidOperation:
-                raise InspectJudgeError(
-                    "provider cost must be a finite nonnegative amount"
-                ) from None
-            if not cost.is_finite() or cost < 0:
-                raise InspectJudgeError(
-                    "provider cost must be a finite nonnegative amount"
-                )
-            if cost > options.cost_microusd_per_call:
-                raise InspectJudgeError(
-                    "provider cost exceeded the reserved per-call amount"
-                )
+    projected_usage = _project_usage(getattr(output, "usage", None), options)
     resolved_model = getattr(output, "model", None)
     completion = getattr(output, "completion", "")
     stop_reason = None
@@ -1116,55 +1154,7 @@ def _project_event(
         call_response = None
         completion = ""
     config = expected_request["config"]
-    event_config = getattr(event, "config", None)
-    projected_config = {
-        "temperature": getattr(event_config, "temperature", None),
-        "top_p": getattr(event_config, "top_p", None),
-        "max_tokens": getattr(event_config, "max_tokens", None),
-        "seed": getattr(event_config, "seed", None),
-        "reasoning_effort": getattr(event_config, "reasoning_effort", None),
-        "max_retries": getattr(event_config, "max_retries", None),
-        "timeout": getattr(event_config, "timeout", None),
-        "attempt_timeout": getattr(event_config, "attempt_timeout", None),
-        "max_connections": getattr(event_config, "max_connections", None),
-        "adaptive_connections": getattr(event_config, "adaptive_connections", None),
-        "num_choices": getattr(event_config, "num_choices", None),
-        "internal_tools": getattr(event_config, "internal_tools", None),
-        "parallel_tool_calls": getattr(event_config, "parallel_tool_calls", None),
-        "reasoning_summary": getattr(event_config, "reasoning_summary", None),
-        "reasoning_history": getattr(event_config, "reasoning_history", None),
-        "cache": getattr(event_config, "cache", None),
-        "batch": getattr(event_config, "batch", None),
-    }
-    expected_config = {
-        "temperature": float(config["temperature"]),
-        "top_p": float(config["top_p"]),
-        "max_tokens": config["max_output_tokens"],
-        "seed": config["seed"],
-        "reasoning_effort": config["reasoning_effort"],
-        "max_retries": 0,
-        "timeout": options.request_timeout_seconds,
-        "attempt_timeout": options.request_timeout_seconds,
-        "max_connections": options.concurrency,
-        "adaptive_connections": False,
-        "num_choices": 1,
-        "internal_tools": False,
-        "parallel_tool_calls": False,
-        "reasoning_summary": "none",
-        "reasoning_history": "none",
-        "cache": False,
-        "batch": False,
-    }
-    if projected_config != expected_config:
-        raise InspectJudgeError("Inspect model event has changed generation settings")
-    dump_config = getattr(event_config, "model_dump", None)
-    retained_config = {
-        key: value for key, value in expected_config.items() if value is not None
-    }
-    if dump_config is not None and dump_config(exclude_none=True) != retained_config:
-        raise InspectJudgeError(
-            "Inspect model event contains hidden generation settings"
-        )
+    projected_config = _project_event_config(event, config, options)
     retained_response = None
     if call_response is not None:
         _check_wire_response(
@@ -1311,6 +1301,43 @@ async def _call_one(
     )
 
 
+async def _retain_batch_results(
+    tasks: list[asyncio.Task[tuple[str, dict[str, Any]]]],
+    *,
+    remaining: float,
+    write_result: Callable[[str, dict[str, Any]], None],
+    stopped: Callable[[str], JudgeMeasurements],
+) -> JudgeMeasurements | None:
+    """Retain finished calls once, including any that finish during cancellation."""
+    persisted: set[str] = set()
+
+    def persist(trial_id: str, event: dict[str, Any]) -> None:
+        if trial_id not in persisted:
+            write_result(trial_id, event)
+            persisted.add(trial_id)
+
+    try:
+        async with asyncio.timeout(remaining):
+            for completed_task in asyncio.as_completed(tasks):
+                trial_id, event = await completed_task
+                persist(trial_id, event)
+    except TimeoutError:
+        # Build the deadline result only after draining calls below.
+        pass
+    else:
+        return None
+    finally:
+        if len(persisted) < len(tasks):
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            outcomes = await asyncio.gather(*tasks, return_exceptions=True)
+            for outcome in outcomes:
+                if isinstance(outcome, tuple):
+                    persist(*outcome)
+    return stopped("deadline")
+
+
 async def _collect_pinned(
     *,
     plan: JudgeMeasurementPlan,
@@ -1394,17 +1421,41 @@ async def _collect_pinned(
             checkpoint=checkpoint,
             frozen_inputs=rows,
         )
-        pending: deque[dict[str, Any]] = deque(
-            {
-                "trial_id": trial["trial_id"],
-                "case_id": trial["case_id"],
-                "side": trial["side"],
-                "repetition": trial["repetition"],
-                "attempt": 1,
-            }
-            for trial in checkpoint["trials"]
-            if not trial["attempts"]
+        pending = deque(
+            trial for trial in checkpoint["trials"] if not trial["attempts"]
         )
+        # State holds the validated samples and trials. Release the initial source
+        # text before dispatch and the independent replay at the end.
+        del exported, checkpoint
+        attempt = 1  # Live collection admits one attempt per trial.
+
+        def write_event(prefix: str, trial_id: str, event: dict[str, Any]) -> None:
+            state.replace_event(trial_id, event)
+            record = {"trial_id": trial_id, "attempt": attempt, "event": event}
+            write_file_no_replace(
+                _checkpoint_path(runner, prefix, trial_id, attempt),
+                canonical_payload(record),
+            )
+            check_directory()
+
+        def write_result(trial_id: str, event: dict[str, Any]) -> None:
+            check_directory()
+            write_event(_RESULT_PREFIX, trial_id, event)
+
+        async def run_item(
+            trial_id: str, request: dict[str, Any]
+        ) -> tuple[str, dict[str, Any]]:
+            check_directory()
+            event = await _call_one(
+                model,
+                request=request,
+                config=config,
+                options=options,
+                pacer=pacer,
+                check_directory=check_directory,
+            )
+            return trial_id, event
+
         completed_batches = 0
         while True:
             check_directory()
@@ -1424,116 +1475,40 @@ async def _collect_pinned(
             ):
                 return stopped("requested")
 
-            scheduled: list[tuple[dict[str, Any], dict[str, Any]]] = []
+            scheduled: list[tuple[str, dict[str, Any]]] = []
             for _ in range(admitted):
-                item = pending.popleft()
+                trial = pending.popleft()
                 check_directory()
-                row = rows[item["case_id"]]
+                trial_id = trial["trial_id"]
+                row = rows[trial["case_id"]]
                 request = _render_request(
                     plan,
                     input_text=row["input"],
-                    answer=row[item["side"]],
+                    answer=row[trial["side"]],
                     reference_text=row.get("expected"),
                 )
-                admission = {
-                    "trial_id": item["trial_id"],
-                    "attempt": item["attempt"],
-                    "event": _admission_event(
-                        trial_id=item["trial_id"],
-                        attempt=item["attempt"],
-                        request=request,
-                        options=options,
-                    ),
-                }
-                if (
-                    len(canonical_payload(admission["event"]))
-                    > MAX_RETAINED_EVENT_BYTES
-                ):
-                    raise InspectJudgeError("admission event exceeds byte allowance")
-                state.replace_event(item["trial_id"], admission["event"])
-                write_file_no_replace(
-                    _checkpoint_path(
-                        runner,
-                        _ADMISSION_PREFIX,
-                        item["trial_id"],
-                        item["attempt"],
-                    ),
-                    canonical_payload(admission),
-                )
-                check_directory()
-                scheduled.append((item, request))
-
-            async def run_item(
-                item: dict[str, Any], request: dict[str, Any]
-            ) -> tuple[dict[str, Any], dict[str, Any]]:
-                check_directory()
-                event = await _call_one(
-                    model,
+                admission = _admission_event(
+                    trial_id=trial_id,
+                    attempt=attempt,
                     request=request,
-                    config=config,
                     options=options,
-                    pacer=pacer,
-                    check_directory=check_directory,
                 )
-                return item, event
+                if len(canonical_payload(admission)) > MAX_RETAINED_EVENT_BYTES:
+                    raise InspectJudgeError("admission event exceeds byte allowance")
+                write_event(_ADMISSION_PREFIX, trial_id, admission)
+                scheduled.append((trial_id, request))
 
-            tasks: list[asyncio.Task[tuple[dict[str, Any], dict[str, Any]]]] = []
-            for item, request in scheduled:
-                tasks.append(asyncio.create_task(run_item(item, request)))
-
-            persisted: set[tuple[str, int]] = set()
-
-            def persist(
-                item: dict[str, Any],
-                event: dict[str, Any],
-                persisted_set: set[tuple[str, int]] = persisted,
-            ) -> None:
-                identity = (item["trial_id"], item["attempt"])
-                if identity in persisted_set:
-                    return
-                record = {
-                    "trial_id": item["trial_id"],
-                    "attempt": item["attempt"],
-                    "event": event,
-                }
-                check_directory()
-                state.replace_event(item["trial_id"], event)
-                write_file_no_replace(
-                    _checkpoint_path(
-                        runner,
-                        _RESULT_PREFIX,
-                        item["trial_id"],
-                        item["attempt"],
-                    ),
-                    canonical_payload(record),
-                )
-                check_directory()
-                persisted_set.add(identity)
-
-            async def drain(
-                batch_tasks: list[
-                    asyncio.Task[tuple[dict[str, Any], dict[str, Any]]]
-                ] = tasks,
-            ) -> None:
-                for pending_task in batch_tasks:
-                    if not pending_task.done():
-                        pending_task.cancel()
-                outcomes = await asyncio.gather(*batch_tasks, return_exceptions=True)
-                for outcome in outcomes:
-                    if isinstance(outcome, tuple):
-                        persist(*outcome)
-
-            try:
-                async with asyncio.timeout(remaining):
-                    for completed_task in asyncio.as_completed(tasks):
-                        item, event = await completed_task
-                        persist(item, event)
-            except TimeoutError:
-                await drain()
-                return stopped("deadline")
-            except BaseException:
-                await drain()
-                raise
+            result = await _retain_batch_results(
+                [
+                    asyncio.create_task(run_item(trial_id, request))
+                    for trial_id, request in scheduled
+                ],
+                remaining=remaining,
+                write_result=write_result,
+                stopped=stopped,
+            )
+            if result is not None:
+                return result
             completed_batches += 1
 
 

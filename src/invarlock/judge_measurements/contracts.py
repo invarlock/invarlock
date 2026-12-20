@@ -106,8 +106,10 @@ def canonical_payload(value: object) -> bytes:
     return canonical_json_bytes(value, newline=False)
 
 
-def _bounded_canonical_payload(value: object, maximum: int, label: str) -> bytes:
-    """Serialize canonically while refusing growth beyond ``maximum`` bytes."""
+def _encode_bounded_canonical(
+    value: object, maximum: int, label: str, output: bytearray | None
+) -> None:
+    """Check the byte limit as we encode, retaining chunks only when requested."""
 
     encoder = json.JSONEncoder(
         allow_nan=False,
@@ -115,17 +117,28 @@ def _bounded_canonical_payload(value: object, maximum: int, label: str) -> bytes
         separators=(",", ":"),
         sort_keys=True,
     )
-    result = bytearray()
+    size = 0
     try:
         for chunk in encoder.iterencode(value):
             encoded = chunk.encode("utf-8")
-            if len(result) + len(encoded) > maximum:
+            size += len(encoded)
+            if size > maximum:
                 _fail(f"{label} exceeds the {maximum}-byte limit")
-            result.extend(encoded)
+            if output is not None:
+                output.extend(encoded)
     except JudgeMeasurementContractError:
         raise
     except (TypeError, ValueError) as exc:
         raise JudgeMeasurementContractError(f"{label} is not canonical JSON") from exc
+
+
+def _bounded_canonical(value: object, maximum: int, label: str) -> None:
+    _encode_bounded_canonical(value, maximum, label, None)
+
+
+def _bounded_canonical_payload(value: object, maximum: int, label: str) -> bytes:
+    result = bytearray()
+    _encode_bounded_canonical(value, maximum, label, result)
     return bytes(result)
 
 
@@ -165,7 +178,7 @@ def render_judge_request(
     if reference_mode == "per_case":
         if not isinstance(reference_text, str):
             _fail("per-case judging requires a string reference")
-        _bounded_canonical_payload(
+        _bounded_canonical(
             reference_text, JUDGE_REQUEST_MAX_BYTES, "per-case judge reference"
         )
     references = [
@@ -320,10 +333,6 @@ def _validate_schema(value: dict[str, Any], kind: str) -> None:
         _fail(f"judge {kind} contract is invalid{location}: {error.message[:240]}")
 
 
-def _bounded_canonical(value: object, maximum: int, label: str) -> None:
-    _bounded_canonical_payload(value, maximum, label)
-
-
 def _precheck_plan_counts(raw: dict[str, Any]) -> None:
     sampling = raw.get("sampling")
     bindings = raw.get("answer_bindings")
@@ -469,19 +478,19 @@ def validate_measurement_plan(value: JudgeMeasurementPlan) -> None:
         if _text_sha256(reference["text"]) != reference["sha256"]:
             _fail(f"prompt reference {reference['id']!r} digest does not match")
 
-    ratings: dict[str, Any] = {}
+    rating_labels: set[str] = set()
     rating_values: set[Decimal] = set()
     for rating in raw["scale"]["ratings"]:
         label = rating["label"]
         numeric_value = Decimal(str(rating["value"]))
-        if label in ratings:
+        if label in rating_labels:
             _fail("rating labels must be unique")
         if numeric_value in rating_values:
             _fail("rating numeric values must be unique")
-        ratings[label] = rating["value"]
+        rating_labels.add(label)
         rating_values.add(numeric_value)
     for demonstration in raw["prompt"]["demonstrations"]:
-        if demonstration["rating"] not in ratings:
+        if demonstration["rating"] not in rating_labels:
             _fail("every demonstration rating must exist in the declared scale")
 
     judge = raw["judge"]
@@ -503,18 +512,13 @@ def validate_measurement_plan(value: JudgeMeasurementPlan) -> None:
     }:
         _fail("runtime prompt format is only valid for direct runtime judge plans")
 
-    case_units: dict[str, str] = {}
-    for item in raw["sampling"]["case_units"]:
-        if item["case_id"] in case_units:
-            _fail("sampling case IDs must be unique")
-        case_units[item["case_id"]] = item["unit_id"]
-
-    bindings: dict[str, dict[str, Any]] = {}
-    for binding in raw["answer_bindings"]:
-        if binding["case_id"] in bindings:
-            _fail("answer-binding case IDs must be unique")
-        bindings[binding["case_id"]] = binding
-    if set(case_units) != set(bindings):
+    case_ids = {item["case_id"] for item in raw["sampling"]["case_units"]}
+    if len(case_ids) != len(raw["sampling"]["case_units"]):
+        _fail("sampling case IDs must be unique")
+    binding_ids = {item["case_id"] for item in raw["answer_bindings"]}
+    if len(binding_ids) != len(raw["answer_bindings"]):
+        _fail("answer-binding case IDs must be unique")
+    if case_ids != binding_ids:
         _fail("sampling and answer bindings must contain the same case IDs")
 
     schedule = raw["schedule"]
@@ -527,7 +531,7 @@ def validate_measurement_plan(value: JudgeMeasurementPlan) -> None:
         _require_integer(config["seed"], "judge seed")
     if schedule.get("trial_id_scheme") != TRIAL_ID_SCHEME:
         _fail("unsupported judge trial ID scheme")
-    expected = len(case_units) * 2 * schedule["repetitions"]
+    expected = len(case_ids) * 2 * schedule["repetitions"]
     if schedule["expected_trials"] != expected:
         _fail("expected_trials must equal cases × two sides × repetitions")
     if schedule["max_attempts"] > 1 and schedule["retry_on"] != ["transport_error"]:
@@ -584,7 +588,7 @@ def _check_attempts(
     if len(attempts) > plan["schedule"]["max_attempts"]:
         _fail(f"trial {trial['trial_id']!r} exceeds its approved attempt limit")
 
-    completed: list[int] = []
+    expected_selected: int | None = None
     terminal = False
     for index, attempt in enumerate(attempts):
         if terminal:
@@ -605,7 +609,7 @@ def _check_attempts(
 
         status = attempt["status"]
         if status == "completed":
-            completed.append(attempt["attempt"])
+            expected_selected = attempt["attempt"]
             if attempt["response"] is None or attempt["error"] is not None:
                 _fail("completed judge attempts require a response and no error")
             if (
@@ -633,7 +637,6 @@ def _check_attempts(
             terminal = True
 
     selected = trial["selected_attempt"]
-    expected_selected = completed[0] if completed else None
     if selected != expected_selected:
         _fail(
             f"trial {trial['trial_id']!r} did not select the first completed response"
@@ -642,34 +645,24 @@ def _check_attempts(
     parsed = trial["parse"]
     scale = {item["label"]: item["value"] for item in plan["scale"]["ratings"]}
     if selected is not None:
-        attempt = attempts[selected - 1]
-        response = attempt["response"]
+        response = attempts[selected - 1]["response"]
         assert response is not None  # established by completed-attempt validation
         try:
             decoded = parse_json_bytes(
                 response["text"].encode("utf-8"), label="judge response"
             )
         except StrictJsonError:
-            expected_parse = {"status": "invalid", "rating": None, "value": None}
+            decoded = None
+        if (
+            isinstance(decoded, dict)
+            and set(decoded) == {"rating"}
+            and isinstance(decoded["rating"], str)
+            and decoded["rating"] in scale
+        ):
+            rating = decoded["rating"]
+            expected_parse = {"status": "ok", "rating": rating, "value": scale[rating]}
         else:
-            if (
-                isinstance(decoded, dict)
-                and set(decoded) == {"rating"}
-                and isinstance(decoded["rating"], str)
-                and decoded["rating"] in scale
-            ):
-                rating = decoded["rating"]
-                expected_parse = {
-                    "status": "ok",
-                    "rating": rating,
-                    "value": scale[rating],
-                }
-            else:
-                expected_parse = {
-                    "status": "invalid",
-                    "rating": None,
-                    "value": None,
-                }
+            expected_parse = {"status": "invalid", "rating": None, "value": None}
     elif attempts and attempts[-1]["status"] == "refusal":
         expected_parse = {"status": "refusal", "rating": None, "value": None}
     else:
@@ -830,17 +823,17 @@ def _check_retained_inspect_event(
         _fail("retained Inspect provider call is incomplete")
     _bounded_canonical(call, JUDGE_REQUEST_MAX_BYTES, "retained Inspect provider call")
     _check_retained_provider_secrets(call)
+    completed = attempt.get("status") == "completed"
     _check_inspect_provider_projection(
         call=call,
         output=output,
         normalized_request=normalized_request,
-        completed=attempt.get("status") == "completed",
+        completed=completed,
         inspect_version=collection.get("inspect_version"),
     )
     if output.get("model") != attempt.get("resolved_model"):
         _fail("retained Inspect resolved model does not match its attempt")
     response = attempt.get("response")
-    completed = attempt.get("status") == "completed"
     _check_retained_inspect_usage(
         output.get("usage"),
         attempt.get("usage"),
@@ -880,14 +873,11 @@ def _check_retained_inspect_event(
             _fail("retained Inspect error differs from its attempt")
     if response is not None:
         completion = output.get("completion")
-        try:
-            if not isinstance(completion, str):
-                raise AttributeError
-            decoded_completion = parse_json_bytes(
-                completion.encode("utf-8"), label="Inspect model completion"
-            )
-        except (AttributeError, StrictJsonError):
-            decoded_completion = completion
+        decoded_completion = (
+            _decode_inspect_completion(completion, label="Inspect model completion")
+            if isinstance(completion, str)
+            else completion
+        )
         if canonical_payload(decoded_completion).decode("utf-8") != response.get(
             "text"
         ):
@@ -1025,6 +1015,14 @@ def _check_retained_provider_secrets(value: object) -> None:
             stack.extend(current)
 
 
+def _decode_inspect_completion(content: str, *, label: str) -> object:
+    """Preserve malformed completions as text for deterministic replay."""
+    try:
+        return parse_json_bytes(content.encode("utf-8"), label=label)
+    except StrictJsonError:
+        return content
+
+
 def _provider_completion(response: dict[str, Any]) -> object:
     if response.get("format") == "invarlock/judge-provider-response-v1":
         if set(response) != {
@@ -1036,13 +1034,9 @@ def _provider_completion(response: dict[str, Any]) -> object:
             "usage",
         } or not isinstance(response.get("content"), str):
             _fail("retained normalized provider response has an unsupported shape")
-        content = response["content"]
-        try:
-            return parse_json_bytes(
-                content.encode("utf-8"), label="provider completion"
-            )
-        except StrictJsonError:
-            return content
+        return _decode_inspect_completion(
+            response["content"], label="provider completion"
+        )
     if set(response) == {"rating"}:
         return response
     choices = response.get("choices")
@@ -1063,13 +1057,9 @@ def _provider_completion(response: dict[str, Any]) -> object:
             _fail(
                 "retained Inspect provider response must be a tool-free assistant message without refusal"
             )
-        content = message["content"]
-        try:
-            return parse_json_bytes(
-                content.encode("utf-8"), label="provider completion"
-            )
-        except StrictJsonError:
-            return content
+        return _decode_inspect_completion(
+            message["content"], label="provider completion"
+        )
     raise JudgeMeasurementContractError(
         "retained Inspect provider response uses an unsupported shape"
     )
@@ -1133,12 +1123,9 @@ def _check_inspect_provider_response(
     completion = output.get("completion")
     if not isinstance(completion, str):
         _fail("retained Inspect output completion must be text")
-    try:
-        projected_completion: object = parse_json_bytes(
-            completion.encode("utf-8"), label="Inspect output completion"
-        )
-    except StrictJsonError:
-        projected_completion = completion
+    projected_completion = _decode_inspect_completion(
+        completion, label="Inspect output completion"
+    )
     if canonical_payload(provider_completion) != canonical_payload(
         projected_completion
     ):
@@ -1306,6 +1293,9 @@ def _source_trials(
         inspect_collections.append(decoded["collection"])
         return trials
     if source["profile"] == RUNTIME_PROVIDER_SOURCE_FORMAT:
+        profile_name = "runtime-provider"
+        source_format = RUNTIME_PROVIDER_SOURCE_FORMAT
+        provider_sources = runtime_sources
         required = {
             "format",
             "runtime_spec",
@@ -1314,25 +1304,10 @@ def _source_trials(
             "provider_receipt",
             "trials",
         }
-        if (
-            set(decoded) != required
-            or decoded.get("format") != RUNTIME_PROVIDER_SOURCE_FORMAT
-            or not isinstance(decoded.get("trials"), list)
-        ):
-            _fail(
-                f"source {source['source_id']!r} has an unsupported runtime-provider profile"
-            )
-        runtime_sources.append(decoded)
-        trials = cast(list[Any], decoded["trials"])
-        if any(
-            not isinstance(trial, dict)
-            or not isinstance(trial.get("attempts"), list)
-            or any(not isinstance(attempt, dict) for attempt in trial["attempts"])
-            for trial in trials
-        ):
-            _fail("retained runtime-provider trials must contain attempt objects")
-        return trials
-    if source["profile"] == OPENAI_COMPATIBLE_SOURCE_PROFILE:
+    elif source["profile"] == OPENAI_COMPATIBLE_SOURCE_PROFILE:
+        profile_name = "OpenAI-compatible"
+        source_format = OPENAI_COMPATIBLE_SOURCE_FORMAT
+        provider_sources = openai_compatible_sources
         required = {
             "format",
             "collection",
@@ -1340,40 +1315,47 @@ def _source_trials(
             "service_identity",
             "trials",
         }
+    else:
         if (
-            set(decoded) != required
-            or decoded.get("format") != OPENAI_COMPATIBLE_SOURCE_FORMAT
+            set(decoded) != {"format", "trials"}
+            or decoded.get("format") != SOURCE_FORMAT
             or not isinstance(decoded.get("trials"), list)
         ):
-            _fail(
-                f"source {source['source_id']!r} has an unsupported OpenAI-compatible profile"
-            )
-        openai_compatible_sources.append(decoded)
-        trials = cast(list[Any], decoded["trials"])
-        if any(
-            not isinstance(trial, dict)
-            or not isinstance(trial.get("attempts"), list)
-            or any(not isinstance(attempt, dict) for attempt in trial["attempts"])
-            for trial in trials
-        ):
-            _fail("retained OpenAI-compatible trials must contain attempt objects")
-        return trials
+            _fail(f"source {source['source_id']!r} has an unsupported retained profile")
+        for trial in decoded["trials"]:
+            if not isinstance(trial, dict) or not isinstance(
+                trial.get("attempts"), list
+            ):
+                _fail("retained source trials must be objects with attempt arrays")
+            if any(not isinstance(attempt, dict) for attempt in trial["attempts"]):
+                _fail("retained source attempts must be objects")
+        return cast(list[dict[str, Any]], decoded["trials"])
+
     if (
-        set(decoded) != {"format", "trials"}
-        or decoded.get("format") != SOURCE_FORMAT
+        set(decoded) != required
+        or decoded.get("format") != source_format
         or not isinstance(decoded.get("trials"), list)
     ):
-        _fail(f"source {source['source_id']!r} has an unsupported retained profile")
-    for trial in decoded["trials"]:
-        if not isinstance(trial, dict) or not isinstance(trial.get("attempts"), list):
-            _fail("retained source trials must be objects with attempt arrays")
-        if any(not isinstance(attempt, dict) for attempt in trial["attempts"]):
-            _fail("retained source attempts must be objects")
-    return cast(list[dict[str, Any]], decoded["trials"])
+        _fail(
+            f"source {source['source_id']!r} has an unsupported {profile_name} profile"
+        )
+    provider_sources.append(decoded)
+    trials = cast(list[Any], decoded["trials"])
+    if any(
+        not isinstance(trial, dict)
+        or not isinstance(trial.get("attempts"), list)
+        or any(not isinstance(attempt, dict) for attempt in trial["attempts"])
+        for trial in trials
+    ):
+        _fail(f"retained {profile_name} trials must contain attempt objects")
+    return trials
 
 
 def _runtime_provider_source_errors(
-    source: dict[str, Any], plan: dict[str, Any]
+    source: dict[str, Any],
+    plan: dict[str, Any],
+    *,
+    plan_sha256: str | None = None,
 ) -> list[str]:
     """Replay one local runtime source without importing its provider."""
 
@@ -1469,8 +1451,10 @@ def _runtime_provider_source_errors(
         or not 1 <= timeout_seconds <= 604800
     ):
         errors.append("retained runtime judge spec violates strict execution bounds")
-    plan_digest = _sha256(canonical_payload(plan))
-    if observation.schedule_sha256 != plan_digest:
+    # Full replay already hashed the supplied plan. A checkpoint checks it here.
+    if plan_sha256 is None:
+        plan_sha256 = _sha256(canonical_payload(plan))
+    if observation.schedule_sha256 != plan_sha256:
         errors.append("retained runtime judge observation differs from the plan")
     aggregate = scoring_records_sha256(observation.records)
     if observation.aggregate_source_sha256 != aggregate:
@@ -1533,7 +1517,10 @@ def _runtime_provider_source_errors(
 
 
 def _check_runtime_provider_sources(
-    runtime_sources: list[dict[str, Any]], plan: dict[str, Any]
+    runtime_sources: list[dict[str, Any]],
+    plan: dict[str, Any],
+    *,
+    plan_sha256: str | None = None,
 ) -> None:
     if not runtime_sources:
         return
@@ -1566,7 +1553,7 @@ def _check_runtime_provider_sources(
             or receipt != expected_receipt
         ):
             _fail("retained runtime judge shards have inconsistent runtime identity")
-        errors = _runtime_provider_source_errors(source, plan)
+        errors = _runtime_provider_source_errors(source, plan, plan_sha256=plan_sha256)
         if errors:
             _fail(errors[0])
 
@@ -1952,16 +1939,16 @@ def validate_measurements(
 
     _validate_frozen_answer_bindings(plan, baseline_run, subject_run)
 
-    sources: dict[str, dict[str, Any]] = {}
+    source_ids: set[str] = set()
     replayed: dict[str, dict[str, Any]] = {}
     inspect_collections: list[dict[str, Any]] = []
     runtime_sources: list[dict[str, Any]] = []
     openai_compatible_sources: list[dict[str, Any]] = []
     for source in raw["sources"]:
         source_id = source["source_id"]
-        if source_id in sources:
+        if source_id in source_ids:
             _fail("measurement source IDs must be unique")
-        sources[source_id] = source
+        source_ids.add(source_id)
         for record_index, trial in enumerate(
             _source_trials(
                 source,
@@ -1985,18 +1972,18 @@ def validate_measurements(
             replayed[trial_id] = trial
 
     _check_inspect_shard_budgets(inspect_collections, replayed, plan_raw)
-    _check_runtime_provider_sources(runtime_sources, plan_raw)
+    _check_runtime_provider_sources(runtime_sources, plan_raw, plan_sha256=plan_sha256)
     _check_openai_compatible_sources(openai_compatible_sources, plan_raw)
 
     bindings = {item["case_id"]: item for item in plan_raw["answer_bindings"]}
     repetitions = plan_raw["schedule"]["repetitions"]
-    expected_slots = {
+    remaining_slots = {
         (case_id, side, repetition)
         for case_id in bindings
         for side in ("baseline", "subject")
         for repetition in range(1, repetitions + 1)
     }
-    seen_slots: set[tuple[str, str, int]] = set()
+    expected_count = len(remaining_slots)
     seen_ids: set[str] = set()
     completed = 0
     source_positions: set[tuple[str, int, int]] = set()
@@ -2006,9 +1993,9 @@ def validate_measurements(
     for trial in raw["trials"]:
         trial_raw = cast(dict[str, Any], trial)
         slot = (trial_raw["case_id"], trial_raw["side"], trial_raw["repetition"])
-        if slot not in expected_slots or slot in seen_slots:
+        if slot not in remaining_slots:
             _fail("measurements contain an unknown or duplicate planned trial slot")
-        seen_slots.add(slot)
+        remaining_slots.remove(slot)
         expected_id = expected_trial_id(plan_sha256, *slot)
         if trial_raw["trial_id"] != expected_id or expected_id in seen_ids:
             _fail("measurement trial ID does not match its planned slot")
@@ -2023,7 +2010,7 @@ def validate_measurements(
         _check_attempts(
             trial_raw,
             plan=plan_raw,
-            source_ids=set(sources),
+            source_ids=source_ids,
             expected_request_sha256=binding[request_key],
         )
         for attempt in trial_raw["attempts"]:
@@ -2059,13 +2046,12 @@ def validate_measurements(
         if replayed.get(expected_id) != trial_raw:
             _fail(f"retained source replay differs for trial {expected_id!r}")
 
-    if set(replayed) != seen_ids:
+    if replayed.keys() != seen_ids:
         _fail("retained source replay contains omitted or extra trials")
-    if seen_slots != expected_slots:
+    if remaining_slots:
         _fail("measurements omit one or more planned trial slots")
 
     completeness = raw["completeness"]
-    expected_count = len(expected_slots)
     if completeness["expected_trials"] != expected_count:
         _fail("measurement expected-trial count is inconsistent")
     if completeness["recorded_trials"] != len(raw["trials"]):
