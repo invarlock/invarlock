@@ -188,11 +188,18 @@ def _validator(name: str) -> Draft202012Validator:
 
 
 def validate(value: Any, name: str) -> None:
+    """Always encode caller-owned data afresh, including after mutation."""
+    _validate_document(value, name, canonical=None)
+
+
+def _validate_document(value: Any, name: str, *, canonical: bytes | None) -> None:
+    """Use the current canonical encoding when the reader just produced it."""
     try:
         check_record_counts(value, name, max_records=MAX_RECORDS)
         limit = MAX_INPUT_BYTES
         size = 0
-        for chunk in _canonical_chunks(value):
+        chunks = _canonical_chunks(value) if canonical is None else (canonical,)
+        for chunk in chunks:
             size += len(chunk)
             if size > limit:
                 raise EvaluationRecordsError(f"{name} exceeds the {limit} byte limit")

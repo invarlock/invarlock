@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 from invarlock import captured_normalization as normalization
+from invarlock.evaluation_comparison.comparison import compare_runs
 from invarlock.evaluation_record_contracts.contracts import EvaluationRecordsError
 from tests.core.test_captured_contract_freeze import _digest, _value
 
@@ -24,6 +25,34 @@ def test_recorded_policy_semantics_are_not_just_a_hash(change, message):
     policy["metrics"][0].update(change)
     with pytest.raises(EvaluationRecordsError, match=message):
         normalization.comparison_policy_digest(policy)
+
+
+@pytest.mark.parametrize(
+    "change, portable_message, local_message",
+    [
+        (
+            {"configuration": {"ignored": True}},
+            "without configuration",
+            "cannot redefine",
+        ),
+        ({"score_key": ""}, "invalid policy", "invalid policy"),
+        ({"unit": "count"}, "provenance is inconsistent", "unit differs"),
+        (
+            {"subject_minimum": 3, "subject_maximum": 2},
+            "minimum exceeds maximum",
+            "minimum exceeds maximum",
+        ),
+    ],
+)
+def test_policy_hashing_and_comparison_reject_the_same_recorded_intent(
+    change, portable_message, local_message
+):
+    policy = _value("policy.json")
+    policy["metrics"][0].update(change)
+    with pytest.raises(EvaluationRecordsError, match=portable_message):
+        normalization.comparison_policy_digest(policy)
+    with pytest.raises(EvaluationRecordsError, match=local_message):
+        compare_runs(_value("baseline.json"), _value("subject-pass.json"), policy)
 
 
 @pytest.mark.parametrize("field", ["score_key", "accepted_provenance"])

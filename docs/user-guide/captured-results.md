@@ -170,6 +170,11 @@ the original input, context and projection configuration. It does not
 convert a structured object to prompt text. Canonical `invarlock` runs
 already contain their bindings and reject a projection override.
 
+Preflight compares the original inputs and projection settings for each
+pair. For example, two fields can contain the same question. Selecting
+`/input/question` on one side and `/input/summary` on the other still
+fails preflight, even if the text matches.
+
 ## Catch regressions with joint slices
 
 Suppose you check a support assistant by language and by channel. Each

@@ -10,6 +10,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from invarlock import captured_evaluation as evaluation
 from invarlock.evaluation_records.templates import example_project
+from invarlock.evaluator_capture import capture_evaluator_run
 from invarlock.evidence_pack_contract import canonical_json_bytes
 from tests.core.test_captured_contract_freeze import (
     _digest,
@@ -85,6 +86,45 @@ def test_typed_request_input_references_are_rechecked(tmp_path, reference):
         match="captured input could not be read safely",
     ):
         evaluation.preflight_captured_request(request, unsigned=True)
+    assert not request.evidence.exists()
+
+
+@pytest.mark.parametrize("drift", [None, "original", "pointer", "missing"])
+def test_preflight_checks_projected_pair_identity(tmp_path, drift):
+    baseline, subject, policy = example_project("classification")
+
+    def project(run, *, change=None):
+        original = {
+            "message": "same question",
+            "alias": "same question",
+            "source": "different" if change == "original" else "shared",
+        }
+        row = {**run["records"][0], "input": original}
+        pointer = "/input/alias" if change == "pointer" else "/input/message"
+        if change == "missing":
+            row["input"] = original["message"]
+        return capture_evaluator_run(
+            [row],
+            source=run["source"],
+            run_id=run["run_id"],
+            artifact_digest=run["artifact_digest"],
+            score_provenance=run["score_provenance"],
+            input_projection=None
+            if change == "missing"
+            else {"kind": "json-pointer", "pointer": pointer},
+        )
+
+    left, right = project(baseline), project(subject, change=drift)
+    request = _request(tmp_path, left, right, policy)
+    assert left["records"][0]["input"] == right["records"][0]["input"]
+    if drift is None:
+        result = evaluation.preflight_captured_request(request, unsigned=True)
+        assert result.record_count == 1
+    else:
+        with pytest.raises(
+            evaluation.CapturedEvaluationError, match="paired input projection"
+        ):
+            evaluation.preflight_captured_request(request, unsigned=True)
     assert not request.evidence.exists()
 
 

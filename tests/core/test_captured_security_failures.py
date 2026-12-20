@@ -244,7 +244,7 @@ def test_oversized_record_schedule_precedes_payload_schema_diagnostics(
     validate = Mock(
         side_effect=AssertionError("oversized schedule reached schema diagnostics")
     )
-    monkeypatch.setattr(contracts, "validate", validate)
+    monkeypatch.setattr(contracts, "_validate_payload", validate)
     with pytest.raises(
         verification.CapturedVerificationError, match="record.*limit|records.*50000"
     ) as failure:

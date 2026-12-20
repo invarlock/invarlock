@@ -6,10 +6,11 @@ import hashlib
 import math
 import struct
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from functools import cache, partial
 from typing import Any, cast
 
-from invarlock.core.scoring import MetricError, score, validate_configuration
+from invarlock.core.scoring import MetricError, score
 from invarlock.evaluation_comparison.capacity import (
     DEFAULT_MAX_BOOTSTRAP_DRAWS,
     check_missing_id_capacity,
@@ -20,8 +21,11 @@ from invarlock.evaluation_comparison.likelihood import (
     likelihood_statistics,
     likelihood_value,
     validate_likelihood_bindings,
-    validate_likelihood_policy,
     validate_likelihood_record,
+)
+from invarlock.evaluation_comparison.policy import (
+    validate_policy,
+    validate_recorded_provenance,
 )
 from invarlock.evaluation_record_contracts import contracts
 from invarlock.evaluation_record_contracts.contracts import (
@@ -33,6 +37,7 @@ from invarlock.evaluation_records.cases import validate_run_case_set
 from invarlock.evidence_pack_contract import canonical_json_bytes
 from invarlock.paired_exact_match import paired_exact_match_statistics
 
+_Pair = tuple[dict[str, Any], dict[str, Any]]
 BOOTSTRAP_REPLICATES = 2048
 _BINARY_METRICS = frozenset(
     ("exact_match", "normalized_match", "numeric_tolerance", "json_exact")
@@ -151,62 +156,7 @@ def _check_run_contents(value: dict[str, Any]) -> None:
         )
 
 
-def _check_policy(policy: dict[str, Any]) -> None:
-    validate(policy, "policy")
-    names = [m["name"] for m in policy["metrics"]]
-    slices = [s["name"] for s in policy["slices"]]
-    if (
-        len(names) != len(set(names))
-        or len(slices) != len(set(slices))
-        or "overall" in slices
-    ):
-        raise EvaluationRecordsError(
-            "metric and slice names must be unique; overall is reserved"
-        )
-    for metric in policy["metrics"]:
-        if metric["kind"] == "recorded":
-            if not metric.get("accepted_provenance") or not metric.get("score_key"):
-                raise EvaluationRecordsError(
-                    "recorded metric requires explicit accepted_provenance and score_key"
-                )
-            if metric["configuration"]:
-                raise EvaluationRecordsError(
-                    "recorded metric cannot redefine the recorded scorer"
-                )
-            provenance = metric["accepted_provenance"]
-            if provenance["unit"] != metric["unit"]:
-                raise EvaluationRecordsError(
-                    "recorded metric unit differs from approved provenance"
-                )
-            if (
-                provenance["kind"] in ("judge", "human")
-                and provenance["rubric_digest"] is None
-            ):
-                raise EvaluationRecordsError(
-                    "recorded rating provenance requires an approved rubric digest"
-                )
-        elif metric["kind"] == LIKELIHOOD_METRIC:
-            validate_likelihood_policy(metric)
-        else:
-            if "score_key" in metric or "accepted_provenance" in metric:
-                raise EvaluationRecordsError(
-                    "recomputed metrics cannot accept recorded provenance"
-                )
-            if metric["direction"] != "higher" or metric["unit"] != "score":
-                raise EvaluationRecordsError(
-                    "deterministic scorers use higher-is-better scores in [0,1]"
-                )
-            try:
-                validate_configuration(metric["kind"], metric["configuration"])
-            except MetricError as exc:
-                raise EvaluationRecordsError(str(exc)) from exc
-        if metric.get("subject_minimum", -math.inf) > metric.get(
-            "subject_maximum", math.inf
-        ):
-            raise EvaluationRecordsError("subject minimum exceeds maximum")
-
-
-def _bootstrap_seed(pairs: list[tuple[dict[str, Any], dict[str, Any]]]) -> str:
+def _bootstrap_seed(pairs: list[_Pair]) -> str:
     return digest(
         [
             {key: left[key] for key in ("id", "input", "expected", "metadata")}
@@ -287,7 +237,7 @@ def _metric_result(
     candidate: dict[str, Any],
     metric: dict[str, Any],
     slice_name: str,
-    pairs: list[tuple[dict[str, Any], dict[str, Any]]],
+    pairs: list[_Pair],
     bootstrap_seed: Callable[[], str],
 ) -> dict[str, Any]:
     recorded = metric["kind"] == "recorded"
@@ -295,14 +245,7 @@ def _metric_result(
     if likelihood:
         validate_likelihood_bindings(pairs, metric)
     if recorded:
-        for run in (baseline, candidate):
-            if (
-                run["score_provenance"].get(metric["score_key"])
-                != metric["accepted_provenance"]
-            ):
-                raise EvaluationRecordsError(
-                    f"metric {metric['name']}: scorer provenance differs from approved policy"
-                )
+        validate_recorded_provenance(metric, baseline, candidate)
     values: list[list[float]] = [[], []]
     missing = []
     for left, right in pairs:
@@ -410,26 +353,21 @@ def _metric_result(
     return result
 
 
-def compare_runs(
+@dataclass(frozen=True)
+class ComparisonPlan:
+    scopes: list[tuple[str, list[_Pair]]]
+    required_bootstrap_draws: int
+    missing_id_bytes: int
+
+
+def plan_comparison(
     baseline: dict[str, Any],
     subject: dict[str, Any],
     policy: dict[str, Any],
     *,
-    max_bootstrap_draws: int | None = DEFAULT_MAX_BOOTSTRAP_DRAWS,
-) -> dict[str, Any]:
-    """Check an approved policy against captured paired records without inference."""
-    if max_bootstrap_draws is not None and (
-        type(max_bootstrap_draws) is not int or max_bootstrap_draws < 0
-    ):
-        raise EvaluationRecordsError(
-            "max_bootstrap_draws must be a non-negative integer"
-        )
-    _check_run(baseline)
-    _check_run(subject)
-    _check_policy(policy)
-    if "expected_case_set_digest" in policy:
-        for run in (baseline, subject):
-            validate_run_case_set(run, policy["expected_case_set_digest"])
+    max_bootstrap_draws: int | None,
+) -> ComparisonPlan:
+    """Pair validated records and charge every slice without invoking a scorer."""
     baseline_rows = {r["id"]: r for r in baseline["records"]}
     candidate_rows = {r["id"]: r for r in subject["records"]}
     if baseline_rows.keys() != candidate_rows.keys():
@@ -459,14 +397,40 @@ def compare_runs(
     # Charge the complete planned policy before evaluating even its first metric.
     # This conservative bound includes overlapping scopes and does not depend on
     # favorable scores, constant differences, or missing observations.
-    check_bootstrap_budget(
+    draws = check_bootstrap_budget(
         policy, sum(len(selected) for _, selected in scopes), max_bootstrap_draws
     )
-    check_missing_id_capacity(
+    missing_bytes = check_missing_id_capacity(
         scopes, policy["metrics"], byte_limit=contracts.MAX_INPUT_BYTES
     )
+    return ComparisonPlan(scopes, draws, missing_bytes)
+
+
+def compare_runs(
+    baseline: dict[str, Any],
+    subject: dict[str, Any],
+    policy: dict[str, Any],
+    *,
+    max_bootstrap_draws: int | None = DEFAULT_MAX_BOOTSTRAP_DRAWS,
+) -> dict[str, Any]:
+    """Check an approved policy against captured paired records without inference."""
+    if max_bootstrap_draws is not None and (
+        type(max_bootstrap_draws) is not int or max_bootstrap_draws < 0
+    ):
+        raise EvaluationRecordsError(
+            "max_bootstrap_draws must be a non-negative integer"
+        )
+    _check_run(baseline)
+    _check_run(subject)
+    validate_policy(policy, portable=False)
+    if "expected_case_set_digest" in policy:
+        for run in (baseline, subject):
+            validate_run_case_set(run, policy["expected_case_set_digest"])
+    plan = plan_comparison(
+        baseline, subject, policy, max_bootstrap_draws=max_bootstrap_draws
+    )
     results = []
-    for slice_name, selected in scopes:
+    for slice_name, selected in plan.scopes:
         # All metrics in this scope use the same ordered cases. Only hash
         # that schedule if an interval needs it, once per scope.
         bootstrap_seed = cache(partial(_bootstrap_seed, selected))
