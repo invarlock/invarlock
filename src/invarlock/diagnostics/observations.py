@@ -506,13 +506,39 @@ def _variance_from_sum(
         ) from exc
 
 
+def _block_sum(values: npt.NDArray[np.float64], magnitude: float) -> float | None:
+    """Use exact integer subtotals if every value fits in two parts."""
+    # A block of 2**14 integers of magnitude at most 2**39 sums exactly
+    # in float64, even in the worst order. Scale only upwards by powers of
+    # two so small values cannot underflow before the exactness check.
+    block_size = 1 << 14
+    shift = 39 - math.frexp(magnitude)[1]
+    if shift < 0 or shift >= sys.float_info.max_exp:
+        return None
+    scale = 2.0**shift
+    parts: list[float] = []
+    for start in range(0, values.size, block_size):
+        low = values[start : start + block_size] * scale
+        high = np.rint(low)
+        # Subtracting the nearest integer is exact. The remainder is at
+        # most 1/2, leaving room to shift it 40 places before summation.
+        low -= high
+        low *= 2.0**40
+        if not np.array_equal(low, np.rint(low)):
+            return None
+        parts.extend((float(high.sum()), float(low.sum()) * 2.0**-40))
+    return math.fsum(parts) / scale
+
+
 def _signed_mean(values: npt.NDArray[np.float64], magnitude: float) -> float:
-    # Sum in the original units so cancellation preserves small residuals.
+    flat = values.ravel(order="K")
     # Use exact ratios if even an intermediate sum might overflow.
-    samples = memoryview(values.ravel(order="K"))
-    if magnitude >= sys.float_info.max / values.size:
-        return statistics.mean(samples)
-    return math.fsum(samples) / values.size
+    if magnitude >= sys.float_info.max / flat.size:
+        return statistics.mean(memoryview(flat))
+    total = _block_sum(flat, magnitude) if flat.size >= 1024 else None
+    if total is None:
+        total = math.fsum(memoryview(flat))
+    return total / flat.size
 
 
 def variance_observation(values: object) -> VarianceObservation:

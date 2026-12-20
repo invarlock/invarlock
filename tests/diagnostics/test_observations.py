@@ -266,6 +266,19 @@ def test_variance_mean_preserves_a_residual_between_opposite_values() -> None:
         )
 
 
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_large_variance_mean_preserves_cancellation_across_blocks(dtype) -> None:
+    # For float64 the first block's high parts sum to exactly 2**53.
+    # The last pair then differs only in the low part.
+    value = np.nextafter(dtype(1), dtype(0))
+    neighbor = np.nextafter(value, dtype(0))
+    block = np.full(16_384, value, dtype=dtype)
+    values = np.concatenate([block, -block, np.array([value, -neighbor])])
+    expected = (float(value) - float(neighbor)) / values.size
+    for sample in (values, values[::-1], values.reshape(2, -1).T):
+        assert variance_observation(sample)["mean"] == expected
+
+
 def test_variance_observation_matches_population_and_sample_definitions() -> None:
     result = variance_observation(np.array([[1.0, 2.0], [3.0, 4.0]]))
 

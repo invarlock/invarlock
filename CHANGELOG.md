@@ -55,6 +55,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   They distinguish individual wrapping additions from errors that remain
   in the final sum and leave acceptance decisions unchanged.
 
+### Changed
+
+- Speed up mixed-sign variance and rounding error summaries for large
+  arrays that support exact block sums.
+
 ### Fixed
 
 - Keep small residuals in mixed-sign variance means and in gate-weighted
