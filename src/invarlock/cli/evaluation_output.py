@@ -12,15 +12,52 @@ from invarlock.cli.guidance import show_command, terminal_value
 if TYPE_CHECKING:
     from invarlock.cli.evaluation_workflow import EvaluationOutcome
     from invarlock.evaluation_transaction import EvaluationPreflightResult
+    from invarlock.judge_measurements.workflow import JudgeWorkflowResult
+
+
+def _print_judge_schedule(
+    console: Console, plan: dict[str, Any], matching_input_cases: int | None = None
+) -> None:
+    cases = plan.get("cases")
+    trials = plan.get("planned_trials")
+    if not cases or not trials:
+        return
+    # Validated plans schedule the same number of trials on each of two sides.
+    ratings = trials // (2 * cases)
+    unit = "rating" if ratings == 1 else "ratings"
+    console.print(f"Scheduled · {ratings} {unit} per answer on each side.")
+    console.print(
+        "One rating cannot show variation for the same answer. That takes at least 2."
+        if ratings == 1
+        else "Two or more ratings can reveal variation for the same answer."
+    )
+    console.print(
+        "Repeats do not add independent units.\n"
+        "Prioritize more independent units for tighter guaranteed bounds."
+    )
+    if matching_input_cases:
+        noun = "case" if cases == 1 else "cases"
+        console.print(
+            f"Same answer and normalized judge request on both sides · {matching_input_cases:,} of {cases:,} {noun}."
+        )
+        check = (
+            "Confirm the intended pairing before collection."
+            if plan.get("collection_available")
+            or plan.get("execution_mode") == "judge_collect"
+            else "Check that this pairing was intentional."
+        )
+        console.print(f"Both sides are still required. {check}")
 
 
 def _print_judge_precision(console: Console, precision: dict[str, Any] | None) -> None:
     if precision is None:
         return
     if not precision["minimum_units_met"]:
+        count = precision["independent_units"]
+        unit = "unit" if count == 1 else "units"
         console.print(
-            f"Sample count: {precision['independent_units']} independent units; "
-            f"policy requires at least {precision['minimum_units']}."
+            f"The plan has {count} independent {unit}. "
+            f"The policy requires at least {precision['minimum_units']}."
         )
     for key, label in (
         ("paired_effect", "Paired effect"),
@@ -68,16 +105,21 @@ def print_captured_metrics(
             console.print(f"  Recorded reasons: {reasons}")
 
 
-def _print_judge(console: Console, payload: dict[str, Any], *, preflight: bool) -> None:
+def _print_judge(
+    console: Console, result: JudgeWorkflowResult, *, preflight: bool
+) -> None:
+    payload = result.payload
     if preflight:
         console.print(
             "Judge preflight complete"
             if payload["ready"]
             else "Judge preflight needs inputs"
         )
-        console.print(
-            f"Cases: {payload['cases']}; independent units: {payload['independent_units']}; planned trials: {payload['planned_trials']}; maximum attempts: {payload['maximum_attempts']}"
-        )
+        if payload["cases"] is not None:
+            console.print(
+                f"Cases: {payload['cases']}; independent units: {payload['independent_units']}; planned trials: {payload['planned_trials']}; maximum attempts: {payload['maximum_attempts']}"
+            )
+        _print_judge_schedule(console, payload, result.matching_input_cases)
         judge = payload.get("judge")
         if isinstance(judge, dict):
             console.print(
@@ -132,6 +174,7 @@ def _print_native_preflight(
         console.print(
             f"Independent units: {judge['independent_units']}; planned judge trials: {judge['planned_trials']}"
         )
+        _print_judge_schedule(console, judge)
         console.print(
             f"Collection budgets: {terminal_value(str(judge['budgets']))}",
             markup=False,
@@ -177,7 +220,7 @@ def print_evaluation(
 
     result = outcome.result
     if isinstance(result, JudgeWorkflowResult):
-        _print_judge(console, result.payload, preflight=preflight)
+        _print_judge(console, result, preflight=preflight)
     elif outcome.request_mode == "captured":
         if preflight:
             assert isinstance(result, CapturedEvaluationPreflightResult)

@@ -41,6 +41,7 @@ from invarlock.judge_measurements.workflow import (
     JudgeWorkflowError,
     JudgeWorkflowResult,
     _collection_budgets,
+    _frozen_preflight,
 )
 
 
@@ -277,8 +278,8 @@ def preflight_captured_judge(
 ) -> JudgeWorkflowResult:
     """Validate capture mappings and full collection reserves without writes."""
     try:
-        _, result, _ = _prepare(request, signing_key_path, unsigned)
-        return JudgeWorkflowResult(result)
+        values, result, _ = _prepare(request, signing_key_path, unsigned)
+        return _frozen_preflight(result, values["plan"])
     except (OSError, ValueError) as exc:
         if isinstance(exc, JudgeWorkflowError):
             raise

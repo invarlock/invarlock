@@ -109,6 +109,8 @@ class JudgeEvaluationRequest:
 @dataclass(frozen=True)
 class JudgeWorkflowResult:
     payload: dict[str, Any]
+    # Presentation only. Keep the machine-readable result unchanged.
+    matching_input_cases: int | None = None
 
     @property
     def policy_verdict(self) -> str:
@@ -116,6 +118,18 @@ class JudgeWorkflowResult:
 
     def as_json(self) -> str:
         return canonical_payload(self.payload).decode()
+
+
+def _frozen_preflight(
+    payload: dict[str, Any], plan: JudgeMeasurementPlan
+) -> JudgeWorkflowResult:
+    """Count cases only after validating both answer and request bindings."""
+    matches = sum(
+        binding["baseline_answer_sha256"] == binding["subject_answer_sha256"]
+        and binding["baseline_request_sha256"] == binding["subject_request_sha256"]
+        for binding in plan["answer_bindings"]
+    )
+    return JudgeWorkflowResult(payload, matching_input_cases=matches)
 
 
 def load_judge_request(
@@ -639,7 +653,9 @@ def _prepare(request: JudgeEvaluationRequest) -> tuple[dict[str, Any], dict[str,
 def preflight_judge_request(request: JudgeEvaluationRequest) -> JudgeWorkflowResult:
     """Validate retained inputs and show preparation without calls or publication."""
     try:
-        _, payload = _prepare(request)
+        values, payload = _prepare(request)
+        if {"plan", "baseline_run", "subject_run"} <= values.keys():
+            return _frozen_preflight(payload, values["plan"])
         return JudgeWorkflowResult(payload)
     except (OSError, ValueError) as exc:
         if isinstance(exc, JudgeWorkflowError):
