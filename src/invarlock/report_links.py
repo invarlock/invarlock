@@ -39,10 +39,14 @@ def filters(cases: CaseReview, view: ReportView) -> dict[str, tuple[int, ...]]:
     )
     changed = tuple(i for i, r in enumerate(rows) if r.outcome == "Changed")
     groups[CHANGED] = changed
-    for rule in sorted({label for r in rows for label in r.sensitive}):
-        groups[rule.capitalize()] = tuple(
-            i for i, r in enumerate(rows) if rule in r.sensitive
-        )
+    rules: dict[str, list[int]] = {}
+    for i, row in enumerate(rows):
+        for label in row.sensitive:
+            members = rules.setdefault(label, [])
+            if not members or members[-1] != i:
+                members.append(i)
+    for rule in sorted(rules):
+        groups[rule.capitalize()] = tuple(rules[rule])
 
     groups[PUNCTUATION] = tuple(
         i
@@ -95,7 +99,7 @@ def filters(cases: CaseReview, view: ReportView) -> dict[str, tuple[int, ...]]:
         if keys:
             groups[label] = tuple(i for i, r in enumerate(rows) if r.key in keys)
     groups[MISSING] = tuple(i for i, r in enumerate(rows) if r.outcome == "Missing")
-    if any(r.sensitive for r in rows) or cases.highlight:
+    if rules or cases.highlight:
         groups[SENSITIVE] = tuple(
             i for i, r in enumerate(rows) if r.sensitive or r.detail.endswith(" only")
         )
