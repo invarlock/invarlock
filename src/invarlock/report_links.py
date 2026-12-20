@@ -37,7 +37,8 @@ def filters(cases: CaseReview, view: ReportView) -> dict[str, tuple[int, ...]]:
     groups[MISSED] = tuple(
         i for i, r in enumerate(rows) if r.outcome in ("Lost", "Both missed")
     )
-    groups[CHANGED] = tuple(i for i, r in enumerate(rows) if r.outcome == "Changed")
+    changed = tuple(i for i, r in enumerate(rows) if r.outcome == "Changed")
+    groups[CHANGED] = changed
     for rule in sorted({label for r in rows for label in r.sensitive}):
         groups[rule.capitalize()] = tuple(
             i for i, r in enumerate(rows) if rule in r.sensitive
@@ -57,24 +58,20 @@ def filters(cases: CaseReview, view: ReportView) -> dict[str, tuple[int, ...]]:
             ids = tuple(i for i in groups[g.label] if rows[i].outcome in LOSS)
             if ids:
                 groups[g.label + " · losses"] = ids
-    lost = [i for i, r in enumerate(rows) if r.outcome in LOSS]
+    lost = tuple(i for i, r in enumerate(rows) if r.outcome in LOSS)
     if lost:
-        groups[LOSSES] = tuple(lost)
-    affected = lost or [i for i, r in enumerate(rows) if r.outcome == "Changed"]
+        groups[LOSSES] = lost
     if cases.transitions:
-        # Use the same full-population ordering as the concentration summary.
-        outputs = [
-            r.output
-            for r in cases.population
-            if r.output and (r.outcome in LOSS if lost else r.outcome == "Changed")
-        ]
+        # Break ties in the same population order as the concentration summary.
+        affected = lost or changed
+        outputs = [output for i in affected if (output := rows[i].output)]
         if outputs:
             answer = Counter(o.after for o in outputs).most_common(1)[0][0]
-            pair = Counter(o[:2] for o in outputs).most_common(1)[0][0]
             groups[REPEATED] = tuple(
                 i for i in affected if (o := rows[i].output) and o.after == answer
             )
             if len(cases.transitions) > 1:
+                pair = Counter(o[:2] for o in outputs).most_common(1)[0][0]
                 groups[TRANSITION] = tuple(
                     i for i in affected if (o := rows[i].output) and o[:2] == pair
                 )
