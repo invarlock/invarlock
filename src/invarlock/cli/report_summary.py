@@ -62,12 +62,10 @@ def _comparison_lines(items: tuple[str, ...], width: int) -> tuple[str, ...]:
     if cell_len(terminal_text(row)) <= width:
         return (row,)
     # Keep each label attached, using available space for adjacent limits.
-    if (
-        len(items) == 3
-        and cell_len(terminal_text("   ".join(items[:2]))) <= width
-        and ":" in items[0]
-    ):
-        return ("   ".join(items[:2]), items[2])
+    if len(items) == 3 and ":" in items[0]:
+        limits = "   ".join(items[:2])
+        if cell_len(terminal_text(limits)) <= width:
+            return (limits, items[2])
     return items
 
 
@@ -83,9 +81,13 @@ def _next_step(
     return lines
 
 
+def _result_label(index: int, metric: MetricView, role: str) -> str:
+    return f"{index}. {metric.display_name} / {metric.display_scope} ({role})"
+
+
 def _additional_result(index: int, metric: MetricView, role: str) -> list[str]:
     lines = [
-        f"{index}. {metric.display_name} / {metric.display_scope} ({role}) · {decision_label(metric.decision)}",
+        f"{_result_label(index, metric, role)} · {decision_label(metric.decision)}",
         f"{metric.baseline} → {metric.candidate} · {metric.change} · {metric.count} pairs",
     ]
     for check in metric.checks:
@@ -210,7 +212,8 @@ def print_summary(console: Console, view: ReportView) -> None:
         line("Unsigned local evidence · Recipient verification unavailable.", bold=True)
     if view.decision_scope:
         line(view.decision_scope)
-    if len(view.metrics) > 1:
+    multiple = len(view.metrics) > 1
+    if multiple:
         line(
             f"{len(view.metrics)} results · {_result_counts(view)}. Scopes may overlap."
         )
@@ -238,11 +241,10 @@ def print_summary(console: Console, view: ReportView) -> None:
         next_step()
     for position, (index, metric) in enumerate(ordered):
         role = "required" if metric.required else "advisory"
-        if (
-            position
-            and view.captured_runs
-            and not (metric.scores and metric.scores.kind == "rubric")
-        ):
+        kind = metric.scores.kind if metric.scores else None
+        # Keep the independent unit and precision gates for every judge result.
+        rubric = kind == "rubric"
+        if position and view.captured_runs and not rubric:
             for n, value in enumerate(_additional_result(index, metric, role)):
                 line(value, bold=n == 0)
             continue
@@ -251,8 +253,8 @@ def print_summary(console: Console, view: ReportView) -> None:
             line(lead, bold=True)
             line(f"{metric.display_name} · {metric.display_scope} ({role})")
         else:
-            label = f"{index}. {metric.display_name} / {metric.display_scope} ({role})"
-            if len(ordered) > 1 or metric.decision != view.decision:
+            label = _result_label(index, metric, role)
+            if multiple or metric.decision != view.decision:
                 comparison(label, decision_label(metric.decision), bold=True)
             else:
                 line(label, bold=True)
@@ -270,10 +272,7 @@ def print_summary(console: Console, view: ReportView) -> None:
         boundary = change_boundary(metric)
         if boundary:
             comparison(*(f"{label}: {value}" for label, value in boundary), bold=True)
-        # A rounded point estimate cannot describe the independent unit and
-        # precision gates for a judge. Preserve both bounds even when they pass.
-        rubric = metric.scores is not None and metric.scores.kind == "rubric"
-        if compact and metric.scores and metric.scores.kind == "accuracy":
+        if compact and kind == "accuracy":
             line("No minimum accuracy required.")
         checks = _check_rows(metric, boundary_shown=bool(boundary), rubric=rubric)
         for row in checks[:2]:
@@ -288,7 +287,7 @@ def print_summary(console: Console, view: ReportView) -> None:
         if (
             (rubric or needs_review(metric))
             and metric.explanation
-            and (compact or len(ordered) > 1)
+            and (compact or multiple)
         ):
             line(metric.display_explanation)
     # Captured multi-result narratives repeat the counts and first adverse reason.
