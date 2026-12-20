@@ -307,8 +307,10 @@ If summing nearly equal values puts the mean outside the input range, the
 diagnostic recovers it by adding the average difference to the minimum.
 For example, the mean of `[0.09999999999999999, 0.1, 0.1]` rounds to
 `0.1`. Older reports can show `0.10000000000000002`, above the largest
-input. The correction preserves means already in range and leaves the
-input digest unchanged.
+input. For closely spaced values this correction preserves means already
+in range. With both signs present, more accurate summation keeps small
+residuals such as the `1` in `[1e16, 1, -1e16]`. The mean is one third.
+The input digest is unchanged.
 
 For very large inputs the diagnostic scales the deviations before squaring
 them and restores the scale after division. For example, with
@@ -423,6 +425,10 @@ the magnitude of the missing contribution in exact arithmetic. Two equally
 weighted opposite vectors can sum to zero even when that bound is large.
 To measure cancellation, retain the norm of the weighted vector sum as well.
 The individual norms alone cannot recover it.
+
+If the product of a gate weight and a norm is too small to represent,
+the observer sums exact products before rounding the summary. This slower
+path keeps contributions that become measurable together.
 
 For output magnitudes, evaluate the rejected experts separately on the
 same hidden states. Pass their L2 norms before gating. Retained slots may

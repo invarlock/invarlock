@@ -98,6 +98,18 @@ def test_spectral_tiny_diagonal_keeps_strict_rank_cutoff(steps: int, rank: int) 
     assert (result["condition_number"] is None) == (rank == 1)
 
 
+def test_spectral_norm_preserves_strict_error_settings() -> None:
+    with np.errstate(all="raise"):
+        settings = np.geterr()
+        assert spectral_observation([[0.0]])["frobenius_norm"] == 0.0
+        result = spectral_observation(np.diag([2.0**260, 2.0**-1000]))
+        assert result["frobenius_norm"] == 2.0**260
+        assert result["rank"] == 1
+        with pytest.raises(DiagnosticInputError, match="Frobenius norm"):
+            spectral_observation(np.eye(2) * np.finfo(float).max)
+        assert np.geterr() == settings
+
+
 def test_spectral_observation_reports_rank_deficiency_without_infinite_json() -> None:
     result = spectral_observation([[1.0, 2.0], [2.0, 4.0]])
 
@@ -205,6 +217,14 @@ def test_rmt_standardizes_columns_with_subnormal_squares(
     assert combined["empirical_eigenvalue_max"] == pytest.approx(3.0)
 
 
+def test_rmt_preserves_strict_error_settings_for_mixed_scales() -> None:
+    with np.errstate(all="raise"):
+        settings = np.geterr()
+        result = rmt_observation([[-(2.0**260)], [2.0**260], [2.0**-1000]])
+        assert result["empirical_eigenvalue_max"] == pytest.approx(1.0)
+        assert np.geterr() == settings
+
+
 @pytest.mark.parametrize("writable", [False, True])
 @pytest.mark.parametrize("step", [1, 2])
 def test_rmt_preserves_original_values_and_digest(writable: bool, step: int) -> None:
@@ -235,6 +255,15 @@ def test_rmt_observation_describes_correlated_spike_without_a_verdict() -> None:
     assert result["empirical_eigenvalue_max"] == pytest.approx(2.0)
     assert result["eigenvalues_above_upper_edge"] == 1
     assert result["fraction_above_upper_edge"] == pytest.approx(0.5)
+
+
+def test_variance_mean_preserves_a_residual_between_opposite_values() -> None:
+    for values in ([1e16, 1.0, -1e16], [-1e16, 1e16, 1.0]):
+        result = variance_observation(values)
+        assert result["mean"] == statistics.mean(values) == 1 / 3
+        assert result["population_variance"] == pytest.approx(
+            statistics.pvariance(values)
+        )
 
 
 def test_variance_observation_matches_population_and_sample_definitions() -> None:

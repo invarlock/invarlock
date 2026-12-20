@@ -53,6 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep small residuals in mixed-sign variance means and in gate-weighted
+  expert output totals. Respect caller settings for NumPy arithmetic
+  when normalizing inputs with very different magnitudes.
+
 - Distinguish close baseline and candidate scores, interval endpoints
   and limits in the summary. Keep near-perfect accuracy below 100%.
 

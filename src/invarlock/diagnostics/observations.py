@@ -296,13 +296,11 @@ def spectral_observation(values: object) -> SpectralObservation:
         raise DiagnosticInputError("exact SVD produced non-finite singular values")
     sigma_max = _finite_float(singular_values[0], label="maximum singular value")
     sigma_min = _finite_float(singular_values[-1], label="minimum singular value")
-    frobenius = (
-        0.0
-        if scale == 0.0
-        else _finite_float(
-            scale * np.linalg.norm(matrix / scale), label="Frobenius norm"
-        )
-    )
+    frobenius = 0.0
+    if scale:
+        with np.errstate(under="ignore"):
+            normalized_norm = float(np.linalg.norm(matrix / scale))
+        frobenius = _finite_float(scale * normalized_norm, label="Frobenius norm")
     stable_rank = (
         0.0
         if sigma_max == 0.0
@@ -399,8 +397,8 @@ def rmt_observation(
             "input, or an explicit larger budget"
         )
     standardized = matrix[:, varying]
-    standardized /= scales
-    with np.errstate(over="ignore", invalid="ignore"):
+    with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+        standardized /= scales
         covariance = (
             standardized @ standardized.T if use_dual else standardized.T @ standardized
         ) / float(sample_count)
@@ -508,6 +506,15 @@ def _variance_from_sum(
         ) from exc
 
 
+def _signed_mean(values: npt.NDArray[np.float64], magnitude: float) -> float:
+    # Sum in the original units so cancellation preserves small residuals.
+    # Use exact ratios if even an intermediate sum might overflow.
+    samples = memoryview(values.ravel(order="K"))
+    if magnitude >= sys.float_info.max / values.size:
+        return statistics.mean(samples)
+    return math.fsum(samples) / values.size
+
+
 def variance_observation(values: object) -> VarianceObservation:
     """Return a two-pass scalar variance summary over all input elements."""
 
@@ -532,8 +539,10 @@ def variance_observation(values: object) -> VarianceObservation:
         )
     else:
         with np.errstate(over="ignore", invalid="ignore", under="ignore"):
-            mean_value = np.mean(flattened, dtype=np.float64)
-            mean = _finite_float(mean_value, label="mean")
+            if minimum < 0 < maximum:
+                mean = _signed_mean(flattened, max(-minimum, maximum))
+            else:
+                mean = _finite_float(np.mean(flattened, dtype=np.float64), label="mean")
             # For same-sign values within a factor of two, subtracting the
             # minimum is exact. Center these offsets so rounding the reported
             # mean to an endpoint cannot inflate the variance.
@@ -642,13 +651,7 @@ def rounding_observation(reference: object, rounded: object) -> RoundingObservat
     changed = int(np.count_nonzero(error))
     mean_error = rmse = 0.0
     if scale:
-        # Sum signed errors before scaling so cancelling large terms cannot
-        # erase a small residual. Only extreme inputs risk overflowing the sum.
-        samples = memoryview(error.ravel(order="K"))
-        if scale >= sys.float_info.max / error.size:
-            mean_error = statistics.mean(samples)
-        else:
-            mean_error = math.fsum(samples) / error.size
+        mean_error = _signed_mean(error, scale)
         # Only the squares need scaling. At least one scaled magnitude is 1.
         with np.errstate(under="ignore"):
             error /= scale
@@ -885,6 +888,8 @@ def moe_routing_observation(
     with np.errstate(over="ignore"):
         drift = np.bincount(row, weights=np.abs(x - y), minlength=tokens)
     maximum = _finite_float(drift.max(), label="maximum token routing drift")
+    with np.errstate(under="ignore"):
+        mean_drift = float(np.mean(drift / maximum)) * maximum if maximum else 0.0
     missing = int(removed.sum())
     digest = hashlib.sha256(f"{num_experts}:{capacity}:{ha}:{hb}".encode()).hexdigest()
 
@@ -910,7 +915,7 @@ def moe_routing_observation(
         else None,
         "changed_assignment_tokens": int(changed.sum()),
         "weight_only_tokens": int(np.count_nonzero(~changed & (drift > 0))),
-        "mean_weight_l1": float(np.mean(drift / maximum)) * maximum if maximum else 0.0,
+        "mean_weight_l1": mean_drift,
         "max_weight_l1": maximum,
         "last_token_weight_l1": float(drift[-1]),
         "reference_unrouted_tokens": int(np.count_nonzero(reference == 0)),

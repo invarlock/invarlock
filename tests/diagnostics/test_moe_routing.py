@@ -169,6 +169,18 @@ def test_sparse_expert_space_and_bounded_inputs():
         )
 
 
+def test_mean_drift_preserves_strict_error_settings_for_mixed_scales():
+    ids = [[0], [0]]
+    with np.errstate(all="raise"):
+        settings = np.geterr()
+        result = moe_routing_observation(
+            ids, [[2.0**260], [2.0**-1000]], ids, [[0], [0]], num_experts=1
+        )
+        assert result["mean_weight_l1"] == 2.0**259
+        assert result["last_token_weight_l1"] == 2.0**-1000
+        assert np.geterr() == settings
+
+
 def test_mixed_routing_weights_cannot_hide_a_unit_change():
     ids = [[0, 1]]
     weights = [[2**53, 0.0]]
