@@ -932,6 +932,14 @@ def _paired_resampling_interval(
     )
 
 
+def _interval_width_field(
+    metric: str, scorer_binding: ScorerExtensionBinding | None
+) -> str:
+    if metric == "normalized_nll_per_utf8_byte" and scorer_binding is None:
+        return "maximum_interval_width_ratio"
+    return "maximum_interval_width_pp"
+
+
 def _resolved_metric_policy(
     policy: Mapping[str, object],
     *,
@@ -945,7 +953,7 @@ def _resolved_metric_policy(
         raise EvidencePackError(
             "policy resolved_policy fields must contain exactly metrics"
         )
-    metrics = resolved.get("metrics") if isinstance(resolved, Mapping) else None
+    metrics = resolved.get("metrics")
     if not isinstance(metrics, Mapping):
         raise EvidencePackError("policy resolved_policy.metrics must be an object")
     if scorer_binding is not None:
@@ -974,30 +982,25 @@ def _resolved_metric_policy(
                 "configuration_sha256",
             }
         )
-    interval_width_field = (
-        "maximum_interval_width_ratio"
-        if metric == "normalized_nll_per_utf8_byte" and scorer_binding is None
-        else "maximum_interval_width_pp"
-    )
+    interval_width_field = _interval_width_field(metric, scorer_binding)
     sample_fields = {"minimum_record_count", interval_width_field}
-    side_accuracy_field = {"minimum_side_accuracy"}
     selected_fields = set(selected)
-    if selected_fields & sample_fields and not sample_fields <= selected_fields:
-        raise EvidencePackError(
-            f"policy metrics.{metric_name}.minimum_record_count and "
-            f"{interval_width_field} must be provided together"
-        )
-    optional_fields = set()
-    if selected_fields & sample_fields:
-        optional_fields.update(sample_fields)
+    has_sample = not sample_fields.isdisjoint(selected_fields)
+    if has_sample:
+        if not sample_fields <= selected_fields:
+            raise EvidencePackError(
+                f"policy metrics.{metric_name}.minimum_record_count and "
+                f"{interval_width_field} must be provided together"
+            )
+        expected_fields.update(sample_fields)
     if "minimum_side_accuracy" in selected_fields:
         if metric != "exact_match" or scorer_binding is not None:
             raise EvidencePackError(
                 f"policy metrics.{metric_name}.minimum_side_accuracy is only "
                 "supported for exact_match"
             )
-        optional_fields.update(side_accuracy_field)
-    if selected_fields != expected_fields | optional_fields:
+        expected_fields.add("minimum_side_accuracy")
+    if selected_fields != expected_fields:
         raise EvidencePackError(
             f"policy metrics.{metric_name} must contain exactly the authorized fields"
         )
@@ -1012,7 +1015,7 @@ def _resolved_metric_policy(
             raise EvidencePackError(
                 "policy scorer_extension pin does not match the request binding"
             )
-    if sample_fields <= selected_fields:
+    if has_sample:
         minimum_record_count = selected.get("minimum_record_count")
         if (
             isinstance(minimum_record_count, bool)
@@ -1066,11 +1069,7 @@ def policy_sample_requirements(
     )
     if "minimum_record_count" not in selected:
         return {}
-    width_field = (
-        "maximum_interval_width_ratio"
-        if metric == "normalized_nll_per_utf8_byte" and scorer_binding is None
-        else "maximum_interval_width_pp"
-    )
+    width_field = _interval_width_field(metric, scorer_binding)
     return {
         "minimum_record_count": cast(int, selected["minimum_record_count"]),
         width_field: cast(float, selected[width_field]),
@@ -1090,11 +1089,7 @@ def _sample_qualification(
 
     if "minimum_record_count" not in selected_policy:
         return None
-    width_field = (
-        "maximum_interval_width_ratio"
-        if metric == "normalized_nll_per_utf8_byte" and scorer_binding is None
-        else "maximum_interval_width_pp"
-    )
+    width_field = _interval_width_field(metric, scorer_binding)
     unit = "ratio" if width_field.endswith("_ratio") else "percentage_points"
     minimum = cast(int, selected_policy["minimum_record_count"])
     maximum = cast(float, selected_policy[width_field])
