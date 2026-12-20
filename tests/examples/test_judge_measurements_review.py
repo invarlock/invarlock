@@ -27,6 +27,10 @@ def filled(files, stage="rubric_development"):
             stage, "grounded_qa", reference_format=ref.reference_format(files)
         ),
     )
+    return rate_cases(sheet)
+
+
+def rate_cases(sheet):
     labels = [r["label"] for r in sheet["scale"]["ratings"]]
     for row in sheet["cases"]:
         row["response_1_rating"] = labels[0]
@@ -39,32 +43,29 @@ def filled(files, stage="rubric_development"):
 # remaining cases while both review stages share the converted archive.
 @pytest.fixture(scope="module")
 def current_bundle(tmp_path_factory, frozen):
-    pin, files = frozen
-    root = tmp_path_factory.mktemp("current-reference")
-    legacy = root / "legacy"
-    legacy.mkdir()
-    for name, payload in files.items():
-        path = legacy / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(payload)
-    current = root / "current"
-    ref.rebind_bundle(
-        legacy,
+    _, files = frozen
+    current = tmp_path_factory.mktemp("current-reference") / "current"
+    # The ZIP fixture already authenticated every legacy byte. Rebuild from
+    # that snapshot and let each review independently verify the new bundle.
+    verified = ref.rebuild_bundle(
+        files,
         current,
         ref.obj(ROOT / "examples/judge-measurements/k2-judge-templates.json"),
-        pin,
     )
-    current_pin = ref.sha(ref.read(current / "reference.json"))
-    return current, current_pin, review.pinned_files(current, current_pin)
+    pin = ref.sha(ref.read(current / "reference.json"))
+    assert verified["manifest_sha256"] == pin
+    return current, pin
 
 
 @pytest.mark.parametrize("stage", ["rubric_development", "final_validation"])
 def test_current_bundle_reviews_use_neutral_records(tmp_path, current_bundle, stage):
-    bundle, pin, files = current_bundle
-    assert ref.reference_format(files) == "invarlock/k2-judge-answer-reference-v2"
-    assert f"reference_review/{stage}/grounded_qa.json" in files
+    bundle, pin = current_bundle
+    manifest = ref.obj(bundle / "reference.json")
+    assert manifest["format"] == "invarlock/k2-judge-answer-reference-v2"
+    template = f"reference_review/{stage}/grounded_qa.json"
+    assert template in manifest["files"]
     completed = tmp_path / "completed.json"
-    completed.write_bytes(ref.canonical_payload(filled(files, stage)))
+    completed.write_bytes(ref.canonical_payload(rate_cases(ref.obj(bundle / template))))
     output = tmp_path / "review"
     result = review.complete_review(
         bundle=bundle,
@@ -77,7 +78,7 @@ def test_current_bundle_reviews_use_neutral_records(tmp_path, current_bundle, st
     assert result["format"] == "invarlock/k2-single-reviewer-record-v2"
     assert result["agreement_protocol"]["id"] == "single-reviewer-exact-label-v2"
     labels = ref.obj(output / "reconciled-labels.json")
-    selection = review.decode(files, "grounded_qa/selection.json")
+    selection = ref.obj(bundle / "grounded_qa/selection.json")
     expected = selection[
         "pilot" if stage == "rubric_development" else "reference_review"
     ]
@@ -174,33 +175,51 @@ def test_independent_pin_required(pin):
         review.pinned_files(ARCHIVE / "reference.zip", pin)
 
 
-def test_activation_requires_complete_pilot_measurements(tmp_path, frozen):
-    args = kwargs(tmp_path, frozen, activate=True)
+@pytest.fixture
+def pinned_review(frozen, monkeypatch):
+    # Exercise review rules against fresh mappings of the authenticated bytes.
+    # API, CLI, directory, overwrite and pin tests still use the real reader.
+    pin, files = frozen
+    archive_sha256 = ref.obj(ARCHIVE / "archive.json")["archive"]["sha256"]
+
+    def snapshot(bundle, expected_sha256):
+        assert bundle == ARCHIVE / "reference.zip"
+        assert expected_sha256 == pin
+        assert ref.sha(ref.read(bundle, ref.MAX_ARCHIVE_BYTES)) == archive_sha256
+        return files.copy()
+
+    monkeypatch.setattr(review, "pinned_files", snapshot)
+    return frozen
+
+
+def test_activation_requires_complete_pilot_measurements(tmp_path, pinned_review):
+    args = kwargs(tmp_path, pinned_review, activate=True)
     with pytest.raises(ValueError, match="complete retained pilot"):
         review.complete_review(**args)
     assert not args["output"].exists()
     args["outcome"] = "revision_required"
     with pytest.raises(ValueError, match="rubric-confirmed"):
         review.complete_review(**args)
+    assert not args["output"].exists()
 
 
-def test_unrelated_measurements_cannot_activate(tmp_path, frozen):
+def test_unrelated_measurements_cannot_activate(tmp_path, pinned_review):
     args = kwargs(
         tmp_path,
-        frozen,
+        pinned_review,
         activate=True,
         measurements=ROOT / "tests/fixtures/judge_measurements/measurements.json",
     )
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="measurements do not bind the supplied plan"):
         review.complete_review(**args)
     assert not args["output"].exists()
 
 
 def test_activation_exports_exact_candidates_after_validation(
-    tmp_path, frozen, monkeypatch
+    tmp_path, pinned_review, monkeypatch
 ):
     # Collection replay has separate integration coverage; isolate activation ordering.
-    _, files = frozen
+    _, files = pinned_review
     measured = {"completeness": {"status": "complete"}, "trials": []}
     measurement_path = tmp_path / "measurements.json"
     measurement_path.write_bytes(ref.canonical_payload(measured))
@@ -208,7 +227,7 @@ def test_activation_exports_exact_candidates_after_validation(
     monkeypatch.setattr(
         review, "validate_measurements", lambda *a, **kw: seen.append((a, kw))
     )
-    args = kwargs(tmp_path, frozen, activate=True, measurements=measurement_path)
+    args = kwargs(tmp_path, pinned_review, activate=True, measurements=measurement_path)
     result = review.complete_review(**args)
     assert seen and result["activation"] == "activated"
     candidate = review.decode(files, "grounded_qa/final/candidate_plan.json")
@@ -247,13 +266,14 @@ def test_agreement_counts_all_repetitions_and_missing_without_inflating_answers(
     assert "not inter-rater reliability" in result["protocol"]["scope"]
 
 
-def test_final_validation_cannot_activate(tmp_path, frozen):
-    args = kwargs(tmp_path, frozen, activate=True)
+def test_final_validation_cannot_activate(tmp_path, pinned_review):
+    args = kwargs(tmp_path, pinned_review, activate=True)
     args["completed"].write_bytes(
-        ref.canonical_payload(filled(frozen[1], "final_validation"))
+        ref.canonical_payload(filled(pinned_review[1], "final_validation"))
     )
     with pytest.raises(ValueError, match="pilot review"):
         review.complete_review(**args)
+    assert not args["output"].exists()
 
 
 def test_directory_snapshot_validates_every_pin(tmp_path, frozen):
@@ -308,9 +328,9 @@ def test_measurement_loader_uses_the_full_measurement_contract_limit(
 
 
 def test_labels_are_written_before_orientation_is_revealed(
-    tmp_path, frozen, monkeypatch
+    tmp_path, pinned_review, monkeypatch
 ):
-    args = kwargs(tmp_path, frozen)
+    args = kwargs(tmp_path, pinned_review)
     original = review.reconcile
 
     def inspect_order(sheet, selection):
@@ -338,16 +358,22 @@ def test_no_agreement_denominator_is_reported_as_zero_not_perfect():
     ],
 )
 def test_review_rejects_invalid_identity_outcome_and_stage(
-    tmp_path, frozen, field, value
+    tmp_path, pinned_review, field, value
 ):
-    args = kwargs(tmp_path, frozen)
+    args = kwargs(tmp_path, pinned_review)
     if field in {"stage", "workflow"}:
         sheet = ref.obj(args["completed"])
         sheet[field] = value
         args["completed"].write_bytes(ref.canonical_payload(sheet))
     else:
         args[field] = value
-    with pytest.raises(ValueError):
+    message = {
+        "reviewer": "bounded pseudonymous identifier",
+        "outcome": "review outcome",
+        "stage": "unsupported review workflow or stage",
+        "workflow": "unsupported review workflow or stage",
+    }[field]
+    with pytest.raises(ValueError, match=message):
         review.complete_review(**args)
     assert not args["output"].exists()
 

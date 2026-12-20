@@ -479,6 +479,8 @@ def test_release_builds_from_the_resolved_tag_and_uses_trusted_publishing() -> N
         "examples",
         "core-capacity",
         "core-reporting",
+        "core-evidence",
+        "judge-offline",
         "evidence-replay",
         "examples-journeys",
         "examples-parity",

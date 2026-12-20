@@ -47,7 +47,7 @@ COVERAGE_EXAMPLES_FILE ?= $(CURDIR)/.coverage.examples
 COVERAGE_MAINTENANCE_FILE ?= $(CURDIR)/.coverage.maintenance
 COVERAGE_TARGET_JOBS ?= 3
 RUNTIME_TEST_ROOTS := tests/diagnostics tests/runtime tests/runtime_providers tests/judge_measurements
-COVERAGE_SHARDS := core runtime support examples core-capacity core-reporting evidence-replay examples-journeys examples-parity examples-judge examples-judge-review examples-judge-priority examples-comparisons
+COVERAGE_SHARDS := core runtime support examples core-capacity core-reporting core-evidence judge-offline evidence-replay examples-journeys examples-parity examples-judge examples-judge-review examples-judge-priority examples-comparisons
 VERIFY_TARGET_JOBS ?= 3
 
 MYPY_TYPED_SURFACE := \

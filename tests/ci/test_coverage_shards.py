@@ -332,25 +332,25 @@ def test_support_inventory_matches_existing_specialized_targets():
 @pytest.mark.parametrize("select", [runner.selection, runner.test_selection])
 def test_checks_requiring_optional_dependencies_run_only_in_full_runtime(select):
     for path in (
+        "tests/docs/offline/test_judge.py",
+        "tests/docs/offline/test_python.py",
         "tests/docs/test_external_links.py",
         "tests/scripts/test_core_wheel_consumers.py",
         "tests/scripts/test_package_rendering.py",
         "tests/scripts/test_qualification_render_preflight.py",
     ):
         assert select("runtime").count(path) == 1
+        assert path not in select("examples")
         assert path not in select("support")
         assert f"--ignore={path}" in select("core")
 
 
 @pytest.mark.parametrize("select", [runner.selection, runner.test_selection])
 def test_documented_examples_with_optional_dependencies_use_full_example_job(select):
-    for path in (
-        "tests/docs/offline/test_judge.py",
-        "tests/docs/offline/test_python.py",
-        "tests/docs/test_documentation.py",
-    ):
-        assert select("examples").count(path) == 1
-        assert f"--ignore={path}" in select("core")
+    path = "tests/docs/test_documentation.py"
+    assert select("examples").count(path) == 1
+    assert path not in select("runtime")
+    assert f"--ignore={path}" in select("core")
 
 
 def isolated_env() -> dict[str, str]:
@@ -375,7 +375,9 @@ def test_real_collection_is_disjoint_and_preserves_marker_exceptions(
         "tests/test_core.py": "def test_core(): pass\n",
         "tests/test_slow.py": "import pytest\n@pytest.mark.slow\ndef test_slow(): pass\n",
         "tests/compatibility/test_retained.py": "def test_retained(): pass\n",
-        "tests/judge_measurements/test_collector.py": "def test_collector(): pass\n",
+        "tests/judge_measurements/test_collector.py": (
+            "import pytest\n@pytest.mark.slow\ndef test_collector(): pass\n"
+        ),
         "tests/examples/test_duplicate.py": "def test_example(): pass\n",
         "tests/integration/test_evaluator_parity.py": "def test_parity(): pass\n",
         "tests/evaluation_records/test_sdk_capture.py": "def test_sdk(): pass\n",
@@ -443,7 +445,7 @@ def test_real_collection_is_disjoint_and_preserves_marker_exceptions(
     )
     assert (
         "tests/judge_measurements/test_collector.py::test_collector"
-        in inventories[runner.SHARDS.index("core")]
+        in inventories[runner.SHARDS.index("judge-offline")]
     )
     assert f"{support}::test_container" in union
     assert inventories[runner.SHARDS.index("evidence-replay")] == {
@@ -533,6 +535,8 @@ def test_minimum_python_preserves_marker_and_runtime_exceptions(shard):
     selected = runner.test_selection(shard)
     if shard == "runtime":
         assert selected == [*runner.RUNTIME_TESTS, "tests/compatibility"]
+    elif shard == "judge-offline":
+        assert selected == list(runner.OFFLINE_JUDGE_TESTS)
     else:
         assert selected[-2:] == ["-m", runner.FAST_MARKERS]
         assert "--ignore=tests/compatibility" in selected
@@ -594,7 +598,13 @@ def test_real_capacity_collection_retains_slow_release_cases(tmp_path):
         "[pytest]\nmarkers =\n slow\n integration\n manual\n gpu\n"
     )
     inventories = {}
-    for shard in ("core", "core-capacity", "core-reporting", "supplement"):
+    for shard in (
+        "core",
+        "core-capacity",
+        "core-reporting",
+        "core-evidence",
+        "supplement",
+    ):
         path = tmp_path / f"{shard}.json"
         env = isolated_env()
         env.update(
@@ -632,15 +642,17 @@ def test_real_capacity_collection_retains_slow_release_cases(tmp_path):
             "tests/evaluation_comparison/test_default_resource_budget.py::test_default_budget",
         },
         "core-reporting": {
+            "tests/reporting/test_receipt.py::test_receipt",
+            "tests/docs/test_hosted_guide_commands.py::test_guide",
+            "tests/docs/test_verification_failure_lab.py::test_lab",
+        },
+        "core-evidence": {
             "tests/evidence_packs/test_pack.py::test_pack",
             "tests/evidence_sets/test_set.py::test_set",
             "tests/docs/offline/test_capture.py::test_capture",
             "tests/docs/test_receipt_examples.py::test_receipts",
-            "tests/reporting/test_receipt.py::test_receipt",
             "tests/docs/offline/test_replay.py::test_replay",
             "tests/docs/offline/test_handoff.py::test_handoff",
-            "tests/docs/test_hosted_guide_commands.py::test_guide",
-            "tests/docs/test_verification_failure_lab.py::test_lab",
         },
         "supplement": {
             "tests/test_slow.py::test_slow",
@@ -658,11 +670,14 @@ def test_real_minimum_comparison_groups_retain_integration_marker_policy(tmp_pat
         "tests/integration/test_evaluator_parity.py": "def test_parity(): pass\n",
         "tests/examples/test_priority_workflow_reference.py": "def test_priority(): pass\n",
         "tests/examples/test_captured_reference.py": "def test_captured(): pass\n",
+        "tests/examples/test_ci_deployment_approval_example.py": "def test_approval(): pass\n",
         "tests/examples/test_evaluator_qualification_matrix.py": "def test_matrix(): pass\n",
+        "tests/examples/test_harness_model_comparison.py": "def test_comparison(): pass\n",
         "tests/examples/test_hosted_service_reference.py": "def test_hosted(): pass\n",
         "tests/examples/test_judge_pilot_reference.py": "def test_pilot(): pass\n",
         "tests/examples/test_live_judge_reference.py": "def test_judge(): pass\n",
         "tests/examples/test_priority_judge_reference.py": "def test_priority_judge(): pass\n",
+        "tests/examples/test_signed_transaction_costs.py": "def test_costs(): pass\n",
     }
     for name, contents in files.items():
         path = tmp_path / name
@@ -722,12 +737,15 @@ def test_real_minimum_comparison_groups_retain_integration_marker_policy(tmp_pat
             selected.extend(inventory)
     assert sorted(selected) == [
         "tests/examples/test_captured_reference.py::test_captured",
+        "tests/examples/test_ci_deployment_approval_example.py::test_approval",
         "tests/examples/test_evaluator_qualification_matrix.py::test_matrix",
+        "tests/examples/test_harness_model_comparison.py::test_comparison",
         "tests/examples/test_hosted_service_reference.py::test_hosted",
         "tests/examples/test_judge_pilot_reference.py::test_pilot",
         "tests/examples/test_live_judge_reference.py::test_judge",
         "tests/examples/test_priority_judge_reference.py::test_priority_judge",
         "tests/examples/test_priority_workflow_reference.py::test_priority",
+        "tests/examples/test_signed_transaction_costs.py::test_costs",
     ]
     assert "tests/integration/test_evaluator_parity.py" in runner.test_selection(
         "examples-comparisons"
@@ -761,8 +779,9 @@ def test_offline_replay_group_preserves_minimum_python_and_sdk_checks():
     assert public in replay and judge in replay
     assert public not in runner.selection("support")
     assert public in runner.test_selection("support")
-    assert f"--ignore={judge}" in runner.selection("runtime")
-    assert "tests/judge_measurements" in runner.test_selection("runtime")
+    assert f"--ignore={judge}" in runner.selection("judge-offline")
+    assert "tests/judge_measurements" in runner.test_selection("judge-offline")
+    assert f"--ignore={judge}" not in runner.test_selection("judge-offline")
     assert "tests/judge_measurements/test_live_inspect_sdk.py" not in replay
     assert not any(target.startswith("-") for target in replay)
 
@@ -780,14 +799,35 @@ def test_ci_helpers_run_in_support_on_both_interpreters():
             assert f"--ignore={path}" in select("core")
 
 
+@pytest.mark.parametrize("select", [runner.selection, runner.test_selection])
+def test_offline_judges_are_disjoint_from_runtime_and_keep_slow_cases(select):
+    offline = select("judge-offline")
+    runtime = select("runtime")
+    group = "tests/judge_measurements"
+    assert group in offline
+    assert group not in runtime
+    assert f"--ignore={group}" in select("core")
+    assert "-m" not in offline
+    for name in (
+        "test_live_inspect_sdk",
+        "test_openai_compatible_collector",
+        "test_openai_compatible_workflows",
+        "test_runner_diagnostics",
+        "test_configured",
+    ):
+        path = f"{group}/{name}.py"
+        assert path in runtime
+        assert f"--ignore={path}" in offline
+
+
 def test_mandatory_sdk_tests_stay_in_full_environments():
     examples = runner.selection("examples")
     assert "tests/evaluation_records/test_sdk_capture.py" in examples
     assert "tests/examples" in examples
     assert "--ignore=tests/examples/test_langfuse_export.py" not in examples
     runtime = runner.selection("runtime")
-    assert "tests/judge_measurements" in runtime
-    assert "--ignore=tests/judge_measurements/test_configured.py" not in runtime
+    assert "tests/judge_measurements/test_live_inspect_sdk.py" in runtime
+    assert "tests/judge_measurements/test_configured.py" in runtime
 
 
 @pytest.mark.parametrize("workers", [0, 2])

@@ -26,15 +26,20 @@ from scripts.ci import coverage_runner
         (
             "core-reporting",
             {
+                "tests/reporting",
+                "tests/docs/test_hosted_guide_commands.py",
+                "tests/docs/test_verification_failure_lab.py",
+            },
+        ),
+        (
+            "core-evidence",
+            {
                 "tests/evidence_packs",
                 "tests/evidence_sets",
-                "tests/reporting",
                 "tests/docs/offline/test_capture.py",
                 "tests/docs/test_receipt_examples.py",
                 "tests/docs/offline/test_replay.py",
                 "tests/docs/offline/test_handoff.py",
-                "tests/docs/test_hosted_guide_commands.py",
-                "tests/docs/test_verification_failure_lab.py",
             },
         ),
     ],
@@ -58,6 +63,9 @@ def test_comparison_and_journey_partitions_preserve_all_moved_files():
         "tests/examples/test_hosted_service_reference.py",
         "tests/examples/test_priority_workflow_reference.py",
         "tests/examples/test_captured_reference.py",
+        "tests/examples/test_ci_deployment_approval_example.py",
+        "tests/examples/test_harness_model_comparison.py",
+        "tests/examples/test_signed_transaction_costs.py",
     }
     assert set(partitions["examples-journeys"]) == {
         "tests/examples/test_modelkit_real_journey.py",
@@ -69,6 +77,10 @@ def test_comparison_and_journey_partitions_preserve_all_moved_files():
         "tests/examples/test_live_evaluator_reference.py",
         "tests/examples/test_harness_model_reference.py",
         "tests/examples/test_harness_model_handoff.py",
+        "tests/examples/test_modelkit_reference.py",
+        "tests/examples/test_container_engine_reference.py",
+        "tests/examples/test_acceptance_handoff_example.py",
+        "tests/examples/test_quickstart.py",
     }
     moved = [path for paths in partitions.values() for path in paths]
     assert len(moved) == len(set(moved))

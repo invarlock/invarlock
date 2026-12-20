@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -199,8 +200,7 @@ def test_source_derivation_rejects_inconsistent_retained_records(alter):
         ref.derive(campaign, None)
 
 
-@pytest.fixture
-def bundle(tmp_path, monkeypatch):
+def _install_campaign(monkeypatch):
     campaign = campaign_fixture()
     notice_data = dict.fromkeys(ref.NOTICE_FILES, b"Retained source notice\n")
     notice_data.update(
@@ -221,13 +221,28 @@ def bundle(tmp_path, monkeypatch):
     monkeypatch.setattr(
         ref, "notices", lambda root: (copy.deepcopy(notice_data), copy.deepcopy(pins))
     )
-    output = tmp_path / "bundle"
+
+
+@pytest.fixture(scope="module")
+def bundle_template(tmp_path_factory):
+    root = tmp_path_factory.mktemp("reference-template")
+    output = root / "bundle"
     templates = ref.obj(
         Path(__file__).parents[2]
         / "examples/judge-measurements/k2-judge-templates.json"
     )
-    result = ref.build(tmp_path, output, templates)
+    with pytest.MonkeyPatch.context() as patch:
+        _install_campaign(patch)
+        result = ref.build(root, output, templates)
     return output, result
+
+
+@pytest.fixture
+def bundle(tmp_path, monkeypatch, bundle_template):
+    # Each test can rewrite pins, remove files or replace its own campaign.
+    _install_campaign(monkeypatch)
+    source, result = bundle_template
+    return shutil.copytree(source, tmp_path / "bundle"), copy.deepcopy(result)
 
 
 def test_self_contained_validation_never_needs_campaign(bundle, monkeypatch):
@@ -757,10 +772,8 @@ def test_archive_transport_is_deterministic_and_self_contained(
     path, result = bundle
     a, b = tmp_path / "a.zip", tmp_path / "b.zip"
     packed = ref.pack_bundle(path, a)
-    ref.pack_bundle(path, b)
-    assert a.read_bytes() == b.read_bytes()
     assert packed["archive_sha256"] == ref.sha(a.read_bytes())
-    assert not packed["independently_pinned"]
+    assert packed["ok"] and not packed["independently_pinned"]
     assert ref.validate_reference(a, expected_sha256=result["manifest_sha256"])["ok"]
     monkeypatch.setattr(
         "sys.argv",
@@ -770,11 +783,12 @@ def test_archive_transport_is_deterministic_and_self_contained(
             "--bundle",
             str(path),
             "--output",
-            str(tmp_path / "c.zip"),
+            str(b),
         ],
     )
     ref.main()
-    assert json.loads(capsys.readouterr().out)["ok"]
+    assert json.loads(capsys.readouterr().out) == packed
+    assert a.read_bytes() == b.read_bytes()
     with pytest.raises(FileExistsError):
         ref.pack_bundle(path, a)
 
@@ -927,7 +941,28 @@ def test_upgrade_preserves_every_study_byte_and_original_archive(
     ref.main()
     result = json.loads(capsys.readouterr().out)
     assert result["ok"] and result["new_model_calls"] == 0
-    current = ref.authenticated_bundle_files(upgraded, result["manifest_sha256"])
+
+    # Inspect the exact bytes authenticated by the directory upgrade.
+    authenticate = ref.authenticated_bundle_files
+    snapshots = []
+
+    def capture(bundle, expected_sha256):
+        assert bundle == upgraded
+        assert expected_sha256 == result["manifest_sha256"]
+        files = authenticate(bundle, expected_sha256)
+        snapshots.append(files.copy())
+        return files
+
+    monkeypatch.setattr(ref, "authenticated_bundle_files", capture)
+    again = tmp_path / "again"
+    repeated = ref.upgrade_bundle(upgraded, again, result["manifest_sha256"])
+    assert repeated["manifest_sha256"] == result["manifest_sha256"]
+    with pytest.raises(ValueError, match="must be new"):
+        ref.upgrade_bundle(upgraded, again, result["manifest_sha256"])
+
+    (current,) = snapshots
+    for name, data in current.items():
+        assert (again / name).read_bytes() == data, name
     assert ref.reference_format(current) == ref.FORMAT
     expected_names = set()
     for name, data in original.items():
@@ -947,12 +982,6 @@ def test_upgrade_preserves_every_study_byte_and_original_archive(
     assert all("human" not in name for name in current)
     assert "human" not in ref.canonical_payload(result).decode()
     assert ref.sha(archive.read_bytes()) == archive_digest
-    # Directory upgrades use the same pinned snapshot path and are idempotent.
-    again = tmp_path / "again"
-    repeated = ref.upgrade_bundle(upgraded, again, result["manifest_sha256"])
-    assert repeated["manifest_sha256"] == result["manifest_sha256"]
-    with pytest.raises(ValueError, match="must be new"):
-        ref.upgrade_bundle(upgraded, again, result["manifest_sha256"])
 
 
 @pytest.mark.parametrize("pin", [None, "", "a" * 63, "A" * 64, "z" * 64, "0" * 64])
