@@ -252,7 +252,7 @@ body{font-size:10.5pt;line-height:1.4;print-color-adjust:exact;-webkit-print-col
 main{padding:0}header.masthead{margin-bottom:24px;font-size:14pt}
 h1{font-size:24pt}h2{font-size:12pt;margin:14px 0 5px}
 .subhead{font-size:9pt;margin:9px 0 18px}
-nav,.tools,.pairs ol,.pairs .scope,.screen-only{display:none!important}
+nav,.tools,.pairs ol,.pairs .scope,.screen-only,section>.readout a{display:none!important}
 .paper{display:block}.policy-label{font-size:8pt;font-weight:450;color:var(--muted)}.test b{text-align:right}.test{padding:15px 18px;break-inside:avoid}
 .test .line,.entry,.fact-row{font-size:10pt}.test .line strong{font-size:11pt}
 .entry dt,.fact-row dt,.action strong,.pairs,.readout,.test .line small,.scores dt,.scores small{font-size:9pt}
