@@ -134,6 +134,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Share native import and worker receipt checks while reading imported
+  evidence again after preflight. Both exact-match interval methods now
+  share the same bounds calculation and retain their own correlation rules.
+  When wins and losses differ by at most one, the exact two-sided test
+  returns a probability of one without summing the binomial tails.
 - Validate case-pinned runs once per comparison, evidence load or judge
   replay. Each operation still checks both runs against the full planned
   case set, including inputs, expected values and metadata.

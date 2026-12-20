@@ -53,6 +53,25 @@ def test_exact_two_sided_mcnemar_probability_uses_only_discordant_pairs() -> Non
     assert asymmetric.mcnemar_exact_two_sided_p_value == pytest.approx(14 / 64)
 
 
+def test_exact_two_sided_probability_matches_enumerated_binomial_tails() -> None:
+    for discordant in range(13):
+        for losses in range(discordant + 1):
+            wins = discordant - losses
+            # Count assignments as or more imbalanced than the observed split.
+            extremes = sum(
+                math.comb(discordant, k)
+                for k in range(discordant + 1)
+                if abs(2 * k - discordant) >= abs(wins - losses)
+            )
+            statistics = paired_exact_match_statistics(
+                [True] * losses + [False] * wins + [True],
+                [False] * losses + [True] * wins + [True],
+            )
+            assert statistics.mcnemar_exact_two_sided_p_value == extremes / (
+                2**discordant
+            )
+
+
 def test_balanced_discordant_pairs_have_no_effect_and_unit_p_value() -> None:
     statistics = paired_exact_match_statistics(
         [True, False, True, False],

@@ -307,23 +307,35 @@ def test_run_preflight_wraps_resource_resolution_failure(tmp_path) -> None:
     assert not (tmp_path / "artifacts").exists()
 
 
-def test_import_records_are_rechecked_after_preflight(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("replaced", "message"),
+    [
+        ("records", "must use canonical JSON"),
+        ("baseline", "baseline provider evidence is invalid"),
+        ("subject", "subject provider evidence is invalid"),
+    ],
+)
+def test_imports_are_rechecked_after_preflight(
+    tmp_path, monkeypatch, replaced, message
+) -> None:
     _materialize_request(tmp_path)
     _key(tmp_path / "key.pem")
     original = evaluation_transaction.preflight_evaluation_request
 
     def replace_after_preflight(*args, **kwargs):
         result = original(*args, **kwargs)
-        records = tmp_path / "imports/paired-records.json"
-        records.write_bytes(records.read_bytes() + b" ")
+        if replaced == "records":
+            records = tmp_path / "imports/paired-records.json"
+            records.write_bytes(records.read_bytes() + b" ")
+        else:
+            identity = tmp_path / "imports" / replaced / "model-artifact.identity.json"
+            identity.write_bytes(b"{}")
         return result
 
     monkeypatch.setattr(
         evaluation_transaction, "preflight_evaluation_request", replace_after_preflight
     )
-    with pytest.raises(
-        engine.EvaluationTransactionError, match="must use canonical JSON"
-    ):
+    with pytest.raises(engine.EvaluationTransactionError, match=message):
         engine.evaluate_request_file(
             tmp_path / "request.yaml", signing_key_path=tmp_path / "key.pem"
         )

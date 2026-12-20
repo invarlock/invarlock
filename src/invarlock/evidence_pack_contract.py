@@ -34,6 +34,7 @@ from invarlock.evidence_pack_json import parse_json_bytes
 from invarlock.paired_exact_match import (
     PAIRED_CONFIDENCE_INTERVAL_METHOD_V1,
     PAIRED_CONFIDENCE_INTERVAL_METHOD_V2,
+    PairedConfidenceInterval,
     PairedExactMatchError,
     paired_exact_match_statistics,
 )
@@ -1212,20 +1213,10 @@ def validated_derived_measurements(value: object) -> dict[str, object]:
     return {"perplexity_ratio": dict(measurement)}
 
 
-def build_comparison_report(
-    *,
-    comparison_id: str,
+def _paired_metric(
     paired_records: Mapping[str, object],
-    policy: Mapping[str, object],
-    policy_digest: str,
-    report_format: str = COMPARISON_REPORT_FORMAT,
-) -> dict[str, object]:
-    """Replay the one closed comparison report from verifier-derived pairs."""
-
-    if not _IDENTIFIER_RE.fullmatch(comparison_id):
-        raise EvidencePackError("comparison_id is invalid")
-    if report_format not in COMPARISON_REPORT_FORMATS:
-        raise EvidencePackError("comparison report format is unsupported")
+) -> tuple[str, ScorerExtensionBinding | None, dict[str, object] | None]:
+    """Check the closed records envelope before interpreting scores."""
     metric = paired_records.get("metric")
     expected_fields = {"format", "metric", "schedule_sha256", "records"}
     if metric == "normalized_nll_per_utf8_byte":
@@ -1265,7 +1256,10 @@ def build_comparison_report(
         and scorer_binding is None
     ):
         raise EvidencePackError("paired records metric is unsupported")
-    records = paired_records.get("records")
+    return metric, scorer_binding, scorer_replay
+
+
+def _paired_scores(records: object) -> tuple[list[float], list[float]]:
     if not isinstance(records, list) or not records:
         raise EvidencePackError("paired records must be a non-empty array")
     baseline_scores: list[float] = []
@@ -1285,6 +1279,102 @@ def build_comparison_report(
             )
         if "weight" in record:
             raise EvidencePackError(f"paired record {index} weight is invalid")
+    return baseline_scores, subject_scores
+
+
+def _binary_interval(
+    baseline_scores: Sequence[float],
+    subject_scores: Sequence[float],
+    report_format: str,
+) -> tuple[PairedConfidenceInterval, dict[str, object]]:
+    try:
+        paired_statistics = paired_exact_match_statistics(
+            baseline_scores,
+            subject_scores,
+            confidence_interval_method=(
+                PAIRED_CONFIDENCE_INTERVAL_METHOD_V1
+                if report_format == LEGACY_COMPARISON_REPORT_FORMAT
+                else PAIRED_CONFIDENCE_INTERVAL_METHOD_V2
+            ),
+        )
+    except PairedExactMatchError as exc:
+        raise EvidencePackError(
+            f"exact-match paired statistics are invalid: {exc}"
+        ) from exc
+    interval = paired_statistics.effect_size_confidence_interval
+    return interval, {
+        "baseline_pass_subject_fail": (
+            paired_statistics.baseline_pass_subject_fail_count
+        ),
+        "baseline_fail_subject_pass": (
+            paired_statistics.baseline_fail_subject_pass_count
+        ),
+        "both_pass": paired_statistics.both_pass_count,
+        "both_fail": paired_statistics.both_fail_count,
+        "discordant_pairs": (
+            paired_statistics.baseline_pass_subject_fail_count
+            + paired_statistics.baseline_fail_subject_pass_count
+        ),
+        "mcnemar_exact_two_sided_p_value": (
+            paired_statistics.mcnemar_exact_two_sided_p_value
+        ),
+        "effect_size_pp": paired_statistics.effect_size_pp,
+        "effect_size_confidence_interval": asdict(interval),
+    }
+
+
+def _comparison_gate(
+    metric: str,
+    value: float,
+    policy: Mapping[str, object],
+    *,
+    interval_lower: float,
+    interval_upper: float,
+) -> tuple[dict[str, object], bool]:
+    """Apply a ratio ceiling to the upper endpoint or a delta floor to the lower."""
+    if metric == "normalized_nll_per_utf8_byte":
+        limit = _finite_number(
+            policy.get("ratio_max"), label=f"policy {metric}.ratio_max"
+        )
+        if limit <= 0:
+            raise EvidencePackError(f"policy {metric}.ratio_max must be positive")
+        return {
+            "kind": "normalized_nll_ratio",
+            "value": value,
+            "maximum": limit,
+        }, interval_upper <= limit
+
+    name = "exact_match" if metric == "exact_match" else "scorer_extension"
+    limit = _finite_number(
+        policy.get("delta_min_pp"), label=f"policy {name}.delta_min_pp"
+    )
+    if not -100.0 <= limit <= 100.0:
+        raise EvidencePackError(
+            f"policy {name}.delta_min_pp must be between -100 and 100"
+        )
+    return {
+        "kind": f"{name}_delta_pp",
+        "value": 0.0 if value == 0 else value,
+        "minimum": limit,
+    }, interval_lower >= limit
+
+
+def build_comparison_report(
+    *,
+    comparison_id: str,
+    paired_records: Mapping[str, object],
+    policy: Mapping[str, object],
+    policy_digest: str,
+    report_format: str = COMPARISON_REPORT_FORMAT,
+) -> dict[str, object]:
+    """Replay the one closed comparison report from verifier-derived pairs."""
+
+    if not _IDENTIFIER_RE.fullmatch(comparison_id):
+        raise EvidencePackError("comparison_id is invalid")
+    if report_format not in COMPARISON_REPORT_FORMATS:
+        raise EvidencePackError("comparison report format is unsupported")
+    metric, scorer_binding, scorer_replay = _paired_metric(paired_records)
+    baseline_scores, subject_scores = _paired_scores(paired_records.get("records"))
     baseline_mean = _score_mean(baseline_scores)
     subject_mean = _score_mean(subject_scores)
     value = (
@@ -1307,21 +1397,9 @@ def build_comparison_report(
         )
     paired_binary: dict[str, object] | None = None
     if metric == "exact_match":
-        try:
-            paired_statistics = paired_exact_match_statistics(
-                baseline_scores,
-                subject_scores,
-                confidence_interval_method=(
-                    PAIRED_CONFIDENCE_INTERVAL_METHOD_V1
-                    if report_format == LEGACY_COMPARISON_REPORT_FORMAT
-                    else PAIRED_CONFIDENCE_INTERVAL_METHOD_V2
-                ),
-            )
-        except PairedExactMatchError as exc:
-            raise EvidencePackError(
-                f"exact-match paired statistics are invalid: {exc}"
-            ) from exc
-        interval = paired_statistics.effect_size_confidence_interval
+        interval, paired_binary = _binary_interval(
+            baseline_scores, subject_scores, report_format
+        )
         interval_lower = interval.lower_pp
         interval_upper = interval.upper_pp
         uncertainty = {
@@ -1331,68 +1409,6 @@ def build_comparison_report(
             "lower": interval_lower,
             "upper": interval_upper,
         }
-        paired_binary = {
-            "baseline_pass_subject_fail": (
-                paired_statistics.baseline_pass_subject_fail_count
-            ),
-            "baseline_fail_subject_pass": (
-                paired_statistics.baseline_fail_subject_pass_count
-            ),
-            "both_pass": paired_statistics.both_pass_count,
-            "both_fail": paired_statistics.both_fail_count,
-            "discordant_pairs": (
-                paired_statistics.baseline_pass_subject_fail_count
-                + paired_statistics.baseline_fail_subject_pass_count
-            ),
-            "mcnemar_exact_two_sided_p_value": (
-                paired_statistics.mcnemar_exact_two_sided_p_value
-            ),
-            "effect_size_pp": paired_statistics.effect_size_pp,
-            "effect_size_confidence_interval": asdict(interval),
-        }
-        limit = _finite_number(
-            selected_policy.get("delta_min_pp"),
-            label="policy exact_match.delta_min_pp",
-        )
-        if not -100.0 <= limit <= 100.0:
-            raise EvidencePackError(
-                "policy exact_match.delta_min_pp must be between -100 and 100"
-            )
-        value = 0.0 if value == 0 else value
-        comparison = {
-            "kind": "exact_match_delta_pp",
-            "value": value,
-            "minimum": limit,
-        }
-        passed = interval_lower >= limit
-    elif metric == "normalized_nll_per_utf8_byte":
-        interval_lower, interval_upper = _paired_resampling_interval(
-            metric=metric,
-            baseline_scores=baseline_scores,
-            subject_scores=subject_scores,
-            schedule_sha256=schedule_sha256,
-        )
-        uncertainty = {
-            "method": PAIRED_INTERVAL_METHOD,
-            "scope": "authenticated_schedule",
-            "interval_mass": PAIRED_INTERVAL_CONFIDENCE,
-            "replicates": PAIRED_INTERVAL_REPLICATES,
-            "lower": interval_lower,
-            "upper": interval_upper,
-        }
-        limit = _finite_number(
-            selected_policy.get("ratio_max"),
-            label="policy normalized_nll_per_utf8_byte.ratio_max",
-        )
-        kind = "normalized_nll_ratio"
-        if limit <= 0:
-            raise EvidencePackError(f"policy {metric}.ratio_max must be positive")
-        comparison = {
-            "kind": kind,
-            "value": value,
-            "maximum": limit,
-        }
-        passed = interval_upper <= limit
     else:
         interval_lower, interval_upper = _paired_resampling_interval(
             metric=metric,
@@ -1408,25 +1424,18 @@ def build_comparison_report(
             "lower": interval_lower,
             "upper": interval_upper,
         }
-        limit = _finite_number(
-            selected_policy.get("delta_min_pp"),
-            label="policy scorer_extension.delta_min_pp",
-        )
-        if not -100.0 <= limit <= 100.0:
-            raise EvidencePackError(
-                "policy scorer_extension.delta_min_pp must be between -100 and 100"
-            )
-        comparison = {
-            "kind": "scorer_extension_delta_pp",
-            "value": 0.0 if value == 0 else value,
-            "minimum": limit,
-        }
-        passed = interval_lower >= limit
+    comparison, passed = _comparison_gate(
+        metric,
+        value,
+        selected_policy,
+        interval_lower=interval_lower,
+        interval_upper=interval_upper,
+    )
     sample_qualification = _sample_qualification(
         selected_policy,
         metric=metric,
         scorer_binding=scorer_binding,
-        record_count=len(records),
+        record_count=len(baseline_scores),
         interval_lower=interval_lower,
         interval_upper=interval_upper,
     )
@@ -1442,7 +1451,7 @@ def build_comparison_report(
         "format": report_format,
         "comparison_id": comparison_id,
         "metric": metric,
-        "record_count": len(records),
+        "record_count": len(baseline_scores),
         "baseline": {"mean_score": baseline_mean},
         "subject": {"mean_score": subject_mean},
         "comparison": comparison,
@@ -1458,11 +1467,8 @@ def build_comparison_report(
         report["paired_binary"] = paired_binary
     if sample_qualification is not None:
         report["sample_qualification"] = sample_qualification
-    report.update(
-        {"side_accuracy": side_accuracy_qualification}
-        if side_accuracy_qualification is not None
-        else {}
-    )
+    if side_accuracy_qualification is not None:
+        report["side_accuracy"] = side_accuracy_qualification
     if scorer_binding is not None:
         report["scorer_extension"] = scorer_binding_payload(scorer_binding)
         assert scorer_replay is not None

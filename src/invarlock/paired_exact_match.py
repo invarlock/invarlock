@@ -100,10 +100,11 @@ def _binary_outcomes(
 def _mcnemar_exact_two_sided(
     *, baseline_pass_subject_fail: int, baseline_fail_subject_pass: int
 ) -> float:
-    discordant = baseline_pass_subject_fail + baseline_fail_subject_pass
-    if discordant == 0:
+    # For the central split the two symmetric tails cover every assignment.
+    if abs(baseline_pass_subject_fail - baseline_fail_subject_pass) <= 1:
         return 1.0
 
+    discordant = baseline_pass_subject_fail + baseline_fail_subject_pass
     tail = min(baseline_pass_subject_fail, baseline_fail_subject_pass)
     coefficient = 1
     cumulative = 1
@@ -127,67 +128,6 @@ def _wilson_score_interval(*, successes: int, count: int) -> tuple[float, float]
         / denominator
     )
     return max(0.0, center - radius), min(1.0, center + radius)
-
-
-def _paired_effect_confidence_interval_v1(
-    *,
-    pair_count: int,
-    both_pass_count: int,
-    baseline_pass_subject_fail_count: int,
-    baseline_fail_subject_pass_count: int,
-) -> PairedConfidenceInterval:
-    baseline_pass_count = both_pass_count + baseline_pass_subject_fail_count
-    subject_pass_count = both_pass_count + baseline_fail_subject_pass_count
-    baseline_rate = baseline_pass_count / pair_count
-    subject_rate = subject_pass_count / pair_count
-    effect = subject_rate - baseline_rate
-    if baseline_pass_subject_fail_count == 0 and baseline_fail_subject_pass_count == 0:
-        return PairedConfidenceInterval(
-            method=PAIRED_CONFIDENCE_INTERVAL_METHOD_V1,
-            confidence_level=PAIRED_CONFIDENCE_LEVEL,
-            lower_pp=0.0,
-            upper_pp=0.0,
-        )
-
-    subject_lower, subject_upper = _wilson_score_interval(
-        successes=subject_pass_count, count=pair_count
-    )
-    baseline_lower, baseline_upper = _wilson_score_interval(
-        successes=baseline_pass_count, count=pair_count
-    )
-
-    denominator = math.sqrt(
-        subject_rate * (1.0 - subject_rate) * baseline_rate * (1.0 - baseline_rate)
-    )
-    if denominator == 0.0:
-        correlation = 0.0
-    else:
-        joint_pass_rate = both_pass_count / pair_count
-        correlation = (joint_pass_rate - subject_rate * baseline_rate) / denominator
-        correlation = max(-1.0, min(1.0, correlation))
-
-    lower_subject_distance = subject_rate - subject_lower
-    upper_baseline_distance = baseline_upper - baseline_rate
-    lower_radicand = (
-        lower_subject_distance**2
-        + upper_baseline_distance**2
-        - 2.0 * correlation * lower_subject_distance * upper_baseline_distance
-    )
-    upper_subject_distance = subject_upper - subject_rate
-    lower_baseline_distance = baseline_rate - baseline_lower
-    upper_radicand = (
-        upper_subject_distance**2
-        + lower_baseline_distance**2
-        - 2.0 * correlation * upper_subject_distance * lower_baseline_distance
-    )
-    lower = max(-1.0, effect - math.sqrt(max(0.0, lower_radicand)))
-    upper = min(1.0, effect + math.sqrt(max(0.0, upper_radicand)))
-    return PairedConfidenceInterval(
-        method=PAIRED_CONFIDENCE_INTERVAL_METHOD_V1,
-        confidence_level=PAIRED_CONFIDENCE_LEVEL,
-        lower_pp=lower * 100.0,
-        upper_pp=upper * 100.0,
-    )
 
 
 def _continuity_corrected_phi(
@@ -220,14 +160,28 @@ def _continuity_corrected_phi(
     return max(-1.0, min(1.0, numerator / denominator))
 
 
-def _paired_effect_confidence_interval_v2(
+def _paired_effect_confidence_interval(
     *,
+    method: str,
     pair_count: int,
     both_pass_count: int,
     baseline_pass_subject_fail_count: int,
     baseline_fail_subject_pass_count: int,
 ) -> PairedConfidenceInterval:
-    """Compute Newcombe's continuity-corrected paired score interval."""
+    """Use the selected correlation rule with the same Wilson bounds on each side."""
+
+    legacy = method == PAIRED_CONFIDENCE_INTERVAL_METHOD_V1
+    if (
+        legacy
+        and baseline_pass_subject_fail_count == 0
+        and baseline_fail_subject_pass_count == 0
+    ):
+        return PairedConfidenceInterval(
+            method=method,
+            confidence_level=PAIRED_CONFIDENCE_LEVEL,
+            lower_pp=0.0,
+            upper_pp=0.0,
+        )
 
     both_fail_count = pair_count - (
         both_pass_count
@@ -245,13 +199,25 @@ def _paired_effect_confidence_interval_v2(
     baseline_lower, baseline_upper = _wilson_score_interval(
         successes=baseline_pass_count, count=pair_count
     )
-    correlation = _continuity_corrected_phi(
-        pair_count=pair_count,
-        both_pass_count=both_pass_count,
-        both_fail_count=both_fail_count,
-        baseline_pass_subject_fail_count=baseline_pass_subject_fail_count,
-        baseline_fail_subject_pass_count=baseline_fail_subject_pass_count,
-    )
+    if legacy:
+        denominator = math.sqrt(
+            subject_rate * (1.0 - subject_rate) * baseline_rate * (1.0 - baseline_rate)
+        )
+        if denominator == 0.0:
+            correlation = 0.0
+        else:
+            joint_pass_rate = both_pass_count / pair_count
+            correlation = (joint_pass_rate - subject_rate * baseline_rate) / denominator
+            correlation = max(-1.0, min(1.0, correlation))
+    else:
+        correlation = _continuity_corrected_phi(
+            pair_count=pair_count,
+            both_pass_count=both_pass_count,
+            both_fail_count=both_fail_count,
+            baseline_pass_subject_fail_count=baseline_pass_subject_fail_count,
+            baseline_fail_subject_pass_count=baseline_fail_subject_pass_count,
+        )
+
     lower_subject_distance = subject_rate - subject_lower
     upper_baseline_distance = baseline_upper - baseline_rate
     lower_radicand = (
@@ -269,7 +235,7 @@ def _paired_effect_confidence_interval_v2(
     lower = max(-1.0, effect - math.sqrt(max(0.0, lower_radicand)))
     upper = min(1.0, effect + math.sqrt(max(0.0, upper_radicand)))
     return PairedConfidenceInterval(
-        method=PAIRED_CONFIDENCE_INTERVAL_METHOD_V2,
+        method=method,
         confidence_level=PAIRED_CONFIDENCE_LEVEL,
         lower_pp=lower * 100.0,
         upper_pp=upper * 100.0,
@@ -335,20 +301,12 @@ def paired_exact_match_statistics(
             baseline_fail_subject_pass=baseline_fail_subject_pass,
         ),
         effect_size_pp=effect_size_pp,
-        effect_size_confidence_interval=(
-            _paired_effect_confidence_interval_v1(
-                pair_count=pair_count,
-                both_pass_count=both_pass,
-                baseline_pass_subject_fail_count=baseline_pass_subject_fail,
-                baseline_fail_subject_pass_count=baseline_fail_subject_pass,
-            )
-            if confidence_interval_method == PAIRED_CONFIDENCE_INTERVAL_METHOD_V1
-            else _paired_effect_confidence_interval_v2(
-                pair_count=pair_count,
-                both_pass_count=both_pass,
-                baseline_pass_subject_fail_count=baseline_pass_subject_fail,
-                baseline_fail_subject_pass_count=baseline_fail_subject_pass,
-            )
+        effect_size_confidence_interval=_paired_effect_confidence_interval(
+            method=confidence_interval_method,
+            pair_count=pair_count,
+            both_pass_count=both_pass,
+            baseline_pass_subject_fail_count=baseline_pass_subject_fail,
+            baseline_fail_subject_pass_count=baseline_fail_subject_pass,
         ),
     )
 
