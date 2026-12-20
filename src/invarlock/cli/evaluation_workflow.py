@@ -6,7 +6,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:  # pragma: no cover - imports exist only for static analysis
     from invarlock.captured_evaluation import (
@@ -14,6 +14,10 @@ if TYPE_CHECKING:  # pragma: no cover - imports exist only for static analysis
         CapturedEvaluationTransactionResult,
     )
     from invarlock.cli.runtime_profile import RuntimeProfile
+    from invarlock.core.evaluation_request import (
+        CapturedEvaluationRequest,
+        EvaluationRequest,
+    )
     from invarlock.evaluation_oci import OciEvaluationLaunch
     from invarlock.evaluation_runtime import (
         CallerRuntimeResources,
@@ -94,6 +98,20 @@ class EvaluationOptions:
     runtime_cpus: str | None
     runtime_memory_mib: str | None
     runtime_user: str | None
+
+    def path_overrides(self) -> dict[str, Path]:
+        """Leave unspecified request paths to the selected loader."""
+        return {
+            name: value
+            for name in ("baseline_run", "subject_run", "output")
+            if (value := getattr(self, name)) is not None
+        }
+
+    def signing_key_for(self, command_line: frozenset[str]) -> Path | None:
+        """An explicit key must still reach the unsigned-option conflict check."""
+        if self.unsigned and "signing_key" not in command_line:
+            return None
+        return self.signing_key
 
     def runtime_strings(self) -> dict[str, str]:
         """Return explicit-string candidates using their CLI parameter names."""
@@ -279,6 +297,19 @@ def _direct_judge_runtime_resources(
     return resources, runtime_digests
 
 
+def probe_request_mode(path: Path) -> RequestMode | None:
+    """Allow the full loader to diagnose a request if its mode is unavailable."""
+    from invarlock.core.evaluation_request import (
+        EvaluationRequestError,
+        evaluation_request_mode,
+    )
+
+    try:
+        return evaluation_request_mode(path)
+    except EvaluationRequestError:
+        return None
+
+
 def execute_evaluation(
     options: EvaluationOptions,
     *,
@@ -289,6 +320,124 @@ def execute_evaluation(
     """Load the request, enforce mode-specific options, and execute or preflight."""
 
     from invarlock.captured_evaluation import CapturedEvaluationError
+    from invarlock.core.evaluation_request import (
+        CapturedEvaluationRequest,
+        EvaluationRequestError,
+        load_evaluation_request,
+    )
+    from invarlock.core.registry import CoreRegistry
+
+    if not options.request.is_file():
+        raise EvaluationRequestError(
+            f"evaluation request is unavailable: {options.request}"
+        )
+
+    # A second probe can recover a judge route when the first read failed.
+    # For other modes only the original probe can constrain the full load.
+    mode = initial_mode
+    if mode is None:
+        mode = probe_request_mode(options.request)
+    if mode in {"judge_import", "judge_collect"}:
+        return _execute_judge(options, command_line, mode)
+
+    loaded = None
+    if initial_mode is None or initial_mode == "captured":
+        loaded = load_evaluation_request(
+            options.request,
+            request_root=options.request_root,
+            provider_resolver=lambda name: CoreRegistry().get_runtime_provider(name),
+            **options.path_overrides(),
+        )
+    if isinstance(loaded, CapturedEvaluationRequest):
+        return _execute_captured(options, command_line, loaded)
+    if initial_mode == "captured":
+        raise CapturedEvaluationError(
+            "captured evaluation request did not load as captured evidence"
+        )
+
+    # Reuse a complete fallback load even when it selected a native request.
+    return _execute_native(
+        options,
+        command_line,
+        initial_mode=initial_mode,
+        request=loaded,
+        environment=environment,
+    )
+
+
+def _execute_judge(
+    options: EvaluationOptions, command_line: frozenset[str], mode: RequestMode
+) -> EvaluationOutcome:
+    from invarlock.core.registry import CoreRegistry
+    from invarlock.judge_measurements.workflow import (
+        JudgeWorkflowError,
+        evaluate_judge_request,
+        load_judge_request,
+        preflight_judge_request,
+    )
+
+    if (RUNTIME_ONLY_OPTIONS | {"max_bootstrap_draws"}) & command_line:
+        raise JudgeWorkflowError(
+            "runtime and bootstrap options do not apply to bounded judge requests"
+        )
+    request = load_judge_request(
+        options.request,
+        request_root=options.request_root,
+        provider_resolver=lambda name: CoreRegistry().get_runtime_provider(name),
+        **options.path_overrides(),
+    )
+    if request.mode != mode:
+        raise JudgeWorkflowError("judge request execution mode changed while loading")
+    result = (
+        preflight_judge_request(request)
+        if options.preflight
+        else evaluate_judge_request(
+            request,
+            signing_key=options.signing_key_for(command_line),
+            unsigned=options.unsigned,
+        )
+    )
+    return EvaluationOutcome(result=result, request_mode=request.mode)
+
+
+def _execute_captured(
+    options: EvaluationOptions,
+    command_line: frozenset[str],
+    request: CapturedEvaluationRequest,
+) -> EvaluationOutcome:
+    from invarlock.captured_evaluation import CapturedEvaluationError
+    from invarlock.evaluation_transaction import (
+        evaluate_request_file,
+        preflight_evaluation_request,
+    )
+    from invarlock.judge_measurements.workflow import JudgeWorkflowError
+
+    if RUNTIME_ONLY_OPTIONS & command_line:
+        raise CapturedEvaluationError(
+            "runtime options are not valid for captured evaluation"
+        )
+    if request.metric == "judge" and "max_bootstrap_draws" in command_line:
+        raise JudgeWorkflowError("bootstrap options do not apply to judge scoring")
+    operation = (
+        preflight_evaluation_request if options.preflight else evaluate_request_file
+    )
+    result = operation(
+        request,
+        signing_key_path=options.signing_key_for(command_line),
+        unsigned=options.unsigned,
+        max_bootstrap_draws=options.max_bootstrap_draws,
+    )
+    return EvaluationOutcome(result=result, request_mode="captured")
+
+
+def _execute_native(
+    options: EvaluationOptions,
+    command_line: frozenset[str],
+    *,
+    initial_mode: RequestMode | None,
+    request: EvaluationRequest | None,
+    environment: Mapping[str, str] | None,
+) -> EvaluationOutcome:
     from invarlock.cli.runtime_profile import (
         RuntimeProfileError,
         load_runtime_profile,
@@ -296,7 +445,6 @@ def execute_evaluation(
     )
     from invarlock.core.evaluation_request import (
         CapturedEvaluationRequest,
-        EvaluationRequest,
         EvaluationRequestError,
         load_evaluation_request,
     )
@@ -312,118 +460,6 @@ def execute_evaluation(
         preflight_evaluation_request,
     )
 
-    request_path = options.request
-    if not request_path.is_file():
-        raise EvaluationRequestError(
-            f"evaluation request is unavailable: {request_path}"
-        )
-    overrides = {
-        name: value
-        for name in ("baseline_run", "subject_run", "output")
-        if (value := getattr(options, name)) is not None
-    }
-
-    from invarlock.core.evaluation_request import evaluation_request_mode
-    from invarlock.judge_measurements.workflow import (
-        JudgeWorkflowError,
-        evaluate_judge_request,
-        load_judge_request,
-        preflight_judge_request,
-    )
-
-    detected_mode = initial_mode
-    if detected_mode is None:
-        try:
-            detected_mode = evaluation_request_mode(request_path)
-        except EvaluationRequestError:
-            pass
-    if detected_mode in {"judge_import", "judge_collect"}:
-        if (RUNTIME_ONLY_OPTIONS | {"max_bootstrap_draws"}) & command_line:
-            raise JudgeWorkflowError(
-                "runtime and bootstrap options do not apply to bounded judge requests"
-            )
-        judge_request = load_judge_request(
-            request_path,
-            request_root=options.request_root,
-            provider_resolver=lambda name: CoreRegistry().get_runtime_provider(name),
-            **overrides,
-        )
-        if judge_request.mode != detected_mode:
-            raise JudgeWorkflowError(
-                "judge request execution mode changed while loading"
-            )
-        effective_key = options.signing_key
-        if options.unsigned and "signing_key" not in command_line:
-            effective_key = None
-        judge_result = (
-            preflight_judge_request(judge_request)
-            if options.preflight
-            else evaluate_judge_request(
-                judge_request, signing_key=effective_key, unsigned=options.unsigned
-            )
-        )
-        return EvaluationOutcome(result=judge_result, request_mode=judge_request.mode)
-
-    loaded_request: object | None = None
-    if initial_mode is None:
-        loaded_request = load_evaluation_request(
-            request_path,
-            request_root=options.request_root,
-            provider_resolver=lambda name: CoreRegistry().get_runtime_provider(name),
-            **overrides,
-        )
-        request_mode: RequestMode = (
-            "captured"
-            if isinstance(loaded_request, CapturedEvaluationRequest)
-            else "runtime"
-        )
-    else:
-        request_mode = initial_mode
-
-    if request_mode == "captured":
-        if loaded_request is None:
-            loaded_request = load_evaluation_request(
-                request_path,
-                request_root=options.request_root,
-                provider_resolver=lambda name: CoreRegistry().get_runtime_provider(
-                    name
-                ),
-                **overrides,
-            )
-        if not isinstance(loaded_request, CapturedEvaluationRequest):
-            raise CapturedEvaluationError(
-                "captured evaluation request did not load as captured evidence"
-            )
-        if RUNTIME_ONLY_OPTIONS & command_line:
-            raise CapturedEvaluationError(
-                "runtime options are not valid for captured evaluation"
-            )
-        if loaded_request.metric == "judge" and "max_bootstrap_draws" in command_line:
-            raise JudgeWorkflowError("bootstrap options do not apply to judge scoring")
-        effective_signing_key = options.signing_key
-        if options.unsigned and "signing_key" not in command_line:
-            effective_signing_key = None
-        captured_result: (
-            CapturedEvaluationPreflightResult
-            | CapturedEvaluationTransactionResult
-            | JudgeWorkflowResult
-        )
-        if options.preflight:
-            captured_result = preflight_evaluation_request(
-                loaded_request,
-                signing_key_path=effective_signing_key,
-                unsigned=options.unsigned,
-                max_bootstrap_draws=options.max_bootstrap_draws,
-            )
-        else:
-            captured_result = evaluate_request_file(
-                loaded_request,
-                signing_key_path=effective_signing_key,
-                unsigned=options.unsigned,
-                max_bootstrap_draws=options.max_bootstrap_draws,
-            )
-        return EvaluationOutcome(result=captured_result, request_mode="captured")
-
     if "max_bootstrap_draws" in command_line:
         raise EvaluationRequestError(
             "--max-bootstrap-draws applies only to captured evaluation"
@@ -435,15 +471,15 @@ def execute_evaluation(
         allow_installed=options.allow_installed_scorers
     )
     registry = CoreRegistry()
-    if loaded_request is None:
+    if request is None:
         loaded_runtime_request = load_evaluation_request(
-            request_path,
+            options.request,
             provider_resolver=registry.get_runtime_provider,
             request_root=options.request_root,
-            **overrides,
+            **options.path_overrides(),
         )
     else:
-        loaded_runtime_request = cast(EvaluationRequest, loaded_request)
+        loaded_runtime_request = request
     if isinstance(loaded_runtime_request, CapturedEvaluationRequest):
         raise EvaluationRequestError(
             "captured evaluation requests must use the captured evaluation path"
@@ -453,7 +489,6 @@ def execute_evaluation(
         raise EvaluationRequestError(
             "evaluation request execution mode changed while loading"
         )
-    request_mode = loaded_mode
     invalid_run_options = RUN_ONLY_OPTIONS & command_line
     if loaded_mode != "run" and invalid_run_options:
         rendered = ", ".join(
@@ -465,6 +500,10 @@ def execute_evaluation(
 
     profile = None
     profile_context = None
+    launch = None
+    runtime_executor = None
+    resource_resolver = None
+    runtime_digests = None
     environment_snapshot = dict(os.environ if environment is None else environment)
     if options.runtime_profile is not None:
         profile = load_runtime_profile(options.runtime_profile)
@@ -479,13 +518,6 @@ def execute_evaluation(
             explicit=explicit,
             environment=environment_snapshot,
         )
-
-    launch = None
-    runtime_executor = None
-    resource_resolver = None
-    runtime_digests = None
-    if loaded_mode == "run":
-        assert profile_context is not None
         judge = loaded_runtime_request.comparison.judge
         direct_runtime_judge = (
             loaded_runtime_request.comparison.metric == "judge"
@@ -526,7 +558,7 @@ def execute_evaluation(
         )
     return EvaluationOutcome(
         result=runtime_result,
-        request_mode=request_mode,
+        request_mode=loaded_mode,
         profile=profile,
         profile_context=profile_context,
         launch=launch,
