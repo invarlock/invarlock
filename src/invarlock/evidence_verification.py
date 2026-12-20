@@ -22,6 +22,32 @@ from invarlock.evidence_receipt import (
 from invarlock.report_presentation import terminal_text
 
 
+def _verification_json(payload: dict[str, Any]) -> str:
+    return json.dumps(
+        payload,
+        allow_nan=False,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+
+
+def _captured_error_payload(
+    message: str, *, rejected: bool = False, receipt: Path | None = None
+) -> dict[str, Any]:
+    return {
+        "format_version": "invarlock/evidence-pack-verify-v2",
+        "kind": "captured",
+        "ok": False,
+        "integrity_ok": False if rejected else None,
+        "policy_verdict": None,
+        "decision": None,
+        "scoring_assurance": None,
+        "signed_receipt": receipt.name if receipt else None,
+        "errors": [message[:1024]],
+    }
+
+
 class EvidenceVerificationError(ValueError):
     """Raised when evidence is malformed, untrusted, or fails acceptance."""
 
@@ -39,34 +65,19 @@ class EvidenceVerificationError(ValueError):
         self.exit_code = exit_code
         self.details = details
         self.receipt_path = receipt_path
-        default_payload: dict[str, Any] = {
-            "format_version": "invarlock/evidence-verification-error-v1",
-            "ok": False,
-            "errors": [message],
-            "warnings": [],
-        }
         if captured:
+            default_payload = _captured_error_payload(message)
+        else:
             default_payload = {
-                "format_version": "invarlock/evidence-pack-verify-v2",
-                "kind": "captured",
+                "format_version": "invarlock/evidence-verification-error-v1",
                 "ok": False,
-                "integrity_ok": None,
-                "policy_verdict": None,
-                "decision": None,
-                "scoring_assurance": None,
-                "signed_receipt": None,
-                "errors": [message[:1024]],
+                "errors": [message],
+                "warnings": [],
             }
         self.payload = payload or default_payload
 
     def as_json(self) -> str:
-        return json.dumps(
-            self.payload,
-            allow_nan=False,
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=True,
-        )
+        return _verification_json(self.payload)
 
 
 @dataclass(frozen=True)
@@ -94,13 +105,7 @@ class EvidenceVerification:
         return "\n".join(details)
 
     def as_json(self) -> str:
-        return json.dumps(
-            self.payload,
-            allow_nan=False,
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=True,
-        )
+        return _verification_json(self.payload)
 
 
 def _require_anchor(value: object, label: str) -> str:
@@ -335,17 +340,9 @@ def verify_evidence(
                 and getattr(exc.__cause__, "manifest_bytes", None) is not None
                 else None
             )
-            failure_payload = {
-                "format_version": "invarlock/evidence-pack-verify-v2",
-                "kind": "captured",
-                "ok": False,
-                "integrity_ok": None if incomplete else False,
-                "policy_verdict": None,
-                "decision": None,
-                "scoring_assurance": None,
-                "signed_receipt": rejection_receipt.name if rejection_receipt else None,
-                "errors": [str(exc)[:1024]],
-            }
+            failure_payload = _captured_error_payload(
+                str(exc), rejected=not incomplete, receipt=rejection_receipt
+            )
             if incomplete:
                 failure_payload["reason"] = str(exc)[:240]
             raise EvidenceVerificationError(
