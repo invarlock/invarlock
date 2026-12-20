@@ -106,8 +106,10 @@ def canonical_payload(value: object) -> bytes:
     return canonical_json_bytes(value, newline=False)
 
 
-def _bounded_canonical_payload(value: object, maximum: int, label: str) -> bytes:
-    """Serialize canonically while refusing growth beyond ``maximum`` bytes."""
+def _encode_bounded_canonical(
+    value: object, maximum: int, label: str, output: bytearray | None
+) -> None:
+    """Check the byte limit as we encode, retaining chunks only when requested."""
 
     encoder = json.JSONEncoder(
         allow_nan=False,
@@ -115,17 +117,28 @@ def _bounded_canonical_payload(value: object, maximum: int, label: str) -> bytes
         separators=(",", ":"),
         sort_keys=True,
     )
-    result = bytearray()
+    size = 0
     try:
         for chunk in encoder.iterencode(value):
             encoded = chunk.encode("utf-8")
-            if len(result) + len(encoded) > maximum:
+            size += len(encoded)
+            if size > maximum:
                 _fail(f"{label} exceeds the {maximum}-byte limit")
-            result.extend(encoded)
+            if output is not None:
+                output.extend(encoded)
     except JudgeMeasurementContractError:
         raise
     except (TypeError, ValueError) as exc:
         raise JudgeMeasurementContractError(f"{label} is not canonical JSON") from exc
+
+
+def _bounded_canonical(value: object, maximum: int, label: str) -> None:
+    _encode_bounded_canonical(value, maximum, label, None)
+
+
+def _bounded_canonical_payload(value: object, maximum: int, label: str) -> bytes:
+    result = bytearray()
+    _encode_bounded_canonical(value, maximum, label, result)
     return bytes(result)
 
 
@@ -165,7 +178,7 @@ def render_judge_request(
     if reference_mode == "per_case":
         if not isinstance(reference_text, str):
             _fail("per-case judging requires a string reference")
-        _bounded_canonical_payload(
+        _bounded_canonical(
             reference_text, JUDGE_REQUEST_MAX_BYTES, "per-case judge reference"
         )
     references = [
@@ -318,10 +331,6 @@ def _validate_schema(value: dict[str, Any], kind: str) -> None:
         path = "/".join(str(part) for part in error.absolute_path)
         location = f" at {path}" if path else ""
         _fail(f"judge {kind} contract is invalid{location}: {error.message[:240]}")
-
-
-def _bounded_canonical(value: object, maximum: int, label: str) -> None:
-    _bounded_canonical_payload(value, maximum, label)
 
 
 def _precheck_plan_counts(raw: dict[str, Any]) -> None:
