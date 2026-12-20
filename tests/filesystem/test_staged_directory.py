@@ -539,16 +539,15 @@ def test_exact_reader_bounds_directory_depth(tmp_path):
 
 
 def test_runtime_uses_one_generated_timestamp_for_expected_and_written_manifest(
-    tmp_path, monkeypatch
+    tmp_path,
 ):
-    support = importlib.import_module("tests.runtime._support_imports")
-    monkeypatch.setattr(support, "_GENERATED_AT", None)
     side = _write_side(
         tmp_path / "output",
         role="baseline",
         artifact=_artifact("baseline.gguf", "1"),
         outputs=("A", "B"),
         image_marker="a",
+        generated_at_utc=None,
     )
     assert isinstance(
         json.loads(side.side_evidence.runtime_manifest)["generated_at_utc"], str

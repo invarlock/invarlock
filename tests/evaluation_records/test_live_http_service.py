@@ -16,17 +16,14 @@ from typer.testing import CliRunner
 from tests.evaluation_records._support_http import (
     CAPABILITY,
     CAPTURE,
-    COMMON,
-    FIXTURE,
-    HERE,
     HTTP,
     capability_file,
     captured,
     observation,
     setup,
 )
-
-RECIPIENT = FIXTURE.LIVE
+from tests.evaluation_records._support_recipient import COMMON, HERE
+from tests.evaluation_records._support_recipient import LIVE as RECIPIENT
 
 
 @pytest.mark.parametrize("evaluator", sorted(HTTP.PRIORITY))

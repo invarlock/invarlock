@@ -147,9 +147,7 @@ def test_source_cli_publishes_and_offline_verifies_new_synthetic_test_measuremen
 ):
     from invarlock.cli.app import app
     from invarlock.judge_measurements import native_workflow
-    from tests.core import _support_native_judge as synthetic
-
-    original_render = synthetic.render_judge_request
+    from tests.core._support_native_judge import _completed_measurements
 
     root, ledger, pin = frozen(tmp_path, gpu=True)
     ident = ledger["entries"][0]["id"]
@@ -159,25 +157,11 @@ def test_source_cli_publishes_and_offline_verifies_new_synthetic_test_measuremen
     def synthetic_collector(**kwargs):
         # Fresh test-only measurements for this exact new plan, never an old archive.
         calls.append(kwargs["plan"])
-        references = {
-            row["input"]: row["expected"] for row in kwargs["baseline_run"]["records"]
-        }
-        with monkeypatch.context() as context:
-            context.setattr(
-                synthetic,
-                "render_judge_request",
-                lambda plan, *, input_text, answer_text: original_render(
-                    plan,
-                    input_text=input_text,
-                    answer_text=answer_text,
-                    reference_text=references[input_text],
-                ),
-            )
-            return synthetic._completed_measurements(
-                plan=kwargs["plan"],
-                baseline_run=kwargs["baseline_run"],
-                subject_run=kwargs["subject_run"],
-            )
+        return _completed_measurements(
+            plan=kwargs["plan"],
+            baseline_run=kwargs["baseline_run"],
+            subject_run=kwargs["subject_run"],
+        )
 
     monkeypatch.setattr(native_workflow, "collect_frozen", synthetic_collector)
 

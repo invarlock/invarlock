@@ -24,7 +24,7 @@ def recipe(case_ids):
     return value
 
 
-def native(tmp_path, model):
+def native(tmp_path, model, *, make_recipe=recipe):
     from invarlock.evaluation_transaction import _normalized_side
     from tests.evidence_packs._support_publication import (
         _request,
@@ -33,7 +33,7 @@ def native(tmp_path, model):
     )
 
     schedule = _schedule()
-    policy = recipe([row.record_id for row in schedule.records])
+    policy = make_recipe([row.record_id for row in schedule.records])
     raw = canonical_json_bytes(policy)
     sides = [
         _side_evidence(
@@ -51,8 +51,9 @@ def native(tmp_path, model):
     normalized["comparison"]["judge"] = {
         "workspace": "judge-work",
         "signer_identity": "local-test",
-        "model": _normalized_side(model),
     }
+    if model is not None:
+        normalized["comparison"]["judge"]["model"] = _normalized_side(model)
     request = SimpleNamespace(
         root=tmp_path,
         comparison=SimpleNamespace(

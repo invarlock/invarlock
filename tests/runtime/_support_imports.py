@@ -136,6 +136,7 @@ def _write_side(
     artifact: GGUFArtifactIdentity,
     outputs: tuple[str, str],
     image_marker: str,
+    generated_at_utc: str | None = _GENERATED_AT,
 ):
     return write_runtime_import_side(
         path,
@@ -151,5 +152,5 @@ def _write_side(
         device=RuntimeDeviceFacts(device_kind="cpu", device_name="fixture-cpu"),
         runtime_image_ref="registry.example/pinned-evaluator",
         runtime_image_digest="sha256:" + image_marker * 64,
-        generated_at_utc=_GENERATED_AT,
+        generated_at_utc=generated_at_utc,
     )

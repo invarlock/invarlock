@@ -6,13 +6,10 @@ import copy
 import hashlib
 import socket
 import threading
-from pathlib import Path
 from types import SimpleNamespace
 
-from tests.evaluation_records import _support_recipient as FIXTURE
+from tests.evaluation_records._support_recipient import COMMON, HERE, fixture
 
-HERE = Path(__file__).resolve().parents[2] / "examples/integrations/evaluator-live"
-COMMON = FIXTURE.COMMON
 HTTP = COMMON.module("http_service")
 CAPTURE = COMMON.module("capture")
 CAPABILITY = hashlib.sha256(b"private test-only HTTP capability").hexdigest()
@@ -30,10 +27,10 @@ def unused_port():
         return channel.getsockname()[1]
 
 
-def setup(tmp_path, evaluator="inspect-ai"):
+def setup(tmp_path, evaluator="inspect-ai", *, metadata=None):
     original = tmp_path / "original"
     original.mkdir()
-    protocol, _ = FIXTURE.fixture(original, "inspect-ai")
+    protocol, _ = fixture(original, "inspect-ai", metadata=metadata)
     protocol["evaluators"] = [evaluator]
     protocol["versions"] = {evaluator: COMMON.versions()[evaluator]}
     protocol["limits"] = {"max_requests": 2, "max_seconds": 30}
@@ -136,8 +133,8 @@ def native(evaluator, cases, task, workdir):
     return rows
 
 
-def captured(tmp_path, monkeypatch, evaluator="inspect-ai"):
-    protocol, original = setup(tmp_path, evaluator)
+def captured(tmp_path, monkeypatch, evaluator="inspect-ai", *, metadata=None):
+    protocol, original = setup(tmp_path, evaluator, metadata=metadata)
     monkeypatch.setattr(CAPTURE, "local_environment", lambda *a, **k: None)
     monkeypatch.setattr(
         CAPTURE.importlib.metadata, "version", lambda _: protocol["versions"][evaluator]

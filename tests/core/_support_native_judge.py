@@ -17,6 +17,7 @@ from invarlock.judge_measurements.contracts import (
 )
 from tests._support_evidence_pack_signing import write_signing_key as _key
 from tests._support_native import _materialize_request
+from tests.judge_measurements.support import _retain_trials
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "judge_measurements"
 
@@ -129,15 +130,21 @@ def _completed_measurements(*, plan, baseline_run, subject_run, **kwargs):
     template = json.loads((FIXTURES / "measurements.json").read_bytes())["trials"][0][
         "attempts"
     ][0]
-    runs = {"baseline": baseline_run, "subject": subject_run}
+    records = {
+        side: {row["id"]: row for row in run["records"]}
+        for side, run in (("baseline", baseline_run), ("subject", subject_run))
+    }
+    per_case = plan["prompt"].get("reference_mode") == "per_case"
     for index, trial in enumerate(result["trials"]):
-        row = next(
-            row
-            for row in runs[trial["side"]]["records"]
-            if row["id"] == trial["case_id"]
-        )
+        case_id = trial["case_id"]
+        row = records[trial["side"]][case_id]
         request = render_judge_request(
-            plan, input_text=row["input"], answer_text=row["output"]
+            plan,
+            input_text=row["input"],
+            answer_text=row["output"],
+            reference_text=records["baseline"][case_id]["expected"]
+            if per_case
+            else None,
         )
         attempt = copy.deepcopy(template)
         attempt.update(
@@ -158,14 +165,7 @@ def _completed_measurements(*, plan, baseline_run, subject_run, **kwargs):
             selected_attempt=1,
             parse={"status": "ok", "rating": "correct", "value": "1"},
         )
-    source = canonical_payload(
-        {"format": "invarlock/retained-judge-json-v1", "trials": result["trials"]}
-    )
-    result["sources"][0].update(
-        content=source.decode(),
-        byte_size=len(source),
-        sha256=hashlib.sha256(source).hexdigest(),
-    )
+    _retain_trials(result)
     result["completeness"].update(
         status="complete", completed_trials=len(result["trials"])
     )

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -203,30 +202,19 @@ def test_changed_proposal_or_frozen_bytes_are_rejected(tmp_path, fault):
 
 def measurement_collector(monkeypatch, *, stop=False):
     import invarlock.judge_measurements as api
-    from tests.core import _support_native_judge as test_measurements
+    from tests.core._support_native_judge import (
+        _completed_measurements,
+        _incomplete_measurements,
+    )
+    from tests.judge_measurements.support import _retain_trials
 
-    original = test_measurements.render_judge_request
     calls = []
 
     async def collect(plan, options, runner, baseline, subject, *, on_stop):
         calls.append((plan, options, runner))
-        references = {row["input"]: row["expected"] for row in baseline["records"]}
-        with monkeypatch.context() as patch:
-            patch.setattr(
-                test_measurements,
-                "render_judge_request",
-                lambda plan, *, input_text, answer_text: original(
-                    plan,
-                    input_text=input_text,
-                    answer_text=answer_text,
-                    reference_text=references[input_text]
-                    if plan["prompt"]["reference_mode"] == "per_case"
-                    else None,
-                ),
-            )
-            measured = test_measurements._completed_measurements(
-                plan=plan, baseline_run=baseline, subject_run=subject
-            )
+        measured = _completed_measurements(
+            plan=plan, baseline_run=baseline, subject_run=subject
+        )
         reason = "requested" if stop and len(calls) == 1 else "complete"
         count = len(measured["trials"])
         if reason == "requested":
@@ -235,20 +223,10 @@ def measurement_collector(monkeypatch, *, stop=False):
             count = options.max_calls
             reason = "capacity_exhausted"
         if count < len(measured["trials"]):
-            pending = test_measurements._incomplete_measurements(plan=plan)
+            pending = _incomplete_measurements(plan=plan)
             pending["trials"][:count] = measured["trials"][:count]
             measured = pending
-            raw = test_measurements.canonical_payload(
-                {
-                    "format": "invarlock/retained-judge-json-v1",
-                    "trials": measured["trials"],
-                }
-            )
-            measured["sources"][0].update(
-                content=raw.decode(),
-                byte_size=len(raw),
-                sha256=hashlib.sha256(raw).hexdigest(),
-            )
+            _retain_trials(measured)
             measured["completeness"]["completed_trials"] = count
         on_stop(reason)
         return measured
@@ -492,17 +470,14 @@ def test_real_loopback_hosted_capture_freezes_and_verifies_judge_subject(
     from invarlock.evaluation_records.identity import evaluated_subject_digest
     from invarlock.judge_measurements import CollectionOptions, RunnerOptions
     from invarlock.judge_measurements.evidence import publish_judge_evidence
-    from tests.evaluation_records import _support_http as http_fixture
+    from tests.evaluation_records._support_http import captured
 
-    original_fixture = http_fixture.FIXTURE.fixture
-    monkeypatch.setattr(
-        http_fixture.FIXTURE,
-        "fixture",
-        lambda *args, **kwargs: original_fixture(
-            *args, metadata={"source_cluster_id": "synthetic-http-unit"}, **kwargs
-        ),
+    protocol, _, args = captured(
+        tmp_path,
+        monkeypatch,
+        evaluator,
+        metadata={"source_cluster_id": "synthetic-http-unit"},
     )
-    protocol, _, args = http_fixture.captured(tmp_path, monkeypatch, evaluator)
     index = tmp_path / "hosted-index.json"
     COMMON.write(
         index, {evaluator: {"baseline": str(args[2]), "subject": str(args[3])}}
