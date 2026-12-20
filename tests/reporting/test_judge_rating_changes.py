@@ -195,7 +195,7 @@ def test_replayed_judge_report_uses_verified_bindings_without_changing_analysis(
 
 def test_brief_retains_each_single_direction_category_once():
     from invarlock.cli.report_summary import _brief_insights
-    from invarlock.report_explorer import headline
+    from invarlock.report_explorer import opening_findings
     from invarlock.report_presentation import MetricView, ReportView
 
     review = _review(
@@ -208,7 +208,7 @@ def test_brief_retains_each_single_direction_category_once():
     )
     metric = MetricView("Judge", "overall", "pass", "", "", "", "", "", cases=review)
     view = ReportView("Test", "Judge", "pass", "", (metric,), ())
-    title, lead = headline(view)
+    title, lead = opening_findings(view)[0]
     text = "\n".join([title, lead, *_brief_insights(view, (lead,))])
     assert text.count("1 of 3 cases rated lower") == 3
     assert text.count("Changed answer") == 1

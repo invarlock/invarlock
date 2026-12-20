@@ -76,27 +76,37 @@ def reading(metric: MetricView) -> tuple[str, ...]:
     )
 
 
-def headline(view: ReportView) -> tuple[str, str] | None:
-    """Surface one diagnostic lead even when the overall requirement passed."""
-    if view.case_comparisons and view.case_comparisons[0].previous_digest:
-        comparison = view.case_comparisons[0]
-        return comparison.title, comparison.summary
-    for metric in view.metrics:
-        if metric.cases and metric.cases.rating_summary:
-            return "Judge ratings", metric.cases.rating_summary
+def _case_change(view: ReportView) -> tuple[str, str] | None:
     for metric in view.metrics:
         if metric.cases and metric.cases.highlight:
             return "Scoring sensitivity", metric.cases.highlight
     for metric in view.metrics:
         if metric.cases and metric.cases.transitions:
             return f"Repeated change · {_label(metric)}", metric.cases.transitions[0]
-    if view.case_comparisons:
-        comparison = view.case_comparisons[0]
-        return comparison.title, comparison.summary
-    for metric in view.metrics:
-        if metric.cases and metric.cases.patterns:
-            return f"Check this group · {_label(metric)}", metric.cases.findings[0]
     return None
+
+
+def opening_findings(view: ReportView) -> tuple[tuple[str, str], ...]:
+    """Keep the current diagnostic alongside judge and comparison summaries."""
+    current = []
+    for metric in view.metrics:
+        if metric.cases and metric.cases.rating_summary:
+            current.append(("Judge ratings", metric.cases.rating_summary))
+            break
+    if change := _case_change(view):
+        current.append(change)
+    earlier: list[tuple[str, str]] = []
+    for item in view.case_comparisons:
+        target = earlier if item.previous_digest else current
+        target.append((item.title, item.summary))
+    if not current:
+        for metric in view.metrics:
+            if metric.cases and metric.cases.patterns:
+                current.append(
+                    (f"Check this group · {_label(metric)}", metric.cases.findings[0])
+                )
+                break
+    return tuple(earlier + current)
 
 
 def first_check(view: ReportView) -> str:
@@ -622,6 +632,7 @@ def _resource_html(
 STYLE = """
 .hero .sensitivity{display:block;background:var(--mist);padding:12px 16px;border-left:3px solid var(--accent);margin:12px 0}
 .sensitivity strong{display:block;font-size:14px}
+.sensitivity strong:not(:first-child){margin-top:8px}
 .insights{margin-bottom:18px;padding:20px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .insights h3{margin:18px 0 6px}
 .insights p{margin:6px 0}

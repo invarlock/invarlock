@@ -6,7 +6,7 @@ import math
 from dataclasses import dataclass
 from typing import Literal
 
-from invarlock.report_explorer import headline, summary_lines
+from invarlock.report_explorer import opening_findings, summary_lines
 from invarlock.report_facts import is_owner_exception
 from invarlock.report_presentation import (
     _BRAND_MARK,
@@ -21,6 +21,7 @@ from invarlock.report_presentation import (
     _handoff_footer,
     _handoff_links,
     _interval_summary,
+    _opening_findings_html,
     _record_link,
     _review_navigation,
     _score_parts,
@@ -1174,13 +1175,9 @@ def _client_html(
     else:
         follow_up += action
     insights = ""
-    lead = headline(view)
-    finding = (
-        f'<p class="readout"><strong>{e(lead[0])} · exploratory</strong> {e(lead[1])}</p>'
-        if lead
-        else ""
-    )
-    if findings := summary_lines(view, shown=(lead[1],) if lead else ()):
+    leads = opening_findings(view)
+    finding = _opening_findings_html(view, leads, companion=True)
+    if findings := summary_lines(view, shown=tuple(detail for _, detail in leads)):
         insights = (
             '<details class="support"><summary>Case changes and resource use</summary><div>'
             + "<p>The recorded policy result is unchanged.</p>"
