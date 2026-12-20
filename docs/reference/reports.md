@@ -14,13 +14,20 @@
 Keep the provider's observations, the evaluator's comparison and the
 verifier's decision distinct. A summary helps readers inspect those records.
 
-Report formats depend on the selected scorer and evidence family. The native
-runtime sections below describe exact match, normalized NLL and deterministic
-extensions. Captured comparisons use the multi-metric report described in
-[evaluation records](evaluation-records.md). Native and captured `judge` requests
-produce judge analysis and verification results described in
-[judge measurements](judge-measurements.md); they do not use the native
-`invarlock/comparison-report-v3` shape. All are rendered by `invarlock report`.
+Start with the evidence family. `invarlock report` produces a presentation
+and a rendering result. `invarlock verify` uses independent expectations
+to decide whether the recipient can accept the evidence.
+
+| Evidence family | Recorded comparison | Successful `report --json` format | What rendering checks |
+| --- | --- | --- | --- |
+| Native deterministic | [Canonical comparison report](#canonical-comparison-report) | `invarlock/evidence-report-v2` | Signed inventory, report bindings and consistency |
+| Captured comparison | [Metrics and slices](evaluation-records.md#policy-and-identity) | `invarlock/evidence-report-v2` | Inventory, bindings, consistency and embedded signature when signed |
+| Judge, including native and captured judge requests | [Judge analysis](judge-measurements.md#statistical-scope) | `invarlock/judge-evidence-report-v1` | Offline measurement and analysis replay, with signature presence shown separately |
+| Combined | [Both component decisions](evidence-sets.md) | `invarlock/evidence-set-report-v1` | Component rendering checks, index pins and shared inputs |
+
+The native runtime sections below cover exact match, normalized NLL and
+deterministic extensions. Judge evidence has its own analysis contract,
+including when native models produced the answers.
 
 ## Read the first screen
 
@@ -76,8 +83,7 @@ The policy always compares the recorded values.
 
 The paper lockup retains InvarLock's bracket-and-signal geometry with a single
 ink stroke and live-text name. It omits the app icon's tile, translucent overlays
-and small center dot. This is a report-specific rendition, not a replacement for
-the website or application identity. The report uses no remote fonts or images.
+and small center dot. The report uses no remote fonts or images.
 
 This structure draws on the intended-use and evaluation context in
 [Model Cards for Model Reporting](https://research.google/pubs/model-cards-for-model-reporting/)
@@ -103,8 +109,7 @@ The optional **Decision rationale** explains the practical meaning of the result
 and remaining risks. Generated results, verification state and blockers precede
 lengthy commentary. The full review includes the test record. The technical
 appendix puts unresolved checks first and retains the detailed methods.
-These presentation choices do not establish comprehension; that requires testing
-with the intended readers.
+Test comprehension with the intended readers.
 
 ## Release review<span id="reading-a-report-for-a-release-review"></span>
 
@@ -115,8 +120,8 @@ When there is no authored review, the report marks missing business context,
 decision owner and recommendation as not supplied.
 
 A client handover supplies that context as separately attributed commentary.
-The shared presentation view can include an `AuthoredReview`: a label, author,
-context, recommendation, decision, rationale and next action. It appears in both
+The shared presentation view can include an `AuthoredReview` with a label,
+author, context, recommendation, decision, rationale and next action. It appears in both
 HTML and Markdown without changing the technical result, evidence or receipt.
 Use `invarlock report evidence/ --review-context context.json --package handoff` to supply
 the versioned context and generate a decision brief, full review, technical
@@ -136,11 +141,17 @@ In a client package, open **Policy check** to review the limits and follow
 the links to individual checks. **Full review** opens the test record for
 unresolved findings and includes it in print.
 
-A failed bound can mean the observed
-change exceeded the allowance or that uncertainty prevented establishing the
-required result. Too few records, a wide interval or an unmet absolute score
-requirement can also prevent a pass. Judge reports distinguish adverse results
-from insufficient evidence; advisory results do not authorize a required gate.
+Interpret an adverse result using the method that produced it.
+
+| Family | When uncertainty reaches past the allowed change |
+| --- | --- |
+| Native deterministic | A failing interval endpoint gives `fail`. Count, width or side accuracy can also fail the comparison. |
+| Captured | With complete results and enough pairs, a failing endpoint gives `regression` even if the interval also exceeds its width limit. Subject limits apply to the observed mean. |
+| Judge | Check coverage, unit count and precision first. A gate gives `regression` only when its entire interval is strictly beyond the allowed limit. An interval spanning the limit is inconclusive. |
+
+A policy rejection alone cannot establish a deterioration larger than the
+allowance. An advisory judge result cannot satisfy a required gate.
+
 A multi-metric opening summarizes all scopes and explains an adverse or
 unresolved result without ranking unlike metrics by their numeric values.
 Combined evidence reports name both required component outcomes. Advisory
@@ -164,38 +175,38 @@ unmet score requirements lead to different actions. This generated guidance
 neither changes acceptance requirements nor authorizes further execution.
 
 The opening also gives a **Review action** appropriate to the recorded result.
-This is generated guidance, not an owner's recommendation. The **Change context**
-preview quotes a retained comparison note and identifies any additional notes
-below; missing context is not counted as an observed change. Outcome counts refer
-to metric/scope results, not independent cases. An unavailable outcome uses a
+The report generates this guidance independently of the owner's recommendation.
+The **Change context** preview quotes a retained comparison note and identifies
+additional notes below. Missing context does not count as an observed change.
+Outcome counts refer to metric and scope results. An unavailable outcome uses a
 neutral treatment, and absent limitations or check details are explicitly labeled.
 When an authored review is supplied, its **Owner recommendation**, **Owner decision**,
 **Review rationale** and **Decision follow-up** replace the generic business-context
 placeholders and next-decision guidance. Their attribution stays visible in print.
 
 Each metric's **Supporting record** gives a path relative to the evidence root
-and a JSON pointer after `#`; an empty pointer identifies the whole JSON object.
+and a JSON pointer after `#`. An empty pointer identifies the whole JSON object.
 Captured metric pointers retain original array positions even when the display
 puts failures first. Combined reports prefix the component's actual member path.
-These references locate the recorded result; they do not authenticate it.
+Use these references to locate the recorded result. Authentication requires
+a separate check.
 
-**What was checked** states the operations performed by reporting. Some workflows
-authenticate retained records without replaying the comparison; see
-[rendering and recipient acceptance](#report-rendering-and-recipient-acceptance).
-A captured report that records a pass
-while an available displayed requirement fails is rejected as inconsistent;
-this check does not replay scoring.
+**What was checked** lists the operations performed by reporting. See
+[rendering and recipient acceptance](#report-rendering-and-recipient-acceptance)
+for the limits of those checks. For example, the captured renderer rejects
+a recorded pass that contradicts a displayed requirement. This consistency
+check does not replay the full policy.
 
-Then check **What was compared**: confirm the baseline, subject, task and recorded
+Use **What was compared** to confirm the baseline, subject, task and recorded
 configuration change. The report distinguishes model-artifact identity from a
 hosted service's reported identity, and native execution from imported records.
 Use the retained fields for complete configuration comparisons.
 
-Then read **Results and requirements**. Exact-match values are accuracies; NLL
-values are nats per UTF-8 byte and a subject-to-baseline ratio; judge values are
-normalized rubric scores, not percentages of correct answers. Judge case counts,
-repeated ratings and independent units are distinct. The interval and configured
-checks determine the policy result, not the point estimate alone.
+Read the units in **Results and requirements**. Exact-match values are
+accuracies. NLL values are nats per UTF-8 byte with a subject-to-baseline
+ratio. Judge values are normalized rubric scores. Keep judge case counts,
+repeated ratings and independent units distinct. Check the interval and all
+configured requirements alongside the point estimate.
 
 | Reader | Use the report to | Keep with the handoff |
 | --- | --- | --- |
@@ -232,18 +243,18 @@ from signed evidence, and keep the independent verification receipt and any
 organizational approval as distinct records. A rendered report alone does not
 contain these additional decisions.
 
-Keep the explanation in the downloaded and printed package, not only on the
-surrounding web page. This renderer's HTML and Markdown preserve the review
-context; print styles expose collapsed explanations and all metric tabs. Open
-raw evidence details before printing to include them in the printout. Original
+Keep the explanation in the downloaded and printed package. HTML and Markdown
+preserve the review context. Print styles expose collapsed explanations and
+all metric tabs. Open raw evidence details before printing to include
+them in the printout. Original
 evidence files, hashes and signatures are unaffected by rendering. Generating a
 new presentation does not replace a historical canonical download.
 
 Print layouts place the result and review action together, then let assurance
 checks flow below. Running page numbers help keep longer copies in order.
 Identity labels stay with their values, and keyboard focus outlines are omitted
-from paper. These print features are exercised in Chromium on A4 and US Letter;
-other print engines may handle pagination differently.
+from paper. The browser tests exercise Chromium on A4 and US Letter. Other
+print engines may handle pagination differently.
 
 The accessibility checks draw on W3C guidance for
 [reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html),
@@ -257,38 +268,38 @@ conformance or substitute for assistive-technology testing with users.
 ## Where the interval comes from
 
 **How this interval was calculated** explains the retained method and sample
-structure beside the chart. The marker is the observed comparison; the bar spans
+structure beside the chart. The marker is the observed comparison. The bar spans
 the recorded interval. A lower-bound requirement tests the left endpoint against
 the minimum, while an upper-bound requirement tests the right endpoint against
 the maximum. Other configured checks, such as completeness, sample count and
 precision, still apply.
 
-- **Exact match:** Baseline and subject answer the same cases. The Newcombe
-  hybrid score method uses paired successes and failures for a nominal 95%
-  confidence interval on their accuracy difference. Native reports also show the
-  four paired outcome counts. A change of 2 percentage points means, for example,
-  70% to 72% accuracy; it is not a 2% relative change. The confidence level is not
-  an answer-correctness rate or the fraction of model runs that exceed the
-  policy limit. The observed change can be within the allowance while its
-  interval fails the bound requirement; this does not establish a loss larger
-  than that allowance.
-- **NLL and other resampled scores:** The declared percentile method resamples
-  paired records together within the fixed schedule. Native reports retain
-  2,048 resamples; captured reports show their recorded count. The interval
-  describes the central recorded proportion of the resampling distribution for
-  the mean ratio or score change. It is not a population confidence interval.
-- **Judge scores:** Repeated ratings are averaged within cases, then cases within
-  declared independent units; units have equal weight. Two-sided Hoeffding bounds
-  use the bounded rating scale and independent-unit count. The report shows the
-  actual alpha error budget and its allocation across the declared comparison
-  family. More repetitions do not add independent units. Changes use normalized
-  rubric score points, not accuracy percentage points.
+**Paired binary outcomes** use the Newcombe hybrid score method for a
+nominal 95% interval on the accuracy difference. This includes exact match
+and the captured binary metrics `normalized_match`, `numeric_tolerance` and
+`json_exact`. Native exact-match reports also show all four paired outcome
+counts. A change from 70% to 72% is a gain of two percentage points. The
+confidence level describes the method. It gives no probability that an
+individual answer is correct.
 
-These methods do not establish that the selected cases represent production
-traffic. A worse observed score describes the measured run. A policy rejection
-alone does not establish worse performance beyond those cases; an interval may
-simply fail to rule out a decline larger than the allowed margin. Reporting
-explains the recorded decision without recalculating it from rounded chart values.
+**NLL and other resampled scores** use paired percentile intervals.
+Baseline and subject records are resampled together. Native NLL and
+deterministic extensions use 2,048 replicates. Captured NLL, `token_f1`,
+`json_fields` and recorded scores also use 2,048, including recorded scores
+that happen to be binary. The endpoints describe the central 95% of the
+resampled ratios or changes on that schedule. They do not establish
+population uncertainty.
+
+**Judge scores** average repeated ratings within cases, then cases within
+declared independent units. Each unit receives equal weight. Two-sided
+Hoeffding bounds use the rating range and independent-unit count. The report
+shows the error budget and allocation across the declared comparison family.
+More repetitions add no independent units. Read changes in normalized rubric
+score points.
+
+None of these methods establishes that the selected cases represent
+production traffic. Rely on the recorded decision and exact checks. Rounded
+chart values can obscure a boundary.
 
 ## Runtime-side report
 
@@ -317,26 +328,28 @@ Native exact-match/NLL and deterministic-extension evaluations write
 `reports/evaluation.report.json` as an
 `invarlock/comparison-report-v3` object. Strict verification also accepts
 signed `invarlock/comparison-report-v2` and `invarlock/comparison-report-v1`
-objects. Version 2 omits side-accuracy qualification; version 1 additionally
+objects. Version 2 omits side-accuracy qualification. Version 1 additionally
 uses the legacy exact-match interval method. A verifier never silently upgrades
 the arithmetic or policy meaning of an existing pack.
 
-The current report contains:
+The following fields describe the current native report.
 
-- `comparison_id`, `metric`, and `record_count`;
-- baseline and subject `mean_score`;
-- one metric-specific `comparison` object;
-- one metric-specific `uncertainty` object;
-- `paired_binary` for exact match, `derived_measurements` for normalized NLL,
-  or `scorer_extension` and `scorer_replay` for an authorized extension;
-- `policy_digest`;
-- optional `sample_qualification` when the policy binds count and precision
-  requirements;
-- optional `side_accuracy` when exact-match policy binds a minimum accuracy for
-  both sides; and
-- `verdict`, either `pass` or `fail`.
+| Field | Interpretation |
+| --- | --- |
+| `format`, `comparison_id`, `metric`, `record_count` | Version, identity, scoring method and number of pairs |
+| `baseline.mean_score`, `subject.mean_score` | Mean of each side's record scores |
+| `comparison`, `uncertainty` | Point estimate, change limit and interval in metric-specific units |
+| `paired_binary` | Exact-match outcome counts and paired statistics |
+| `derived_measurements` | NLL perplexity interpretation or reason it is unavailable |
+| `scorer_extension`, `scorer_replay` | Authorized extension and per-side replay bindings |
+| `policy_digest` | Identity of the comparison policy |
+| `sample_qualification` | Count and interval-width checks when configured together |
+| `side_accuracy` | Both exact-match accuracy checks when a minimum is configured |
+| `verdict` | `pass` or `fail` across all applicable checks |
 
-A complete exact-match report has this shape:
+This example has 20 pairs, a five-point gain and a lower bound just above
+the −15 point minimum. It includes count and width checks without a side
+accuracy floor.
 
 ```json
 {
@@ -388,9 +401,9 @@ A complete exact-match report has this shape:
 }
 ```
 
-Values are illustrative. Verification reconstructs the whole object and
-requires canonical equality. It does not independently trust stored means,
-point comparison, interval bounds, threshold, or verdict.
+The identity and thresholds are illustrative. Verification reconstructs the
+whole object and requires canonical equality. It checks the stored means,
+point comparison, interval bounds, threshold and verdict.
 
 ### Exact match
 
@@ -402,7 +415,10 @@ point comparison, interval bounds, threshold, or verdict.
 }
 ```
 
-`value = math.fsum(subject_i - baseline_i) / record_count * 100.0`. The metric-bound check passes when
+Compute `value` as
+`math.fsum(s - b for b, s in pairs) / record_count * 100.0`, where each
+pair holds the baseline and subject scores in that order. The metric-bound
+check passes when
 `uncertainty.lower >= comparison.minimum`, where `minimum` comes from
 `resolved_policy.metrics.exact_match.delta_min_pp`. If sample qualification is
 present, its count and width checks must also pass. If side-accuracy
@@ -428,31 +444,30 @@ favor the same side, the probability is `2^(-1075)`, which rounds to zero
 in binary64. The same value occurs for gains and losses. Check the counts
 for direction. The p-value does not control the verdict.
 
-Here `math.fsum(subject_i - baseline_i)` denotes summing every paired
-record difference with `math.fsum`. Divide by the record count, then multiply
+Sum the paired differences, divide by the record count, then multiply
 by `100.0`, in that order. Computing the same mathematical delta by subtracting
 separately rounded side means can produce different floating-point bytes.
 See [exact replay arithmetic](../assurance/decision-semantics.md) for the contract.
 
 ### Sample and precision qualification
 
-A metric policy may omit sample qualification. If it enables qualification,
-the two fields must be supplied together:
+Sample qualification is optional. When enabled, supply
+`minimum_record_count` (an integer from 1 through 10,000) and the
+corresponding width limit together.
 
-- `minimum_record_count` plus `maximum_interval_width_pp` for exact match or an
-  authorized scorer extension; or
-- `minimum_record_count` plus `maximum_interval_width_ratio` for normalized
-  NLL.
+| Metric | Width field | Allowed width limit |
+| --- | --- | --- |
+| Exact match or authorized scorer extension | `maximum_interval_width_pp` | Positive, at most 200 percentage points |
+| Normalized NLL | `maximum_interval_width_ratio` | Positive, in ratio units |
 
-`minimum_record_count` is an integer from 1 through 10,000. Percentage-point
-width must be positive and at most 200; ratio width must be positive. The
-report records the observed width as `uncertainty.upper - uncertainty.lower`.
-Its final verdict is:
+The observed width is `uncertainty.upper - uncertainty.lower`.
+With sample qualification enabled, the complete pass condition is
 
 ```text
 metric bound passes
 and observed record count >= minimum record count
 and observed interval width <= maximum interval width
+and both side means meet minimum_side_accuracy if configured
 ```
 
 The report therefore distinguishes a metric rejection from insufficient count
@@ -484,9 +499,9 @@ teacher-forced expected-continuation
 `uncertainty.upper <= comparison.maximum`, where `maximum` comes from
 `resolved_policy.metrics.normalized_nll_per_utf8_byte.ratio_max`.
 
-This is a ratio of equally weighted record means, not pooled NLL, byte-weighted
-loss, or perplexity. It measures expected-continuation likelihood regression
-under authenticated inputs and runtime, not general model quality.
+Each record gets equal weight, even when continuation lengths differ.
+The ratio measures the change in expected-continuation likelihood under
+the authenticated inputs and runtime. It cannot establish general model quality.
 
 ### Derived perplexity ratio<span id="derived-perplexity-interpretation"></span>
 
@@ -505,19 +520,23 @@ under authenticated inputs and runtime, not general model quality.
 }
 ```
 
-For normalized NLL, `derived_measurements.perplexity_ratio` is available when
-both artifacts bind matching authenticated tokenizer metadata and every pair
-has the same positive target-token count. The verifier derives both side
-perplexities and their ratio from authenticated target log probabilities. When
-the facts are not comparable, the object carries `status: unavailable` and a
-closed reason instead.
+Native normalized NLL always includes `derived_measurements.perplexity_ratio`.
+The object above illustrates the available form. Both artifacts must bind
+the same tokenizer metadata. Within each pair the target-token counts
+must be positive and equal. Counts can differ across records.
 
-This object is interpretation only. It is not a metric or policy input and has
-no threshold, confidence interval, or verdict authority.
+For each side let `t = -math.fsum(logprob_sums) / total_target_tokens`.
+The side perplexity is `exp(t)` and the ratio is
+`exp(subject_t - baseline_t)`. This weights target tokens equally. The
+NLL policy gives each record equal weight and normalizes by UTF-8 bytes.
+
+Different tokenizers, missing or unequal target-token counts, or a result
+outside the positive finite range give `status: unavailable` and a reason.
+The derived ratio has no policy threshold, interval or verdict authority.
 
 ### Paired resampling for normalized NLL<span id="normalized-nll-paired-resampling-interval"></span>
 
-Every normalized-NLL comparison report contains:
+The native NLL report records a paired resampling interval in `uncertainty`.
 
 ```json
 {
@@ -532,17 +551,19 @@ Every normalized-NLL comparison report contains:
 
 Index draws are derived from SHA-256 of the authenticated schedule digest,
 replicate number, and draw number. Baseline and subject scores at each selected
-schedule position are resampled together. The complete comparison is recomputed
-2,048 times; `lower` and `upper` are linearly interpolated 2.5th and 97.5th
-percentiles. A one-record schedule yields a point interval.
+schedule position are resampled together. The verifier computes the ratio
+for 2,048 replicates. The `lower` and `upper` endpoints are the linearly
+interpolated 2.5th and 97.5th percentiles. A one-record schedule yields a
+point interval directly.
 
-The interval and verdict are deterministic verifier-replay outputs. The scope
-`authenticated_schedule` is literal: this is a finite-schedule stability
-interval, not a population confidence interval or representativeness claim.
+The baseline mean must stay positive in every replicate. A zero denominator
+stops the comparison. The verifier never drops that replicate or redraws it.
+The `authenticated_schedule` scope describes stability on the fixed schedule
+only.
 
 ### Authorized deterministic scorer extension
 
-An extension report uses:
+An extension reports the change in percentage points.
 
 ```json
 {
@@ -556,7 +577,8 @@ For each side, an explicitly authorized deterministic scorer replays exactly
 the authenticated expected output, output text, and output digest for every
 record and returns one higher-is-better value in `[0, 1]`. The engine owns the
 arithmetic mean and computes
-`value = math.fsum(subject_i - baseline_i) / record_count * 100.0`. It then applies the same fixed
+`value = math.fsum(s - b for b, s in pairs) / record_count * 100.0`. It
+then applies the same fixed
 2,048-replicate paired schedule-resampling method to the paired record values.
 The metric-bound check passes only when
 `uncertainty.lower >= comparison.minimum`, where
@@ -570,8 +592,8 @@ report. A stored scorer result is never accepted as an aggregate assertion.
 
 The scorer-extension v1 contract supports deterministic text replay. Core ships
 `invarlock.normalized_match`, `invarlock.numeric_tolerance`,
-`invarlock.json_fields`, `invarlock.json_exact` and `invarlock.token_f1`; the CLI
-can use these without installed-scorer authorization. SDK callers supply a
+`invarlock.json_fields`, `invarlock.json_exact` and `invarlock.token_f1`.
+The CLI can use these without installed-scorer authorization. SDK callers supply a
 `ScorerExtensionRegistry(allow_installed=False)`. Other implementations, such as
 a separately supplied VQA normalization scorer, require explicit authorization.
 SQL or code execution, model-based semantic similarity,
@@ -579,18 +601,20 @@ network services or externally assigned ratings, and LLM judges are outside scor
 acceptance replay. The built-in `judge` scorer replays its bounded measurement
 contract and, for native run/import evidence, its retained runtime capture. Its
 report shows both evaluated model identities, runtime settings and digests,
-judge model/configuration, rubric, counts and uncertainty. Other recorded judge
-results may be authenticated as observations, where they have no verdict authority.
+judge model and configuration, rubric, counts and uncertainty. Native
+supplementary observations cannot decide policy. A separate captured policy
+may explicitly score attributed ratings as a `recorded` metric. That path
+provides no replay of the judge calls.
 
 ## Supplementary diagnostics and review
 
-Optional NumPy diagnostics can be published as authenticated observations;
-verification checks their retained bytes and bindings without making them
+Optional NumPy diagnostics can be published as authenticated observations.
+Verification checks their retained bytes and bindings without making them
 verdict inputs. An RMT observation keeps its numerical method identifier. The
 explicit `column_standardized_smaller_gram_eigh` method additionally reports
 `gram_dimension`, `gram_matrix_bytes` and `minimum_upper_edge_distance` inside
-its payload. The distance is descriptive, not an error bound or a significance
-level. See [diagnostics](../user-guide/diagnostics.md#bound-the-covariance-allocation).
+its payload. The distance is descriptive. It supplies neither an error
+bound nor a significance level. See [diagnostics](../user-guide/diagnostics.md#bound-the-covariance-allocation).
 
 The [exact-match sensitivity helper](../assurance/decision-semantics.md#explore-hypothetical-exact-match-edits)
 returns a separate Python advisory. It is not a comparison-report field or a
@@ -600,8 +624,9 @@ hypothetical edits and search limits separately.
 The standalone [score contribution recipe](evaluation-records.md#explain-an-additive-score-change)
 produces a separate explanation of an additive total. It is not emitted by
 `invarlock report` or added to a signed comparison. Validate source completeness,
-unit weights and score-versus-percentage-point units before using it; its residual
-is a gap from a supplied total, not proof of numerical error or causality.
+unit weights and score-versus-percentage-point units before using it. The
+residual measures a gap from a supplied total. It cannot establish numerical
+error or causality.
 
 ## Verification result
 
@@ -616,35 +641,50 @@ For native deterministic comparisons, `invarlock verify --json` returns
 | `verification_scope` | `paired_comparison` only after successful complete replay |
 | `assurance_status` | `verified` or `not_verified` |
 | `policy_verdict` | `pass`, `fail`, or unavailable when replay could not complete |
-| `observations` | Authenticated observation IDs, kinds, scopes, and content digests; never verdict inputs |
-| `authenticity` | Whether the evidence signer matched the independent signer anchor |
+| `observations` | Authenticated observation IDs, kinds, scopes and content digests, excluded from the verdict |
+| `authenticity` | `pinned` when the evidence signer matches the independent signer anchor, otherwise `mismatch` |
 | `anchors` | Policy path/digest, artifact and schedule digests, runtime digests, and signer fingerprint supplied by the caller |
 | `warnings`, `errors` | Closed diagnostic arrays |
 
 The high-level transaction adds `signed_receipt`, `verifier_identity`, and
 `verifier_fingerprint`. Profile-based verification also adds
-`trust_profile_digest`. Stdout is useful process output; the separately signed
-receipt is the portable verifier assertion.
+`trust_profile_digest`. Use stdout within the process and the separately
+signed receipt to transfer the verifier's assertion.
+
+On GitHub Actions, `verify` can also append a job summary for captured,
+judge and combined evidence. It separates integrity, replay, policy and
+acceptance. When the rendered evidence identity and decision match the
+verified result, the summary can show details for up to six results and
+point to the local report for the rest. A missing or unwritable summary
+does not change the verification status or receipt.
 
 Captured verification emits `invarlock/evidence-pack-verify-v2` with
 `kind: captured`, `ok`, `integrity_ok`, `policy_verdict`, `decision`,
 `replay_status`, `signed_receipt`, `pack_manifest_digest`, and `metric_summaries`.
 A completed `regression` or `insufficient_evidence` decision has
 `policy_verdict: fail`, `integrity_ok: true`, and `ok: false` (exit `7`).
-Local work-budget or unsupported-scoring-environment refusal is incomplete
-verification (exit `2`) without a receipt, not evidence corruption.
+A local work-budget refusal or unsupported scoring environment stops
+verification with exit `2` and no new receipt. It leaves integrity undecided.
 
 Do not infer acceptance from `integrity_ok` alone. Native deterministic acceptance
-requires `assurance_status: verified`; captured acceptance requires
+requires `assurance_status: verified`. Captured acceptance requires
 `replay_status: completed`. Both require status `0`, `ok: true`,
 `integrity_ok: true`, exact anchors, and a valid receipt when the result crosses
 a process boundary.
 
 ## Signed verification receipt
 
-The receipt contains a `statement` and `signature`. The statement format is
-`invarlock/evidence-verification-receipt-v1` for native evidence without a request
-anchor; v2 additionally binds an independently supplied request digest. Example v1:
+Native and captured deterministic receipts contain a `statement` and a
+`signature`. The statement format determines the required anchors.
+
+| Statement format | Evidence family | Request anchor |
+| --- | --- | --- |
+| `invarlock/evidence-verification-receipt-v1` | Native deterministic | Absent |
+| `invarlock/evidence-verification-receipt-v2` | Native deterministic | Required, including for `llama_cpp` evidence |
+| `invarlock/evidence-verification-receipt-v3` | Captured | Required alongside both complete-run digests |
+
+The following example shows the statement inside a native v1 receipt.
+Digest values are abbreviated.
 
 ```json
 {
@@ -680,8 +720,9 @@ anchor; v2 additionally binds an independently supplied request digest. Example 
 The signature envelope is
 `invarlock/evidence-verification-receipt-signature-v1`. It uses Ed25519, embeds
 the verifier public key in PEM form, and signs canonical statement bytes. The
-embedded key is verification material, not a trust source. A receipt reader
-must still supply the expected verifier identity and fingerprint, pack, policy,
+embedded key supplies verification material. Obtain trust independently.
+A native receipt reader must supply the expected verifier identity and
+fingerprint, pack, policy,
 artifact digests, schedule digest, runtime digests, and expected evidence
 signer. For profile-based verification, it must also supply the expected
 canonical trust-profile digest. Explicit-option receipts record `null` for that
@@ -695,34 +736,46 @@ are true, `policy_verdict` is not `fail`, and `verification_status` is zero.
 Downstream readers use
 `invarlock.engine.verify_signed_verification_receipt`. The stable API returns a
 `ReceiptVerification`. Its `ok` authenticates the receipt, including an authentic
-rejection; acceptance additionally requires `statement["verdict"]["ok"]` to be true.
+rejection. Also require `statement["verdict"]["ok"]` to be true for acceptance.
 
 Captured packs use only `invarlock/evidence-verification-receipt-v3`. Its
 `verification_scope: captured_comparison` cannot authorize native acceptance or
 deployment. Anchors bind the expected complete baseline/subject runs, policy,
-normalized request, and signer; `pack_manifest_digest` identifies the manifest
+normalized request and signer. The `pack_manifest_digest` identifies the manifest
 actually examined, even if it differs from those expectations. `replay_status`
 is `not_started`, `failed`, or `completed`. `scoring_assurance` is an ordered
 array of `{name, slice, kind, scoring_assurance}` entries with each assurance
 `recomputed` or `recorded`, populated only for complete matching replay under
-intact bindings; integrity rejection carries `null`, even after replay completed.
+intact bindings. Integrity rejection carries `null`, even after replay completed.
 A signed rejection may record an unsigned input pack without authenticating it.
 A valid signature on a rejection receipt may authenticate successfully while
 `statement.verdict.ok` remains false. Receipt authentication does not replay
 payloads or promote a rejection to acceptance. Native receipt v1/v2 semantics
 and historical bytes remain unchanged.
 
-| Caller-supplied receipt anchor | Compared with |
+The receipt reader compares the verifier's signed statement with the
+following independent inputs. It does not rerun the pack verifier or
+recompute evidence scores. Run `verify` again to check the current payloads
+and policy against current expectations.
+
+| Caller-supplied input | Receipt check |
 | --- | --- |
-| Evidence pack directory | Receipt manifest digest and pack's canonical manifest |
-| Policy file | Receipt policy digest and pack-bound policy identity |
-| Baseline and subject artifact digests | Receipt anchors and both pack-bound artifact identities |
-| Canonical schedule digest | Receipt anchor and pack-bound dataset identity |
-| Baseline and subject runtime digests | Receipt anchors and both runtime manifests |
-| Expected evidence-signer fingerprint | Receipt anchor and authenticated evidence signature |
-| Expected verifier identity | Receipt statement identity |
-| Expected verifier fingerprint | Embedded receipt public key and receipt signature |
-| Expected trust-profile digest or `null` | Receipt verifier profile binding |
+| Evidence directory | Digest of the supplied manifest bytes against `pack_manifest_digest` |
+| Independent policy file | Policy digest against the signed policy anchor |
+| Native baseline and subject artifact digests | Both signed artifact anchors |
+| Native canonical schedule digest | Signed schedule anchor |
+| Native baseline and subject runtime digests | Both signed runtime anchors |
+| Captured complete-run digests | Both signed run anchors |
+| Expected request digest | Signed request anchor for native v2 and captured v3 |
+| Expected evidence-signer fingerprint | Signed evidence-signer anchor |
+| Expected verifier identity and fingerprint | Statement identity, embedded verifier key and receipt signature |
+| Expected trust-profile digest or `null` | Statement's verifier profile binding |
+
+For a native request anchor the reader also checks the supplied pack's
+request identity. For an integrity-passing captured receipt it checks
+the manifest's signer, references and comparison identity. A captured
+rejection can describe a malformed or unsigned submission. Its signed
+anchors identify what the recipient expected, even when the pack disagreed.
 
 ## Console and HTML reports
 
@@ -734,16 +787,19 @@ invarlock report evidence/ --explain
 invarlock report evidence/ --html report.html --junit results.xml --json
 ```
 
-`invarlock report` checks the closed inventory, checksums, canonical JSON and
-embedded evidence signature when present before rendering. The console displays a formatted
-summary; the self-contained HTML works offline and can be printed. The HTML
-file must be outside the evidence pack. Rendering preserves every bundle byte.
-`--json` emits a rendering result object, including the HTML path when requested;
-it does not turn the report into an independent acceptance receipt.
+For native deterministic and captured comparisons, `invarlock report` checks
+the closed inventory, checksums, canonical JSON and embedded evidence
+signature when present. Judge rendering replays measurements and analysis.
+Use `verify` to authenticate the judge signer against recipient pins.
 
-For native and captured evidence, `--json` returns `invarlock/evidence-report-v2`
-for every output selection. The last command above produces a result like
-this for captured evidence.
+The console displays a summary. Self-contained HTML works offline and
+can be printed. Keep outputs outside the evidence directory. Rendering
+preserves every bundle byte. With `--json`, read the rendering result and
+the paths of requested files separately from recipient acceptance.
+
+Native deterministic and captured comparisons use
+`invarlock/evidence-report-v2` for individual report outputs. The last
+command above produces a result like this for captured evidence.
 
 ```json
 {
@@ -758,13 +814,22 @@ this for captured evidence.
 }
 ```
 
-`kind` is `runtime` for native v2 output. Destination maps can contain `html`,
-`markdown`, `junit` and `insights`. All paths must be distinct, new and outside the evidence
-directory. Upfront collision refusal writes nothing; a later write failure
-returns `ok: false`, lists completed files in `written_outputs`, and identifies
-the failed format. Rendering does not discover or authenticate adjacent receipts.
-Unsigned captured packs remain explicitly unsigned local reports. JUnit records
-regression as failure and insufficient evidence as error.
+Native deterministic reports use `kind: runtime`. For `kind: judge`, read
+`evidence_digest` for the envelope. For `kind: evidence_set`, read
+`index_sha256`. [Package mode](../user-guide/client-handoff.md) returns a
+separate `invarlock/client-review-package-v1` result.
+
+Destination maps can contain `html`, `markdown`, `junit` and `insights`.
+All paths must be distinct, new and outside the evidence directory.
+An upfront collision refusal writes nothing. A later write failure
+returns `ok: false`, lists completed files in `written_outputs` and
+identifies the failed format. Rendering does not discover or authenticate
+adjacent receipts. Unsigned captured packs remain explicitly local.
+
+JUnit maps native `fail` and required `regression` results to failures.
+Required `insufficient_evidence` results are errors. An advisory judge
+metric is skipped, with `policy_decision` and `decision_role` in the
+suite properties.
 
 ### Read the result and its requirements
 
@@ -783,7 +848,7 @@ For captured comparisons, the technical details identify both recorded runs,
 their complete-run digests, attributed artifact digests and evaluator
 source name and version. These fields make the report traceable to the exact
 supplied runs. Optional model and prompt context describes the evaluator-recorded
-change; it does not establish checkpoint identity.
+change. Those descriptions alone cannot establish checkpoint identity.
 
 Hosted captured evidence attributes a service observation, with an explicit
 configuration, harness and observation window, instead of asserting an immutable
@@ -794,18 +859,18 @@ or establish current service behavior.
 Use the [failure-state table](#failure-states) to distinguish
 an authentic policy rejection from a submission that cannot be verified.
 
-For exact match, means appear as percentages and changes as percentage points.
-The decision tests the paired interval's lower bound, not just the observed
-change. An improving candidate can still fail an absolute accuracy floor. When
+For native exact match, means normally appear as percentages and changes
+as percentage points. The policy tests the paired interval's lower bound.
+An improving candidate can still fail an absolute accuracy floor. When
 configured, the report shows observed and required record count, interval width,
 and the separate baseline and candidate accuracy checks. An absent requirement
-is identified as absent; rendering does not supply a new threshold.
+is identified as absent. Rendering does not supply a new threshold.
 
 For normalized negative log-likelihood, the change is a candidate-to-baseline
 ratio and the upper ratio bound is compared with the policy maximum. Its
 finite-schedule resampling interval describes stability on the authenticated
 schedule. It does not establish population uncertainty. Available derived
-perplexity values appear separately and do not affect acceptance; an unavailable
+perplexity values appear separately and do not affect acceptance. An unavailable
 interpretation includes its recorded reason.
 
 Complete binary-mean results can also show exact match counts when the retained
@@ -818,7 +883,7 @@ HTML includes expandable identities, exact comparison data, paired outcome
 analysis where available, and supplementary authenticated observations.
 `--explain` adds technical details to the text view. Paired outcome analysis can
 include improvement and regression counts, discordant pairs and the exact
-McNemar probability; those diagnostics do not replace the configured decision.
+McNemar probability. Those diagnostics cannot replace the configured decision.
 
 ### Understand the comparison
 
@@ -835,25 +900,24 @@ and groups matching displayed fields with the recorded workflow, task, dataset
 and coverage information under **Additional recorded context**. Matching
 previews do not establish equality of the complete retained fields. They appear
 under **Matching displayed fields**, separately from additional context and
-ambiguous entries; acronyms and original ambiguous labels are preserved. On small
-screens, each comparison field stacks its explicitly labelled baseline and
-subject values while retaining the table headers for assistive technology. The recorded changes explain
-what the evidence establishes about the difference between the two sides.
+ambiguous entries. The renderer preserves acronyms and original ambiguous
+labels. On small screens it stacks baseline and subject values with explicit
+labels and retains the table headers for assistive technology.
 
 Native run and import reports use the authenticated request and input identities.
 They show recorded model IDs and provider names, dataset preparation and schedule
-identity when available. Different artifact digests establish different artifacts;
-they do not establish which model setting, prompt or weight changed.
+identity when available. Different artifact digests distinguish artifacts.
+They cannot establish which model setting, prompt or weight changed.
 
 Captured reports inspect context across every record. Consistent recorded model
 keys, revisions, capture roles, dataset labels and message structure appear as
 comparison context. Missing or mixed values are explicit. A matching model key is
-a recorded label, not proof that model weights or runtime settings were identical.
+a recorded label. It cannot establish identical weights or runtime settings.
 The renderer does not infer a model revision from filenames or external catalogs.
 
 For paired prompt changes, the report compares retained message sequences by
 case ID. Effective messages and captured HTTP request messages are distinct
-projections; the latter do not reveal hidden service-side instructions.
+projections. Neither can reveal hidden service-side instructions.
 When every pair differs only by one uniform added system instruction, the report
 identifies that change and includes a bounded instruction preview in the details.
 It does not display full case prompts by default. Missing or inconsistent context
@@ -877,8 +941,10 @@ In the [hosted Mistral example](https://github.com/invarlock/invarlock/tree/main
 the candidate went from 20 to 24 matches in 400 pairs, gaining 13 and
 losing nine. Only trailing punctuation changed in 11 gains and two losses.
 Ignoring trailing punctuation across **all** pairs gives 300 baseline
-matches and 286 candidate matches. This reverses the observed direction.
-Decide which rule reflects the intended use before designing the next test.
+matches and 286 candidate matches. The observed change reverses from
++1 to −3.5 percentage points. This exploratory count leaves the literal
+policy result unchanged. Decide which rule reflects the intended use
+before designing the next test.
 
 Open **Inspect cases in this report** in HTML to filter by outcome, case ID,
 detail or available group. Follow a finding to its matching rows. Sort by ID
@@ -890,6 +956,7 @@ suggested cases when available. **Copy ID** copies a case identifier. If
 the browser denies clipboard access, copy the selected text manually.
 
 The offline index covers all retained cases for each interactive metric.
+A short initial preview does not limit which IDs you can find.
 Open a case list to load its search and filters. Each page shows up to ten
 cases, with regressions and missing results first and IDs sorted within each
 outcome. The HTML file grows with the number of retained rows. Markdown,
@@ -953,8 +1020,10 @@ missing results. The report highlights the largest net loss, the highest
 single-field regression rate and the highest rate across eligible groups.
 It skips repeated populations and fills remaining places by net loss, up
 to three groups. Review the count alongside each rate, especially for small
-groups. The index also offers up to 24 declared slices. Groups can overlap. These
-observations suggest follow-up cases. The 95% Wilson ranges describe a single
+groups. Extra digits distinguish rare nonzero rates and close comparisons.
+The group index can show up to 24 declared slices alongside exploratory
+groups. Captured v1 policies allow up to 16 slices. Groups can overlap.
+The 95% Wilson ranges describe a single
 regression proportion assuming independent cases. They do not account for
 selecting groups, testing several groups or correlation within sources.
 
@@ -972,7 +1041,7 @@ This comparison requires complete source IDs and outcomes. Differences show
 how heavily large sources influence the result. The source sensitivity link
 shows all cases from sources with at least one loss, including their other
 outcomes. The failure concentration link shows only regressions in the
-leading repeated transitions. Formatting links show the cases whose match
+three most frequent repeated transitions. Formatting links show cases whose match
 status would change under that rule, including cases where both sides missed.
 
 Distinct record IDs alone cannot establish independence. The warnings leave
@@ -989,13 +1058,22 @@ affected groups and different output changes, breaking ties by ID. Use the
 IDs to reproduce a failure and test a fix. Keep the full schedule for the
 policy comparison. Output differences alone never populate this list.
 
-**Save a local investigation.** Download the suggested IDs and reasons as
-JSON, or download just the matching cases. These files carry the
-comparison identity and omit original answers. IDs and group labels may still
-be sensitive. For a separate export use
-`invarlock report evidence/ --insights findings.json` for all available
-outcomes. Pass `--case-id ID` up to 50 times to inspect specific cases.
-Selections leave counts, exports of all outcomes and policy decisions unchanged.
+**Save a local investigation.** Download suggested IDs and reasons as JSON
+or download just the matching cases. These files carry the comparison
+identity and omit original answers. IDs and group labels may still be
+sensitive. For a separate export, use
+`invarlock report evidence/ --insights findings.json`.
+
+| In the insights file | What to inspect |
+| --- | --- |
+| `metrics[].counts`, `metrics[].cases` | All available outcomes, including IDs outside the preview |
+| `resources[].issues` | Missing or invalid measurements and the affected side, field and ID when available |
+| `retest` | Suggested metric, scope, ID and reason for each follow-up |
+| `evidence_digest`, `decision`, `exploratory` | The source identity, recorded result and exploratory status |
+
+Repeat `--case-id ID` with up to 50 distinct IDs available in the case
+data. Selections leave counts, exports of all outcomes and policy
+decisions unchanged.
 
 **Check evidence gaps.** Review missing pairs and any shortfall against
 the declared count or width limits. For an inconclusive judge result,
@@ -1004,7 +1082,8 @@ estimate a conservative independent-unit target for interval width. The
 search covers up to 10,000 units. Extra repetitions do not add independent
 units. For eligible complete paired comparisons above a width limit, a rough
 planning estimate scales the current count by the square of the ratio between
-observed and required widths. It assumes independent pairs, comparable
+observed and required widths. Captured reports suppress this estimate
+when source ID fields are present. It assumes independent pairs, comparable
 variation and inverse square root scaling. Meeting a planning target cannot
 guarantee precision or acceptance.
 
@@ -1062,7 +1141,7 @@ excluded by these diagnostics.
 Use **Compare results** near the decision to jump to an overview of every metric
 and scope. It shows the baseline, candidate, change, observed pair count, decision
 and any failed or unavailable checks. The overall verdict and result counts
-remain visible when choosing a metric; selecting one result does not change
+remain visible when choosing a metric. Selecting one result does not change
 the overall decision. The overview opens automatically if any result fails or
 needs more evidence, so adverse checks are visible before choosing a tab.
 
@@ -1088,7 +1167,8 @@ page numbering and 320-pixel overflow for native, captured, judge and combined
 evidence. A separate synthetic stress fixture checks keyboard navigation,
 hidden-result links, computed text/graphic contrast, enlarged text spacing,
 long identifiers, offline use and operation without JavaScript. With an installed
-Playwright Node module and a Python interpreter containing `pypdf`, run:
+Playwright Node module and a Python interpreter containing `pypdf`, run
+the following tests.
 
 ```bash
 INVARLOCK_REPORT_PLAYWRIGHT_MODULE=/absolute/path/to/playwright \
@@ -1099,8 +1179,8 @@ PYTHONPATH=src python -m pytest \
 ```
 
 The check makes no model calls or dependency downloads. It is skipped when the
-two tool paths are not supplied; ordinary unit tests do not prove browser print
-behavior.
+two tool paths are absent. Ordinary unit tests cannot establish browser
+print behavior.
 
 For a screen reader check, open the local starter HTML in Firefox with
 Orca. Navigate by heading to the policy result, then follow **Inspect cases**
@@ -1113,11 +1193,12 @@ without sending records to a service.
 
 ### Report rendering and recipient acceptance<span id="keep-rendering-separate-from-recipient-acceptance"></span>
 
-The assurance panel distinguishes embedded bundle authentication from
-independent recipient acceptance. A bundle's embedded signer is not a
-recipient-owned trust anchor. Use `invarlock verify` with independent policy,
-identity and signer inputs to produce the signed acceptance or rejection
-receipt. A report can show an authenticated policy failure.
+The assurance panel distinguishes checks performed during rendering from
+independent recipient acceptance. Obtain policy, identity and signer
+expectations independently. Use `invarlock verify` to check the evidence
+against them. Native deterministic and captured verification issue signed
+receipts when a safe statement can be formed. Judge receipts are optional.
+An evidence set retains component receipts inside an unsigned local result.
 
 Record the organizational release decision separately, with its scope and
 remaining conditions.
@@ -1125,7 +1206,7 @@ remaining conditions.
 A successful `report` invocation indicates that rendering completed, including
 when the recorded policy verdict is `fail`. Automation should parse verified
 JSON or validate a receipt, never scrape the console or HTML. Renderer failures
-use the selected text or JSON mode; argument-parser errors remain usage errors.
+use the selected text or JSON mode. Argument-parser errors remain usage errors.
 
 ### Reports from captured evaluation exports
 
@@ -1141,40 +1222,49 @@ and request pins, evidence signer, and verifier identity and key. The core
 commands retain JSON output for automation. `report` regenerates presentations
 from bounded evidence after checking the closed inventory, payload digests,
 canonical JSON, cross-file bindings and embedded signature for signed packs.
-Exploratory counts and summaries do not rerun the scorer or the policy.
-Use `verify` for independent authentication and replay.
+Exploratory summaries can recompute built-in per-case agreement and compare
+the means against the stored result. Use `verify` to authenticate the signer
+independently and replay the full policy.
 
 Captured reports distinguish unsigned local evidence, an embedded signature
 validated without recipient authorization, and unavailable signing information
 in a comparison-only view. They preserve `pass`, `regression` and
 `insufficient_evidence` as the recorded decisions. A `regression` decision means
 a policy bound failed, which can be an absolute floor even when the observed
-candidate improved. Missing paired results remain missing; overlapping scope
-counts are not independent samples. Advanced configuration and missing-ID lists
-use labeled previews while the original values remain in bound evidence.
+candidate improved. Missing paired results remain missing. Counts from
+overlapping scopes cannot be treated as independent samples. Advanced
+configuration and missing-ID lists use labeled previews. The original
+values remain in bound evidence.
 Configuration previews use indented text with explicit limits and truncation
-markers; the renderer does not reinterpret them as executable content or
-complete configuration. Small screens stack each requirement with labelled Observed, Required and
-Result values. All checks remain visible without horizontal scrolling. HTML
-uses the light color scheme regardless of system appearance, including when
-printed.
+markers. Read the complete configuration in the evidence. Small screens
+stack each requirement with labeled Observed, Required and Result values.
+HTML uses the light color scheme regardless of system appearance, including
+when printed.
 
 Successful captured report regeneration exits `0` regardless of the stored
-policy decision. Evaluation exits
-`0` on publication unless `--fail-on-policy` requests the local gate; independent
-verification rejects adverse decisions. See the
-[captured-results guide](../user-guide/captured-results.md) for the full
-workflow and its assurance limits.
+policy decision. Evaluation exits `0` on publication unless `--fail-on-policy`
+requests the local gate. Independent verification rejects adverse decisions.
+See the [captured-results guide](../user-guide/captured-results.md) for
+the full workflow and its assurance limits.
 
 ## Failure states<span id="failure-state-interpretation"></span>
 
-| State | Integrity | Policy | Portable receipt | Interpretation |
+For native deterministic and captured comparisons, use the verification
+status and JSON together. A reporting exit code belongs to a different
+operation.
+
+| State | Integrity | Policy verdict | Receipt | Interpretation |
 | --- | --- | --- | --- | --- |
-| Accepted | True | `pass` | Signed success receipt | Conservative interval bound and any configured sample/precision requirements met the policy under all supplied anchors |
-| Policy rejection | True | `fail` | Signed rejection receipt when completion reached | Authentic evidence did not meet the policy |
-| Integrity rejection | False | Unavailable or untrusted | Signed rejection receipt when safe completion reached | Pack must not be used |
-| Precondition failure | Not completed | Unavailable | May be absent | Caller input or structure prevented completed verification |
-| Render success only | Embedded signature checked for signed packs; unsigned evidence remains local | Recorded verdict only | None | Inspection of evidence, not independent acceptance |
+| Accepted | True | `pass` | Signed success | The bound and all configured count, precision and absolute score checks passed under the supplied anchors. |
+| Policy rejection | True | `fail` | Signed rejection | Replay completed. For captured evidence read `decision` to distinguish regression from insufficient evidence. |
+| Integrity rejection | False | Unavailable or untrusted | Signed rejection if safe to issue | Do not rely on the submission. |
+| Precondition failure | Incomplete | Unavailable | May be absent | Correct the inputs, environment or local allowance before retrying. |
+| Render success only | No independent verification | Recorded verdict only | None from rendering | The presentation was produced. Check recipient verification separately. |
+
+For [judge evidence](judge-measurements.md#replay-authentication-and-acceptance)
+and [combined evidence](evidence-sets.md#verification-and-report-commands),
+read `verified` and `accepted` separately. A verified result can still be
+unaccepted.
 
 ## Related documentation
 
@@ -1189,8 +1279,8 @@ workflow and its assurance limits.
 For bounded frozen-answer ratings, see [judge measurements](judge-measurements.md).
 Judge reports keep offline replay, signer authentication and recipient acceptance
 distinct and use additive judge-specific JSON formats. Rendering replays the
-retained measurements; `verify` performs envelope signature authentication
-against the recipient policy. They show the first 50
-case IDs by default; repeat `report --case-id ID` to inspect any retained cases
-without loading every answer and judge response into one report. Case selection
-does not change the complete replay or the recorded policy decision.
+retained measurements. The `verify` command authenticates the envelope
+signature against the recipient policy. Judge details show up to 50 cases
+by default in ID order. Repeat `report --case-id ID` to inspect up to 50
+distinct retained IDs. Case selection leaves the complete replay and
+recorded policy decision unchanged.
