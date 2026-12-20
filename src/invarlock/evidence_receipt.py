@@ -745,22 +745,16 @@ def verify_signed_verification_receipt(
         manifest_digest, pack_request_digest, gguf_request = _native_pack_context(
             pack_dir
         )
-        if gguf_request and expected_request_digest is None:
+        has_request_anchor = expected_request_digest is not None
+        if gguf_request and not has_request_anchor:
             errors.append(
                 "independent request anchor is required for llama_cpp evidence"
             )
-        if receipt_format == SIGNED_RECEIPT_FORMAT_V1:
-            if expected_request_digest is not None:
-                errors.append("request anchors require signed receipt format v2")
-            receipt_request_digest = None
-        elif receipt_format == SIGNED_RECEIPT_FORMAT_V2:
-            if expected_request_digest is None:
-                errors.append(
-                    "signed receipt v2 requires an independent request anchor"
-                )
-            receipt_request_digest = expected_request_digest
-        else:
-            receipt_request_digest = expected_request_digest
+        v1_receipt = receipt_format == SIGNED_RECEIPT_FORMAT_V1
+        if v1_receipt and has_request_anchor:
+            errors.append("request anchors require signed receipt format v2")
+        elif receipt_format == SIGNED_RECEIPT_FORMAT_V2 and not has_request_anchor:
+            errors.append("signed receipt v2 requires an independent request anchor")
         normalized_request = _normalized_optional_digest(
             expected_request_digest, label="expected request anchor"
         )
@@ -772,7 +766,7 @@ def verify_signed_verification_receipt(
             expected_schedule_digest=expected_schedule_digest,
             expected_runtime_digests=expected_runtime_digests,
             expected_pack_signer_fingerprint=expected_pack_signer_fingerprint,
-            expected_request_digest=receipt_request_digest,
+            expected_request_digest=None if v1_receipt else expected_request_digest,
         )
         if statement.get("pack_manifest_digest") != manifest_digest:
             errors.append("receipt does not bind the supplied pack manifest")
