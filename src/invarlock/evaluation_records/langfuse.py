@@ -244,8 +244,10 @@ def parse_langfuse_export(
     for row in rows:
         native = _object(row, "item result")
         item = _object(native["item"], "item")
-        if not _HOSTED_FIELDS.isdisjoint(item):
-            _text(item.get("id"), "hosted native ID")
+        item_id = item.get("id")
+        hosted = not _HOSTED_FIELDS.isdisjoint(item)
+        if hosted:
+            _text(item_id, "hosted native ID")
             if "status" in item and item["status"] not in ("ACTIVE", "ARCHIVED"):
                 raise EvaluationRecordsError(
                     "Langfuse dataset item status is unsupported"
@@ -267,16 +269,18 @@ def parse_langfuse_export(
             item.get("metadata"), "Langfuse item metadata"
         )
         local_id = metadata.get("invarlock_id")
-        item_id = item.get("id")
-        if local_id is not None:
-            _text(local_id, "invarlock_id")
-        if item_id is not None:
-            _text(item_id, "item ID")
-        if local_id is not None and item_id is not None and local_id != item_id:
-            raise EvaluationRecordsError("Langfuse item ID conflicts with invarlock_id")
-        record_id = _text(
-            item_id if item_id is not None else local_id, "stable item ID"
-        )
+        if item_id is None:
+            label = "stable item ID" if local_id is None else "invarlock_id"
+            record_id = _text(local_id, label)
+        else:
+            _optional_text(local_id, "invarlock_id")
+            if not hosted:
+                _text(item_id, "item ID")
+            if local_id is not None and local_id != item_id:
+                raise EvaluationRecordsError(
+                    "Langfuse item ID conflicts with invarlock_id"
+                )
+            record_id = item_id
         _optional_text(native.get("trace_id"), "trace ID")
         if native.get("dataset_run_id") != dataset_run_id:
             raise EvaluationRecordsError(
