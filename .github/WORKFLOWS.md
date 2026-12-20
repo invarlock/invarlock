@@ -22,7 +22,7 @@ Workflow YAML is linted with `make workflow-lint`.
   them in sequence against already collected measurements. The branch check
   runs after all six reports succeed. Per-test timings are retained to
   diagnose slow runs. The `core-reporting` and `core-evidence` groups run
-  report and evidence tests with their respective guide checks. The two
+  report and evidence tests with their related CLI and guide checks. The two
   50,000-case budget checks exercise the complete signed schedule and the
   refusal one draw below the required budget independently.
 - Pushes to `staging/next` run at most six coverage groups, four Python
@@ -39,9 +39,10 @@ Workflow YAML is linted with `make workflow-lint`.
 - Standard CI installs the locked wheel dependencies, test tools and Pillow
   for core, offline comparison, reporting, reference and support tests.
   The runtime group runs link, wheel and rendering checks, plus the offline
-  tutorials that need an HTTP client or NumPy. The main examples group runs
-  documentation checks that need Python-Markdown. Both groups install the
-  SDKs they exercise.
+  tutorials that need an HTTP client or NumPy. Coverage also runs the Harness
+  example and integration entry points there. Python 3.12 keeps those two
+  files in the examples group under its normal marker filter. Both groups
+  install the SDKs they exercise.
   The distribution checks build once, then test the wheel, Inspect and
   Langfuse concurrently in separate environments. The installed wheel
   smoke and combined coverage jobs use the same pinned uv version and
@@ -49,8 +50,9 @@ Workflow YAML is linted with `make workflow-lint`.
   the wheel.
 - The maintenance suite covers the dependency installer, combined reports,
   composite action and OCI workflow. The offline example group also runs
-  the wheel, ModelKit and top-level script tests. Live evaluator helpers
-  stay in the examples group with the SDKs enabled.
+  the wheel, ModelKit, answer capture and top-level script tests. The
+  held-out judge archive runs with the other judge reference tests. Live
+  evaluator helpers stay in the examples group with the SDKs enabled.
 - The 24-pack judge and 32-pack comparison tests reconstruct the original
   captures in four offline processes before replaying receipts in catalog
   order. Each worker generates its own temporary verification keys for the
@@ -103,6 +105,11 @@ from first creation to last update, including retries and optional workflows
 that ran. The median, nearest-rank p95 and maximum use complete successes.
 The summary counts other outcomes and main-branch heads separately. The
 main branch guard also runs on PR edits, which can occur after testing ends.
+Once 20 successes are available, a second table shows recent feedback time.
+At 40 successes it compares the latest 20 with the previous 20. For delays
+over three minutes in the latest group, it counts the workflows that
+finished last. A tie counts once. These counts include queueing and may
+reflect runner availability or dependencies between jobs.
 Warnings flag p95 above three minutes and any success over five minutes.
 The summary links to each overrun's last workflow. These warnings leave all
 checks running. An early smoke result cannot satisfy the other gates.

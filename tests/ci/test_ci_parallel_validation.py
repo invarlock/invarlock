@@ -27,6 +27,10 @@ from scripts.ci import coverage_runner
             "core-reporting",
             {
                 "tests/reporting",
+                "tests/cli/test_captured_report_routing.py",
+                "tests/cli/test_evaluation_cli_experience.py",
+                "tests/cli/test_report_summary.py",
+                "tests/cli/test_verification_job_summary.py",
                 "tests/docs/test_hosted_guide_commands.py",
                 "tests/docs/test_verification_failure_lab.py",
             },
@@ -34,8 +38,11 @@ from scripts.ci import coverage_runner
         (
             "core-evidence",
             {
+                "tests/core/test_captured_security_contracts.py",
                 "tests/evidence_packs",
                 "tests/evidence_sets",
+                "tests/evaluation_records/test_evidence_and_adapters.py",
+                "tests/cli/test_import_journey.py",
                 "tests/docs/offline/test_capture.py",
                 "tests/docs/test_receipt_examples.py",
                 "tests/docs/offline/test_replay.py",
@@ -73,7 +80,6 @@ def test_comparison_and_journey_partitions_preserve_all_moved_files():
         "tests/examples/test_captured_wheel_smoke.py",
         "tests/examples/test_top_level_example_scripts.py",
         "tests/examples/test_evaluator_real_judge_journey.py",
-        "tests/examples/test_judge_heldout_reference.py",
         "tests/examples/test_live_evaluator_reference.py",
         "tests/examples/test_harness_model_reference.py",
         "tests/examples/test_harness_model_handoff.py",
@@ -81,6 +87,9 @@ def test_comparison_and_journey_partitions_preserve_all_moved_files():
         "tests/examples/test_container_engine_reference.py",
         "tests/examples/test_acceptance_handoff_example.py",
         "tests/examples/test_quickstart.py",
+        "tests/examples/test_answer_capture.py",
+        "tests/examples/test_answer_capture_process.py",
+        "tests/examples/test_bounded_command.py",
     }
     moved = [path for paths in partitions.values() for path in paths]
     assert len(moved) == len(set(moved))
@@ -118,7 +127,10 @@ def test_minimum_python_gate_requires_every_independent_check(result, dependency
 
 def test_judge_replays_have_independent_disjoint_partitions():
     expected = {
-        "examples-judge": ("tests/examples/test_judge_measurements_reference.py",),
+        "examples-judge": (
+            "tests/examples/test_judge_measurements_reference.py",
+            "tests/examples/test_judge_heldout_reference.py",
+        ),
         "examples-judge-review": ("tests/examples/test_judge_measurements_review.py",),
         "examples-judge-priority": (
             "tests/examples/test_judge_pilot_reference.py",
