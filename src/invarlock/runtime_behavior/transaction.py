@@ -12,6 +12,7 @@ import json
 import shutil
 import tempfile
 from dataclasses import dataclass
+from itertools import zip_longest
 from pathlib import Path
 from typing import Literal, TypeAliasType
 
@@ -22,6 +23,7 @@ from invarlock.core.runtime_provider import (
     RuntimeMetric,
     RuntimeProvider,
     RuntimeSession,
+    ScoringObservation,
     artifact_identity_sha256,
     load_runtime_behavioral_schedule,
 )
@@ -185,10 +187,10 @@ def _observed_execution(context: RuntimeExecutionContext) -> RuntimeManifestExec
 
 def _validate_observation_bindings(
     *,
-    schedule,
+    schedule: RuntimeBehavioralSchedule,
     provider_name: str,
     artifact_sha256: str,
-    observation,
+    observation: ScoringObservation,
 ) -> None:
     if observation.provider_name != provider_name:
         raise RuntimeEvidenceError("scoring observation provider is invalid")
@@ -196,13 +198,14 @@ def _validate_observation_bindings(
         raise RuntimeEvidenceError("scoring observation artifact binding is invalid")
     if observation.schedule_sha256 != schedule.schedule_sha256:
         raise RuntimeEvidenceError("scoring observation schedule binding is invalid")
-    expected = tuple(
-        (record.record_id, record.input_sha256) for record in schedule.records
-    )
-    observed = tuple(
-        (record.record_id, record.input_sha256) for record in observation.records
-    )
-    if observed != expected:
+    scheduled = ((r.record_id, r.input_sha256) for r in schedule.records)
+    scored = ((r.record_id, r.input_sha256) for r in observation.records)
+    # Read every binding before reporting a mismatch, including unmatched records.
+    mismatch = False
+    for expected, observed in zip_longest(scheduled, scored):
+        if observed != expected:
+            mismatch = True
+    if mismatch:
         raise RuntimeEvidenceError(
             "scoring observation order does not match the canonical schedule"
         )
