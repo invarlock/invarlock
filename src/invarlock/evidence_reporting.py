@@ -427,24 +427,8 @@ def _signature_verified_report(
     # has passed the closed schema. The schema pins every payload path.
     if errors:
         raise EvidenceReportError("; ".join(dict.fromkeys(errors)))
-    try:
-        checksums = read_regular_file_bytes(
-            evidence / "checksums.sha256",
-            label="checksums.sha256",
-            max_bytes=1024 * 1024,
-        )
-    except StrictJsonError as exc:
-        errors.append(str(exc))
-        checksums = b""
-    errors.extend(
-        integrity.verify_manifest_binds_checksums_payload(manifest, checksums)
-    )
-    checksum_errors, covered = integrity.verify_checksums(evidence)
-    errors.extend(checksum_errors)
-    extra_errors, _warnings = integrity.verify_no_extra_files(
-        evidence, covered_paths=covered, strict=True
-    )
-    errors.extend(extra_errors)
+    inventory_errors, covered = integrity._verify_bound_inventory(evidence, manifest)
+    errors.extend(inventory_errors)
     expected_payloads = _manifest_payload_paths(manifest)
     expected_inventory = {
         *expected_payloads,

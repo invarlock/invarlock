@@ -135,6 +135,19 @@ class RuntimeSideEvidence:
     scoring_observation: bytes
 
 
+def _runtime_side_from_loaded(
+    side: str, loaded: Mapping[str, bytes]
+) -> RuntimeSideEvidence:
+    return RuntimeSideEvidence(
+        run_report=loaded[f"{side}_run_report"],
+        runtime_manifest=loaded[f"{side}_runtime_manifest"],
+        runtime_config=loaded[f"{side}_runtime_config"],
+        artifact_identity=loaded[f"{side}_provider_identity"],
+        provider_receipt=loaded[f"{side}_provider_receipt"],
+        scoring_observation=loaded[f"{side}_scoring_observation"],
+    )
+
+
 @dataclass(frozen=True)
 class EvidenceObservation:
     """One typed, observation-only JSON payload attached to a comparison.

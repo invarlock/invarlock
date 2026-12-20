@@ -19,6 +19,7 @@ from invarlock.evidence_pack_contract import (
     EVIDENCE_PATHS,
     MAX_EVIDENCE_BYTES,
     MAX_IDENTITY_BYTES,
+    _runtime_side_from_loaded,
     canonical_json_bytes,
     dataset_preparation_binding_errors,
     derive_paired_records,
@@ -29,7 +30,6 @@ from invarlock.evidence_pack_contract import (
     sha256_digest,
 )
 from invarlock.evidence_pack_json import read_regular_file_bytes
-from invarlock.evidence_pack_verification import _runtime_side_from_loaded
 from invarlock.report_presentation import ReportView
 from invarlock.runtime_provider_evidence import decode_runtime_provider_receipt
 
