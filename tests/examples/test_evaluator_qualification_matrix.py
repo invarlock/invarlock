@@ -54,6 +54,19 @@ def test_retained_matrix_requalifies_offline() -> None:
     assert completed.stdout.count("verified ") == 19
 
 
+@pytest.mark.parametrize("months", [True, False, 0, -1, 1.0])
+def test_matrix_requires_a_positive_integer_activity_window(
+    months: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = _matrix_module()
+    selection = module.selection_policy()
+    selection["minimum_activity_window_months"] = months
+    monkeypatch.setattr(module, "selection_policy", lambda: selection)
+
+    with pytest.raises(ValueError, match="matrix selection review metadata is invalid"):
+        module.verify()
+
+
 def test_matrix_is_a_secondary_catalog_with_a_compact_release_focus() -> None:
     matrix = _load(EXAMPLE / "matrix.json")
     profiles = matrix["profiles"]
@@ -495,6 +508,24 @@ def _mutate_json(path: Path, mutation: object) -> None:
     path.write_text(json.dumps(value), encoding="utf-8")
 
 
+@pytest.mark.parametrize("count", [True, False, 0, -1, 1.0])
+def test_flagship_comparison_requires_a_positive_integer_record_count(
+    count: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = _matrix_module()
+    _comparison_fixture(tmp_path)
+    _mutate_json(
+        tmp_path / "right/evidence/reports/evaluation.report.json",
+        lambda value: value.update(record_count=count),
+    )
+    monkeypatch.setattr(module, "SIGNED_TRANSACTIONS", tmp_path)
+
+    with pytest.raises(
+        ValueError, match="right: retained comparison report is invalid"
+    ):
+        module.flagship_comparison_document(["left", "right"])
+
+
 def test_flagship_comparison_requires_two_distinct_profiles() -> None:
     module = _matrix_module()
 
@@ -502,7 +533,10 @@ def test_flagship_comparison_requires_two_distinct_profiles() -> None:
         module.flagship_comparison_document(["same", "same"])
 
 
-def test_retained_transaction_claim_is_verified_against_signed_dataset() -> None:
+@pytest.mark.parametrize("count", [401, 400.0])
+def test_retained_transaction_claim_is_verified_against_signed_dataset(
+    count: int | float,
+) -> None:
     module = _matrix_module()
 
     with pytest.raises(ValueError, match="declared dataset"):
@@ -511,7 +545,7 @@ def test_retained_transaction_claim_is_verified_against_signed_dataset() -> None
             {
                 "dataset_name": "lambada-openai-qwen35-0.8b-one-token-400-v1",
                 "package_id": "deployment-approval-inspect-ai",
-                "record_count": 401,
+                "record_count": count,
                 "role": "deployment_approval",
             },
         )

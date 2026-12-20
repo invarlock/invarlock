@@ -184,6 +184,10 @@ def demonstration_levels() -> dict[str, dict[str, object]]:
     return values
 
 
+def _positive_count(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+
+
 def retained_transactions(value: object, *, profile_id: str) -> list[dict[str, object]]:
     """Validate every explicitly retained signed transaction for one adapter."""
 
@@ -205,9 +209,7 @@ def retained_transactions(value: object, *, profile_id: str) -> list[dict[str, o
             or not isinstance(package_id, str)
             or _PACKAGE_ID.fullmatch(package_id) is None
             or package_id in package_ids
-            or not isinstance(record_count, int)
-            or isinstance(record_count, bool)
-            or record_count < 1
+            or not _positive_count(record_count)
             or role not in _RETAINED_ROLES
             or role in roles
         ):
@@ -401,12 +403,16 @@ def verify_signed_transaction(profile_id: str, retained: dict[str, object]) -> N
     schedule = load(root / "evidence/schedule/runtime-behavioral-schedule.json")
     dataset_identity = schedule.get("dataset_identity")
     records = schedule.get("records")
+    declared_count = retained["record_count"]
+    reported_count = report.get("record_count")
     if (
-        report.get("record_count") != retained["record_count"]
+        not _positive_count(declared_count)
+        or not _positive_count(reported_count)
+        or reported_count != declared_count
         or not isinstance(dataset_identity, dict)
         or dataset_identity.get("dataset_name") != retained["dataset_name"]
         or not isinstance(records, list)
-        or len(records) != retained["record_count"]
+        or len(records) != declared_count
     ):
         raise ValueError(
             f"{profile_id}: retained signed transaction does not match its "
@@ -443,7 +449,7 @@ def _signed_result(package_id: str) -> dict[str, object]:
     )
     if (
         report.get("verdict") not in {"pass", "fail"}
-        or not isinstance(report.get("record_count"), int)
+        or not _positive_count(report.get("record_count"))
         or not isinstance(report.get("baseline"), dict)
         or not isinstance(report.get("subject"), dict)
         or not isinstance(paired, dict)
@@ -679,10 +685,8 @@ def verify() -> None:
         if profile.get("support_status") != "maintained_adapter":
             raise ValueError(f"{profile['profile_id']}: support status is invalid")
     selection = selection_policy()
-    if (
-        not isinstance(selection.get("reviewed_on"), str)
-        or not isinstance(selection.get("minimum_activity_window_months"), int)
-        or selection["minimum_activity_window_months"] < 1
+    if not isinstance(selection.get("reviewed_on"), str) or not _positive_count(
+        selection.get("minimum_activity_window_months")
     ):
         raise ValueError("matrix selection review metadata is invalid")
     authority_modes = {profile["authority"]["mode"] for profile in matrix_profiles}
