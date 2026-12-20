@@ -36,7 +36,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      max-parallel: 6
+      max-parallel: 12
       matrix:
         evaluator:
           - lm-evaluation-harness
@@ -71,6 +71,7 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           version: '0.13.4'
+          enable-cache: false
       - name: Set up Node for Promptfoo
         if: ${{ matrix.evaluator == 'promptfoo' }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce

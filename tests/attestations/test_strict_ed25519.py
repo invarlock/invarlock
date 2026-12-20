@@ -37,7 +37,7 @@ from tests.evidence_packs.test_evidence_pack_integrity_edges import _signed_pack
 from tests.evidence_packs.test_evidence_receipt import _write as _native_receipt
 from tests.evidence_packs.test_evidence_receipt_edges import _verify
 from tests.examples.test_policy_engine_interop import _verifier_module
-from tests.judge_measurements.test_evidence_acceptance import (
+from tests.judge_measurements.support import (
     _publish,
     _verifier_key_path,
 )

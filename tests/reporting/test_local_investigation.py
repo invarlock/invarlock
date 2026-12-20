@@ -211,7 +211,7 @@ def test_repeats_precision_and_common_sources_are_descriptive():
 
 
 def test_group_and_judge_exports_share_the_bound_evidence(tmp_path):
-    from tests.evidence_sets.test_verification import fixture
+    from tests.evidence_sets.support import fixture
 
     root, _ = fixture(tmp_path)
     for path, key in ((root, "index_sha256"), (root / "judge", "evidence_digest")):

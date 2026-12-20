@@ -7,9 +7,9 @@ from typer.testing import CliRunner
 from invarlock.cli.app import app
 from invarlock.client_review import build_client_review
 from tests._evaluation_support import write_snapshot
-from tests.evidence_sets.test_verification import fixture, write
+from tests.evidence_sets.support import fixture, write
+from tests.reporting.handoff import context
 from tests.reporting.test_case_diagnostics import changed_pack
-from tests.reporting.test_client_handoff import context
 
 ROOT = Path(__file__).resolve().parents[2]
 HOSTED = ROOT / "examples/hosted-service/references/mistral-7b-http/evidence"

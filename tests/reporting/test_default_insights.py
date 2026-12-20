@@ -294,7 +294,7 @@ def test_native_and_likelihood_indexes_come_from_retained_pairs(tmp_path):
 def test_judge_width_uses_independent_units_and_skips_missing_side(tmp_path):
     from invarlock.judge_measurements.reporting import _snapshot
     from invarlock.judge_measurements.reporting import _view as judge_view
-    from tests.judge_measurements.test_evidence_acceptance import _publish
+    from tests.judge_measurements.support import _publish
 
     pub, _ = _publish(
         tmp_path,
@@ -311,7 +311,7 @@ def test_judge_width_uses_independent_units_and_skips_missing_side(tmp_path):
 
 def test_evidence_set_preserves_each_component_and_shares_measurements(tmp_path):
     from invarlock.evidence_sets.reporting import build_evidence_set_view
-    from tests.evidence_sets.test_verification import fixture
+    from tests.evidence_sets.support import fixture
 
     view, _, _ = build_evidence_set_view(fixture(tmp_path)[0])
     cases = [m for m in view.metrics if m.cases]
@@ -415,7 +415,7 @@ def test_missing_and_width_guidance_do_not_predict_a_sample_size():
 def test_judge_precision_reports_when_no_width_target_is_supported(tmp_path):
     from invarlock.judge_measurements.reporting import _snapshot
     from invarlock.judge_measurements.reporting import _view as judge_view
-    from tests.judge_measurements.test_evidence_acceptance import _publish
+    from tests.judge_measurements.support import _publish
 
     pub, _ = _publish(
         tmp_path,

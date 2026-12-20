@@ -1,18 +1,12 @@
 from __future__ import annotations
 
-import copy
 import hashlib
 import json
 from dataclasses import FrozenInstanceError, replace
 from decimal import Decimal, Inexact, localcontext
-from pathlib import Path
-from typing import cast
 
 import pytest
 
-from invarlock.evaluation_records.cases import case_set_digest
-from invarlock.evaluation_records.io import run_digest
-from invarlock.judge_measurement_types import JudgeMeasurementPlan, JudgeMeasurements
 from invarlock.judge_measurements.analysis import (
     JudgeAnalysisPolicy,
     analyze_measurements,
@@ -24,115 +18,9 @@ from invarlock.judge_measurements.contracts import (
     expected_trial_id,
     measurement_plan_digest,
 )
+from tests.judge_measurements.support import _analyze, _bundle, _retain, _runs
 
 D = Decimal
-FIXTURES = Path(__file__).parents[1] / "fixtures" / "judge_measurements"
-
-
-def _runs(plan):
-    runs = []
-    for side in ("baseline", "subject"):
-        run = json.loads((FIXTURES / f"{side}_run.json").read_text())
-        template = run["records"][0]
-        run["records"] = [
-            {**copy.deepcopy(template), "id": case["case_id"]}
-            for case in plan["sampling"]["case_units"]
-        ]
-        runs.append(run)
-    return runs
-
-
-def _analyze(plan, data, policy):
-    baseline, subject = _runs(plan)
-    return analyze_measurements(
-        plan, data, policy, baseline_run=baseline, subject_run=subject
-    )
-
-
-def _retain(data: JudgeMeasurements) -> None:
-    payload = canonical_payload(
-        {"format": "invarlock/retained-judge-json-v1", "trials": data["trials"]}
-    )
-    data["sources"][0].update(
-        content=payload.decode(),
-        sha256=hashlib.sha256(payload).hexdigest(),
-        byte_size=len(payload),
-    )
-    count = sum(trial["status"] == "complete" for trial in data["trials"])
-    data["completeness"].update(
-        completed_trials=count,
-        status="complete"
-        if count == data["completeness"]["expected_trials"]
-        else "incomplete",
-    )
-
-
-def _bundle(
-    *,
-    groups: tuple[str, ...] = tuple(f"u{i}" for i in range(16)),
-    repetitions: int = 1,
-    baseline: int = 0,
-    subject: int = 1,
-) -> tuple[JudgeMeasurementPlan, JudgeMeasurements]:
-    plan = cast(JudgeMeasurementPlan, json.loads((FIXTURES / "plan.json").read_text()))
-    data = cast(
-        JudgeMeasurements, json.loads((FIXTURES / "measurements.json").read_text())
-    )
-    plan["sampling"]["case_units"] = [
-        {"case_id": f"case-{i}", "unit_id": group} for i, group in enumerate(groups)
-    ]
-    binding = plan["answer_bindings"][0]
-    plan["answer_bindings"] = [
-        {**binding, "case_id": case["case_id"]}
-        for case in plan["sampling"]["case_units"]
-    ]
-    expected = len(groups) * repetitions * 2
-    plan["schedule"].update(repetitions=repetitions, expected_trials=expected)
-    baseline_run, subject_run = _runs(plan)
-    plan["baseline_run_sha256"] = run_digest(baseline_run)
-    plan["subject_run_sha256"] = run_digest(subject_run)
-    plan["case_set_sha256"] = case_set_digest(
-        {
-            "format": "invarlock/evaluation-case-set-v1",
-            "cases": [
-                {key: row[key] for key in ("id", "input", "expected", "metadata")}
-                for row in baseline_run["records"]
-            ],
-        }
-    )
-    digest = measurement_plan_digest(plan)
-    templates = data["trials"]
-    data["trials"] = []
-    for case in plan["sampling"]["case_units"]:
-        for template, value in zip(templates, (baseline, subject), strict=True):
-            for rep in range(1, repetitions + 1):
-                trial = copy.deepcopy(template)
-                trial.update(
-                    case_id=case["case_id"],
-                    repetition=rep,
-                    plan_sha256=digest,
-                    trial_id=expected_trial_id(
-                        digest, case["case_id"], trial["side"], rep
-                    ),
-                )
-                trial["attempts"][0]["source"]["record_index"] = len(data["trials"])
-                trial["attempts"][0]["source"]["model_event_id"] = (
-                    f"event-{len(data['trials'])}"
-                )
-                trial["attempts"][0]["request_id"] = f"request-{len(data['trials'])}"
-                rating = "correct" if value else "incorrect"
-                response = canonical_payload({"rating": rating})
-                trial["attempts"][0]["response"] = {
-                    "media_type": "application/json",
-                    "text": response.decode(),
-                    "sha256": hashlib.sha256(response).hexdigest(),
-                }
-                trial["parse"].update(rating=rating, value=str(value))
-                data["trials"].append(trial)
-    data["plan_sha256"] = digest
-    data["completeness"].update(expected_trials=expected, recorded_trials=expected)
-    _retain(data)
-    return plan, data
 
 
 def _policy(**changes):

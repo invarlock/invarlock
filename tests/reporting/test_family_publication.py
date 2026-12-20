@@ -14,8 +14,8 @@ from invarlock import captured_contracts, engine
 from invarlock.cli.app import app
 from invarlock.evidence_sets import reporting as set_reporting
 from invarlock.judge_measurements import reporting as judge_reporting
-from tests.evidence_sets.test_verification import fixture as publish_set
-from tests.judge_measurements.test_evidence_acceptance import _publish as publish_judge
+from tests.evidence_sets.support import fixture as publish_set
+from tests.judge_measurements.support import _publish as publish_judge
 
 
 @pytest.fixture(params=["judge", "evidence_set"])

@@ -418,6 +418,7 @@ def test_release_builds_from_the_resolved_tag_and_uses_trusted_publishing() -> N
     assert set(shards["strategy"]["matrix"]["shard"]) == {
         "core",
         "core-capacity",
+        "core-reporting",
         "examples",
         "examples-comparisons",
         "examples-parity",

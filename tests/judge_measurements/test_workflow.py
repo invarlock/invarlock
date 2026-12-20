@@ -28,7 +28,7 @@ from invarlock.judge_measurements.workflow import (
     load_judge_request,
     preflight_judge_request,
 )
-from tests.judge_measurements.test_evidence_acceptance import _publish
+from tests.judge_measurements.support import _publish
 
 RUNNER = CliRunner()
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "judge_measurements"

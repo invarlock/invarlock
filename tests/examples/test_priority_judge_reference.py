@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import importlib.util
 import json
+from importlib import import_module
 from pathlib import Path
 
 import pytest
@@ -13,11 +13,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 DIRECTORY = ROOT / "examples/integrations/evaluator-live/references/priority-workflows"
 REFERENCES = DIRECTORY.parent
-SPEC = importlib.util.spec_from_file_location(
-    "priority_judge_reference", DIRECTORY / "judge_replay.py"
+# Spawned workers must be able to import the same replay functions by name.
+REPLAY = import_module(
+    "examples.integrations.evaluator-live.references.priority-workflows.judge_replay"
 )
-REPLAY = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(REPLAY)
 
 
 @pytest.fixture(scope="module")
@@ -48,7 +47,13 @@ def test_all_real_judge_packs_replay_with_original_insufficient_decisions(
 ):
     monkeypatch.setattr(REPLAY, "read_reference", lambda *_args: retained)
     replay_root = tmp_path / "replay"
-    report = REPLAY.replay(replay_root, directory=DIRECTORY, require_installed=False)
+    report = REPLAY.replay(
+        replay_root, directory=DIRECTORY, require_installed=False, parallel=True
+    )
+    assert [row["id"] for row in report["results"]] == [
+        pack["id"] for pack in retained[0]["reference"]["packs"]
+    ]
+    assert json.loads((replay_root / "replay-results.json").read_text()) == report
     assert report["original_receipts_replayed"] == 24
     assert report["counts"] == {
         "attempt_status": {"completed": 1288},
@@ -277,8 +282,9 @@ def test_original_two_call_pause_and_resume_cannot_be_rewritten(
         path.write_bytes(raw)
 
 
+@pytest.mark.parametrize("parallel", [False, True])
 def test_original_sdk_capture_must_reproduce_canonical_frozen_judge_run(
-    materialized, retained
+    materialized, retained, parallel
 ):
     pack = selected(retained, "budget-controls-inspect-ai")
     path = materialized / pack["directory"] / "frozen/baseline_run.json"
@@ -287,10 +293,11 @@ def test_original_sdk_capture_must_reproduce_canonical_frozen_judge_run(
         value = json.loads(raw)
         value["run_id"] = "different-run"
         path.write_text(json.dumps(value))
-        with pytest.raises(ValueError, match="does not reproduce frozen judge run"):
-            REPLAY.verify_capture_bindings(
-                materialized, {"packs": [pack]}, retained[2], REFERENCES
-            )
+        with REPLAY._workers(parallel) as pool:
+            with pytest.raises(ValueError, match="does not reproduce frozen judge run"):
+                REPLAY.verify_capture_bindings(
+                    materialized, {"packs": [pack]}, retained[2], REFERENCES, pool
+                )
     finally:
         path.write_bytes(raw)
 

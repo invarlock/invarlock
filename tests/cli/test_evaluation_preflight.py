@@ -4,6 +4,7 @@ import dataclasses
 import hashlib
 import json
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,11 @@ import invarlock.evaluation_oci as evaluation_oci
 import invarlock.evaluation_transaction as evaluation_transaction
 from invarlock.cli.app import app
 from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
+
+# The registry checks the ABI of the module defining the test provider.
+from invarlock.core.runtime_provider import (
+    INVARLOCK_RUNTIME_PROVIDER_ABI as INVARLOCK_RUNTIME_PROVIDER_ABI,
+)
 from invarlock.core.scorer_extension import ScorerExtensionRegistry
 from invarlock.evaluation_runtime import CallerRuntimeResources
 from invarlock.evaluation_transaction import (
@@ -522,6 +528,21 @@ def test_run_preflight_validates_local_inputs_and_runtime_bindings(
     assert not (tmp_path / "artifacts").exists()
 
 
+def _install_input_hook(
+    monkeypatch: pytest.MonkeyPatch, hook: Callable[..., None]
+) -> None:
+    from invarlock.runtime_providers import hf_transformers
+
+    # Runtime-checkable protocols can cache a positive match by class. Give
+    # the hook a fresh class so it cannot change later ordinary preflights.
+    class ProviderWithInputHook(hf_transformers.HFTransformersProvider):
+        validate_evaluation_inputs = hook
+
+    monkeypatch.setattr(
+        hf_transformers, "HFTransformersProvider", ProviderWithInputHook
+    )
+
+
 def test_run_preflight_invokes_optional_provider_input_validation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -535,11 +556,7 @@ def test_run_preflight_invokes_optional_provider_input_validation(
         calls.append("called")
         raise ValueError("schedule-bound content object is unavailable")
 
-    monkeypatch.setattr(
-        "invarlock.runtime_providers.hf_transformers.HFTransformersProvider.validate_evaluation_inputs",
-        reject_missing_content,
-        raising=False,
-    )
+    _install_input_hook(monkeypatch, reject_missing_content)
 
     with pytest.raises(EvaluationPreflightError, match="content object is unavailable"):
         preflight_evaluation_request(
@@ -560,20 +577,23 @@ def test_run_preflight_requires_resources_for_optional_provider_hook(
 ) -> None:
     request, signing_key = _materialize_run_request(tmp_path)
     runtime = "sha256:" + "a" * 64
-    monkeypatch.setattr(
-        "invarlock.runtime_providers.hf_transformers.HFTransformersProvider.validate_evaluation_inputs",
-        lambda *_args, **_kwargs: None,
-        raising=False,
-    )
+    options = {"baseline": runtime, "subject": runtime}
+    with monkeypatch.context() as patch:
+        _install_input_hook(patch, lambda *_args, **_kwargs: None)
+        with pytest.raises(
+            EvaluationPreflightError, match="caller-owned runtime resources"
+        ):
+            preflight_evaluation_request(
+                request,
+                signing_key_path=signing_key,
+                runtime_image_digests=options,
+            )
 
-    with pytest.raises(
-        EvaluationPreflightError, match="caller-owned runtime resources"
-    ):
-        preflight_evaluation_request(
-            request,
-            signing_key_path=signing_key,
-            runtime_image_digests={"baseline": runtime, "subject": runtime},
-        )
+    # A later transaction in the same worker uses the ordinary provider.
+    result = preflight_evaluation_request(
+        request, signing_key_path=signing_key, runtime_image_digests=options
+    )
+    assert result.checks[-1] == "runtime_images"
 
 
 def test_run_preflight_validates_both_sides_with_their_specs(
@@ -588,11 +608,7 @@ def test_run_preflight_validates_both_sides_with_their_specs(
     ) -> None:
         observed.append(spec.model_id)  # type: ignore[attr-defined]
 
-    monkeypatch.setattr(
-        "invarlock.runtime_providers.hf_transformers.HFTransformersProvider.validate_evaluation_inputs",
-        validate,
-        raising=False,
-    )
+    _install_input_hook(monkeypatch, validate)
 
     result = preflight_evaluation_request(
         request,
@@ -627,12 +643,11 @@ def test_import_preflight_does_not_invoke_runtime_resource_hook(
 ) -> None:
     material = _materialize_request(tmp_path)
     signing_key, _fingerprint = _key(tmp_path / "evidence.pem")
-    monkeypatch.setattr(
-        "invarlock.runtime_providers.hf_transformers.HFTransformersProvider.validate_evaluation_inputs",
+    _install_input_hook(
+        monkeypatch,
         lambda *_args, **_kwargs: pytest.fail(
             "import preflight must not resolve runtime resources"
         ),
-        raising=False,
     )
 
     result = preflight_evaluation_request(
@@ -656,11 +671,7 @@ def test_cli_run_preflight_passes_the_oci_resource_resolver(
     original = evaluation_transaction.preflight_evaluation_request
     observed: dict[str, object] = {}
 
-    monkeypatch.setattr(
-        "invarlock.runtime_providers.hf_transformers.HFTransformersProvider.validate_evaluation_inputs",
-        lambda *_args, **_kwargs: None,
-        raising=False,
-    )
+    _install_input_hook(monkeypatch, lambda *_args, **_kwargs: None)
 
     monkeypatch.setattr(
         evaluation_oci.shutil, "which", lambda _name, **_kwargs: "/bin/docker"

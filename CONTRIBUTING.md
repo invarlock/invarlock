@@ -252,7 +252,7 @@ result separately. Local `make verify-fast` includes behavioral tests. In
 
 | Required result | What must pass |
 | --- | --- |
-| `verify-fast` | `verify-checks` for repository and captured workflows, `verify-packages` for distributions and SDKs, and `evaluator-parity` for installed recipients |
+| `verify-fast` | Installed wheel smoke for captured workflows, `verify-checks` for repository and capacity checks, `verify-packages` for distributions and SDKs, and all `evaluator-parity` groups |
 | `minimum-python` | Python 3.12 test groups, installed packages and evaluator parity |
 | `coverage` | `verify-fast`, all Python 3.13 coverage groups and the combined domain, file and branch thresholds |
 
@@ -260,7 +260,12 @@ A failed, cancelled or skipped prerequisite cannot satisfy its aggregate check.
 Coverage groups run disjoint tests and retain timings with the measurements.
 The minimum-Python suite filters out integration tests, while coverage runs the
 integration parity cases in their own group. Both interpreters also exercise
-the dedicated evaluator parity job.
+all 114 installed recipient journeys in four groups each. Run
+`make evaluator-parity-test` to check the full grid and retained campaigns.
+
+The installed wheel smoke check gives early feedback on signed comparisons,
+reports and rejection. The [workflow guide](.github/WORKFLOWS.md#feedback-time)
+explains how to read complete PR timing and identify the last workflow.
 
 The 12,000-record case runs under subprocess branch coverage. The 50,000-record
 signed-recipient case runs without tracing in `verify-checks` and is marked

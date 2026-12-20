@@ -69,7 +69,7 @@ def test_catalog_sizes_pins_and_public_member_inventory(files):
     assert any("recovery/harness/" in name for name in files)
 
 
-def test_generated_temporary_root_resolves_system_alias(tmp_path, monkeypatch):
+def test_generated_temporary_root_resolves_system_alias(tmp_path, monkeypatch, files):
     real = tmp_path / "real"
     real.mkdir()
     alias = tmp_path / "alias"
@@ -82,7 +82,29 @@ def test_generated_temporary_root_resolves_system_alias(tmp_path, monkeypatch):
             yield str(alias / Path(directory).name)
 
     monkeypatch.setattr(REPLAY.tempfile, "TemporaryDirectory", through_alias)
-    assert REPLAY.replay(REFERENCE)["signed_packs_replayed"] == 76
+    # The full replay above checks every pack. One authentic receipt exercises
+    # the same filesystem boundary, including a fresh verifier signature.
+    reference = json.loads(files["reference.json"])
+    pack = reference["packs"][0]
+    reference["packs"] = [pack]
+    subset = {
+        name: raw
+        for name, raw in files.items()
+        if name.startswith(pack["directory"] + "/")
+    }
+    subset["reference.json"] = json.dumps(reference).encode()
+    monkeypatch.setattr(REPLAY, "read_reference", lambda directory: subset)
+    verify = REPLAY.verify_pack
+
+    def verify_real_root(root, *args):
+        assert root.parent == real.resolve()
+        return verify(root, *args)
+
+    monkeypatch.setattr(REPLAY, "verify_pack", verify_real_root)
+    result = REPLAY.replay(REFERENCE)
+    assert result["signed_packs_replayed"] == 1
+    assert result["results"][0]["id"] == pack["id"]
+    assert result["results"][0]["receipt_authenticated"]
 
 
 def test_changed_archive_rejected_before_zip_inspection(tmp_path, monkeypatch):

@@ -39,12 +39,12 @@ def test_actual_pdf_retains_review_and_closed_evidence_details(tmp_path, family,
         write_snapshot(root, build_pack(baseline, subject, policy))
         exact_key = "missing_count"
     elif family == "judge":
-        from tests.judge_measurements.test_evidence_acceptance import _publish
+        from tests.judge_measurements.support import _publish
 
         root = _publish(tmp_path)[0].path
         exact_key = "subject_bound"
     else:
-        from tests.evidence_sets.test_verification import fixture
+        from tests.evidence_sets.support import fixture
 
         root = fixture(tmp_path)[0]
         exact_key = "statistical_scope"

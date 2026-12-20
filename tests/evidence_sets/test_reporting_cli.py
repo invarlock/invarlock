@@ -6,7 +6,7 @@ from typer.testing import CliRunner
 
 from invarlock.cli.app import app
 from invarlock.evidence_reporting import EvidenceReportError, render_evidence
-from tests.evidence_sets.test_verification import fixture
+from tests.evidence_sets.support import fixture
 
 
 def test_combined_report_keeps_methods_and_original_counts(tmp_path):

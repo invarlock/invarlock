@@ -46,7 +46,7 @@ COVERAGE_EXAMPLES_FILE ?= $(CURDIR)/.coverage.examples
 COVERAGE_MAINTENANCE_FILE ?= $(CURDIR)/.coverage.maintenance
 COVERAGE_TARGET_JOBS ?= 3
 RUNTIME_TEST_ROOTS := tests/diagnostics tests/runtime tests/runtime_providers tests/judge_measurements
-COVERAGE_SHARDS := core core-capacity examples examples-comparisons examples-parity examples-journeys examples-judge examples-judge-review examples-judge-priority support runtime
+COVERAGE_SHARDS := core core-capacity core-reporting examples examples-comparisons examples-parity examples-journeys examples-judge examples-judge-review examples-judge-priority support runtime
 VERIFY_TARGET_JOBS ?= 3
 
 MYPY_TYPED_SURFACE := \
@@ -283,6 +283,8 @@ coverage-maintenance:  ## Measure maintained repository checks and security tool
 		tests/ci/test_coverage_branch_rate.py \
 		tests/ci/test_coverage_files.py \
 		tests/ci/test_coverage_shards.py \
+		tests/ci/test_installed_parity.py \
+		tests/ci/test_pr_timings.py \
 		tests/ci/test_public_evidence_audit.py \
 		tests/ci/test_public_text_check.py \
 		tests/judge_measurements/test_statistics_calibration.py \

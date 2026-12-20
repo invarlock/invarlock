@@ -158,12 +158,12 @@ def test_validated_families_supply_semantics_and_fallback_links(tmp_path, family
         )
         expected = {"loss"}
     elif family == "judge":
-        from tests.judge_measurements.test_evidence_acceptance import _publish
+        from tests.judge_measurements.support import _publish
 
         path = _publish(tmp_path)[0].path
         expected = {"rubric"}
     else:
-        from tests.evidence_sets.test_verification import fixture
+        from tests.evidence_sets.support import fixture
 
         path = fixture(tmp_path)[0]
         expected = {"accuracy", "rubric"}

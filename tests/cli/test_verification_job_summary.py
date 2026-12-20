@@ -6,7 +6,7 @@ import pytest
 from typer.testing import CliRunner
 
 from invarlock.cli.app import app
-from tests.evidence_sets.test_verification import fixture
+from tests.evidence_sets.support import fixture
 
 
 @pytest.fixture

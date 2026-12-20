@@ -17,7 +17,7 @@ from invarlock.judge_measurement_types import (
 )
 from invarlock.judge_measurements import contracts
 from invarlock.judge_measurements.contracts import JudgeMeasurementContractError
-from tests.judge_measurements.test_analysis import _bundle, _runs
+from tests.judge_measurements.support import _bundle, _runs
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "judge_measurements"
 

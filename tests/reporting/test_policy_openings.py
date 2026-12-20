@@ -238,7 +238,7 @@ def test_judge_openings_distinguish_decisions_and_advisory_scope(
     tmp_path, kwargs, decision, opening
 ):
     from invarlock.judge_measurements.reporting import _snapshot, _view
-    from tests.judge_measurements import test_evidence_acceptance as support
+    from tests.judge_measurements import support
 
     publication, _ = support._publish(tmp_path, **kwargs)
     before = {p.name: p.read_bytes() for p in publication.path.iterdir() if p.is_file()}

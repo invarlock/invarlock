@@ -1,6 +1,8 @@
 name: CI
 
 on:
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main, staging/next]
     tags: ['v*']
@@ -22,6 +24,29 @@ permissions:
   contents: read
 
 jobs:
+  quick-feedback:
+    name: "Installed wheel smoke"
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.full) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Use disk-backed temporary storage
+        run: printf 'TMPDIR=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - name: Install dependencies
+        run: |
+          python -m pip install --require-hashes -r requirements/workflows/coverage-report-py313.txt
+          python -m build --wheel --no-isolation
+          python -m pip install --no-deps --force-reinstall dist/*.whl
+          python -m pip check
+      - name: Exercise installed captured evaluation workflows
+        run: python -I examples/captured-results/wheel_smoke.py
+
   policy-engine-interop:
     name: "policy-engine-interop"
     runs-on: ubuntu-26.04
@@ -97,8 +122,6 @@ jobs:
         run: python -I tests/scripts/hardened_accelerate_checks.py
       - name: Install actionlint
         run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
-      - name: Exercise installed captured evaluation workflows
-        run: python examples/captured-results/wheel_smoke.py
       - name: Verify real ModelKit package handoff
         shell: bash
         run: |
@@ -157,13 +180,17 @@ jobs:
         run: make install-smoke inspect-judge-sdk-test langfuse-sdk-test
 
   evaluator-parity:
-    name: "evaluator-parity"
+    name: "evaluator-parity (${{ matrix.part }})"
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.full) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     env:
+      INVARLOCK_PARITY_PART: ${{ matrix.part }}
       PYTHON: python
-      PYTHONPATH: ${{ github.workspace }}/src
       PYTHONWARNINGS: default
     steps:
       - name: Use disk-backed temporary storage
@@ -181,10 +208,11 @@ jobs:
           enable-cache: false
       - name: Install dependencies
         run: |
-          python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
+          python scripts/ci/parity.py --tools requirements/workflows/ci-hf-py313.txt > "$RUNNER_TEMP/parity-tools.txt"
+          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/release-install-py313.txt -r "$RUNNER_TEMP/parity-tools.txt"
           python -m build --wheel --no-isolation
           python -m pip install --no-deps --force-reinstall dist/*.whl
+          python -m pip check
       - name: Check all dedicated evaluator profiles with an installed recipient
         run: >-
           INVARLOCK_REPLAY_RETAINED_CAMPAIGNS=0
@@ -194,7 +222,7 @@ jobs:
   verify-fast:
     name: "verify-fast"
     if: ${{ always() && !(github.event_name == 'workflow_dispatch' && inputs.full) }}
-    needs: [verify-checks, verify-packages, evaluator-parity]
+    needs: [quick-feedback, verify-checks, verify-packages, evaluator-parity]
     runs-on: ubuntu-26.04
     timeout-minutes: 2
     steps:
@@ -202,10 +230,11 @@ jobs:
         run: printf 'TMPDIR=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Require every verification check
         env:
+          SMOKE_RESULT: ${{ needs.quick-feedback.result }}
           CHECK_RESULT: ${{ needs.verify-checks.result }}
           PACKAGE_RESULT: ${{ needs.verify-packages.result }}
           PARITY_RESULT: ${{ needs.evaluator-parity.result }}
-        run: test "$CHECK_RESULT" = success && test "$PACKAGE_RESULT" = success && test "$PARITY_RESULT" = success
+        run: test "$SMOKE_RESULT" = success && test "$CHECK_RESULT" = success && test "$PACKAGE_RESULT" = success && test "$PARITY_RESULT" = success
 
   minimum-python-packages:
     name: "minimum-python-packages"
@@ -242,13 +271,17 @@ jobs:
         run: make install-smoke inspect-judge-sdk-test langfuse-sdk-test
 
   minimum-python-parity:
-    name: "minimum-python-parity"
+    name: "minimum-python-parity (${{ matrix.part }})"
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.full) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     env:
+      INVARLOCK_PARITY_PART: ${{ matrix.part }}
       PYTHON: python
-      PYTHONPATH: ${{ github.workspace }}/src
       PYTHONWARNINGS: default
     steps:
       - name: Use disk-backed temporary storage
@@ -266,10 +299,11 @@ jobs:
           enable-cache: false
       - name: Install dependencies
         run: |
-          python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py312.txt
+          python scripts/ci/parity.py --tools requirements/workflows/ci-hf-py312.txt > "$RUNNER_TEMP/parity-tools.txt"
+          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/release-install-py312.txt -r "$RUNNER_TEMP/parity-tools.txt"
           python -m build --wheel --no-isolation
           python -m pip install --no-deps --force-reinstall dist/*.whl
+          python -m pip check
       - name: Check all dedicated evaluator profiles with an installed recipient
         run: >-
           INVARLOCK_REPLAY_RETAINED_CAMPAIGNS=0
@@ -288,7 +322,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [core, core-capacity, examples, examples-comparisons, examples-journeys, examples-judge, examples-judge-review, examples-judge-priority, support, runtime]
+        shard: [core, core-capacity, core-reporting, examples, examples-comparisons, examples-journeys, examples-judge, examples-judge-review, examples-judge-priority, support, runtime]
     steps:
       - name: Use disk-backed temporary storage
         run: printf 'TMPDIR=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
@@ -310,7 +344,9 @@ jobs:
           python -m build --wheel --no-isolation
           python -m pip install --no-deps --force-reinstall dist/*.whl
       - name: Run disjoint minimum-Python tests
-        run: python scripts/ci/coverage_runner.py test ${{ matrix.shard }} --workers 2
+        env:
+          PYTEST_WORKERS: ${{ matrix.shard == 'examples-judge-priority' && 2 || 4 }}
+        run: python scripts/ci/coverage_runner.py test ${{ matrix.shard }} --workers "$PYTEST_WORKERS"
 
   minimum-python:
     name: "minimum-python"
@@ -336,7 +372,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [core, core-capacity, examples, examples-comparisons, examples-parity, examples-journeys, examples-judge, examples-judge-review, examples-judge-priority, support, runtime]
+        shard: [core, core-capacity, core-reporting, examples, examples-comparisons, examples-parity, examples-journeys, examples-judge, examples-judge-review, examples-judge-priority, support, runtime]
     env:
       PYTHON: python
       PYTHONPATH: ${{ github.workspace }}/src
@@ -374,9 +410,10 @@ jobs:
           python -m pip check
       - name: Collect disjoint test coverage
         env:
+          PYTEST_WORKERS: ${{ matrix.shard == 'examples-judge-priority' && 2 || 4 }}
           INVARLOCK_REQUIRE_LANGFUSE_SDK: ${{ startsWith(matrix.shard, 'examples') && '1' || '0' }}
           INVARLOCK_REQUIRE_INSPECT_SDK: ${{ (matrix.shard == 'runtime' || startsWith(matrix.shard, 'examples')) && '1' || '0' }}
-        run: make coverage-collect-${{ matrix.shard }} PYTEST_WORKERS=2
+        run: make coverage-collect-${{ matrix.shard }} PYTEST_WORKERS="$PYTEST_WORKERS"
       - name: Retain coverage and test timings
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

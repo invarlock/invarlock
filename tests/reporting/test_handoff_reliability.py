@@ -15,7 +15,7 @@ from invarlock.report_presentation import (
     ReportView,
 )
 from invarlock.report_reading import range_reading, suggested_action
-from tests.reporting.test_client_handoff import REFERENCE, context
+from tests.reporting.handoff import REFERENCE, context
 from tests.reporting.test_report_reading import metric
 
 
@@ -260,7 +260,7 @@ def test_critical_facts_precede_long_authored_narrative(tmp_path):
 
 def test_case_examples_include_population_and_all_categories():
     from invarlock.client_review import _view
-    from tests.reporting.test_client_handoff import ROOT
+    from tests.reporting.handoff import ROOT
 
     view, _, _ = _view(
         ROOT / "examples/hosted-service/references/mistral-7b-http/evidence"

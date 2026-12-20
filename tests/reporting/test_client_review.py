@@ -204,11 +204,11 @@ def test_export_has_resolvable_sources_and_preserves_every_evidence_byte(
 
         root = _pack(tmp_path, family == "captured")
     elif family == "judge":
-        from tests.judge_measurements.test_evidence_acceptance import _publish
+        from tests.judge_measurements.support import _publish
 
         root = _publish(tmp_path)[0].path
     else:
-        from tests.evidence_sets.test_verification import fixture
+        from tests.evidence_sets.support import fixture
 
         root = fixture(tmp_path)[0]
     before = {

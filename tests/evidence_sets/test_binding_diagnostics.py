@@ -7,7 +7,7 @@ import pytest
 from invarlock.evidence_reporting import EvidenceReportError, render_evidence
 from invarlock.evidence_sets.contracts import EvidenceSetError
 from invarlock.evidence_sets.verification import _require_shared_inputs
-from tests.evidence_sets.test_verification import fixture
+from tests.evidence_sets.support import fixture
 
 FIELDS = (
     "baseline_run_sha256",
