@@ -24,6 +24,29 @@ def _assert_core_wheel_install(job: dict[str, Any]) -> None:
     assert "--no-deps --force-reinstall dist/*.whl" in install
 
 
+def test_coverage_starts_first_and_smoke_failure_preserves_other_checks() -> None:
+    jobs = _load(".github/workflows/ci.yml")["jobs"]
+    for name in (
+        "quick-feedback",
+        "coverage-tests",
+        "verify-checks",
+        "verify-packages",
+    ):
+        assert "needs" not in jobs[name]
+
+    # A failed smoke still leaves all Python and installed parity results visible.
+    for name in (
+        "evaluator-parity",
+        "minimum-python-parity",
+        "minimum-python-packages",
+        "minimum-python-tests",
+    ):
+        assert jobs[name]["needs"] == "quick-feedback"
+        assert jobs[name]["if"] == (
+            "${{ !cancelled() && !(github.event_name == 'workflow_dispatch' && inputs.full) }}"
+        )
+
+
 def test_required_checks_can_validate_a_merge_group() -> None:
     for name in ("ci", "repo-hygiene", "docs-ci", "codeql"):
         workflow = _load(f".github/workflows/{name}.yml")
@@ -122,7 +145,6 @@ def test_ci_runs_the_repository_gates() -> None:
     _assert_core_wheel_install(parity)
     assert _step(parity, "Set up Python")["with"]["python-version"] == "3.12"
     assert parity["if"] == minimum["if"]
-    assert "needs" not in parity and "needs" not in minimum
     assert _step(
         parity,
         "Check all dedicated evaluator profiles with an installed recipient",

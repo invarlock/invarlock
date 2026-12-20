@@ -320,12 +320,37 @@ def test_support_inventory_matches_existing_specialized_targets():
         selected.update(
             re.findall(r"(?<![\w/])tests/[\w/]+\.py", make.target(target).text)
         )
-    assert set(runner.SUPPORT_TESTS) == selected
-    assert len(runner.SUPPORT_TESTS) == len(selected)
+    assigned = (*runner.SUPPORT_TESTS, *runner.RUNTIME_SUPPORT_TESTS)
+    assert set(assigned) == selected
+    assert len(assigned) == len(selected)
     canary = "tests/runtime/test_tensorrt_llm_canary_preflight.py"
     assert canary in make.target("coverage-qualification").text
     assert any(canary.startswith(path + "/") for path in runner.selection("runtime"))
     assert f"--ignore={canary}" in runner.selection("runtime")
+
+
+@pytest.mark.parametrize("select", [runner.selection, runner.test_selection])
+def test_checks_requiring_optional_dependencies_run_only_in_full_runtime(select):
+    for path in (
+        "tests/docs/test_external_links.py",
+        "tests/scripts/test_core_wheel_consumers.py",
+        "tests/scripts/test_package_rendering.py",
+        "tests/scripts/test_qualification_render_preflight.py",
+    ):
+        assert select("runtime").count(path) == 1
+        assert path not in select("support")
+        assert f"--ignore={path}" in select("core")
+
+
+@pytest.mark.parametrize("select", [runner.selection, runner.test_selection])
+def test_documented_examples_with_optional_dependencies_use_full_example_job(select):
+    for path in (
+        "tests/docs/offline/test_judge.py",
+        "tests/docs/offline/test_python.py",
+        "tests/docs/test_documentation.py",
+    ):
+        assert select("examples").count(path) == 1
+        assert f"--ignore={path}" in select("core")
 
 
 def isolated_env() -> dict[str, str]:
@@ -368,7 +393,8 @@ def test_real_collection_is_disjoint_and_preserves_marker_exceptions(
     for paths in runner.CORE_PARTITIONS.values():
         for name in paths:
             if not name.endswith(".py"):
-                name += "/test_partitioned.py"
+                # These synthetic directories are not Python packages.
+                name += f"/test_{Path(name).name}.py"
             files.setdefault(name, "def test_partitioned_capacity(): pass\n")
     for name, contents in files.items():
         path = tmp_path / name
@@ -548,6 +574,13 @@ def test_real_capacity_collection_retains_slow_release_cases(tmp_path):
             "import pytest\ndef test_replay(): pass\n"
             "@pytest.mark.integration\ndef test_integration(): pass\n"
         ),
+        "tests/evidence_packs/test_pack.py": "def test_pack(): pass\n",
+        "tests/docs/offline/test_capture.py": "def test_capture(): pass\n",
+        "tests/docs/test_receipt_examples.py": "def test_receipts(): pass\n",
+        "tests/evidence_sets/test_set.py": (
+            "import pytest\ndef test_set(): pass\n"
+            "@pytest.mark.manual\ndef test_manual(): pass\n"
+        ),
         "tests/reporting/test_receipt.py": "def test_receipt(): pass\n",
         "tests/docs/offline/test_handoff.py": "def test_handoff(): pass\n",
         "tests/docs/test_hosted_guide_commands.py": "def test_guide(): pass\n",
@@ -599,6 +632,10 @@ def test_real_capacity_collection_retains_slow_release_cases(tmp_path):
             "tests/evaluation_comparison/test_default_resource_budget.py::test_default_budget",
         },
         "core-reporting": {
+            "tests/evidence_packs/test_pack.py::test_pack",
+            "tests/evidence_sets/test_set.py::test_set",
+            "tests/docs/offline/test_capture.py::test_capture",
+            "tests/docs/test_receipt_examples.py::test_receipts",
             "tests/reporting/test_receipt.py::test_receipt",
             "tests/docs/offline/test_replay.py::test_replay",
             "tests/docs/offline/test_handoff.py::test_handoff",
@@ -608,6 +645,7 @@ def test_real_capacity_collection_retains_slow_release_cases(tmp_path):
         "supplement": {
             "tests/test_slow.py::test_slow",
             "tests/evaluation_comparison/test_capacity.py::test_capacity[50000]",
+            "tests/evidence_sets/test_set.py::test_manual",
             "tests/docs/offline/test_replay.py::test_integration",
         },
     }
@@ -620,6 +658,9 @@ def test_real_minimum_comparison_groups_retain_integration_marker_policy(tmp_pat
         "tests/integration/test_evaluator_parity.py": "def test_parity(): pass\n",
         "tests/examples/test_priority_workflow_reference.py": "def test_priority(): pass\n",
         "tests/examples/test_captured_reference.py": "def test_captured(): pass\n",
+        "tests/examples/test_evaluator_qualification_matrix.py": "def test_matrix(): pass\n",
+        "tests/examples/test_hosted_service_reference.py": "def test_hosted(): pass\n",
+        "tests/examples/test_judge_pilot_reference.py": "def test_pilot(): pass\n",
         "tests/examples/test_live_judge_reference.py": "def test_judge(): pass\n",
         "tests/examples/test_priority_judge_reference.py": "def test_priority_judge(): pass\n",
     }
@@ -681,6 +722,9 @@ def test_real_minimum_comparison_groups_retain_integration_marker_policy(tmp_pat
             selected.extend(inventory)
     assert sorted(selected) == [
         "tests/examples/test_captured_reference.py::test_captured",
+        "tests/examples/test_evaluator_qualification_matrix.py::test_matrix",
+        "tests/examples/test_hosted_service_reference.py::test_hosted",
+        "tests/examples/test_judge_pilot_reference.py::test_pilot",
         "tests/examples/test_live_judge_reference.py::test_judge",
         "tests/examples/test_priority_judge_reference.py::test_priority_judge",
         "tests/examples/test_priority_workflow_reference.py::test_priority",
@@ -692,6 +736,7 @@ def test_real_minimum_comparison_groups_retain_integration_marker_policy(tmp_pat
 
 def test_coverage_schedules_large_replays_once_per_file():
     assert set(runner.selection("examples-judge-priority")) == {
+        "tests/examples/test_judge_pilot_reference.py",
         "tests/examples/test_live_judge_reference.py",
         "tests/examples/test_priority_judge_reference.py",
     }

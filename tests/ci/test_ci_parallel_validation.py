@@ -26,7 +26,11 @@ from scripts.ci import coverage_runner
         (
             "core-reporting",
             {
+                "tests/evidence_packs",
+                "tests/evidence_sets",
                 "tests/reporting",
+                "tests/docs/offline/test_capture.py",
+                "tests/docs/test_receipt_examples.py",
                 "tests/docs/offline/test_replay.py",
                 "tests/docs/offline/test_handoff.py",
                 "tests/docs/test_hosted_guide_commands.py",
@@ -50,6 +54,8 @@ def test_comparison_and_journey_partitions_preserve_all_moved_files():
         "tests/integration/test_evaluator_parity.py",
     )
     assert set(partitions["examples-comparisons"]) == {
+        "tests/examples/test_evaluator_qualification_matrix.py",
+        "tests/examples/test_hosted_service_reference.py",
         "tests/examples/test_priority_workflow_reference.py",
         "tests/examples/test_captured_reference.py",
     }
@@ -103,6 +109,7 @@ def test_judge_replays_have_independent_disjoint_partitions():
         "examples-judge": ("tests/examples/test_judge_measurements_reference.py",),
         "examples-judge-review": ("tests/examples/test_judge_measurements_review.py",),
         "examples-judge-priority": (
+            "tests/examples/test_judge_pilot_reference.py",
             "tests/examples/test_priority_judge_reference.py",
             "tests/examples/test_live_judge_reference.py",
         ),
@@ -178,9 +185,6 @@ def test_required_verification_gate_rejects_every_unsuccessful_dependency(
 def test_parallel_parity_retains_the_isolated_installed_recipient_command():
     jobs = yaml.safe_load(Path(".github/workflows/ci.yml").read_text())["jobs"]
     parity = jobs["evaluator-parity"]
-    checks = jobs["verify-checks"]
-    assert "needs" not in parity and "needs" not in checks
-    assert parity["if"] == checks["if"]
     commands = [step.get("run", "") for step in parity["steps"]]
     assert commands[-1] == (
         "INVARLOCK_REPLAY_RETAINED_CAMPAIGNS=0 "

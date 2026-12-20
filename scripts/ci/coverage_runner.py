@@ -20,7 +20,11 @@ CORE_PARTITIONS = {
         "tests/evaluation_comparison/test_capacity.py",
     ),
     "core-reporting": (
+        "tests/evidence_packs",
+        "tests/evidence_sets",
         "tests/reporting",
+        "tests/docs/offline/test_capture.py",
+        "tests/docs/test_receipt_examples.py",
         "tests/docs/offline/test_replay.py",
         "tests/docs/offline/test_handoff.py",
         "tests/docs/test_hosted_guide_commands.py",
@@ -43,12 +47,15 @@ EXAMPLE_PARTITIONS = {
     "examples-judge": ("tests/examples/test_judge_measurements_reference.py",),
     "examples-judge-review": ("tests/examples/test_judge_measurements_review.py",),
     "examples-judge-priority": (
+        "tests/examples/test_judge_pilot_reference.py",
         "tests/examples/test_priority_judge_reference.py",
         "tests/examples/test_live_judge_reference.py",
     ),
     "examples-comparisons": (
+        "tests/examples/test_hosted_service_reference.py",
         "tests/examples/test_priority_workflow_reference.py",
         "tests/examples/test_captured_reference.py",
+        "tests/examples/test_evaluator_qualification_matrix.py",
     ),
 }
 # Start the larger groups early when staging caps simultaneous jobs.
@@ -70,6 +77,10 @@ MINIMUM_PYTHON_SHARDS = tuple(
 FAST_MARKERS = "not integration and not slow and not manual and not gpu"
 EXAMPLE_TESTS = (
     "tests/examples",
+    # These documented examples use HTTPX, NumPy and Python-Markdown.
+    "tests/docs/offline/test_judge.py",
+    "tests/docs/offline/test_python.py",
+    "tests/docs/test_documentation.py",
     "tests/integration/test_evaluator_parity.py",
     "tests/evaluation_records/test_sdk_capture.py",
     "tests/evaluation_records/test_live_batch_capture.py",
@@ -99,14 +110,22 @@ REPLAY_TESTS = (
     "tests/judge_measurements/test_interval_report_semantics.py",
     "tests/judge_measurements/test_evidence_acceptance.py",
 )
+# The runtime job already installs LinkChecker, NumPy, the Markdown renderer
+# and tokenizers. Run their support checks there on both Python versions.
+RUNTIME_SUPPORT_TESTS = (
+    "tests/docs/test_external_links.py",
+    "tests/scripts/test_core_wheel_consumers.py",
+    "tests/scripts/test_package_rendering.py",
+    "tests/scripts/test_qualification_render_preflight.py",
+)
 RUNTIME_TESTS = (
     "tests/diagnostics",
     "tests/runtime",
     "tests/runtime_providers",
     "tests/judge_measurements",
+    *RUNTIME_SUPPORT_TESTS,
 )
 SUPPORT_TESTS = (
-    "tests/docs/test_external_links.py",
     "tests/ci/test_ci_dependency_installer.py",
     "tests/ci/test_combined_coverage_reports.py",
     "tests/ci/test_composite_action.py",
@@ -128,17 +147,14 @@ SUPPORT_TESTS = (
     "tests/scripts/test_hardened_accelerate_installed.py",
     "tests/scripts/test_build_restricted_openai_evals_wheel.py",
     "tests/scripts/test_check_repo_cruft.py",
-    "tests/scripts/test_core_wheel_consumers.py",
     "tests/scripts/test_cve_audit.py",
     "tests/scripts/test_filter_scorecard_sarif.py",
     "tests/scripts/test_first_party_distribution_validation.py",
     "tests/scripts/test_installed_pip_audit.py",
     "tests/scripts/test_package_readme.py",
-    "tests/scripts/test_package_rendering.py",
     "tests/scripts/test_prepare_qualification_suites.py",
     "tests/scripts/test_qualification_candidate_wheels.py",
     "tests/scripts/test_qualification_receipt_check.py",
-    "tests/scripts/test_qualification_render_preflight.py",
     "tests/scripts/test_qualification_source.py",
     "tests/scripts/test_refresh_pinned_requirements.py",
     "tests/scripts/test_release_distribution_validation_edges.py",

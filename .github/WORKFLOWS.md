@@ -34,12 +34,15 @@ Workflow YAML is linted with `make workflow-lint`.
   required in both PR and release coverage. Python 3.12 keeps these tests in
   the existing support and runtime groups.
 - Standard CI installs the locked wheel dependencies, test tools and Pillow
-  for the offline comparison, reporting and reference groups. The main
-  examples and runtime groups still install the SDKs they exercise. The
-  distribution checks build once, then test the wheel, Inspect and Langfuse
-  concurrently in separate environments. The installed wheel smoke and
-  combined coverage jobs use the same pinned uv version and hash-locked
-  reporting dependencies. Both run `pip check` after installing the wheel.
+  for core, offline comparison, reporting, reference and support tests.
+  The runtime group also runs link, wheel and rendering checks. The main
+  examples group runs the documentation tests that need an HTTP client,
+  NumPy or Python-Markdown. Both groups install the SDKs they exercise.
+  The distribution checks build once, then test the wheel, Inspect and
+  Langfuse concurrently in separate environments. The installed wheel
+  smoke and combined coverage jobs use the same pinned uv version and
+  hash-locked reporting dependencies. Both run `pip check` after installing
+  the wheel.
 - The maintenance suite covers the dependency installer, combined reports,
   composite action and OCI workflow. The offline example group also runs
   the wheel, ModelKit and top-level script tests. Live evaluator helpers
@@ -52,7 +55,9 @@ Workflow YAML is linted with `make workflow-lint`.
 - `container-front-door-smoke.yml` builds the final runtime image and exercises
   `evaluate`, `verify`, and `report` through the installed command surface.
   Each engine builds from the authenticated source while the host installs
-  its dependencies. Four workers run the journeys against the finished image.
+  the pinned CPU runtime and test tools. Docker skips layer compression for
+  its local smoke image. Four workers run the journeys against the finished
+  image.
   They also check network isolation with positive controls, resource limits,
   interruption, exact-container cleanup, and failed evidence publication.
   Docker and Podman must each report every required test exactly once and
@@ -80,6 +85,12 @@ installs in `cache-dependency-path`. Update that list when adding an
 installation step or locked environment.
 
 ## Feedback time
+
+Standard CI starts coverage and wheel smoke together. The installed parity
+checks and Python 3.12 jobs start once smoke finishes, even when it fails.
+This leaves more runners available for long coverage groups when a PR
+overlaps a staging push. A failed smoke still blocks `verify-fast` and the
+coverage gate.
 
 [Pull request timings](workflows/ci-timings.yml) runs after a push to
 `staging/next` or on manual dispatch. The job summary covers up to 100 recent

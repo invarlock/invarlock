@@ -35,6 +35,56 @@ def filled(files, stage="rubric_development"):
     return sheet
 
 
+# Start the costly bundle conversion early so other workers can replay the
+# remaining cases while both review stages share the converted archive.
+@pytest.fixture(scope="module")
+def current_bundle(tmp_path_factory, frozen):
+    pin, files = frozen
+    root = tmp_path_factory.mktemp("current-reference")
+    legacy = root / "legacy"
+    legacy.mkdir()
+    for name, payload in files.items():
+        path = legacy / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(payload)
+    current = root / "current"
+    ref.rebind_bundle(
+        legacy,
+        current,
+        ref.obj(ROOT / "examples/judge-measurements/k2-judge-templates.json"),
+        pin,
+    )
+    current_pin = ref.sha(ref.read(current / "reference.json"))
+    return current, current_pin, review.pinned_files(current, current_pin)
+
+
+@pytest.mark.parametrize("stage", ["rubric_development", "final_validation"])
+def test_current_bundle_reviews_use_neutral_records(tmp_path, current_bundle, stage):
+    bundle, pin, files = current_bundle
+    assert ref.reference_format(files) == "invarlock/k2-judge-answer-reference-v2"
+    assert f"reference_review/{stage}/grounded_qa.json" in files
+    completed = tmp_path / "completed.json"
+    completed.write_bytes(ref.canonical_payload(filled(files, stage)))
+    output = tmp_path / "review"
+    result = review.complete_review(
+        bundle=bundle,
+        expected_sha256=pin,
+        completed=completed,
+        reviewer="reviewer-1",
+        outcome="rubric_confirmed",
+        output=output,
+    )
+    assert result["format"] == "invarlock/k2-single-reviewer-record-v2"
+    assert result["agreement_protocol"]["id"] == "single-reviewer-exact-label-v2"
+    labels = ref.obj(output / "reconciled-labels.json")
+    selection = review.decode(files, "grounded_qa/selection.json")
+    expected = selection[
+        "pilot" if stage == "rubric_development" else "reference_review"
+    ]
+    assert {row["case_id"] for row in labels} == set(expected)
+    assert "human" not in ref.canonical_payload(result).decode()
+
+
 @pytest.mark.parametrize("field", ["input", "response_1", "response_2", "review_id"])
 def test_review_rejects_changed_immutable_case(frozen, field):
     _, files = frozen
@@ -343,54 +393,6 @@ def test_review_cli_freezes_result_and_reports_overwrite_error(
         review.main()
     assert exc.value.code == 2
     assert "Review validation failed" in capsys.readouterr().err
-
-
-@pytest.fixture(scope="module")
-def current_bundle(tmp_path_factory, frozen):
-    pin, files = frozen
-    root = tmp_path_factory.mktemp("current-reference")
-    legacy = root / "legacy"
-    legacy.mkdir()
-    for name, payload in files.items():
-        path = legacy / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(payload)
-    current = root / "current"
-    ref.rebind_bundle(
-        legacy,
-        current,
-        ref.obj(ROOT / "examples/judge-measurements/k2-judge-templates.json"),
-        pin,
-    )
-    current_pin = ref.sha(ref.read(current / "reference.json"))
-    return current, current_pin, review.pinned_files(current, current_pin)
-
-
-@pytest.mark.parametrize("stage", ["rubric_development", "final_validation"])
-def test_current_bundle_reviews_use_neutral_records(tmp_path, current_bundle, stage):
-    bundle, pin, files = current_bundle
-    assert ref.reference_format(files) == "invarlock/k2-judge-answer-reference-v2"
-    assert f"reference_review/{stage}/grounded_qa.json" in files
-    completed = tmp_path / "completed.json"
-    completed.write_bytes(ref.canonical_payload(filled(files, stage)))
-    output = tmp_path / "review"
-    result = review.complete_review(
-        bundle=bundle,
-        expected_sha256=pin,
-        completed=completed,
-        reviewer="reviewer-1",
-        outcome="rubric_confirmed",
-        output=output,
-    )
-    assert result["format"] == "invarlock/k2-single-reviewer-record-v2"
-    assert result["agreement_protocol"]["id"] == "single-reviewer-exact-label-v2"
-    labels = ref.obj(output / "reconciled-labels.json")
-    selection = review.decode(files, "grounded_qa/selection.json")
-    expected = selection[
-        "pilot" if stage == "rubric_development" else "reference_review"
-    ]
-    assert {row["case_id"] for row in labels} == set(expected)
-    assert "human" not in ref.canonical_payload(result).decode()
 
 
 def test_legacy_final_review_reconciles_retained_selection(frozen):

@@ -109,7 +109,19 @@ def test_release_helpers_have_an_individual_branch_coverage_ratchet() -> None:
 
 def test_example_launchers_have_an_individual_branch_coverage_ratchet() -> None:
     block = MAKE.target("coverage-examples").text
-    report = MAKE.target("coverage-examples-report").text
+    assert set(MAKE.target("coverage-examples-report").prerequisites) == {
+        "coverage-examples-summary",
+        "coverage-examples-thresholds",
+        "evaluator-qualification",
+    }
+    qualification = MAKE.target("evaluator-qualification").text
+    assert "matrix.py verify\n" in qualification
+    assert "$(MAKE) evaluator-replayable-imports" in qualification
+    assert (
+        "matrix.py verify-replayable"
+        in MAKE.target("evaluator-replayable-imports").text
+    )
+    report = MAKE.target("coverage-examples-thresholds").text
     assert "tests/examples" in block
     # The worked report launchers are exercised outside tests/examples.
     assert "$(WORKED_REVIEW_TESTS)" in block
