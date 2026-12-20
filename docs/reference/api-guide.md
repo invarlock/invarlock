@@ -53,10 +53,11 @@ acceptance. They are not automatically added to comparison reports.
 
 | Import | Call and scope |
 | --- | --- |
+| `invarlock.diagnostics.spectral_observation` | `spectral_observation(values, *, rank_limit=None)` summarizes a matrix. The optional rank limit estimates [minimum absolute Frobenius error for a linear bottleneck](../user-guide/diagnostics.md#estimate-the-error-of-a-linear-bottleneck). |
 | `invarlock.diagnostics.rmt_observation` | `rmt_observation(values, *, method="covariance", max_gram_bytes=134217728)`; requires the NumPy diagnostics extra and a finite two-dimensional array with at least two rows and one varying column |
 | `invarlock.diagnostics.moe_drop_observation` | [Measure lost gate mass and dropped expert outputs](../user-guide/diagnostics.md#measure-capacity-drops) with `moe_drop_observation(gate_weights, delivered_weights, *, expert_output_l2=None)` |
 | `invarlock.diagnostics.moe_routing_observation` | [Compare sparse expert assignments](../user-guide/diagnostics.md#compare-mixture-of-experts-routing) with `moe_routing_observation(reference_ids, reference_weights, subject_ids, subject_weights, *, num_experts, capacity=None)` |
-| `invarlock.diagnostics.rounding_observation` | `rounding_observation(reference, rounded)` measures signed and absolute errors on aligned arrays in the same units |
+| `invarlock.diagnostics.rounding_observation` | `rounding_observation(reference, rounded, *, axis=None, permutation=None)` measures signed and absolute errors in the same units. Supply both options to [check a declared channel permutation](../user-guide/diagnostics.md#check-a-declared-channel-permutation). |
 | `invarlock.diagnostics.overflow_observation` | `overflow_observation(terms, *, bits)` counts signed wrapping additions and affected final sums along the last axis of an integer array |
 | `invarlock.exact_match_sensitivity.exact_match_sensitivity` | `exact_match_sensitivity(baseline, subject, *, policy, max_changes=8, max_states=2048)`; core-only hypothetical subject flips for current native v3 exact-match decisions |
 

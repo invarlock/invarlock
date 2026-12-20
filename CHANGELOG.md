@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Check the estimated minimum error for a linear rank limit or account for
+  a declared axis permutation in optional diagnostics. A worked example
+  shows how to test two changes together on the same cases.
 - The review starter demonstrates gains, regressions and a slower latency
   tail. Reports identify the comparison up front and connect findings
   to filtered cases, local answer differences and a downloadable retest list.

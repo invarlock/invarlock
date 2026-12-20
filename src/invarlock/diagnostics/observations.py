@@ -38,6 +38,8 @@ class SpectralObservation(TypedDict):
     frobenius_norm: float
     stable_rank: float
     condition_number: float | None
+    rank_limit: NotRequired[int]
+    minimum_frobenius_error: NotRequired[float]
 
 
 class RmtObservation(TypedDict):
@@ -217,8 +219,10 @@ def _numeric_array(
     return array
 
 
-def _matrix(values: object, *, label: str) -> npt.NDArray[np.float64]:
-    matrix = _numeric_array(values, label=label)
+def _matrix(
+    values: object, *, label: str, exact_integers: bool = False
+) -> npt.NDArray[np.float64]:
+    matrix = _numeric_array(values, label=label, exact_integers=exact_integers)
     if matrix.ndim != 2 or min(matrix.shape) < 1:
         raise DiagnosticInputError(
             f"{label} must be a non-empty two-dimensional matrix"
@@ -274,10 +278,23 @@ def canonical_observation_bytes(observation: Mapping[str, object]) -> bytes:
         ) from exc
 
 
-def spectral_observation(values: object) -> SpectralObservation:
-    """Return exact SVD statistics for one caller-supplied matrix."""
+def spectral_observation(
+    values: object, *, rank_limit: int | None = None
+) -> SpectralObservation:
+    """Summarize a matrix and optionally estimate its best rank-limited approximation.
 
-    matrix = _matrix(values, label="spectral input")
+    The error is an absolute Frobenius norm for unrestricted linear factors.
+    """
+
+    matrix = _matrix(
+        values, label="spectral input", exact_integers=rank_limit is not None
+    )
+    if rank_limit is not None and (
+        type(rank_limit) is not int or not 0 <= rank_limit <= min(matrix.shape)
+    ):
+        raise DiagnosticInputError(
+            "rank_limit must be an integer from zero to the smaller matrix dimension"
+        )
     input_sha256 = _input_sha256(matrix)
     scale = float(np.max(np.abs(matrix)))
     unit = 1.0
@@ -313,7 +330,7 @@ def spectral_observation(values: object) -> SpectralObservation:
         if sigma_min > tolerance
         else None
     )
-    return {
+    result: SpectralObservation = {
         "format": _FORMAT,
         "kind": "spectral",
         "status": "observation",
@@ -328,6 +345,18 @@ def spectral_observation(values: object) -> SpectralObservation:
         "stable_rank": stable_rank,
         "condition_number": condition_number,
     }
+    if rank_limit is not None:
+        # Use every discarded mode, including those below the numerical
+        # rank cutoff. hypot avoids overflow or underflow from squaring.
+        tail = math.hypot(*singular_values[rank_limit:]) if rank_limit else frobenius
+        result["rank_limit"] = rank_limit
+        result["minimum_frobenius_error"] = _finite_float(
+            tail * unit, label="minimum Frobenius error"
+        )
+        result["input_sha256"] = hashlib.sha256(
+            f"rank_limit={rank_limit}:{input_sha256}".encode()
+        ).hexdigest()
+    return result
 
 
 def rmt_observation(
@@ -656,21 +685,69 @@ class RoundingObservation(TypedDict):
     mean_error: float
     max_abs_error: float
     rmse: float
+    axis: NotRequired[int]
+    permutation_sha256: NotRequired[str]
+    unaligned_changed: NotRequired[int]
 
 
-def rounding_observation(reference: object, rounded: object) -> RoundingObservation:
+def _permutation(values: object, size: int) -> npt.NDArray[np.int64]:
+    """Validate a declared axis order in linear space, without a permutation matrix."""
+    message = "permutation must contain each integer index of the axis exactly once"
+    try:
+        # Reject nested and oversized sequences before NumPy can stack them.
+        if isinstance(values, Sequence) and (
+            len(values) != size
+            or any(not isinstance(i, (int, np.integer)) for i in values)
+        ):
+            raise DiagnosticInputError(message)
+        raw = _integer_array(values)
+    except DiagnosticInputError:
+        raise
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise DiagnosticInputError(message) from exc
+    if (
+        raw.shape != (size,)
+        or raw.dtype.kind not in "iu"
+        or int(raw.min()) < 0
+        or int(raw.max()) >= size
+    ):
+        raise DiagnosticInputError(message)
+    order = np.array(raw, dtype=np.int64, copy=True)
+    seen = np.zeros(size, dtype=bool)
+    seen[order] = True
+    if not seen.all():
+        raise DiagnosticInputError(message)
+    return order
+
+
+def rounding_observation(
+    reference: object,
+    rounded: object,
+    *,
+    axis: int | None = None,
+    permutation: object | None = None,
+) -> RoundingObservation:
     """Measure rounded minus reference in the same units, before any overflow.
 
-    Supply aligned values from the same operation. Differences are descriptive
-    and can include any other changes between the two supplied arrays.
+    Optionally supply an axis and the reference index for each candidate
+    position on that axis. Differences can include changes beyond rounding.
     """
     a = _numeric_array(reference, label="rounding reference", exact_integers=True)
     b = _numeric_array(rounded, label="rounded values", exact_integers=True)
     if not a.ndim or a.shape != b.shape:
         raise DiagnosticInputError("expected identical non-scalar rounding shapes")
-    inputs = hashlib.sha256(
-        f"{_input_sha256(a)}:{_input_sha256(b)}".encode()
-    ).hexdigest()
+    inputs = f"{_input_sha256(a)}:{_input_sha256(b)}"
+    if axis is not None or permutation is not None:
+        if type(axis) is not int or not 0 <= axis < a.ndim or permutation is None:
+            raise DiagnosticInputError(
+                "expected a valid nonnegative axis and a permutation"
+            )
+        order = _permutation(permutation, a.shape[axis])
+        permutation_sha256 = _input_sha256(order)
+        inputs += f":{axis}:{permutation_sha256}"
+        unaligned_changed = int(np.count_nonzero(a != b))
+        a = np.take(a, order, axis=axis)
+        del order
     with np.errstate(over="ignore"):
         error = b - a
     scale = _finite_float(np.max(np.abs(error)), label="maximum absolute error")
@@ -683,12 +760,12 @@ def rounding_observation(reference: object, rounded: object) -> RoundingObservat
             error /= scale
             np.square(error, out=error)
             rmse = math.sqrt(float(error.mean())) * scale
-    return {
+    result: RoundingObservation = {
         "format": _FORMAT,
         "kind": "rounding",
         "status": "observation",
         "method": "paired_float64",
-        "input_sha256": inputs,
+        "input_sha256": hashlib.sha256(inputs.encode()).hexdigest(),
         "shape": list(a.shape),
         "count": int(a.size),
         "changed": changed,
@@ -696,6 +773,11 @@ def rounding_observation(reference: object, rounded: object) -> RoundingObservat
         "max_abs_error": scale,
         "rmse": rmse,
     }
+    if axis is not None:
+        result["axis"] = axis
+        result["permutation_sha256"] = permutation_sha256
+        result["unaligned_changed"] = unaligned_changed
+    return result
 
 
 class OverflowObservation(TypedDict):
