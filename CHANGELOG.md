@@ -128,6 +128,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Native receipt creation, verification and acceptance reject malformed
+  verdict fields consistently. A successful receipt requires an explicit
+  policy pass.
+
 - When an acceptance envelope contradicts its authenticated receipt, the
   decision reports the receipt’s technical verdict and rejects the envelope.
 

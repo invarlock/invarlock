@@ -26,6 +26,7 @@ from invarlock.ed25519 import verify_ed25519_signature  # noqa: E402
 from invarlock.evidence_pack_integrity import (  # noqa: E402
     public_key_fingerprint,
 )
+from invarlock.evidence_receipt import _validate_receipt_verdict  # noqa: E402
 from invarlock.evidence_reporting import (  # noqa: E402
     EvidenceReportError,
     render_evidence,
@@ -198,27 +199,10 @@ def _check_receipt_verifier(
 
 
 def _check_receipt_verdict(errors: list[str], receipt: Path, verdict: object) -> None:
-    if not isinstance(verdict, dict) or set(verdict) != {
-        "ok",
-        "integrity_ok",
-        "policy_verdict",
-        "verification_status",
-    }:
-        errors.append(f"{receipt}: signed receipt verdict fields are invalid")
+    if issues := _validate_receipt_verdict(verdict):
+        errors.extend(f"{receipt}: {issue}" for issue in issues)
         return
-    ok = verdict.get("ok")
-    integrity_ok = verdict.get("integrity_ok")
-    policy_verdict = verdict.get("policy_verdict")
-    status = verdict.get("verification_status")
-    if not isinstance(ok, bool) or not isinstance(integrity_ok, bool):
-        errors.append(f"{receipt}: signed receipt verdict booleans are invalid")
-    if policy_verdict not in {"pass", "fail", None}:
-        errors.append(f"{receipt}: signed receipt policy verdict is invalid")
-    if isinstance(status, bool) or not isinstance(status, int) or status < 0:
-        errors.append(f"{receipt}: signed receipt verification status is invalid")
-    if not (
-        ok is True and integrity_ok is True and policy_verdict == "pass" and status == 0
-    ):
+    if not isinstance(verdict, dict) or verdict["ok"] is not True:
         errors.append(
             f"{receipt}: signed receipt must record successful strict acceptance"
         )

@@ -37,6 +37,7 @@ from invarlock.evidence_receipt import (
     SIGNED_RECEIPT_FORMAT_V1,
     SIGNED_RECEIPT_FORMAT_V2,
     SIGNED_RECEIPT_SIGNATURE_FORMAT,
+    _validate_receipt_verdict,
 )
 from invarlock.filesystem.atomic_file import write_file_no_replace
 from invarlock.filesystem.paths import UnsafePathError, pinned_directory
@@ -292,32 +293,8 @@ def _authenticate_receipt(
             trust_profile_digest,
             label="embedded receipt trust-profile digest",
         )
-    verdict = statement.get("verdict")
-    if not isinstance(verdict, dict) or set(verdict) != {
-        "ok",
-        "integrity_ok",
-        "policy_verdict",
-        "verification_status",
-    }:
-        raise AcceptanceAttestationError("embedded receipt verdict is invalid")
-    status = verdict.get("verification_status")
-    if (
-        not isinstance(verdict.get("ok"), bool)
-        or not isinstance(verdict.get("integrity_ok"), bool)
-        or verdict.get("policy_verdict") not in {"pass", "fail", None}
-        or isinstance(status, bool)
-        or not isinstance(status, int)
-        or status < 0
-    ):
-        raise AcceptanceAttestationError("embedded receipt verdict fields are invalid")
-    if verdict.get("ok") is True and (
-        verdict.get("integrity_ok") is not True
-        or verdict.get("policy_verdict") != "pass"
-        or status != 0
-    ):
-        raise AcceptanceAttestationError(
-            "embedded receipt successful verdict is inconsistent"
-        )
+    if errors := _validate_receipt_verdict(statement.get("verdict")):
+        raise AcceptanceAttestationError("; ".join(errors))
     public_key = _receipt_public_key(signature)
     derived_fingerprint = public_key_fingerprint(public_key)
     if derived_fingerprint != recorded_fingerprint:
@@ -539,7 +516,7 @@ def write_acceptance_attestation(
         raise AcceptanceAttestationError(
             "only integrity-verified receipts can be transported"
         )
-    if verdict.get("policy_verdict") not in {"pass", "fail"}:
+    if verdict.get("policy_verdict") is None:
         raise AcceptanceAttestationError(
             "receipt has no completed technical policy verdict"
         )

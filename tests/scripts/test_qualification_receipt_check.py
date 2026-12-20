@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ import yaml
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
 
+from invarlock.evidence_pack_contract import canonical_json_bytes
 from invarlock.evidence_pack_integrity import public_key_fingerprint
 from invarlock.evidence_pack_support import EvidencePackResult, EvidencePackStatus
 from invarlock.evidence_receipt import write_signed_verification_receipt
@@ -85,10 +87,6 @@ def _case(
     *,
     baseline_runtime: str | None = None,
     subject_runtime: str | None = None,
-    result_ok: bool = True,
-    integrity_ok: bool = True,
-    policy_verdict: str = "pass",
-    result_status: EvidencePackStatus = EvidencePackStatus.OK,
     baseline_provider: str = "hf_transformers",
     subject_provider: str = "hf_transformers",
     baseline_receipt_provider: str | None = None,
@@ -217,9 +215,9 @@ def _case(
     manifest_digest = "sha256:" + hashlib.sha256(manifest).hexdigest()
     result = EvidencePackResult(
         payload={
-            "ok": result_ok,
-            "integrity_ok": integrity_ok,
-            "policy_verdict": policy_verdict,
+            "ok": True,
+            "integrity_ok": True,
+            "policy_verdict": "pass",
             "anchors": {
                 "policy_digest": "sha256:"
                 + hashlib.sha256(policy.read_bytes()).hexdigest(),
@@ -230,7 +228,7 @@ def _case(
                 "request_digest": loaded.expected_request_digest,
             },
         },
-        status=result_status,
+        status=EvidencePackStatus.OK,
         manifest_digest=manifest_digest,
     )
     receipt = tmp_path / "receipt.json"
@@ -800,33 +798,43 @@ def test_qualification_receipt_check_rejects_any_canary_image_mismatch(
 
 
 @pytest.mark.parametrize(
-    ("case_overrides", "message"),
+    ("changes", "message"),
     (
-        ({"result_ok": False}, "strict passing verdict"),
+        ({"ok": False}, "strict passing verdict"),
+        ({"policy_verdict": None}, "successful verdict is inconsistent"),
+        ({"policy_verdict": []}, "policy verdict is invalid"),
         ({"integrity_ok": False}, "successful verdict is inconsistent"),
         ({"policy_verdict": "fail"}, "successful verdict is inconsistent"),
         (
-            {"result_status": EvidencePackStatus.INTEGRITY_ONLY},
+            {"verification_status": EvidencePackStatus.INTEGRITY_ONLY},
             "successful verdict is inconsistent",
         ),
     ),
 )
 def test_qualification_receipt_check_rejects_signed_nonpassing_canary(
     tmp_path: Path,
-    case_overrides: dict[str, object],
+    changes: dict[str, object],
     message: str,
 ) -> None:
     runtime = _digest("d")
     receipt, evidence, profile, _manifest_digest = _case(
-        tmp_path,
-        baseline_runtime=runtime,
-        subject_runtime=runtime,
-        **case_overrides,  # type: ignore[arg-type]
+        tmp_path, baseline_runtime=runtime, subject_runtime=runtime
     )
+    # Sign the test verdict directly so the local writer cannot reject it first.
+    key = serialization.load_pem_private_key(
+        (profile.parent / "verifier.pem").read_bytes(), password=None
+    )
+    assert isinstance(key, ed25519.Ed25519PrivateKey)
+    payload = json.loads(receipt.read_bytes())
+    payload["statement"]["verdict"].update(changes)
+    signature = key.sign(canonical_json_bytes(payload["statement"]))
+    payload["signature"]["value"] = base64.b64encode(signature).decode("ascii")
+    external = tmp_path / "external.receipt.json"
+    external.write_bytes(canonical_json_bytes(payload))
 
     with pytest.raises(ValueError, match=message):
         validate(
-            receipt=receipt,
+            receipt=external,
             evidence=evidence,
             trust_profile=profile,
             expected_runtime_image_digest=runtime,

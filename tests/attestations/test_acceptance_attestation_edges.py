@@ -313,8 +313,12 @@ def test_writer_rejects_receipt_bound_to_a_different_manifest(tmp_path: Path) ->
             "verdict",
         ),
         (
+            lambda receipt: receipt["statement"]["verdict"].update(policy_verdict=[]),
+            "policy verdict",
+        ),
+        (
             lambda receipt: receipt["statement"]["verdict"].__setitem__("ok", "yes"),
-            "verdict fields",
+            "verdict booleans",
         ),
         (
             lambda receipt: receipt["statement"]["verdict"].__setitem__(

@@ -160,6 +160,10 @@ def test_receipt_writer_maps_destination_open_failure_without_cleanup_race(
             "policy verdict",
         ),
         (
+            lambda value: value["statement"]["verdict"].update(policy_verdict=None),
+            "successful verdict is inconsistent",
+        ),
+        (
             lambda value: value["statement"]["verdict"].update(policy_verdict=[]),
             "policy verdict",
         ),
@@ -287,7 +291,7 @@ def test_receipt_loader_rejects_missing_nonobject_and_duplicate_json(
         assert message in " ".join(result.errors)
 
 
-def test_receipt_writer_rejects_invalid_key_identity_anchors_and_verdict(
+def test_receipt_writer_rejects_invalid_key_identity_and_anchors(
     tmp_path: Path,
 ) -> None:
     pack, policy, runtimes, pack_signer = _inputs(tmp_path)
@@ -331,12 +335,29 @@ def test_receipt_writer_rejects_invalid_key_identity_anchors_and_verdict(
                 **kwargs,  # type: ignore[arg-type]
             )
 
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    (
+        ({"policy_verdict": "unknown"}, "policy verdict"),
+        ({"policy_verdict": []}, "policy verdict"),
+        ({"policy_verdict": None}, "successful verdict is inconsistent"),
+        ({"ok": "false"}, "verdict booleans"),
+        ({"integrity_ok": "false"}, "verdict booleans"),
+    ),
+)
+def test_receipt_writer_rejects_invalid_verdict(
+    tmp_path: Path, changes: dict[str, object], message: str
+) -> None:
+    pack, policy, runtimes, pack_signer = _inputs(tmp_path)
+    key, _verifier = _key(tmp_path, "verifier")
+    base = _result(pack, policy, runtimes, pack_signer)
     invalid_verdict = EvidencePackResult(
-        payload={**base.payload, "policy_verdict": "unknown"},
+        payload={**base.payload, **changes},
         status=EvidencePackStatus.OK,
         manifest_digest=base.manifest_digest,
     )
-    with pytest.raises(EvidenceReceiptError, match="policy verdict"):
+    with pytest.raises(EvidenceReceiptError, match=message):
         write_signed_verification_receipt(
             pack,
             invalid_verdict,

@@ -314,6 +314,7 @@ def test_regular_file_reader_rejects_missing_oversize_and_race(
         ("comparison_id", "comparison_id"),
         ("expected", "expectations"),
         ("verdict", "verdict"),
+        ("verdict_list", "verdict"),
         ("scope", "scope"),
         ("policy", "policy"),
     ),
@@ -341,6 +342,8 @@ def test_reference_configuration_is_closed(
         config["expected"] = {}
     elif case == "verdict":
         config["expected"]["policy_verdict"] = "other"
+    elif case == "verdict_list":
+        config["expected"]["policy_verdict"] = []
     elif case == "scope":
         config["expected"]["verification_scope"] = "other"
     elif case == "policy":

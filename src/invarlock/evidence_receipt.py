@@ -237,9 +237,14 @@ def _statement(
     request_digest = _normalized_optional_digest(
         expected_request_digest, label="request anchor"
     )
-    policy_verdict = result.payload.get("policy_verdict")
-    if policy_verdict not in ("pass", "fail", None):
-        raise EvidenceReceiptError("verification result policy verdict is invalid")
+    verdict = {
+        "ok": result.payload.get("ok"),
+        "integrity_ok": result.payload.get("integrity_ok"),
+        "policy_verdict": result.payload.get("policy_verdict"),
+        "verification_status": int(result.status),
+    }
+    if errors := _validate_receipt_verdict(verdict):
+        raise EvidenceReceiptError("; ".join(errors))
     anchors: dict[str, object] = {
         "policy_digest": _digest(policy),
         "artifact_digests": artifacts,
@@ -265,12 +270,7 @@ def _statement(
                 label="trust profile digest",
             ),
         },
-        "verdict": {
-            "ok": bool(result.payload.get("ok")),
-            "integrity_ok": bool(result.payload.get("integrity_ok")),
-            "policy_verdict": policy_verdict,
-            "verification_status": int(result.status),
-        },
+        "verdict": verdict,
     }
 
 
@@ -425,7 +425,7 @@ def _validate_receipt_verdict(verdict: object) -> list[str]:
         errors.append("signed receipt verification status is invalid")
     if verdict.get("ok") is True and (
         verdict.get("integrity_ok") is not True
-        or verdict.get("policy_verdict") == "fail"
+        or verdict.get("policy_verdict") != "pass"
         or status != 0
     ):
         errors.append("signed receipt successful verdict is inconsistent")
