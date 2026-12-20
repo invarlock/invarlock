@@ -18,6 +18,7 @@ from invarlock.core.runtime_provider import (
     RuntimeExecutionSettings,
     evaluation_input_parts_sha256,
 )
+from invarlock.runtime_providers import _pinned_file
 from invarlock.runtime_providers import _tensorrt_llm_execution as execution
 from invarlock.runtime_providers import _tensorrt_llm_inspection as inspection
 from invarlock.runtime_providers import tensorrt_llm_runner as runner
@@ -203,7 +204,9 @@ def test_pinned_file_rejects_untrusted_parent_and_open_race(
         )
 
     monkeypatch.setattr(execution.os, "open", real_open)
-    monkeypatch.setattr(execution, "_parent_entry_is_protected", lambda *_args: False)
+    monkeypatch.setattr(
+        _pinned_file, "_parent_entry_is_protected", lambda *_args: False
+    )
     with pytest.raises(execution.TensorRTLLMExecutionError, match="writable parent"):
         execution._PinnedFile.open(  # noqa: SLF001
             candidate,
@@ -229,7 +232,7 @@ def test_pinned_file_rejects_untrusted_parent_and_open_race(
         )
 
     identities = iter(((1, 2, 3), (1, 2, 4)))
-    monkeypatch.setattr(execution, "_stat_identity", lambda _value: next(identities))
+    monkeypatch.setattr(_pinned_file, "stat_identity", lambda _value: next(identities))
     with pytest.raises(execution.TensorRTLLMExecutionError, match="changed while"):
         execution._PinnedFile.open(  # noqa: SLF001
             candidate,
@@ -391,10 +394,10 @@ def test_static_inspection_cleanup_is_complete_and_fail_closed(
 def test_execution_identity_helpers_cover_protected_and_rejected_entries() -> None:
     protected = SimpleNamespace(st_mode=stat.S_IFDIR | 0o755, st_uid=os.geteuid())
     entry = SimpleNamespace(st_uid=os.geteuid())
-    assert execution._parent_entry_is_protected(protected, entry) is True  # noqa: SLF001
+    assert _pinned_file._parent_entry_is_protected(protected, entry) is True  # noqa: SLF001
 
     writable = SimpleNamespace(st_mode=stat.S_IFDIR | 0o777, st_uid=99999)
-    assert execution._parent_entry_is_protected(writable, entry) is False  # noqa: SLF001
+    assert _pinned_file._parent_entry_is_protected(writable, entry) is False  # noqa: SLF001
 
     assert execution._parse_mount_id("mnt_id:\t42\n") == 42  # noqa: SLF001
     for payload in ("", "mnt_id: 0\n", "mnt_id: 1\nmnt_id: 2\n"):
@@ -553,9 +556,9 @@ def test_hash_descriptor_rejects_truncation_and_growth(tmp_path: Path) -> None:
     descriptor = os.open(candidate, os.O_RDONLY)
     try:
         with pytest.raises(execution.TensorRTLLMExecutionError, match="changed"):
-            execution._hash_descriptor(descriptor, 4)  # noqa: SLF001
+            execution._PinnedFile._hash_descriptor(descriptor, 4)  # noqa: SLF001
         with pytest.raises(execution.TensorRTLLMExecutionError, match="grew"):
-            execution._hash_descriptor(descriptor, 2)  # noqa: SLF001
+            execution._PinnedFile._hash_descriptor(descriptor, 2)  # noqa: SLF001
     finally:
         os.close(descriptor)
 
@@ -598,8 +601,8 @@ def test_pinned_file_recheck_detects_content_drift(
     try:
         candidate.write_bytes(b"two")
         monkeypatch.setattr(
-            execution,
-            "_stat_identity",
+            _pinned_file,
+            "stat_identity",
             lambda value: (value.st_dev, value.st_ino, value.st_size),
         )
         with pytest.raises(execution.TensorRTLLMExecutionError, match="digest changed"):
@@ -1058,7 +1061,7 @@ def test_pinned_file_cleanup_keeps_ownership_on_failures(
             patch.setattr(os, "open", open_tracked)
             patch.setattr(os, "close", close_checked)
             if failure == "hash_interrupt":
-                patch.setattr(execution, "_hash_descriptor", interrupt_hash)
+                patch.setattr(execution._PinnedFile, "_hash_descriptor", interrupt_hash)
             expected = KeyboardInterrupt if failure == "hash_interrupt" else OSError
             with pytest.raises(expected):
                 pinned = execution._PinnedFile.open(
