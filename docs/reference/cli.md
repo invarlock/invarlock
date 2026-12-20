@@ -618,7 +618,9 @@ full retained case list for each indexed metric.
 
 Use `--insights findings.json` for data to work with locally. The export
 includes evidence identity, recorded decisions, checks, group counts and
-retained case outcomes. Filters and case selections leave this file unchanged.
+retained case outcomes. For judge comparisons, `metrics[].judge_consistency`
+includes observed disagreement and any sensitivity to the number of ratings.
+Filters and case selections leave this file unchanged.
 The separate `--json` result describes the reporting operation and any files
 written. Both options can be used together. Review IDs and labels before
 sharing the findings. See [case investigation](reports.md#investigate-the-observed-change).
