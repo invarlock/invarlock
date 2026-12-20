@@ -1,6 +1,11 @@
 """Require actual OCI isolation execution and retained outcomes in CI."""
 
+import json
+import os
+import subprocess
+import sys
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 import yaml
@@ -59,8 +64,6 @@ def test_front_door_requires_both_engines_without_skip_or_shortened_suite():
 
 
 def test_front_door_defines_exact_match_and_likelihood_canary_requests(tmp_path):
-    import json
-
     from invarlock.core.evaluation_request import load_evaluation_request
     from tests.integration.test_container_front_door_journey import _request
 
@@ -142,14 +145,47 @@ def test_front_door_preflight_binds_local_inputs_without_publishing(tmp_path, me
     assert not (tmp_path / "evidence").exists()
 
 
-@pytest.mark.parametrize(
-    "outcome",
-    ["complete", "skipped", "failure", "missing-nll", "missing-judge", "empty"],
-)
-def test_parity_completion_rejects_partial_or_unsuccessful_execution(tmp_path, outcome):
-    import subprocess
-    from xml.etree import ElementTree
+@pytest.fixture(scope="module")
+def engine_cases(tmp_path_factory):
+    # Collect the real parameter IDs once, without launching either engine.
+    inventory = tmp_path_factory.mktemp("collection") / "cases.json"
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "--collect-only",
+            "-p",
+            "scripts.ci.coverage_runner",
+            "-m",
+            "integration",
+            "tests/integration/test_container_front_door_journey.py",
+            "tests/integration/test_oci_isolation.py",
+            "tests/integration/test_container_native_judge_journey.py",
+        ],
+        cwd=Path(__file__).resolve().parents[2],
+        env={
+            **os.environ,
+            "PYTEST_ADDOPTS": "",
+            "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+            "INVARLOCK_COVERAGE_INVENTORY": str(inventory),
+        },
+        check=True,
+    )
+    return json.loads(inventory.read_text())
 
+
+@pytest.fixture
+def engine_suite(engine_cases):
+    suite = ElementTree.Element("testsuite")
+    for nodeid in reversed(engine_cases):
+        path, name = nodeid.split("::")
+        module = path.removesuffix(".py").replace("/", ".")
+        ElementTree.SubElement(suite, "testcase", classname=module, name=name)
+    return suite
+
+
+def _check_engine_report(tmp_path, suite, engine="docker"):
     root = Path(__file__).resolve().parents[2]
     workflow = yaml.safe_load(
         (root / ".github/workflows/container-front-door-smoke.yml").read_text()
@@ -160,30 +196,87 @@ def test_parity_completion_rejects_partial_or_unsuccessful_execution(tmp_path, o
         if step.get("name") == "Require complete engine journey outcomes"
     )
     assert step["if"] == "${{ always() }}"
-    suite = ElementTree.Element("testsuite")
-    if outcome != "empty":
-        for metric in ("exact_match", "normalized_nll_per_utf8_byte"):
-            if outcome == "missing-nll" and metric != "exact_match":
-                continue
-            case = ElementTree.SubElement(suite, "testcase", name=f"journey[{metric}]")
-            if outcome in ("skipped", "failure"):
-                ElementTree.SubElement(case, outcome)
-    if outcome not in ("empty", "missing-judge"):
-        ElementTree.SubElement(
-            suite,
-            "testcase",
-            name="test_native_judge_container_capture_evaluate_verify_report",
-        )
     destination = tmp_path / "artifacts/oci-isolation/results.xml"
-    destination.parent.mkdir(parents=True)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    suite.set("tests", str(len(suite)))
     ElementTree.ElementTree(suite).write(destination)
-    result = subprocess.run(
-        ["bash", "-c", step["run"]],
+    return subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
         cwd=tmp_path,
+        env={**os.environ, "CONTAINER_ENGINE": engine},
         capture_output=True,
         text=True,
         check=False,
     )
+
+
+@pytest.mark.parametrize("engine", ["docker", "podman"])
+def test_each_engine_requires_every_isolation_case(tmp_path, engine_suite, engine):
+    complete = _check_engine_report(tmp_path, engine_suite, engine)
+    assert complete.returncode == 0, complete.stderr
+    isolation = engine_suite.findall(
+        "testcase[@classname='tests.integration.test_oci_isolation']"
+    )
+    assert isolation
+    for case in isolation:
+        engine_suite.remove(case)
+        result = _check_engine_report(tmp_path, engine_suite, engine)
+        assert result.returncode != 0, case.get("name")
+        assert case.get("name") in result.stderr
+        engine_suite.append(case)
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        "complete",
+        "skipped",
+        "failure",
+        "error",
+        "missing-nll",
+        "missing-judge",
+        "empty",
+        "duplicate",
+        "duplicate-for-missing",
+        "wrong-module",
+        "wrong-metric-test",
+    ],
+)
+def test_parity_completion_rejects_partial_or_unsuccessful_execution(
+    tmp_path, engine_suite, outcome
+):
+    suite = engine_suite
+    case = suite.find("testcase[@classname='tests.integration.test_oci_isolation']")
+    if outcome == "empty":
+        suite.clear()
+    elif outcome in ("skipped", "failure", "error"):
+        ElementTree.SubElement(case, outcome)
+    elif outcome == "missing-nll":
+        suite.remove(
+            next(
+                c
+                for c in suite
+                if c.get("name").endswith("[normalized_nll_per_utf8_byte]")
+            )
+        )
+    elif outcome == "missing-judge":
+        suite.remove(
+            suite.find(
+                "testcase[@classname='tests.integration.test_container_native_judge_journey']"
+            )
+        )
+    elif outcome == "duplicate":
+        suite.append(case)
+    elif outcome == "duplicate-for-missing":
+        suite.remove(case)
+        suite.append(suite[0])
+    elif outcome == "wrong-module":
+        case.set("classname", "tests.integration.unrelated")
+    elif outcome == "wrong-metric-test":
+        next(c for c in suite if c.get("name").endswith("[exact_match]")).set(
+            "name", "unrelated[exact_match]"
+        )
+    result = _check_engine_report(tmp_path, suite)
     assert (result.returncode == 0) is (outcome == "complete"), result.stderr
 
 
@@ -237,7 +330,6 @@ def test_container_journey_requires_bound_observed_device_facts(
     device, observed, capability, changed, accepted
 ):
     import hashlib
-    import json
 
     from tests.integration.test_container_front_door_journey import (
         _assert_runtime_device,

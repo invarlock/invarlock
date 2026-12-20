@@ -23,6 +23,10 @@ Workflow YAML is linted with `make workflow-lint`.
   `evaluate`, `verify`, and `report` through the installed command surface.
   It also checks network isolation with positive controls, resource limits,
   interruption, exact-container cleanup, and failed evidence publication.
+  Docker and Podman must each report every required test exactly once and
+  pass it. The workflow matches the module and full test name, including
+  each parameter value. When adding or renaming a case, update the required
+  list in the workflow. The workflow tests compare it with pytest collection.
 - `pre-commit.yml` runs the repository hooks for every pull request, including
   changes to shell scripts, TOML files and dependency locks.
 - `repo-hygiene.yml` rejects generated artifacts and oversized files. Obsolete
