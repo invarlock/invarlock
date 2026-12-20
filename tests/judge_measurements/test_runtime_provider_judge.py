@@ -642,8 +642,23 @@ def test_capacity_exhaustion_stops_before_the_next_admission(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     checkpoint = tmp_path / "checkpoint"
-    empty_size = runtime_provider_module._retained_measurement_size(
-        [], plan=_plan(), plan_digest="0" * 64
+    empty_size = len(
+        canonical_payload(
+            {
+                "format": "invarlock/judge-measurements-v1",
+                "profile_id": _plan()["profile_id"],
+                "plan_sha256": "0" * 64,
+                "source_profile": "retained-runtime-provider-judge-v1",
+                "trials": [],
+                "sources": [],
+                "completeness": {
+                    "status": "incomplete",
+                    "expected_trials": _plan()["schedule"]["expected_trials"],
+                    "recorded_trials": 0,
+                    "completed_trials": 0,
+                },
+            }
+        )
     )
     monkeypatch.setattr(
         runtime_provider_module,
