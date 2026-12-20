@@ -365,6 +365,19 @@ def test_documented_examples_with_optional_dependencies_use_full_example_job(sel
     assert f"--ignore={path}" in select("core")
 
 
+def test_harness_examples_keep_the_minimum_python_marker_policy():
+    for path in (
+        "tests/examples/test_lm_evaluation_harness_example.py",
+        "tests/examples/test_integration_entrypoints.py",
+    ):
+        assert runner.selection("runtime").count(path) == 1
+        assert f"--ignore={path}" in runner.selection("examples")
+        assert path not in runner.test_selection("runtime")
+        assert f"--ignore={path}" not in runner.test_selection("examples")
+    assert "tests/examples" in runner.test_selection("examples")
+    assert runner.test_selection("examples")[-2:] == ["-m", runner.FAST_MARKERS]
+
+
 def isolated_env() -> dict[str, str]:
     return {
         key: value
@@ -401,6 +414,8 @@ def test_real_collection_is_disjoint_and_preserves_marker_exceptions(
     for name in runner.EXAMPLE_TESTS:
         if name.endswith(".py"):
             files.setdefault(name, "def test_example_helper(): pass\n")
+    for name in runner.COVERAGE_RUNTIME_EXAMPLES:
+        files[name] = "def test_harness(): pass\n"
     for paths in runner.EXAMPLE_PARTITIONS.values():
         for name in paths:
             files.setdefault(name, "def test_partitioned_example(): pass\n")
@@ -450,6 +465,10 @@ def test_real_collection_is_disjoint_and_preserves_marker_exceptions(
     )
     assert "tests/integration/test_evaluator_parity.py::test_parity" in examples
     assert "tests/evaluation_records/test_sdk_capture.py::test_sdk" in examples
+    runtime = inventories[runner.SHARDS.index("runtime")]
+    assert all(
+        f"{path}::test_harness" in runtime for path in runner.COVERAGE_RUNTIME_EXAMPLES
+    )
     assert all(
         any(node.startswith(name + "::") for node in examples)
         for name in runner.EXAMPLE_TESTS
@@ -601,6 +620,13 @@ def test_real_capacity_collection_retains_slow_release_cases(tmp_path):
         "tests/docs/offline/test_handoff.py": "def test_handoff(): pass\n",
         "tests/docs/test_hosted_guide_commands.py": "def test_guide(): pass\n",
         "tests/docs/test_verification_failure_lab.py": "def test_lab(): pass\n",
+        "tests/cli/test_captured_report_routing.py": "def test_routing(): pass\n",
+        "tests/cli/test_evaluation_cli_experience.py": "def test_evaluate(): pass\n",
+        "tests/cli/test_import_journey.py": "def test_import(): pass\n",
+        "tests/cli/test_report_summary.py": "def test_summary(): pass\n",
+        "tests/cli/test_verification_job_summary.py": "def test_job(): pass\n",
+        "tests/core/test_captured_security_contracts.py": "def test_security(): pass\n",
+        "tests/evaluation_records/test_evidence_and_adapters.py": "def test_adapters(): pass\n",
     }
     for name, contents in files.items():
         path = tmp_path / name
@@ -654,11 +680,18 @@ def test_real_capacity_collection_retains_slow_release_cases(tmp_path):
             "tests/evaluation_comparison/test_default_resource_budget.py::test_default_budget",
         },
         "core-reporting": {
+            "tests/cli/test_captured_report_routing.py::test_routing",
+            "tests/cli/test_evaluation_cli_experience.py::test_evaluate",
+            "tests/cli/test_report_summary.py::test_summary",
+            "tests/cli/test_verification_job_summary.py::test_job",
             "tests/reporting/test_receipt.py::test_receipt",
             "tests/docs/test_hosted_guide_commands.py::test_guide",
             "tests/docs/test_verification_failure_lab.py::test_lab",
         },
         "core-evidence": {
+            "tests/cli/test_import_journey.py::test_import",
+            "tests/core/test_captured_security_contracts.py::test_security",
+            "tests/evaluation_records/test_evidence_and_adapters.py::test_adapters",
             "tests/evidence_packs/test_pack.py::test_pack",
             "tests/evidence_sets/test_set.py::test_set",
             "tests/docs/offline/test_capture.py::test_capture",

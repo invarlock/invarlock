@@ -89,6 +89,38 @@ def test_incomplete_failed_and_nonterminal_heads_never_count_as_fast():
         timings.summarize(head(1, -1), REPO)
 
 
+def test_recent_windows_compare_complete_successes_and_attribute_delays():
+    rows = []
+    for i in range(40):
+        group = head(i, 180 if i >= 20 else 320)
+        if i in (20, 21):
+            late = next(run for run in group if run["name"] == "CI")
+            late["updated_at"] = head(i, 241)[0]["updated_at"]
+        if i == 22:
+            group.append(dict(head(i, 260)[0], id=9999, name="Evaluator SDK capture"))
+        if i == 23:
+            group.append(dict(head(i, 300)[0], id=9998, name="untrusted | input"))
+        if i == 24:
+            group = head(i, 301)
+        rows.extend(group)
+    failed = head(40, 900)
+    failed[0]["conclusion"] = "failure"
+    summary = timings.summarize([*failed, *rows, *rows], REPO)
+    assert "| Latest 20 | 180s | 300s | 301s | 15 | 1 |" in summary
+    assert "| Previous 20 | 320s | 320s | 320s | 0 | 20 |" in summary
+    assert "CI (2), Evaluator SDK capture (1), Other (1), Tied finish (1)" in summary
+    assert "untrusted" not in summary
+
+
+def test_recent_summary_waits_for_a_full_comparison_window():
+    rows = [run for i in range(19) for run in head(i, 180)]
+    assert "Latest 20" not in timings.summarize(rows, REPO)
+    summary = timings.summarize([*rows, *head(20, 180)], REPO)
+    assert "| Latest 20 | 180s | 180s | 180s | 20 | 0 |" in summary
+    assert "Previous 20" not in summary
+    assert "Finished last" not in summary
+
+
 def test_measurement_is_read_only_and_off_the_pull_request_path():
     workflows = Path(".github/workflows")
     config = yaml.safe_load((workflows / "ci-timings.yml").read_text())

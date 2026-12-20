@@ -21,12 +21,19 @@ CORE_PARTITIONS = {
     ),
     "core-reporting": (
         "tests/reporting",
+        "tests/cli/test_captured_report_routing.py",
+        "tests/cli/test_evaluation_cli_experience.py",
+        "tests/cli/test_report_summary.py",
+        "tests/cli/test_verification_job_summary.py",
         "tests/docs/test_hosted_guide_commands.py",
         "tests/docs/test_verification_failure_lab.py",
     ),
     "core-evidence": (
+        "tests/core/test_captured_security_contracts.py",
         "tests/evidence_packs",
         "tests/evidence_sets",
+        "tests/evaluation_records/test_evidence_and_adapters.py",
+        "tests/cli/test_import_journey.py",
         "tests/docs/offline/test_capture.py",
         "tests/docs/test_receipt_examples.py",
         "tests/docs/offline/test_replay.py",
@@ -38,7 +45,6 @@ EXAMPLE_PARTITIONS = {
         "tests/examples/test_evaluator_real_judge_journey.py",
         "tests/examples/test_live_evaluator_reference.py",
         "tests/examples/test_harness_model_handoff.py",
-        "tests/examples/test_judge_heldout_reference.py",
         "tests/examples/test_modelkit_real_journey.py",
         "tests/examples/test_modelkit_handoff.py",
         "tests/examples/test_captured_wheel_smoke.py",
@@ -48,9 +54,15 @@ EXAMPLE_PARTITIONS = {
         "tests/examples/test_container_engine_reference.py",
         "tests/examples/test_acceptance_handoff_example.py",
         "tests/examples/test_quickstart.py",
+        "tests/examples/test_answer_capture.py",
+        "tests/examples/test_answer_capture_process.py",
+        "tests/examples/test_bounded_command.py",
     ),
     "examples-parity": ("tests/integration/test_evaluator_parity.py",),
-    "examples-judge": ("tests/examples/test_judge_measurements_reference.py",),
+    "examples-judge": (
+        "tests/examples/test_judge_measurements_reference.py",
+        "tests/examples/test_judge_heldout_reference.py",
+    ),
     "examples-judge-review": ("tests/examples/test_judge_measurements_review.py",),
     "examples-judge-priority": (
         "tests/examples/test_judge_pilot_reference.py",
@@ -116,6 +128,12 @@ REPLAY_TESTS = (
     "tests/judge_measurements/test_evaluator_capture_journeys.py",
     "tests/judge_measurements/test_interval_report_semantics.py",
     "tests/judge_measurements/test_evidence_acceptance.py",
+)
+# Both full coverage jobs have the model libraries. Minimum Python keeps
+# these examples under its usual fast markers.
+COVERAGE_RUNTIME_EXAMPLES = (
+    "tests/examples/test_lm_evaluation_harness_example.py",
+    "tests/examples/test_integration_entrypoints.py",
 )
 # The runtime job already installs LinkChecker, NumPy, the Markdown renderer
 # and tokenizers. Run their support checks there on both Python versions.
@@ -199,6 +217,15 @@ SUPPORT_TESTS = (
 )
 
 
+def _example_selection(*runtime_paths: str) -> list[str]:
+    moved = {path for paths in EXAMPLE_PARTITIONS.values() for path in paths}
+    moved.update(runtime_paths)
+    return [
+        *(path for path in EXAMPLE_TESTS if path not in moved),
+        *(f"--ignore={path}" for path in sorted(moved)),
+    ]
+
+
 def selection(shard: str) -> list[str]:
     if shard == "core":
         return [
@@ -220,17 +247,17 @@ def selection(shard: str) -> list[str]:
     if shard in EXAMPLE_PARTITIONS:
         return list(EXAMPLE_PARTITIONS[shard])
     if shard == "examples":
-        moved = {path for paths in EXAMPLE_PARTITIONS.values() for path in paths}
-        return [
-            *(path for path in EXAMPLE_TESTS if path not in moved),
-            *(f"--ignore={path}" for path in sorted(moved)),
-        ]
+        return _example_selection(*COVERAGE_RUNTIME_EXAMPLES)
     if shard == "evidence-replay":
         return list(REPLAY_TESTS)
     if shard == "support":
         return [path for path in SUPPORT_TESTS if path not in REPLAY_TESTS]
     if shard in {"runtime", "judge-offline"}:
-        paths = RUNTIME_TESTS if shard == "runtime" else OFFLINE_JUDGE_TESTS
+        paths = (
+            (*RUNTIME_TESTS, *COVERAGE_RUNTIME_EXAMPLES)
+            if shard == "runtime"
+            else OFFLINE_JUDGE_TESTS
+        )
         return [
             *paths,
             *(
@@ -269,6 +296,8 @@ def test_selection(shard: str) -> list[str]:
                 path.startswith(f"{root}/") for root in (*RUNTIME_TESTS, JUDGE_ROOT)
             )
         ]
+    elif shard == "examples":
+        arguments = _example_selection()
     else:
         arguments = selection(shard)
     if shard == "examples-comparisons":

@@ -25,6 +25,55 @@ EXPECTED = {
 WINDOW = 100
 TARGET = 180
 LIMIT = 300
+RECENT = 20
+
+
+def _p95(seconds: list[int]) -> int:
+    return sorted(seconds)[ceil(0.95 * len(seconds)) - 1]
+
+
+def _timing_row(label: str, seconds: list[int]) -> str:
+    within = sum(d <= TARGET for d in seconds)
+    over = sum(d > LIMIT for d in seconds)
+    return (
+        f"| {label} | {median(seconds):g}s | {_p95(seconds)}s | {max(seconds)}s "
+        f"| {within} | {over} |"
+    )
+
+
+def _finisher(group: list[dict], end: str) -> str:
+    names = {r["name"] for r in group if r["updated_at"] == end}
+    if len(names) > 1:
+        return "Tied finish"
+    # Keep arbitrary workflow names out of the Markdown summary.
+    name = names.pop()
+    return name if name in EXPECTED or name == "Evaluator SDK capture" else "Other"
+
+
+def _recent_summary(seconds: list[int], late: Counter[str]) -> list[str]:
+    if len(seconds) < RECENT:
+        return []
+    lines = [
+        "",
+        "### Recent successful heads",
+        "",
+        "| Window | Median | p95 | Longest | Within 3 min | Over 5 min |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+        _timing_row(f"Latest {RECENT}", seconds[:RECENT]),
+    ]
+    if len(seconds) >= 2 * RECENT:
+        lines.append(_timing_row(f"Previous {RECENT}", seconds[RECENT : 2 * RECENT]))
+    if late:
+        counts = ", ".join(f"{name} ({late[name]})" for name in sorted(late))
+        lines.extend(
+            [
+                "",
+                f"**Finished last on runs over 3 minutes** ({late.total()} of the latest {RECENT})",
+                "",
+                counts,
+            ]
+        )
+    return lines
 
 
 def summarize(runs: list[dict], repository_url: str) -> str:
@@ -37,6 +86,7 @@ def summarize(runs: list[dict], repository_url: str) -> str:
         by_head[run["head_sha"]].append(run)
     outcomes = Counter()
     durations = []
+    recent_late: Counter[str] = Counter()
     breaches = []
     retried = 0
     for group in by_head.values():
@@ -68,6 +118,8 @@ def summarize(runs: list[dict], repository_url: str) -> str:
         if elapsed.total_seconds() < 0:
             raise ValueError("Workflow ended before it started")
         seconds = ceil(elapsed.total_seconds())
+        if len(durations) < RECENT and seconds > TARGET:
+            recent_late[_finisher(group, last["updated_at"])] += 1
         durations.append(seconds)
         retried += any(r["run_attempt"] > 1 for r in group)
         if seconds > LIMIT:
@@ -88,15 +140,13 @@ def summarize(runs: list[dict], repository_url: str) -> str:
         f"and {outcomes['main']} main-branch heads excluded.",
     ]
     if durations:
-        durations.sort()
-        p95 = durations[ceil(0.95 * len(durations)) - 1]
-        within = sum(d <= TARGET for d in durations)
+        p95 = _p95(durations)
         lines.extend(
             [
                 "",
                 "| Successful heads | Median | p95 | Longest | Within 3 min | Over 5 min |",
                 "| ---: | ---: | ---: | ---: | ---: | ---: |",
-                f"| {len(durations)} | {median(durations):g}s | {p95}s | {max(durations)}s | {within} | {len(breaches)} |",
+                _timing_row(str(len(durations)), durations),
             ]
         )
         if p95 > TARGET:
@@ -105,6 +155,7 @@ def summarize(runs: list[dict], repository_url: str) -> str:
                 file=sys.stderr,
             )
             lines.extend(["", "**The 3-minute p95 target was exceeded.**"])
+        lines.extend(_recent_summary(durations, recent_late))
         if breaches:
             print(
                 f"::warning::PR feedback exceeded {LIMIT}s on {len(breaches)} of {len(durations)} successful heads. Longest {max(durations)}s.",
