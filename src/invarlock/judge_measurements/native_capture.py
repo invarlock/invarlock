@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import tempfile
-from dataclasses import fields
+from dataclasses import dataclass, fields
 from itertools import pairwise
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -51,6 +51,14 @@ _CAPTURE_FIELDS = frozenset(
         "observations",
     }
 )
+
+
+@dataclass(frozen=True)
+class _ReplaySide:
+    evidence: RuntimeSideEvidence
+    model_id: str
+    artifact_digest: str
+    runtime_digest: str
 
 
 def _decode(value: object, *, maximum: int, label: str) -> bytes:
@@ -197,14 +205,12 @@ def validate_native_capture(
         raise ValueError(
             "native capture observations differ from the normalized request"
         )
-    sides: dict[str, RuntimeSideEvidence] = {}
-    runtimes: dict[str, str] = {}
-    artifacts: dict[str, str] = {}
+    sides: dict[str, _ReplaySide] = {}
     with tempfile.TemporaryDirectory(prefix="invarlock-native-judge-") as temporary:
         stage = Path(temporary)
         for role in ("baseline", "subject"):
             encoded = capture[role]
-            if not isinstance(encoded, dict) or set(encoded) != _SIDE_FIELDS:
+            if not isinstance(encoded, dict) or encoded.keys() != _SIDE_FIELDS:
                 raise ValueError(
                     f"native capture {role} must retain all six original files"
                 )
@@ -218,14 +224,12 @@ def validate_native_capture(
                     for name in _SIDE_FIELDS
                 }
             )
-            sides[role] = side
             identity = decode_artifact_identity(side.artifact_identity)
             receipt = decode_runtime_provider_receipt(side.provider_receipt)
             runtime = receipt.outer_image_digest
             if runtime is None:
                 raise ValueError(f"native capture {role} lacks strict runtime identity")
-            runtimes[role] = runtime
-            artifacts[role] = sha256_digest(side.artifact_identity)
+            artifact_digest = sha256_digest(side.artifact_identity)
             requested = comparison[role]
             model_id = next(
                 (
@@ -235,20 +239,19 @@ def validate_native_capture(
                 ),
                 None,
             )
-            if requested["artifact"]["model_id"] != model_id:
+            requested_id = requested["artifact"]["model_id"]
+            if requested_id != model_id:
                 raise ValueError(
                     f"native capture {role} model identity differs from request"
                 )
-            errors = list(
-                runtime_request_binding_errors(
-                    provider_name=requested["runtime"]["provider"],
-                    settings=requested["runtime"]["settings"],
-                    artifact_identity=identity,
-                    receipt=receipt,
-                )
+            binding_errors = runtime_request_binding_errors(
+                provider_name=requested["runtime"]["provider"],
+                settings=requested["runtime"]["settings"],
+                artifact_identity=identity,
+                receipt=receipt,
             )
-            if errors:
-                raise ValueError(f"native capture {role}: {errors[0]}")
+            if binding_errors:
+                raise ValueError(f"native capture {role}: {binding_errors[0]}")
             for relative, payload in _side_payloads(role, side).items():
                 path = stage / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -261,19 +264,20 @@ def validate_native_capture(
                 schedule_sha256=schedule.schedule_sha256,
                 policy_digest=policy_digest,
             )
+            sides[role] = _ReplaySide(side, requested_id, artifact_digest, runtime)
         derive_paired_records(
             schedule=schedule,
             metric="exact_match",
-            baseline=sides["baseline"],
-            subject=sides["subject"],
-            baseline_identity_digest=artifacts["baseline"],
-            subject_identity_digest=artifacts["subject"],
-            baseline_runtime_digest=runtimes["baseline"],
-            subject_runtime_digest=runtimes["subject"],
+            baseline=sides["baseline"].evidence,
+            subject=sides["subject"].evidence,
+            baseline_identity_digest=sides["baseline"].artifact_digest,
+            subject_identity_digest=sides["subject"].artifact_digest,
+            baseline_runtime_digest=sides["baseline"].runtime_digest,
+            subject_runtime_digest=sides["subject"].runtime_digest,
         )
     runs = []
-    for role in ("baseline", "subject"):
-        scoring = decode_scoring_observation(sides[role].scoring_observation)
+    for role, bound in sides.items():
+        scoring = decode_scoring_observation(bound.evidence.scoring_observation)
         records = [
             {
                 "id": scheduled.record_id,
@@ -284,9 +288,9 @@ def validate_native_capture(
                 "metadata": {},
                 "error": None,
                 "context": {
-                    "model_id": comparison[role]["artifact"]["model_id"],
+                    "model_id": bound.model_id,
                     "provider": scoring.provider_name,
-                    "runtime_digest": runtimes[role],
+                    "runtime_digest": bound.runtime_digest,
                     "schedule_sha256": schedule.schedule_sha256,
                     "input_sha256": scheduled.input_sha256,
                     "output_sha256": observed.output_sha256,
@@ -300,7 +304,7 @@ def validate_native_capture(
             "format": "invarlock/evaluation-run-v1",
             "source": {"name": NATIVE_RUN_SOURCE, "version": "1"},
             "run_id": f"{role}-{digest.removeprefix('sha256:')}",
-            "artifact_digest": artifacts[role],
+            "artifact_digest": bound.artifact_digest,
             "source_digest": digest,
             "score_provenance": {},
             "records": records,
