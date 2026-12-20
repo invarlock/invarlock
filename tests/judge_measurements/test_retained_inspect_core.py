@@ -10,8 +10,14 @@ from pathlib import Path
 import pytest
 
 from invarlock.judge_measurements import contracts as c
-from tests.judge_measurements.support import _bundle, _retain, _runs
-from tests.judge_measurements.test_contracts import _measurements, _plan, _run
+from tests.judge_measurements.support import (
+    _bundle,
+    _measurements,
+    _plan,
+    _retain,
+    _run,
+    _runs,
+)
 
 
 @pytest.fixture

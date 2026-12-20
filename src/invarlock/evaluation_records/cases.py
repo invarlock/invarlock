@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from typing import Any, cast
 
 from invarlock.evaluation_record_contracts.contracts import (
@@ -42,6 +43,11 @@ def validate_run_case_set(run: dict[str, Any], expected_digest: str) -> None:
             "expected_case_set_digest must be a lowercase sha256 digest"
         )
     validate(run, "run")
+    _check_case_membership(run, expected_digest)
+
+
+def _check_case_membership(run: Mapping[str, Any], expected_digest: str) -> None:
+    """Check the planned fields after validating the run and digest in this call."""
     planned = {
         "format": CASE_SET_FORMAT,
         "cases": [{key: row[key] for key in _CASE_FIELDS} for row in run["records"]],

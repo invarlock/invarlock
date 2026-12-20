@@ -33,7 +33,7 @@ from invarlock.evaluation_record_contracts.contracts import (
     digest,
     validate,
 )
-from invarlock.evaluation_records.cases import validate_run_case_set
+from invarlock.evaluation_records.cases import _check_case_membership
 from invarlock.evidence_pack_contract import canonical_json_bytes
 from invarlock.paired_exact_match import paired_exact_match_statistics
 
@@ -425,7 +425,7 @@ def compare_runs(
     validate_policy(policy, portable=False)
     if "expected_case_set_digest" in policy:
         for run in (baseline, subject):
-            validate_run_case_set(run, policy["expected_case_set_digest"])
+            _check_case_membership(run, policy["expected_case_set_digest"])
     plan = plan_comparison(
         baseline, subject, policy, max_bootstrap_draws=max_bootstrap_draws
     )

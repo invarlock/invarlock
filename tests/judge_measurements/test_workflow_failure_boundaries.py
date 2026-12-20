@@ -17,11 +17,11 @@ from invarlock.judge_measurements import acceptance, analysis, evidence, workflo
 from tests.judge_measurements.support import (
     KEY,
     _json,
+    _plan,
     _publish,
     _verifier_key_path,
     _write,
 )
-from tests.judge_measurements.test_contracts import _plan
 from tests.judge_measurements.test_workflow import staged as staged
 
 

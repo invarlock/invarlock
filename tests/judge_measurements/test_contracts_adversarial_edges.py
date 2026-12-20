@@ -3,18 +3,41 @@
 import copy
 import hashlib
 import json
+from unittest.mock import Mock
 
 import pytest
 
+from invarlock.evaluation_record_contracts import contracts as record_contracts
 from invarlock.evaluation_records.io import run_digest
 from invarlock.judge_measurements import contracts
-from tests.judge_measurements.test_contracts import (
+from tests.judge_measurements.support import (
     _assert_measurement_error,
     _bind_plan,
     _measurements,
     _plan,
     _run,
 )
+
+
+def test_frozen_runs_are_checked_once_per_measurement_replay(monkeypatch):
+    plan = _plan()
+    measurements = _measurements()
+    baseline, subject = _run("baseline"), _run("subject")
+    validator = Mock(wraps=record_contracts._validator)
+    monkeypatch.setattr(record_contracts, "_validator", validator)
+    contracts.validate_measurements(
+        measurements, plan, baseline_run=baseline, subject_run=subject
+    )
+    checks = [call.args[0] for call in validator.call_args_list]
+    assert checks.count("run") == 2
+    assert checks.count("case_set") == 2
+    subject["records"][0]["output"] += " changed"
+    with pytest.raises(
+        contracts.JudgeMeasurementContractError, match="subject run does not match"
+    ):
+        contracts.validate_measurements(
+            measurements, plan, baseline_run=baseline, subject_run=subject
+        )
 
 
 def test_plan_rejects_duplicate_answer_binding_even_with_different_digests():

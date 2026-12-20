@@ -8,7 +8,7 @@ import hashlib
 import pytest
 
 from invarlock.judge_measurements import contracts as c
-from tests.judge_measurements.test_contracts import (
+from tests.judge_measurements.support import (
     _measurements,
     _plan,
     _replace_source,

@@ -5,6 +5,8 @@ import hashlib
 import json
 from copy import deepcopy
 from pathlib import Path
+from types import MappingProxyType
+from unittest.mock import Mock
 
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -12,6 +14,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from typer.testing import CliRunner
 
 from invarlock import captured_evidence_publication
+from invarlock.captured_contracts import load_payloads
+from invarlock.captured_normalization import normalize_captured_request
 from invarlock.cli import app
 from invarlock.evaluation_record_contracts import contracts
 from invarlock.evaluation_record_contracts.contracts import EvaluationRecordsError
@@ -47,6 +51,62 @@ def planned(run):
             key=lambda row: row["id"],
         ),
     }
+
+
+@pytest.mark.parametrize("operation", ["compare", "load"])
+def test_pinned_runs_check_both_schemas_and_case_sets_once_per_call(
+    monkeypatch, operation
+):
+    baseline, subject, policy = example_project("extraction")
+    policy["expected_case_set_digest"] = case_set_digest(planned(baseline))
+    if operation == "load":
+        pack = build_pack(baseline, subject, policy, Ed25519PrivateKey.generate())
+    validator = Mock(wraps=contracts._validator)
+    monkeypatch.setattr(contracts, "_validator", validator)
+    for _ in range(2):
+        validator.reset_mock()
+        if operation == "compare":
+            comparison_report = compare_runs(baseline, subject, policy)
+        else:
+            _, documents, _ = load_payloads(pack)
+            comparison_report = documents["report"]
+        assert comparison_report["decision"] == "pass"
+        checks = [call.args[0] for call in validator.call_args_list]
+        assert checks.count("run") == 2
+        assert checks.count("case_set") == 2
+
+
+def test_normalize_pinned_mappings_checks_planned_fields_again_after_mutation(tmp_path):
+    baseline, subject, policy = example_project("extraction")
+    policy["expected_case_set_digest"] = case_set_digest(planned(baseline))
+    path = materialize_captured_request(tmp_path, baseline, subject, policy)
+    request = json.loads(path.read_bytes())
+
+    def normalize():
+        return normalize_captured_request(
+            request,
+            baseline=MappingProxyType(baseline),
+            subject=MappingProxyType(subject),
+            policy=policy,
+        )
+
+    assert digest(normalize()) == captured_request_digest(baseline, subject, policy)
+    metadata = subject["records"][0]["metadata"]
+    metadata["changed"] = True
+    with pytest.raises(EvaluationRecordsError, match="invalid run"):
+        normalize()
+    metadata["changed"] = "yes"
+    with pytest.raises(EvaluationRecordsError, match="planned case set"):
+        normalize()
+
+
+def test_public_case_set_check_revalidates_the_entire_run_after_mutation():
+    run = example_project("extraction")[0]
+    pin = case_set_digest(planned(run))
+    validate_run_case_set(run, pin)
+    run["records"][0]["unexpected"] = True
+    with pytest.raises(EvaluationRecordsError, match="invalid run"):
+        validate_run_case_set(run, pin)
 
 
 def test_planned_pin_rejects_same_case_omitted_from_both_runs():
