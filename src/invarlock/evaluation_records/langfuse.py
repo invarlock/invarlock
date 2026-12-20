@@ -159,7 +159,7 @@ def _optional_text(value: Any, label: str) -> None:
         _text(value, label)
 
 
-def _evaluations(value: Any) -> dict[str, float]:
+def _evaluations(value: Any, *, collect_scores: bool = True) -> dict[str, float]:
     if not isinstance(value, list) or len(value) > MAX_RECORDS:
         raise EvaluationRecordsError("Langfuse evaluations require a bounded array")
     scores: dict[str, float] = {}
@@ -189,20 +189,20 @@ def _evaluations(value: Any) -> dict[str, float]:
         if kind == "CATEGORICAL" and isinstance(score, str):
             # Preserve categories in context, never invent a numeric mapping.
             continue
-        if kind == "BOOLEAN" and (
+        boolean = kind == "BOOLEAN" and (
             type(score) is bool or type(score) in (int, float) and score in (0, 1)
-        ):
-            scores[name] = float(score)
-        elif (
+        )
+        numeric = (
             kind in (None, "NUMERIC")
             and type(score) in (int, float)
             and math.isfinite(score)
-        ):
-            scores[name] = float(score)
-        else:
+        )
+        if not (boolean or numeric):
             raise EvaluationRecordsError(
                 "Langfuse evaluation value contradicts its declared data_type"
             )
+        if collect_scores:
+            scores[name] = float(score)
     return scores
 
 
@@ -234,7 +234,7 @@ def parse_langfuse_export(
     dataset_run_id = result.get("dataset_run_id")
     if dataset_run_id is not None and dataset_run_id != result["experiment_id"]:
         raise EvaluationRecordsError("Langfuse dataset run and experiment IDs differ")
-    _evaluations(result["run_evaluations"])
+    _evaluations(result["run_evaluations"], collect_scores=False)
     rows = result["item_results"]
     if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_RECORDS:
         raise EvaluationRecordsError(
