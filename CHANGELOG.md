@@ -137,6 +137,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- CLI help keeps all three commands visible and lists positional arguments
+  under their own heading across supported Typer installations.
+
 - Native receipt creation, verification and acceptance reject malformed
   verdict fields consistently. A successful receipt requires an explicit
   policy pass.

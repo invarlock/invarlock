@@ -5,10 +5,11 @@ from __future__ import annotations
 import shlex
 from pathlib import Path
 from textwrap import fill
+from typing import Any
 
-import click
+import typer
 from rich.console import Console
-from typer.core import TyperCommand, TyperGroup
+from typer.core import TyperArgument, TyperCommand, TyperGroup
 
 LOCAL_EXAMPLE = (
     "Try it offline with synthetic results in a new directory\n"
@@ -19,7 +20,7 @@ LOCAL_EXAMPLE = (
 
 
 def _workflow_help(
-    command: click.Command, ctx: click.Context, formatter: click.HelpFormatter
+    command: TyperCommand | TyperGroup, ctx: Any, formatter: Any
 ) -> None:
     """Keep whole option names, choices and environment variables at small widths."""
     command.format_usage(ctx, formatter)
@@ -42,7 +43,7 @@ def _workflow_help(
         )
     formatter.write("\n")
     groups: dict[str, list[tuple[str, str]]] = {}
-    if isinstance(command, click.Group):
+    if isinstance(command, TyperGroup):
         groups["Commands"] = [
             (name, command.commands[name].short_help or "")
             for name in command.list_commands(ctx)
@@ -51,23 +52,22 @@ def _workflow_help(
         record = param.get_help_record(ctx)
         if record:
             group = getattr(param, "rich_help_panel", None) or (
-                "Arguments" if isinstance(param, click.Argument) else "Options"
+                "Arguments" if isinstance(param, TyperArgument) else "Options"
             )
             groups.setdefault(group, []).append(record)
     for heading, rows in groups.items():
-        formatter.write("\n" + click.style(heading, bold=True) + "\n")
+        formatter.write("\n" + typer.style(heading, bold=True) + "\n")
         for flag, description in rows:
             label = "  " + flag
             if len(label) + 2 + len(description) <= width:
                 description = "  " + description
             else:
                 description = "\n" + paragraph(description, "    ")
-            formatter.write(click.style(label, fg="cyan") + description + "\n")
+            formatter.write(typer.style(label, fg="cyan") + description + "\n")
 
 
 class WorkflowCommand(TyperCommand):
-    def format_help(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
-        _workflow_help(self, ctx, formatter)
+    format_help = _workflow_help
 
 
 class CoreCommandGroup(TyperGroup):
@@ -76,8 +76,7 @@ class CoreCommandGroup(TyperGroup):
     def list_commands(self, ctx: object) -> list[str]:
         return ["evaluate", "verify", "report"]
 
-    def format_help(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
-        _workflow_help(self, ctx, formatter)
+    format_help = _workflow_help
 
 
 def terminal_value(value: object) -> str:
