@@ -17,6 +17,12 @@ def test_make_exposes_the_canonical_cpu_runtime_image_build() -> None:
     assert '--source-bundle "$(RUNTIME_SOURCE_BUNDLE)"' in block
     assert "--dockerfile runtime/Dockerfile" in block
     assert '--image "$(RUNTIME_IMAGE)"' in block
+    assert "RUNTIME_UNCOMPRESSED_DOCKER ?= 0" in data
+    assert (
+        "$(if $(filter 1,$(RUNTIME_UNCOMPRESSED_DOCKER)),--uncompressed-docker-export)"
+        in block
+    )
+    assert data.count("--uncompressed-docker-export") == 1
     assert '--build-arg "SOURCE_DATE_EPOCH=$(RUNTIME_SOURCE_DATE_EPOCH)"' in block
     assert '--statement "$(RUNTIME_BUILD_STATEMENT)"' in block
     assert "$(CONTAINER_ENGINE) build" not in block

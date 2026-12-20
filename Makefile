@@ -28,6 +28,7 @@ RUNTIME_SOURCE_COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null)
 RUNTIME_SOURCE_BUNDLE ?=
 RUNTIME_SOURCE_BUNDLE_SHA256 ?=
 RUNTIME_BUILD_STATEMENT ?=
+RUNTIME_UNCOMPRESSED_DOCKER ?= 0
 SOURCE_BUNDLE_OUTPUT ?=
 QUALIFICATION_DEVICE ?=
 SECURITY_ARTIFACT_DIR ?= artifacts/supply-chain
@@ -80,6 +81,7 @@ RELEASE_EXAMPLE_COVERAGE_FILES := \
 
 .PHONY: help install dev-install lock-sync test test-fast test-parallel test-integration runtime-test
 .PHONY: coverage coverage-runtime coverage-qualification coverage-release coverage-examples coverage-maintenance coverage-enforce coverage-enforce-parallel
+.PHONY: coverage-examples-summary coverage-examples-thresholds
 .PHONY: coverage-report coverage-core-report coverage-runtime-report coverage-qualification-report coverage-release-report coverage-examples-report coverage-maintenance-report coverage-linux-check
 .PHONY: $(addprefix coverage-collect-,$(COVERAGE_SHARDS)) verify-checks
 .PHONY: compatibility-test trust-smoke example-evidence-handoff example-acceptance-handoff example-quickstart example-hf-transformers example-hf-vision-text example-peft-lora
@@ -265,16 +267,20 @@ coverage-examples:  ## Enforce branch-aware coverage for example launchers
 		--cov-report=xml:reports/examples-cov.xml
 	$(MAKE) coverage-examples-report
 
-coverage-examples-report:  ## Enforce retained examples coverage measurements
+# Examples share read-only inputs. Run the full summary, scoped thresholds and
+# evaluator checks independently within the report job's existing make limit.
+coverage-examples-report: coverage-examples-summary coverage-examples-thresholds evaluator-qualification  ## Enforce retained examples coverage measurements
+
+coverage-examples-summary:
 	COVERAGE_FILE=$(COVERAGE_EXAMPLES_FILE) $(PYTHON) -m coverage report --rcfile=scripts/examples.coveragerc --include='examples/*' --fail-under=0
 	COVERAGE_FILE=$(COVERAGE_EXAMPLES_FILE) $(PYTHON) -m coverage xml --rcfile=scripts/examples.coveragerc --include='examples/*' -o reports/examples-cov.xml --fail-under=0
+
+coverage-examples-thresholds:
 	@exemptions="$$(grep -Ev '^(#|$$)' examples/coverage-exemptions.txt | paste -sd, -)"; \
 		test -n "$$exemptions"; \
 		COVERAGE_FILE=$(COVERAGE_EXAMPLES_FILE) $(PYTHON) -m coverage report \
 			--include='examples/*' --omit="$$exemptions" --fail-under=95
 	COVERAGE_FILE=$(COVERAGE_EXAMPLES_FILE) $(PYTHON) scripts/ci/coverage_files.py --rcfile=pyproject.toml --fail-under=95 --group=examples $(RELEASE_EXAMPLE_COVERAGE_FILES)
-	PYTHONPATH=src $(PYTHON) examples/evaluator-qualification/matrix.py verify
-	PYTHONPATH=src $(PYTHON) examples/evaluator-qualification/matrix.py verify-replayable
 
 coverage-maintenance:  ## Measure maintained repository checks and security tooling
 	COVERAGE_FILE=$(COVERAGE_MAINTENANCE_FILE) $(PYTHON) -m coverage erase
@@ -329,8 +335,8 @@ $(addprefix coverage-collect-,$(COVERAGE_SHARDS)): coverage-collect-%: coverage-
 coverage-report: coverage-linux-check  ## Combine all successful shards and enforce unchanged coverage requirements
 	$(PYTHON) scripts/ci/coverage_runner.py combine "$(COVERAGE_ARTIFACT_DIR)" --output "$(COVERAGE_COMBINED_FILE)"
 	$(MAKE) $(if $(filter output-sync,$(.FEATURES)),-j $(COVERAGE_TARGET_JOBS) --output-sync=target) \
-		coverage-core-report coverage-runtime-report coverage-qualification-report \
-		coverage-release-report coverage-examples-report coverage-maintenance-report \
+		coverage-core-report coverage-examples-report coverage-runtime-report \
+		coverage-maintenance-report coverage-qualification-report coverage-release-report \
 		COVERAGE_CORE_FILE="$(COVERAGE_COMBINED_FILE)" COVERAGE_RUNTIME_FILE="$(COVERAGE_COMBINED_FILE)" \
 		COVERAGE_QUALIFICATION_FILE="$(COVERAGE_COMBINED_FILE)" COVERAGE_RELEASE_FILE="$(COVERAGE_COMBINED_FILE)" \
 		COVERAGE_EXAMPLES_FILE="$(COVERAGE_COMBINED_FILE)" COVERAGE_MAINTENANCE_FILE="$(COVERAGE_COMBINED_FILE)"
@@ -776,6 +782,7 @@ runtime-image:  ## Build the canonical Hugging Face runtime image
 		--container-engine "$(CONTAINER_ENGINE)" \
 		--dockerfile runtime/Dockerfile \
 		--image "$(RUNTIME_IMAGE)" \
+		$(if $(filter 1,$(RUNTIME_UNCOMPRESSED_DOCKER)),--uncompressed-docker-export) \
 		--build-arg "SOURCE_DATE_EPOCH=$(RUNTIME_SOURCE_DATE_EPOCH)" $(if $(strip $(RUNTIME_BUILD_STATEMENT)),--statement "$(RUNTIME_BUILD_STATEMENT)")
 
 runtime-image-podman: CONTAINER_ENGINE=podman

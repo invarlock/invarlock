@@ -258,12 +258,17 @@ def _built_image_identity(path: Path) -> str:
     return image
 
 
-def _deterministic_build_options(engine: str) -> tuple[str, ...]:
+def _deterministic_build_options(
+    engine: str, *, uncompressed_export: bool = False
+) -> tuple[str, ...]:
     """Disable BuildKit metadata whose timestamp changes the image identity."""
 
-    if Path(engine).name == "docker":
-        return ("--provenance=false",)
-    return ()
+    if Path(engine).name != "docker":
+        return ()
+    options = ["--provenance=false"]
+    if uncompressed_export:
+        options.append("--output=type=image,compression=uncompressed")
+    return tuple(options)
 
 
 def _write_build_statement(path: Path, payload: dict[str, object]) -> None:
@@ -318,6 +323,11 @@ def build(argv: list[str] | None = None) -> int:
     parser.add_argument("--source-bundle", type=Path, required=True)
     parser.add_argument("--source-bundle-sha256", required=True)
     parser.add_argument("--container-engine", default="docker")
+    parser.add_argument(
+        "--uncompressed-docker-export",
+        action="store_true",
+        help="Skip Docker layer compression for local smoke images. Ignored by Podman.",
+    )
     parser.add_argument("--dockerfile", required=True)
     parser.add_argument("--image", required=True)
     parser.add_argument("--platform")
@@ -389,7 +399,9 @@ def build(argv: list[str] | None = None) -> int:
         command = [
             engine,
             "build",
-            *_deterministic_build_options(engine),
+            *_deterministic_build_options(
+                engine, uncompressed_export=arguments.uncompressed_docker_export
+            ),
             "--iidfile",
             str(image_identity),
         ]

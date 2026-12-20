@@ -292,33 +292,41 @@ def test_build_consumes_the_authenticated_archive_not_the_dirty_checkout(
     }
 
 
-def test_docker_build_disables_nondeterministic_default_provenance(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("engine", "uncompressed", "options"),
+    [
+        ("docker", False, ["--provenance=false"]),
+        (
+            "docker",
+            True,
+            ["--provenance=false", "--output=type=image,compression=uncompressed"],
+        ),
+        ("podman", False, []),
+        ("podman", True, []),
+    ],
+)
+def test_authenticated_build_uses_only_the_selected_engine_options(
+    harness: BuildHarness, engine: str, uncompressed: bool, options: list[str]
 ) -> None:
-    repository, commit = _repository(tmp_path)
-    bundle, digest = _bundle(tmp_path, repository, commit, "source.tar")
-    engine = _fake_engine(tmp_path, "docker")
-
-    command = _command(
-        repository=repository,
-        commit=commit,
-        bundle=bundle,
-        digest=digest,
-        engine=engine,
+    command = harness.command()
+    command[command.index("--container-engine") + 1] = str(
+        _fake_engine(harness.root, engine)
     )
+    if uncompressed:
+        command.append("--uncompressed-docker-export")
     command.extend(("--platform", "linux/amd64"))
-    completed = subprocess.run(
-        command,
-        check=False,
-        capture_output=True,
-        text=True,
-        env=_environment(tmp_path, commit=commit, digest=digest),
-    )
+    completed = harness.run(command)
 
     assert completed.returncode == 0, completed.stderr
-    arguments = json.loads((tmp_path / "arguments.json").read_text(encoding="utf-8"))
-    assert arguments[:3] == ["build", "--provenance=false", "--iidfile"]
+    arguments, inspection = [
+        json.loads(line)
+        for line in (harness.root / "container-engine-calls.jsonl")
+        .read_text()
+        .splitlines()
+    ]
+    assert arguments[: arguments.index("--iidfile")] == ["build", *options]
     assert arguments[arguments.index("--platform") + 1] == "linux/amd64"
+    assert inspection == ["image", "inspect", "candidate:local"]
 
 
 def test_containerd_manifest_identity_is_bound_to_the_recorded_config_digest(

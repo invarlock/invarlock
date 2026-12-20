@@ -95,11 +95,13 @@ def _combine_at(root: Path, data_file: Path) -> None:
 def _arguments(
     domain: str, kind: str = "report", *, per_file: bool = False
 ) -> list[str]:
-    target = (
-        "coverage-check-files"
-        if domain == "core" and per_file
-        else f"coverage-{domain}-report"
-    )
+    target = f"coverage-{domain}-report"
+    if domain == "core" and per_file:
+        target = "coverage-check-files"
+    elif domain == "examples":
+        target = (
+            "coverage-examples-thresholds" if per_file else "coverage-examples-summary"
+        )
     block = MAKE.target(target).text.replace("\\\n", " ")
     if per_file:
         # Keep the actual recipe's config and threshold. Select the fixture file only.
@@ -222,7 +224,7 @@ def test_example_threshold_cannot_be_diluted_by_other_domains(corpus: Path) -> N
             ),
         },
     )
-    block = MAKE.target("coverage-examples-report").text.replace("\\\n", " ")
+    block = MAKE.target("coverage-examples-thresholds").text.replace("\\\n", " ")
     command = next(
         command
         for command in re.findall(r"-m coverage report ([^\n]+)", block)

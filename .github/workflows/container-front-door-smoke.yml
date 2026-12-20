@@ -36,7 +36,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$CONTAINER_ENGINE" == podman ]]; then
+          if [[ "$CONTAINER_ENGINE" == podman ]] && ! command -v podman >/dev/null; then
             sudo apt-get update
             sudo apt-get install --yes podman
           fi
@@ -80,6 +80,9 @@ jobs:
 
       - name: Build runtime image and install test dependencies
         shell: bash
+        env:
+          # The smoke image stays on this runner. Skip Docker's layer compression.
+          RUNTIME_UNCOMPRESSED_DOCKER: ${{ matrix.engine == 'docker' && '1' || '0' }}
         run: |
           set -euo pipefail
           # The image only reads the authenticated source bundle. Join both
@@ -88,7 +91,11 @@ jobs:
           image_pid=$!
           (
             python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-            uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py312.txt
+            # The host creates CPU checkpoints using the same pinned stack as the runtime.
+            python scripts/ci/parity.py --tools requirements/workflows/ci-hf-py312.txt > "$RUNNER_TEMP/container-tools.txt"
+            uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config \
+              --torch-backend cpu --find-links runtime/wheels \
+              -r requirements/workflows/runtime-image-py312.txt -r "$RUNNER_TEMP/container-tools.txt"
           ) &
           install_pid=$!
           status=0

@@ -223,8 +223,16 @@ def test_container_front_door_authenticates_its_runtime_source_bundle() -> None:
         < steps.index(_step(steps, "Install candidate wheel"))
     )
     assert "make runtime-image" in prepare["run"]
+    assert prepare["env"]["RUNTIME_UNCOMPRESSED_DOCKER"] == (
+        "${{ matrix.engine == 'docker' && '1' || '0' }}"
+    )
     assert "--require-hashes" in prepare["run"]
-    assert "ci-hf-py312.txt" in prepare["run"]
+    assert "--tools requirements/workflows/ci-hf-py312.txt" in prepare["run"]
+    assert "--torch-backend cpu" in prepare["run"]
+    assert (
+        '-r requirements/workflows/runtime-image-py312.txt -r "$RUNNER_TEMP/container-tools.txt"'
+        in prepare["run"]
+    )
     assert (
         "python scripts/security/build_hardened_accelerate_wheel.py bootstrap"
         in prepare["run"]
@@ -234,7 +242,7 @@ def test_container_front_door_authenticates_its_runtime_source_bundle() -> None:
     assert "test_container_front_door_journey.py" in journey
 
 
-@pytest.mark.parametrize("failure", ["", "make", "python", "uv"])
+@pytest.mark.parametrize("failure", ["", "make", "python", "tools", "uv"])
 def test_container_build_and_install_both_gate_the_journey(tmp_path, failure):
     steps = _load(WORKFLOWS / "container-front-door-smoke.yml")["jobs"]["engine-smoke"][
         "steps"
@@ -249,12 +257,17 @@ def test_container_build_and_install_both_gate_the_journey(tmp_path, failure):
             f"for i in {{1..100}}; do [[ -f {other}.started ]] && break; sleep 0.01; done\n"
             f"[[ -f {other}.started ]] || exit 11\n"
             f"touch {command}.done\n"
+            f'[[ "$1" != scripts/ci/parity.py ]] || exit {7 if failure == "tools" else 0}\n'
             f"exit {7 if failure == command else 0}\n"
         )
         path.chmod(0o755)
     outcome = subprocess.run(
         ["bash", "-c", script],
-        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+            "RUNNER_TEMP": str(tmp_path),
+        },
         cwd=tmp_path,
         timeout=10,
         check=False,
@@ -262,7 +275,7 @@ def test_container_build_and_install_both_gate_the_journey(tmp_path, failure):
     assert outcome.returncode == (7 if failure else 0)
     assert (tmp_path / "make.done").exists()
     assert (tmp_path / "python.done").exists()
-    assert (tmp_path / "uv.done").exists() == (failure != "python")
+    assert (tmp_path / "uv.done").exists() == (failure not in {"python", "tools"})
 
 
 def test_release_install_dependency_closure_is_hash_pinned_and_refreshable() -> None:
