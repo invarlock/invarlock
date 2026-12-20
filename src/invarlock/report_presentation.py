@@ -504,7 +504,10 @@ def _record_link(source: str) -> str:
     return f'<a href="{escape(file)}">{escape(source)}</a>'
 
 
-def _metric_identifier_details(view: ReportView) -> tuple[tuple[str, Any], ...]:
+def _evidence_sections(
+    view: ReportView, *, include_details: bool
+) -> Iterator[tuple[str, Any]]:
+    """Always retain raw identifiers when display names differ."""
     identifiers = [
         {
             "result": index,
@@ -516,9 +519,11 @@ def _metric_identifier_details(view: ReportView) -> tuple[tuple[str, Any], ...]:
         for index, metric in enumerate(view.metrics, 1)
         if metric.display_name != metric.name or metric.display_scope != metric.scope
     ]
-    return (
-        (("Recorded metric and scope identifiers", identifiers),) if identifiers else ()
-    )
+    if identifiers:
+        yield "Recorded metric and scope identifiers", identifiers
+    if include_details:
+        yield from view.details
+        yield "Exact comparison data", view.technical
 
 
 @dataclass(frozen=True)
@@ -1103,6 +1108,12 @@ class _ComparisonContext:
     matching: tuple[tuple[str, str], ...]
     additional: tuple[tuple[str, str], ...]
 
+    def field_sections(self) -> Iterator[tuple[str, str, tuple[tuple[str, str], ...]]]:
+        if self.matching:
+            yield "Matching displayed fields", _MATCHING_CONTEXT_NOTE, self.matching
+        if self.additional:
+            yield "Additional fields", "", self.additional
+
 
 def _comparison_view(view: ReportView) -> _ComparisonContext:
     """Align unambiguous sides and compare displayed text, not hidden full values."""
@@ -1223,15 +1234,10 @@ def _comparison_context(view: ReportView) -> str:
             parts.append(
                 f'<details class="shared-context"><summary>Additional recorded context ({len(context.matching) + len(context.additional)})</summary><div class="detail-content">'
             )
-        for label, entries in (
-            ("Matching displayed fields", context.matching),
-            ("Additional fields", context.additional),
-        ):
-            if not entries:
-                continue
+        for label, note, entries in context.field_sections():
             parts.append(f'<h3 class="context-heading">{label}</h3>')
-            if label == "Matching displayed fields":
-                parts.append('<p class="scope">' + _MATCHING_CONTEXT_NOTE + "</p>")
+            if note:
+                parts.append(f'<p class="scope">{note}</p>')
             parts.append('<dl class="context-list">')
             parts.extend(
                 f"<dt>{escape(name)}</dt><dd>{escape(value)}</dd>"
@@ -2429,11 +2435,7 @@ def _evidence_details(view: ReportView, labels: dict[str, str]) -> str:
         parts.append("</dl></div></details>")
     if view.technical_note:
         parts.append(f'<p class="scope">{e(view.technical_note)}</p>')
-    for heading, data in (
-        *_metric_identifier_details(view),
-        *view.details,
-        ("Exact comparison data", view.technical),
-    ):
+    for heading, data in _evidence_sections(view, include_details=True):
         parts.append(
             f'<details class="evidence-detail"><summary>{e(heading)}</summary><div class="detail-content">{_detail_content(data)}</div></details>'
         )
@@ -2602,15 +2604,11 @@ def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
                 f"- **Baseline:** {clean(baseline)}",
                 f"- **Candidate:** {clean(subject)}",
             ]
-        for heading, entries in (
-            ("Matching displayed fields", context.matching),
-            ("Additional fields", context.additional),
-        ):
-            if entries:
-                lines += ["", "### " + heading, ""]
-                if heading == "Matching displayed fields":
-                    lines += [_MATCHING_CONTEXT_NOTE, ""]
-                lines.extend(f"- **{clean(k)}:** {clean(v)}" for k, v in entries)
+        for heading, note, entries in context.field_sections():
+            lines += ["", "### " + heading, ""]
+            if note:
+                lines += [note, ""]
+            lines.extend(f"- **{clean(k)}:** {clean(v)}" for k, v in entries)
         if view.changes:
             lines += ["", "### Recorded changes", ""]
             lines.extend(f"- {clean(change)}" for change in view.changes)
@@ -2683,12 +2681,9 @@ def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
         lines.extend(f"- {clean(n)}" for n in metric.notes)
     lines += ["", "## Evidence identities", ""]
     lines.extend(f"- **{clean(k)}:** {clean(v)}" for k, v in view.identity)
-    details = _metric_identifier_details(view)
-    if include_details:
-        if view.technical_note:
-            lines.extend(["", clean(view.technical_note)])
-        details += (*view.details, ("Exact comparison data", view.technical))
-    for heading, data in details:
+    if include_details and view.technical_note:
+        lines.extend(["", clean(view.technical_note)])
+    for heading, data in _evidence_sections(view, include_details=include_details):
         lines += [
             "",
             f"## {clean(heading)}",
