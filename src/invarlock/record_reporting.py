@@ -353,71 +353,63 @@ def _captured_context(
 ]:
     subjects = []
     context = [("Evaluation mode", "Captured evaluator outputs")]
+    services: list[dict[str, Any]] = []
     service_details: list[tuple[str, Any]] = []
     model_keys = []
     model_identities: list[dict[str, str] | None] = []
-    messages = [
-        _effective_messages(inputs[side]["records"]) for side in ("baseline", "subject")
-    ]
+    sides = ("baseline", "subject")
+    messages = [_effective_messages(inputs[side]["records"]) for side in sides]
     message_source = "effective_messages"
     if not messages[0] or not messages[1] or messages[0].keys() != messages[1].keys():
         requests = [
             _effective_messages(inputs[side]["records"], "http_request")
-            for side in ("baseline", "subject")
+            for side in sides
         ]
         if requests[0] and requests[1] and requests[0].keys() == requests[1].keys():
             messages = requests
             message_source = "http_request"
-    for side in ("baseline", "subject"):
+    for side, indexed in zip(sides, messages, strict=True):
         run = inputs[side]
         records = run["records"]
-        fields = {
-            key: _common_context(records, key)
-            for key in ("model_key", "model_id", "model_revision", "role")
-        }
-        recorded_model = (
-            None
-            if run.get("service_identity") is not None
-            else _recorded_model_identity(run, records)
-        )
-        model_identities.append(recorded_model)
-        model_keys.append(fields["model_key"][0])
-        indexed = messages[0 if side == "baseline" else 1]
         label = side.title()
-        identity = (
-            "Recorded model ID: " + fields["model_id"][1]
-            if fields["model_id"][0] is not None
-            else "Recorded model ID: " + _short_context(recorded_model["id"])
-            if recorded_model is not None
-            else "Recorded model key: " + fields["model_key"][1]
-            if fields["model_key"][0] is not None
-            else "Recorded run: " + _short_context(str(run["run_id"]), 128)
-        )
         service = run.get("service_identity")
-        if service is not None:
-            model_label = (
-                "Observed model" if service["observed_model"] else "Requested model"
-            )
+        recorded_model = None
+        if service is None:
+            recorded_model = _recorded_model_identity(run, records)
+            model_identities.append(recorded_model)
+            model_key, key_label = _common_context(records, "model_key")
+            model_keys.append(model_key)
+            model_id, id_label = _common_context(records, "model_id")
             identity = (
-                model_label
-                + ": "
-                + _short_context(
-                    service["observed_model"] or service["requested_model"]
-                )
+                "Recorded model ID: " + id_label
+                if model_id is not None
+                else "Recorded model ID: " + _short_context(recorded_model["id"])
+                if recorded_model is not None
+                else "Recorded model key: " + key_label
+                if model_key is not None
+                else "Recorded run: " + _short_context(str(run["run_id"]), 128)
             )
-            identity += " · Deployment: " + _short_context(service["deployment"])
+        else:
+            services.append(service)
+            requested = _short_context(service["requested_model"])
+            observed = _short_context(service["observed_model"] or "")
+            deployment = _short_context(service["deployment"])
+            identity = (
+                "Observed model: " + observed
+                if observed
+                else "Requested model: " + requested
+            )
+            identity += " · Deployment: " + deployment
+            harness = service["harness"]
             window = service["observation_window"]
             context.extend(
                 (label + " " + key, value)
                 for key, value in (
                     ("provider", _short_context(service["provider"])),
                     ("service", _short_context(service["service"])),
-                    ("deployment", _short_context(service["deployment"])),
-                    ("requested model", _short_context(service["requested_model"])),
-                    (
-                        "observed model",
-                        _short_context(service["observed_model"] or "Not exposed"),
-                    ),
+                    ("deployment", deployment),
+                    ("requested model", requested),
+                    ("observed model", observed or "Not exposed"),
                     (
                         "exposed revision",
                         _short_context(service["exposed_revision"] or "Not exposed"),
@@ -432,9 +424,7 @@ def _captured_context(
                     ),
                     (
                         "service harness",
-                        _short_context(
-                            f"{service['harness']['name']} {service['harness']['version']}"
-                        ),
+                        _short_context(f"{harness['name']} {harness['version']}"),
                     ),
                 )
             )
@@ -458,9 +448,9 @@ def _captured_context(
                 label + " model revision",
                 _short_context(recorded_model["revision"])
                 if recorded_model is not None
-                else fields["model_revision"][1],
+                else _common_context(records, "model_revision")[1],
             ),
-            (label + " capture role", fields["role"][1]),
+            (label + " capture role", _common_context(records, "role")[1]),
             (
                 label + " workflow",
                 _common_context(records, "workflow", "metadata")[1],
@@ -482,8 +472,7 @@ def _captured_context(
         )
         if service is not None:
             source_is_harness = isinstance(source, dict) and all(
-                source.get(key) == service["harness"][key]
-                for key in ("name", "version")
+                source.get(key) == harness[key] for key in ("name", "version")
             )
             recorded_context = tuple(
                 (key, value)
@@ -492,18 +481,15 @@ def _captured_context(
                 and not (key == label + " evaluator" and source_is_harness)
             )
         context.extend(recorded_context)
-    services = [
-        inputs[side].get("service_identity") for side in ("baseline", "subject")
-    ]
-    if any(service is not None for service in services):
+    if services:
         context.append(
             (
                 "Measurement scope",
                 "Verification checks retained observations; it does not remeasure the service.",
             )
         )
-        if all(service is not None for service in services):
-            left, right = (cast(dict[str, Any], service) for service in services)
+        if len(services) == 2:
+            left, right = services
             changed = [
                 key.replace("_", " ")
                 for key in (
