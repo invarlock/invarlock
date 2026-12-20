@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Iterator
+from functools import partial
 from typing import TYPE_CHECKING
 
 from invarlock import report_links as links
@@ -16,6 +17,9 @@ if TYPE_CHECKING:
     from invarlock.report_distributions import Distribution
     from invarlock.report_insights import Case, CaseReview
     from invarlock.report_presentation import MetricView, ReportView
+
+
+_Filters = dict[str, tuple[int, ...]]
 
 
 def interactive(view: ReportView, metric: MetricView) -> bool:
@@ -316,7 +320,7 @@ def _cases(
     view: ReportView,
     metric: MetricView,
     index: int,
-    filters: dict[str, tuple[int, ...]],
+    filters: _Filters,
 ) -> str:
     runs = view.captured_runs
     from invarlock.report_presentation import escape, visible_controls
@@ -480,6 +484,89 @@ def _comparisons_html(view: ReportView) -> list[str]:
     return parts
 
 
+def _case_notes_html(cases: CaseReview, index: int, filters: _Filters) -> list[str]:
+    from invarlock.report_presentation import escape as e
+
+    jump = partial(links.jump, index, filters)
+    parts = []
+    for j, transition in enumerate(cases.transitions):
+        parts.append(
+            f"<p>{e(transition)}{jump(links.REPEATED if j == 0 else links.TRANSITION)}</p>"
+        )
+    ratings = cases.judge_consistency
+    separate = ratings.notes() if ratings else ()
+    for note in cases.notes:
+        if note in separate:
+            continue
+        target = links.note_target(cases, note)
+        link = jump(target)
+        if target == "Latency · regressions":
+            link += jump(links.SLOWER, "Inspect slower losses")
+        parts.append(f"<p>{e(note)}{link}</p>")
+    if separate:
+        parts.append('<h4>Judge consistency</h4><dl class="judge-consistency">')
+        for note in separate:
+            title, _, detail = note.partition(" · ")
+            link = jump(links.note_target(cases, note))
+            parts.append(f"<div><dt>{e(title)}</dt><dd>{e(detail)}{link}</dd></div>")
+        parts.append("</dl>")
+    if cases.scores:
+        parts.append(_plot("Score", cases.scores))
+    if cases.concentrations:
+        parts.append("<p><strong>Concentrations of regressions</strong></p><ul>")
+        for group, label in zip(cases.concentrations, cases.findings, strict=True):
+            link = jump(group.label + " · losses", "Inspect losses")
+            parts.append(f"<li>{e(label)}{link}</li>")
+        parts.append(f'</ul><p class="scope">{_GROUP_SCOPE}</p>')
+    return parts
+
+
+def _metric_html(
+    view: ReportView,
+    metric: MetricView,
+    index: int,
+    filters: _Filters,
+    *,
+    show_quality: bool,
+) -> list[str]:
+    from invarlock.report_presentation import escape as e
+
+    cases = metric.cases
+    parts = []
+    if len(view.metrics) > 1 or not cases or interactive(view, metric):
+        parts.append(f"<h3>{e(_label(metric))}</h3>")
+
+    jump = partial(links.jump, index, filters)
+    missing = jump(links.MISSING, "Inspect missing")
+    if cases:
+        parts.append(
+            f"<p><strong>{e(_counts(metric))}</strong>{jump(links.LOSSES, 'Inspect losses')}{missing}</p>"
+        )
+        if (view.handoff_links or len(view.metrics) > 1) and cases.highlight:
+            target = links.note_target(cases, cases.highlight)
+            parts.append(f"<p>{e(cases.highlight)}{jump(target)}</p>")
+        parts.extend(_case_notes_html(cases, index, filters))
+    if metric.guidance:
+        parts.append(
+            f"<p><strong>Evidence needed</strong> {e(' '.join(metric.guidance))}{missing}</p>"
+        )
+    if not cases:
+        return parts
+
+    if cases.action:
+        parts.append(
+            f'<p class="inspect"><strong>Investigate</strong> {e(cases.action)}{links.action_link(view, cases.action, index)}</p>'
+        )
+    parts.append(_picks(cases, index))
+    if cases.shortlist:
+        parts.append(jump(links.SHORTLIST, "Inspect suggested cases"))
+    parts.append(_cases(cases, view, metric, index, filters))
+    if show_quality:
+        parts.append(links.scatter(view, cases))
+        parts.append(jump(links.OUTLIERS, "Inspect extreme changes"))
+    return parts
+
+
 def html(view: ReportView) -> str:
     from invarlock.report_presentation import escape as e
 
@@ -512,19 +599,9 @@ def html(view: ReportView) -> str:
     for index, m in enumerate(view.metrics, 1):
         if not (m.cases or m.guidance):
             continue
-        if len(view.metrics) > 1 or not m.cases or interactive(view, m):
-            parts.append(f"<h3>{e(_label(m))}</h3>")
+        filters = links.filters(m.cases, view) if m.cases else {}
         if m.cases:
-            filters = links.filters(m.cases, view)
-
-            def jump(
-                name: str,
-                caption: str = "Inspect cases",
-                i: int = index,
-                options: dict[str, tuple[int, ...]] = filters,
-            ) -> str:
-                return links.jump(i, options, name, caption)
-
+            jump = partial(links.jump, index, filters)
             for r in view.resources:
                 if r.issues and r.name not in resource_links:
                     if link := jump(
@@ -532,65 +609,9 @@ def html(view: ReportView) -> str:
                     ):
                         resource_links[r.name] = link
             timing_link = timing_link or jump(links.SLOW, "Inspect slower cases")
-            parts.append(
-                f"<p><strong>{e(_counts(m))}</strong>{jump(links.LOSSES, 'Inspect losses')}{jump(links.MISSING, 'Inspect missing')}</p>"
-            )
-            if (view.handoff_links or len(view.metrics) > 1) and m.cases.highlight:
-                parts.append(
-                    f"<p>{e(m.cases.highlight)}{jump(links.note_target(m.cases, m.cases.highlight))}</p>"
-                )
-            for j, transition in enumerate(m.cases.transitions):
-                parts.append(
-                    f"<p>{e(transition)}{jump(links.REPEATED if j == 0 else links.TRANSITION)}</p>"
-                )
-            ratings = m.cases.judge_consistency
-            separate = ratings.notes() if ratings else ()
-            for note in m.cases.notes:
-                if note in separate:
-                    continue
-                target = links.note_target(m.cases, note)
-                link = jump(target)
-                if target == "Latency · regressions":
-                    link += jump(links.SLOWER, "Inspect slower losses")
-                parts.append(f"<p>{e(note)}{link}</p>")
-            if separate:
-                parts.append('<h4>Judge consistency</h4><dl class="judge-consistency">')
-                for note in separate:
-                    title, _, detail = note.partition(" · ")
-                    link = jump(links.note_target(m.cases, note))
-                    parts.append(
-                        f"<div><dt>{e(title)}</dt><dd>{e(detail)}{link}</dd></div>"
-                    )
-                parts.append("</dl>")
-            if m.cases.scores:
-                parts.append(_plot("Score", m.cases.scores))
-            if m.cases.patterns:
-                parts.append(
-                    "<p><strong>Concentrations of regressions</strong></p><ul>"
-                )
-                for group, label in zip(
-                    m.cases.concentrations, m.cases.findings, strict=True
-                ):
-                    link = jump(group.label + " · losses", "Inspect losses")
-                    parts.append(f"<li>{e(label)}{link}</li>")
-                parts.append(f'</ul><p class="scope">{_GROUP_SCOPE}</p>')
-        if m.guidance:
-            missing_link = jump(links.MISSING, "Inspect missing") if m.cases else ""
-            parts.append(
-                f"<p><strong>Evidence needed</strong> {e(' '.join(m.guidance))}{missing_link}</p>"
-            )
-        if m.cases:
-            if m.cases.action:
-                parts.append(
-                    f'<p class="inspect"><strong>Investigate</strong> {e(m.cases.action)}{links.action_link(view, m.cases.action, index)}</p>'
-                )
-            parts.append(_picks(m.cases, index))
-            if m.cases.shortlist:
-                parts.append(jump(links.SHORTLIST, "Inspect suggested cases"))
-            parts.append(_cases(m.cases, view, m, index, filters))
-            if id(m) in quality:
-                parts.append(links.scatter(view, m.cases))
-                parts.append(jump(links.OUTLIERS, "Inspect extreme changes"))
+        parts.extend(
+            _metric_html(view, m, index, filters, show_quality=id(m) in quality)
+        )
     parts.extend(_resource_html(view, resource_links, timing_link))
     return "".join(parts) + "</section>"
 
