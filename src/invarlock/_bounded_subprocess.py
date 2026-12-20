@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import selectors
+import signal
 import subprocess
 import time
 from collections.abc import Callable
@@ -11,6 +12,19 @@ from contextlib import ExitStack
 from typing import BinaryIO, cast
 
 _IO_CHUNK_BYTES = 64 * 1024
+
+
+def kill_process_group(process: subprocess.Popen[bytes]) -> None:
+    """Stop all remaining children and reap the group leader."""
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    try:
+        process.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=2)
 
 
 def close_selector_stream(

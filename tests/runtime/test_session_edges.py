@@ -19,6 +19,7 @@ from invarlock.core.runtime_provider import (
     RuntimeExecutionSettings,
     evaluation_input_parts_sha256,
 )
+from invarlock.runtime_providers import _pinned_file
 from invarlock.runtime_providers import llama_cpp_session as session
 from tests._support_prompt import text_parts
 
@@ -29,9 +30,9 @@ def test_hash_descriptor_rejects_truncation_and_growth(tmp_path: Path) -> None:
     descriptor = os.open(candidate, os.O_RDONLY)
     try:
         with pytest.raises(session.LlamaCppExecutionError, match="changed"):
-            session._hash_descriptor(descriptor, 4)  # noqa: SLF001
+            session._PinnedFile._hash_descriptor(descriptor, 4)  # noqa: SLF001
         with pytest.raises(session.LlamaCppExecutionError, match="grew"):
-            session._hash_descriptor(descriptor, 2)  # noqa: SLF001
+            session._PinnedFile._hash_descriptor(descriptor, 2)  # noqa: SLF001
     finally:
         os.close(descriptor)
 
@@ -116,8 +117,8 @@ def test_pinned_file_fd_path_and_digest_drift_fail_closed(
 
         candidate.write_bytes(b"two")
         monkeypatch.setattr(
-            session,
-            "_stat_identity",
+            _pinned_file,
+            "stat_identity",
             lambda value: (value.st_dev, value.st_ino, value.st_size),
         )
         with pytest.raises(session.LlamaCppExecutionError, match="digest changed"):
@@ -701,7 +702,7 @@ def test_pinned_file_cleanup_keeps_ownership_on_failures(
             patch.setattr(os, "open", open_tracked)
             patch.setattr(os, "close", close_checked)
             if failure == "hash_interrupt":
-                patch.setattr(session, "_hash_descriptor", interrupt_hash)
+                patch.setattr(session._PinnedFile, "_hash_descriptor", interrupt_hash)
             expected = KeyboardInterrupt if failure == "hash_interrupt" else OSError
             with pytest.raises(expected):
                 pinned = session._PinnedFile.open(

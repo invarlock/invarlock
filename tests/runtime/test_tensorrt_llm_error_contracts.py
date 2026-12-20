@@ -18,6 +18,7 @@ from invarlock.core.runtime_provider import (
     RuntimeExecutionSettings,
     evaluation_input_parts_sha256,
 )
+from invarlock.runtime_providers import _pinned_file
 from invarlock.runtime_providers import _tensorrt_llm_execution as execution
 from invarlock.runtime_providers import _tensorrt_llm_inspection as inspection
 from invarlock.runtime_providers import tensorrt_llm_runner as runner
@@ -203,7 +204,9 @@ def test_pinned_file_rejects_untrusted_parent_and_open_race(
         )
 
     monkeypatch.setattr(execution.os, "open", real_open)
-    monkeypatch.setattr(execution, "_parent_entry_is_protected", lambda *_args: False)
+    monkeypatch.setattr(
+        _pinned_file, "_parent_entry_is_protected", lambda *_args: False
+    )
     with pytest.raises(execution.TensorRTLLMExecutionError, match="writable parent"):
         execution._PinnedFile.open(  # noqa: SLF001
             candidate,
@@ -229,7 +232,7 @@ def test_pinned_file_rejects_untrusted_parent_and_open_race(
         )
 
     identities = iter(((1, 2, 3), (1, 2, 4)))
-    monkeypatch.setattr(execution, "_stat_identity", lambda _value: next(identities))
+    monkeypatch.setattr(_pinned_file, "stat_identity", lambda _value: next(identities))
     with pytest.raises(execution.TensorRTLLMExecutionError, match="changed while"):
         execution._PinnedFile.open(  # noqa: SLF001
             candidate,
@@ -259,6 +262,30 @@ def test_proc_fact_reader_rejects_missing_oversized_and_non_ascii_files(
     monkeypatch.setattr(execution, "_MAX_PROC_FACT_BYTES", 128)
     with pytest.raises(execution.TensorRTLLMExecutionError, match="canonical ASCII"):
         execution._read_bounded_proc_text(non_ascii, label="process fact")  # noqa: SLF001
+
+
+def test_proc_read_failure_closes_the_open_descriptor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fact = tmp_path / "status"
+    fact.write_bytes(b"status")
+    opened = []
+
+    def fail_read(descriptor: int, _size: int) -> bytes:
+        opened.append(descriptor)
+        raise OSError("read interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(execution.os, "read", fail_read)
+        with pytest.raises(
+            execution.TensorRTLLMExecutionError, match="process fact cannot be read"
+        ) as caught:
+            execution._read_bounded_proc_text(fact, label="process fact")
+
+    assert isinstance(caught.value.__cause__, OSError)
+    (descriptor,) = opened
+    with pytest.raises(OSError):
+        os.fstat(descriptor)
 
 
 def test_process_status_and_vendor_interpreter_contracts_fail_closed(
@@ -294,6 +321,38 @@ def test_run_directory_rejects_use_after_cleanup() -> None:
         execution.TensorRTLLMExecutionError, match="directory is closed"
     ):
         run_directory.recheck()
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_run_directory_does_not_report_success_when_files_remain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, blocked: bool
+) -> None:
+    root = tmp_path.resolve() / "run"
+    root.mkdir()
+    monkeypatch.setattr(execution.tempfile, "mkdtemp", lambda **kwargs: str(root))
+    directory = execution._RunDirectory.create()
+    payload = root / "payload"
+    payload.write_bytes(b"pending")
+
+    def incomplete_removal(path: Path) -> None:
+        assert path == root
+        if blocked:
+            raise PermissionError("removal denied")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(execution.shutil, "rmtree", incomplete_removal)
+        with pytest.raises(
+            execution.TensorRTLLMExecutionError, match="directory cleanup failed"
+        ) as caught:
+            directory.close()
+
+    assert payload.read_bytes() == b"pending"
+    if blocked:
+        assert isinstance(caught.value.__cause__, PermissionError)
+    else:
+        assert "cleanup left files behind" in str(caught.value.__cause__)
+    with pytest.raises(OSError):
+        os.fstat(directory.descriptor)
 
 
 def test_finite_float_parser_rejects_nonfinite_values() -> None:
@@ -391,10 +450,10 @@ def test_static_inspection_cleanup_is_complete_and_fail_closed(
 def test_execution_identity_helpers_cover_protected_and_rejected_entries() -> None:
     protected = SimpleNamespace(st_mode=stat.S_IFDIR | 0o755, st_uid=os.geteuid())
     entry = SimpleNamespace(st_uid=os.geteuid())
-    assert execution._parent_entry_is_protected(protected, entry) is True  # noqa: SLF001
+    assert _pinned_file._parent_entry_is_protected(protected, entry) is True  # noqa: SLF001
 
     writable = SimpleNamespace(st_mode=stat.S_IFDIR | 0o777, st_uid=99999)
-    assert execution._parent_entry_is_protected(writable, entry) is False  # noqa: SLF001
+    assert _pinned_file._parent_entry_is_protected(writable, entry) is False  # noqa: SLF001
 
     assert execution._parse_mount_id("mnt_id:\t42\n") == 42  # noqa: SLF001
     for payload in ("", "mnt_id: 0\n", "mnt_id: 1\nmnt_id: 2\n"):
@@ -497,15 +556,20 @@ def test_immutable_boundary_and_run_directory_reject_changed_state(
     original = run_directory.path
     moved = original.with_name(original.name + "-moved")
     original.rename(moved)
-    original.mkdir()
     try:
         with pytest.raises(
-            execution.TensorRTLLMExecutionError,
-            match="runtime directory changed",
+            execution.TensorRTLLMExecutionError, match="directory became unavailable"
         ):
             run_directory.recheck()
+        original.mkdir()
+        try:
+            with pytest.raises(
+                execution.TensorRTLLMExecutionError, match="runtime directory changed"
+            ):
+                run_directory.recheck()
+        finally:
+            original.rmdir()
     finally:
-        original.rmdir()
         moved.rename(original)
         run_directory.close()
 
@@ -553,9 +617,9 @@ def test_hash_descriptor_rejects_truncation_and_growth(tmp_path: Path) -> None:
     descriptor = os.open(candidate, os.O_RDONLY)
     try:
         with pytest.raises(execution.TensorRTLLMExecutionError, match="changed"):
-            execution._hash_descriptor(descriptor, 4)  # noqa: SLF001
+            execution._PinnedFile._hash_descriptor(descriptor, 4)  # noqa: SLF001
         with pytest.raises(execution.TensorRTLLMExecutionError, match="grew"):
-            execution._hash_descriptor(descriptor, 2)  # noqa: SLF001
+            execution._PinnedFile._hash_descriptor(descriptor, 2)  # noqa: SLF001
     finally:
         os.close(descriptor)
 
@@ -598,8 +662,8 @@ def test_pinned_file_recheck_detects_content_drift(
     try:
         candidate.write_bytes(b"two")
         monkeypatch.setattr(
-            execution,
-            "_stat_identity",
+            _pinned_file,
+            "stat_identity",
             lambda value: (value.st_dev, value.st_ino, value.st_size),
         )
         with pytest.raises(execution.TensorRTLLMExecutionError, match="digest changed"):
@@ -1058,7 +1122,7 @@ def test_pinned_file_cleanup_keeps_ownership_on_failures(
             patch.setattr(os, "open", open_tracked)
             patch.setattr(os, "close", close_checked)
             if failure == "hash_interrupt":
-                patch.setattr(execution, "_hash_descriptor", interrupt_hash)
+                patch.setattr(execution._PinnedFile, "_hash_descriptor", interrupt_hash)
             expected = KeyboardInterrupt if failure == "hash_interrupt" else OSError
             with pytest.raises(expected):
                 pinned = execution._PinnedFile.open(

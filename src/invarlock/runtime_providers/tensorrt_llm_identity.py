@@ -24,6 +24,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from invarlock.core.runtime_provider.types import TensorRTLLMArtifactIdentity
+from invarlock.runtime_providers._pinned_file import stat_identity
 
 _MAX_FILE_COUNT = 256
 _MAX_DIRECTORY_COUNT = 32
@@ -81,17 +82,6 @@ class _AuthenticatedEngineBundle:
     file_inventory_sha256: str
     builder_config_sha256: str
     rank_inventory: tuple[dict[str, object], ...]
-
-
-def _stat_identity(value: os.stat_result) -> tuple[int, int, int, int, int, int]:
-    return (
-        value.st_dev,
-        value.st_ino,
-        value.st_mode,
-        value.st_size,
-        value.st_mtime_ns,
-        value.st_ctime_ns,
-    )
 
 
 def _logical_name(parts: tuple[str, ...]) -> str:
@@ -242,9 +232,9 @@ def _collect_files(root_descriptor: int) -> tuple[_FileRecord, ...]:
                         raise TensorRTLLMIdentityError(
                             f"engine bundle directory {logical_name!r} cannot be opened safely"
                         ) from exc
-                    if not stat.S_ISDIR(opened.st_mode) or _stat_identity(
+                    if not stat.S_ISDIR(opened.st_mode) or stat_identity(
                         before
-                    ) != _stat_identity(opened):
+                    ) != stat_identity(opened):
                         raise TensorRTLLMIdentityError(
                             f"engine bundle directory {logical_name!r} changed while opening"
                         )
@@ -300,7 +290,7 @@ def _same_authenticated_records(
     return len(initial) == len(current) and all(
         before.logical_name == after.logical_name
         and before.byte_length == after.byte_length
-        and _stat_identity(before.initial_stat) == _stat_identity(after.initial_stat)
+        and stat_identity(before.initial_stat) == stat_identity(after.initial_stat)
         for before, after in zip(initial, current, strict=True)
     )
 
@@ -360,7 +350,7 @@ def _hash_file(root_descriptor: int, record: _FileRecord) -> _HashedFile:
             raise TensorRTLLMIdentityError(
                 f"engine bundle entry {record.logical_name!r} is not a stable regular file"
             )
-        if _stat_identity(opened) != _stat_identity(record.initial_stat):
+        if stat_identity(opened) != stat_identity(record.initial_stat):
             raise TensorRTLLMIdentityError(
                 f"engine bundle entry {record.logical_name!r} changed before hashing"
             )
@@ -389,9 +379,9 @@ def _hash_file(root_descriptor: int, record: _FileRecord) -> _HashedFile:
             raise TensorRTLLMIdentityError(
                 f"engine bundle entry {record.logical_name!r} changed after hashing"
             ) from exc
-        if _stat_identity(after) != _stat_identity(opened) or _stat_identity(
+        if stat_identity(after) != stat_identity(opened) or stat_identity(
             named_after
-        ) != _stat_identity(opened):
+        ) != stat_identity(opened):
             raise TensorRTLLMIdentityError(
                 f"engine bundle entry {record.logical_name!r} changed while hashing"
             )
@@ -419,7 +409,7 @@ def _read_bounded_file(
     )
     try:
         opened = os.fstat(file_descriptor)
-        if _stat_identity(opened) != _stat_identity(record.initial_stat):
+        if stat_identity(opened) != stat_identity(record.initial_stat):
             raise TensorRTLLMIdentityError(
                 f"engine bundle entry {record.logical_name!r} changed before parsing"
             )
@@ -434,9 +424,7 @@ def _read_bounded_file(
             chunks.append(chunk)
             remaining -= len(chunk)
         after = os.fstat(file_descriptor)
-        if os.read(file_descriptor, 1) or _stat_identity(after) != _stat_identity(
-            opened
-        ):
+        if os.read(file_descriptor, 1) or stat_identity(after) != stat_identity(opened):
             raise TensorRTLLMIdentityError(
                 f"engine bundle entry {record.logical_name!r} changed while parsing"
             )

@@ -26,11 +26,9 @@ from invarlock.core.runtime_provider import (
     RuntimeProviderCapabilities,
     RuntimeProviderPluginIdentity,
     RuntimeProviderReceipt,
-    RuntimeScoringRecord,
     ScoringObservation,
     TensorRTLLMArtifactIdentity,
     artifact_identity_sha256,
-    evaluation_input_parts_sha256,
     exact_match_output_text,
 )
 from invarlock.core.runtime_provider.scoring_digests import (
@@ -50,6 +48,11 @@ from invarlock.runtime_providers._tensorrt_llm_inspection import (
     _MAX_TOKENIZER_CONTRACT_BYTES,
     _open_validated_tensorrt_llm_static_inputs,
     _strict_json_object,
+)
+from invarlock.runtime_providers._text_scoring import (
+    matches_batch,
+    require_text_prompts,
+    scored_text,
 )
 from invarlock.runtime_providers.tensorrt_llm_identity import (
     read_tensorrt_llm_artifact_identity,
@@ -719,49 +722,20 @@ class TensorRTLLMSession:
         with self._score_lock:
             self._require_open()
             self._latest_observation_sha256 = None
-            for record in batch.records:
-                if len(record.input_parts) != 1 or (
-                    record.input_parts[0].kind != "text"
-                    or record.input_parts[0].role != "prompt"
-                ):
-                    raise ValueError(
-                        "TensorRT-LLM execution requires one prompt text input part"
-                    )
-                expected_input_sha256 = evaluation_input_parts_sha256(
-                    record.input_parts
-                )
-                if record.input_sha256 != expected_input_sha256:
-                    raise ValueError(
-                        f"record {record.record_id!r} input_sha256 does not match "
-                        "authenticated input material"
-                    )
+            require_text_prompts(batch, backend="TensorRT-LLM")
             self._recheck_runtime()
-            scoring_records: list[RuntimeScoringRecord] = []
             try:
                 output_texts = self._execute_batch(batch.records)
-                for record, output_text in zip(
-                    batch.records, output_texts, strict=True
-                ):
-                    output_bytes = output_text.encode("utf-8")
-                    scoring_records.append(
-                        RuntimeScoringRecord(
-                            record_id=record.record_id,
-                            input_sha256=record.input_sha256,
-                            status="ok",
-                            output_text=output_text,
-                            output_sha256=hashlib.sha256(output_bytes).hexdigest(),
-                        )
+                records = tuple(
+                    scored_text(record, output_text)
+                    for record, output_text in zip(
+                        batch.records, output_texts, strict=True
                     )
+                )
             finally:
                 self._recheck_artifact_snapshots()
-            records = tuple(scoring_records)
-            expected_pairing = tuple(
-                (record.record_id, record.input_sha256) for record in batch.records
-            )
-            observed_pairing = tuple(
-                (record.record_id, record.input_sha256) for record in records
-            )
-            if observed_pairing != expected_pairing:
+
+            if not matches_batch(batch, records):
                 raise TensorRTLLMExecutionError(
                     "TensorRT-LLM output pairing does not match the batch"
                 )
