@@ -35,8 +35,8 @@ def no_replay(monkeypatch):
         side_effect=AssertionError("report performed replay or native fallback")
     )
     for name in (
-        "invarlock.captured_verification.compare_runs",
-        "invarlock.captured_evaluation.compare_runs",
+        "invarlock.captured_verification._score_plan",
+        "invarlock.captured_evaluation._score_plan",
         "invarlock.evaluation_comparison.comparison.score",
         "invarlock.core.scoring.score",
         "invarlock.evidence_reporting._render_native_evidence",

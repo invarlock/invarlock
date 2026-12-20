@@ -45,10 +45,12 @@ from invarlock.ed25519 import verify_ed25519_signature
 from invarlock.evaluation_comparison.capacity import DEFAULT_MAX_BOOTSTRAP_DRAWS
 from invarlock.evaluation_comparison.comparison import (
     LocalWorkBudgetExceeded,
+    _score_plan,
     check_bootstrap_budget,
-    compare_runs,
     metric_summaries,
+    plan_comparison,
 )
+from invarlock.evaluation_comparison.policy import validate_policy
 from invarlock.evaluation_record_contracts.contracts import (
     EvaluationRecordsError,
 )
@@ -333,12 +335,15 @@ def verify_captured_evidence(
             check_bootstrap_budget(policy, scope_count, max_bootstrap_draws)
             replay_status = "failed"
             try:
-                comparison = compare_runs(
-                    payloads["baseline"],
-                    payloads["subject"],
-                    policy,
-                    max_bootstrap_draws=max_bootstrap_draws,
+                # load_payloads already checked both fresh run documents and their
+                # case sets against the byte-matched policy. Plan and score from
+                # those records, independently of the submitted report.
+                baseline, subject = payloads["baseline"], payloads["subject"]
+                validate_policy(policy, portable=False)
+                plan = plan_comparison(
+                    baseline, subject, policy, max_bootstrap_draws=max_bootstrap_draws
                 )
+                comparison = _score_plan(plan)
             except (EvaluationRecordsError, MetricError) as exc:
                 if isinstance(
                     exc, (LocalWorkBudgetExceeded, UnsupportedScoringEnvironment)

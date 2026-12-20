@@ -134,6 +134,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Reuse the validated pairs and work limits within one captured evaluation.
+  Preflight and execution each load current inputs. Publication checks the
+  serialized evidence again and verification independently rebuilds the
+  comparison from those files.
 - Share native import and worker receipt checks while reading imported
   evidence again after preflight. Both exact-match interval methods now
   share the same bounds calculation and retain their own correlation rules.

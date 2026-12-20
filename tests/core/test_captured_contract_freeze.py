@@ -345,7 +345,7 @@ def test_expected_a_examined_b_authentic_rejection_never_follows_payloads(
 ):
     pack, options = _pack(tmp_path, request_b=True), _verify_options(tmp_path)
     forbidden = Mock(side_effect=AssertionError("rejected request reached replay"))
-    monkeypatch.setattr(verification, "compare_runs", forbidden)
+    monkeypatch.setattr(verification, "_score_plan", forbidden)
     with pytest.raises(
         verification.CapturedVerificationError,
         match="request differs from expected anchor",
@@ -404,7 +404,7 @@ def test_resigned_normalized_request_fails_before_presentation_or_replay(
     _rebind(pack)
     forbidden = Mock(side_effect=AssertionError("invalid snapshot reached consumer"))
     monkeypatch.setattr(reporting, "_view", forbidden)
-    monkeypatch.setattr(verification, "compare_runs", forbidden)
+    monkeypatch.setattr(verification, "_score_plan", forbidden)
     with pytest.raises(evidence_reporting.EvidenceReportError):
         evidence_reporting.render_evidence(pack)
     with pytest.raises(verification.CapturedVerificationError) as failure:
@@ -468,7 +468,7 @@ def test_resigned_import_intent_must_agree_with_run(tmp_path, monkeypatch, field
     _rebind(pack)
     forbidden = Mock(side_effect=AssertionError("inconsistent source reached consumer"))
     monkeypatch.setattr(reporting, "_view", forbidden)
-    monkeypatch.setattr(verification, "compare_runs", forbidden)
+    monkeypatch.setattr(verification, "_score_plan", forbidden)
     with pytest.raises(evidence_reporting.EvidenceReportError):
         evidence_reporting.render_evidence(pack)
     with pytest.raises(verification.CapturedVerificationError) as failure:
@@ -489,7 +489,7 @@ def test_resigned_whole_comparison_bindings_fail_before_consumers(
     _rebind(pack)
     forbidden = Mock(side_effect=AssertionError("inconsistent report reached consumer"))
     monkeypatch.setattr(reporting, "_view", forbidden)
-    monkeypatch.setattr(verification, "compare_runs", forbidden)
+    monkeypatch.setattr(verification, "_score_plan", forbidden)
     with pytest.raises(
         evidence_reporting.EvidenceReportError, match="comparison contradicts"
     ):
@@ -593,7 +593,7 @@ def test_typed_replay_failures_do_not_depend_on_message_text(
         outer = EvaluationRecordsError("opaque wrapper")
         outer.__cause__ = error
         error = outer
-    monkeypatch.setattr(verification, "compare_runs", Mock(side_effect=error))
+    monkeypatch.setattr(verification, "_score_plan", Mock(side_effect=error))
     with pytest.raises(verification.CapturedVerificationIncomplete, match=reason):
         verification.verify_captured_evidence(pack, **options)
     assert not options["receipt_path"].exists()
@@ -611,7 +611,7 @@ def test_typed_reference_failure_is_signed_rejection_not_environment_refusal(
         outer = EvaluationRecordsError("Unicode local budget are just words")
         outer.__cause__ = error
         error = outer
-    monkeypatch.setattr(verification, "compare_runs", Mock(side_effect=error))
+    monkeypatch.setattr(verification, "_score_plan", Mock(side_effect=error))
     with pytest.raises(verification.CapturedVerificationError, match="replay failed"):
         verification.verify_captured_evidence(pack, **options)
     authenticated = _authenticate(pack, options)
@@ -662,7 +662,7 @@ def test_portable_unicode_authentication_and_pre_scorer_refusal(tmp_path, monkey
     forbidden = Mock(
         side_effect=AssertionError("portable authentication called scorer")
     )
-    monkeypatch.setattr(verification, "compare_runs", forbidden)
+    monkeypatch.setattr(verification, "_score_plan", forbidden)
     monkeypatch.setattr(comparison, "score", forbidden)
     assert comparison_policy_digest(policy) == policy_digest
     rendered = evidence_reporting.render_evidence(pack)
@@ -709,7 +709,7 @@ def test_frozen_preflight_result_error_report_and_setup_fields(tmp_path, monkeyp
     request = _request(tmp_path)
     forbidden = Mock(side_effect=AssertionError("preflight invoked comparison"))
     with monkeypatch.context() as scoped:
-        scoped.setattr(evaluation, "compare_runs", forbidden)
+        scoped.setattr(evaluation, "_score_plan", forbidden)
         result = evaluation.preflight_captured_request(
             request, signing_key_path=tmp_path / "signer.pem"
         )

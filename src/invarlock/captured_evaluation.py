@@ -16,9 +16,9 @@ from invarlock.captured_evidence_publication import (
     publish_captured_evidence,
 )
 from invarlock.captured_normalization import (
+    _normalize_request,
     captured_comparison_id,
     captured_request_digest,
-    normalize_captured_request,
 )
 from invarlock.core.evaluation_request import (
     CapturedEvaluationRequest,
@@ -27,7 +27,8 @@ from invarlock.core.evaluation_request import (
 )
 from invarlock.evaluation_comparison.capacity import DEFAULT_MAX_BOOTSTRAP_DRAWS
 from invarlock.evaluation_comparison.comparison import (
-    compare_runs,
+    ComparisonPlan,
+    _score_plan,
     metric_summaries,
     plan_comparison,
 )
@@ -174,19 +175,20 @@ def _run(
         raise CapturedEvaluationError(f"{side} run could not be loaded: {exc}") from exc
 
 
+@dataclass(frozen=True)
+class _PreparedCapture:
+    plan: ComparisonPlan
+    normalized_request: dict[str, Any]
+    preflight: CapturedEvaluationPreflightResult
+
+
 def _prepare_captured_request(
     request: CapturedEvaluationRequest,
     *,
     signing_key_path: Path | None,
     unsigned: bool = False,
     max_bootstrap_draws: int | None = DEFAULT_MAX_BOOTSTRAP_DRAWS,
-) -> tuple[
-    dict[str, Any],
-    dict[str, Any],
-    dict[str, Any],
-    dict[str, Any],
-    CapturedEvaluationPreflightResult,
-]:
+) -> _PreparedCapture:
     """Check captured bindings and capacity without scoring, signing, or output."""
     if type(unsigned) is not bool:
         raise CapturedEvaluationError("unsigned must be a boolean")
@@ -255,9 +257,15 @@ def _prepare_captured_request(
         authored["comparison"][side] = spec
     if request.metric is not None:
         authored["comparison"]["metric"] = request.metric
+
+    def resolve_run(side: str) -> tuple[dict[str, Any], str]:
+        # Each adapter has validated its detached records, including projections.
+        run = baseline if side == "baseline" else subject
+        return run, digest(run)
+
     try:
-        normalized = normalize_captured_request(
-            authored, baseline=baseline, subject=subject, policy=policy
+        normalized = _normalize_request(
+            authored, policy=policy, resolve_run=resolve_run
         )
         validate_policy(policy, portable=False)
         for metric in policy["metrics"]:
@@ -306,7 +314,7 @@ def _prepare_captured_request(
         max_bootstrap_draws=max_bootstrap_draws,
         scope_count=len(plan.scopes),
     )
-    return baseline, subject, policy, normalized, result
+    return _PreparedCapture(plan, normalized, result)
 
 
 def preflight_captured_request(
@@ -335,7 +343,7 @@ def preflight_captured_request(
         signing_key_path=signing_key_path,
         unsigned=unsigned,
         max_bootstrap_draws=max_bootstrap_draws,
-    )[4]
+    ).preflight
 
 
 def evaluate_captured_request(
@@ -360,16 +368,15 @@ def evaluate_captured_request(
         return evaluate_captured_judge(
             request, signing_key_path=signing_key_path, unsigned=unsigned
         )
-    baseline, subject, policy, normalized_request, prepared = _prepare_captured_request(
+    capture = _prepare_captured_request(
         request,
         signing_key_path=signing_key_path,
         unsigned=unsigned,
         max_bootstrap_draws=max_bootstrap_draws,
     )
+    prepared = capture.preflight
     try:
-        comparison = compare_runs(
-            baseline, subject, policy, max_bootstrap_draws=max_bootstrap_draws
-        )
+        comparison = _score_plan(capture.plan)
     except (
         EvaluationRecordsError,
         ValueError,
@@ -382,12 +389,12 @@ def evaluate_captured_request(
     try:
         publish_captured_evidence(
             request.evidence,
-            baseline=baseline,
-            subject=subject,
-            policy=policy,
+            baseline=capture.plan.baseline,
+            subject=capture.plan.subject,
+            policy=capture.plan.policy,
             comparison=comparison,
             request_digest=request_digest,
-            normalized_request=normalized_request,
+            normalized_request=capture.normalized_request,
             signing_key_path=signing_key_path,
             unsigned=unsigned,
         )
@@ -403,7 +410,7 @@ def evaluate_captured_request(
         ),
         baseline_run_digest=prepared.baseline_run_digest,
         subject_run_digest=prepared.subject_run_digest,
-        policy_digest=digest(policy),
+        policy_digest=prepared.policy_digest,
         authentication="unsigned_local" if unsigned else "signed",
         policy_verdict=comparison["decision"],
         pack_manifest_digest=sha(

@@ -205,7 +205,7 @@ def test_resigned_noncanonical_payload_never_reaches_replay(
     path.write_bytes(json.dumps(json.loads(path.read_bytes()), indent=2).encode())
     _rebind(pack)
     replay = Mock(side_effect=AssertionError("noncanonical payload reached replay"))
-    monkeypatch.setattr(verification, "compare_runs", replay)
+    monkeypatch.setattr(verification, "_score_plan", replay)
     with pytest.raises(
         verification.CapturedVerificationError, match=f"{role} must be canonical JSON"
     ) as failure:
@@ -221,7 +221,7 @@ def test_payload_tampering_is_rejected_before_replay(tmp_path, monkeypatch, role
     with (pack / contracts.PAYLOADS[role]).open("ab") as output:
         output.write(b" ")
     replay = Mock(side_effect=AssertionError("unbound payload reached replay"))
-    monkeypatch.setattr(verification, "compare_runs", replay)
+    monkeypatch.setattr(verification, "_score_plan", replay)
     with pytest.raises(
         verification.CapturedVerificationError, match=f"{role} binding is invalid"
     ) as failure:
@@ -265,7 +265,7 @@ def test_resigned_malformed_payload_is_a_bounded_contract_rejection(
     path.write_bytes(_canonical(value))
     _rebind(pack)
     replay = Mock(side_effect=AssertionError("invalid payload reached replay"))
-    monkeypatch.setattr(verification, "compare_runs", replay)
+    monkeypatch.setattr(verification, "_score_plan", replay)
     with pytest.raises(verification.CapturedVerificationError) as failure:
         verification.verify_captured_evidence(pack, **options)
     replay.assert_not_called()
@@ -512,7 +512,7 @@ def test_internally_inconsistent_replay_assurance_cannot_publish_receipt(
     _rebind(pack)
     # Simulate a replay regression that agrees byte-for-byte with a bad report,
     # but no longer describes the independent policy's metric schedule.
-    monkeypatch.setattr(verification, "compare_runs", Mock(return_value=report))
+    monkeypatch.setattr(verification, "_score_plan", Mock(return_value=report))
     with pytest.raises(
         verification.CapturedVerificationIncomplete, match="verification_internal_error"
     ):

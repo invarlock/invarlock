@@ -355,6 +355,11 @@ def _metric_result(
 
 @dataclass(frozen=True)
 class ComparisonPlan:
+    """Pairings and work limits for these inputs within one operation."""
+
+    baseline: dict[str, Any]
+    subject: dict[str, Any]
+    policy: dict[str, Any]
     scopes: list[tuple[str, list[_Pair]]]
     required_bootstrap_draws: int
     missing_id_bytes: int
@@ -403,7 +408,14 @@ def plan_comparison(
     missing_bytes = check_missing_id_capacity(
         scopes, policy["metrics"], byte_limit=contracts.MAX_INPUT_BYTES
     )
-    return ComparisonPlan(scopes, draws, missing_bytes)
+    return ComparisonPlan(
+        baseline=baseline,
+        subject=subject,
+        policy=policy,
+        scopes=scopes,
+        required_bootstrap_draws=draws,
+        missing_id_bytes=missing_bytes,
+    )
 
 
 def compare_runs(
@@ -429,6 +441,12 @@ def compare_runs(
     plan = plan_comparison(
         baseline, subject, policy, max_bootstrap_draws=max_bootstrap_draws
     )
+    return _score_plan(plan)
+
+
+def _score_plan(plan: ComparisonPlan) -> dict[str, Any]:
+    """Compute each metric and its bindings from the current validated inputs."""
+    baseline, subject, policy = plan.baseline, plan.subject, plan.policy
     results = []
     for slice_name, selected in plan.scopes:
         # All metrics in this scope use the same ordered cases. Only hash
