@@ -675,75 +675,67 @@ def _openai(value: Any) -> list[dict[str, Any]]:
         raise EvaluationRecordsError("OpenAI Evals sample events have mixed run IDs")
     records = []
     for ident, case_events in grouped.items():
-        samplings = [
-            event["data"] for event in case_events if event.get("type") == "sampling"
-        ]
-        matches = [
-            event["data"] for event in case_events if event.get("type") == "match"
-        ]
-        errors = [
-            event["data"] for event in case_events if event.get("type") == "error"
-        ]
-        if len(samplings) > 1 or len(matches) > 1:
-            raise EvaluationRecordsError(
-                "OpenAI Evals sample has ambiguous multiple sampling or match events"
-            )
-        sampling = samplings[0] if samplings else {}
-        match = matches[0] if matches else {}
-        if (
-            "prompt" in sampling
-            and "prompt" in match
-            and not _same_json(sampling["prompt"], match["prompt"])
+        unique: dict[str, dict[str, Any]] = {}
+        errors = []
+        metrics = []
+        for event in case_events:
+            kind = event.get("type")
+            data = event["data"]
+            if kind in ("sampling", "match"):
+                if kind in unique:
+                    raise EvaluationRecordsError(
+                        "OpenAI Evals sample has ambiguous multiple sampling or match events"
+                    )
+                unique[kind] = data
+            elif kind == "error":
+                errors.append(data)
+            elif kind == "metrics":
+                metrics.append(data)
+        sampling = unique.get("sampling", {})
+        match = unique.get("match", {})
+        for key, conflict in (
+            ("prompt", "OpenAI Evals prompt aliases conflict"),
+            ("sampled", "OpenAI Evals sampled outputs conflict"),
         ):
-            raise EvaluationRecordsError("OpenAI Evals prompt aliases conflict")
-        if (
-            "sampled" in sampling
-            and "sampled" in match
-            and not _same_json(sampling["sampled"], match["sampled"])
-        ):
-            raise EvaluationRecordsError("OpenAI Evals sampled outputs conflict")
+            if (
+                key in sampling
+                and key in match
+                and not _same_json(sampling[key], match[key])
+            ):
+                raise EvaluationRecordsError(conflict)
         if "sampled" not in sampling and "sampled" not in match and not errors:
             raise EvaluationRecordsError(
                 "OpenAI Evals sample lacks actual sampled output"
             )
         scores = {}
-        if matches:
+        if "match" in unique:
             if type(match.get("correct")) is not bool:
                 raise EvaluationRecordsError(
                     "OpenAI Evals match requires boolean correct"
                 )
             scores["match"] = float(match["correct"])
-        for event in case_events:
-            if event.get("type") == "metrics":
-                for name, metric in _scores(event["data"]).items():
-                    if name in scores:
-                        raise EvaluationRecordsError(
-                            "OpenAI Evals duplicate metric name"
-                        )
-                    scores[name] = metric
+        for data in metrics:
+            for name, metric in _scores(data).items():
+                if name in scores:
+                    raise EvaluationRecordsError("OpenAI Evals duplicate metric name")
+                scores[name] = metric
         native: dict[str, Any] = {"sample_id": ident, "events": case_events}
-        for event in case_events:
-            if "metadata" in event["data"]:
-                metadata = event["data"]["metadata"]
-                if metadata is not None:
-                    _obj(metadata, "OpenAI Evals capture metadata")
-                if "metadata" in native and not _same_json(
-                    native["metadata"], metadata
-                ):
-                    raise EvaluationRecordsError(
-                        "OpenAI Evals conflicting capture metadata"
-                    )
-                native["metadata"] = metadata
-        # Only explicitly complete likelihood evidence is promoted; cond_logp remains context.
-        for event in case_events:
-            if "likelihood" in event["data"]:
-                if "likelihood" in native and not _same_json(
-                    native["likelihood"], event["data"]["likelihood"]
-                ):
-                    raise EvaluationRecordsError(
-                        "OpenAI Evals conflicting likelihood evidence"
-                    )
-                native["likelihood"] = event["data"]["likelihood"]
+        # Check all metadata first. Only explicitly complete likelihood evidence
+        # is promoted; cond_logp remains context.
+        for key, label in (
+            ("metadata", "capture metadata"),
+            ("likelihood", "likelihood evidence"),
+        ):
+            for event in case_events:
+                data = event["data"]
+                if key not in data:
+                    continue
+                item = data[key]
+                if key == "metadata" and item is not None:
+                    _obj(item, "OpenAI Evals capture metadata")
+                if key in native and not _same_json(native[key], item):
+                    raise EvaluationRecordsError(f"OpenAI Evals conflicting {label}")
+                native[key] = item
         records.append(
             _record(
                 native,
