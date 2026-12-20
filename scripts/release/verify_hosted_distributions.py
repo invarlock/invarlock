@@ -175,19 +175,17 @@ def _stage_wheel(destination: Path | None) -> Iterator[BinaryIO | None]:
         return
 
     handle = destination.open("xb")
+    complete = False
     try:
-        os.chmod(destination, 0o600)
-        yield handle
-    except BaseException:
-        handle.close()
-        destination.unlink(missing_ok=True)
-        raise
-    else:
-        try:
+        with handle:
+            os.chmod(destination, 0o600)
+            yield handle
             handle.flush()
             os.fsync(handle.fileno())
-        finally:
-            handle.close()
+        complete = True
+    finally:
+        if not complete:
+            destination.unlink(missing_ok=True)
 
 
 def _verify_project(

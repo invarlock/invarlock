@@ -128,6 +128,28 @@ def test_hosted_download_failure_removes_partial_wheel(
     assert list(wheel_staging.iterdir()) == []
 
 
+def test_staging_removes_only_new_wheels_on_sync_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wheel = tmp_path / "candidate.whl"
+
+    def fail_sync(_fd: int) -> None:
+        raise OSError("sync failed")
+
+    monkeypatch.setattr(verifier.os, "fsync", fail_sync)
+    with pytest.raises(OSError, match="sync failed"):
+        with verifier._stage_wheel(wheel) as handle:
+            assert handle is not None
+            handle.write(b"candidate")
+    assert not wheel.exists()
+
+    wheel.write_bytes(b"previous")
+    with pytest.raises(FileExistsError):
+        with verifier._stage_wheel(wheel):
+            pytest.fail("existing wheel was reopened")
+    assert wheel.read_bytes() == b"previous"
+
+
 def test_hosted_missing_mode_propagates_non_not_found_http_errors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
