@@ -610,6 +610,7 @@ def test_real_minimum_comparison_groups_retain_integration_marker_policy(tmp_pat
         "tests/examples/test_priority_workflow_reference.py": "def test_priority(): pass\n",
         "tests/examples/test_captured_reference.py": "def test_captured(): pass\n",
         "tests/examples/test_live_judge_reference.py": "def test_judge(): pass\n",
+        "tests/examples/test_priority_judge_reference.py": "def test_priority_judge(): pass\n",
     }
     for name, contents in files.items():
         path = tmp_path / name
@@ -625,7 +626,10 @@ def test_real_minimum_comparison_groups_retain_integration_marker_policy(tmp_pat
     minimum = workflow["jobs"]["minimum-python-tests"]["strategy"]["matrix"]["shard"]
     selected = []
     groups = [
-        name for name in minimum if name in {"examples-comparisons", "examples-parity"}
+        name
+        for name in minimum
+        if name
+        in {"examples-comparisons", "examples-parity", "examples-judge-priority"}
     ]
     for name in [*groups, "coverage-parity"]:
         path = tmp_path / f"{name}.json"
@@ -667,11 +671,39 @@ def test_real_minimum_comparison_groups_retain_integration_marker_policy(tmp_pat
     assert sorted(selected) == [
         "tests/examples/test_captured_reference.py::test_captured",
         "tests/examples/test_live_judge_reference.py::test_judge",
+        "tests/examples/test_priority_judge_reference.py::test_priority_judge",
         "tests/examples/test_priority_workflow_reference.py::test_priority",
     ]
     assert "tests/integration/test_evaluator_parity.py" in runner.test_selection(
         "examples-comparisons"
     )
+
+
+def test_coverage_schedules_large_replays_once_per_file():
+    assert set(runner.selection("examples-judge-priority")) == {
+        "tests/examples/test_live_judge_reference.py",
+        "tests/examples/test_priority_judge_reference.py",
+    }
+    assert runner.worker_args("examples-judge-priority", 2) == [
+        "-n",
+        "2",
+        "--dist=loadfile",
+    ]
+    assert runner.worker_args("examples-judge-priority", 0) == []
+    assert runner.worker_args("core-capacity", 4) == ["-n", "4", "--dist=loadgroup"]
+    assert runner.selection("core-capacity")[0].endswith(
+        "test_default_resource_budget.py"
+    )
+
+
+def test_mandatory_sdk_tests_stay_in_full_environments():
+    examples = runner.selection("examples")
+    assert "tests/evaluation_records/test_sdk_capture.py" in examples
+    assert "tests/examples" in examples
+    assert "--ignore=tests/examples/test_langfuse_export.py" not in examples
+    runtime = runner.selection("runtime")
+    assert "tests/judge_measurements" in runtime
+    assert "--ignore=tests/judge_measurements/test_configured.py" not in runtime
 
 
 @pytest.mark.parametrize("workers", [0, 2])

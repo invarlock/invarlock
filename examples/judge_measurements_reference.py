@@ -823,6 +823,10 @@ def rebind_bundle(
 def upgrade_bundle(bundle: Path, output: Path, expected_sha256: str) -> dict:
     """Publish the current reference format without changing the frozen study."""
     require_manifest_pin(expected_sha256)
+    # Fail before replaying an entire study for an unusable destination.
+    # Publication still rechecks the path and creates it exclusively.
+    if output.exists() or output.is_symlink():
+        raise ValueError("reference output must be new")
     if bundle.is_dir():
         retained = authenticated_bundle_files(bundle, expected_sha256)
     else:

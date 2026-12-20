@@ -886,6 +886,25 @@ def legacy_reference():
     return archive, pin, files
 
 
+@pytest.mark.parametrize("symlink", [True, False])
+def test_upgrade_checks_existing_destination_before_reading_the_study(
+    tmp_path, symlink, monkeypatch
+):
+    def unexpected(*_args, **_kwargs):
+        pytest.fail(
+            "existing destinations must stop the upgrade before reading the study"
+        )
+
+    existing = tmp_path / "existing"
+    if symlink:
+        existing.symlink_to(tmp_path / "missing")
+    else:
+        existing.mkdir()
+    monkeypatch.setattr(ref, "authenticated_bundle_files", unexpected)
+    with pytest.raises(ValueError, match="must be new"):
+        ref.upgrade_bundle(tmp_path, existing, "a" * 64)
+
+
 def test_upgrade_preserves_every_study_byte_and_original_archive(
     legacy_reference, tmp_path, monkeypatch, capsys
 ):
