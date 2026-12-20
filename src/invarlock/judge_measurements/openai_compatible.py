@@ -16,19 +16,21 @@ from typing import Any, cast
 from invarlock.evidence_pack_json import parse_json_bytes, read_regular_file_bytes
 from invarlock.filesystem.atomic_file import write_file_no_replace
 from invarlock.filesystem.paths import pinned_directory
-from invarlock.judge_measurement_types import JudgeMeasurementPlan, JudgeMeasurements
+from invarlock.judge_measurement_types import (
+    JudgeMeasurementPlan,
+    JudgeMeasurements,
+)
 from invarlock.security import network_policy_allows, temporarily_allow_network
 
+from ._retained import RetainedTrials, parse_rating, planned_trial
 from .contracts import (
     JUDGE_REQUEST_MAX_BYTES,
-    MEASUREMENTS_FORMAT,
     MEASUREMENTS_MAX_BYTES,
     _check_attempts,
     _openai_compatible_source_errors,
     _validate_frozen_answer_bindings,
     _validate_measurement_trial_shape,
     canonical_payload,
-    expected_trial_id,
     measurement_plan_digest,
     render_judge_request,
     validate_measurement_plan,
@@ -84,10 +86,6 @@ class OpenAICompatibleJudgeOptions:
             raise OpenAICompatibleJudgeError(
                 "OpenAI-compatible checkpoint_directory must be a Path"
             )
-
-
-def _sha256(payload: bytes) -> str:
-    return sha256(payload)
 
 
 def _closed_configuration(configuration: Mapping[str, Any]) -> dict[str, Any]:
@@ -198,7 +196,7 @@ def preflight_openai_compatible(
     return {
         "service": checked["service"],
         "base_url": checked["base_url"],
-        "endpoint_sha256": _sha256(checked["base_url"].encode("utf-8")),
+        "endpoint_sha256": sha256(checked["base_url"].encode("utf-8")),
         "model": checked["model"],
         "authentication": checked["authentication"],
         "response_format": checked.get("response_format", "json_object"),
@@ -283,7 +281,7 @@ def _blob(payload: bytes) -> dict[str, Any]:
     return {
         "media_type": "application/json",
         "text": payload.decode("utf-8"),
-        "sha256": _sha256(payload),
+        "sha256": sha256(payload),
     }
 
 
@@ -299,27 +297,8 @@ def _http_blob(payload: bytes, media_type: str) -> dict[str, Any]:
         "media_type": media_type[:128],
         "encoding": encoding,
         "text": text,
-        "sha256": _sha256(payload),
+        "sha256": sha256(payload),
     }
-
-
-def _parse_rating(output: str, plan: JudgeMeasurementPlan) -> dict[str, str | None]:
-    try:
-        value = parse_json_bytes(
-            output.encode("utf-8"), label="compatible judge completion"
-        )
-    except ValueError:
-        value = None
-    ratings = {item["label"]: item["value"] for item in plan["scale"]["ratings"]}
-    if (
-        isinstance(value, dict)
-        and set(value) == {"rating"}
-        and isinstance(value["rating"], str)
-        and value["rating"] in ratings
-    ):
-        rating = value["rating"]
-        return {"status": "ok", "rating": rating, "value": ratings[rating]}
-    return {"status": "invalid", "rating": None, "value": None}
 
 
 def _checkpoint_identity(
@@ -446,14 +425,12 @@ def _admit(options: OpenAICompatibleJudgeOptions, index: int) -> None:
     )
 
 
-def _retain(
-    options: OpenAICompatibleJudgeOptions, index: int, source: dict[str, Any]
-) -> None:
+def _retain(options: OpenAICompatibleJudgeOptions, index: int, payload: bytes) -> None:
     if options.checkpoint_directory is None:
         return
     write_file_no_replace(
         options.checkpoint_directory / f"result-{index + 1:06d}.json",
-        canonical_payload(source),
+        payload,
     )
 
 
@@ -465,51 +442,13 @@ def _source_id(index: int, count: int) -> str:
     )
 
 
-def _assemble(
-    plan: JudgeMeasurementPlan, plan_digest: str, sources: list[dict[str, Any]]
-) -> JudgeMeasurements:
-    retained = []
-    trials = []
-    for source in sources:
-        payload = canonical_payload(source)
-        trial = source["trials"][0]
-        source_id = trial["attempts"][0]["source"]["source_id"]
-        retained.append(
-            {
-                "source_id": source_id,
-                "profile": OPENAI_COMPATIBLE_SOURCE_PROFILE,
-                "encoding": "utf-8",
-                "byte_size": len(payload),
-                "media_type": "application/json",
-                "content": payload.decode("utf-8"),
-                "sha256": _sha256(payload),
-            }
-        )
-        trials.append(trial)
-    completed = sum(trial["status"] == "complete" for trial in trials)
-    return cast(
-        JudgeMeasurements,
-        {
-            "format": MEASUREMENTS_FORMAT,
-            "profile_id": plan["profile_id"],
-            "plan_sha256": plan_digest,
-            "source_profile": OPENAI_COMPATIBLE_SOURCE_PROFILE,
-            "sources": retained,
-            "trials": trials,
-            "completeness": {
-                "status": "complete" if completed == len(trials) else "incomplete",
-                "expected_trials": plan["schedule"]["expected_trials"],
-                "recorded_trials": len(trials),
-                "completed_trials": completed,
-            },
-        },
-    )
+_PendingTrial = tuple[dict[str, Any], bytes, dict[str, Any]]
 
 
 def _validate_cached(
     sources: list[dict[str, Any]],
     *,
-    pending: list[tuple[dict[str, Any], bytes, dict[str, Any]]],
+    pending: list[_PendingTrial],
     plan: JudgeMeasurementPlan,
     configuration: Mapping[str, Any],
     options: OpenAICompatibleJudgeOptions,
@@ -544,7 +483,7 @@ def _validate_cached(
             trial,
             plan=cast(dict[str, Any], plan),
             source_ids={source_id},
-            expected_request_sha256=_sha256(request),
+            expected_request_sha256=sha256(request),
         )
         if trial["attempts"][0]["source"] != {
             "source_id": source_id,
@@ -701,8 +640,177 @@ async def _exchange_once(
         )
 
 
-def _failure_details(outcome: str, status: int | None) -> tuple[str, str]:
-    return failure_details(outcome, status)
+def _planned_trials(
+    plan: JudgeMeasurementPlan,
+    plan_digest: str,
+    configuration: Mapping[str, Any],
+    baseline_run: dict[str, Any],
+    subject_run: dict[str, Any],
+) -> list[_PendingTrial]:
+    """Check each wire request and the total budget before opening a client."""
+    rows = {
+        "baseline": {row["id"]: row for row in baseline_run["records"]},
+        "subject": {row["id"]: row for row in subject_run["records"]},
+    }
+    pending: list[_PendingTrial] = []
+    input_bytes = 0
+    for binding in sorted(plan["answer_bindings"], key=lambda item: item["case_id"]):
+        case_id = binding["case_id"]
+        for side in ("baseline", "subject"):
+            row = rows[side][case_id]
+            for repetition in range(1, plan["schedule"]["repetitions"] + 1):
+                request = render_judge_request(
+                    plan,
+                    input_text=row["input"],
+                    answer_text=row["output"],
+                    reference_text=row["expected"],
+                )
+                body = _request_body(
+                    plan,
+                    request,
+                    configuration["model"],
+                    configuration.get("response_format", "json_object"),
+                )
+                body_bytes = canonical_payload(body)
+                if len(body_bytes) > JUDGE_REQUEST_MAX_BYTES:
+                    raise OpenAICompatibleJudgeError(
+                        "compatible wire request exceeds the per-call byte limit"
+                    )
+                input_bytes += len(body_bytes)
+                if input_bytes > configuration["max_input_bytes"]:
+                    raise OpenAICompatibleJudgeError(
+                        "compatible rendered requests exceed the aggregate "
+                        "input-byte reservation"
+                    )
+                trial = planned_trial(plan_digest, binding, side, repetition)
+                pending.append((trial, request, body))
+    return pending
+
+
+def _request_headers(
+    configuration: Mapping[str, Any],
+) -> tuple[dict[str, str], str | None]:
+    headers = {
+        "accept-encoding": "identity",
+        "content-type": "application/json",
+    }
+    credential = None
+    if configuration["authentication"] == "bearer_env":
+        credential = os.environ.get(OPENAI_COMPATIBLE_API_KEY_ENV, "").strip()
+        if not credential:
+            raise OpenAICompatibleJudgeError(
+                f"{OPENAI_COMPATIBLE_API_KEY_ENV} must be set for bearer authentication"
+            )
+        headers["authorization"] = f"Bearer {credential}"
+    return headers, credential
+
+
+def _completion_facts(
+    exchange: dict[str, Any], plan: JudgeMeasurementPlan
+) -> tuple[str, dict[str, Any] | None]:
+    outcome = exchange["outcome"]
+    if outcome != "success":
+        return outcome, None
+    raw = cast(bytes, exchange["raw"])
+    try:
+        decoded = parse_json_bytes(raw, label="compatible chat completion")
+        facts = _response_facts(decoded, plan=plan)
+        if len(facts["content"].encode("utf-8")) > JUDGE_REQUEST_MAX_BYTES:
+            return "malformed_response", None
+    except ValueError:
+        return "malformed_response", None
+    return outcome, facts
+
+
+def _record_exchange(
+    pending: _PendingTrial,
+    exchange: dict[str, Any],
+    *,
+    plan: JudgeMeasurementPlan,
+    configuration: Mapping[str, Any],
+    source_id: str,
+    scorer_id: str,
+) -> dict[str, Any]:
+    """Record an exchange, including cancellations and malformed responses."""
+    trial, normalized_request, body = pending
+    service_identity: dict[str, Any] = {
+        "service": configuration["service"],
+        "endpoint_sha256": sha256(configuration["base_url"].encode("utf-8")),
+        "requested_model": configuration["model"],
+        "response_model": None,
+        "request_id": None,
+        "system_fingerprint": None,
+    }
+    outcome, facts = _completion_facts(exchange, plan)
+    if facts is not None:
+        output = facts["content"]
+        parsed = parse_rating(output, plan)
+        attempt_response = _blob(output.encode("utf-8"))
+        attempt_status = "completed"
+        attempt_error = None
+        selected = 1
+        service_identity.update(
+            response_model=facts["model"],
+            request_id=facts["request_id"],
+            system_fingerprint=facts["system_fingerprint"],
+        )
+        usage = facts["usage"]
+        finish_reason = facts["finish_reason"]
+        resolved_model = facts["model"]
+    else:
+        parsed = {"status": "unavailable", "rating": None, "value": None}
+        attempt_response = None
+        attempt_status = "cancelled"
+        error_code, error_message = failure_details(
+            outcome, exchange["response_status"]
+        )
+        attempt_error = {
+            "code": error_code,
+            "message": error_message,
+        }
+        selected = None
+        usage = None
+        finish_reason = None
+        resolved_model = None
+    attempt = {
+        "attempt": 1,
+        "role": "judge",
+        "resolved_model": resolved_model,
+        "status": attempt_status,
+        "request": _blob(normalized_request),
+        "response": attempt_response,
+        "request_id": service_identity["request_id"],
+        "finish_reason": finish_reason,
+        "error": attempt_error,
+        "usage": usage,
+        "cache": "none",
+        "source": {
+            "source_id": source_id,
+            "scorer_id": scorer_id,
+            "model_event_id": trial["trial_id"],
+            "record_index": 0,
+            "attempt_index": 0,
+        },
+    }
+    trial.update(
+        status="complete" if parsed["status"] == "ok" else "incomplete",
+        attempts=[attempt],
+        selected_attempt=selected,
+        parse=parsed,
+    )
+    return {
+        "format": OPENAI_COMPATIBLE_SOURCE_FORMAT,
+        "collection": configuration,
+        "http": {
+            "outcome": outcome,
+            "request": body,
+            "response_status": exchange["response_status"],
+            "response_headers": exchange["response_headers"],
+            "response_body": exchange["response_body"],
+        },
+        "service_identity": service_identity,
+        "trials": [trial],
+    }
 
 
 def collect_openai_compatible(
@@ -742,57 +850,7 @@ def collect_openai_compatible(
             "INVARLOCK_ALLOW_JUDGE_NETWORK=1 only for collection"
         )
     plan_digest = measurement_plan_digest(plan)
-    rows = {
-        "baseline": {row["id"]: row for row in baseline_run["records"]},
-        "subject": {row["id"]: row for row in subject_run["records"]},
-    }
-    pending: list[tuple[dict[str, Any], bytes, dict[str, Any]]] = []
-    input_bytes = 0
-    for binding in sorted(plan["answer_bindings"], key=lambda item: item["case_id"]):
-        case_id = binding["case_id"]
-        for side in ("baseline", "subject"):
-            row = rows[side][case_id]
-            for repetition in range(1, plan["schedule"]["repetitions"] + 1):
-                request = render_judge_request(
-                    plan,
-                    input_text=row["input"],
-                    answer_text=row["output"],
-                    reference_text=row["expected"],
-                )
-                body = _request_body(
-                    plan,
-                    request,
-                    checked["model"],
-                    checked.get("response_format", "json_object"),
-                )
-                body_bytes = canonical_payload(body)
-                if len(body_bytes) > JUDGE_REQUEST_MAX_BYTES:
-                    raise OpenAICompatibleJudgeError(
-                        "compatible wire request exceeds the per-call byte limit"
-                    )
-                input_bytes += len(body_bytes)
-                if input_bytes > checked["max_input_bytes"]:
-                    raise OpenAICompatibleJudgeError(
-                        "compatible rendered requests exceed the aggregate "
-                        "input-byte reservation"
-                    )
-                trial_id = expected_trial_id(plan_digest, case_id, side, repetition)
-                pending.append(
-                    (
-                        {
-                            "trial_id": trial_id,
-                            "case_id": case_id,
-                            "side": side,
-                            "repetition": repetition,
-                            "answer_sha256": cast(dict[str, Any], binding)[
-                                f"{side}_answer_sha256"
-                            ],
-                            "plan_sha256": plan_digest,
-                        },
-                        request,
-                        body,
-                    )
-                )
+    pending = _planned_trials(plan, plan_digest, checked, baseline_run, subject_run)
     if (
         _MEASUREMENTS_ENVELOPE_BYTES + len(pending) * _NEXT_SOURCE_RESERVATION_BYTES
         > MEASUREMENTS_MAX_BYTES
@@ -810,25 +868,17 @@ def collect_openai_compatible(
         configuration=checked,
         options=options,
     )
-    headers = {
-        "accept-encoding": "identity",
-        "content-type": "application/json",
-    }
-    credential = None
-    if checked["authentication"] == "bearer_env":
-        credential = os.environ.get(OPENAI_COMPATIBLE_API_KEY_ENV, "").strip()
-        if not credential:
-            raise OpenAICompatibleJudgeError(
-                f"{OPENAI_COMPATIBLE_API_KEY_ENV} must be set for bearer authentication"
-            )
-        headers["authorization"] = f"Bearer {credential}"
+    headers, credential = _request_headers(checked)
+    retained = RetainedTrials(
+        plan, plan_digest, profile=OPENAI_COMPATIBLE_SOURCE_PROFILE, cached=sources
+    )
+    start = len(sources)
+    del sources
     scope = temporarily_allow_network() if allow_network else nullcontext()
     with scope:
-        for index in range(len(sources), len(pending)):
-            current = _assemble(plan, plan_digest, sources) if sources else None
-            retained_size = (
-                len(canonical_payload(current)) if current is not None else 0
-            )
+        for index in range(start, len(pending)):
+            # The compatible endpoint starts with a zero-byte reservation.
+            retained_size = retained.encoded_size() if index else 0
             if (
                 retained_size
                 + _NEXT_SOURCE_RESERVATION_BYTES
@@ -838,7 +888,7 @@ def collect_openai_compatible(
                 raise OpenAICompatibleJudgeError(
                     "compatible retained capacity was exhausted before the next admission"
                 )
-            trial, normalized_request, body = pending[index]
+            _, _, body = pending[index]
             source_id = _source_id(index, len(pending))
             try:
                 client = _client(checked, headers)
@@ -864,108 +914,22 @@ def collect_openai_compatible(
                     "response_body": None,
                     "raw": None,
                 }
-            service_identity: dict[str, Any] = {
-                "service": checked["service"],
-                "endpoint_sha256": _sha256(checked["base_url"].encode("utf-8")),
-                "requested_model": checked["model"],
-                "response_model": None,
-                "request_id": None,
-                "system_fingerprint": None,
-            }
-            outcome = exchange["outcome"]
-            facts = None
-            if outcome == "success":
-                raw = cast(bytes, exchange["raw"])
-                try:
-                    decoded_text = raw.decode("utf-8", errors="strict")
-                    decoded = parse_json_bytes(
-                        decoded_text.encode("utf-8"),
-                        label="compatible chat completion",
-                    )
-                    facts = _response_facts(decoded, plan=plan)
-                    if len(facts["content"].encode("utf-8")) > JUDGE_REQUEST_MAX_BYTES:
-                        raise OpenAICompatibleJudgeError(
-                            "compatible completion exceeds the retained byte limit"
-                        )
-                except (UnicodeError, ValueError):
-                    outcome = "malformed_response"
-            if outcome == "success" and facts is not None:
-                output = facts["content"]
-                parsed = _parse_rating(output, plan)
-                attempt_response = _blob(output.encode("utf-8"))
-                attempt_status = "completed"
-                attempt_error = None
-                selected = 1
-                service_identity.update(
-                    response_model=facts["model"],
-                    request_id=facts["request_id"],
-                    system_fingerprint=facts["system_fingerprint"],
-                )
-                usage = facts["usage"]
-                finish_reason = facts["finish_reason"]
-                resolved_model = facts["model"]
-            else:
-                parsed = {"status": "unavailable", "rating": None, "value": None}
-                attempt_response = None
-                attempt_status = "cancelled"
-                error_code, error_message = _failure_details(
-                    outcome, exchange["response_status"]
-                )
-                attempt_error = {
-                    "code": error_code,
-                    "message": error_message,
-                }
-                selected = None
-                usage = None
-                finish_reason = None
-                resolved_model = None
-            attempt = {
-                "attempt": 1,
-                "role": "judge",
-                "resolved_model": resolved_model,
-                "status": attempt_status,
-                "request": _blob(normalized_request),
-                "response": attempt_response,
-                "request_id": service_identity["request_id"],
-                "finish_reason": finish_reason,
-                "error": attempt_error,
-                "usage": usage,
-                "cache": "none",
-                "source": {
-                    "source_id": source_id,
-                    "scorer_id": options.scorer_id,
-                    "model_event_id": trial["trial_id"],
-                    "record_index": 0,
-                    "attempt_index": 0,
-                },
-            }
-            trial.update(
-                status="complete" if parsed["status"] == "ok" else "incomplete",
-                attempts=[attempt],
-                selected_attempt=selected,
-                parse=parsed,
+            source = _record_exchange(
+                pending[index],
+                exchange,
+                plan=plan,
+                configuration=checked,
+                source_id=source_id,
+                scorer_id=options.scorer_id,
             )
-            source = {
-                "format": OPENAI_COMPATIBLE_SOURCE_FORMAT,
-                "collection": checked,
-                "http": {
-                    "outcome": outcome,
-                    "request": body,
-                    "response_status": exchange["response_status"],
-                    "response_headers": exchange["response_headers"],
-                    "response_body": exchange["response_body"],
-                },
-                "service_identity": service_identity,
-                "trials": [trial],
-            }
             encoded = canonical_payload(source)
             if len(encoded) > _MAX_SOURCE_BYTES:
                 raise OpenAICompatibleJudgeError(
                     "compatible retained source exceeds the per-source byte limit"
                 )
-            _retain(options, index, source)
-            sources.append(source)
-    result = _assemble(plan, plan_digest, sources)
+            _retain(options, index, encoded)
+            retained.append(source, encoded)
+    result = retained.result
     if len(canonical_payload(result)) > MEASUREMENTS_MAX_BYTES:
         raise OpenAICompatibleJudgeError(
             "compatible retained measurements exceed the aggregate byte limit"
