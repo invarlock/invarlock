@@ -124,6 +124,20 @@ def _read_receipt(handoff, **overrides):
     )
 
 
+def _assert_rejection_receipt(handoff, *, status, replay_status):
+    authenticated = _read_receipt(handoff)
+    assert authenticated.ok
+    assert authenticated.statement["verdict"] == {
+        "ok": False,
+        "integrity_ok": False,
+        "decision": None,
+        "policy_verdict": None,
+        "verification_status": status,
+    }
+    assert authenticated.statement["scoring_assurance"] is None
+    assert authenticated.statement["replay_status"] == replay_status
+
+
 def _resign_receipt(handoff, mutate):
     _, kwargs, _, key, _ = handoff
     receipt = json.loads(kwargs["receipt_path"].read_bytes())
@@ -290,16 +304,7 @@ def test_rejection_authenticates_expected_a_not_examined_b(handoff, anchor):
         verification.verify_captured_evidence(pack, **kwargs)
     # Receipt authentication must not load even one rejected payload.
     (pack / "request.json").unlink()
-    authenticated = _read_receipt(handoff)
-    assert authenticated.ok
-    assert authenticated.statement["verdict"] == {
-        "ok": False,
-        "integrity_ok": False,
-        "decision": None,
-        "policy_verdict": None,
-        "verification_status": 6,
-    }
-    assert authenticated.statement["scoring_assurance"] is None
+    _assert_rejection_receipt(handoff, status=6, replay_status="not_started")
     assert not _read_receipt(handoff, expected_verifier_identity="unauthorized").ok
     assert not _read_receipt(handoff, expected_profile_digest="sha256:" + "1" * 64).ok
 
@@ -313,11 +318,7 @@ def test_completed_mismatch_is_authentic_rejection_with_null_assurance(handoff):
     _rebind(pack, key)
     with pytest.raises(verification.CapturedVerificationError, match="disagrees"):
         verification.verify_captured_evidence(pack, **kwargs)
-    authenticated = _read_receipt(handoff)
-    assert authenticated.ok
-    assert authenticated.statement["replay_status"] == "completed"
-    assert authenticated.statement["scoring_assurance"] is None
-    assert authenticated.statement["verdict"]["decision"] is None
+    _assert_rejection_receipt(handoff, status=6, replay_status="completed")
 
 
 @pytest.mark.parametrize(
@@ -552,10 +553,7 @@ def test_deterministic_replay_failure_issues_failed_rejection(handoff, monkeypat
     )
     with pytest.raises(verification.CapturedVerificationError, match="replay failed"):
         verification.verify_captured_evidence(handoff[0], **handoff[1])
-    authenticated = _read_receipt(handoff)
-    assert authenticated.ok
-    assert authenticated.statement["replay_status"] == "failed"
-    assert authenticated.statement["scoring_assurance"] is None
+    _assert_rejection_receipt(handoff, status=6, replay_status="failed")
 
 
 @pytest.mark.parametrize("budget", [0, -1, True, "100", 1.5])
@@ -721,6 +719,59 @@ def test_physical_per_file_limits_are_inclusive_and_precede_copy(
     assert {call.args[1] for call in read_at.call_args_list} == {"manifest.json"}
 
 
+def test_each_signed_load_validates_both_runs_once_and_owns_its_objects(
+    handoff, monkeypatch
+):
+    pack, _, published, _, _ = handoff
+    validator = Mock(wraps=contract.record_contracts._validator)
+    monkeypatch.setattr(contract.record_contracts, "_validator", validator)
+    with contract.captured_snapshot(pack) as snapshot:
+        for _ in range(2):
+            validator.reset_mock()
+            _, payloads, _ = contract.load_payloads(snapshot)
+            assert sum(call.args == ("run",) for call in validator.call_args_list) == 2
+            for side in ("baseline", "subject"):
+                assert payloads[side] == published[side]
+                payloads[side]["records"].clear()
+
+
+@pytest.mark.parametrize("side", ["baseline", "subject"])
+@pytest.mark.parametrize(
+    "fault, message, status",
+    [
+        ("schema", "invalid run", 4),
+        ("duplicate", "duplicate record IDs", 6),
+        ("projection", "input projection binding has invalid fields", 6),
+        ("binding", "captured request contradicts its bound inputs", 6),
+    ],
+)
+def test_resigned_run_keeps_schema_and_integrity_failures_distinct(
+    handoff, side, fault, message, status
+):
+    pack, kwargs, _, key, _ = handoff
+    path = pack / contract.PAYLOADS[side]
+    run = json.loads(path.read_bytes())
+    records = run["records"]
+    if fault == "schema":
+        records[0]["extra"] = True
+    elif fault == "duplicate":
+        records[-1]["id"] = records[0]["id"]
+    elif fault == "projection":
+        records[0]["context"] = {"input_projection": {}}
+    else:
+        records[0]["output"] = "changed after normalization"
+    _replace(path, canonical_json_bytes(run))
+    _rebind(pack, key)
+    with contract.captured_snapshot(pack) as snapshot:
+        with pytest.raises(contract.CapturedContractError, match=message) as failure:
+            contract.load_payloads(snapshot)
+    assert failure.value.exit_code == status
+    with pytest.raises(verification.CapturedVerificationError) as error:
+        verification.verify_captured_evidence(pack, **kwargs)
+    assert error.value.exit_code == status
+    _assert_rejection_receipt(handoff, status=status, replay_status="not_started")
+
+
 def test_stable_schema_rejection_has_status_four_receipt(handoff):
     pack, kwargs, _, _, _ = handoff
     path = pack / "manifest.json"
@@ -730,9 +781,7 @@ def test_stable_schema_rejection_has_status_four_receipt(handoff):
     with pytest.raises(verification.CapturedVerificationError) as error:
         verification.verify_captured_evidence(pack, **kwargs)
     assert error.value.exit_code == 4
-    authenticated = _read_receipt(handoff)
-    assert authenticated.ok
-    assert authenticated.statement["verdict"]["verification_status"] == 4
+    _assert_rejection_receipt(handoff, status=4, replay_status="not_started")
 
 
 @pytest.mark.parametrize(

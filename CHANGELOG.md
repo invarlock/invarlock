@@ -126,6 +126,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Speed up loading captured evidence by checking each run's schema once per
+  read. Verification still checks record identities, input projections and
+  bindings, then independently replays the comparison.
 - Speed up canonical size checks for long lists of token IDs while preserving
   the encoded bytes, digests and memory limit.
 - Reduce time and memory use for comparisons with overlapping slices.

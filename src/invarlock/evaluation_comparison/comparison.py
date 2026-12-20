@@ -126,9 +126,14 @@ def make_run(
 
 
 def _check_run(value: dict[str, Any]) -> None:
+    validate(value, "run")
+    _check_run_contents(value)
+
+
+def _check_run_contents(value: dict[str, Any]) -> None:
+    """Check record identities, projections and scores after schema validation."""
     from invarlock.evaluator_capture import verify_input_projection
 
-    validate(value, "run")
     service_identity_digest = None
     if "service_identity" in value:
         from invarlock.evaluation_records.identity import evaluated_subject_digest

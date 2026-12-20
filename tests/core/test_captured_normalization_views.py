@@ -153,6 +153,21 @@ def test_normalizer_checks_import_intent_before_binding(mutation):
         )
 
 
+@pytest.mark.parametrize("side", ["baseline", "subject"])
+def test_public_normalization_revalidates_caller_owned_runs(side):
+    request = _value("authored-pass.json")
+    runs = {"baseline": _value("baseline.json"), "subject": _value("subject-pass.json")}
+    policy = _value("policy.json")
+    expected = _value("request-pass.json")
+    assert (
+        normalization.normalize_captured_request(request, policy=policy, **runs)
+        == expected
+    )
+    runs[side]["records"][0]["extra"] = True
+    with pytest.raises(EvaluationRecordsError, match="invalid run"):
+        normalization.normalize_captured_request(request, policy=policy, **runs)
+
+
 def test_frozen_identities_are_portable_and_do_not_touch_host_or_scorer(monkeypatch):
     forbidden = Mock(
         side_effect=AssertionError("portable identity performed I/O or scoring")
