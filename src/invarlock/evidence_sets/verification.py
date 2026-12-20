@@ -166,17 +166,27 @@ def require_deterministic_policy(policy: dict[str, Any]) -> None:
         )
 
 
+@dataclass(frozen=True)
+class _MemberInputs:
+    path: Path
+    statement_sha256: str
+    profile_path: Path
+    profile: dict[str, Any]
+    profile_raw: bytes
+
+
 def _verify(
     root: Path, policy_path: Path, result: dict[str, Any], maximum: int | None
 ) -> None:
     index, index_raw = load_index(root)
     policy, policy_raw = load_policy(policy_path, root)
+    index_digest = sha(index_raw)
     result.update(
-        index_sha256=sha(index_raw),
+        index_sha256=index_digest,
         recipient_policy_sha256=sha(policy_raw),
         shared_inputs=policy["shared_inputs"],
     )
-    if sha(index_raw) != policy["index_sha256"]:
+    if index_digest != policy["index_sha256"]:
         raise EvidenceSetError("evidence set index differs from recipient pin")
     check_statements(root, index)
     paths = {
@@ -186,23 +196,27 @@ def _verify(
         name: member_path(policy_path.parent, policy["members"][name]["trust_profile"])
         for name in MEMBERS
     }
-    profile_values, profile_raws = {}, {}
-    for name in MEMBERS:
-        require_external(profiles[name], root)
-        profile_values[name], profile_raws[name] = read_object(profiles[name])
+    members = {}
+    for name, profile_path in profiles.items():
+        require_external(profile_path, root)
+        profile, raw = read_object(profile_path)
         expected = policy["members"][name]["trust_profile_sha256"]
-        if sha(profile_raws[name]) != expected:
+        if sha(raw) != expected:
             raise EvidenceSetError(f"{name} trust profile differs from recipient pin")
+        statement = index["members"][name]["statement_sha256"]
+        members[name] = _MemberInputs(
+            paths[name], statement, profile_path, profile, raw
+        )
         result["members"][name].update(
-            statement_sha256=index["members"][name]["statement_sha256"],
+            statement_sha256=statement,
             trust_profile_sha256=expected,
         )
-    captured_profile = load_trust_inputs(profiles["deterministic"])
+    captured = members["deterministic"]
+    judge_inputs = members["judge"]
+    captured_profile = load_trust_inputs(captured.profile_path)
     if not isinstance(captured_profile, CapturedTrustInputs):
         raise EvidenceSetError("deterministic member requires a captured trust profile")
-    if captured_profile.profile_digest != sha(
-        canonical_json_bytes(profile_values["deterministic"])
-    ):
+    if captured_profile.profile_digest != sha(canonical_json_bytes(captured.profile)):
         raise EvidenceSetError("captured trust profile changed while loading")
     for path in (
         captured_profile.policy_path,
@@ -221,11 +235,8 @@ def _verify(
             raise EvidenceSetError(
                 f"captured {role} differs from the shared recipient pin"
             )
-    manifest, payloads, _, _ = load_captured_snapshot(paths["deterministic"])
-    if (
-        sha(canonical_json_bytes(manifest))
-        != index["members"]["deterministic"]["statement_sha256"]
-    ):
+    manifest, payloads, _, _ = load_captured_snapshot(captured.path)
+    if sha(canonical_json_bytes(manifest)) != captured.statement_sha256:
         raise EvidenceSetError("captured statement changed while loading")
     _require_shared_inputs(
         shared_captured_inputs(payloads),
@@ -233,11 +244,11 @@ def _verify(
         message="captured runs, cases, or subject artifact differ from shared recipient pins",
     )
     expected_envelope, expected_envelope_raw = read_object(
-        paths["judge"] / "envelope.json"
+        judge_inputs.path / "envelope.json"
     )
-    if sha(expected_envelope_raw) != index["members"]["judge"]["statement_sha256"]:
+    if sha(expected_envelope_raw) != judge_inputs.statement_sha256:
         raise EvidenceSetError("judge statement changed before verification")
-    judge_policy = profile_values["judge"]
+    judge_policy = judge_inputs.profile
     validate(
         judge_policy,
         load_judge_measurement_recipient_policy_schema(),
@@ -259,7 +270,7 @@ def _verify(
         receipt_path = Path(temporary) / "captured.json"
         try:
             captured_result = verify_captured_evidence(
-                paths["deterministic"],
+                captured.path,
                 policy_path=captured_profile.policy_path,
                 expected_baseline_run=captured_profile.expected_run_digests["baseline"],
                 expected_subject_run=captured_profile.expected_run_digests["subject"],
@@ -283,10 +294,7 @@ def _verify(
                 ).decode("utf-8")
             raise
         captured_receipt = read_file(receipt_path, CONTROL_LIMIT).decode("utf-8")
-    if (
-        captured_result["pack_manifest_digest"]
-        != index["members"]["deterministic"]["statement_sha256"]
-    ):
+    if captured_result["pack_manifest_digest"] != captured.statement_sha256:
         raise EvidenceSetError("verified captured statement differs from index pin")
     result["members"]["deterministic"].update(
         verified=True,
@@ -297,7 +305,7 @@ def _verify(
         receipt=captured_receipt,
     )
     judge = verify_judge_evidence(
-        paths["judge"], recipient_policy_path=profiles["judge"]
+        judge_inputs.path, recipient_policy_path=judge_inputs.profile_path
     )
     with tempfile.TemporaryDirectory(
         prefix="invarlock-evidence-set-judge-",
@@ -305,10 +313,10 @@ def _verify(
     ) as temporary:
         judge_receipt_path = Path(temporary) / "judge.json"
         write_signed_judge_verification_receipt(
-            paths["judge"],
+            judge_inputs.path,
             judge,
             judge_receipt_path,
-            recipient_policy_path=profiles["judge"],
+            recipient_policy_path=judge_inputs.profile_path,
             verifier_identity=captured_profile.verifier_identity,
             verifier_signing_key_path=captured_profile.verifier_signing_key_path,
             verifier_signing_key_bytes=captured_profile.verifier_signing_key_bytes,
@@ -353,7 +361,7 @@ def _verify(
             "verified judge subject identity differs from recipient pin"
         )
     # An advisory-only judge cannot become a required accepted component.
-    analysis_policy, _ = read_object(paths["judge"] / "analysis_policy.json")
+    analysis_policy, _ = read_object(judge_inputs.path / "analysis_policy.json")
     if (
         sha(canonical_json_bytes(analysis_policy, newline=False))[7:]
         != judge.bindings.analysis_policy_sha256
@@ -369,8 +377,8 @@ def _verify(
         or read_file(policy_path, CONTROL_LIMIT) != policy_raw
     ):
         raise EvidenceSetError("composition inputs changed during verification")
-    for name in MEMBERS:
-        if read_file(profiles[name], CONTROL_LIMIT) != profile_raws[name]:
+    for member in members.values():
+        if read_file(member.profile_path, CONTROL_LIMIT) != member.profile_raw:
             raise EvidenceSetError(
                 "component trust profile changed during verification"
             )
