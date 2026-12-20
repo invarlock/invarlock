@@ -1228,7 +1228,6 @@ def _assemble_view(
                 else "Comparison structure checked; evidence inputs were not supplied.",
             ),
             ("Signing", signing),
-            *((REPLAY_NOTICE,) if upgrade else ()),
             ("Replay and scoring", "Scoring and replay were not performed by report."),
             (
                 "Independent recipient verification",
@@ -1236,6 +1235,7 @@ def _assemble_view(
                 if unsigned
                 else "Not performed by report. Use invarlock verify with independently supplied inputs.",
             ),
+            *((REPLAY_NOTICE,) if upgrade else ()),
         ),
         identity=tuple(identity),
         subjects=subjects,

@@ -156,7 +156,6 @@ def build_evidence_set_view(
             "Deterministic scoring replay",
             "Not performed by report; recorded component result shown.",
         ),
-        *((REPLAY_NOTICE,) if REPLAY_NOTICE in first.assurance else ()),
         (
             "Judge signature",
             "Signature present; recipient authorization not performed."
@@ -169,6 +168,7 @@ def build_evidence_set_view(
             "Same complete baseline and candidate runs, original case set, and evaluated candidate identity.",
         ),
         ("Recipient acceptance", "Not performed by report."),
+        *((REPLAY_NOTICE,) if REPLAY_NOTICE in first.assurance else ()),
     )
     facts = {
         "decision": decision,

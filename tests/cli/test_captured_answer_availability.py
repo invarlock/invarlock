@@ -230,6 +230,14 @@ def test_signed_replay_advice_follows_the_pack_without_changing_it(tmp_path):
         app, ["report", str(pack), "--html", str(html), "--markdown", str(md)]
     )
     assert shown.exit_code == 0, shown.output
+    recipient_section = (
+        html.read_text()
+        .split('<dl class="recipient-status">', 1)[1]
+        .split("</dl>", 1)[0]
+    )
+    assert recipient_section.index(
+        "Independent recipient verification"
+    ) < recipient_section.index("Verifier compatibility")
     for surface in (shown.stdout, html.read_text(), md.read_text()):
         assert surface.count("v0.17.6") == 1
         assert "unpaired Unicode surrogate" in " ".join(surface.split())

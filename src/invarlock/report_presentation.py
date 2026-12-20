@@ -2110,6 +2110,7 @@ def _standalone_intro(view: ReportView, *, compact: bool) -> str:
         "Independent recipient acceptance",
         "Independent recipient verification",
         "Recipient acceptance",
+        "Verifier compatibility",
         "Recipient verification",
     }
     for recipient in (True, False):
