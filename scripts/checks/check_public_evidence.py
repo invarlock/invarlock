@@ -377,8 +377,7 @@ def _check_artifact_summary(
     else:
         errors.append(f"{logical}: artifact kind must be file or directory")
         return
-    external = summary.get("external_asset")
-    if external:
+    if summary.get("external_asset"):
         required_fields.add("external_asset")
     if summary.keys() != required_fields:
         errors.append(f"{logical}: artifact summary fields are not closed")
@@ -399,6 +398,14 @@ def _check_artifact_summary(
     elif _DIGEST.fullmatch(str(summary.get("sha256") or "")) is None:
         errors.append(f"{logical}: artifact digest is invalid")
 
+    _check_artifact_carrier(errors, summary, root)
+
+
+def _check_artifact_carrier(
+    errors: list[str], summary: dict[str, Any], root: Path
+) -> None:
+    logical = summary["path"]
+    external = summary.get("external_asset")
     local = root.parent / str(logical)
     if not local.exists() and not isinstance(external, dict):
         errors.append(f"{logical}: missing local artifact and external_asset")
@@ -416,17 +423,19 @@ def _check_artifact_summary(
             errors.append(f"{logical}: artifact must use one publication carrier")
     if local.is_symlink():
         errors.append(f"{logical}: symlinks are not allowed")
-    elif local.exists():
-        try:
-            observed = _artifact_summary(local, source_root=root)
-        except (OSError, ValueError) as exc:
-            errors.append(str(exc))
-        else:
-            expected = {
-                key: value for key, value in summary.items() if key != "external_asset"
-            }
-            if observed != expected:
-                errors.append(f"{logical}: artifact summary does not match its bytes")
+        return
+    if not local.exists():
+        return
+    try:
+        observed = _artifact_summary(local, source_root=root)
+    except (OSError, ValueError) as exc:
+        errors.append(str(exc))
+        return
+    if "external_asset" in summary:
+        summary = summary.copy()
+        del summary["external_asset"]
+    if observed != summary:
+        errors.append(f"{logical}: artifact summary does not match its bytes")
 
 
 def _check_local_entry(errors: list[str], entry_root: Path) -> None:
