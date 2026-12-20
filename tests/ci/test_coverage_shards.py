@@ -722,6 +722,8 @@ def test_real_minimum_comparison_groups_retain_integration_marker_policy(tmp_pat
         "tests/examples/test_evaluator_qualification_matrix.py": "def test_matrix(): pass\n",
         "tests/examples/test_harness_model_comparison.py": "def test_comparison(): pass\n",
         "tests/examples/test_hosted_service_reference.py": "def test_hosted(): pass\n",
+        "tests/examples/test_judge_heldout_reference.py": "def test_heldout(): pass\n",
+        "tests/examples/test_judge_measurements_reference.py": "def test_measurements(): pass\n",
         "tests/examples/test_judge_pilot_reference.py": "def test_pilot(): pass\n",
         "tests/examples/test_live_judge_reference.py": "def test_judge(): pass\n",
         "tests/examples/test_priority_judge_reference.py": "def test_priority_judge(): pass\n",
@@ -744,7 +746,12 @@ def test_real_minimum_comparison_groups_retain_integration_marker_policy(tmp_pat
         name
         for name in minimum
         if name
-        in {"examples-comparisons", "examples-parity", "examples-judge-priority"}
+        in {
+            "examples-comparisons",
+            "examples-judge",
+            "examples-parity",
+            "examples-judge-priority",
+        }
     ]
     for name in [*groups, "coverage-parity"]:
         path = tmp_path / f"{name}.json"
@@ -789,6 +796,8 @@ def test_real_minimum_comparison_groups_retain_integration_marker_policy(tmp_pat
         "tests/examples/test_evaluator_qualification_matrix.py::test_matrix",
         "tests/examples/test_harness_model_comparison.py::test_comparison",
         "tests/examples/test_hosted_service_reference.py::test_hosted",
+        "tests/examples/test_judge_heldout_reference.py::test_heldout",
+        "tests/examples/test_judge_measurements_reference.py::test_measurements",
         "tests/examples/test_judge_pilot_reference.py::test_pilot",
         "tests/examples/test_live_judge_reference.py::test_judge",
         "tests/examples/test_priority_judge_reference.py::test_priority_judge",

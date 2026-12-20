@@ -59,7 +59,9 @@ EXAMPLE_PARTITIONS = {
         "tests/examples/test_bounded_command.py",
     ),
     "examples-parity": ("tests/integration/test_evaluator_parity.py",),
+    # Start the two longest reference replays in separate worker pools.
     "examples-judge": (
+        "tests/examples/test_priority_workflow_reference.py",
         "tests/examples/test_judge_measurements_reference.py",
         "tests/examples/test_judge_heldout_reference.py",
     ),
@@ -70,9 +72,8 @@ EXAMPLE_PARTITIONS = {
         "tests/examples/test_live_judge_reference.py",
     ),
     "examples-comparisons": (
-        "tests/examples/test_hosted_service_reference.py",
-        "tests/examples/test_priority_workflow_reference.py",
         "tests/examples/test_captured_reference.py",
+        "tests/examples/test_hosted_service_reference.py",
         "tests/examples/test_evaluator_qualification_matrix.py",
         "tests/examples/test_ci_deployment_approval_example.py",
         "tests/examples/test_harness_model_comparison.py",
