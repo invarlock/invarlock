@@ -175,16 +175,96 @@ class _MemberInputs:
     profile_raw: bytes
 
 
+def _check_captured_inputs(
+    root: Path, member: _MemberInputs, shared: dict[str, Any]
+) -> CapturedTrustInputs:
+    """Check the snapshot against both pins and release it before fresh replay."""
+    profile = load_trust_inputs(member.profile_path)
+    if not isinstance(profile, CapturedTrustInputs):
+        raise EvidenceSetError("deterministic member requires a captured trust profile")
+    if profile.profile_digest != sha(canonical_json_bytes(member.profile)):
+        raise EvidenceSetError("captured trust profile changed while loading")
+    for path in (profile.policy_path, profile.verifier_signing_key_path):
+        require_external(path, root)
+    deterministic_policy = parse_json_bytes(
+        profile.policy_bytes, label="deterministic policy"
+    )
+    if not isinstance(deterministic_policy, dict):
+        raise EvidenceSetError("deterministic policy must be an object")
+    require_deterministic_policy(deterministic_policy)
+    for role in ("baseline", "subject"):
+        if profile.expected_run_digests[role] != shared[f"{role}_run_sha256"]:
+            raise EvidenceSetError(
+                f"captured {role} differs from the shared recipient pin"
+            )
+    manifest, payloads, _, _ = load_captured_snapshot(member.path)
+    if sha(canonical_json_bytes(manifest)) != member.statement_sha256:
+        raise EvidenceSetError("captured statement changed while loading")
+    _require_shared_inputs(
+        shared_captured_inputs(payloads),
+        shared,
+        message="captured runs, cases, or subject artifact differ from shared recipient pins",
+    )
+    return profile
+
+
+def _verify_captured_member(
+    member: _MemberInputs,
+    profile: CapturedTrustInputs,
+    result: dict[str, Any],
+    maximum: int | None,
+) -> None:
+    with tempfile.TemporaryDirectory(
+        prefix="invarlock-evidence-set-", dir=Path(tempfile.gettempdir()).resolve()
+    ) as temporary:
+        receipt_path = Path(temporary) / "captured.json"
+        try:
+            outcome = verify_captured_evidence(
+                member.path,
+                policy_path=profile.policy_path,
+                expected_baseline_run=profile.expected_run_digests["baseline"],
+                expected_subject_run=profile.expected_run_digests["subject"],
+                expected_request_digest=profile.expected_request_digest,
+                expected_signer=profile.expected_signer_fingerprint,
+                receipt_path=receipt_path,
+                verifier_signing_key_path=profile.verifier_signing_key_path,
+                verifier_identity=profile.verifier_identity,
+                trust_profile_digest=profile.profile_digest,
+                max_bootstrap_draws=maximum,
+                policy_bytes=profile.policy_bytes,
+                verifier_signing_key_bytes=profile.verifier_signing_key_bytes,
+            )
+        except (OSError, ValueError) as exc:
+            result["errors"] = [str(exc)[:1024] or "captured verification failed"]
+            if receipt_path.exists():
+                result["receipt"] = read_file(receipt_path, CONTROL_LIMIT).decode(
+                    "utf-8"
+                )
+            raise
+        receipt = read_file(receipt_path, CONTROL_LIMIT).decode("utf-8")
+    if outcome["pack_manifest_digest"] != member.statement_sha256:
+        raise EvidenceSetError("verified captured statement differs from index pin")
+    result.update(
+        verified=True,
+        authenticated=True,
+        replayed=True,
+        accepted=outcome["ok"],
+        decision=outcome["decision"],
+        receipt=receipt,
+    )
+
+
 def _verify(
     root: Path, policy_path: Path, result: dict[str, Any], maximum: int | None
 ) -> None:
     index, index_raw = load_index(root)
     policy, policy_raw = load_policy(policy_path, root)
     index_digest = sha(index_raw)
+    shared = policy["shared_inputs"]
     result.update(
         index_sha256=index_digest,
         recipient_policy_sha256=sha(policy_raw),
-        shared_inputs=policy["shared_inputs"],
+        shared_inputs=shared,
     )
     if index_digest != policy["index_sha256"]:
         raise EvidenceSetError("evidence set index differs from recipient pin")
@@ -213,36 +293,7 @@ def _verify(
         )
     captured = members["deterministic"]
     judge_inputs = members["judge"]
-    captured_profile = load_trust_inputs(captured.profile_path)
-    if not isinstance(captured_profile, CapturedTrustInputs):
-        raise EvidenceSetError("deterministic member requires a captured trust profile")
-    if captured_profile.profile_digest != sha(canonical_json_bytes(captured.profile)):
-        raise EvidenceSetError("captured trust profile changed while loading")
-    for path in (
-        captured_profile.policy_path,
-        captured_profile.verifier_signing_key_path,
-    ):
-        require_external(path, root)
-    deterministic_policy = parse_json_bytes(
-        captured_profile.policy_bytes, label="deterministic policy"
-    )
-    if not isinstance(deterministic_policy, dict):
-        raise EvidenceSetError("deterministic policy must be an object")
-    require_deterministic_policy(deterministic_policy)
-    shared = policy["shared_inputs"]
-    for role in ("baseline", "subject"):
-        if captured_profile.expected_run_digests[role] != shared[f"{role}_run_sha256"]:
-            raise EvidenceSetError(
-                f"captured {role} differs from the shared recipient pin"
-            )
-    manifest, payloads, _, _ = load_captured_snapshot(captured.path)
-    if sha(canonical_json_bytes(manifest)) != captured.statement_sha256:
-        raise EvidenceSetError("captured statement changed while loading")
-    _require_shared_inputs(
-        shared_captured_inputs(payloads),
-        shared,
-        message="captured runs, cases, or subject artifact differ from shared recipient pins",
-    )
+    captured_profile = _check_captured_inputs(root, captured, shared)
     expected_envelope, expected_envelope_raw = read_object(
         judge_inputs.path / "envelope.json"
     )
@@ -264,45 +315,8 @@ def _verify(
         if judge_policy.get("bindings", {}).get(field) != shared[field]:
             raise EvidenceSetError(f"judge {field} differs from shared recipient pin")
     # Child verification is authoritative. Earlier reads only reject mismatches cheaply.
-    with tempfile.TemporaryDirectory(
-        prefix="invarlock-evidence-set-", dir=Path(tempfile.gettempdir()).resolve()
-    ) as temporary:
-        receipt_path = Path(temporary) / "captured.json"
-        try:
-            captured_result = verify_captured_evidence(
-                captured.path,
-                policy_path=captured_profile.policy_path,
-                expected_baseline_run=captured_profile.expected_run_digests["baseline"],
-                expected_subject_run=captured_profile.expected_run_digests["subject"],
-                expected_request_digest=captured_profile.expected_request_digest,
-                expected_signer=captured_profile.expected_signer_fingerprint,
-                receipt_path=receipt_path,
-                verifier_signing_key_path=captured_profile.verifier_signing_key_path,
-                verifier_identity=captured_profile.verifier_identity,
-                trust_profile_digest=captured_profile.profile_digest,
-                max_bootstrap_draws=maximum,
-                policy_bytes=captured_profile.policy_bytes,
-                verifier_signing_key_bytes=captured_profile.verifier_signing_key_bytes,
-            )
-        except (OSError, ValueError) as exc:
-            result["members"]["deterministic"]["errors"] = [
-                str(exc)[:1024] or "captured verification failed"
-            ]
-            if receipt_path.exists():
-                result["members"]["deterministic"]["receipt"] = read_file(
-                    receipt_path, CONTROL_LIMIT
-                ).decode("utf-8")
-            raise
-        captured_receipt = read_file(receipt_path, CONTROL_LIMIT).decode("utf-8")
-    if captured_result["pack_manifest_digest"] != captured.statement_sha256:
-        raise EvidenceSetError("verified captured statement differs from index pin")
-    result["members"]["deterministic"].update(
-        verified=True,
-        authenticated=True,
-        replayed=True,
-        accepted=captured_result["ok"],
-        decision=captured_result["decision"],
-        receipt=captured_receipt,
+    _verify_captured_member(
+        captured, captured_profile, result["members"]["deterministic"], maximum
     )
     judge = verify_judge_evidence(
         judge_inputs.path, recipient_policy_path=judge_inputs.profile_path
