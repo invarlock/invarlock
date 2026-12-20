@@ -538,7 +538,7 @@ receipts](reports.md#verification-result) for the complete field matrix.
 ## `report`
 
 ```text
-invarlock report EVIDENCE [--html report.html] [--markdown report.md] [--junit results.xml] [--insights findings.json] [--explain] [--case-id ID]... [--json]
+invarlock report EVIDENCE [--compare-with EARLIER_EVIDENCE] [--html report.html] [--markdown report.md] [--junit results.xml] [--insights findings.json] [--explain] [--case-id ID]... [--json]
 invarlock report EVIDENCE --package DIR --review-context FILE [--retained-receipt FILE [--receipt-expectations FILE]] [--include-scored-answers] [--json]
 ```
 
@@ -572,6 +572,7 @@ out of the case index.
 | `--explain` | No | Show the full comparison, checks and evidence bindings |
 | `--case-id ID` | No | Inspect a retained case in any evidence family. Repeat for up to 50 unique IDs |
 | `--insights PATH` | No | Write local findings, all available case outcomes, measurements and retest IDs as JSON |
+| `--compare-with EARLIER_EVIDENCE` | No | [Follow matched cases or identify repeated observations](reports.md#follow-cases-across-two-comparisons) in two signed native exact-match or two signed captured packs. Keep outputs outside both packs. |
 | `--review-context PATH` | With `--package` | Read separately attributed client context |
 | `--package PATH` | With `--review-context` | Publish a new client handoff directory and ZIP |
 | `--retained-receipt PATH` | Optional with `--package` | Attach a matching historical receipt. Authentication also requires `--receipt-expectations`. |
@@ -580,7 +581,7 @@ out of the case index.
 | `--json` | No | Emit one compact machine-readable rendering result instead of the text view |
 
 Package mode requires `--review-context` and `--package` together and cannot mix
-with individual report outputs, `--explain` or `--case-id`. It publishes a complete
+with individual report outputs, `--compare-with`, `--explain` or `--case-id`. It publishes a complete
 new directory only after preparation and source checks. The ZIP includes the
 original evidence even when **Changed answers** shows only case IDs. Review
 the original records before sharing the archive. With `--json`, success

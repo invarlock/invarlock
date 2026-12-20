@@ -218,6 +218,8 @@ def test_correlation_example_rejects_constant_features_before_centering(constant
         "print(json.dumps(observation",
         "observation = rmt_observation(samples)",
         'method="smaller_gram"',
+        "one = spectral_observation(matrix, rank_limit=1)",
+        "aligned = rounding_observation(weights, rewired",
         "relative_change =",
         "def correlation(",
         "observation = variance_observation(",

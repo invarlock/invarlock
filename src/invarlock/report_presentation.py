@@ -352,6 +352,7 @@ class MetricView:
     match_changes: MatchChanges | None = None
     count_summary: str = ""
     measurement_key: str = ""
+    scoring_key: tuple[str, str] | None = None
     cases: CaseReview | None = None
     guidance: tuple[str, ...] = ()
     terminal_notes: tuple[str, ...] = ()
@@ -379,6 +380,24 @@ def display_explanation(text: str) -> str:
         .replace("subject's observed score", "candidate's observed score")
         .replace("subject's score interval", "candidate's score interval")
     )
+
+
+@dataclass(frozen=True)
+class CaseComparison:
+    kind: str
+    title: str
+    summary: str
+    note: str
+    record_count: int
+    groups: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    metrics: tuple[str, ...] = ()
+    excluded: int = 0
+    previous_digest: str = ""
+
+    def applies_to(self, metric: MetricView) -> bool:
+        if self.kind == "metrics":
+            return metric.name in self.metrics
+        return metric.match_changes is not None
 
 
 @dataclass(frozen=True)
@@ -424,6 +443,7 @@ class ReportView:
     technical_note: str = ""
     evidence_digest: str = ""
     selected_ids: tuple[str, ...] = ()
+    case_comparisons: tuple[CaseComparison, ...] = ()
 
 
 def _handoff_links(
@@ -1750,9 +1770,10 @@ _STANDALONE_STYLE = """
 
   .reading-label{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;justify-content:space-between;margin:16px 0 10px}
   .reading-label span{color:var(--muted);font-size:13px}
-  .scores-at-a-glance{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 0;gap:12px;font-variant-numeric:tabular-nums}
+  .scores-at-a-glance{display:flex;flex-wrap:wrap;margin:12px 0;gap:12px;font-variant-numeric:tabular-nums}
+  .scores-at-a-glance>div{flex:1 1 0;max-width:100%}
   .scores-at-a-glance dt{font-size:13px;color:var(--muted)}
-  .scores-at-a-glance dd{font:normal clamp(1.35rem,2.6vw,2.4rem)/1.25 var(--serif);letter-spacing:-.04em;margin:2px 0}
+  .scores-at-a-glance dd{overflow-wrap:break-word;font:normal clamp(1.35rem,2.6vw,2.4rem)/1.25 var(--serif);letter-spacing:-.04em;margin:2px 0}
   .scores-at-a-glance div:last-child dd{color:var(--accent)}
   .scores-at-a-glance small{font:12px/1.5 system-ui,sans-serif;display:block;font-weight:450;letter-spacing:0;color:var(--muted)}
   .hero .boundary{margin:0}

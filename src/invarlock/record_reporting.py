@@ -770,9 +770,9 @@ def _metric_views(
                 checks.append(
                     CheckView(
                         "Maximum NLL ratio" if likelihood else "Allowed change",
-                        exact_number(bound * scale) + " " + unit,
+                        exact_number(bound, percentage=percentage) + " " + unit,
                         (">= " if higher else "<= ")
-                        + exact_number(cast(float, threshold) * scale)
+                        + exact_number(cast(float, threshold), percentage=percentage)
                         + " "
                         + unit,
                         bound >= threshold if higher else bound <= threshold,
@@ -783,9 +783,11 @@ def _metric_views(
                 checks.append(
                     CheckView(
                         "Interval width",
-                        exact_number(width * scale) + " " + unit,
+                        exact_number(width, percentage=percentage) + " " + unit,
                         "<= "
-                        + exact_number(policy["maximum_interval_width"] * scale)
+                        + exact_number(
+                            policy["maximum_interval_width"], percentage=percentage
+                        )
                         + " "
                         + unit,
                         width <= policy["maximum_interval_width"],
@@ -800,9 +802,9 @@ def _metric_views(
                         checks.append(
                             CheckView(
                                 label,
-                                exact_number(value * scale) + suffix,
+                                exact_number(value, percentage=percentage) + suffix,
                                 (">= " if minimum else "<= ")
-                                + exact_number(policy[key] * scale)
+                                + exact_number(policy[key], percentage=percentage)
                                 + suffix,
                                 value >= policy[key]
                                 if minimum

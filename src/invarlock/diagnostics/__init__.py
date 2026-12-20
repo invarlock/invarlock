@@ -1,12 +1,13 @@
-"""Optional observation-only numeric diagnostics for InvarLock.
+"""Optional numeric diagnostics for InvarLock.
 
-NumPy is imported only when a diagnostic symbol is used, so the core package
-can be imported and can verify or report evidence without the diagnostics
-extra installed.
+NumPy loads on demand for array observations. Comparing retained losses
+across four settings uses only the standard library.
 """
 
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
+
+from .settings import paired_settings
 
 if TYPE_CHECKING:
     from .moe_drop import moe_drop_observation
@@ -27,6 +28,7 @@ __all__ = [
     "moe_drop_observation",
     "moe_routing_observation",
     "overflow_observation",
+    "paired_settings",
     "rmt_observation",
     "rounding_observation",
     "spectral_observation",

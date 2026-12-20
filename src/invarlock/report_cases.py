@@ -621,6 +621,12 @@ def captured_insights(
                 metric,
                 cases=cases,
                 guidance=advice,
+                scoring_key=(
+                    spec["kind"],
+                    spec["score_key"]
+                    if spec["kind"] == "recorded"
+                    else canonical_json_bytes(spec["configuration"]).decode(),
+                ),
                 measurement_key=spec.get("score_key", "")
                 if result["aggregation"] == "mean"
                 else "",

@@ -189,11 +189,23 @@ def action_link(view: ReportView, action: str, result: int | None = None) -> str
 
 
 def lead_link(view: ReportView, detail: str) -> str:
+    if any(item.summary == detail for item in view.case_comparisons):
+        return ' <a href="#case-review">Review cases</a>'
     for index, metric in enumerate(view.metrics, 1):
         cases = metric.cases
         if not cases:
             continue
-        if detail == cases.highlight:
+        if detail == cases.rating_summary and cases.rating_groups:
+            group = cases.rating_groups[0]
+            direction = (
+                "lower"
+                if (cases.population[group.members[0]].delta or 0) < 0
+                else "higher"
+            )
+            return jump(
+                index, filters(cases, view), group.label, f"Inspect {direction} ratings"
+            )
+        elif detail == cases.highlight:
             label = note_target(cases, detail) or SENSITIVE
         elif detail in cases.transitions:
             label = REPEATED

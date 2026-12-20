@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Judge reports separate changed answers from different ratings on identical
+  inputs. Reports also link to cases that moved in opposite directions across
+  metrics or declined on several metrics.
+- Use `report --compare-with` to spot repeated evidence and follow exact-match
+  losses and recoveries across two aligned, signed comparisons. Each report
+  keeps its own decision.
+- Check the estimated minimum error for a linear rank limit or account for
+  a declared axis permutation in optional diagnostics. Use
+  `invarlock.diagnostics.paired_settings` in the core package to check
+  whether cases cross a loss limit only when two changes are combined.
 - The review starter demonstrates gains, regressions and a slower latency
   tail. Reports identify the comparison up front and connect findings
   to filtered cases, local answer differences and a downloadable retest list.
@@ -127,6 +137,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   conditions and the owner’s decision state.
 
 ### Fixed
+
+- Report checks convert rates such as `0.555` to `55.5%` without extra
+  digits from floating-point multiplication. Close limits remain distinct.
+  The HTML summary gives longer scores room to fit on one line.
+
+- CLI help keeps all three commands visible and lists positional arguments
+  under their own heading across supported Typer installations.
 
 - Native receipt creation, verification and acceptance reject malformed
   verdict fields consistently. A successful receipt requires an explicit

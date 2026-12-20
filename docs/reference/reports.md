@@ -1140,7 +1140,62 @@ values more than 1.5 times their separation beyond either quartile and
 names extreme cases. Tied quartiles suppress this rule. No cases are
 excluded by these diagnostics.
 
+### Follow cases across two comparisons
+
+Use `--compare-with` when you have signed evidence from an earlier comparison.
+For example, from a repository checkout, follow the same 400 cases from the
+base model to the post-trained model and then to its GGUF version.
+
+```bash
+invarlock report public_evidence/evidence/qwen3.5-9b-bf16-to-q5-k-m-gguf/evidence \
+  --compare-with examples/evaluator-qualification/signed-transactions/qwen35-inspect-ai/evidence \
+  --html changes.html --insights changes.json
+```
+
+The last step gained 17 matches and lost 10. Of the 37 earlier losses, 11
+recovered and 26 persisted. Six earlier gains reversed, and four new losses
+appeared. The first and last outcomes differ on 57 cases. Use the links under
+**Earlier and current exact matches** to inspect each group in the current
+report. The checkpoint tree and intermediate observations match in this
+example, while the recorded runtimes and revision metadata differ. These
+results alone cannot isolate the effect of quantization.
+
+Both inputs must belong to the same supported family.
+
+- **Native exact match** requires the same ordered schedule and inputs.
+  The earlier candidate and current baseline must have the same observations
+  and match results. Their artifact identities must match, except that a
+  different revision is allowed when the checkpoint tree digest and all
+  other identity fields agree.
+- **Captured comparisons** require the same IDs, inputs, references, metadata
+  and input projection, including the original inputs. Execution context can
+  contain answers. Following a change requires an identical intermediate run
+  digest and complete literal exact-match outcomes in both reports.
+
+If both sides repeat the same observations, count the cases once. For
+captured evidence, both run digests must match for this check. Different
+evaluator names alone cannot establish independent replication. An incompatible
+comparison stops before any output is written. Supply both packs explicitly.
+The command never searches nearby folders.
+
+The current evidence remains the source of the recorded result, JUnit checks
+and retest list. The findings identify the earlier manifest separately.
+Verify each pack with its own trust inputs. Each policy decision keeps its
+original scope.
+
 ### Compare multiple metrics and scopes
+
+**Changes across metrics** shows how often the same case improved on one
+metric and declined on another, or declined on several metrics. Follow the
+metric links to compare the same IDs. For example, a shorter response time
+and a lower accuracy score can move in opposite directions for review.
+The report uses each metric's declared direction and counts each complete
+case once per group. It skips slice results and repeated names for the same
+score. If a policy assigns conflicting directions to one score, the report
+omits this comparison. A case needs a score on every included metric.
+With three or more
+metrics the groups can overlap. These counts describe cases, including
+judge case means where available. They do not change the policy weights.
 
 Use **Compare results** near the decision to jump to an overview of every metric
 and scope. It shows the baseline, candidate, change, observed pair count, decision

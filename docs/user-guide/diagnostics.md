@@ -2,18 +2,18 @@
 
 > **User guide**
 >
-> **Outcome:** Measure numerical changes between two sets of arrays without
-> changing the acceptance decision.
+> **Outcome:** Measure changes in arrays or compare per-case losses across
+> four settings without changing the acceptance decision.
 >
 > **Audience:** Engineers investigating a conversion, quantization or other
 > model change.
 >
-> **Prerequisites:** Fixed baseline and subject arrays and a record of how you
-> obtained them.
+> **Prerequisites:** Fixed arrays or matched case losses and a record of how
+> you obtained them.
 
-Use `invarlock[diagnostics]` to investigate a change. You can attach the
-canonical JSON observations to a paired evaluation for authenticated review.
-The paired scorer and approved policy determine the verdict.
+Use `invarlock.diagnostics` to investigate a change. You can attach the
+canonical JSON from array observations to a paired evaluation for authenticated
+review. The paired scorer and approved policy determine the verdict.
 
 ## Decide when to use diagnostics<span id="decide-whether-you-need-it"></span>
 
@@ -28,8 +28,11 @@ to investigate a specific change.
 | Did the router send tokens to different experts? | Token positions, expert identities and effective weights in the same layer. |
 | Did a capacity limit drop assignments? | The gates before and after admission, before any renormalization. |
 | Did rounding or addition change an output? | Values on both sides of rounding, or integer terms in the order the accumulator receives them. |
+| Did two changes interact? | [Four matched settings](#compare-two-changes-across-four-settings) with the same cases, targets and loss scale. |
 
-Install the optional NumPy dependency with the core package.
+The [four-setting comparison](#compare-two-changes-across-four-settings)
+works with the core package alone. For array observations, install the
+optional NumPy dependency.
 
 ```bash
 python -m pip install 'invarlock[diagnostics]'
@@ -44,7 +47,8 @@ summary to the evidence. It cannot establish how the traces were collected.
 The functions accept NumPy arrays or array-like numeric inputs. They reject
 empty, nonnumeric, non-finite or oversized inputs with `DiagnosticInputError`.
 Each array can contain up to 5,000,000 values. Overflow uses integer terms.
-Routing uses integer expert IDs. Other numeric values use `float64`. The size
+Routing uses integer expert IDs and permutations use integer indices.
+Other numeric values use `float64`. The size
 limit bounds allocations. Exact SVD or eigenvalue decomposition can still
 be expensive at that limit.
 
@@ -61,7 +65,8 @@ inputs. Converting a masked array to a plain array can silently expose the
 data stored under its mask. If no entries are masked, the same input rules
 apply as for a plain array.
 
-For rounding inputs, routing weights, gate weights and expert output norms,
+For rounding inputs, matrices with a requested rank limit, routing weights,
+gate weights and expert output norms,
 supply integers only in the inclusive range −2^53 to 2^53. The check also
 applies to integers mixed with floats in a list or tuple, including
 integers in scalar tensors. If you convert the input to a floating-point
@@ -127,6 +132,40 @@ digest still identifies the original float64 matrix.
 This describes the supplied matrix and cannot establish model quality. For
 large matrices, consider a fixed slice or projection if a full SVD would be
 too expensive. Record that choice.
+
+### Estimate the error of a linear bottleneck
+
+If two unrestricted linear maps replace one matrix, the width between them
+limits the rank of their product. For a proposed width `k`, the best possible
+absolute Frobenius error in exact arithmetic is the square root of the sum of
+squares of the singular values after the first `k`. Truncating the SVD attains
+this error. Use the full matrix in the original units and compare the estimate
+with a separately chosen Frobenius error budget before training.
+
+```python
+import numpy as np
+from invarlock.diagnostics import spectral_observation
+
+matrix = np.diag([8.0, 4.0, 3.0])
+budget = 4.0
+one = spectral_observation(matrix, rank_limit=1)
+two = spectral_observation(matrix, rank_limit=2)
+assert one["minimum_frobenius_error"] == 5.0  # sqrt(4**2 + 3**2)
+assert one["minimum_frobenius_error"] > budget
+assert two["minimum_frobenius_error"] == 3.0 < budget
+```
+
+`rank_limit` must be a Python integer from zero through the smaller matrix
+dimension. The input digest binds this limit and the original float64 matrix.
+The calculation reuses the singular values before applying the numerical
+rank cutoff. Float64 results can lose precision for ill-conditioned matrices.
+Treat near-budget results and tiny or zero tails as estimates.
+
+The width-one estimate exceeds this budget. A width of two leaves room for
+approximation error, but additional constraints on the factors may increase
+it. The calculation assumes a single linear path. A skip connection or
+nonlinear operation changes that assumption. Matrix error alone cannot
+predict behavior on evaluation cases.
 
 ### Check covariance with the Marchenko–Pastur reference<span id="covariance-and-marchenko-pastur-reference"></span>
 
@@ -278,6 +317,41 @@ before comparison. Never drop a different set of columns on each side. This
 small-matrix recipe has quadratic feature cost; it does not inherit the smaller
 Gram method's memory saving. Report its input digests and preparation alongside
 the change observation.
+
+### Check a declared channel permutation
+
+A channel reorder can preserve a layer's output when the following weight
+matrix uses the same order. Obtain the mapping independently from the change
+specification. At candidate position `j`, `permutation[j]` names the original
+position on the chosen axis. The helper never searches for a better match.
+
+```python
+import numpy as np
+from invarlock.diagnostics import rounding_observation
+
+hidden = np.array([[2.0, 3.0, 5.0], [-1.0, 0.0, 4.0]])
+weights = np.array([[3.0], [1.0], [-2.0]])
+order = [2, 0, 1]
+candidate = hidden[:, order]
+rewired = weights[order, :]
+aligned = rounding_observation(weights, rewired, axis=0, permutation=order)
+assert aligned["unaligned_changed"] == 3 and aligned["changed"] == 0
+assert np.array_equal(candidate @ rewired, hidden @ weights)
+
+# The same reorder with the original downstream wiring changes the output.
+missed = rounding_observation(weights, weights, axis=0, permutation=order)
+assert missed["unaligned_changed"] == 0 and missed["changed"] == 3
+assert not np.array_equal(candidate @ weights, hidden @ weights)
+```
+
+Supply both `axis` (a nonnegative Python integer) and `permutation` (a
+one-dimensional list or array containing every valid index exactly once).
+Both tensors must have the same shape. `unaligned_changed` counts differences
+before reordering. The ordinary error fields measure candidate minus aligned
+reference in the original units. The input digest binds both original arrays,
+the axis and the mapping. Retain the order alongside `permutation_sha256`.
+Repeated values can hide a wiring error. Check every connected operation and
+evaluate the actual candidate before drawing conclusions about behavior.
 
 ### Measure scalar variance<span id="scalar-variance-summary"></span>
 
@@ -584,10 +658,57 @@ Both rules move every input by half a step. Only the two middle values
 disagree with the specified rule. This comparison checks the supplied
 values before accumulation or clipping.
 
+## Compare two changes across four settings
+
+Test the unchanged control, A alone, B alone and both changes together.
+Keep the inputs, targets, scoring rule and other settings fixed. Choose a
+review limit in advance. A case reaches it at equality. Only a case below
+the limit in the first three settings can cross it solely in the joint run.
+
+`paired_settings` takes `(case_id, target, loss)` rows in any order.
+Use a stable ID and the exact reference text or a digest of the input and
+target. Both fields must be strings with at least one character other than
+whitespace. When you supply only the target text, check separately that
+the input stayed the same. Supply a loss or a loss increase relative to
+one shared reference.
+The helper raises `ValueError` for empty settings, duplicate or mismatched
+IDs, different targets or invalid numbers. Use finite Python integers or
+floats for losses and the limit.
+
+```python
+from fractions import Fraction
+
+from invarlock.diagnostics import paired_settings
+
+cases = paired_settings(
+    control=[("x", "yes", 0), ("y", "no", 0)],
+    a_only=[("x", "yes", 0.1), ("y", "no", 0.05)],
+    b_only=[("y", "no", 0.05), ("x", "yes", 0.2)],
+    joint=[("x", "yes", 0.3), ("y", "no", 0.2)],
+    limit=0.3,
+)
+assert cases["x"]["joint_only"] and cases["x"]["interaction"] == 0
+assert not cases["y"]["joint_only"] and cases["y"]["interaction"] == Fraction(1, 10)
+```
+
+The helper returns one entry per ID in sorted order. `joint_only` checks
+whether only the joint loss reached the limit. `interaction` is
+`joint - a_only - b_only + control`, a `Fraction` computed exactly from
+the decimal spellings of the supplied values.
+
+In these synthetic cases, two additive losses reach the limit for `x`.
+For `y` the joint loss exceeds the additive prediction by 0.1 but stays
+below the limit. Positive interaction means extra loss on this scale.
+The contrast depends on the chosen scale and can include run variability.
+Retain repeated measurements separately. This check supplies no uncertainty
+estimate and makes no change to the acceptance policy. The helper runs
+locally on supplied rows. It neither calls a model nor produces a signed
+observation.
+
 ## Validate an observation
 
 Check the status, units, selection and alignment before interpreting a
-result. A successful diagnostic returns `status: observation`. Check the
+result. A successful array observation returns `status: observation`. Check the
 documented meaning of any `null` value. For example, one value has a
 population variance of zero and no sample variance.
 

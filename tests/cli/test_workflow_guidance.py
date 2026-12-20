@@ -18,6 +18,13 @@ def test_help_starts_with_local_path_and_keeps_whole_flags(width, monkeypatch):
         result = runner.invoke(app, [*args, "--help"], terminal_width=width)
         assert result.exit_code == 0
         assert "evaluate --init demo" in "\n".join(result.stdout.splitlines()[:15])
+        if not args:
+            commands = result.stdout.partition("\nCommands\n")[2]
+            assert (
+                commands.index("  evaluate")
+                < commands.index("  verify")
+                < commands.index("  report")
+            )
     assert "--allow-installed-scorers" in result.stdout
     assert "INVARLOCK_ALLOW_INSTALLED_SCORERS" in result.stdout
     assert "--request-root" not in result.stdout
@@ -25,6 +32,9 @@ def test_help_starts_with_local_path_and_keeps_whole_flags(width, monkeypatch):
     for cmd in ("verify", "report"):
         text = runner.invoke(app, [cmd, "--help"], terminal_width=width).stdout
         assert "…" not in text and "--json" in text
+        assert "\nArguments\n  EVIDENCE" in text
+        if cmd == "report":
+            assert "--compare-with" in text
 
 
 def test_setup_prints_runnable_commands_and_recovery_without_overwriting(

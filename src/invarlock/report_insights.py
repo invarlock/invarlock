@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import combinations
 from typing import Any
 
@@ -91,6 +91,12 @@ class CaseReview:
     retained: tuple[Case, ...] = ()
     variable: tuple[str, ...] = ()
     reconciled: bool = False
+    rating_summaries: tuple[str, ...] = ()
+    rating_groups: tuple[Finding, ...] = ()
+
+    @property
+    def rating_summary(self) -> str:
+        return self.rating_summaries[0] if self.rating_summaries else ""
 
     @property
     def population(self) -> tuple[Case, ...]:
@@ -523,6 +529,119 @@ def evidence_gaps(
     return tuple(advice)
 
 
+_SAME = "Same answer and judge request"
+_REQUEST = "Same answer, different judge request"
+_ANSWER = "Changed answer"
+_UNKNOWN = "Answer or judge request unconfirmed"
+_INCOMPLETE = "Incomplete ratings"
+_RATING_CHECKS = {
+    _SAME: "Compare the individual ratings for the identical inputs.",
+    _REQUEST: "Compare the normalized judge requests before interpreting the ratings.",
+    _ANSWER: "Compare both answers against the rubric and review their ratings.",
+    _UNKNOWN: "Check both answer and request bindings in the retained plan.",
+    _INCOMPLETE: "Inspect the missing or incomplete trials before comparing means.",
+}
+
+
+def _rating_input(binding: dict[str, Any]) -> str:
+    """Replay binds these digests to complete UTF-8 answers and normalized requests."""
+    result = _SAME
+    for field, changed in (("answer", _ANSWER), ("request", _REQUEST)):
+        a, b = (
+            binding.get(f"{side}_{field}_sha256") for side in ("baseline", "subject")
+        )
+        if not all(
+            isinstance(d, str) and re.fullmatch("[0-9a-f]{64}", d) for d in (a, b)
+        ):
+            return _UNKNOWN
+        if a != b and result == _SAME:
+            result = changed
+    return result
+
+
+def _rating_changes(review: CaseReview, inputs: dict[str, str]) -> CaseReview:
+    """Describe case means, separately from the policy's unit-weighted result."""
+
+    def label(kind: str, *, lower: bool) -> str:
+        direction = "Lower" if lower else "Higher"
+        return f"{direction} mean rating · {kind}"
+
+    groups: dict[tuple[str, str], list[int]] = defaultdict(list)
+    totals: Counter[str] = Counter()
+    examples: dict[str, str] = {}
+    rows = {}
+    for i, row in enumerate(review.population):
+        if row.delta:
+            direction = "lower" if row.delta < 0 else "higher"
+            kind = inputs.get(row.key, _UNKNOWN)
+            groups[kind, direction].append(i)
+            totals[direction] += 1
+            if row.outcome == "Regressed":
+                examples.setdefault(kind, row.key)
+        elif row.outcome == "Missing":
+            kind = _INCOMPLETE
+        else:
+            rows[row.key] = row
+            continue
+        detail = f"{kind} · {_RATING_CHECKS[kind]}"
+        rows[row.key] = row._replace(
+            detail=detail + (" · " + row.detail if row.detail else "")
+        )
+
+    findings = []
+    summaries = []
+    for kind in _RATING_CHECKS:
+        parts = []
+        for direction in ("lower", "higher"):
+            members = groups.get((kind, direction))
+            if not members:
+                continue
+            total = totals[direction]
+            unit = "case" if total == 1 else "cases"
+            part = f"{len(members):,} of {total:,} {unit} rated {direction} on average"
+            parts.append(part)
+            findings.append(
+                Finding(
+                    f"{kind} · {part}.",
+                    label(kind, lower=direction == "lower"),
+                    tuple(members),
+                )
+            )
+        if parts:
+            heading = (
+                "Same answer and normalized judge request" if kind == _SAME else kind
+            )
+            summaries.append(f"{heading} · {' and '.join(parts)}.")
+    notes = tuple(f.text for f in findings)
+    if any(kind == _SAME for kind, _ in groups):
+        notes += (
+            "Ratings differed for identical answers and normalized judge requests. These observations do not identify the cause.",
+        )
+
+    # Cover distinct review reasons before filling from the standard loss shortlist.
+    picks = {examples[k]: k for k in _RATING_CHECKS if k in examples}
+    for case, _ in review.shortlist:
+        if len(picks) == 5:
+            break
+        picks.setdefault(case.key, inputs.get(case.key, _UNKNOWN))
+    key = next(iter(picks), "")
+    return replace(
+        review,
+        cases=tuple(rows[r.key] for r in review.cases),
+        retained=tuple(rows.values()) if review.retained else (),
+        rating_summaries=tuple(summaries),
+        rating_groups=tuple(findings),
+        notes=review.notes + notes,
+        linked_notes=review.linked_notes + tuple(findings),
+        shortlist=tuple(
+            (rows[k], label(kind, lower=(rows[k].delta or 0) < 0))
+            for k, kind in picks.items()
+        ),
+        action_key=key,
+        action=f"Inspect {key}. {_RATING_CHECKS[picks[key]]}" if key else "",
+    )
+
+
 def judge_review(
     plan: dict[str, Any],
     policy: dict[str, Any],
@@ -576,16 +695,18 @@ def judge_review(
             ),
         )
     trials_note, variable = repeatability(values, counts["repetitions"])
+    inputs = {b["case_id"]: _rating_input(b) for b in plan.get("answer_bindings", ())}
     cases = review_cases(
         rows,
         metadata=metadata,
         variable=variable,
         shared_units=shared,
         notes=notes + trials_note,
-        outputs=outputs,
+        outputs={k: v for k, v in (outputs or {}).items() if inputs.get(k) == _ANSWER},
         resources=resources,
         unit="score points",
     )
+    cases = _rating_changes(cases, inputs)
     advice = []
     if analysis["decision"] == "insufficient_evidence":
         incomplete = counts["expected_trials"] - counts["completed_trials"]

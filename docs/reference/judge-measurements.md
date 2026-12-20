@@ -769,6 +769,19 @@ cases in HTML or with `--explain`. Each input, answer and included reference
 excerpt is limited to 2,000 characters. Treat those views as sensitive.
 Selection changes only the display. Replay still covers the full measurements.
 
+**Judge ratings** separates changes in case means by what the judge received.
+For example, a lower mean with an identical answer and normalized judge
+request is a reason to inspect the retained ratings. With changed answers,
+compare both against the rubric. A changed request with the same answer
+appears separately. Identical inputs cannot establish why a rating changed.
+
+This check uses the recorded answer and request bindings. It keeps both
+lower and higher ratings, counts a case once per direction and excludes
+incomplete pairs from those denominators. Unconfirmed bindings remain
+unclassified. A difference between the two sides can occur even when all
+repeats agree within each side. The independent units, intervals and decision
+remain as recorded.
+
 JUnit marks advisory metrics as skipped and preserves their recorded
 decision in the suite properties. For a required metric, regression is
 a failure and insufficient evidence is an error. Each request carries
