@@ -116,6 +116,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   To generate report v3, import the original provider observations and
   paired records or run a new evaluation.
 
+- `verify_signed_verification_receipt` no longer accepts `require_signed`.
+  Unsigned inputs always return an error explaining the missing signature.
+
 - The K2 frozen-answer and pilot examples now read only v2 bundles. Use
   the supplied archives directly. The separate upgrade command was removed.
 

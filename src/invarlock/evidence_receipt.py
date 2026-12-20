@@ -608,7 +608,6 @@ def verify_signed_verification_receipt(
     expected_verifier_fingerprint: str,
     expected_trust_profile_digest: str | None = None,
     expected_request_digest: str | None = None,
-    require_signed: bool = True,
     expected_run_digests: Mapping[str, str] | None = None,
 ) -> ReceiptVerification:
     """Verify a receipt only against independently supplied trust anchors."""
@@ -678,14 +677,8 @@ def verify_signed_verification_receipt(
     signature = receipt.get("signature")
     signed = isinstance(statement, dict) and isinstance(signature, dict)
     if not signed:
-        message = "signed verification receipt is required"
-        return ReceiptVerification(
-            False,
-            False,
-            None,
-            None,
-            tuple([*errors, message] if require_signed else errors),
-        )
+        errors.append("signed verification receipt is required")
+        return ReceiptVerification(False, False, None, None, tuple(errors))
     assert isinstance(statement, dict) and isinstance(signature, dict)
     expected_statement_fields = {
         "format",

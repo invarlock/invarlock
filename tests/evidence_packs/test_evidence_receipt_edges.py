@@ -254,18 +254,14 @@ def test_receipt_inside_pack_and_unsigned_diagnostic_are_never_trusted(
 
     unsigned = tmp_path / "diagnostic.json"
     unsigned.write_text('{"ok":true}\n', encoding="utf-8")
-    diagnostic = _verify(
-        unsigned,
-        pack,
-        policy,
-        runtimes,
-        pack_signer,
-        verifier,
-        require_signed=False,
-    )
+    inputs = (unsigned, pack, policy, runtimes, pack_signer, verifier)
+    diagnostic = _verify(*inputs)
     assert diagnostic.ok is False
     assert diagnostic.signed is False
-    assert diagnostic.errors == ()
+    assert diagnostic.statement is None
+    assert diagnostic.errors == ("signed verification receipt is required",)
+    with pytest.raises(TypeError, match="require_signed"):
+        _verify(*inputs, require_signed=False)
 
 
 def test_receipt_loader_rejects_missing_nonobject_and_duplicate_json(

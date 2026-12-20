@@ -818,10 +818,12 @@ binding with those caller-owned values and the supplied pack manifest.
 
 The function returns `ReceiptVerification`. Check `ok` before reading the
 statement, then check `statement["verdict"]["ok"]` separately. A valid
-signature can authenticate a rejection.
-`signed` reports whether a signed envelope was present, while `errors` contains
-closed failure details. `require_signed` defaults to true and should remain true
-for evidence-pack v1 acceptance.
+signature can authenticate a rejection. For native receipts the request
+and comparison report v3 must still match the supplied pack manifest.
+If the report changed, use an intact copy of that pack to check the receipt.
+
+`signed` indicates whether the receipt has a signed envelope. Unsigned
+inputs always fail with an explanation in `errors`.
 
 ```python
 def verify_signed_verification_receipt(
@@ -837,7 +839,6 @@ def verify_signed_verification_receipt(
     expected_verifier_fingerprint: str,
     expected_trust_profile_digest: str | None = None,
     expected_request_digest: str | None = None,
-    require_signed: bool = True,
 ) -> ReceiptVerification: ...
 ```
 
