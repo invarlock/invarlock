@@ -2,324 +2,211 @@
 
 > **Assurance note**
 >
-> **In plain language:** A pass records that one subject met one policy
-> against one baseline on the fixed schedule. Broader quality, safety, and
-> deployment decisions use complementary evidence.
+> **In plain language:** A signed result can show that a model change failed
+> its policy. Check both the evidence and the decision.
 >
-> **Question:** What decision does a strictly verified InvarLock transaction
-> support, and which broader questions use complementary evidence?
+> **Question:** What can I conclude from a verified comparison?
 >
-> **Decision use:** Use this page to decide whether a signed receipt and its
-> operational assumptions are sufficient for a particular acceptance case.
+> **Decision use:** Decide whether the recorded result supports a specific
+> change and which assumptions still need review.
 >
-> **Evidence:** Authenticated inputs, paired provider records, deterministic
-> replay, the signed evidence pack, independent anchors, and the
-> verifier-signed receipt.
+> **Evidence:** The original pack, independent trust inputs, replay result
+> and applicable verifier receipt.
 
-InvarLock supports a scoped acceptance claim: the recorded comparison met
-independently supplied requirements under its declared inputs, measurement
-provenance and decision contract. The evidence family determines which facts
-are replayed and what the result means.
+## What a verified pass means<span id="top-level-claim"></span>
 
-The claim covers the submitted records. Questions about other inputs, model
-safety, model intent, and deployment fitness remain explicit complementary
-review domains.
+A verified pass means the subject met the specified policy against the
+baseline on the fixed schedule. The claim depends on which facts the verifier
+could reconstruct. Deployment, safety and performance on other inputs need
+their own evidence.
 
-The formal argument below concerns native exact-match/NLL and deterministic
-extension pack-v1 evidence. [Captured comparisons](../user-guide/captured-results.md)
-authenticate supplied case facts and replay, with independent run/request pins.
-[Judge evidence](../reference/judge-measurements.md) adds a bounded measurement
-plan, retained ratings and its own recipient policy; native judge evidence also
-retains runtime provenance. Judge accuracy and broader model quality require
-separate validation when those claims matter to the decision; such studies are
-not prerequisites for running or verifying the bounded judge workflow.
-
-Trusted teams can use these checks to catch ordinary handoff mistakes: the wrong
-model, stale policy, incomplete capture or mismatched report. Independent anchors
-mean separately controlled expectations, not a requirement for separate people
-or organizations.
-
-## Evidence-family scope
-
-| Evidence family | What independent verification checks | Main boundary |
-| --- | --- | --- |
-| Native exact match, NLL and deterministic extensions | Artifact, runtime, schedule, provider observations, paired arithmetic and policy bindings | Recorded runtime facts are not execution attestation |
-| Signed captured comparisons, including hosted runs | Complete normalized runs, declared source identities, request, policy, scorer-specific facts and every metric/slice result | Imported facts are supplied observations; a hosted descriptor does not identify hidden weights |
-| Signed bounded judge evidence, including native judge | Authorized signer and subject, frozen runs, case set, plan, retained trials, analysis and recipient policy; native evidence also binds provider capture | Replay establishes the retained decision, not judge accuracy or independence of the declared units |
-| Deterministic and judge evidence set | Both independently verified components and identical complete runs, case set and subject identity | The local conjunction is not a new signed attestation or joint confidence guarantee |
-
-Unsigned local evaluations remain useful for development, but do not establish
-independent recipient acceptance. A report presents the recorded result; it does
-not replace verification under independently controlled inputs.
-
-The native formal argument below is one instance of this common structure.
-
-## Top-level claim
-
-Let:
-
-| Symbol | Meaning |
-| --- | --- |
-| $E$ | Submitted `invarlock/evidence-pack-v1` directory |
-| $M$ | Canonical manifest in $E$ |
-| $\pi_v$ | Policy bytes independently supplied by the verifier |
-| $A_B, A_S$ | Independently supplied baseline and subject artifact-identity digests |
-| $d_{\mathcal S}$ | Independently supplied canonical schedule digest |
-| $R_B, R_S$ | Independently supplied baseline and subject runtime digests |
-| $K_E$ | Independently authorized evidence-signer public-key fingerprint |
-| $d_{\mathcal Q}$ | Independently supplied normalized-request digest, required when either side uses `llama_cpp` |
-| $K_V, I_V$ | Verifier key fingerprint and stable verifier identity |
-| $D(E,A_v)$ | Deterministic replay result for evidence $E$ under base anchors $A_v^0=(\pi_v,A_B,A_S,d_{\mathcal S},R_B,R_S,K_E)$ plus $d_{\mathcal Q}$ for `llama_cpp` evidence |
-
-The machine acceptance predicate is:
-
-$$
-\operatorname{Accept}(E,A_v)
-\iff
-\operatorname{Integrity}(E)
-\land
-\operatorname{EvidenceSignerAuth}(E,K_E)
-\land
-\operatorname{BindingsReplay}(E,A_B,A_S,d_{\mathcal S},R_B,R_S)
-\land
-\operatorname{PolicyDigest}(E)=H(\pi_v)
-\land
-D(E,A_v)=\texttt{pass}.
-$$
-
-A signed receipt records this predicate's result, the digest of $M$, $A_v$,
-$K_V$, and $I_V$. The predicate is deliberately narrower than the prose claim:
-relying on it also requires the operational assumptions below.
-
-## Assurance argument
-
-```text
-fixed inputs + paired provider records
-                    |
-                    v
- deterministic comparison + interval replay
-                    |
-                    v
-       canonical signed evidence bundle
-                    |
-                    v
- independent anchors + verifier-signed receipt
-```
-
-The argument has six parts. A claim is supported only when every applicable
-row succeeds.
-
-| Claim | Evidence | Enforcement |
-| --- | --- | --- |
-| The comparison names closed inputs. | The normalized request and input identities bind the baseline, subject, schedule, policy, both runtime digests, and an exact scorer binding when selected. | The request loader rejects unknown fields, unsafe paths, ambiguous YAML, missing inputs, unsupported metrics, and incomplete scorer bindings. The publisher checks the request against provider identities, material digests, and the independently authorized scorer registry. |
-| Both sides evaluated the same ordered records. | The canonical schedule contains one task, unique record IDs, authenticated ordered input parts, expected outputs, and dataset coordinates. Each provider observation binds the schedule digest and repeats the ordered record IDs and input digests. | Pair derivation rejects missing, failed, duplicated, reordered, task-mismatched, or input-mismatched records. See [Pairing and replay](pairing-and-replay.md). |
-| The decision follows the declared arithmetic. | The bundle contains runtime facts, verifier-derived paired scores, the canonical comparison report, its metric-specific paired interval, optional sample and exact-match side-accuracy qualification, the exact policy digest, and scorer replay results when selected. | Verification reconstructs every built-in score or replays an explicitly authorized scorer twice, then reconstructs each paired statistic or interval replicate, comparison, optional count/width and side-accuracy checks, and verdict from the bound records and independently supplied policy. See [Decision semantics](decision-semantics.md). |
-| The published evidence has not changed. | `manifest.json`, `checksums.sha256`, the complete file inventory, and the Ed25519 evidence signature bind the bundle. | Strict verification rejects checksum gaps, extra files, unsafe paths, JSON that is not canonical, signature failure, or an evidence-signer fingerprint different from the caller's anchor. |
-| Acceptance uses an independent trust decision. | The verifier supplies the policy bytes, expected artifact identities, canonical schedule, runtime digests, evidence-signer fingerprint, normalized-request digest for GGUF evidence, verifier identity, and verifier key outside the bundle. | `invarlock verify` replays the bundle under those anchors and writes a signed receipt outside the immutable evidence directory. |
-| People see the same decision as machines. | Console and HTML output are rendered from the canonical comparison report. | `invarlock report` authenticates bundle integrity and the evidence signature before rendering; it does not alter evidence or create an acceptance verdict. |
-
-The public contracts are summarized in
-[Public contracts](../reference/contracts.md). The principal implementation
-paths are the
-[evaluation transaction](https://github.com/invarlock/invarlock/blob/main/src/invarlock/evaluation_transaction.py),
-[evidence contract](https://github.com/invarlock/invarlock/blob/main/src/invarlock/evidence_pack_contract.py),
-and
-[independent verifier](https://github.com/invarlock/invarlock/blob/main/src/invarlock/evidence_pack_verification.py).
-
-## Assumptions and defeaters
-
-| Assumption | Why it matters | Defeater |
-| --- | --- | --- |
-| Evidence signer and verifier fingerprints were authorized through independent identity processes. | A valid signature authenticates a key, not an organization or role by itself. | Fingerprint copied from submitted evidence, unknown key owner, revoked or compromised key. |
-| Verifier anchors are controlled outside the evidence submission path. | Otherwise the evidence signer can choose the expected policy, artifacts, schedule, runtimes, signer, and GGUF request. | Anchors parsed from the bundle or supplied by the same actor without independent review. |
-| Schedule and policy were selected before subject results were inspected. | Post-result selection can preserve perfect internal consistency while biasing the result. | Cherry-picked records, changed expected outputs, favorable run selection, or threshold tuning. |
-| Provider measurements are credible enough for the decision context. | Replay checks consistency, not physical execution truth. | Compromised evaluation environment or provider, missing external attestation where one is required. |
-| Selected scorer code was reviewed and independently authorized. | A scorer extension executes code that determines per-record values, although the core retains aggregation and policy arithmetic. | Scorer authorization copied from the request, substituted installed package, malicious scorer code, or an extension that uses a network, external model, externally assigned ratings, or LLM judge. |
-| The baseline is an appropriate reference. | The result is relative to that baseline. | Backdoored, obsolete, misidentified, or otherwise unsuitable baseline. |
-| The finite schedule matches the intended decision scope. | No population inference or representativeness test is performed. | Unsupported generalization to users, tasks, languages, or conditions not scheduled. |
-
-A verifier can return `ok: true` while an operational assumption is false.
-That is not a verifier bug: the assumption lies outside the bytes the verifier
-can observe. Decision owners must record assumption failures as nonacceptance or as a
-separate exception, never by weakening replay.
-
-## Policy provenance
-
-The request and evidence bind exact policy bytes, and verification requires an
-independently supplied byte-identical copy. This gives policy **identity** and
-prevents a submitted bundle from silently substituting a different threshold.
-
-The engine does not establish who authored, inspected, or approved the policy.
-Maintain that provenance outside the pack with, at minimum:
-
-- policy digest and version or change identifier;
-- author and approver identities;
-- metric and threshold rationale;
-- effective and retirement dates;
-- applicable artifact, schedule, and runtime scope; and
-- exception and rollback procedure.
-
-Changing the evaluated policy changes its digest and requires a new evidence
-pack. Native verification does not re-evaluate an existing pack under different
-evaluated-policy bytes. A separate recipient policy can decline the unchanged
-technical result, as described below.
-
-## Portable receipt and current recipient acceptance
-
-The implemented [acceptance-attestation wrapper](../reference/acceptance-attestations.md)
-transports a native pack-v1 technical result in an in-toto/DSSE envelope. It
-supports native receipt v1/v2, including comparison-report v3; it does not wrap
-captured or judge receipts. The original receipt bytes and format are preserved.
-
-`verify_acceptance_attestation` authenticates the envelope and embedded receipt,
-binds the subject to an independently supplied artifact digest or artifact path,
-and applies the recipient's current signer, contract-version and freshness
-requirements. This verifies the transported statement; it does not repeat full
-evidence replay. Use `invarlock verify` for that replay.
-
-An authentic historical pass can be declined today without changing its
-technical verdict. A fresh envelope cannot establish evidence freshness when
-the receipt lacks an authenticated issuance time. Source labels and metric
-context supplied by the envelope signer are not independently replayed facts.
-Neither envelope acceptance nor full technical verification by itself grants
-deployment approval or establishes execution attestation.
-
-## What a passing result establishes
-
-A passing signed verification receipt establishes that:
-
-- the verifier authenticated the exact `invarlock/evidence-pack-v1` manifest named by
-  the receipt;
-- the bundle was signed by the evidence-signing key whose fingerprint the verifier
-  independently expected;
-- the bundle inventory, checksums, input bindings, runtime-integration bindings,
-  schedule, paired records, runtime manifests, comparison arithmetic, paired
-  interval, and optional sample and side-accuracy qualification replayed without error;
-- the independently supplied policy, artifact-identity, schedule, and runtime
-  digests matched the bound identities; and
-- the replayed finite-schedule decision passed that policy using the required
-  conservative interval bound and any configured count, width, and side-
-  accuracy controls.
-
-The receipt also identifies the verifier key and verifier identity that made
-that statement. It does not silently upgrade the statement beyond those
-facts.
+Consider the [retained Gemma 4 comparison](https://github.com/invarlock/invarlock/tree/main/examples/evaluator-qualification/signed-transactions/gemma4-lm-evaluation-harness).
+Across 400 cases the subject gained 8 exact matches and lost 14. The observed
+change was −1.5 percentage points. The policy allowed a drop of 2 points,
+but applied that limit to the **lower end** of the paired interval, about
+−3.84 points. The evidence verified and the policy rejected the change.
+The interval also included zero. The rejection tells you that the evidence
+fell short of the required assurance.
 
 ## Result states
 
-For native pack-v1 evidence, use three review states rather than collapsing
-every outcome into pass/fail:
+For native exact match, normalized NLL and deterministic extensions, read
+the exit status and JSON from `invarlock verify` together.
 
-| State | Meaning | Action |
-| --- | --- | --- |
-| Verified pass | Integrity and replay succeeded; policy verdict is `pass`. | May support the scoped decision after the decision owner assesses applicable operational assumptions. |
-| Verified policy fail | Integrity and replay succeeded; policy verdict is `fail`. | Preserve the signed failure receipt and share it as a rejection, not an accepted change. |
-| Not verified | Format, inventory, signature, anchor, runtime, pairing, or replay failed. | Treat as no accepted evidence. Diagnose without bypassing the failed check. |
-
-Captured and judge decisions separately distinguish `regression` and
-`insufficient_evidence`. Either can be an authentic, replayed result without
-recipient acceptance. An advisory judge pass is also not a required accepted
-result. Their `regression` labels have different statistical meanings; use the
-[decision contract](decision-semantics.md#choose-the-decision-contract) and the
-[recipient checklist](acceptance-checklist.md#captured-and-judge-evidence).
-
-An incompatible or not-yet-evaluated lane belongs in the third category. It is
-not a negative model result and must not be converted to one.
-
-## Decision scope and complementary evidence
-
-The signed receipt supports the recorded finite-schedule decision: it binds the
-named artifacts, exact ordered schedule, policy, per-side runtimes, signer, and
-verifier to deterministic replay. Broader reliance calls for evidence matched
-to the additional question:
-
-| Additional decision question | Complementary evidence |
+| Result | What to do |
 | --- | --- |
-| Did the declared runtime execute the workload? | Independently controlled rerun or measured-execution attestation bound to the workload and evidence digest |
-| Does the result generalize beyond the scheduled records? | Sampling design fixed in advance, representativeness analysis, and a separately defined population-inference protocol |
-| Is the baseline an appropriate reference? | Baseline provenance, suitability review, and domain-specific validation |
-| Is the subject suitable for deployment? | Safety, security, privacy, robustness, and operational review for the intended use |
-| Were submitted measurements truthful? | Execution controls or attestation independent of the evidence-signing environment |
+| Exit `0` and a verified pass | Review the assumptions below before relying on the result. |
+| Exit `7` with intact evidence and a failed policy | Preserve the rejection. Identify the failed check. |
+| Verification incomplete or integrity check failed | Resolve the verification problem. Draw no conclusion about the model from that failure. |
 
-Signatures authenticate the signed bytes and identities. The operational
-assumptions above and complementary evidence determine how far a decision can
-rely on those authenticated facts. See
-[Reproducibility and provenance](reproducibility.md) and the
-[Threat model](../security/threat-model.md) for the corresponding controls.
+For either completed policy result, confirm `integrity_ok: true`,
+`assurance_status: verified` and `authenticity: pinned`.
+
+- A **pass** has `ok: true` and `policy_verdict: pass`.
+- A **policy rejection** has `ok: false` and `policy_verdict: fail`.
+
+A verifier can issue a signed rejection when it can safely form a statement.
+Some errors leave no receipt. When reading a
+[signed verification receipt](../reference/reports.md#signed-verification-receipt),
+`verify_signed_verification_receipt(...).ok` tells you whether the receipt
+authenticates. Read `statement["verdict"]["ok"]` separately to learn whether
+the verifier accepted the comparison.
+
+## What each evidence type supports<span id="evidence-family-scope"></span>
+
+Choose the [decision contract](decision-semantics.md#choose-the-decision-contract)
+before interpreting a result.
+
+| Evidence | What the verifier can establish |
+| --- | --- |
+| Native pack v1 | Artifact and runtime identities match the approved inputs. Ordered observations reproduce the scores, interval and policy result. |
+| [Captured comparison](../user-guide/captured-results.md) | Complete runs and request match the approved bindings. Every metric and slice replays. Imported facts still depend on the source. |
+| [Bounded judge](../reference/judge-measurements.md) | Frozen answers, retained trials, grouping and analysis match the plan. Native judge evidence also binds provider capture. Judge quality and unit independence require separate support. |
+| [Evidence set](../reference/evidence-sets.md) | An eligible recomputed captured comparison and a required judge share the same complete inputs and both pass. Each interval keeps its original scope. |
+
+A captured or judge result can be `regression` or `insufficient_evidence`
+after successful replay. The two contracts use different rules for those
+labels. An advisory judge pass cannot authorize acceptance. See the
+[recipient checks](acceptance-checklist.md#check-captured-and-judge-evidence).
+
+## How the verifier checks a native comparison<span id="assurance-argument"></span>
+
+For a native `invarlock/evidence-pack-v1` comparison, start with expectations
+approved outside the submitted evidence. The same team can evaluate and
+verify if it controls those expectations independently.
+
+1. **Identify the comparison.** Match the baseline and subject artifact
+   identities, canonical schedule digest, both runtime digests, expected
+   evidence signer and exact policy bytes. Match the normalized-request
+   digest whenever supplied. It is required if either side uses `llama_cpp`.
+2. **Authenticate the pack.** Check the signed manifest, file inventory,
+   checksums and input bindings. An embedded public key alone cannot
+   establish who was authorized to sign.
+3. **Rebuild the pairs.** Both provider observations must name the same
+   ordered records and input digests. Recompute the scores from retained
+   facts or replay the independently authorized scorer twice. See
+   [Pairing and replay](pairing-and-replay.md).
+4. **Rebuild the report.** Recompute the comparison, interval, policy
+   threshold and any count, width or side-accuracy checks. Require the stored
+   canonical report to match. See [Decision rules and calculations](decision-semantics.md).
+5. **Record the result.** A signed receipt binds the manifest digest,
+   expected identities, policy digest and verdict to the verifier's
+   identity and key. Keep the approved policy bytes separately.
+
+See [Public contracts](../reference/contracts.md) and the
+[evaluation transaction](https://github.com/invarlock/invarlock/blob/main/src/invarlock/evaluation_transaction.py),
+[evidence contract](https://github.com/invarlock/invarlock/blob/main/src/invarlock/evidence_pack_contract.py)
+and [independent verifier](https://github.com/invarlock/invarlock/blob/main/src/invarlock/evidence_pack_verification.py).
+
+## Check absolute performance<span id="what-a-passing-result-establishes"></span>
+
+A pass can coexist with individual losses, a lower subject mean or weak
+absolute performance on both sides. Check which
+[thresholds](decision-semantics.md#exact-match-change-in-percentage-points) were
+actually required. A policy that limits the change alone sets no absolute
+accuracy floor.
+
+## When to withhold approval<span id="assumptions-and-defeaters"></span>
+
+Check these conditions even if `ok` is true. Record any unresolved issue
+beside the evidence before making a downstream decision.
+
+| Question | Reason to withhold reliance |
+| --- | --- |
+| Who authorized each key and the independent inputs? | A fingerprint came only from the bundle, a key was revoked or the submitter could replace the expected values. |
+| Is the baseline suitable? | The reference is obsolete, compromised or inappropriate for this task. |
+| Was the comparison fixed in advance? | Someone selected cases, thresholds, retries or a favorable run after inspecting results. |
+| Are the measurements credible? | No one reviewed the provider or scorer, the environment was compromised or a required external attestation is absent. |
+| Is the schedule representative of the intended use? | Important groups are missing, repeated sources inflate the apparent sample size or the conclusion extends beyond the measured tasks. |
+
+## Policy provenance
+
+Keep the policy digest, version, author, approver, threshold rationale,
+effective dates, scope and exception procedure. A digest identifies the
+policy bytes. Approval records establish who chose them and why.
+
+Changing the evaluated policy requires new evidence. A recipient may decline
+a historical pass under its own current requirements while preserving the
+original technical verdict.
+
+## What a portable receipt establishes<span id="portable-receipt-and-current-recipient-acceptance"></span>
+
+The [acceptance-attestation wrapper](../reference/acceptance-attestations.md)
+carries native receipt v1 or v2 in an in-toto/DSSE envelope.
+`verify_acceptance_attestation` authenticates the envelope and receipt,
+checks the independently expected subject and applies the recipient's
+signer, version and freshness rules. A new envelope cannot refresh undated
+evidence. Source descriptions and metric context remain statements by the
+envelope signer unless checked against the pack.
+
+Use `invarlock verify` to replay the underlying evidence. Captured and judge
+receipts have separate handoff procedures.
+
+## What needs more evidence<span id="decision-scope-and-complementary-evidence"></span>
+
+| Further question | Evidence to request |
+| --- | --- |
+| What actually ran? | Independent execution attestation bound to the workload, runtime and evidence digest. |
+| Does the result repeat? | A controlled rerun with recorded input, runtime and device differences. |
+| Does the result extend beyond this schedule? | A sampling design, coverage review and a separate population inference plan. |
+| Is deployment appropriate? | Review of safety, security, privacy, robustness and operational requirements for the intended use. |
+
+See [Reproducibility and provenance](reproducibility.md) and the
+[Threat model](../security/threat-model.md).
 
 ## Supplementary review and corrections
 
-The [exact-match edit advisory](decision-semantics.md#explore-hypothetical-exact-match-edits)
-measures hypothetical changes to supplied outcomes under a fixed policy.
-A replayed witness supports that edit-distance statement only. It supplies no
-new authentication, rerun probability or acceptance authority. Likewise,
-[NumPy diagnostics](../user-guide/diagnostics.md) describe retained arrays;
-authenticating their bytes does not calibrate their reference edges as policy.
+[Reports](../reference/reports.md#investigate-the-observed-change) can
+highlight losses, shared sources and suspected formatting differences.
+A suggested case is a starting point for investigation. A retest of selected
+failures cannot establish performance on the full schedule.
 
-The [score contribution recipe](../reference/evaluation-records.md#explain-an-additive-score-change)
-explains a supplied additive total using exact weights and a residual. It cannot
-establish that the inputs are complete, their units match the report, or the
-residual is caused only by rounding. Validate those facts in the source workflow;
-the explanation does not supply a new verdict, interval or causal claim.
+- [Hypothetical exact-match edits](decision-semantics.md#explore-hypothetical-exact-match-edits)
+  measure sensitivity to changing supplied outcomes.
+- A [score breakdown](../reference/evaluation-records.md#explain-an-additive-score-change)
+  reconciles contributions to a supplied total. Check weights and units
+  before attributing a residual to rounding.
+- [Run optional diagnostics](../user-guide/diagnostics.md) shows how to
+  summarize supplied arrays and traces. The reviewer still needs to check
+  how the data was collected and aligned and what the change means.
 
-For judge evidence, unique unit labels do not establish independence. Review
-shared source documents, sessions or subjects before relying on an interval;
-[the duplication example](../reference/judge-measurements.md#statistical-scope)
-shows why repeating dependent observations can create false apparent precision.
+None changes the policy verdict. To
+[correct an actual error](../user-guide/hosted-service-requalification.md#rehearse-a-correction-of-an-actual-error),
+preserve the original pack and receipt, identify the affected claim and
+link independently verified replacement evidence. Establish correction
+authority and notify affected consumers separately.
 
-If an earlier assessment contains an actual error, preserve its bytes, identify
-the affected claim and issue linked replacement evidence for independent
-verification. The [offline correction example](../user-guide/hosted-service-requalification.md#rehearse-a-correction-of-an-actual-error)
-exercises those links and review of a supplied dependency graph. Its explanatory
-notice is not an authenticated correction contract. Correction authority,
-notice delivery and downstream reliance decisions remain external; the graph
-cannot discover unknown consumers or automatically revoke approvals.
+## Who creates, verifies and reports evidence<span id="evidence-ownership"></span>
 
-## Evidence ownership
+`evaluate` creates evidence. `verify` replays it under the recipient's
+expectations. `report` presents the recorded decision. Evaluation and
+reporting can both exit successfully for a policy rejection.
 
-`evaluate` owns evidence creation, `verify` owns the scoped acceptance result,
-and `report` owns presentation. Keep those transactions and their keys separate:
+For an existing signed native pack, prepare a recipient-owned
+[trust profile](../reference/cli.md#verify) outside the pack. It names
+the approved inputs, verifier identity and verifier signing key. Choose a
+new receipt path outside the evidence directory.
 
 ```bash
-invarlock evaluate request.yaml
-invarlock verify evidence/ \
-  --policy policy/acceptance.json \
-  --expected-baseline-artifact sha256:BASELINE_ARTIFACT_DIGEST \
-  --expected-subject-artifact sha256:SUBJECT_ARTIFACT_DIGEST \
-  --expected-schedule sha256:SCHEDULE_DIGEST \
-  --expected-baseline-runtime sha256:BASELINE_RUNTIME_DIGEST \
-  --expected-subject-runtime sha256:SUBJECT_RUNTIME_DIGEST \
-  --expected-signer sha256:EVIDENCE_SIGNER_KEY_FINGERPRINT \
-  --expected-request-digest sha256:NORMALIZED_REQUEST_DIGEST \
-  --receipt verification.receipt.json \
-  --verifier-signing-key verifier.pem \
-  --verifier-identity release-verifier
-invarlock report evidence/ --html evidence.html --explain
+invarlock verify evidence/ --trust-profile recipient/native.json \
+  --receipt verification.receipt.json --json
 ```
 
-Omit `--expected-request-digest` only when neither side uses `llama_cpp` and
-the verifier has not approved an optional request anchor.
+Check the [result states](#result-states) and complete the
+[acceptance checklist](acceptance-checklist.md).
 
-Use the [acceptance checklist](acceptance-checklist.md) before relying on the
-receipt.
+## What a client report can establish<span id="client-report-boundary"></span>
 
-## Standards context
+A [client handoff](../user-guide/client-handoff.md) separates computed
+policy facts from the owner's decision. An authenticated receipt snapshot
+identifies a historical check against specific expectations. Recheck key
+authorization and fitness for use today. A combined snapshot preserves
+each component's scope without issuing a joint attestation.
 
-InvarLock uses:
+## Standards<span id="standards-context"></span>
 
-- SHA-256 as specified by the
-  [NIST Secure Hash Standard](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf) for material and
-  inventory digests;
-- Ed25519 as specified by
-  [RFC 8032](https://www.rfc-editor.org/info/rfc8032/) for evidence-signer and verifier
-  signatures; and
-- JSON as specified by
-  [RFC 8259](https://www.rfc-editor.org/info/rfc8259/), constrained by
-  InvarLock's versioned canonical file profiles.
-
-These references define primitives and encodings. They do not extend the
-assurance claim beyond the implemented checks and documented assumptions.
-
-## Client report boundary
-
-Client packages keep generated policy facts separate from attributed owner decisions. An authenticated historical receipt snapshot binds independent expectations and an exact evidence identity; it does not establish current signer authorization or deployment fitness. Combined snapshots retain component scopes and the existing conjunction, without a new signed joint attestation.
+InvarLock uses [SHA-256](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf)
+for digests, [Ed25519](https://www.rfc-editor.org/info/rfc8032/) for evidence
+and receipt signatures, and [JSON](https://www.rfc-editor.org/info/rfc8259/)
+with versioned canonical encodings. These standards define primitives and
+encodings. The assurance claim depends on the checks and assumptions above.

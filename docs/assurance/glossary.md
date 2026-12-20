@@ -2,315 +2,208 @@
 
 > **Assurance note**
 >
-> **In plain language:** These definitions separate what signed bytes prove,
-> what independent replay checks, and what decision owners must establish outside
-> the evidence pack.
+> **In plain language:** Use these terms to tell what was measured,
+> what the verifier checked and who can approve a change.
 >
-> **Question:** What do the assurance terms in the evidence contract and
-> review guidance mean precisely?
+> **Question:** What does this term mean in a comparison or receipt?
 >
-> **Decision use:** Use these definitions to keep evidence-signer, verifier,
-> and decision-owner statements consistent with the recorded decision scope.
+> **Decision use:** Match a claim to the evidence and authority behind it.
 >
-> **Evidence:** The versioned public contracts, deterministic verification
-> behavior, and the assurance and security responsibilities linked from this
-> glossary.
+> **Evidence:** The [public contracts](../reference/contracts.md),
+> [decision rules](decision-semantics.md) and [verification results](assurance-case.md#result-states).
 
-**Acceptance policy**
-
-JSON policy defining metric thresholds and applicable decision controls.
-Native pack-v1 comparisons bind the original policy bytes. Captured comparisons bind
-canonical policy JSON. Judge evidence binds its analysis policy and is
-accepted under an independently supplied recipient policy.
-
-**Acceptance attestation**
+## Decisions and responsibilities
 
-An in-toto/DSSE envelope carrying a native pack-v1 technical result and its exact
-signed receipt bytes. The implemented v2 predicate supports native receipt
-v1/v2, not captured or judge receipts. Its verifier authenticates the envelope,
-embedded receipt and exact subject binding under current recipient policy; it
-does not repeat full evidence replay or attest model execution. See
-[acceptance attestations](../reference/acceptance-attestations.md).
-
-**Recipient acceptance**
-
-The result of applying independently controlled requirements to authenticated
-evidence or a transported receipt. Its policy is distinct from the evaluated
-metric policy. A historical technical pass can be declined under current signer,
-contract or freshness requirements without rewriting that result. Acceptance
-remains scoped to its contract and is not by itself deployment approval.
-
-**Anchor**
-
-A value controlled by the verifier rather than selected from submitted
-evidence. Native pack-v1 verification requires policy bytes, baseline and
-subject artifact-identity digests, the canonical schedule digest, both runtime
-digests, and the expected evidence-signer fingerprint as anchors. When either
-side uses `llama_cpp`, it also requires an independently approved
-normalized-request digest. Captured verification instead pins complete runs,
-normalized request, policy and signer; judge verification uses an independent
-recipient policy binding its own evidence objects and signer. Independence
-concerns control of expectations, not the number of people or organizations.
-
-**Assurance claim**
-
-A scoped statement supported by evidence, enforcement, and explicit
-assumptions. A machine verdict is one input to the claim, not the whole claim.
+**Assurance claim** describes what the evidence supports, for which inputs
+and under which assumptions. A verified pass is one part of that claim.
 
-**Artifact identity**
-
-A provider-specific canonical description of authenticated model material,
-such as an immutable Hugging Face revision plus checkpoint and tokenizer
-digests.
+**Acceptance policy** defines the thresholds and other checks applied to
+the measurements. Native pack v1 binds the original policy bytes. Captured
+comparisons bind canonical policy JSON. Judges have an analysis policy and
+a separate recipient policy.
 
-**Canonical JSON**
+**Policy provenance** records who approved a policy, its scope, rationale,
+version and effective dates. A digest identifies the policy. Keep its
+approval history separately.
 
-UTF-8 JSON with sorted object keys, compact separators, finite numbers, and
-contract-specific newline behavior. Canonical schedules, artifact identities,
-scoring observations, and embedded hash inputs have no final line feed; most
-bundle JSON documents and signed receipt statements use one. Canonical bytes
-make digests and signatures unambiguous. This is InvarLock's versioned
-profile, not a claim of RFC 8785 JSON Canonicalization Scheme conformance.
+**Finite-sample decision** applies to the fixed cases and declared rules.
+It gives no guarantee about a broader population or future traffic.
 
-**Comparison ID**
-
-For native pack-v1, a stable identifier derived from the normalized request,
-authenticated artifact identities, schedule and policy bytes, runtime digests,
-and paired records. It identifies one closed comparison.
+**Recipient acceptance** means the evidence or transported statement meets
+the recipient's independently controlled requirements. Those requirements
+can change after evaluation. A deployment decision may require more evidence.
 
-**Comparison report**
+**Evidence signer** signs the evidence for an executed or imported comparison.
+The signature authenticates the bytes under a key. The recipient separately
+checks key authorization and measurement credibility.
 
-For native pack-v1, the current `invarlock/comparison-report-v3` document
-derived from paired records and policy. It contains the baseline mean, subject
-mean, comparison value, metric-specific paired interval, threshold, optional
-sample qualification, optional exact-match side-accuracy qualification, and
-finite-schedule verdict. Strict verification also preserves signed v1 and v2
-report semantics. Captured comparisons use
-`invarlock/multi-metric-comparison-v1`; bounded judge evidence has a separate
-analysis result.
+**Verifier** checks submitted evidence against approved inputs and records
+the result. The evidence signer and verifier have different signing roles.
 
-**Captured comparison**
+**Decision owner** assesses whether the scoped result and remaining assumptions
+are sufficient for the intended use. Record that decision outside the pack.
 
-Replay over retained evaluator records. Deterministic scores are recomputed;
-recorded scores retain the source judgment while aggregation is replayed.
-Complete-run pins identify the supplied facts without asserting native model
-execution. Published evidence uses `invarlock/evidence-pack-v2`.
+## Evidence and replay
 
-**Bounded judge measurement**
+**Evidence pack** is the fixed collection of files for one evaluation.
+Native exact match, normalized NLL and deterministic extensions use
+`invarlock/evidence-pack-v1`. Captured comparisons use
+`invarlock/evidence-pack-v2`. Judge measurements have a separate contract.
 
-Repeated ratings of frozen answers under a declared rubric, trial schedule and
-bounded scale. Retained calls support offline parsing and analysis replay.
-`fixed-benchmark-hoeffding-v1` uses declared units, assumes independence
-across units, and applies a declared family error budget. Replay checks the
-declared grouping and arithmetic; it does not establish independence, judge
-agreement with reference labels, or population-wide model quality.
+**Comparison ID** labels a comparison. To verify the exact files, use the
+manifest digest and the required trust inputs. The label alone is insufficient.
 
-**Correction of an assessment**
+**Comparison report** records the scores, interval, policy checks and decision.
+Native `invarlock/comparison-report-v3` supports sample qualification and an
+optional exact-match accuracy floor. Replay retains v1 and v2 semantics.
+Captured evidence uses `invarlock/multi-metric-comparison-v1`.
 
-A record identifying an actual error in an earlier assessment and linking
-replacement evidence, while retaining the original bytes. It differs from new
-observations or a changed recipient policy. Digest links alone do not establish
-correction authority or revoke downstream approvals. See the
-[correction example](../user-guide/hosted-service-requalification.md#rehearse-a-correction-of-an-actual-error).
+**Captured comparison** pairs retained evaluator records. The
+`scoring_assurance` field distinguishes scores recomputed from retained
+facts from recorded scores whose aggregation the verifier replays.
 
-**Score contribution explanation**
+**Bounded judge measurement** rates frozen answers under a specified rubric,
+scale and trial plan. Replay checks the retained calls, parsing, declared
+units and analysis. Judge quality and unit independence need separate support.
 
-A separate arithmetic breakdown of one additive metric using supplied complete
-paired case means and declared unit weights. Visible contributions, an omitted
-remainder and the gap to the supplied report total reconcile exactly. The gap
-alone does not prove a rounding error, and the explanation does not authenticate
-inputs, infer independence or alter a verdict. See the
-[contribution recipe](../reference/evaluation-records.md#explain-an-additive-score-change).
+**Required decision role** includes a judge metric in the checks that must
+pass. An advisory pass can be verified but cannot authorize acceptance.
 
-**Exact-match edit sensitivity**
+**Evidence set** links an eligible recomputed captured comparison to a
+required judge. [Set verification](../reference/evidence-sets.md) checks
+the same complete inputs and both component results. The combined result
+is local. It adds no joint signature or confidence guarantee.
 
-A bounded search for the fewest subject-outcome flips that change a current
-native v3 verdict, with baseline, policy and record count fixed. The result is
-an exact replayed witness, a lower bound through fully searched distances, or
-no possible flip after exhaustive search. It is an advisory over supplied
-outcomes, not rerun risk or authenticated evidence. See [hypothetical edits](decision-semantics.md#explore-hypothetical-exact-match-edits).
+**Independent verification** uses expectations controlled outside the submitted
+bundle. The same organization can evaluate and verify if the submission
+cannot redefine those expectations.
 
-**Evidence pack**
+**Verifier-owned replay** reconstructs pairing, supported scores, intervals
+and decisions from retained facts. It makes no new model or judge calls.
 
-For native exact-match, NLL and deterministic extensions, the immutable
-`invarlock/evidence-pack-v1` directory containing the request, identities,
-provider material, schedule, paired records, report, inventory, checksums, and
-evidence signature. Captured and judge evidence use their own formats and
-trust inputs; these formats do not convey interchangeable claims.
+**Signed verification receipt** records the verifier's statement about a
+pack, the expected bindings and the result. A valid receipt can record a
+rejection. [Authenticate the receipt and read its verdict](../reference/reports.md#signed-verification-receipt)
+as two separate checks.
 
-**Evidence set**
+| Receipt | Scope |
+| --- | --- |
+| `invarlock/evidence-verification-receipt-v1` | Native pack v1 without a normalized-request anchor |
+| `invarlock/evidence-verification-receipt-v2` | Native pack v1 with that anchor |
+| `invarlock/evidence-verification-receipt-v3` | Captured comparison |
+| `invarlock/judge-measurement-verification-receipt-v1` | Signed result for a bounded judge |
 
-An index of deterministic captured and bounded judge evidence with a local
-verification result that checks both components, their shared inputs, and
-their acceptance conjunction. It is not a new signed attestation. Component
-evidence and receipts retain their own scopes and trust inputs.
+**Acceptance attestation** transports a native v1 or v2 receipt in an
+in-toto/DSSE envelope. The [recipient](../reference/acceptance-attestations.md)
+checks the envelope, embedded receipt, subject and current policy. Full
+pack replay and proof of execution are separate operations.
 
-**Finite-sample decision**
+**Execution attestation** binds a measured runtime to a workload and
+result through an independently trusted mechanism.
 
-For native pack-v1, a result over the exact scheduled records. Exact match
-uses a paired Newcombe effect-size interval; normalized NLL uses deterministic
-paired resampling of the authenticated schedule. Neither establishes
-population coverage, representativeness, or performance on records outside the
-schedule.
+## Identity and pairing
 
-**Fingerprint**
+**Anchor** is a value the recipient obtains independently, such as an
+approved policy or expected signer fingerprint. The required inputs depend
+on the [evidence family](acceptance-checklist.md).
 
-InvarLock's `sha256:` digest of the raw 32-byte Ed25519 public key. A
-fingerprint identifies a key; authorization of that key is an external
-identity-management decision.
+**Fingerprint** is the `sha256:` digest of the raw 32-byte Ed25519 public key.
+It identifies a key. The recipient decides who may use it and for what role.
 
-**Exact-match delta**
+**Canonical JSON** uses UTF-8, sorted object keys, compact separators and
+finite numbers. Each contract specifies whether to include a final line feed.
+Use that encoding to reproduce a digest.
 
-For native pack-v1, sum the paired `subject_i - baseline_i` binary score
-differences with `math.fsum`, divide by the record count, then multiply by
-`100.0` to obtain percentage points. Captured exact-match comparisons instead
-subtract the separately rounded side means in score units; reports may display
-their percentage-point equivalent. These formulas are mathematically related,
-but changing the floating-point operation order can change replayed values.
-See [arithmetic and replay](decision-semantics.md#arithmetic-and-replay).
+**Artifact identity** is a provider-specific document describing the model
+material, such as a checkpoint revision and tokenizer bindings.
 
-**Execution attestation**
+**Material digest** identifies the underlying material. The identity document
+describing that material has its own digest.
 
-Evidence from an independently trusted mechanism that a measured runtime
-executed a specific workload. A runtime digest in an InvarLock manifest is not
-execution attestation.
+**Provider ABI** is the versioned interface for authenticating artifacts and
+producing identities, provider receipts and per-record observations.
 
-**Independent verification**
+**Runtime digest** identifies a declared runtime image. Verifying it checks
+the image identity recorded for that side.
 
-Replay of submitted evidence using anchors obtained outside that evidence.
-Native and captured verification can publish a separate signed receipt;
-bounded judge verification returns a local result and optionally signs it.
+**Runtime manifest** binds the report, configuration, provider evidence,
+declared container settings and image digest for one side.
 
-**Hosted service identity**
+**Hosted service identity** describes the service configuration and
+observation window. Hosted runs use `artifact_digest: null`. Hidden model
+weights and later service behavior remain unknown.
 
-A digest-bound descriptor of the declared service configuration and
-observation window. Hosted runs use `artifact_digest: null`; a service
-descriptor does not identify hidden weights or guarantee later service
-behavior.
+**Schedule** fixes the task, dataset coordinates, ordered native records,
+input parts, digests and expected outputs. A judge trial schedule additionally
+identifies the planned sides and repetitions.
 
-**Material digest**
+**Planned case set** fixes captured IDs, inputs, expected values and metadata
+independently of export order and observed outputs. Approving
+`expected_case_set_digest` before collection can reveal [shared omissions](pairing-and-replay.md#matching-records-and-checking-coverage).
 
-SHA-256 identity of exact authenticated material. It is distinct from the
-digest of the JSON identity document that describes that material.
+**Paired record** matches a baseline observation to a subject observation.
+Native matching requires the same scheduled position, ID and input digest.
+Captured matching uses unique IDs and equal case facts.
 
-**Normalized NLL per UTF-8 byte**
+**Independent unit** is the group assumed to contribute one independent
+observation. A judge averages repetitions within cases and cases within
+each unit. A captured source warning alone does not group observations.
 
-Per-record score `-logprob_sum / utf8_byte_count`. InvarLock compares the
-arithmetic mean of these scores for the subject with the corresponding
-arithmetic mean for the baseline. It is a teacher-forced expected-continuation
-likelihood regression measure, not a general model-quality score.
+## Scores and uncertainty
 
-**Metric-specific paired interval**
+**Exact-match delta** measures the change in literal matches. Native reports
+sum the paired differences, divide by the pair count and multiply by 100
+for percentage points. Captured reports subtract the rounded side means
+in score units. See [arithmetic and replay](decision-semantics.md#arithmetic-and-replay).
 
-For native pack-v1, exact match uses a paired Newcombe 95% effect-size
-interval whose lower bound controls the metric threshold. Normalized NLL uses
-the deterministic 95% interval obtained from 2,048 paired percentile-bootstrap
-replicates whose upper bound controls the metric threshold. An authorized
-scorer extension uses the same deterministic paired-resampling method over its
-unit-interval record values, with the lower bound controlling its
-percentage-point delta threshold. Optional sample qualification adds count and
-width requirements; v3 exact-match reports may independently add a floor for
-both side means.
+**Normalized NLL per UTF-8 byte** is the negative log likelihood of the
+expected continuation divided by its UTF-8 byte count. The comparison
+divides the subject mean by the baseline mean, with equal weight per record.
 
-**Sample qualification**
+**Derived perplexity interpretation** uses comparable tokenizer and token
+counts. For each side compute `-math.fsum(logprob_sums) / total_tokens`.
+Exponentiate the difference between subject and baseline results. This
+optional value has no policy threshold.
 
-Optional section of native comparison-report-v2/v3 derived from coupled policy
-fields. It records the required and observed paired-record count, the allowed
-and observed interval width, their units and individual results, and their
-combined result. It qualifies this authenticated finite schedule; it does not
-establish representativeness.
+**Scorer extension** is an authorized deterministic text scorer. It returns
+one score in `[0, 1]` per record. The core computes the means, paired
+percentage-point change, interval and verdict.
 
-**Paired record**
+**Metric-specific paired interval** keeps both sides together. Native exact
+match uses the lower end of a paired Newcombe interval. Native NLL uses
+the upper end of a paired bootstrap ratio interval. Deterministic extensions
+use the lower end of a paired bootstrap delta interval.
 
-For native pack-v1, one schedule position whose record ID and input digest
-exactly match the baseline and subject observations and whose side scores are
-derived from the bound record facts.
+**Sample qualification** combines a minimum pair count and a maximum interval
+width in native v2 and v3 comparison reports. A v3 exact-match policy may
+also set a separate minimum accuracy for both sides.
 
-**Derived perplexity interpretation**
+**Slice** is a group specified in the captured policy using metadata.
+A joint slice requires all listed conditions. A group suggested during
+review has no effect on the recorded decision.
 
-`exp(weighted mean(subject token-NLL - baseline token-NLL))` over paired
-records. The verifier renders it only when both sides bind the same
-authenticated tokenizer contract and report equal positive token counts for
-every record. It has no policy, interval, or verdict authority.
+## Review and correction
 
-**Evidence signer**
+**Renderer** presents retained results and their signature status.
+[Reports and job summaries](../reference/reports.md#keep-rendering-separate-from-recipient-acceptance)
+cannot grant recipient acceptance.
 
-The actor that executes or imports a closed request and signs the canonical
-evidence pack. An evidence signature authenticates the signer and bytes, not
-the truth of the measurements.
+**Diagnostic observation** describes supplied arrays or traces. Signing
+the payload binds its bytes. Collection quality, alignment and relevance
+remain questions for the reviewer.
 
-**Policy provenance**
+**Exact-match edit sensitivity** asks how many subject outcomes must flip
+to change a native v3 verdict under fixed inputs. The
+[advisory](decision-semantics.md#explore-hypothetical-exact-match-edits)
+can establish a witness or bound within its search limits. It cannot
+estimate how often a new run will fail.
 
-External record of policy authorship, review, rationale, scope, version,
-effective period, and approval. The policy digest binds bytes but does not
-supply this governance history.
+**Score contribution explanation** reconciles an additive score with supplied
+case means and weights. A [residual](../reference/evaluation-records.md#explain-an-additive-score-change)
+alone cannot identify the cause of a discrepancy.
 
-**Provider ABI**
-
-The versioned runtime-integration interface through which an implementation
-authenticates artifacts and emits identities, receipts, and per-record
-observations.
-
-**Renderer**
-
-The read-only presentation of retained results in supported terminal and file
-formats. It applies the evidence family's integrity checks and preserves the
-recorded signature status, including unsigned local evidence. See
-[rendering and recipient acceptance](../reference/reports.md#keep-rendering-separate-from-recipient-acceptance)
-for the separate verification step.
-
-**Scorer extension**
-
-An explicitly authorized deterministic text scorer selected instead of a
-built-in metric. It replays authenticated expected and observed text and
-returns one higher-is-better value in `[0, 1]` per record. The core retains
-arithmetic-mean aggregation, paired percentage-point comparison, interval, and
-policy authority. Its identity, descriptor, and configuration are bound by the
-request and independently pinned policy.
-
-**Runtime digest**
-
-A SHA-256 identity for the expected runtime image. Digest equality identifies
-the declared image bytes; it does not prove execution.
-
-**Runtime manifest**
-
-Per-side document that binds the run report, configuration, provider evidence,
-declared container settings, and runtime image digest.
-
-**Schedule**
-
-For native pack-v1, canonical ordered dataset material containing dataset
-coordinates, record IDs, exact inputs and their digests, and expected outputs.
-Captured runs retain case records and pairing identities; judge plans
-separately bind the cases, declared units, sides, and repetitions in the trial
-schedule.
-
-**Signed verification receipt**
-
-An external verifier-signed statement binding evidence, independent anchors
-and the replay result. Native pack-v1 uses
-`invarlock/evidence-verification-receipt-v1`, or v2 when a normalized-request
-anchor is included. Captured evidence uses v3 with explicit captured scope;
-judge evidence uses `invarlock/judge-measurement-verification-receipt-v1`. The
-receipt format, not its version number alone, determines its assurance.
-
-**Required decision role**
-
-A judge analysis policy setting that includes a metric in the required
-conjunction. Advisory results remain visible but cannot independently
-establish recipient acceptance.
-
-**Verifier**
-
-The actor that supplies independently controlled acceptance anchors and
-replays submitted evidence. A verifier may publish a signed receipt where
-supported. Independent control of expectations and any required separation of
-signing roles are established by the recipient's process.
-
-**Verifier-owned replay**
-
-Reconstruction of pairing, supported per-record score derivation, comparison
-arithmetic, uncertainty and policy results from authenticated retained facts.
-Recorded ratings are replayed as supplied measurements; verification does not
-recreate the original judgment or call the judge again.
+**Correction of an assessment** documents an error and links independently
+verified replacement evidence while preserving the original. A
+[correction](../user-guide/hosted-service-requalification.md#rehearse-a-correction-of-an-actual-error)
+does not establish a new observation or automatically revoke downstream
+approvals.
