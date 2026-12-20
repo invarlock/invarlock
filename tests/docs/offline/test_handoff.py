@@ -6,6 +6,7 @@ from xml.etree import ElementTree
 
 import pytest
 
+from invarlock.core.scoring import score
 from invarlock.evaluation_records.templates import example_project
 from tests.core.test_captured_evaluation import _request
 from tests.docs.offline.commands import ROOT, block, read, run
@@ -13,6 +14,37 @@ from tests.judge_measurements.test_langfuse_journeys import comparison_request
 
 KEYS = "docs/user-guide/key-management.md"
 CAPTURED = "docs/user-guide/captured-results.md"
+
+
+def test_overview_reports_repeated_losses_in_a_passing_local_demo(tmp_path):
+    run(tmp_path, block("docs/README.md", "invarlock evaluate --init demo"))
+    pack = tmp_path / "demo/artifacts/evidence"
+    assert read(pack / "manifest.json")["authentication"] == "unsigned_local"
+    assert read(pack / "reports/evaluation.report.json")["decision"] == "pass"
+    html = (tmp_path / "review.html").read_text(encoding="utf-8")
+    assert "case-0" in html and "Unsigned local evidence" in html
+
+    policy = read(pack / "inputs/policy.json")
+    metric = next(m for m in policy["metrics"] if m["name"] == "quality")
+
+    def matches(row):
+        return score(
+            metric["kind"], row["expected"], row["output"], metric["configuration"]
+        )
+
+    baseline = read(pack / "records/baseline.json")["records"]
+    candidate = read(pack / "records/subject.json")["records"]
+    assert len(baseline) == len(candidate) == 80
+    losses = {}
+    gains = 0
+    for before, after in zip(baseline, candidate, strict=True):
+        assert before["id"] == after["id"]
+        change = matches(after) - matches(before)
+        if change < 0:
+            losses[after["id"]] = after["output"]
+        gains += change > 0
+    assert gains == 7 and len(losses) == 3
+    assert set(losses.values()) == {losses["case-0"]}
 
 
 @pytest.mark.parametrize("page", [KEYS, "docs/security/best-practices.md"])

@@ -21,8 +21,9 @@ signed receipt. It needs no model, GPU or API key.
 
 ## Try the installed CLI
 
-In a fresh directory, compare synthetic results with the core package.
-No model or service is needed.
+[Install the core CLI](user-guide/getting-started.md#1-install-the-host-cli).
+In a fresh directory, compare 80 pairs of synthetic results. You can run
+this example offline without a model.
 
 ```bash
 invarlock evaluate --init demo
@@ -30,8 +31,13 @@ invarlock evaluate demo/request.yaml --unsigned
 invarlock report demo/artifacts/evidence --html review.html
 ```
 
-Open `review.html` to inspect the three losses despite the overall gain.
-For a local retest or signed handoff, follow the [captured results guide](user-guide/captured-results.md).
+Open `review.html`. Seven answers improved, but three went from correct
+to wrong. All three changed to the same answer. Inspect `case-0` to see
+whether a fallback response could explain the pattern.
+
+The demo uses unsigned evidence for local review. Follow the
+[captured results guide](user-guide/captured-results.md) to retest a case
+or produce a signed handoff.
 
 ## Start with your task
 
@@ -153,25 +159,32 @@ are enough to ship.
 ### When a passing result is insufficient
 
 In a separate [Mistral service comparison](https://github.com/invarlock/invarlock/blob/main/examples/hosted-service/references/mistral-7b-http/README.md),
-the candidate matched four more answers overall.
+the number of exact matches rose from 20 to 24.
 
 <div class="invarlock-example">
 
 <dl>
 <div><dt>Baseline</dt><dd>5%</dd></div>
 <div><dt>Candidate</dt><dd>6%</dd></div>
-<div><dt>Exact matches</dt><dd>+4</dd></div>
+<div><dt>Net gain</dt><dd>+4</dd></div>
 </dl>
 
 <p>13 gained · 9 lost · 400 paired cases</p>
 
 </div>
 
-The policy limited regressions but set no minimum accuracy. In the
-[worked review](https://github.com/invarlock/invarlock/blob/main/examples/client-review/README.md),
-the release manager accepted a rehearsal and declined deployment.
-If your application needs a minimum score, include it when you
-[set the policy](user-guide/schedule-and-policy.md).
+The policy limited regressions but set no minimum accuracy. The candidate
+passed with just 6% of answers correct under the agreed scoring rule.
+
+In 11 of the 13 gains, only trailing punctuation separated the old answer
+from the reference. Ignoring trailing punctuation across all 400 pairs
+turns the gain of four into a loss of 14. This exploratory check leaves
+the recorded decision unchanged.
+
+In the [worked review](https://github.com/invarlock/invarlock/blob/main/examples/client-review/README.md),
+the release manager accepted a rehearsal and declined deployment. Decide
+which differences matter and [set a minimum score](user-guide/schedule-and-policy.md)
+before running your comparison.
 
 ## Find the right documentation<span id="find-the-detailed-contract"></span>
 
