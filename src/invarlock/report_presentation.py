@@ -2291,14 +2291,63 @@ def _report_script(*, enabled: bool) -> tuple[str, str]:
     return script, f" script-src 'sha256-{digest}';"
 
 
+def _metric_html(
+    view: ReportView, index: int, metric: MetricView, *, appendix: bool, compact: bool
+) -> str:
+    from invarlock.report_reading import needs_review, suggested_action
+
+    e = escape
+    multiple = len(view.metrics) > 1
+    single_appendix = appendix and not multiple
+    if multiple:
+        heading = f"<h4>{e(metric.display_scope)}</h4>"
+        context = f"Metric: {e(metric.display_name)}"
+    else:
+        heading = f"<h3>{e(metric.display_name)}</h3>"
+        context = f"Scope: {e(metric.display_scope)}"
+    badge = f'<span class="badge">{e(decision_label(metric.decision))}</span>'
+    if single_appendix and metric.required and metric.decision == view.decision:
+        badge = ""
+    parts = [
+        f'<section id="metric-result-{index}" tabindex="-1" class="metric {_tone(metric.decision)}"><div class="metric-lead"><div class="metric-heading"><div>{heading}<p class="scope">{context}</p></div>{badge}</div>',
+        _metric_values(metric, compact=compact),
+    ]
+    if appendix:
+        parts.append(_boundary_html(metric, mode="values"))
+    parts.append("</div>")
+
+    # In the appendix, decision checks and the supporting record precede the interval.
+    interval = (
+        _interval_details(metric.interval, compact=compact) if metric.interval else ""
+    )
+    if not appendix:
+        if multiple:
+            parts.append(_boundary_html(metric, mode="summary"))
+        parts.append(interval)
+    parts.append(_decision_checks(metric, linked=single_appendix))
+    parts.append(
+        f'<p class="scope">Result {index} · Supporting record: {_record_link(metric.evidence_source)}</p>'
+    )
+    if appendix:
+        if needs_review(metric):
+            parts.append(
+                f'<p class="follow-up"><strong>Suggested follow-up.</strong> {e(suggested_action(metric))}</p>'
+            )
+        parts.append(interval)
+    if metric.notes:
+        parts.append(
+            '<details><summary>Measurement notes</summary><div class="detail-content"><ul class="notes">'
+            + "".join(f"<li>{e(n)}</li>" for n in metric.notes)
+            + "</ul></div></details>"
+        )
+    parts.append("</section>")
+    return "".join(parts)
+
+
 def render_html(view: ReportView) -> str:
     """Render escaped fields with optional offline navigation and case filters."""
     from invarlock import report_explorer
-    from invarlock.report_reading import (
-        can_summarize_change,
-        needs_review,
-        suggested_action,
-    )
+    from invarlock.report_reading import can_summarize_change
 
     e = escape
     multiple_results = len(view.metrics) > 1
@@ -2328,10 +2377,9 @@ def render_html(view: ReportView) -> str:
         ),
     ]
     compact = not appendix and can_summarize_change(view)
-    if appendix:
-        parts.append(_appendix_header(view))
-    else:
-        parts.append(_standalone_intro(view, compact=compact))
+    parts.append(
+        _appendix_header(view) if appendix else _standalone_intro(view, compact=compact)
+    )
     if multiple_results or not appendix:
         parts.append(
             '<div class="section-heading"><h2 id="results-and-requirements">Results and requirements</h2></div>'
@@ -2362,57 +2410,10 @@ def render_html(view: ReportView) -> str:
             parts.append(
                 f'<section id="metric-panel-{group_index}" class="metric-group" aria-labelledby="metric-group-{group_index}"><div class="section-heading"><h3 id="metric-group-{group_index}" tabindex="-1">{e(labels[metric_name])}</h3><a href="#results-overview-heading">Back to overview</a></div>'
             )
-        for result_index, metric in group:
-            heading = (
-                f"<h4>{e(metric.display_scope)}</h4>"
-                if multiple_results
-                else f"<h3>{e(metric.display_name)}</h3>"
-            )
-            context = (
-                f"Metric: {e(metric.display_name)}"
-                if multiple_results
-                else f"Scope: {e(metric.display_scope)}"
-            )
-            badge = f'<span class="badge">{e(decision_label(metric.decision))}</span>'
-            if (
-                appendix
-                and not multiple_results
-                and metric.required
-                and metric.decision == view.decision
-            ):
-                badge = ""
-            parts.append(
-                f'<section id="metric-result-{result_index}" tabindex="-1" class="metric {_tone(metric.decision)}"><div class="metric-lead"><div class="metric-heading"><div>{heading}<p class="scope">{context}</p></div>{badge}</div>'
-            )
-            parts.append(_metric_values(metric, compact=compact))
-            if appendix:
-                parts.append(_boundary_html(metric, mode="values"))
-            parts.append("</div>")
-            if not appendix:
-                if multiple_results:
-                    parts.append(_boundary_html(metric, mode="summary"))
-                if metric.interval:
-                    parts.append(_interval_details(metric.interval, compact=compact))
-            parts.append(
-                _decision_checks(metric, linked=appendix and not multiple_results)
-            )
-            parts.append(
-                f'<p class="scope">Result {result_index} · Supporting record: {_record_link(metric.evidence_source)}</p>'
-            )
-            if appendix:
-                if needs_review(metric):
-                    parts.append(
-                        f'<p class="follow-up"><strong>Suggested follow-up.</strong> {e(suggested_action(metric))}</p>'
-                    )
-                if metric.interval:
-                    parts.append(_interval_details(metric.interval, compact=False))
-            if metric.notes:
-                parts.append(
-                    '<details><summary>Measurement notes</summary><div class="detail-content"><ul class="notes">'
-                    + "".join(f"<li>{e(n)}</li>" for n in metric.notes)
-                    + "</ul></div></details>"
-                )
-            parts.append("</section>")
+        parts.extend(
+            _metric_html(view, index, metric, appendix=appendix, compact=compact)
+            for index, metric in group
+        )
         if multiple_results:
             parts.append("</section>")
     if appendix:
@@ -2599,12 +2600,71 @@ def _markdown_comparison(view: ReportView) -> list[str]:
     return lines
 
 
+def _markdown_row(*cells: str) -> str:
+    return "| " + " | ".join(map(markdown_text, cells)) + " |"
+
+
+def _markdown_metric(index: int, metric: MetricView, *, multiple: bool) -> list[str]:
+    from invarlock.report_reading import change_boundary
+
+    clean = markdown_text
+    lines = [
+        "",
+        f"## {clean(metric.display_name)}: {clean(metric.display_scope)}",
+        "",
+        f"**{decision_label(metric.decision)}**. {clean(metric.display_explanation)}",
+        "",
+        _markdown_row("Baseline", "Candidate", "Change", metric.count_label),
+        "| --- | --- | --- | --- |",
+        _markdown_row(metric.baseline, metric.candidate, metric.change, metric.count),
+        "",
+    ]
+    for label, detail in (
+        ("Baseline", metric.baseline_detail),
+        ("Candidate", metric.candidate_detail),
+        (metric.count_label, metric.count_detail),
+    ):
+        if detail:
+            lines += [f"{clean(label)}: {clean(detail)}.", ""]
+    if multiple:
+        for label, value in change_boundary(metric):
+            lines += [f"- **{clean(label)}** {clean(value)}", ""]
+    if interval := metric.interval:
+        lines += [
+            f"{clean(_interval_label(interval))}: [{interval.display(interval.lower)}, {interval.display(interval.upper)}] {clean(interval.unit)}.",
+            "",
+            "### How to read this comparison",
+            "",
+        ]
+        for label, explanation in _interval_reading(interval):
+            lines += [f"**{clean(label)}:** {clean(explanation)}", ""]
+        if interval.basis:
+            lines += ["### How this interval was calculated", ""]
+            for paragraph in interval.basis:
+                lines += [clean(paragraph), ""]
+    lines += ["### Decision checks", ""]
+    if metric.checks:
+        lines += [
+            "| Check | Observed | Required | Result |",
+            "| --- | --- | --- | --- |",
+        ]
+        lines.extend(
+            _markdown_row(c.display_name, c.observed, c.required, _status(c))
+            for c in metric.checks
+        )
+        lines.append("")
+    else:
+        lines += ["", _MISSING_CHECKS, ""]
+    lines += [
+        f"Result {index} · Supporting record: {clean(metric.evidence_source or _MISSING_RECORD)}",
+        "",
+    ]
+    lines.extend(f"- {clean(n)}" for n in metric.notes)
+    return lines
+
+
 def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
-    from invarlock.report_reading import (
-        can_summarize_change,
-        change_boundary,
-        observation,
-    )
+    from invarlock.report_reading import can_summarize_change, observation
 
     clean = markdown_text
     lead = observation(view.metrics[0]) if can_summarize_change(view) else ""
@@ -2613,71 +2673,8 @@ def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
     lines += _markdown_comparison(view)
     if lead:
         lines += ["", "## Comparison summary", "", clean(view.summary), ""]
-    for result_index, metric in enumerate(view.metrics, 1):
-        lines += [
-            "",
-            f"## {clean(metric.display_name)}: {clean(metric.display_scope)}",
-            "",
-            f"**{decision_label(metric.decision)}**. {clean(metric.display_explanation)}",
-            "",
-            f"| Baseline | Candidate | Change | {clean(metric.count_label)} |",
-            "| --- | --- | --- | --- |",
-            "| "
-            + " | ".join(
-                map(
-                    clean,
-                    [metric.baseline, metric.candidate, metric.change, metric.count],
-                )
-            )
-            + " |",
-            "",
-        ]
-        for label, detail in (
-            ("Baseline", metric.baseline_detail),
-            ("Candidate", metric.candidate_detail),
-            (metric.count_label, metric.count_detail),
-        ):
-            if detail:
-                lines += [f"{clean(label)}: {clean(detail)}.", ""]
-        if len(view.metrics) > 1:
-            for label, value in change_boundary(metric):
-                lines += [f"- **{clean(label)}** {clean(value)}", ""]
-        if metric.interval:
-            i = metric.interval
-            lines += [
-                f"{clean(_interval_label(i))}: [{i.display(i.lower)}, {i.display(i.upper)}] {clean(i.unit)}.",
-                "",
-                "### How to read this comparison",
-                "",
-            ]
-            for label, explanation in _interval_reading(i):
-                lines += [f"**{clean(label)}:** {clean(explanation)}", ""]
-            if i.basis:
-                lines += ["### How this interval was calculated", ""]
-                for paragraph in i.basis:
-                    lines += [clean(paragraph), ""]
-        lines += ["### Decision checks", ""]
-        if metric.checks:
-            lines += [
-                "| Check | Observed | Required | Result |",
-                "| --- | --- | --- | --- |",
-            ]
-        lines.extend(
-            "| "
-            + " | ".join(
-                map(clean, [c.display_name, c.observed, c.required, _status(c)])
-            )
-            + " |"
-            for c in metric.checks
-        )
-        lines.append("")
-        if not metric.checks:
-            lines += [_MISSING_CHECKS, ""]
-        lines += [
-            f"Result {result_index} · Supporting record: {clean(metric.evidence_source or _MISSING_RECORD)}",
-            "",
-        ]
-        lines.extend(f"- {clean(n)}" for n in metric.notes)
+    for index, metric in enumerate(view.metrics, 1):
+        lines += _markdown_metric(index, metric, multiple=len(view.metrics) > 1)
     lines += ["", "## Evidence identities", ""]
     lines += _markdown_fields(view.identity)
     if include_details and view.technical_note:
