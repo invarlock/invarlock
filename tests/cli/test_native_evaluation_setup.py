@@ -102,13 +102,16 @@ def test_missing_packaged_starter_fails_without_a_partial_directory(
     assert not destination.exists()
 
 
-@pytest.mark.parametrize("example", ["classification", "extraction"])
+@pytest.mark.parametrize("example", ["classification", "extraction", "review"])
 def test_captured_starters_remain_available(tmp_path, example):
     destination = tmp_path / example
     result = RUNNER.invoke(
         app, ["evaluate", "--init", str(destination), "--example", example, "--json"]
     )
     assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["details"]["example"] == example
+    subject = json.loads((destination / "inputs/subject.json").read_text())
+    assert len(subject["records"]) == (80 if example == "review" else 40)
     assert (
         yaml.safe_load((destination / "request.yaml").read_text())["execution"]["mode"]
         == "captured"
@@ -116,11 +119,12 @@ def test_captured_starters_remain_available(tmp_path, example):
     assert "recorded ratings" not in (destination / "README.txt").read_text()
 
 
-def test_unknown_starter_names_do_not_publish(tmp_path):
+@pytest.mark.parametrize("example", ["unsupported", ""])
+def test_unknown_starter_names_do_not_publish(tmp_path, example):
     destination = tmp_path / "unsupported"
     result = RUNNER.invoke(
         app,
-        ["evaluate", "--init", str(destination), "--example", "unsupported", "--json"],
+        ["evaluate", "--init", str(destination), "--example", example, "--json"],
     )
     assert result.exit_code == 2
     assert "native-judge" in json.loads(result.stdout)["errors"][0]

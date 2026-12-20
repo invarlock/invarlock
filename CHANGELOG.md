@@ -53,6 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep the 40-pair `classification` starter for `evaluate --init DIRECTORY --json`
+  so existing setup validators accept its output. Plain `--init` creates
+  the 80-pair review. Use `--example review` to select it in either mode.
+
 - Captured preflight now checks the original inputs and projection settings
   for each pair. It rejects mismatches before scoring, even when both
   projections selected the same text.

@@ -22,9 +22,12 @@ records without contacting the service or attesting its execution.
 
 ## Try the local example
 
-Start in a fresh directory. The default `review` example includes 80 synthetic
-classification pairs and a policy. These commands make no model calls.
+Start in a fresh directory. Plain `--init` creates a `review` example with
+80 synthetic classification pairs and a policy. These commands make no model calls.
 Use `--example classification` for a smaller example without regressions.
+This smaller example remains the default with `--init DIRECTORY --json`.
+To automate the same review shown here, use
+[`--example review --json`](../reference/cli.md#evaluate).
 
 ```bash
 invarlock evaluate --init demo

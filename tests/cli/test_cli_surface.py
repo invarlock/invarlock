@@ -78,7 +78,15 @@ def test_evaluate_setup_actions_are_request_free_and_machine_readable(
     init_result = json.loads(initialized.stdout)
     assert init_result["format_version"] == "invarlock/evaluation-setup-v1"
     assert init_result["action"] == "init"
+    # Strict setup-v1 consumers only accept the original starter names.
+    assert init_result["details"] == {
+        "directory": str(tmp_path / "example"),
+        "request": str(tmp_path / "example/request.yaml"),
+        "example": "classification",
+    }
     assert (tmp_path / "example/request.yaml").is_file()
+    subject = json.loads((tmp_path / "example/inputs/subject.json").read_text())
+    assert len(subject["records"]) == 40
 
     keygen = RUNNER.invoke(
         app, ["evaluate", "--keygen", str(tmp_path / "keys"), "--json"]
