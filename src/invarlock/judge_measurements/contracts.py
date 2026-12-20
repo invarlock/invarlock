@@ -1299,6 +1299,9 @@ def _source_trials(
         inspect_collections.append(decoded["collection"])
         return trials
     if source["profile"] == RUNTIME_PROVIDER_SOURCE_FORMAT:
+        profile_name = "runtime-provider"
+        source_format = RUNTIME_PROVIDER_SOURCE_FORMAT
+        provider_sources = runtime_sources
         required = {
             "format",
             "runtime_spec",
@@ -1307,25 +1310,10 @@ def _source_trials(
             "provider_receipt",
             "trials",
         }
-        if (
-            set(decoded) != required
-            or decoded.get("format") != RUNTIME_PROVIDER_SOURCE_FORMAT
-            or not isinstance(decoded.get("trials"), list)
-        ):
-            _fail(
-                f"source {source['source_id']!r} has an unsupported runtime-provider profile"
-            )
-        runtime_sources.append(decoded)
-        trials = cast(list[Any], decoded["trials"])
-        if any(
-            not isinstance(trial, dict)
-            or not isinstance(trial.get("attempts"), list)
-            or any(not isinstance(attempt, dict) for attempt in trial["attempts"])
-            for trial in trials
-        ):
-            _fail("retained runtime-provider trials must contain attempt objects")
-        return trials
-    if source["profile"] == OPENAI_COMPATIBLE_SOURCE_PROFILE:
+    elif source["profile"] == OPENAI_COMPATIBLE_SOURCE_PROFILE:
+        profile_name = "OpenAI-compatible"
+        source_format = OPENAI_COMPATIBLE_SOURCE_FORMAT
+        provider_sources = openai_compatible_sources
         required = {
             "format",
             "collection",
@@ -1333,36 +1321,40 @@ def _source_trials(
             "service_identity",
             "trials",
         }
+    else:
         if (
-            set(decoded) != required
-            or decoded.get("format") != OPENAI_COMPATIBLE_SOURCE_FORMAT
+            set(decoded) != {"format", "trials"}
+            or decoded.get("format") != SOURCE_FORMAT
             or not isinstance(decoded.get("trials"), list)
         ):
-            _fail(
-                f"source {source['source_id']!r} has an unsupported OpenAI-compatible profile"
-            )
-        openai_compatible_sources.append(decoded)
-        trials = cast(list[Any], decoded["trials"])
-        if any(
-            not isinstance(trial, dict)
-            or not isinstance(trial.get("attempts"), list)
-            or any(not isinstance(attempt, dict) for attempt in trial["attempts"])
-            for trial in trials
-        ):
-            _fail("retained OpenAI-compatible trials must contain attempt objects")
-        return trials
+            _fail(f"source {source['source_id']!r} has an unsupported retained profile")
+        for trial in decoded["trials"]:
+            if not isinstance(trial, dict) or not isinstance(
+                trial.get("attempts"), list
+            ):
+                _fail("retained source trials must be objects with attempt arrays")
+            if any(not isinstance(attempt, dict) for attempt in trial["attempts"]):
+                _fail("retained source attempts must be objects")
+        return cast(list[dict[str, Any]], decoded["trials"])
+
     if (
-        set(decoded) != {"format", "trials"}
-        or decoded.get("format") != SOURCE_FORMAT
+        set(decoded) != required
+        or decoded.get("format") != source_format
         or not isinstance(decoded.get("trials"), list)
     ):
-        _fail(f"source {source['source_id']!r} has an unsupported retained profile")
-    for trial in decoded["trials"]:
-        if not isinstance(trial, dict) or not isinstance(trial.get("attempts"), list):
-            _fail("retained source trials must be objects with attempt arrays")
-        if any(not isinstance(attempt, dict) for attempt in trial["attempts"]):
-            _fail("retained source attempts must be objects")
-    return cast(list[dict[str, Any]], decoded["trials"])
+        _fail(
+            f"source {source['source_id']!r} has an unsupported {profile_name} profile"
+        )
+    provider_sources.append(decoded)
+    trials = cast(list[Any], decoded["trials"])
+    if any(
+        not isinstance(trial, dict)
+        or not isinstance(trial.get("attempts"), list)
+        or any(not isinstance(attempt, dict) for attempt in trial["attempts"])
+        for trial in trials
+    ):
+        _fail(f"retained {profile_name} trials must contain attempt objects")
+    return trials
 
 
 def _runtime_provider_source_errors(
