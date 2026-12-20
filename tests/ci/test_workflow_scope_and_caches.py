@@ -179,7 +179,7 @@ def test_hygiene_cancels_obsolete_runs_and_retains_delta_history() -> None:
         assert depth == (1 if name == "lockfile-sync" else 0)
 
 
-def test_runtime_coverage_requires_pinned_sdk_tests_in_its_measured_interpreter():
+def test_coverage_requires_the_pinned_sdk_in_each_measured_interpreter():
     jobs = _load(WORKFLOWS / "ci.yml")["jobs"]
     job = jobs["coverage-tests"]
     steps = job["steps"]
@@ -191,7 +191,7 @@ def test_runtime_coverage_requires_pinned_sdk_tests_in_its_measured_interpreter(
     ]
     assert len(sdk_steps) == 2
     install = next(
-        step for step in sdk_steps if step["if"] == "${{ matrix.shard == 'runtime' }}"
+        step for step in sdk_steps if "langfuse-sdk-tests" not in step["run"]
     )
     examples = next(
         step for step in sdk_steps if step["if"] == "${{ matrix.shard == 'examples' }}"
@@ -201,7 +201,10 @@ def test_runtime_coverage_requires_pinned_sdk_tests_in_its_measured_interpreter(
         in examples["run"]
     )
     assert examples["run"].strip().endswith("python -m pip check")
-    assert install["if"] == "${{ matrix.shard == 'runtime' }}"
+    assert (
+        install["if"]
+        == "${{ matrix.shard == 'runtime' || matrix.shard == 'examples-judge-review' }}"
+    )
     assert "--require-hashes --no-config -r " in install["run"]
     assert install["run"].strip().endswith("python -m pip check")
     collect = next(
@@ -210,7 +213,8 @@ def test_runtime_coverage_requires_pinned_sdk_tests_in_its_measured_interpreter(
     assert steps.index(install) < steps.index(collect)
     assert steps.index(examples) < steps.index(collect)
     assert collect["env"]["INVARLOCK_REQUIRE_INSPECT_SDK"] == (
-        "${{ (matrix.shard == 'runtime' || matrix.shard == 'examples') && '1' || '0' }}"
+        "${{ (matrix.shard == 'runtime' || matrix.shard == 'examples-judge-review' "
+        "|| matrix.shard == 'examples') && '1' || '0' }}"
     )
     assert "INVARLOCK_REQUIRE_INSPECT_SDK" not in jobs["coverage"].get("env", {})
 

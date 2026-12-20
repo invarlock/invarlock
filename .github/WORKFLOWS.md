@@ -31,18 +31,18 @@ Workflow YAML is linted with `make workflow-lint`.
   list core, runtime, support and examples first so these longer jobs can
   start in the first batch. Staging can take longer to finish. The same
   checks run on every push and other events keep full matrix parallelism.
-- Both Python versions run offline judge tests in `judge-offline`. The
-  runtime group retains the judge tests that need installed SDKs, network
-  clients or runtime diagnostics. PR and release coverage also require the
-  `evidence-replay` group for the longer judge and CLI replays. On Python
-  3.12 those cases stay in `judge-offline` and `support`.
+- Both Python versions run offline judge tests in `judge-offline`. Coverage
+  runs the pinned Inspect SDK, configured judge and offline judge tutorial
+  tests in `examples-judge-review`. Python 3.12 runs those tests in `runtime`.
+  The client and runtime diagnostic tests stay in `runtime` on both versions.
+  PR and release coverage use `evidence-replay` for longer judge and CLI
+  replays. Python 3.12 keeps them in `judge-offline` and `support`.
 - Standard CI installs the locked wheel dependencies, test tools and Pillow
   for core, offline comparison, reporting, reference and support tests.
-  The runtime group runs link, wheel and rendering checks, plus the offline
-  tutorials that need an HTTP client or NumPy. Coverage also runs the Harness
-  example and integration entry points there. Python 3.12 keeps those two
-  files in the examples group under its normal marker filter. Both groups
-  install the SDKs they exercise.
+  The runtime group runs link, wheel and rendering checks and the offline
+  Python tutorial. Coverage also runs the Harness example and integration
+  entry points there. Python 3.12 keeps those two files in the examples group
+  under its normal marker filter. Each group installs the SDKs it exercises.
   The distribution checks build once, then test the wheel, Inspect and
   Langfuse concurrently in separate environments. The installed wheel
   smoke and combined coverage jobs use the same pinned uv version and

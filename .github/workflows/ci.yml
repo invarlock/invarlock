@@ -430,8 +430,8 @@ jobs:
           python -m build --wheel --no-isolation
           python -m pip install --no-deps --force-reinstall dist/*.whl
           python -m pip check
-      - name: Install runtime coverage SDK dependencies
-        if: ${{ matrix.shard == 'runtime' }}
+      - name: Install runtime and judge review SDK dependencies
+        if: ${{ matrix.shard == 'runtime' || matrix.shard == 'examples-judge-review' }}
         run: |
           uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/inspect-judge-tests-py313.txt
           python -m pip check
@@ -445,7 +445,7 @@ jobs:
         env:
           PYTEST_WORKERS: ${{ matrix.shard == 'examples-judge-priority' && 2 || 4 }}
           INVARLOCK_REQUIRE_LANGFUSE_SDK: ${{ matrix.shard == 'examples' && '1' || '0' }}
-          INVARLOCK_REQUIRE_INSPECT_SDK: ${{ (matrix.shard == 'runtime' || matrix.shard == 'examples') && '1' || '0' }}
+          INVARLOCK_REQUIRE_INSPECT_SDK: ${{ (matrix.shard == 'runtime' || matrix.shard == 'examples-judge-review' || matrix.shard == 'examples') && '1' || '0' }}
         run: make coverage-collect-${{ matrix.shard }} PYTEST_WORKERS="$PYTEST_WORKERS"
       - name: Retain coverage and test timings
         if: ${{ always() }}

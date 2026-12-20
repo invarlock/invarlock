@@ -144,15 +144,19 @@ RUNTIME_SUPPORT_TESTS = (
     "tests/scripts/test_package_rendering.py",
     "tests/scripts/test_qualification_render_preflight.py",
 )
-# Keep network clients, diagnostics and installed SDK tests in the full
-# environment. The remaining judge cases need only the core recipient.
+# Coverage shares Inspect setup with the judge review tests. Minimum Python
+# keeps these tests in the runtime job, without a marker filter.
 JUDGE_ROOT = "tests/judge_measurements"
+INSPECT_SDK_TEST = f"{JUDGE_ROOT}/test_live_inspect_sdk.py"
+CONFIGURED_JUDGE_TEST = f"{JUDGE_ROOT}/test_configured.py"
+JUDGE_TUTORIAL = "tests/docs/offline/test_judge.py"
+COVERAGE_JUDGE_REVIEW = (INSPECT_SDK_TEST, CONFIGURED_JUDGE_TEST, JUDGE_TUTORIAL)
 JUDGE_RUNTIME_TESTS = (
-    f"{JUDGE_ROOT}/test_live_inspect_sdk.py",
+    INSPECT_SDK_TEST,
     f"{JUDGE_ROOT}/test_openai_compatible_collector.py",
     f"{JUDGE_ROOT}/test_openai_compatible_workflows.py",
     f"{JUDGE_ROOT}/test_runner_diagnostics.py",
-    f"{JUDGE_ROOT}/test_configured.py",
+    CONFIGURED_JUDGE_TEST,
 )
 OFFLINE_JUDGE_TESTS = (
     JUDGE_ROOT,
@@ -163,7 +167,7 @@ RUNTIME_TESTS = (
     "tests/runtime",
     "tests/runtime_providers",
     # The offline tutorials need HTTPX and NumPy on both Python versions.
-    "tests/docs/offline/test_judge.py",
+    JUDGE_TUTORIAL,
     "tests/docs/offline/test_python.py",
     *JUDGE_RUNTIME_TESTS,
     *RUNTIME_SUPPORT_TESTS,
@@ -245,6 +249,8 @@ def selection(shard: str) -> list[str]:
         ]
     if shard in CORE_PARTITIONS:
         return [*CORE_PARTITIONS[shard], "-m", FAST_MARKERS]
+    if shard == "examples-judge-review":
+        return [*EXAMPLE_PARTITIONS[shard], *COVERAGE_JUDGE_REVIEW]
     if shard in EXAMPLE_PARTITIONS:
         return list(EXAMPLE_PARTITIONS[shard])
     if shard == "examples":
@@ -254,11 +260,13 @@ def selection(shard: str) -> list[str]:
     if shard == "support":
         return [path for path in SUPPORT_TESTS if path not in REPLAY_TESTS]
     if shard in {"runtime", "judge-offline"}:
-        paths = (
-            (*RUNTIME_TESTS, *COVERAGE_RUNTIME_EXAMPLES)
-            if shard == "runtime"
-            else OFFLINE_JUDGE_TESTS
-        )
+        if shard == "runtime":
+            paths = [
+                path for path in RUNTIME_TESTS if path not in COVERAGE_JUDGE_REVIEW
+            ]
+            paths.extend(COVERAGE_RUNTIME_EXAMPLES)
+        else:
+            paths = list(OFFLINE_JUDGE_TESTS)
         return [
             *paths,
             *(
@@ -301,6 +309,8 @@ def test_selection(shard: str) -> list[str]:
         ]
     elif shard == "examples":
         arguments = _example_selection()
+    elif shard == "examples-judge-review":
+        arguments = list(EXAMPLE_PARTITIONS[shard])
     else:
         arguments = selection(shard)
     if shard == "examples-comparisons":

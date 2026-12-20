@@ -30,7 +30,15 @@ from invarlock.judge_measurements.contracts import (
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-def _forbid_socket_network(monkeypatch):
+def _isolate_sdk_calls(monkeypatch):
+    from inspect_ai.util import _concurrency
+
+    # An interrupted mock call can leave a slot occupied in Inspect's process-wide
+    # pool. Give each test a real pool shared by its calls and any resume.
+    monkeypatch.setattr(
+        _concurrency, "_concurrency_registry", _concurrency._AnyIOSemaphoreRegistry()
+    )
+
     def forbid_socket(*args, **kwargs):
         pytest.fail("SDK qualification attempted a real socket request")
 
@@ -156,7 +164,7 @@ def test_configured_provider_wire_collection_replays_without_network(
 
     # Exercise the real configured scope without granting actual connectivity.
     # These socket/transport blockers do not consult its ContextVar permission.
-    _forbid_socket_network(monkeypatch)
+    _isolate_sdk_calls(monkeypatch)
     monkeypatch.setenv("INVARLOCK_ALLOW_JUDGE_NETWORK", "1")
 
     monkeypatch.setattr(
@@ -564,7 +572,7 @@ def _exercise_live_chat_completion(
     async def forbid_network(*args, **kwargs):
         raise AssertionError("live SDK test attempted a real HTTP request")
 
-    _forbid_socket_network(monkeypatch)
+    _isolate_sdk_calls(monkeypatch)
     monkeypatch.setattr(
         httpx.AsyncHTTPTransport, "handle_async_request", forbid_network
     )
