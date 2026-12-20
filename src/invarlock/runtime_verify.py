@@ -53,6 +53,7 @@ class _RuntimeProviderEvidence:
     artifact_identity: _BoundJsonObject
 
 
+_REPORT_NAME_FIELDS = ("path", "filename")
 _IMAGE_DIGEST_RE = re.compile(r"^sha256:[a-f0-9]{64}$")
 
 
@@ -219,42 +220,29 @@ def _verify_loaded_report_manifest(
     ):
         errors.append("strict runtime manifest requires a verifiable file config")
     expected_report_name = report_path.name
-    if report.get("path") != expected_report_name:
-        errors.append(
-            "report.path does not match the verified report filename: "
-            f"manifest={report.get('path')!r} actual={expected_report_name!r}"
-        )
-    if report.get("filename") != expected_report_name:
-        errors.append(
-            "report.filename does not match the verified report filename: "
-            f"manifest={report.get('filename')!r} actual={expected_report_name!r}"
-        )
+    for field in _REPORT_NAME_FIELDS:
+        name = report.get(field)
+        if name != expected_report_name:
+            errors.append(
+                f"report.{field} does not match the verified report filename: "
+                f"manifest={name!r} actual={expected_report_name!r}"
+            )
+
     collision_errors = _reference_collision_errors(
-        manifest,
-        report_path=report_path,
-        manifest_path=manifest_path,
+        manifest, report_path=report_path, manifest_path=manifest_path
     )
     if collision_errors:
-        errors.extend(collision_errors)
-        return errors
-    provider_evidence, provider_errors = _load_runtime_provider_evidence(
-        manifest,
-        manifest_path=manifest_path,
+        return errors + collision_errors
+
+    evidence, provider_errors = _load_runtime_provider_evidence(
+        manifest, manifest_path=manifest_path
     )
     errors.extend(provider_errors)
-    if provider_evidence is not None:
+    if evidence is not None:
         errors.extend(
-            _runtime_provider_cross_binding_errors(
-                provider_evidence,
-                manifest=manifest,
-            )
+            _runtime_provider_cross_binding_errors(evidence, manifest=manifest)
         )
-    errors.extend(
-        _verify_file_config_binding(
-            manifest,
-            manifest_path=manifest_path,
-        )
-    )
+    errors.extend(_verify_file_config_binding(manifest, manifest_path=manifest_path))
 
     if expected_image_digest is not None:
         declared = str(runtime.get("image_digest") or "").strip().lower() or None
@@ -275,13 +263,12 @@ def _reference_collision_errors(
     manifest_path: Path,
 ) -> list[str]:
     report = manifest.get("report")
-    report_names = {report_path.name}
+    reserved_names = {report_path.name, manifest_path.name}
     if isinstance(report, dict):
-        report_names.update(
-            value
-            for value in (report.get("path"), report.get("filename"))
-            if isinstance(value, str)
-        )
+        for field in _REPORT_NAME_FIELDS:
+            name = report.get(field)
+            if isinstance(name, str):
+                reserved_names.add(name)
 
     bindings = manifest.get("runtime_provider")
     if not isinstance(bindings, dict):
@@ -292,11 +279,11 @@ def _reference_collision_errors(
         if isinstance(reference, dict) and isinstance(reference.get("filename"), str):
             provider_names.append(reference["filename"])
     errors: list[str] = []
-    if len(provider_names) != len(set(provider_names)):
+    unique_names = set(provider_names)
+    if len(provider_names) != len(unique_names):
         errors.append("runtime provider binding filenames must be distinct")
 
-    reserved_names = report_names | {manifest_path.name}
-    conflicts = sorted(set(provider_names).intersection(reserved_names))
+    conflicts = sorted(unique_names & reserved_names)
     if conflicts:
         errors.append(
             "runtime provider bindings collide with the report or manifest: "
@@ -312,7 +299,7 @@ def _reference_collision_errors(
     if isinstance(config_name, str):
         if config_name in reserved_names:
             errors.append("file config collides with the report or manifest")
-        if config_name in provider_names:
+        if config_name in unique_names:
             errors.append("file config collides with a runtime provider binding")
     return errors
 
@@ -382,23 +369,14 @@ def _load_runtime_provider_evidence(
     bindings = manifest.get("runtime_provider")
     if not isinstance(bindings, dict):
         return None, ["runtime_provider bindings are missing"]
-    specifications = (
-        (
-            "receipt",
-            load_runtime_provider_receipt_schema(),
-        ),
-        (
-            "scoring_observation",
-            load_runtime_scoring_observation_schema(),
-        ),
-        (
-            "artifact_identity",
-            load_model_artifact_identity_schema(),
-        ),
-    )
+    schemas = {
+        "receipt": load_runtime_provider_receipt_schema(),
+        "scoring_observation": load_runtime_scoring_observation_schema(),
+        "artifact_identity": load_model_artifact_identity_schema(),
+    }
     loaded: dict[str, _BoundJsonObject] = {}
     errors: list[str] = []
-    for role, schema in specifications:
+    for role, schema in schemas.items():
         sidecar, sidecar_errors = _read_bound_json_object(
             bindings.get(role),
             manifest_path=manifest_path,
