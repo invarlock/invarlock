@@ -235,18 +235,15 @@ def test_verify_unsigned_failure_guides_inspection_without_claiming_acceptance(
         )
 
     monkeypatch.setattr(evidence_verification, "verify_evidence", refuse)
-    result = _RUNNER.invoke(
-        app, ["verify", str(tmp_path)], env={"COLUMNS": "120", "NO_COLOR": "1"}
-    )
+    result = _RUNNER.invoke(app, ["verify", str(tmp_path)])
 
     assert result.exit_code == 4, result.output
-    assert (
-        "Evidence integrity: not verified; no acceptance established" in result.output
-    )
-    assert "Inspect this copy locally with invarlock report." in result.output
-    assert "Ask for new signed evidence for verification." in result.output
-    assert "Policy result:" not in result.output
-    assert "--trust-profile" not in result.output
+    text = " ".join(result.output.split())
+    assert "Evidence integrity: not verified; no acceptance established" in text
+    assert "Inspect this copy locally with invarlock report." in text
+    assert "Ask for new signed evidence for verification." in text
+    assert "Policy result:" not in text
+    assert "--trust-profile" not in text
 
 
 def test_report_renders_text_and_html_location(
