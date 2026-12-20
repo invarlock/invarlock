@@ -344,7 +344,6 @@ def test_support_inventory_matches_existing_specialized_targets():
 @pytest.mark.parametrize("select", [runner.selection, runner.test_selection])
 def test_checks_requiring_optional_dependencies_run_only_in_full_runtime(select):
     for path in (
-        "tests/docs/offline/test_judge.py",
         "tests/docs/offline/test_python.py",
         "tests/docs/test_external_links.py",
         "tests/scripts/test_core_wheel_consumers.py",
@@ -395,7 +394,8 @@ def test_real_collection_is_disjoint_and_preserves_marker_exceptions(
     replay_runtime = "tests/runtime/test_replay_runtime.py"
     monkeypatch.setattr(runner, "SUPPORT_TESTS", (support, replay_support))
     monkeypatch.setattr(runner, "REPLAY_TESTS", (replay_support, replay_runtime))
-    monkeypatch.setattr(runner, "RUNTIME_TESTS", ("tests/runtime",))
+    runtime_paths = ("tests/runtime", *runner.COVERAGE_JUDGE_REVIEW)
+    monkeypatch.setattr(runner, "RUNTIME_TESTS", runtime_paths)
     files = {
         "tests/test_core.py": "def test_core(): pass\n",
         "tests/test_slow.py": "import pytest\n@pytest.mark.slow\ndef test_slow(): pass\n",
@@ -414,6 +414,8 @@ def test_real_collection_is_disjoint_and_preserves_marker_exceptions(
     for name in runner.EXAMPLE_TESTS:
         if name.endswith(".py"):
             files.setdefault(name, "def test_example_helper(): pass\n")
+    for name in runner.COVERAGE_JUDGE_REVIEW:
+        files[name] = "import pytest\n@pytest.mark.slow\ndef test_review(): pass\n"
     for name in runner.COVERAGE_RUNTIME_EXAMPLES:
         files[name] = "def test_harness(): pass\n"
     for paths in runner.EXAMPLE_PARTITIONS.values():
@@ -484,7 +486,11 @@ def test_real_collection_is_disjoint_and_preserves_marker_exceptions(
         f"{replay_runtime}::test_full_judge",
     }
     assert replay_support in runner.test_selection("support")
-    assert runner.test_selection("runtime") == ["tests/runtime"]
+    assert runner.test_selection("runtime") == list(runtime_paths)
+    review = inventories[runner.SHARDS.index("examples-judge-review")]
+    assert all(
+        f"{path}::test_review" in review for path in runner.COVERAGE_JUDGE_REVIEW
+    )
     assert (
         "tests/evidence_packs/test_receipt.py::test_receipt"
         in inventories[runner.SHARDS.index("core-evidence")]
@@ -866,25 +872,45 @@ def test_offline_judges_are_disjoint_from_runtime_and_keep_slow_cases(select):
     assert f"--ignore={group}" in select("core")
     assert "-m" not in offline
     for name in (
-        "test_live_inspect_sdk",
         "test_openai_compatible_collector",
         "test_openai_compatible_workflows",
         "test_runner_diagnostics",
-        "test_configured",
     ):
         path = f"{group}/{name}.py"
         assert path in runtime
         assert f"--ignore={path}" in offline
 
 
-def test_mandatory_sdk_tests_stay_in_full_environments():
+def test_judge_review_takes_the_inspect_tests_and_tutorial_only_for_coverage():
+    docs = "tests/docs/offline/test_judge.py"
+    moved = [
+        "tests/judge_measurements/test_live_inspect_sdk.py",
+        "tests/judge_measurements/test_configured.py",
+        docs,
+    ]
+    review = "tests/examples/test_judge_measurements_review.py"
+    assert runner.selection("examples-judge-review") == [review, *moved]
+    assert runner.test_selection("examples-judge-review") == [
+        review,
+        "-m",
+        runner.FAST_MARKERS,
+    ]
+    for path in moved:
+        assert path not in runner.selection("runtime")
+        assert runner.test_selection("runtime").count(path) == 1
+    for select in (runner.selection, runner.test_selection):
+        assert f"--ignore={docs}" in select("core")
+        assert docs not in select("examples")
+        assert docs not in select("support")
+        for path in moved[:2]:
+            assert f"--ignore={path}" in select("judge-offline")
+
+
+def test_example_sdk_tests_stay_in_the_full_examples_job():
     examples = runner.selection("examples")
     assert "tests/evaluation_records/test_sdk_capture.py" in examples
     assert "tests/examples" in examples
     assert "--ignore=tests/examples/test_langfuse_export.py" not in examples
-    runtime = runner.selection("runtime")
-    assert "tests/judge_measurements/test_live_inspect_sdk.py" in runtime
-    assert "tests/judge_measurements/test_configured.py" in runtime
 
 
 @pytest.mark.parametrize("workers", [0, 2])
