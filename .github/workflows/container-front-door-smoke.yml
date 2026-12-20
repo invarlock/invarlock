@@ -114,15 +114,48 @@ jobs:
         shell: bash
         run: |
           python - <<'PYCODE'
-          from pathlib import Path
+          from collections import Counter
           from xml.etree import ElementTree
-          report = Path("artifacts/oci-isolation/results.xml")
-          cases = list(ElementTree.parse(report).iter("testcase"))
-          assert cases, "container parity requires executed test cases"
-          assert not [case for case in cases if any(case.find(status) is not None for status in ("skipped", "failure", "error"))], "container parity requires every test to pass"
-          for metric in ("exact_match", "normalized_nll_per_utf8_byte"):
-              assert any(case.get("name", "").endswith(f"[{metric}]") for case in cases), metric
-          assert any(case.get("name") == "test_native_judge_container_capture_evaluate_verify_report" for case in cases), "native judge"
+
+          # Keep the required cases independent of what pytest ran on this engine.
+          required = {
+              "test_container_front_door_journey": (
+                  "test_runtime_image_host_front_door_evaluate_verify_report_and_fail_closed[exact_match]",
+                  "test_runtime_image_host_front_door_evaluate_verify_report_and_fail_closed[normalized_nll_per_utf8_byte]",
+              ),
+              "test_container_native_judge_journey": (
+                  "test_native_judge_container_capture_evaluate_verify_report",
+              ),
+              "test_oci_isolation": (
+                  "test_python_native_and_subprocess_network_isolation_with_positive_control",
+                  "test_readonly_inputs_and_signing_key_absence_with_positive_controls",
+                  "test_cgroup_resource_limits_and_memory_enforcement",
+                  "test_output_flood_is_drained_with_bounded_diagnostics",
+                  "test_cleanup_uses_exact_container_id_and_preserves_other_containers[deadline]",
+                  "test_cleanup_uses_exact_container_id_and_preserves_other_containers[cancel]",
+                  "test_cleanup_uses_exact_container_id_and_preserves_other_containers[interrupt]",
+                  "test_failed_real_worker_cannot_publish_completed_transaction[nonzero]",
+                  "test_failed_real_worker_cannot_publish_completed_transaction[malformed]",
+                  "test_distinct_linux_uids_clean_failed_output_without_touching_external_files",
+                  "test_cleanup_helper_runs_in_selected_container",
+              ),
+          }
+          expected = Counter(
+              (f"tests.integration.{module}", name)
+              for module, names in required.items() for name in names
+          )
+          observed = Counter()
+          report = ElementTree.parse("artifacts/oci-isolation/results.xml")
+          for case in report.iter("testcase"):
+              identity = (case.get("classname", ""), case.get("name", ""))
+              for status in ("skipped", "failure", "error"):
+                  if case.find(status) is not None:
+                      raise SystemExit(f"Container test {identity} reported {status}")
+              observed[identity] += 1
+          if observed != expected:
+              missing = sorted((expected - observed).elements())
+              extra = sorted((observed - expected).elements())
+              raise SystemExit(f"Missing container tests {missing}. Unexpected or repeated tests {extra}")
           PYCODE
 
       - name: Retain OCI isolation outcomes
