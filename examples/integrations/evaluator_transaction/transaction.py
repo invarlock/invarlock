@@ -690,6 +690,44 @@ def _validate_completion_paths(
             raise BridgeError(f"{label} must remain outside the transaction")
 
 
+def _prepared_profile(payload: bytes) -> CorpusProfile:
+    try:
+        return profile_for_dataset(payload)
+    except ValueError as exc:
+        raise BridgeError(str(exc)) from exc
+
+
+def _prepared_comparison(prepared: Path, image: str) -> dict[str, Any]:
+    prepared_image = (
+        _read_regular_file(
+            prepared / "runtime-image-id.txt", label="prepared runtime image identity"
+        )
+        .decode("ascii")
+        .strip()
+    )
+    if prepared_image != image:
+        raise BridgeError("prepared runtime image identity does not match inspection")
+    try:
+        request = yaml.safe_load(
+            _read_regular_file(
+                prepared / "evaluation/request.yaml", label="prepared request"
+            )
+        )
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        raise BridgeError("prepared request could not be read as YAML") from exc
+    comparison = request.get("comparison") if isinstance(request, dict) else None
+    if (
+        not isinstance(comparison, dict)
+        or set(comparison)
+        != {"baseline", "subject", "dataset", "policy", "task", "metric"}
+        or comparison.get("metric") != "exact_match"
+        or comparison.get("policy") != "inputs/acceptance.json"
+        or comparison.get("task") != "text_causal"
+    ):
+        raise BridgeError("prepared request is not the fixed exact-match transaction")
+    return comparison
+
+
 def _worker_device(profile: CorpusProfile, requested: str | None) -> str:
     selected_models = model_profile(profile.key)
     device = requested or selected_models.device
@@ -814,14 +852,15 @@ def complete(
         builder_public_key, label="builder public key"
     )
     _require_distinct_signers(evidence_key, verifier_key, builder_key)
-    early_dataset = _read_regular_file(
-        prepared / "evaluation/inputs/records.jsonl", label="prepared dataset"
+    dataset_path = prepared / "evaluation/inputs/records.jsonl"
+    # Choose the lock before image inspection. Re-read the dataset when
+    # authenticating the prepared comparison below.
+    lock_digest = evaluator_lock_digest(
+        selected,
+        profile=_prepared_profile(
+            _read_regular_file(dataset_path, label="prepared dataset")
+        ),
     )
-    try:
-        early_profile = profile_for_dataset(early_dataset)
-    except ValueError as exc:
-        raise BridgeError(str(exc)) from exc
-    lock_digest = evaluator_lock_digest(selected, profile=early_profile)
     _inspect_runtime_image(
         container_engine,
         image,
@@ -832,40 +871,13 @@ def complete(
         build_attestation=build_attestation,
         builder_public_key=builder_key,
     )
-    prepared_image = (
-        _read_regular_file(
-            prepared / "runtime-image-id.txt", label="prepared runtime image identity"
-        )
-        .decode("ascii")
-        .strip()
-    )
-    if prepared_image != image:
-        raise BridgeError("prepared runtime image identity does not match inspection")
-    try:
-        request0 = yaml.safe_load(
-            _read_regular_file(
-                prepared / "evaluation/request.yaml", label="prepared request"
-            )
-        )
-    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
-        raise BridgeError("prepared request could not be read as YAML") from exc
-    comparison0 = request0.get("comparison") if isinstance(request0, dict) else None
-    if (
-        not isinstance(comparison0, dict)
-        or set(comparison0)
-        != {"baseline", "subject", "dataset", "policy", "task", "metric"}
-        or comparison0.get("metric") != "exact_match"
-        or comparison0.get("policy") != "inputs/acceptance.json"
-        or comparison0.get("task") != "text_causal"
-    ):
-        raise BridgeError("prepared request is not the fixed exact-match transaction")
-    dataset0 = prepared / "evaluation/inputs/records.jsonl"
-    dataset = comparison0.get("dataset")
+    comparison = _prepared_comparison(prepared, image)
+    dataset = comparison.get("dataset")
     if not isinstance(dataset, dict):
         raise BridgeError("prepared request lacks the authenticated dataset")
-    raw_dataset = _read_regular_file(dataset0, label="prepared dataset")
+    raw_dataset = _read_regular_file(dataset_path, label="prepared dataset")
+    profile = _prepared_profile(raw_dataset)
     try:
-        profile = profile_for_dataset(raw_dataset)
         described_profile = profile_for_descriptor(dataset)
     except ValueError as exc:
         raise BridgeError(str(exc)) from exc
@@ -884,8 +896,8 @@ def complete(
     device_selector = _worker_device(profile, device)
     schedule = prepare_local_evaluation_schedule_bytes(
         LocalDatasetRequest(
-            path=dataset0,
-            sha256=digest(raw_dataset),
+            path=dataset_path,
+            sha256=dataset["sha256"],
             format="jsonl",
             name=dataset["name"],
             split=dataset["split"],
@@ -896,10 +908,8 @@ def complete(
         raw_dataset,
     )
     root.mkdir(parents=True)
-    (root / "inputs").mkdir()
-    (root / "imports").mkdir()
-    (root / "upstream").mkdir()
-    (root / "verifier").mkdir()
+    for directory in ("inputs", "imports", "upstream", "verifier"):
+        (root / directory).mkdir()
     schedule_path = root / "inputs/schedule.json"
     schedule_path.write_bytes(canonical_runtime_behavioral_schedule_json(schedule))
     schedule = load_runtime_behavioral_schedule(schedule_path)
@@ -983,7 +993,7 @@ def complete(
     expected_artifacts = model_artifacts(selected_models)
     for role in ("baseline", "subject"):
         records_path = root / f"imports/{role}-records.jsonl"
-        original = comparison0[role]
+        original = comparison[role]
         if (
             not isinstance(original, dict)
             or original.get("artifact") != expected_artifacts[role]
@@ -1062,7 +1072,7 @@ def complete(
     )
 
     def side_descriptor(role: str) -> dict[str, Any]:
-        original = comparison0[role]
+        original = comparison[role]
         return {
             "artifact": {
                 key: original["artifact"][key] for key in ("model_id", "locator")
