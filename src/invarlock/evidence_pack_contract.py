@@ -602,6 +602,36 @@ def _derived_perplexity_measurement(
     }
 
 
+def _authenticated_scorer_records(
+    schedule: RuntimeBehavioralSchedule,
+    observed_records: Sequence[RuntimeScoringRecord],
+    *,
+    side: str,
+) -> tuple[AuthenticatedScorerRecord, ...]:
+    records: list[AuthenticatedScorerRecord] = []
+    for scheduled, observed in zip(schedule.records, observed_records, strict=True):
+        if scheduled.expected_output is None or observed.output_text is None:
+            raise EvidencePackError(
+                f"{side} record {scheduled.record_id!r} lacks text scorer facts"
+            )
+        if observed.output_sha256 is None:
+            raise EvidencePackError(
+                f"{side} record {scheduled.record_id!r} lacks output digest"
+            )
+        records.append(
+            AuthenticatedScorerRecord(
+                record_id=scheduled.record_id,
+                input_sha256=scheduled.input_sha256,
+                facts={
+                    "expected_output": scheduled.expected_output,
+                    "output_text": observed.output_text,
+                    "output_sha256": observed.output_sha256,
+                },
+            )
+        )
+    return tuple(records)
+
+
 def derive_paired_records(
     *,
     schedule: RuntimeBehavioralSchedule,
@@ -710,7 +740,7 @@ def derive_paired_records(
                 f"{side} observation record order does not match the schedule"
             )
 
-    replay_results = None
+    replay_payloads: dict[str, object] = {}
     replay_values: dict[str, tuple[float, ...]] = {}
     if scorer_binding is not None:
         if metric != scorer_binding.scorer_id:
@@ -729,31 +759,10 @@ def derive_paired_records(
                 or {"text"}
             )
         )
-        replay_payloads: dict[str, object] = {}
         for side, observed_records in records_by_side.items():
-            records: list[AuthenticatedScorerRecord] = []
-            for scheduled, observed in zip(
-                schedule.records, observed_records, strict=True
-            ):
-                if scheduled.expected_output is None or observed.output_text is None:
-                    raise EvidencePackError(
-                        f"{side} record {scheduled.record_id!r} lacks text scorer facts"
-                    )
-                if observed.output_sha256 is None:
-                    raise EvidencePackError(
-                        f"{side} record {scheduled.record_id!r} lacks output digest"
-                    )
-                records.append(
-                    AuthenticatedScorerRecord(
-                        record_id=scheduled.record_id,
-                        input_sha256=scheduled.input_sha256,
-                        facts={
-                            "expected_output": scheduled.expected_output,
-                            "output_text": observed.output_text,
-                            "output_sha256": observed.output_sha256,
-                        },
-                    )
-                )
+            records = _authenticated_scorer_records(
+                schedule, observed_records, side=side
+            )
             try:
                 replay = scorer_registry.replay(
                     ScorerReplayRequest(
@@ -762,23 +771,21 @@ def derive_paired_records(
                         input_kinds=input_kinds,
                         output_kind=SCORER_REPLAY_OUTPUT_KIND,
                         schedule_sha256=schedule.schedule_sha256,
-                        records=tuple(records),
+                        records=records,
                     )
                 )
             except ScorerExtensionError as exc:
                 raise EvidencePackError(str(exc)) from exc
             replay_payloads[side] = scorer_result_payload(replay)
             replay_values[side] = tuple(item.value for item in replay.record_results)
-        replay_results = replay_payloads
 
     paired: list[dict[str, object]] = []
     for index, scheduled in enumerate(schedule.records):
-        baseline_record = records_by_side["baseline"][index]
-        subject_record = records_by_side["subject"][index]
-        for side, record in (
-            ("baseline", baseline_record),
-            ("subject", subject_record),
-        ):
+        side_records = (
+            ("baseline", records_by_side["baseline"][index]),
+            ("subject", records_by_side["subject"][index]),
+        )
+        for side, record in side_records:
             if record.input_sha256 != scheduled.input_sha256:
                 raise EvidencePackError(
                     f"{side} record {record.record_id!r} input digest does not "
@@ -792,33 +799,21 @@ def derive_paired_records(
         paired_record: dict[str, object] = {
             "record_id": scheduled.record_id,
             "input_sha256": scheduled.input_sha256,
-            "baseline": {
-                "observation_record_digest": _record_digest(baseline_record),
-                "score": (
-                    replay_values["baseline"][index]
-                    if scorer_binding is not None
-                    else _score_record(
-                        baseline_record,
-                        expected_output=expected_output,
-                        metric=metric,
-                        side="baseline",
-                    )
-                ),
-            },
-            "subject": {
-                "observation_record_digest": _record_digest(subject_record),
-                "score": (
-                    replay_values["subject"][index]
-                    if scorer_binding is not None
-                    else _score_record(
-                        subject_record,
-                        expected_output=expected_output,
-                        metric=metric,
-                        side="subject",
-                    )
-                ),
-            },
         }
+        for side, record in side_records:
+            paired_record[side] = {
+                "observation_record_digest": _record_digest(record),
+                "score": (
+                    replay_values[side][index]
+                    if scorer_binding is not None
+                    else _score_record(
+                        record,
+                        expected_output=expected_output,
+                        metric=metric,
+                        side=side,
+                    )
+                ),
+            }
         paired.append(paired_record)
     result: dict[str, object] = {
         "format": PAIRED_RECORDS_FORMAT,
@@ -836,9 +831,8 @@ def derive_paired_records(
             )
         }
     if scorer_binding is not None:
-        assert replay_results is not None
         result["scorer_extension"] = scorer_binding_payload(scorer_binding)
-        result["scorer_replay"] = replay_results
+        result["scorer_replay"] = replay_payloads
     return result
 
 
