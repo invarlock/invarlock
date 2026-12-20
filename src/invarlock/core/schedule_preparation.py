@@ -28,6 +28,43 @@ _SHA256 = re.compile(r"^[a-f0-9]{64}$")
 _FIELD_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]{0,127}$")
 _CONTENT_ROLE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
+_CONTENT_FIELD_NAMES = (
+    "content_id_field",
+    "content_sha256_field",
+    "content_byte_length_field",
+    "content_media_type_field",
+)
+_PREPARATION_FIELDS = frozenset(
+    {
+        "format_version",
+        "source_sha256",
+        "source_format",
+        "name",
+        "split",
+        "input_field",
+        "expected_output_field",
+        "id_field",
+        "content_role",
+        *_CONTENT_FIELD_NAMES,
+        "limit",
+        "selected_record_count",
+    }
+)
+
+
+def _validate_content_mapping(
+    fields: Mapping[str, object], role: object, *, label: str
+) -> bool:
+    """Require the content role and all four mappings, or none of them."""
+    count = sum(value is not None for value in fields.values())
+    if 0 < count < len(fields):
+        raise ValueError(f"{label} content field mappings must be provided together")
+    if bool(count) != (role is not None):
+        raise ValueError(
+            f"{label} content_role and content field mappings must be provided together"
+        )
+    return bool(count)
+
 
 @dataclass(frozen=True)
 class LocalDatasetRequest:
@@ -65,19 +102,7 @@ class LocalDatasetRequest:
             "content_byte_length_field": self.content_byte_length_field,
             "content_media_type_field": self.content_media_type_field,
         }
-        has_any_content_mapping = any(
-            value is not None for value in content_fields.values()
-        )
-        has_content_mapping = all(
-            value is not None for value in content_fields.values()
-        )
-        if has_any_content_mapping and not has_content_mapping:
-            raise ValueError("dataset content field mappings must be provided together")
-        if has_content_mapping != (self.content_role is not None):
-            raise ValueError(
-                "dataset content_role and content field mappings must be provided "
-                "together"
-            )
+        _validate_content_mapping(content_fields, self.content_role, label="dataset")
         if self.content_role is not None and (
             _CONTENT_ROLE.fullmatch(self.content_role) is None
         ):
@@ -145,24 +170,7 @@ def validate_local_dataset_preparation(
 ) -> None:
     """Cross-check signed run preparation intent against its canonical schedule."""
 
-    expected_fields = {
-        "format_version",
-        "source_sha256",
-        "source_format",
-        "name",
-        "split",
-        "input_field",
-        "expected_output_field",
-        "id_field",
-        "content_role",
-        "content_id_field",
-        "content_sha256_field",
-        "content_byte_length_field",
-        "content_media_type_field",
-        "limit",
-        "selected_record_count",
-    }
-    if not isinstance(payload, Mapping) or set(payload) != expected_fields:
+    if not isinstance(payload, Mapping) or set(payload) != _PREPARATION_FIELDS:
         raise ValueError("run dataset preparation fields are invalid")
     if payload.get("format_version") != LOCAL_DATASET_PREPARATION_FORMAT:
         raise ValueError("run dataset preparation format_version is invalid")
@@ -172,46 +180,29 @@ def validate_local_dataset_preparation(
     if not isinstance(source_sha256, str) or _SHA256.fullmatch(source_sha256) is None:
         raise ValueError("run dataset preparation source_sha256 is invalid")
 
-    mapped_fields: list[str] = []
-    content_field_names = (
-        "content_id_field",
-        "content_sha256_field",
-        "content_byte_length_field",
-        "content_media_type_field",
-    )
-    if any(payload.get(name) is not None for name in content_field_names) and not all(
-        payload.get(name) is not None for name in content_field_names
-    ):
-        raise ValueError(
-            "run dataset preparation content field mappings must be provided together"
-        )
-    has_content_mapping = all(
-        payload.get(name) is not None for name in content_field_names
-    )
+    content_fields = {name: payload.get(name) for name in _CONTENT_FIELD_NAMES}
     content_role = payload.get("content_role")
-    if has_content_mapping != (content_role is not None):
-        raise ValueError(
-            "run dataset preparation content_role and content field mappings must "
-            "be provided together"
-        )
+    has_content_mapping = _validate_content_mapping(
+        content_fields, content_role, label="run dataset preparation"
+    )
     if content_role is not None and (
         not isinstance(content_role, str)
         or _CONTENT_ROLE.fullmatch(content_role) is None
     ):
         raise ValueError("run dataset preparation content_role is invalid")
-    for field_name in (
-        "input_field",
-        "expected_output_field",
-        "id_field",
-        *content_field_names,
-    ):
-        value = payload.get(field_name)
-        if field_name in {"id_field", *content_field_names} and value is None:
-            continue
+    mapped_fields = {
+        "input_field": payload.get("input_field"),
+        "expected_output_field": payload.get("expected_output_field"),
+    }
+    id_field = payload.get("id_field")
+    if id_field is not None:
+        mapped_fields["id_field"] = id_field
+    if has_content_mapping:
+        mapped_fields.update(content_fields)
+    for field_name, value in mapped_fields.items():
         if not isinstance(value, str) or _FIELD_NAME.fullmatch(value) is None:
             raise ValueError(f"run dataset preparation {field_name} is invalid")
-        mapped_fields.append(value)
-    if len(mapped_fields) != len(set(mapped_fields)):
+    if len(set(mapped_fields.values())) != len(mapped_fields):
         raise ValueError("run dataset preparation field mappings must be distinct")
 
     identity = schedule.dataset_identity
@@ -241,7 +232,7 @@ def validate_local_dataset_preparation(
         isinstance(limit, bool) or not isinstance(limit, int) or limit != selected_count
     ):
         raise ValueError("run dataset preparation limit does not match the selection")
-    if payload.get("id_field") is None:
+    if id_field is None:
         expected_ids = [f"record/{index:08d}" for index in range(selected_count)]
         if [record.record_id for record in schedule.records] != expected_ids:
             raise ValueError(
