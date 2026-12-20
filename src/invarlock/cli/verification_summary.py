@@ -38,7 +38,7 @@ _VALUE = re.compile(
     rf"(?:[<>]=? )?{_DECIMAL}"
     r"(?:%| (?:pp|score|ms|milliseconds|s|seconds|tokens|bytes|MiB|MB|nats/byte|nats / byte|ratio|of [\d,]+))?"
     r"|Unavailable|Not evaluated|Complete results and sufficient count|All included pairs"
-    r"|\d+/\d+ completed trials|\d+ complete / \d+ scheduled|at least \d+ complete independent units"
+    r"|\d+/\d+ completed trials|\d+ complete / \d+ scheduled|at least \d+ complete independent units?"
     rf"|(?:interval width <=|lower >=|upper <=) {_DECIMAL}"
     rf"|mean {_DECIMAL}; lower {_DECIMAL}; upper {_DECIMAL}",
     re.ASCII,

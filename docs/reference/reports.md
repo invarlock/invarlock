@@ -1049,9 +1049,29 @@ Distinct record IDs alone cannot establish independence. The warnings leave
 the paired comparison and judge unit weights unchanged. See the
 [example of repeated pairs](../user-guide/captured-results.md#check-for-repeated-cases).
 
-**Check repeated ratings.** Inspect how many complete cases varied across
-trials on each side. This measures variation in ratings of the same retained
-answers.
+**Check judge consistency.** One rating per side cannot establish how
+consistently the judge scores a fixed answer on that side. The baseline and
+candidate can still receive different scores for the same answer and
+normalized request. This is a reason to inspect the ratings before attributing
+the change to the candidate. The judge scores the answers against a fixed
+rubric. The report uses the saved scores and makes no judge calls.
+
+| Finding | How to read it |
+| --- | --- |
+| Repeatability | Count each complete case once if either side received more than one distinct score. Open the case to see its scores in scheduled order. |
+| Disagreement | Compare every pair of scores for the same answer on the same side. Three ratings of `1, 1, 0` disagree in two of three pairs. Pairs can share a rating. |
+| Matching inputs | Compare the answer and normalized request digests across sides. Among exact matches, check for different scores anywhere on either side, even when the means agree. |
+| First disagreement | With at least three ratings, see how many additional cases first showed variation at the last scheduled position. The count depends on the scheduled order. |
+| Schedule sensitivity | For complete schedules, drop the same rating position from every answer in turn. Inspect the range of mean changes and whether any individual check differs. Also compare each shorter sequence starting from rating one. |
+| Next plan | Choose between checking consistency and collecting more independent units. The suggestion applies to a future plan. |
+
+Sensitivity uses the original equal weights across independent units, score
+scale, interval method and policy thresholds. It can identify a change to
+the candidate bound even when the paired mean stays fixed. The full schedule
+alone determines the recorded result. An unchanged check does not establish
+that a shorter schedule will work on new data. Incomplete case pairs are
+excluded from the descriptive counts. Any incomplete trial prevents a
+schedule sensitivity calculation.
 
 **Regression test shortlist** suggests up to five retained IDs per overall
 metric with losses. It draws from frequent transitions, large declines,
@@ -1068,6 +1088,7 @@ sensitive. For a separate export, use
 | In the insights file | What to inspect |
 | --- | --- |
 | `metrics[].counts`, `metrics[].cases` | All available outcomes, including IDs outside the preview |
+| `metrics[].judge_consistency` | Complete and excluded cases, disagreement counts by side and input matches. `first_disagreements` starts at rating two. The `sensitivity` object includes the omission range, checks that changed and the mean changes for the first one through all scheduled ratings. Unavailable measurements are `null`. |
 | `resources[].issues` | Missing or invalid measurements and the affected side, field and ID when available |
 | `retest` | Suggested metric, scope, ID and reason for each follow-up |
 | `evidence_digest`, `decision`, `exploratory` | The source identity, recorded result and exploratory status |
@@ -1152,7 +1173,9 @@ invarlock report public_evidence/evidence/qwen3.5-9b-bf16-to-q5-k-m-gguf/evidenc
   --html changes.html --insights changes.json
 ```
 
-The last step gained 17 matches and lost 10. Of the 37 earlier losses, 11
+The opening keeps the current case finding alongside the earlier comparison.
+The last step gained 17 matches and lost 10. Two of those losses switched to
+the same answer. Of the 37 earlier losses, 11
 recovered and 26 persisted. Six earlier gains reversed, and four new losses
 appeared. The first and last outcomes differ on 57 cases. Use the links under
 **Earlier and current exact matches** to inspect each group in the current

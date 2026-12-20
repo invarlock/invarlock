@@ -93,6 +93,8 @@ def test_rating_changes_use_binding_identity_and_complete_mean_direction(directi
     matched = "z" if direction == "higher" else "d"
     assert any(r.key == matched and "Same answer" in why for r, why in result.shortlist)
     assert result.action_key == matched and "ratings" in result.action
+    first_group = result.rating_groups[0]
+    assert {result.population[i].key for i in first_group.members} == {matched}
     assert "cause" in " ".join(result.notes)
     assert A not in str(result) and B not in str(result)
     assert result == _review(
@@ -195,7 +197,7 @@ def test_replayed_judge_report_uses_verified_bindings_without_changing_analysis(
 
 def test_brief_retains_each_single_direction_category_once():
     from invarlock.cli.report_summary import _brief_insights
-    from invarlock.report_explorer import headline
+    from invarlock.report_explorer import opening_findings
     from invarlock.report_presentation import MetricView, ReportView
 
     review = _review(
@@ -208,7 +210,7 @@ def test_brief_retains_each_single_direction_category_once():
     )
     metric = MetricView("Judge", "overall", "pass", "", "", "", "", "", cases=review)
     view = ReportView("Test", "Judge", "pass", "", (metric,), ())
-    title, lead = headline(view)
+    title, lead = opening_findings(view)[0]
     text = "\n".join([title, lead, *_brief_insights(view, (lead,))])
     assert text.count("1 of 3 cases rated lower") == 3
     assert text.count("Changed answer") == 1

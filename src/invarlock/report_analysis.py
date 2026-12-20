@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from typing import Any, NamedTuple
+from typing import NamedTuple
 
 from invarlock.report_distributions import percentages
 from invarlock.report_outputs import OutputDiff
@@ -112,30 +112,6 @@ def concentration(rows: tuple[Case, ...]) -> tuple[Finding, ...]:
             ),
         ),
     )
-
-
-def repeatability(
-    values: dict[tuple[str, str], list[Any]], repetitions: int
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    if repetitions < 2:
-        return (), ()
-    complete = {
-        k
-        for k, _ in values
-        if all(
-            len(values.get((k, s), [])) == repetitions for s in ("baseline", "subject")
-        )
-    }
-    if not complete:
-        return (), ()
-    sides = [
-        {k for k in complete if len(set(values[k, s])) > 1}
-        for s in ("baseline", "subject")
-    ]
-    ids = tuple(sorted(sides[0] | sides[1]))
-    return (
-        f"Repeatability · Ratings varied across trials in {len(sides[0]):,} baseline and {len(sides[1]):,} candidate cases out of {len(complete):,} complete pairs. Variation refers to ratings on retained answers.",
-    ), ids
 
 
 def precision_hint(

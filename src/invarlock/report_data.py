@@ -151,6 +151,11 @@ def insights(view: ReportView) -> dict[str, Any]:
                 "cases": [_case(r) for r in rows],
                 "variable_ratings": list(cases.variable) if cases else [],
                 **(
+                    {"judge_consistency": cases.judge_consistency.as_dict()}
+                    if cases and cases.judge_consistency
+                    else {}
+                ),
+                **(
                     {
                         "rating_changes": {
                             g.label: [rows[i].key for i in g.members]

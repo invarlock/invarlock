@@ -56,7 +56,10 @@ def test_automatic_summary(tmp_path, summary, kind, path, policy, options, statu
     assert ("Accepted" if status == 0 else "Not accepted") in text
     assert all(word in text.lower() for word in ("baseline", "candidate", "change"))
     if options.get("incomplete"):
-        assert "31/32 completed trials" in text and "15 complete / 16 scheduled" in text
+        assert "31/32 completed trials" in text
+        assert "Observed `15 complete / 16 scheduled`" in text
+        assert "Required `at least 1 complete independent unit`" in text
+        assert "Required `lower >= 0`" in text
         assert "see report" not in text
     elif options.get("captured_minimum"):
         assert "Observed `16` · Required `>= 30`" in text
@@ -188,6 +191,17 @@ def test_report_binding_and_output_failure_never_replace_verification(
         "Report details unavailable" in summary.read_text()
         and "private path" not in summary.read_text()
     )
+
+
+@pytest.mark.parametrize(
+    "units", ["1 complete independent unit", "20 complete independent units"]
+)
+def test_summary_keeps_unit_thresholds_with_only_the_known_label(units):
+    from invarlock.cli.verification_summary import _value
+
+    threshold = f"at least {units}"
+    assert _value(f"{threshold} (advisory)") == f"`{threshold}`"
+    assert _value(f"{threshold} in custom group") == "see report"
 
 
 def test_shared_summary_has_bounded_numeric_content(tmp_path, monkeypatch):

@@ -111,7 +111,7 @@ def test_partial_source_metadata_cannot_hide_repeats_or_other_fields():
 
 
 def test_repeated_answer_lead_uses_a_case_with_that_answer():
-    from invarlock.report_explorer import first_check, headline
+    from invarlock.report_explorer import first_check, opening_findings
 
     a, b, policy = example_project("judge")
     policy["slices"] = []
@@ -130,8 +130,8 @@ def test_repeated_answer_lead_uses_a_case_with_that_answer():
     target = rows["case-2"].output.after
     pair = rows["case-0"].output
     assert target != pair.after
-    assert "3 of 5 regressions" in headline(view)[1]
-    assert headline(view)[1].endswith(f" · {target}.")
+    assert "3 of 5 regressions" in opening_findings(view)[0][1]
+    assert opening_findings(view)[0][1].endswith(f" · {target}.")
     assert f"{pair.before} → {pair.after} in 2 regressions" in review.transitions[1]
     assert first_check(view) == review.action
     assert "case-2" in review.action

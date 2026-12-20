@@ -8,7 +8,7 @@ from rich.cells import cell_len
 from rich.console import Console
 
 from invarlock.report_distributions import percentages
-from invarlock.report_explorer import _counts, _label, _timing, headline
+from invarlock.report_explorer import _counts, _label, _timing, opening_findings
 from invarlock.report_presentation import (
     UNSIGNED_ACTION,
     MetricView,
@@ -69,11 +69,10 @@ def _comparison_lines(items: tuple[str, ...], width: int) -> tuple[str, ...]:
 
 
 def _next_step(
-    action: str, finding: tuple[str, str] | None, unsigned: bool
+    action: str, findings: tuple[tuple[str, str], ...], unsigned: bool
 ) -> list[tuple[str, bool]]:
     lines = []
-    if finding:
-        label, detail = finding
+    for label, detail in findings:
         lines.extend([(f"{label} · exploratory", True), (detail, False)])
     lines.append((f"Next step: {action}", True))
     if unsigned:
@@ -144,7 +143,11 @@ def _brief_insights(view: ReportView, shown: tuple[str, ...]) -> list[str]:
                 elif detail.startswith("Source sensitivity"):
                     detail = detail.partition("One source")[0].rstrip()
                 lines.append(detail)
-            for group in cases.concentrations[:2]:
+            for group, finding in zip(
+                cases.concentrations[:2], cases.findings[:2], strict=True
+            ):
+                if finding in shown:
+                    continue
                 (share,) = percentages(group.lost / group.n)
                 lines.append(f"{group.rank} · {group.description} ({share})")
             if cases.shortlist:
@@ -202,11 +205,11 @@ def print_summary(console: Console, view: ReportView) -> None:
         line(
             f"{len(view.metrics)} results · {_result_counts(view)}. Scopes may overlap."
         )
-    lead_finding = headline(view)
+    findings = opening_findings(view)
     action = _review_action(view)
 
     def next_step() -> None:
-        for value, bold in _next_step(action, lead_finding, view.unsigned):
+        for value, bold in _next_step(action, findings, view.unsigned):
             line(value, bold=bold)
 
     # Only elide the narrative for a single, fully described comparison.
@@ -282,7 +285,7 @@ def print_summary(console: Console, view: ReportView) -> None:
     # Captured multi-result narratives repeat the counts and first adverse reason.
     if _show_narrative(view, compact):
         line(view.summary)
-    shown = (action, lead_finding[1]) if lead_finding else (action,)
+    shown = (action, *(detail for _, detail in findings))
     if insights := _brief_insights(view, shown):
         console.print()
         line("Exploratory observations · policy unchanged", bold=True)

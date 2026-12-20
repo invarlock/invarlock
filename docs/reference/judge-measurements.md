@@ -247,6 +247,19 @@ establish independent recipient acceptance. `output.signer_identity` names the
 identity placed in a signed envelope. A recipient still has to pin that identity
 and its public-key fingerprint independently. Unsigned output retains no signer.
 
+The terminal shows how many ratings are planned per answer on each side.
+With validated frozen answers it flags cases where both the answer and
+normalized request match across sides. Confirm the pairing before collection.
+Both sides still belong to the plan. Native preflight cannot compare answers
+that have yet to be generated.
+
+One rating per side is enough to record a comparison. Two are the minimum
+to observe variation within a side. To test whether another rating reveals
+more disagreement, choose a sample in advance and keep the answers, rubric
+and judge settings fixed. Use the [judge consistency findings](reports.md#investigate-the-observed-change)
+to review what the additional ratings revealed in retained evidence.
+Consistency alone does not establish correctness.
+
 Judge preflight also reports `precision` for the complete planned schedule, before
 any ratings are collected. It uses the existing Hoeffding method, declared rating
 scale, alpha, comparison-family size and number of independent units. Repetitions

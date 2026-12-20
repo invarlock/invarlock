@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Judge preflight shows ratings per answer and flags identical frozen inputs.
+  Reports show which scores varied, what the last rating revealed and
+  whether shorter schedules would change any checks.
 - Judge reports separate changed answers from different ratings on identical
   inputs. Reports also link to cases that moved in opposite directions across
   metrics or declined on several metrics.
@@ -138,6 +141,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Reports keep recurring answer changes and their case links visible
+  alongside judge findings and earlier comparisons.
+- Incomplete judge reports identify missing ratings and recommend more
+  units only for a shortfall. Zero change limits display as `0`.
 - Report checks convert rates such as `0.555` to `55.5%` without extra
   digits from floating-point multiplication. Close limits remain distinct.
   The HTML summary gives longer scores room to fit on one line.

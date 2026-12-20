@@ -76,27 +76,37 @@ def reading(metric: MetricView) -> tuple[str, ...]:
     )
 
 
-def headline(view: ReportView) -> tuple[str, str] | None:
-    """Surface one diagnostic lead even when the overall requirement passed."""
-    if view.case_comparisons and view.case_comparisons[0].previous_digest:
-        comparison = view.case_comparisons[0]
-        return comparison.title, comparison.summary
-    for metric in view.metrics:
-        if metric.cases and metric.cases.rating_summary:
-            return "Judge ratings", metric.cases.rating_summary
+def _case_change(view: ReportView) -> tuple[str, str] | None:
     for metric in view.metrics:
         if metric.cases and metric.cases.highlight:
             return "Scoring sensitivity", metric.cases.highlight
     for metric in view.metrics:
         if metric.cases and metric.cases.transitions:
             return f"Repeated change · {_label(metric)}", metric.cases.transitions[0]
-    if view.case_comparisons:
-        comparison = view.case_comparisons[0]
-        return comparison.title, comparison.summary
-    for metric in view.metrics:
-        if metric.cases and metric.cases.patterns:
-            return f"Check this group · {_label(metric)}", metric.cases.findings[0]
     return None
+
+
+def opening_findings(view: ReportView) -> tuple[tuple[str, str], ...]:
+    """Keep the current diagnostic alongside judge and comparison summaries."""
+    current = []
+    for metric in view.metrics:
+        if metric.cases and metric.cases.rating_summary:
+            current.append(("Judge ratings", metric.cases.rating_summary))
+            break
+    if change := _case_change(view):
+        current.append(change)
+    earlier: list[tuple[str, str]] = []
+    for item in view.case_comparisons:
+        target = earlier if item.previous_digest else current
+        target.append((item.title, item.summary))
+    if not current:
+        for metric in view.metrics:
+            if metric.cases and metric.cases.patterns:
+                current.append(
+                    (f"Check this group · {_label(metric)}", metric.cases.findings[0])
+                )
+                break
+    return tuple(earlier + current)
 
 
 def first_check(view: ReportView) -> str:
@@ -185,8 +195,15 @@ def summary_lines(
         if item.previous_digest:
             result.append(("Earlier evidence", item.previous_digest))
     for m in view.metrics:
-        if lines := [line for line in reading(m) if line not in shown]:
+        ratings = m.cases.judge_consistency if m.cases else None
+        separate = ratings.notes() if ratings else ()
+        if lines := [
+            line for line in reading(m) if line not in shown and line not in separate
+        ]:
             result.append((_label(m), ". ".join(s.rstrip(".") for s in lines) + "."))
+        for line in separate:
+            title, _, detail = line.partition(" · ")
+            result.append((title, detail))
         if cases := m.cases:
             if cases.scores:
                 result.append(("Paired changes", cases.scores.summary))
@@ -535,12 +552,25 @@ def html(view: ReportView) -> str:
                 parts.append(
                     f"<p>{e(transition)}{jump(links.REPEATED if j == 0 else links.TRANSITION)}</p>"
                 )
+            ratings = m.cases.judge_consistency
+            separate = ratings.notes() if ratings else ()
             for note in m.cases.notes:
+                if note in separate:
+                    continue
                 target = links.note_target(m.cases, note)
                 link = jump(target)
                 if target == "Latency · regressions":
                     link += jump(links.SLOWER, "Inspect slower losses")
                 parts.append(f"<p>{e(note)}{link}</p>")
+            if separate:
+                parts.append('<h4>Judge consistency</h4><dl class="judge-consistency">')
+                for note in separate:
+                    title, _, detail = note.partition(" · ")
+                    link = jump(links.note_target(m.cases, note))
+                    parts.append(
+                        f"<div><dt>{e(title)}</dt><dd>{e(detail)}{link}</dd></div>"
+                    )
+                parts.append("</dl>")
             if m.cases.scores:
                 parts.append(_plot("Score", m.cases.scores))
             if m.cases.patterns:
@@ -622,9 +652,16 @@ def _resource_html(
 STYLE = """
 .hero .sensitivity{display:block;background:var(--mist);padding:12px 16px;border-left:3px solid var(--accent);margin:12px 0}
 .sensitivity strong{display:block;font-size:14px}
+.sensitivity strong:not(:first-child){margin-top:8px}
 .insights{margin-bottom:18px;padding:20px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .insights h3{margin:18px 0 6px}
 .insights p{margin:6px 0}
+.insights h4{margin:20px 0 6px;font-size:16px}
+.judge-consistency{margin:0;font-size:14px;font-variant-numeric:tabular-nums}
+.judge-consistency>div{display:grid;grid-template-columns:156px 1fr;gap:6px 16px;border-top:1px solid var(--line);padding:9px 0;break-inside:avoid}
+.judge-consistency dt{font-weight:650}
+.judge-consistency dd{margin:0;min-width:0}
+@media(max-width:680px){.judge-consistency>div{grid-template-columns:1fr;gap:2px}}
 .insights table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
 .insights th,.insights td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .insights small{display:block;font-weight:400;color:var(--muted)}

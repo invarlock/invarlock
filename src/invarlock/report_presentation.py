@@ -2030,6 +2030,31 @@ def comparison_label(view: ReportView) -> str:
     return " · ".join(parts)
 
 
+def _opening_findings_html(
+    view: ReportView,
+    findings: tuple[tuple[str, str], ...],
+    *,
+    companion: bool = False,
+) -> str:
+    from invarlock.report_links import lead_link
+
+    if not findings:
+        return ""
+    rows = []
+    links = set()
+    for label, detail in findings:
+        link = lead_link(view, detail, companion=companion)
+        # Both comparison summaries lead to the same case review.
+        rows.append(
+            f"<strong>{escape(label)} · exploratory</strong> {escape(detail)}"
+            + ("" if link in links else link)
+        )
+        links.add(link)
+    style = "readout" if companion else "sensitivity"
+    separator = "<br>" if companion else ""
+    return f'<p class="{style}">' + separator.join(rows) + "</p>"
+
+
 def _standalone_intro(view: ReportView, *, compact: bool) -> str:
     from invarlock import report_explorer
     from invarlock.report_links import MISSED, action_link, filters, jump
@@ -2049,17 +2074,13 @@ def _standalone_intro(view: ReportView, *, compact: bool) -> str:
         parts.append(
             '<p class="scope"><strong>Unsigned local evidence</strong> · Inspect this copy locally.</p>'
         )
-    finding = ""
-    if standout := report_explorer.headline(view):
-        from invarlock.report_links import lead_link
-
-        label, detail = standout
-        finding = f'<p class="sensitivity"><strong>{e(label)} · exploratory</strong> {e(detail)}{lead_link(view, detail)}</p>'
+    finding = _opening_findings_html(view, report_explorer.opening_findings(view))
     if view.review:
         recommendation = e(view.review.recommendation)
     else:
         step = _review_action(view)
-        recommendation = e(step) + action_link(view, step)
+        link = action_link(view, step)
+        recommendation = e(step) + ("" if link in finding else link)
     action = f'<p class="review-action"><strong>{"Owner recommendation" if view.review else "Review action"}</strong> {recommendation}</p>'
     explanation = f'<p class="decision-summary">{_summary_html(view)}</p>'
     if not compact and (

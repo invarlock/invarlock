@@ -98,11 +98,21 @@ def filters(cases: CaseReview, view: ReportView) -> dict[str, tuple[int, ...]]:
         groups[SENSITIVE] = tuple(
             i for i, r in enumerate(rows) if r.sensitive or r.detail.endswith(" only")
         )
+    # Keep current links stable. Earlier evidence is listed first in the report
+    # but its positional filters must come after the current metric comparison.
+    extra = [note.label for note in cases.rating_groups]
+    extra.extend(
+        label for item in reversed(view.case_comparisons) for label, _ in item.groups
+    )
+    for label in extra:
+        if label in groups:
+            groups[label] = groups.pop(label)
+    groups.update((note.label, note.members) for note in cases.consistency_groups)
     return {label: ids for label, ids in groups.items() if ids}
 
 
 def note_target(cases: CaseReview, note: str) -> str:
-    for finding in cases.linked_notes:
+    for finding in (*cases.linked_notes, *cases.consistency_groups):
         if note == finding.text:
             return finding.label
     if note.startswith("Repeatability"):
@@ -130,12 +140,15 @@ def jump(
     groups: dict[str, tuple[int, ...]],
     name: str,
     caption: str = "Inspect cases",
+    *,
+    companion: bool = False,
 ) -> str:
     if name not in groups:
         return ""
     n = len(groups[name])
     count = f"{n:,} cases" if n != 1 else "1 case"
-    return f' <a class="case-link" href="#cases-{index}?g={list(groups).index(name) + 1}" aria-label="{escape(caption)} · {escape(name)} · {count}">{escape(caption)}</a>'
+    page = "technical-report.html" if companion else ""
+    return f' <a class="case-link" href="{page}#cases-{index}?g={list(groups).index(name) + 1}" aria-label="{escape(caption)} · {escape(name)} · {count}">{escape(caption)}</a>'
 
 
 def result_links(view: ReportView) -> dict[int, str]:
@@ -188,9 +201,10 @@ def action_link(view: ReportView, action: str, result: int | None = None) -> str
     return ""
 
 
-def lead_link(view: ReportView, detail: str) -> str:
+def lead_link(view: ReportView, detail: str, *, companion: bool = False) -> str:
     if any(item.summary == detail for item in view.case_comparisons):
-        return ' <a href="#case-review">Review cases</a>'
+        page = "technical-report.html" if companion else ""
+        return f' <a href="{page}#case-review">Review cases</a>'
     for index, metric in enumerate(view.metrics, 1):
         cases = metric.cases
         if not cases:
@@ -203,7 +217,11 @@ def lead_link(view: ReportView, detail: str) -> str:
                 else "higher"
             )
             return jump(
-                index, filters(cases, view), group.label, f"Inspect {direction} ratings"
+                index,
+                filters(cases, view),
+                group.label,
+                f"Inspect {direction} ratings",
+                companion=companion,
             )
         elif detail == cases.highlight:
             label = note_target(cases, detail) or SENSITIVE
@@ -215,7 +233,7 @@ def lead_link(view: ReportView, detail: str) -> str:
             )
         else:
             continue
-        return jump(index, filters(cases, view), label)
+        return jump(index, filters(cases, view), label, companion=companion)
     return ""
 
 

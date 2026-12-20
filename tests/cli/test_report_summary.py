@@ -93,19 +93,41 @@ def test_narrow_terminal_keeps_each_label_with_its_score():
 
 
 @pytest.mark.parametrize(
-    "lost,total,share",
-    [(2, 4001, "0.05%"), (2000, 2001, "99.95%"), (2001, 2001, "100.0%")],
+    "lost,total,short,opening",
+    [
+        (2, 4001, "0.05%", "0.05%"),
+        (2000, 2001, "99.95%", "99.95%"),
+        (2001, 2001, "100.0%", "100.00%"),
+    ],
 )
-def test_summary_reserves_group_rate_endpoints_for_exact_counts(lost, total, share):
+@pytest.mark.parametrize(
+    "highlight", ["", "Ignoring trailing punctuation reverses the observed change."]
+)
+def test_summary_reserves_group_rate_endpoints_for_exact_counts(
+    lost, total, short, opening, highlight
+):
     group = Concentration("category=A", lost, 0, total, (), "Largest net loss")
-    review = CaseReview("Cases", total + 1, (), concentrations=(group,))
+    review = CaseReview(
+        "Cases",
+        2 * total,
+        (),
+        concentrations=(group,),
+        overall_rate=lost / (2 * total),
+        highlight=highlight,
+    )
     metric = MetricView(
-        "Quality", "all", "pass", "1", "1", "0", str(total + 1), "OK", cases=review
+        "Quality", "all", "pass", "1", "1", "0", str(review.total), "OK", cases=review
     )
     view = ReportView("Title", "Family", "pass", "Summary", (metric,), ())
     out = StringIO()
     print_summary(Console(file=out, width=160), view)
-    assert f"{group.description} ({share})" in out.getvalue()
+    text = out.getvalue()
+    assert text.count(group.description) == 1
+    before, _, after = text.partition("Next step:")
+    if highlight:
+        assert f"{group.description} ({short})" in after
+    else:
+        assert f"{group.description} ({opening} vs " in before
 
 
 def test_captured_terminal_sorts_unresolved_first_without_mutating_records():

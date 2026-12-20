@@ -1,4 +1,4 @@
-"""Exploratory descriptions of retained pairs. No scorer or policy execution."""
+"""Exploratory descriptions of retained pairs. Never change recorded decisions."""
 
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ from invarlock.report_analysis import (
     Finding,
     concentration,
     rate_range,
-    repeatability,
     source_findings,
 )
 from invarlock.report_distributions import (
@@ -26,6 +25,13 @@ from invarlock.report_distributions import (
     percentages,
 )
 from invarlock.report_outputs import OutputDiff, repeated_changes
+from invarlock.report_ratings import (
+    JudgeConsistency,
+    Values,
+    case_scores,
+    consistency,
+    retained_scores,
+)
 from invarlock.report_resources import Resource
 
 # Bound static previews independently of the complete interactive population.
@@ -93,6 +99,8 @@ class CaseReview:
     reconciled: bool = False
     rating_summaries: tuple[str, ...] = ()
     rating_groups: tuple[Finding, ...] = ()
+    judge_consistency: JudgeConsistency | None = None
+    consistency_groups: tuple[Finding, ...] = ()
 
     @property
     def rating_summary(self) -> str:
@@ -559,7 +567,9 @@ def _rating_input(binding: dict[str, Any]) -> str:
     return result
 
 
-def _rating_changes(review: CaseReview, inputs: dict[str, str]) -> CaseReview:
+def _rating_changes(
+    review: CaseReview, inputs: dict[str, str], scores: dict[str, str], *, higher: bool
+) -> CaseReview:
     """Describe case means, separately from the policy's unit-weighted result."""
 
     def label(kind: str, *, lower: bool) -> str:
@@ -571,6 +581,10 @@ def _rating_changes(review: CaseReview, inputs: dict[str, str]) -> CaseReview:
     examples: dict[str, str] = {}
     rows = {}
     for i, row in enumerate(review.population):
+        if row.key in scores:
+            row = row._replace(
+                detail=" · ".join(filter(None, (row.detail, scores[row.key])))
+            )
         if row.delta:
             direction = "lower" if row.delta < 0 else "higher"
             kind = inputs.get(row.key, _UNKNOWN)
@@ -592,7 +606,7 @@ def _rating_changes(review: CaseReview, inputs: dict[str, str]) -> CaseReview:
     summaries = []
     for kind in _RATING_CHECKS:
         parts = []
-        for direction in ("lower", "higher"):
+        for direction in ("lower", "higher") if higher else ("higher", "lower"):
             members = groups.get((kind, direction))
             if not members:
                 continue
@@ -613,7 +627,9 @@ def _rating_changes(review: CaseReview, inputs: dict[str, str]) -> CaseReview:
             )
             summaries.append(f"{heading} · {' and '.join(parts)}.")
     notes = tuple(f.text for f in findings)
-    if any(kind == _SAME for kind, _ in groups):
+    if any(kind == _SAME for kind, _ in groups) and not (
+        review.judge_consistency and review.judge_consistency.same_inputs
+    ):
         notes += (
             "Ratings differed for identical answers and normalized judge requests. These observations do not identify the cause.",
         )
@@ -642,6 +658,62 @@ def _rating_changes(review: CaseReview, inputs: dict[str, str]) -> CaseReview:
     )
 
 
+def _consistency_review(
+    review: CaseReview,
+    stats: JudgeConsistency,
+    inputs: dict[str, str],
+    values: Values,
+    variable: dict[str, int | None],
+    *,
+    higher: bool,
+) -> CaseReview:
+    """Link only complete, comparable cases to the observations they support."""
+    different = set()
+    rows = review.population
+    complete = [row.key for row in rows if row.outcome != "Missing"]
+    if all(inputs.get(key, _UNKNOWN) != _UNKNOWN for key in complete):
+        matches = {key for key in complete if inputs[key] == _SAME}
+        different = {
+            key
+            for key in matches
+            if key in variable or values[key, "baseline"] != values[key, "subject"]
+        }
+        stats = replace(
+            stats,
+            same_inputs=len(matches),
+            same_inputs_with_different_scores=len(different),
+        )
+    added = {k for k, slot in variable.items() if slot == stats.repetitions}
+    groups = tuple(
+        Finding(note, name, tuple(i for i, row in enumerate(rows) if row.key in keys))
+        for note, name, keys in (
+            (stats.matching_inputs(), "Same inputs with different scores", different),
+            (
+                stats.added_evidence(),
+                f"First disagreement at rating {stats.repetitions}",
+                added,
+            ),
+        )
+        if note and keys
+    )
+    review = replace(
+        review,
+        judge_consistency=stats,
+        consistency_groups=groups,
+        notes=review.notes + stats.notes(),
+    )
+    # A judge can be consistent on each side yet score identical inputs differently.
+    details = (
+        variable.keys() | different if stats.first_disagreements is not None else set()
+    )
+    return _rating_changes(
+        review,
+        inputs,
+        {key: case_scores(values, key) for key in details},
+        higher=higher,
+    )
+
+
 def judge_review(
     plan: dict[str, Any],
     policy: dict[str, Any],
@@ -652,19 +724,12 @@ def judge_review(
     outputs: dict[str, OutputDiff] | None = None,
     resources: tuple[Resource, ...] = (),
 ) -> tuple[CaseReview, tuple[str, ...]]:
-    from fractions import Fraction
-
     from invarlock.judge_measurements.analysis import decode_analysis_policy
     from invarlock.judge_measurements.contracts import JudgeMeasurementContractError
     from invarlock.judge_measurements.precision import plan_precision
 
     counts = analysis["counts"]
-    values: dict[tuple[str, str], list[Fraction]] = {}
-    for trial in trials:
-        if trial["status"] == "complete":
-            values.setdefault((trial["case_id"], trial["side"]), []).append(
-                Fraction(trial["parse"]["value"])
-            )
+    values, indexed = retained_scores(trials, counts["repetitions"])
 
     def mean(case: str, side: str) -> float | None:
         scores = values.get((case, side), [])
@@ -694,25 +759,34 @@ def judge_review(
                 item["case_id"] for item in assignments if units[item["unit_id"]] > 1
             ),
         )
-    trials_note, variable = repeatability(values, counts["repetitions"])
+    stats, variable = consistency(
+        values, metadata, counts["repetitions"], indexed=indexed
+    )
+    if stats.first_disagreements and not stats.excluded_cases and "schedule" in plan:
+        from invarlock.report_sensitivity import sensitivity
+
+        stats = replace(stats, sensitivity=sensitivity(plan, policy, analysis, values))
     inputs = {b["case_id"]: _rating_input(b) for b in plan.get("answer_bindings", ())}
     cases = review_cases(
         rows,
         metadata=metadata,
-        variable=variable,
+        variable=tuple(sorted(variable)),
         shared_units=shared,
-        notes=notes + trials_note,
+        notes=notes,
         outputs={k: v for k, v in (outputs or {}).items() if inputs.get(k) == _ANSWER},
         resources=resources,
         unit="score points",
     )
-    cases = _rating_changes(cases, inputs)
+    cases = _consistency_review(
+        cases, stats, inputs, values, variable, higher=policy["direction"] == "higher"
+    )
     advice = []
     if analysis["decision"] == "insufficient_evidence":
         incomplete = counts["expected_trials"] - counts["completed_trials"]
         if incomplete:
+            label = "rating" if incomplete == 1 else "ratings"
             advice.append(
-                f"Review {incomplete:,} missing or incomplete ratings before interpreting the bounds."
+                f"Review {incomplete:,} missing or incomplete {label} before interpreting the bounds."
             )
         try:
             decoded = decode_analysis_policy(policy, plan=plan)  # type: ignore[arg-type]
@@ -736,7 +810,13 @@ def judge_review(
             )
         else:
             target = max(policy["minimum_units"], *targets)
-            advice.append(
-                f"Plan for {target:,} complete independent units ({max(0, target - complete):,} more than this sample) to meet the count and worst-case width limits under this design. A pass still depends on scores."
-            )
+            if target <= complete:
+                advice.append(
+                    "The sample already meets the count and worst-case width limits. A pass still depends on a complete schedule and the scores."
+                )
+            else:
+                label = "unit" if target == 1 else "units"
+                advice.append(
+                    f"Plan for {target:,} complete independent {label} ({target - complete:,} more than this sample) to meet the count and worst-case width limits under this design. A pass still depends on scores."
+                )
     return cases, tuple(advice)
