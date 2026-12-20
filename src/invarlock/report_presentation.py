@@ -487,6 +487,9 @@ def _handoff_footer(view: ReportView) -> str:
     )
 
 
+_MISSING_RECORD = "Not supplied with this view"
+
+
 def _record_link(source: str) -> str:
     """Only renderer-owned relative record paths become navigation."""
     from pathlib import PurePosixPath
@@ -500,7 +503,7 @@ def _record_link(source: str) -> str:
         or file.startswith("/")
         or ".." in PurePosixPath(file).parts
     ):
-        return escape(source or "Not supplied with this view")
+        return escape(source or _MISSING_RECORD)
     return f'<a href="{escape(file)}">{escape(source)}</a>'
 
 
@@ -1385,6 +1388,12 @@ def _review_action(view: ReportView) -> str:
     return "Establish the recorded outcome and evidence coverage before drawing a release conclusion."
 
 
+def _recommendation(view: ReportView) -> tuple[str, str]:
+    if view.review:
+        return "Owner recommendation", view.review.recommendation
+    return "Review action", _review_action(view)
+
+
 def _result_counts(view: ReportView) -> str:
     counts = dict.fromkeys(("pass", "fail", "insufficient", "unavailable"), 0)
     for metric in view.metrics:
@@ -2081,13 +2090,13 @@ def _standalone_intro(view: ReportView, *, compact: bool) -> str:
             '<p class="scope"><strong>Unsigned local evidence</strong> · Inspect this copy locally.</p>'
         )
     finding = _opening_findings_html(view, report_explorer.opening_findings(view))
-    if view.review:
-        recommendation = e(view.review.recommendation)
-    else:
-        step = _review_action(view)
+    label, step = _recommendation(view)
+    recommendation = e(step)
+    if not view.review:
         link = action_link(view, step)
-        recommendation = e(step) + ("" if link in finding else link)
-    action = f'<p class="review-action"><strong>{"Owner recommendation" if view.review else "Review action"}</strong> {recommendation}</p>'
+        if link not in finding:
+            recommendation += link
+    action = f'<p class="review-action"><strong>{label}</strong> {recommendation}</p>'
     explanation = f'<p class="decision-summary">{_summary_html(view)}</p>'
     if not compact and (
         not view.metrics
@@ -2458,107 +2467,84 @@ def _evidence_details(view: ReportView, labels: dict[str, str]) -> str:
     return "".join(parts)
 
 
-def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
+def _markdown_fields(rows: tuple[tuple[str, str], ...]) -> list[str]:
+    return [f"- **{markdown_text(k)}:** {markdown_text(v)}" for k, v in rows]
+
+
+def _markdown_opening(view: ReportView, lead: str) -> list[str]:
     from invarlock import report_explorer
-    from invarlock.report_reading import (
-        can_summarize_change,
-        change_boundary,
-        observation,
-        range_reading,
-        suggested_action,
-    )
+    from invarlock.report_reading import change_boundary, range_reading
 
     clean = markdown_text
-    lead = observation(view.metrics[0]) if can_summarize_change(view) else ""
-    lines = [
-        f"# {clean(view.title)}",
-        "",
-        *([_handoff_links(view, markdown=True), ""] if view.handoff_links else []),
-        *([clean(label), ""] if (label := comparison_label(view)) else []),
-        _interpretation_note(view),
-        "",
-    ]
-    decision_context = [
-        "## Decision context",
-        "",
-        *(f"- **{clean(label)}:** {clean(value)}" for label, value in view.subjects),
-        "",
-        *(
-            [
-                f"**{clean(view.review.label)}**",
-                "",
-                f"**Owner decision:** {clean(view.review.decision)}",
-                "",
-                clean(view.review.byline),
-                "",
-            ]
-            if view.review
-            else [
-                f"- {item}"
-                for item in (() if view.critical_facts else _DECISION_CONTEXT)
-            ]
-        ),
-        "",
-        f"**Change context:** {clean(_change_summary(view))}",
-        "",
-    ]
-    if view.review:
-        lines += decision_context
-    lines += [
-        f"**Recorded policy result: {decision_label(view.decision)}**",
-        *(
-            [
-                "",
-                "**Unsigned local evidence** · Recipient verification requires signed evidence.",
-            ]
-            if view.unsigned
-            else []
-        ),
-        "",
-        *(
-            [
-                f"**{clean(lead)}**",
-                "",
-                clean(
-                    range_reading(
-                        view.metrics[0], concise=True, include_requirement=False
-                    )
-                ),
-                "",
-            ]
-            if lead
-            else [decision_reading(view.decision), "", clean(view.summary), ""]
-        ),
-        *(
-            [
-                f"- **{clean(k)}** {clean(v)}"
-                for k, v in change_boundary(view.metrics[0])
-            ]
-            if len(view.metrics) == 1
-            else []
-        ),
-        "",
-        f"**{'Owner recommendation' if view.review else 'Review action'}:** {clean(view.review.recommendation) if view.review else clean(_review_action(view))}",
-        "",
-    ]
+    lines = [f"# {clean(view.title)}", ""]
+    if view.handoff_links:
+        lines += [_handoff_links(view, markdown=True), ""]
+    if label := comparison_label(view):
+        lines += [clean(label), ""]
+    lines += [_interpretation_note(view), ""]
 
+    # Authored context leads the decision. Generated context follows assurance.
+    context = ["## Decision context", "", *_markdown_fields(view.subjects), ""]
+    if review := view.review:
+        context += [
+            f"**{clean(review.label)}**",
+            "",
+            f"**Owner decision:** {clean(review.decision)}",
+            "",
+            clean(review.byline),
+            "",
+        ]
+    elif not view.critical_facts:
+        context.extend(f"- {item}" for item in _DECISION_CONTEXT)
+    context += ["", f"**Change context:** {clean(_change_summary(view))}", ""]
+    if review:
+        lines += context
+
+    lines.append(f"**Recorded policy result: {decision_label(view.decision)}**")
+    if view.unsigned:
+        lines += [
+            "",
+            "**Unsigned local evidence** · Recipient verification requires signed evidence.",
+        ]
+    lines.append("")
+    if lead:
+        reading = range_reading(
+            view.metrics[0], concise=True, include_requirement=False
+        )
+        lines += [f"**{clean(lead)}**", "", clean(reading), ""]
+    else:
+        lines += [decision_reading(view.decision), "", clean(view.summary), ""]
+    if len(view.metrics) == 1:
+        lines.extend(
+            f"- **{clean(k)}** {clean(v)}" for k, v in change_boundary(view.metrics[0])
+        )
+    label, step = _recommendation(view)
+    lines += ["", f"**{label}:** {clean(step)}", ""]
     lines += report_explorer.markdown(view)
     lines += ["## What was checked", ""]
-    lines.extend(f"- **{clean(k)}:** {clean(v)}" for k, v in view.assurance)
-    if not view.assurance:
-        lines.append(_MISSING_ASSURANCE)
+    lines += _markdown_fields(view.assurance) or [_MISSING_ASSURANCE]
     lines.append("")
-    if not view.review:
-        lines += decision_context
+    if not review:
+        lines += context
+    return lines
 
+
+def _markdown_review(view: ReportView) -> list[str]:
+    from invarlock.report_reading import suggested_action
+
+    clean = markdown_text
     findings, note = _findings(view)
-    lines += ["## Findings to review", "", note, ""]
+    lines = ["## Findings to review", "", note, ""]
     if view.metrics:
         lines += [_result_counts(view), ""]
-    lines.extend(
-        f"- {decision_label(m.decision)} — Result {i}: {clean(m.display_name)} · {clean(m.display_scope)} ({'required' if m.required else 'advisory'}) — {clean(m.display_explanation)} Suggested follow-up: {clean(suggested_action(m))} Supporting record: {clean(m.evidence_source or 'Not supplied with this view')}"
-        for i, m in findings
-    )
+    for index, metric in findings:
+        role = "required" if metric.required else "advisory"
+        lines.append(
+            f"- {decision_label(metric.decision)} — Result {index}: "
+            f"{clean(metric.display_name)} · {clean(metric.display_scope)} ({role}) — "
+            f"{clean(metric.display_explanation)} Suggested follow-up: {clean(suggested_action(metric))} "
+            f"Supporting record: {clean(metric.evidence_source or _MISSING_RECORD)}"
+        )
     lines += [
         "",
         "Supporting evidence: the numbered results and decision checks below.",
@@ -2566,52 +2552,65 @@ def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
     ]
     for heading, rows in _review_sections(view):
         lines += ["", f"## {heading}", ""]
-        lines.extend(f"- **{clean(k)}:** {clean(v)}" for k, v in rows)
+        lines += _markdown_fields(rows)
     if view.explanations:
-        lines += ["", "## Case and operational explanations", ""] + [
-            f"- **{clean(k)}:** {clean(v)}" for k, v in view.explanations
-        ]
+        lines += ["", "## Case and operational explanations", ""]
+        lines += _markdown_fields(view.explanations)
     lines += ["", "## Scope and limitations", ""]
     lines.extend(f"- {clean(s)}" for s in (view.limitations or (_MISSING_LIMITATIONS,)))
-    lines += [
-        "",
-        "## Decision follow-up" if view.review else "## Next decision",
-        "",
-        clean(view.review.next_action)
-        if view.review
-        else _UNSIGNED_DECISION
-        if view.unsigned
-        else _NEXT_DECISION,
-        "",
-    ]
-    if view.next_steps and not view.review:
-        lines += ["### Next steps", ""]
-        lines.extend(f"{i}. {clean(s)}" for i, s in enumerate(view.next_steps, 1))
     if view.review:
+        lines += ["", "## Decision follow-up", "", clean(view.review.next_action), ""]
         lines += ["", "## Review rationale", ""]
-        lines.extend(f"- **{clean(k)}:** {clean(v)}" for k, v in view.review.basis)
-    if view.subjects or view.context or view.changes:
-        lines += ["## What was compared", ""]
-        context = _comparison_view(view)
-        # Paired lists retain full identifiers in narrow Markdown terminals;
-        # table cells can silently ellipsize long model and artifact names.
-        for label, baseline, subject, changed in context.rows:
-            difference = "Differs" if changed else "Same displayed text"
-            lines += [
-                "",
-                f"### {clean(label)}: {difference}",
-                "",
-                f"- **Baseline:** {clean(baseline)}",
-                f"- **Candidate:** {clean(subject)}",
-            ]
-        for heading, note, entries in context.field_sections():
-            lines += ["", "### " + heading, ""]
-            if note:
-                lines += [note, ""]
-            lines.extend(f"- **{clean(k)}:** {clean(v)}" for k, v in entries)
-        if view.changes:
-            lines += ["", "### Recorded changes", ""]
-            lines.extend(f"- {clean(change)}" for change in view.changes)
+        lines += _markdown_fields(view.review.basis)
+    else:
+        decision = _UNSIGNED_DECISION if view.unsigned else _NEXT_DECISION
+        lines += ["", "## Next decision", "", decision, ""]
+        if view.next_steps:
+            lines += ["### Next steps", ""]
+            lines.extend(f"{i}. {clean(s)}" for i, s in enumerate(view.next_steps, 1))
+    return lines
+
+
+def _markdown_comparison(view: ReportView) -> list[str]:
+    if not (view.subjects or view.context or view.changes):
+        return []
+    clean = markdown_text
+    lines = ["## What was compared", ""]
+    context = _comparison_view(view)
+    # Paired lists retain full identifiers in narrow Markdown terminals;
+    # table cells can silently ellipsize long model and artifact names.
+    for label, baseline, subject, changed in context.rows:
+        difference = "Differs" if changed else "Same displayed text"
+        lines += [
+            "",
+            f"### {clean(label)}: {difference}",
+            "",
+            f"- **Baseline:** {clean(baseline)}",
+            f"- **Candidate:** {clean(subject)}",
+        ]
+    for heading, note, entries in context.field_sections():
+        lines += ["", "### " + heading, ""]
+        if note:
+            lines += [note, ""]
+        lines += _markdown_fields(entries)
+    if view.changes:
+        lines += ["", "### Recorded changes", ""]
+        lines.extend(f"- {clean(change)}" for change in view.changes)
+    return lines
+
+
+def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
+    from invarlock.report_reading import (
+        can_summarize_change,
+        change_boundary,
+        observation,
+    )
+
+    clean = markdown_text
+    lead = observation(view.metrics[0]) if can_summarize_change(view) else ""
+    lines = _markdown_opening(view, lead)
+    lines += _markdown_review(view)
+    lines += _markdown_comparison(view)
     if lead:
         lines += ["", "## Comparison summary", "", clean(view.summary), ""]
     for result_index, metric in enumerate(view.metrics, 1):
@@ -2675,12 +2674,12 @@ def render_markdown(view: ReportView, *, include_details: bool = False) -> str:
         if not metric.checks:
             lines += [_MISSING_CHECKS, ""]
         lines += [
-            f"Result {result_index} · Supporting record: {clean(metric.evidence_source or 'Not supplied with this view')}",
+            f"Result {result_index} · Supporting record: {clean(metric.evidence_source or _MISSING_RECORD)}",
             "",
         ]
         lines.extend(f"- {clean(n)}" for n in metric.notes)
     lines += ["", "## Evidence identities", ""]
-    lines.extend(f"- **{clean(k)}:** {clean(v)}" for k, v in view.identity)
+    lines += _markdown_fields(view.identity)
     if include_details and view.technical_note:
         lines.extend(["", clean(view.technical_note)])
     for heading, data in _evidence_sections(view, include_details=include_details):
