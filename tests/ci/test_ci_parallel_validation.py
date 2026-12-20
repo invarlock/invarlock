@@ -55,6 +55,9 @@ def test_comparison_and_journey_partitions_preserve_all_moved_files():
     }
     assert set(partitions["examples-journeys"]) == {
         "tests/examples/test_modelkit_real_journey.py",
+        "tests/examples/test_modelkit_handoff.py",
+        "tests/examples/test_captured_wheel_smoke.py",
+        "tests/examples/test_top_level_example_scripts.py",
         "tests/examples/test_evaluator_real_judge_journey.py",
         "tests/examples/test_judge_heldout_reference.py",
         "tests/examples/test_live_evaluator_reference.py",
@@ -193,7 +196,7 @@ def test_reporting_lock_preserves_versions_without_restoring_the_runtime_cache()
     assert "cache" not in setup["with"]
     commands = "\n".join(step.get("run", "") for step in report["steps"])
     assert (
-        "--require-hashes -r requirements/workflows/coverage-report-py313.txt"
+        "--require-hashes --no-config -r requirements/workflows/coverage-report-py313.txt"
         in commands
     )
     assert "make coverage-report" in commands

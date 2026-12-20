@@ -18,6 +18,8 @@ from tests.scripts.test_installed_pip_audit import _archive, _record, _wheel
 
 ROOT = Path(__file__).resolve().parents[2]
 JOBS = (
+    "quick-feedback",
+    "coverage",
     "verify-checks",
     "verify-packages",
     "evaluator-parity",
@@ -76,6 +78,13 @@ def test_standard_setup_preserves_pins_bytecode_and_selected_python(name):
             f"-r requirements/workflows/release-install-py{tag}.txt" in install["run"]
         )
         assert '-r "$RUNNER_TEMP/parity-tools.txt"' in install["run"]
+        assert "python -m pip check" in install["run"]
+    elif name in {"quick-feedback", "coverage"}:
+        assert (
+            "--no-config -r requirements/workflows/coverage-report-py313.txt"
+            in install["run"]
+        )
+        assert "ci-hf-" not in install["run"]
         assert "python -m pip check" in install["run"]
     elif name in {"coverage-tests", "minimum-python-tests"}:
         from scripts.ci.coverage_runner import CORE_PARTITIONS, EXAMPLE_PARTITIONS

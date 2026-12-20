@@ -280,6 +280,10 @@ coverage-maintenance:  ## Measure maintained repository checks and security tool
 	COVERAGE_FILE=$(COVERAGE_MAINTENANCE_FILE) $(PYTHON) -m coverage erase
 	COVERAGE_FILE=$(COVERAGE_MAINTENANCE_FILE) PYTHONPATH=src:. $(PYTEST) $(PYTEST_WORKER_ARGS) -q \
 		tests/docs/test_external_links.py \
+		tests/ci/test_ci_dependency_installer.py \
+		tests/ci/test_combined_coverage_reports.py \
+		tests/ci/test_composite_action.py \
+		tests/ci/test_oci_isolation_workflow.py \
 		tests/ci/test_coverage_branch_rate.py \
 		tests/ci/test_coverage_files.py \
 		tests/ci/test_coverage_shards.py \

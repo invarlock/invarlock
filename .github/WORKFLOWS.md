@@ -37,7 +37,13 @@ Workflow YAML is linted with `make workflow-lint`.
   for the offline comparison, reporting and reference groups. The main
   examples and runtime groups still install the SDKs they exercise. The
   distribution checks build once, then test the wheel, Inspect and Langfuse
-  concurrently in separate environments.
+  concurrently in separate environments. The installed wheel smoke and
+  combined coverage jobs use the same pinned uv version and hash-locked
+  reporting dependencies. Both run `pip check` after installing the wheel.
+- The maintenance suite covers the dependency installer, combined reports,
+  composite action and OCI workflow. The offline example group also runs
+  the wheel, ModelKit and top-level script tests. Live evaluator helpers
+  stay in the examples group with the SDKs enabled.
 - The 24-pack judge and 32-pack comparison tests reconstruct the original
   captures in four offline processes before replaying receipts in catalog
   order. Each worker generates its own temporary verification keys for the
