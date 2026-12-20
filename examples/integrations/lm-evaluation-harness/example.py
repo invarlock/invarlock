@@ -14,7 +14,7 @@ import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import yaml
 from cryptography.hazmat.primitives import serialization
@@ -41,6 +41,7 @@ from invarlock.evidence_pack_integrity import public_key_fingerprint
 from invarlock.evidence_pack_json import StrictJsonError, read_regular_file_bytes
 from invarlock.evidence_pack_support import EvidencePackStatus
 from invarlock.runtime_import_authoring import (
+    RuntimeImportSideEvidence,
     load_external_scoring_records_jsonl,
     write_runtime_import_paired_records,
     write_runtime_import_side,
@@ -49,7 +50,7 @@ from invarlock.runtime_providers.hf_transformers import HFTransformersProvider
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 
-if Path(__file__).with_name("evaluator_transaction").is_dir():
+if not TYPE_CHECKING and Path(__file__).with_name("evaluator_transaction").is_dir():
     # The image installs the transaction package and helpers beside this script.
     from bounded_command import run_bounded_command
     from evaluator_transaction.corpora import (
@@ -86,6 +87,8 @@ else:
         read_external_file,
     )
 
+_Role = Literal["baseline", "subject"]
+_ROLES: tuple[_Role, ...] = ("baseline", "subject")
 VERSION = "0.4.12+invarlock.exactmatch.1"
 MAX_GENERATION_TOKENS = 1
 HARNESS_SEED = 20_260_716
@@ -673,11 +676,11 @@ def imported(role: str) -> dict[str, str]:
 
 
 def _adapt_run_bindings(
-    runs: dict[str, tuple[dict[str, Any], Path]], schedule: Any, root: Path
+    runs: dict[_Role, tuple[dict[str, Any], Path]], schedule: Any, root: Path
 ) -> dict[str, list[dict[str, object]]]:
     return {
         role: adapt(runs[role][1], schedule, root / f"imports/{role}-records.jsonl")
-        for role in ("baseline", "subject")
+        for role in _ROLES
     }
 
 
@@ -770,7 +773,7 @@ def _validated_comparison(request: object) -> tuple[dict[str, Any], CorpusProfil
         "seed": HARNESS_SEED,
         "timeout_seconds": PER_RECORD_TIMEOUT_SECONDS,
     }
-    for role in ("baseline", "subject"):
+    for role in _ROLES:
         side = comparison.get(role)
         if (
             not isinstance(side, dict)
@@ -965,7 +968,7 @@ def complete(
     expected_policy = profile.acceptance_policy()
     if json.loads(policy) != expected_policy:
         raise BridgeError("prepared exact-match policy is not the fixed example policy")
-    for role in ("baseline", "subject"):
+    for role in _ROLES:
         output = root / f"upstream/{role}/result"
         _run_verified_worker(
             engine=container_engine,
@@ -983,7 +986,7 @@ def complete(
             image,
             profile,
         )
-        for role in ("baseline", "subject")
+        for role in _ROLES
     }
     if (
         runs["baseline"][0]["task_config_sha256"]
@@ -1016,15 +1019,15 @@ def complete(
                     "manifest": runs[role][0],
                     "sample_bindings": sample_bindings[role],
                 }
-                for role in ("baseline", "subject")
+                for role in _ROLES
             },
         }
     )
     (root / "inputs/harness-provenance.json").write_bytes(provenance)
     provider = HFTransformersProvider()
-    sides: dict[str, Any] = {}
+    sides: dict[_Role, RuntimeImportSideEvidence] = {}
     anchors: dict[str, str] = {}
-    for role in ("baseline", "subject"):
+    for role in _ROLES:
         records_path = root / f"imports/{role}-records.jsonl"
         original = comparison0[role]
         settings = original["runtime"]["settings"]
@@ -1072,7 +1075,7 @@ def complete(
             raise BridgeError(f"{role} runtime settings do not match Harness execution")
         side = write_runtime_import_side(
             root / f"imports/{role}",
-            role=cast(Literal["baseline", "subject"], role),
+            role=role,
             schedule=schedule,
             policy_digest=sha256_digest(policy),
             artifact_identity=identity,
@@ -1115,7 +1118,7 @@ def complete(
         subject=sides["subject"],
     )
 
-    def side(role: str) -> dict[str, Any]:
+    def request_side(role: _Role) -> dict[str, Any]:
         original = comparison0[role]
         return {
             "artifact": {
@@ -1127,8 +1130,8 @@ def complete(
     request = {
         "format_version": "invarlock/evaluation-request-v1",
         "comparison": {
-            "baseline": side("baseline"),
-            "subject": side("subject"),
+            "baseline": request_side("baseline"),
+            "subject": request_side("subject"),
             "dataset": "inputs/schedule.json",
             "policy": "inputs/acceptance.json",
             "task": "text_causal",
@@ -1220,7 +1223,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
     worker_parser = subparsers.add_parser("worker")
-    worker_parser.add_argument("--role", choices=("baseline", "subject"), required=True)
+    worker_parser.add_argument("--role", choices=_ROLES, required=True)
     worker_parser.add_argument("--model", type=Path, required=True)
     worker_parser.add_argument("--dataset", type=Path, required=True)
     worker_parser.add_argument("--output", type=Path, required=True)
