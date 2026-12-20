@@ -73,6 +73,84 @@ def _isolate_sdk_calls(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", forbid_socket)
 
 
+def _chat_completion(
+    request_id, model_name, completion, finish_reason, *, cached_tokens=None
+):
+    usage: dict[str, object] = {
+        "prompt_tokens": 30,
+        "completion_tokens": 5,
+        "total_tokens": 35,
+    }
+    if cached_tokens is not None:
+        usage["prompt_tokens_details"] = {"cached_tokens": cached_tokens}
+    return {
+        "id": request_id,
+        "object": "chat.completion",
+        "created": 0,
+        "model": model_name,
+        "service_tier": "default",
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": completion},
+                "finish_reason": finish_reason,
+            }
+        ],
+        "usage": usage,
+    }
+
+
+def _provider_response(provider, model_name, number, outcome):
+    if provider == "google":
+        return {
+            "responseId": f"google-{number}",
+            "modelVersion": model_name,
+            "candidates": [
+                {
+                    "content": {
+                        "role": "model",
+                        "parts": [{"text": '{"rating":"correct"}'}],
+                    },
+                    "finishReason": "MALFORMED_FUNCTION_CALL"
+                    if outcome == "malformed_function"
+                    else "STOP",
+                }
+            ],
+            "usageMetadata": {
+                "promptTokenCount": 30,
+                "cachedContentTokenCount": 10,
+                "candidatesTokenCount": 3,
+                "thoughtsTokenCount": 2,
+                "totalTokenCount": 35,
+            },
+        }
+    if provider == "anthropic":
+        return {
+            "id": f"anthropic-{number}",
+            "type": "message",
+            "role": "assistant",
+            "model": model_name,
+            "content": [{"type": "text", "text": '{"rating":"correct"}'}],
+            "stop_reason": "pause_turn"
+            if outcome == "malformed_function"
+            else "end_turn",
+            "stop_sequence": None,
+            "usage": {
+                "input_tokens": 20,
+                "cache_read_input_tokens": 7,
+                "cache_creation_input_tokens": 3,
+                "output_tokens": 5,
+            },
+        }
+    return _chat_completion(
+        f"openrouter-{number}",
+        model_name,
+        '{"rating":"correct"}',
+        "stop",
+        cached_tokens=10,
+    )
+
+
 def _corrupt_wire_response(response, provider, outcome):
     if outcome == "response_model":
         response["modelVersion" if provider == "google" else "model"] = (
@@ -271,11 +349,11 @@ def _exercise_configured_provider(
         max_cost_microusd=200,
     )
     requests = []
+    transport_module = httpx2 if provider == "anthropic" else httpx
 
     def respond(request):
         requests.append(request)
         number = len(requests)
-        transport_module = httpx2 if provider == "anthropic" else httpx
         if outcome == "rate_limit":
             return transport_module.Response(
                 429,
@@ -287,71 +365,7 @@ def _exercise_configured_provider(
                     }
                 },
             )
-        if provider == "google":
-            response = {
-                "responseId": f"google-{number}",
-                "modelVersion": model_name,
-                "candidates": [
-                    {
-                        "content": {
-                            "role": "model",
-                            "parts": [{"text": '{"rating":"correct"}'}],
-                        },
-                        "finishReason": "MALFORMED_FUNCTION_CALL"
-                        if outcome == "malformed_function"
-                        else "STOP",
-                    }
-                ],
-                "usageMetadata": {
-                    "promptTokenCount": 30,
-                    "cachedContentTokenCount": 10,
-                    "candidatesTokenCount": 3,
-                    "thoughtsTokenCount": 2,
-                    "totalTokenCount": 35,
-                },
-            }
-        elif provider == "anthropic":
-            response = {
-                "id": f"anthropic-{number}",
-                "type": "message",
-                "role": "assistant",
-                "model": model_name,
-                "content": [{"type": "text", "text": '{"rating":"correct"}'}],
-                "stop_reason": "pause_turn"
-                if outcome == "malformed_function"
-                else "end_turn",
-                "stop_sequence": None,
-                "usage": {
-                    "input_tokens": 20,
-                    "cache_read_input_tokens": 7,
-                    "cache_creation_input_tokens": 3,
-                    "output_tokens": 5,
-                },
-            }
-        else:
-            response = {
-                "id": f"openrouter-{number}",
-                "object": "chat.completion",
-                "created": 0,
-                "model": model_name,
-                "service_tier": "default",
-                "choices": [
-                    {
-                        "index": 0,
-                        "message": {
-                            "role": "assistant",
-                            "content": '{"rating":"correct"}',
-                        },
-                        "finish_reason": "stop",
-                    }
-                ],
-                "usage": {
-                    "prompt_tokens": 30,
-                    "completion_tokens": 5,
-                    "total_tokens": 35,
-                    "prompt_tokens_details": {"cached_tokens": 10},
-                },
-            }
+        response = _provider_response(provider, model_name, number, outcome)
         return transport_module.Response(200, json=response)
 
     original_get_model = inspect_ai.model.get_model
@@ -390,15 +404,11 @@ def _exercise_configured_provider(
 
             model.api.model_client = model_client
         else:
-            sdk_module = importlib.import_module(
-                "anthropic" if provider == "anthropic" else "openai"
-            )
             client_type = (
-                sdk_module.AsyncAnthropic
+                importlib.import_module("anthropic").AsyncAnthropic
                 if provider == "anthropic"
-                else sdk_module.AsyncOpenAI
+                else importlib.import_module("openai").AsyncOpenAI
             )
-            transport_module = httpx2 if provider == "anthropic" else httpx
             original_clients.append(model.api.client)
             model.api.client = client_type(
                 api_key="offline-test-key",
@@ -628,25 +638,9 @@ def _exercise_live_chat_completion(
         requests.append(json.loads(request.content))
         return httpx.Response(
             200,
-            json={
-                "id": f"chatcmpl-{len(requests)}",
-                "object": "chat.completion",
-                "created": 0,
-                "model": judge_model,
-                "service_tier": "default",
-                "choices": [
-                    {
-                        "index": 0,
-                        "message": {"role": "assistant", "content": completion},
-                        "finish_reason": finish_reason,
-                    }
-                ],
-                "usage": {
-                    "prompt_tokens": 30,
-                    "completion_tokens": 5,
-                    "total_tokens": 35,
-                },
-            },
+            json=_chat_completion(
+                f"chatcmpl-{len(requests)}", judge_model, completion, finish_reason
+            ),
         )
 
     async def run():
