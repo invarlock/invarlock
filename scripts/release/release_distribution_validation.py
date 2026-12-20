@@ -865,13 +865,29 @@ def _validate_wheel_distribution(
         raise ReleasePreflightError("wheel is not a readable wheel archive") from exc
 
 
-def _validate_checkout_bound_sdist_member(
+def _validate_sdist_supplement(
     spec: DistributionValidationSpec,
     archive: tarfile.TarFile,
     member: tarfile.TarInfo,
-    relative: PurePosixPath,
+    relative_text: str,
 ) -> None:
+    relative = PurePosixPath(relative_text)
+    if relative.parts and relative.parts[0] == "src":
+        if len(relative.parts) == 1 and member.isdir():
+            return
+        raise ReleasePreflightError("sdist contains an unexpected source package")
+    if relative_text == "PKG-INFO":
+        return
+    if relative_text == "setup.cfg" and not (spec.project_root / "setup.cfg").exists():
+        _validate_generated_sdist_setup_cfg(archive, member)
+        return
     checkout_path = spec.project_root.joinpath(*relative.parts)
+    if member.isdir():
+        if checkout_path.is_symlink() or not checkout_path.is_dir():
+            raise ReleasePreflightError(
+                "sdist contains an unexpected supplemental directory"
+            )
+        return
     _require_regular_file(checkout_path, "sdist supplemental source")
     if member.size != checkout_path.stat().st_size or _tar_member_sha256(
         archive, member
@@ -879,6 +895,77 @@ def _validate_checkout_bound_sdist_member(
         raise ReleasePreflightError(
             "sdist supplemental source does not match the exact checkout"
         )
+
+
+def _sdist_relative_name(member: tarfile.TarInfo, source_root: str) -> str | None:
+    """Check the archive path and type, returning None for the root directory."""
+
+    _validate_archive_member_name(member.name, label="sdist")
+    if not (member.isdir() or member.isreg()):
+        raise ReleasePreflightError("sdist contains a non-regular archive member")
+    if member.name == source_root:
+        if not member.isdir():
+            raise ReleasePreflightError("sdist source root must be a directory")
+        return None
+    source_prefix = f"{source_root}/"
+    if not member.name.startswith(source_prefix):
+        raise ReleasePreflightError("sdist contains an unexpected top-level payload")
+    relative = member.name.removeprefix(source_prefix)
+    if _is_import_affecting_path(relative):
+        raise ReleasePreflightError("sdist must not contain .pth import payloads")
+    return relative
+
+
+def _validate_sdist_layout(
+    spec: DistributionValidationSpec,
+    archive: tarfile.TarFile,
+    members: dict[str, tarfile.TarInfo],
+    sources: dict[str, CheckoutSource],
+) -> tarfile.TarInfo:
+    source_root = spec.sdist_root
+    package_root = f"src/{spec.package_path}"
+    package_prefix = f"{package_root}/"
+    egg_info_root = spec.egg_info_root
+    egg_info_prefix = f"{egg_info_root}/"
+    for member in members.values():
+        relative_text = _sdist_relative_name(member, source_root)
+        if relative_text is None:
+            continue
+        if relative_text == package_root or _package_ancestor(
+            relative_text, package_root
+        ):
+            if not member.isdir():
+                raise ReleasePreflightError(
+                    "sdist runtime package root must be a directory"
+                )
+            continue
+        if relative_text.startswith(package_prefix):
+            package_relative = relative_text.removeprefix(package_prefix)
+            if member.isdir() and not _directory_is_needed(package_relative, sources):
+                raise ReleasePreflightError(
+                    "sdist contains an unexpected runtime package directory"
+                )
+            continue
+        if relative_text == egg_info_root:
+            if not member.isdir():
+                raise ReleasePreflightError("sdist egg-info root must be a directory")
+            continue
+        if relative_text.startswith(egg_info_prefix):
+            _validate_egg_info_member(
+                member, relative_text.removeprefix(egg_info_prefix)
+            )
+            continue
+        _validate_sdist_supplement(spec, archive, member, relative_text)
+    metadata = members.get(f"{source_root}/PKG-INFO")
+    if (
+        metadata is None
+        or not metadata.isreg()
+        or f"{source_root}/pyproject.toml" not in members
+    ):
+        raise ReleasePreflightError(
+            "sdist does not have the expected source-root metadata"
+        )
+    return metadata
 
 
 def _validate_sdist_distribution(
@@ -894,96 +981,7 @@ def _validate_sdist_distribution(
             by_name = _index_archive_members(
                 archive.getmembers(), lambda member: member.name, label="sdist"
             )
-            source_prefix = f"{spec.sdist_root}/"
-            package_root = f"src/{spec.package_path}"
-            package_prefix = f"{package_root}/"
-            egg_info_prefix = f"{spec.egg_info_root}/"
-            for member in by_name.values():
-                _validate_archive_member_name(member.name, label="sdist")
-                if not (member.isdir() or member.isreg()):
-                    raise ReleasePreflightError(
-                        "sdist contains a non-regular archive member"
-                    )
-                if member.name != spec.sdist_root and not member.name.startswith(
-                    source_prefix
-                ):
-                    raise ReleasePreflightError(
-                        "sdist contains an unexpected top-level payload"
-                    )
-                if member.name == spec.sdist_root:
-                    if not member.isdir():
-                        raise ReleasePreflightError(
-                            "sdist source root must be a directory"
-                        )
-                    continue
-                relative_text = member.name.removeprefix(source_prefix)
-                relative = PurePosixPath(relative_text)
-                if _is_import_affecting_path(relative_text):
-                    raise ReleasePreflightError(
-                        "sdist must not contain .pth import payloads"
-                    )
-                if relative_text == package_root or _package_ancestor(
-                    relative_text, package_root
-                ):
-                    if not member.isdir():
-                        raise ReleasePreflightError(
-                            "sdist runtime package root must be a directory"
-                        )
-                    continue
-                if relative_text.startswith(package_prefix):
-                    package_relative = relative_text.removeprefix(package_prefix)
-                    if member.isdir() and not _directory_is_needed(
-                        package_relative, sources
-                    ):
-                        raise ReleasePreflightError(
-                            "sdist contains an unexpected runtime package directory"
-                        )
-                    continue
-                if relative_text == spec.egg_info_root:
-                    if not member.isdir():
-                        raise ReleasePreflightError(
-                            "sdist egg-info root must be a directory"
-                        )
-                    continue
-                if relative_text.startswith(egg_info_prefix):
-                    _validate_egg_info_member(
-                        member, relative_text.removeprefix(egg_info_prefix)
-                    )
-                    continue
-                if relative.parts and relative.parts[0] == "src":
-                    if len(relative.parts) == 1 and member.isdir():
-                        continue
-                    raise ReleasePreflightError(
-                        "sdist contains an unexpected source package"
-                    )
-                if relative_text == "PKG-INFO":
-                    continue
-                if (
-                    relative_text == "setup.cfg"
-                    and not (spec.project_root / "setup.cfg").exists()
-                ):
-                    _validate_generated_sdist_setup_cfg(archive, member)
-                    continue
-                if member.isdir():
-                    checkout_directory = spec.project_root.joinpath(*relative.parts)
-                    if (
-                        checkout_directory.is_symlink()
-                        or not checkout_directory.is_dir()
-                    ):
-                        raise ReleasePreflightError(
-                            "sdist contains an unexpected supplemental directory"
-                        )
-                    continue
-                _validate_checkout_bound_sdist_member(spec, archive, member, relative)
-            metadata = by_name.get(f"{spec.sdist_root}/PKG-INFO")
-            if (
-                metadata is None
-                or not metadata.isreg()
-                or f"{spec.sdist_root}/pyproject.toml" not in by_name
-            ):
-                raise ReleasePreflightError(
-                    "sdist does not have the expected source-root metadata"
-                )
+            metadata = _validate_sdist_layout(spec, archive, by_name, sources)
             _parse_package_metadata(
                 _read_tar_metadata(archive, metadata, label="sdist metadata"),
                 label="sdist",
@@ -999,11 +997,11 @@ def _validate_sdist_distribution(
             _validate_entry_points(
                 entry_raw, expected=expected_entry_points, label="sdist"
             )
+            package_prefix = f"{spec.sdist_root}/src/{spec.package_path}/"
             observed = {
-                member.name.removeprefix(f"{spec.sdist_root}/{package_prefix}"): member
-                for member in by_name.values()
-                if member.name.startswith(f"{spec.sdist_root}/{package_prefix}")
-                and member.isreg()
+                name.removeprefix(package_prefix): member
+                for name, member in by_name.items()
+                if name.startswith(package_prefix) and member.isreg()
             }
             if set(observed) != set(sources):
                 raise ReleasePreflightError(
