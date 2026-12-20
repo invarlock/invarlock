@@ -1321,18 +1321,21 @@ async def _retain_batch_results(
             for completed_task in asyncio.as_completed(tasks):
                 trial_id, event = await completed_task
                 persist(trial_id, event)
-    except BaseException as exc:
-        for task in tasks:
-            if not task.done():
-                task.cancel()
-        outcomes = await asyncio.gather(*tasks, return_exceptions=True)
-        for outcome in outcomes:
-            if isinstance(outcome, tuple):
-                persist(*outcome)
-        if isinstance(exc, TimeoutError):
-            return stopped("deadline")
-        raise
-    return None
+    except TimeoutError:
+        # Build the deadline result only after draining calls below.
+        pass
+    else:
+        return None
+    finally:
+        if len(persisted) < len(tasks):
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            outcomes = await asyncio.gather(*tasks, return_exceptions=True)
+            for outcome in outcomes:
+                if isinstance(outcome, tuple):
+                    persist(*outcome)
+    return stopped("deadline")
 
 
 async def _collect_pinned(
