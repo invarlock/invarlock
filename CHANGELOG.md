@@ -128,6 +128,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Inspect AI, OpenAI Evals and LM Evaluation Harness launchers now
+  find their local helpers when run directly from another directory.
+
 - The policy engine example checks that the declared receipt format
   matches the signed receipt and that the contract is supported.
 
