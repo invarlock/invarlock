@@ -9,12 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Signed captured evaluations and their reports warn when a selected JSON
-  answer field requires a newer verifier than the published v0.17.6 build.
-  With `--json`, the warning goes to stderr.
-
-- The default local starter now demonstrates gains, regressions and a slower
-  latency tail. Reports identify the comparison up front and connect findings
+- The review starter demonstrates gains, regressions and a slower latency
+  tail. Reports identify the comparison up front and connect findings
   to filtered cases, local answer differences and a downloadable retest list.
 - Review built-in agreement, group uncertainty, source weighting, repeated
   judge ratings and quality alongside timing. Select cases beyond the HTML
@@ -57,6 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `evaluate --init` creates the same 80-pair review with or without `--json`.
+  Use `--example classification` for 40 matching pairs. Validators of setup
+  JSON must accept `review` in `details.example` for the default starter.
+
 - Speed up mixed-sign variance and rounding error summaries for large
   arrays that support exact block sums.
 
@@ -93,10 +93,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   report. The terminal now reserves 0% and 100% group regression rates for
   exact counts.
 
-- Keep the 40-pair `classification` starter for `evaluate --init DIRECTORY --json`
-  so existing setup validators accept its output. Plain `--init` creates
-  the 80-pair review. Use `--example review` to select it in either mode.
-
 - Captured preflight now checks the original inputs and projection settings
   for each pair. It rejects mismatches before scoring, even when both
   projections selected the same text.
@@ -120,7 +116,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Keep credit for matching JSON fields when another answer field contains
   an unpaired Unicode surrogate. Previously this stopped the comparison.
-  Upgrade v0.17.6 verifiers before replaying packs that use this behavior.
 
 - Reject masked entries in diagnostic inputs. Previously, the values stored
   under a NumPy mask could change an observation.

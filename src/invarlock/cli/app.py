@@ -114,8 +114,7 @@ def _run_setup_action(
             if directory.exists():
                 raise EvaluationRecordsError("init directory must not already exist")
             if example is None:
-                # Existing setup-v1 validators do not recognize "review".
-                example = "classification" if json_out else "review"
+                example = "review"
             _publish_setup_directory(directory, starter_artifacts(example))
             details = {
                 "directory": str(directory),
@@ -380,8 +379,8 @@ def evaluate(
         None,
         "--example",
         help=(
-            "Choose an --init starter. Defaults to review in text mode and "
-            "classification with --json. Also accepts extraction, judge "
+            "Choose an --init starter. Defaults to review. "
+            "Also accepts classification, extraction, judge "
             "(recorded ratings) and native-judge (model generation and judging)."
         ),
         rich_help_panel="Evaluation setup",
@@ -675,13 +674,6 @@ def evaluate(
         _echo_json(result.as_json())
     else:
         print_evaluation(console, outcome, preflight=preflight)
-    if (
-        isinstance(result, CapturedEvaluationTransactionResult)
-        and result.needs_updated_verifier
-    ):
-        from invarlock.captured_compatibility import REPLAY_NOTICE
-
-        typer.echo(REPLAY_NOTICE[1], err=json_out)
     if (
         preflight
         and isinstance(result, JudgeWorkflowResult)

@@ -7,11 +7,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from invarlock import (
-    captured_compatibility,
-    captured_evaluation,
-    captured_evidence_publication,
-)
+from invarlock import captured_evaluation, captured_evidence_publication
 from invarlock.captured_evaluation import (
     CapturedEvaluationError,
     evaluate_captured_request,
@@ -20,7 +16,7 @@ from invarlock.captured_evaluation import (
 from invarlock.core.evaluation_request import load_evaluation_request
 from invarlock.evaluation_record_contracts.contracts import digest
 from invarlock.evaluation_records.templates import example_project
-from invarlock.evidence_pack_contract import EvidencePackError, canonical_json_bytes
+from invarlock.evidence_pack_contract import canonical_json_bytes
 
 
 def _request(tmp_path, baseline, subject, policy, *, pin=False):
@@ -80,28 +76,6 @@ def test_signed_and_unsigned_captured_evaluation_publish_fixed_inventory(tmp_pat
     unsigned_result = evaluate_captured_request(unsigned, unsigned=True)
     assert unsigned_result.authentication == "unsigned_local"
     assert not (unsigned.evidence / "signature.json").exists()
-
-
-@pytest.mark.parametrize(
-    "currency,needs_upgrade", [(r"\ud83d\ude00", False), (r"\ud83d", True)]
-)
-def test_replay_advice_distinguishes_other_encoding_failures(
-    tmp_path, monkeypatch, currency, needs_upgrade
-):
-    baseline, subject, policy = example_project("extraction")
-    subject["records"][0]["output"] = '{"amount":10,"currency":"' + currency + '"}'
-    request = _request(tmp_path, baseline, subject, policy)
-
-    # An unrelated failure on /amount must neither trigger the warning nor
-    # prevent the compatibility check from inspecting /currency.
-    def encode(value):
-        if value == 10:
-            raise EvidencePackError("unsupported value")
-        return canonical_json_bytes(value)
-
-    monkeypatch.setattr(captured_compatibility, "canonical_json_bytes", encode)
-    result = evaluate_captured_request(request, signing_key_path=_key(tmp_path))
-    assert result.needs_updated_verifier is needs_upgrade
 
 
 def test_evaluation_binds_the_current_unpinned_run_after_preflight(tmp_path):
