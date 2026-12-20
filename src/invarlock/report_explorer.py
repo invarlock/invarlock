@@ -138,11 +138,11 @@ def first_check(view: ReportView) -> str:
     return ""
 
 
-def _quality(view: ReportView) -> list[MetricView]:
+def _quality(view: ReportView) -> dict[int, MetricView]:
     measured = {r.key: r for r in view.resources if r.key}
-    return [
-        m
-        for m in view.metrics
+    return {
+        i: m
+        for i, m in enumerate(view.metrics, 1)
         if m.cases
         and (
             m.measurement_key not in measured
@@ -151,7 +151,7 @@ def _quality(view: ReportView) -> list[MetricView]:
                 and m.change != "Unavailable"
             )
         )
-    ]
+    }
 
 
 def _examples(cases: CaseReview) -> tuple[Case, ...]:
@@ -211,7 +211,7 @@ def _metric_lines(
 
 def _resource_lines(view: ReportView, repeat_scores: bool) -> Iterator[tuple[str, str]]:
     if view.resources and repeat_scores:
-        for metric in _quality(view):
+        for metric in _quality(view).values():
             yield (
                 _label(metric),
                 f"{metric.baseline} → {metric.candidate} ({metric.change})",
@@ -321,11 +321,13 @@ def _cases(
     metric: MetricView,
     index: int,
     filters: _Filters,
+    *,
+    indexed: bool,
 ) -> str:
     runs = view.captured_runs
     from invarlock.report_presentation import escape, visible_controls
 
-    if not interactive(view, metric):
+    if not indexed:
         # A short list of identical, unscored outputs has no outcomes to filter.
         preview = ", ".join(c.key for c in cases.cases[:5])
         return f'<p class="scope">First {min(5, len(cases.cases))} case IDs · {escape(preview)}</p>'
@@ -451,27 +453,34 @@ def _picks(cases: CaseReview, index: int) -> str:
     return "".join(parts) + "</table></details>"
 
 
-def _comparisons_html(view: ReportView) -> list[str]:
+def _comparisons_html(view: ReportView) -> tuple[list[str], dict[int, _Filters]]:
     from invarlock.report_presentation import escape as e
 
+    # Comparison links and panels must use the same ordered groups per metric.
+    filters: dict[int, _Filters] = {}
     parts = []
     for item in view.case_comparisons:
         parts.append(
             f'<h3>{e(item.title)}</h3><p>{e(item.summary)}</p><p class="scope">{e(item.note)}</p>'
         )
         if item.groups:
-            targets = [
-                (i, m.display_name, links.filters(m.cases, view))
-                for i, m in enumerate(view.metrics, 1)
-                if m.cases and item.applies_to(m)
-            ]
+            targets = []
+            for i, m in enumerate(view.metrics, 1):
+                if not m.cases or not item.applies_to(m):
+                    continue
+                if i not in filters:
+                    filters[i] = links.filters(m.cases, view)
+                targets.append((i, m.display_name))
             parts.append('<ul class="case-paths">')
             for label, ids in item.groups:
                 cases = "".join(
                     links.jump(
-                        i, groups, label, name if len(targets) > 1 else "Inspect cases"
+                        i,
+                        filters[i],
+                        label,
+                        name if len(targets) > 1 else "Inspect cases",
                     )
-                    for i, name, groups in targets
+                    for i, name in targets
                 )
                 parts.append(
                     f"<li><strong>{len(ids):,}</strong> {e(label)}{cases}</li>"
@@ -481,7 +490,7 @@ def _comparisons_html(view: ReportView) -> list[str]:
             parts.append(
                 f'<p class="scope">Earlier evidence · <code>{e(item.previous_digest)}</code></p>'
             )
-    return parts
+    return parts, filters
 
 
 def _case_notes_html(cases: CaseReview, index: int, filters: _Filters) -> list[str]:
@@ -527,13 +536,14 @@ def _metric_html(
     index: int,
     filters: _Filters,
     *,
+    indexed: bool,
     show_quality: bool,
 ) -> list[str]:
     from invarlock.report_presentation import escape as e
 
     cases = metric.cases
     parts = []
-    if len(view.metrics) > 1 or not cases or interactive(view, metric):
+    if len(view.metrics) > 1 or not cases or indexed:
         parts.append(f"<h3>{e(_label(metric))}</h3>")
 
     jump = partial(links.jump, index, filters)
@@ -560,7 +570,7 @@ def _metric_html(
     parts.append(_picks(cases, index))
     if cases.shortlist:
         parts.append(jump(links.SHORTLIST, "Inspect suggested cases"))
-    parts.append(_cases(cases, view, metric, index, filters))
+    parts.append(_cases(cases, view, metric, index, filters, indexed=indexed))
     if show_quality:
         parts.append(links.scatter(view, cases))
         parts.append(jump(links.OUTLIERS, "Inspect extreme changes"))
@@ -580,7 +590,8 @@ def html(view: ReportView) -> str:
         '<section class="insights" id="case-review"><h2>What changed across cases</h2>',
         '<p class="scope">Exploratory observations. These do not change the recorded decision.</p>',
     ]
-    parts.extend(_comparisons_html(view))
+    comparisons, shared_filters = _comparisons_html(view)
+    parts.extend(comparisons)
     if any(m.cases and m.cases.shortlist for m in view.metrics):
         data = json.dumps(retest(view), ensure_ascii=True, separators=(",", ":"))
         parts.append(
@@ -593,13 +604,18 @@ def html(view: ReportView) -> str:
             for name, row in selected
         )
         parts.append("</ul>")
-    quality = {id(metric) for metric in _quality(view)}
+    quality = _quality(view)
+    has_index = False
     resource_links: dict[str, str] = {}
     timing_link = ""
     for index, m in enumerate(view.metrics, 1):
         if not (m.cases or m.guidance):
             continue
-        filters = links.filters(m.cases, view) if m.cases else {}
+        indexed = interactive(view, m)
+        has_index = has_index or indexed
+        filters = shared_filters.pop(index, None)
+        if filters is None:
+            filters = links.filters(m.cases, view) if m.cases else {}
         if m.cases:
             jump = partial(links.jump, index, filters)
             for r in view.resources:
@@ -610,19 +626,27 @@ def html(view: ReportView) -> str:
                         resource_links[r.name] = link
             timing_link = timing_link or jump(links.SLOW, "Inspect slower cases")
         parts.extend(
-            _metric_html(view, m, index, filters, show_quality=id(m) in quality)
+            _metric_html(
+                view, m, index, filters, indexed=indexed, show_quality=index in quality
+            )
         )
-    parts.extend(_resource_html(view, resource_links, timing_link))
+    parts.extend(
+        _resource_html(view, resource_links, timing_link, quality, has_index=has_index)
+    )
     return "".join(parts) + "</section>"
 
 
 def _resource_html(
-    view: ReportView, resource_links: dict[str, str], timing_link: str
+    view: ReportView,
+    resource_links: dict[str, str],
+    timing_link: str,
+    quality: dict[int, MetricView],
+    *,
+    has_index: bool,
 ) -> list[str]:
     from invarlock.report_presentation import escape as e
 
     parts: list[str] = []
-    has_index = any(interactive(view, m) for m in view.metrics)
     if view.resources and not has_index:
         parts.extend(
             f"<p><strong>{e(r.name)}</strong> {e(r.baseline)} → {e(r.candidate)} · {e(r.change)} · {e(r.source)}</p>"
@@ -632,7 +656,7 @@ def _resource_html(
         parts.append(
             '<h3>Quality and resource use</h3><table class="tradeoffs"><thead><tr><th>Measure</th><th>Baseline</th><th>Candidate</th><th>Change</th></tr></thead><tbody>'
         )
-        for m in _quality(view):
+        for m in quality.values():
             parts.append(
                 f'<tr><th scope="row">{e(_label(m))}</th><td>{e(m.baseline)}</td><td>{e(m.candidate)}</td><td>{e(m.change)}</td></tr>'
             )
