@@ -2,7 +2,6 @@
 
 import copy
 import hashlib
-import importlib.util
 import json
 import subprocess
 from pathlib import Path
@@ -10,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from invarlock.engine import compare_runs, digest
+from tests._support_scripts import load_script
 
 SCRIPT = (
     Path(__file__).resolve().parents[2] / "examples/hosted-service/agent_outcomes.py"
@@ -17,10 +17,7 @@ SCRIPT = (
 
 
 def module():
-    spec = importlib.util.spec_from_file_location("agent_outcomes", SCRIPT)
-    result = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(result)
-    return result
+    return load_script("agent_outcomes", SCRIPT)
 
 
 @pytest.fixture

@@ -12,7 +12,7 @@ from invarlock.evaluator_qualification import (
     qualify_evaluator_export,
 )
 from invarlock.filesystem import atomic_file
-from tests.core.test_evaluator_qualification import (
+from tests.core._support_qualification import (
     _digest_text,
     _write_json,
     qualification_fixture,

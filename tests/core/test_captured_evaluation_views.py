@@ -12,14 +12,14 @@ from invarlock import captured_evaluation as evaluation
 from invarlock.evaluation_records.templates import example_project
 from invarlock.evaluator_capture import capture_evaluator_run
 from invarlock.evidence_pack_contract import canonical_json_bytes
-from tests.core.test_captured_contract_freeze import (
+from tests.core._support_captured_corpus import (
     _digest,
     _raw,
 )
-from tests.core.test_captured_contract_freeze import (
+from tests.core._support_captured_corpus import (
     _request as frozen_request,
 )
-from tests.core.test_captured_evaluation import _request
+from tests.core._support_captured_transactions import _request
 
 
 @pytest.mark.parametrize("operation", ["preflight", "evaluate"])

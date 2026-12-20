@@ -7,25 +7,11 @@ from unittest.mock import Mock
 
 import pytest
 import yaml
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519
 from typer.testing import CliRunner
 
 from invarlock.cli.app import app
 from invarlock.evidence_pack_contract import canonical_json_bytes
-
-
-def _signing_key(path: Path) -> Path:
-    key = ed25519.Ed25519PrivateKey.generate()
-    path.write_bytes(
-        key.private_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PrivateFormat.PKCS8,
-            encryption_algorithm=serialization.NoEncryption(),
-        )
-    )
-    path.chmod(0o600)
-    return path
+from tests._support_evidence_pack_signing import write_signing_key
 
 
 def test_run_mode_requires_caller_owned_image_before_provider_preparation(
@@ -105,13 +91,14 @@ def test_run_mode_requires_caller_owned_image_before_provider_preparation(
     request_path = tmp_path / "request.yaml"
     request_path.write_text(yaml.safe_dump(request, sort_keys=False), encoding="utf-8")
 
+    signing_key, _ = write_signing_key(tmp_path / "evidence.pem")
     result = CliRunner().invoke(
         app,
         [
             "evaluate",
             str(request_path),
             "--signing-key",
-            str(_signing_key(tmp_path / "evidence.pem")),
+            str(signing_key),
             "--json",
         ],
     )

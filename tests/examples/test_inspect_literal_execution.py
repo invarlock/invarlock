@@ -3,57 +3,21 @@ from __future__ import annotations
 import argparse
 import asyncio
 import hashlib
-import importlib.util
 import json
 import subprocess
-import sys
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
-EXAMPLE = ROOT / "examples/evaluator-qualification"
+from tests._support_scripts import load_script
+from tests.examples._support_qualification import EXAMPLE, _upstream
+
 MAINTAINED = EXAMPLE / "maintained"
 
 
 def _load(name, filename):
-    spec = importlib.util.spec_from_file_location(name, MAINTAINED / filename)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def _upstream(monkeypatch, score):
-    calls = []
-
-    def match(**configuration):
-        calls.append(configuration)
-        return score
-
-    modules = {
-        name: ModuleType(name)
-        for name in (
-            "inspect_ai",
-            "inspect_ai.model",
-            "inspect_ai.scorer",
-            "inspect_ai.solver",
-        )
-    }
-    modules["inspect_ai.model"].ChatMessageUser = lambda **kwargs: SimpleNamespace(
-        **kwargs
-    )
-    modules["inspect_ai.model"].ModelOutput = SimpleNamespace(
-        from_content=lambda **kwargs: SimpleNamespace(completion=kwargs["content"])
-    )
-    modules["inspect_ai.scorer"].Target = lambda value: value
-    modules["inspect_ai.scorer"].match = match
-    modules["inspect_ai.solver"].TaskState = lambda **kwargs: SimpleNamespace(**kwargs)
-    for name, module in modules.items():
-        monkeypatch.setitem(sys.modules, name, module)
-    monkeypatch.syspath_prepend(str(EXAMPLE))
-    return calls
+    return load_script(name, MAINTAINED / filename)
 
 
 def test_versioned_runner_uses_native_results_and_rejects_other_profiles(monkeypatch):

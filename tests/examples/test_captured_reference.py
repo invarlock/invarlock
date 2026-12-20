@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import json
 import os
 import shutil
@@ -17,6 +16,7 @@ import pytest
 from typer.testing import CliRunner
 
 from invarlock.cli.app import app
+from tests._support_scripts import load_script
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "examples/captured-results/references/k2-32b-routing"
@@ -25,10 +25,7 @@ SCRIPT = ROOT / "examples/captured-results/replay_reference.py"
 
 @pytest.fixture
 def module():
-    spec = importlib.util.spec_from_file_location("captured_reference", SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("captured_reference", SCRIPT)
 
 
 @pytest.fixture

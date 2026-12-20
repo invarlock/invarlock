@@ -19,11 +19,11 @@ from tests._support_native import (
     _materialize_request,
     _text_scorer_registry_and_binding,
 )
-from tests.evidence_packs.test_evidence_pack import (
+from tests.evidence_packs._support_publication import (
     _rebind_and_resign_pack,
     _signing_key,
 )
-from tests.evidence_packs.test_evidence_reporting import _evidence, _report
+from tests.evidence_packs._support_reports import _evidence, _report
 
 
 def _metric_report(tmp_path, metric):

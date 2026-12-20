@@ -3,24 +3,18 @@ from __future__ import annotations
 import argparse
 import copy
 import hashlib
-import importlib.util
 import json
 import sys
 from pathlib import Path
 
 import pytest
 
+from tests._support_scripts import load_script as load
+from tests.examples._support_qualification import result as scalar_result
+
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / "examples/evaluator-qualification"
 MAINTAINED = EXAMPLE / "maintained"
-
-
-def load(name, path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 @pytest.fixture
@@ -107,15 +101,11 @@ def test_scalar_differential_checks_current_and_historical_boundaries(
     definitions, provider
 ):
     module = load("scalar_differential_test", MAINTAINED / "scalar_differential.py")
-    fixtures = load(
-        "scalar_result_fixtures",
-        ROOT / "tests/examples/test_scalar_evaluator_semantics.py",
-    )
     definition = next(d for d in definitions if d["historical_profile"] == provider)
     corpus = json.loads((MAINTAINED / "scalar-boundaries.json").read_bytes())
 
     def current(case):
-        return fixtures.result(provider, case["output"] == case["reference"])
+        return scalar_result(provider, case["output"] == case["reference"])
 
     def historical(case):
         override = case["historical_overrides"].get(
@@ -125,7 +115,7 @@ def test_scalar_differential_checks_current_and_historical_boundaries(
             raise type(override["error_type"], (Exception,), {})(
                 "expected native boundary"
             )
-        return fixtures.result(provider, bool(override["score"]))
+        return scalar_result(provider, bool(override["score"]))
 
     args = {
         "definition": definition,

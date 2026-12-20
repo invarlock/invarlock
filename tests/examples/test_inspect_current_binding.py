@@ -2,23 +2,17 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import importlib.util
 import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from tests._support_scripts import load_script as load
+from tests.examples._support_qualification import _upstream
+
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / "examples/evaluator-qualification"
-
-
-def load(name, path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 @pytest.mark.parametrize(
@@ -28,10 +22,6 @@ def load(name, path):
 def test_current_inspect_binds_complete_profile_before_scoring(
     monkeypatch, tmp_path, change
 ):
-    helpers = load(
-        "inspect_binding_helpers",
-        ROOT / "tests/examples/test_inspect_literal_execution.py",
-    )
     seen = []
     mutable_cases = tmp_path / "cases.json"
     mutable_cases.write_bytes((EXAMPLE / "cases.json").read_bytes())
@@ -47,7 +37,7 @@ def test_current_inspect_binds_complete_profile_before_scoring(
             explanation=output,
         )
 
-    helpers._upstream(monkeypatch, score)
+    _upstream(monkeypatch, score)
     runner = load(
         "inspect_bound_runner_test", EXAMPLE / "maintained/inspect_literal_runner.py"
     )

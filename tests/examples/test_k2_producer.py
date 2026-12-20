@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import json
 import subprocess
 from pathlib import Path
@@ -12,7 +11,7 @@ import pytest
 
 from examples.qualification import k2_campaign as campaign
 from examples.qualification import k2_producer as capture_worker
-from tests.examples.test_k2_campaign import _ready_plan
+from tests.examples._support_campaign import _ready_plan, _transport
 
 
 @pytest.fixture(autouse=True)
@@ -22,44 +21,6 @@ def nonroot_operator(monkeypatch):
     )
     monkeypatch.setattr(capture_worker.os, "getuid", lambda: 1234)
     monkeypatch.setattr(capture_worker.os, "getgid", lambda: 2345)
-
-
-def _transport(plan, role="baseline", *, fail=False, mutate=False):
-    calls = []
-    observations = 0
-
-    def request(path, payload=None, **kwargs):
-        nonlocal observations
-        if path == "/server_info":
-            observations += 1
-            settings = campaign.expected_server_settings(plan, role)
-            if mutate and observations > 1:
-                settings["dtype"] = "float16"
-            return settings
-        if path == "/model_info":
-            return {
-                "model_path": f"/models/{role}",
-                "tokenizer_path": f"/models/{role}",
-                "model_type": "k2_horizon",
-                "architectures": ["K2HorizonForCausalLM"],
-                "served_model_name": "k2-campaign",
-                "weight_version": plan["model"][role]["materialized"][
-                    "artifact_digest"
-                ],
-            }
-        assert path == "/v1/chat/completions"
-        calls.append((copy.deepcopy(payload), kwargs))
-        if fail:
-            raise TimeoutError("test timeout")
-        return {
-            "model": "k2-campaign",
-            "choices": [
-                {"index": 0, "finish_reason": "stop", "message": {"content": "review"}}
-            ],
-            "usage": {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12},
-        }
-
-    return request, calls
 
 
 def test_producer_calls_native_api_with_frozen_settings_and_keeps_raw_responses():

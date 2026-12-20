@@ -1,13 +1,13 @@
 """The three-scorer installed-wheel rehearsal uses production CLI and SDK paths."""
 
-import importlib.util
 import shutil
 import sys
 from pathlib import Path
 
 import pytest
 
-from tests.examples.test_captured_wheel_smoke import _real_cli_transport
+from tests._support_scripts import load_script
+from tests.examples._support_handoff import _real_cli_transport
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "examples/captured-results/scorer_wheel_smoke.py"
@@ -15,11 +15,7 @@ FIXTURE = ROOT / "examples/judge-measurements"
 
 
 def _module():
-    spec = importlib.util.spec_from_file_location("scorer_wheel_smoke", SCRIPT)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("scorer_wheel_smoke", SCRIPT)
 
 
 def _transport(monkeypatch, module, fault=None):

@@ -9,7 +9,6 @@ import yaml
 
 import invarlock.core.evaluation_request as evaluation_request
 from invarlock.core.evaluation_request import (
-    CAPTURED_EVALUATION_REQUEST_FORMAT_VERSION,
     EVALUATION_REQUEST_FORMAT,
     CapturedEvaluationRequest,
     EvaluationRequestError,
@@ -21,6 +20,14 @@ from invarlock.core.runtime_provider import (
     RuntimeProviderCapabilities,
 )
 from invarlock.core.schedule_preparation import LocalDatasetRequest
+from tests.core._support_requests import (
+    _captured_payload,
+    _materialize_import_inputs,
+    _materialize_run_inputs,
+    _request_payload,
+    _valid_request,
+    _write_request,
+)
 
 
 @pytest.mark.parametrize(
@@ -101,138 +108,6 @@ def test_output_reference_accepts_missing_leaf_below_existing_ancestors(
     )
 
     assert resolved == tmp_path / "artifacts/nested/evidence"
-
-
-def _sha(character: str) -> str:
-    return character * 64
-
-
-def _hf_settings(*, batch_size: int = 1) -> dict[str, object]:
-    return {
-        "batch_size": batch_size,
-        "checkpoint_tree_sha256": _sha("a"),
-        "context_length": 128,
-        "immutable_revision": "b" * 40,
-        "max_output_tokens": 16,
-        "offline": True,
-        "seed": 0,
-        "timeout_seconds": 30,
-        "tokenizer_metadata_sha256": _sha("c"),
-    }
-
-
-def _materialize_run_inputs(root: Path) -> None:
-    (root / "models/baseline").mkdir(parents=True)
-    (root / "models/subject").mkdir(parents=True)
-    (root / "datasets").mkdir()
-    (root / "datasets/acceptance.jsonl").write_text("{}\n", encoding="utf-8")
-    (root / "policy").mkdir()
-    (root / "policy/acceptance.yaml").write_text("tier: release\n", encoding="utf-8")
-
-
-def _request_payload(*, mode: str = "run") -> dict[str, object]:
-    execution: dict[str, object] = {"mode": mode}
-    if mode == "import":
-        execution.update(
-            {
-                "records": "imports/paired-records.json",
-                "schedule": "imports/schedule.json",
-                "baseline": {
-                    "identity": "imports/baseline/model-artifact.identity.json",
-                    "receipt": "imports/baseline/runtime-provider.receipt.json",
-                    "observation": "imports/baseline/runtime-scoring.observation.json",
-                    "run_report": "imports/baseline/runtime-side.report.json",
-                    "runtime_manifest": "imports/baseline/runtime.manifest.json",
-                    "runtime_config": "imports/baseline/run.yaml",
-                },
-                "subject": {
-                    "identity": "imports/subject/model-artifact.identity.json",
-                    "receipt": "imports/subject/runtime-provider.receipt.json",
-                    "observation": "imports/subject/runtime-scoring.observation.json",
-                    "run_report": "imports/subject/runtime-side.report.json",
-                    "runtime_manifest": "imports/subject/runtime.manifest.json",
-                    "runtime_config": "imports/subject/run.yaml",
-                },
-            }
-        )
-    dataset: object = "datasets/acceptance.jsonl"
-    if mode == "run":
-        dataset = {
-            "path": "datasets/acceptance.jsonl",
-            "sha256": hashlib.sha256(b"{}\n").hexdigest(),
-            "format": "jsonl",
-            "name": "acceptance",
-            "split": "validation",
-            "input_field": "prompt",
-            "expected_output_field": "expected",
-        }
-    return {
-        "format_version": EVALUATION_REQUEST_FORMAT,
-        "comparison": {
-            "baseline": {
-                "artifact": {
-                    "path": "models/baseline",
-                    "model_id": "org/baseline",
-                    "locator": "hf://org/baseline@" + "b" * 40,
-                },
-                "runtime": {
-                    "provider": "hf_transformers",
-                    "settings": _hf_settings(),
-                },
-            },
-            "subject": {
-                "artifact": {
-                    "path": "models/subject",
-                    "model_id": "org/subject",
-                    "locator": "hf://org/subject@" + "b" * 40,
-                },
-                "runtime": {
-                    "provider": "hf_transformers",
-                    "settings": _hf_settings(batch_size=2),
-                },
-            },
-            "dataset": dataset,
-            "policy": "policy/acceptance.yaml",
-            "task": "text_causal",
-            "metric": "exact_match",
-        },
-        "execution": execution,
-        "output": {"evidence": "artifacts/evidence"},
-    }
-
-
-def _materialize_import_inputs(root: Path) -> None:
-    for relative in (
-        "imports/paired-records.json",
-        "imports/schedule.json",
-        "imports/baseline/model-artifact.identity.json",
-        "imports/baseline/runtime-provider.receipt.json",
-        "imports/baseline/runtime-scoring.observation.json",
-        "imports/baseline/runtime-side.report.json",
-        "imports/baseline/runtime.manifest.json",
-        "imports/baseline/run.yaml",
-        "imports/subject/model-artifact.identity.json",
-        "imports/subject/runtime-provider.receipt.json",
-        "imports/subject/runtime-scoring.observation.json",
-        "imports/subject/runtime-side.report.json",
-        "imports/subject/runtime.manifest.json",
-        "imports/subject/run.yaml",
-    ):
-        path = root / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("{}\n", encoding="utf-8")
-
-
-def _write_request(path: Path, payload: object) -> Path:
-    path.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
-    return path
-
-
-def _valid_request(tmp_path: Path, *, mode: str = "run") -> Path:
-    _materialize_run_inputs(tmp_path)
-    if mode == "import":
-        _materialize_import_inputs(tmp_path)
-    return _write_request(tmp_path / "request.yaml", _request_payload(mode=mode))
 
 
 @pytest.mark.parametrize("mode", ["run", "import"])
@@ -1166,20 +1041,6 @@ def test_request_rejects_files_over_one_mibibyte(tmp_path: Path) -> None:
 
     with pytest.raises(EvaluationRequestError, match="1048576-byte size limit"):
         load_evaluation_request(path)
-
-
-def _captured_payload() -> dict[str, object]:
-    source = {"path": "inputs/run.json", "adapter": "invarlock"}
-    return {
-        "format_version": CAPTURED_EVALUATION_REQUEST_FORMAT_VERSION,
-        "execution": {"mode": "captured"},
-        "comparison": {
-            "baseline": dict(source),
-            "subject": dict(source, path="inputs/subject.json"),
-            "policy": "policy.json",
-        },
-        "output": {"evidence": "artifacts/evidence"},
-    }
 
 
 @pytest.fixture

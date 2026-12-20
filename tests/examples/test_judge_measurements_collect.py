@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from tests._support_scripts import load_script
+
 SCRIPT = Path(__file__).parents[2] / "examples" / "judge-measurements" / "collect.py"
 
 
@@ -140,10 +142,7 @@ def test_documented_source_install_uses_core_judge_extra(relative_path):
 
 @pytest.fixture
 def collector():
-    spec = importlib.util.spec_from_file_location("judge_collector_test", SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("judge_collector_test", SCRIPT)
 
 
 def test_input_loader_rejects_nonobject_and_enforces_size(tmp_path, collector):

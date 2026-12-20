@@ -1,25 +1,14 @@
 """Recipient handoff rejects substituted facts using synthetic bounded captures."""
 
 import copy
-import importlib.util
 import json
-from pathlib import Path
 
 import pytest
 
 from invarlock.engine import case_set_digest, freeze_case_set, load_run, run_digest
+from tests.examples._support_handoff import ROOT, module
 
-ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "examples/captured-results/harness_model_handoff.py"
 CAPTURE_SCRIPT = ROOT / "examples/captured-results/harness_model_comparison.py"
-
-
-def module(path=SCRIPT):
-    spec = importlib.util.spec_from_file_location(path.stem, path)
-    assert spec and spec.loader
-    value = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(value)
-    return value
 
 
 @pytest.fixture

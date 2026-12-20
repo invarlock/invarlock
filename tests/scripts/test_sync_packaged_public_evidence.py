@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib.util
 import json
 import subprocess
 import sys
@@ -8,6 +7,8 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+
+from tests._support_scripts import load_script
 
 SCRIPT = (
     Path(__file__).resolve().parents[2]
@@ -18,13 +19,7 @@ SCRIPT = (
 
 
 def _load() -> ModuleType:
-    spec = importlib.util.spec_from_file_location(
-        "sync_packaged_public_evidence_under_test", SCRIPT
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("sync_packaged_public_evidence_under_test", SCRIPT)
 
 
 def _valid_index(*, entries: list[object] | None = None) -> dict[str, object]:

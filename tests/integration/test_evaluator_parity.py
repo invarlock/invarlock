@@ -6,7 +6,6 @@ execution is implied. Retained EM/NLL values are real; judge trials are syntheti
 
 from __future__ import annotations
 
-import importlib.util
 import os
 import stat
 import subprocess
@@ -15,12 +14,11 @@ from pathlib import Path
 
 import pytest
 
+from tests._support_scripts import load_script
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "examples/integrations/evaluator-parity/run.py"
-SPEC = importlib.util.spec_from_file_location("evaluator_parity", SCRIPT)
-assert SPEC and SPEC.loader
-PARITY = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(PARITY)
+PARITY = load_script("evaluator_parity", SCRIPT)
 EVALUATORS = tuple(PARITY.profiles())
 
 

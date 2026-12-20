@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import hashlib
 from pathlib import Path
 
@@ -10,50 +9,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 
 from invarlock import evidence_pack_integrity as integrity
 from invarlock.evidence_pack_contract import canonical_json_bytes
-
-
-def _signature_bundle(
-    manifest: bytes,
-    key: ed25519.Ed25519PrivateKey,
-    *,
-    recorded_fingerprint: str | None = None,
-) -> dict[str, object]:
-    public_key = key.public_key()
-    return {
-        "format": integrity.EVIDENCE_PACK_SIGNATURE_FORMAT,
-        "algorithm": "ed25519",
-        "signing_key_fingerprint": (
-            recorded_fingerprint or integrity.public_key_fingerprint(public_key)
-        ),
-        "public_key": {
-            "encoding": "pem",
-            "value": public_key.public_bytes(
-                encoding=serialization.Encoding.PEM,
-                format=serialization.PublicFormat.SubjectPublicKeyInfo,
-            ).decode("ascii"),
-        },
-        "signature": {
-            "encoding": "base64",
-            "value": base64.b64encode(key.sign(manifest)).decode("ascii"),
-        },
-    }
-
-
-def _signed_pack(
-    tmp_path: Path, *, manifest_signer: str | None = None
-) -> tuple[Path, str]:
-    root = tmp_path / "pack"
-    root.mkdir()
-    key = ed25519.Ed25519PrivateKey.generate()
-    fingerprint = integrity.public_key_fingerprint(key.public_key())
-    manifest = canonical_json_bytes(
-        {"signing_key_fingerprint": manifest_signer or fingerprint}
-    )
-    (root / "manifest.json").write_bytes(manifest)
-    (root / integrity.MANIFEST_SIGNATURE_FILENAME).write_bytes(
-        canonical_json_bytes(_signature_bundle(manifest, key))
-    )
-    return root, fingerprint
+from tests.evidence_packs._support_verification import _signature_bundle, _signed_pack
 
 
 def test_expected_fingerprint_normalization_is_closed() -> None:

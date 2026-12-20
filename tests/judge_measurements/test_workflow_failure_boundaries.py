@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 
 from invarlock.cli.app import app
 from invarlock.judge_measurements import acceptance, analysis, evidence, workflow
+from tests.judge_measurements._support_workflow import staged as staged
 from tests.judge_measurements.support import (
     KEY,
     _json,
@@ -22,7 +23,6 @@ from tests.judge_measurements.support import (
     _verifier_key_path,
     _write,
 )
-from tests.judge_measurements.test_workflow import staged as staged
 
 
 @pytest.mark.parametrize("kind", ["raw", "pem", "path"])

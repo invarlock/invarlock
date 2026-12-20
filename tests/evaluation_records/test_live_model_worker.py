@@ -16,10 +16,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests._support_scripts import load_script
+
 HERE = Path(__file__).resolve().parents[2] / "examples/integrations/evaluator-live"
-SPEC = importlib.util.spec_from_file_location("live_worker_common", HERE / "common.py")
-COMMON = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(COMMON)
+COMMON = load_script("live_worker_common", HERE / "common.py")
 SPEC = importlib.util.spec_from_file_location(
     "live_model_worker", HERE / "model_worker.py"
 )

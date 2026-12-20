@@ -15,77 +15,7 @@ from invarlock.evidence_pack_contract import InputIdentity
 from invarlock.evidence_pack_integrity import public_key_fingerprint
 from invarlock.evidence_receipt import verify_signed_verification_receipt
 from invarlock.trust_inputs import load_trust_inputs
-from tests.evidence_packs.test_evidence_pack import _publish
-
-
-def _verifier_key(path: Path) -> tuple[Path, str]:
-    key = ed25519.Ed25519PrivateKey.generate()
-    path.write_bytes(
-        key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
-    path.chmod(0o600)
-    return path, public_key_fingerprint(key.public_key())
-
-
-def _case(tmp_path: Path) -> dict[str, object]:
-    pack, policy, signer, runtimes, _evidence_key, arguments = _publish(tmp_path)
-    baseline = arguments["baseline"]
-    subject = arguments["subject"]
-    dataset = arguments["dataset"]
-    assert isinstance(baseline, InputIdentity)
-    assert isinstance(subject, InputIdentity)
-    assert isinstance(dataset, InputIdentity)
-    trust_root = tmp_path / "trust"
-    trust_root.mkdir()
-    profile_policy = trust_root / "policy.json"
-    profile_policy.write_bytes(policy.read_bytes())
-    verifier_key, verifier_fingerprint = _verifier_key(trust_root / "verifier.pem")
-    request_digest = (
-        "sha256:" + hashlib.sha256((pack / "request.json").read_bytes()).hexdigest()
-    )
-    profile = trust_root / "trust-inputs.json"
-    profile.write_text(
-        json.dumps(
-            {
-                "format": "invarlock/trust-inputs-v1",
-                "policy": {"path": profile_policy.name},
-                "anchors": {
-                    "baseline_artifact_digest": baseline.digest,
-                    "subject_artifact_digest": subject.digest,
-                    "schedule_digest": dataset.digest,
-                    "baseline_runtime_digest": runtimes["baseline"],
-                    "subject_runtime_digest": runtimes["subject"],
-                    "evidence_signer_fingerprint": signer,
-                    "request_digest": request_digest,
-                },
-                "verifier": {
-                    "identity": "invarlock-verifier/release",
-                    "signing_key_path": verifier_key.name,
-                },
-                "allow_installed_scorers": False,
-            },
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-    return {
-        "pack": pack,
-        "policy": profile_policy,
-        "signer": signer,
-        "runtimes": runtimes,
-        "baseline": baseline,
-        "subject": subject,
-        "dataset": dataset,
-        "profile": profile,
-        "verifier_key": verifier_key,
-        "verifier_fingerprint": verifier_fingerprint,
-        "request_digest": request_digest,
-    }
+from tests.cli._support_transactions import _case
 
 
 def test_profile_and_explicit_verification_have_the_same_decision_and_anchors(

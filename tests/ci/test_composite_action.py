@@ -10,8 +10,8 @@ from typing import Any
 
 import pytest
 import yaml
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519
+
+from tests._support_evidence_pack_signing import write_signing_key
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ACTION_PATH = REPO_ROOT / ".github/actions/invarlock-report-gate/action.yml"
@@ -386,15 +386,7 @@ def _consumer_environment(root: Path) -> dict[str, str]:
     anchors = json.loads(
         (root / "review/technical-anchors.json").read_text(encoding="utf-8")
     )
-    key_path = root / "review/verifier.private.pem"
-    key_path.write_bytes(
-        ed25519.Ed25519PrivateKey.generate().private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
-    key_path.chmod(0o600)
+    key_path, _ = write_signing_key(root / "review/verifier.private.pem")
     environment = dict(os.environ)
     environment.pop("PYTHONPATH", None)
     environment.update(
@@ -548,7 +540,7 @@ def test_job_summary_distinguishes_authenticated_rejection_and_changed_inputs(
         EvidenceVerificationError,
         verify_evidence,
     )
-    from tests.evidence_packs.test_evidence_verification_transaction import (
+    from tests.evidence_packs._support_verification import (
         _verify_kwargs,
     )
 

@@ -13,19 +13,14 @@ from invarlock.core.evaluation_request import (
     load_evaluation_request,
 )
 from invarlock.evaluation_transaction import _normalized_request
-from tests.core.test_evaluation_request_contract import (
+from tests.core._support_requests import (
     _materialize_import_inputs,
     _materialize_run_inputs,
     _request_payload,
     _write_request,
+    collected,
+    model,
 )
-
-
-def model(tmp_path):
-    (tmp_path / "judge-model").mkdir(exist_ok=True)
-    value = deepcopy(_request_payload()["comparison"]["baseline"])
-    value["artifact"].update(path="judge-model", model_id="org/judge")
-    return value
 
 
 def native(tmp_path, *, mode="run"):
@@ -42,28 +37,6 @@ def native(tmp_path, *, mode="run"):
         },
     )
     return value
-
-
-def collected(tmp_path):
-    return {
-        "format_version": "invarlock/evaluation-request-v3",
-        "execution": {
-            "mode": "judge_collect",
-            "collection": {
-                "integration": "runtime-provider-judge",
-                "configuration": "collection.json",
-                "model": model(tmp_path),
-            },
-        },
-        "comparison": {
-            "baseline_run": "baseline.json",
-            "subject_run": "subject.json",
-            "plan": "plan.json",
-            "measurements": None,
-            "policy": "policy.json",
-        },
-        "output": {"evidence": "evidence", "signer_identity": "release"},
-    }
 
 
 @pytest.mark.parametrize("mode", ["run", "import"])
@@ -140,7 +113,7 @@ def test_packaged_local_judge_schema_matches_source(filename):
 
 
 def captured(tmp_path):
-    from tests.core.test_evaluation_request_contract import _captured_payload
+    from tests.core._support_requests import _captured_payload
 
     value = _captured_payload()
     (tmp_path / "inputs").mkdir()
@@ -199,7 +172,7 @@ def test_cli_local_model_uses_installed_llama_cpp_registry(
     import invarlock.evaluation_transaction as transaction
     from invarlock.cli.evaluation_workflow import EvaluationOptions, execute_evaluation
     from invarlock.judge_measurements import workflow
-    from tests.runtime.test_llama_cpp import _runtime_inputs
+    from tests.runtime._support_llama_cpp import _runtime_inputs
 
     spec, bindings, _ = _runtime_inputs(tmp_path)
     value = collected(tmp_path) if route == "v3" else captured(tmp_path)
@@ -343,7 +316,7 @@ def test_programmatic_captured_model_cannot_be_ignored_with_measurements(tmp_pat
 
 def test_public_captured_file_loader_resolves_llama_cpp(tmp_path):
     from invarlock.evaluation_transaction import _captured_request
-    from tests.runtime.test_llama_cpp import _runtime_inputs
+    from tests.runtime._support_llama_cpp import _runtime_inputs
 
     spec, bindings, _ = _runtime_inputs(tmp_path)
     value = captured(tmp_path)

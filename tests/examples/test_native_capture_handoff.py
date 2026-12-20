@@ -4,24 +4,19 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import importlib.util
 import json
 from pathlib import Path
 
 import pytest
 
 from invarlock.evaluation_comparison.comparison import compare_runs
+from tests._support_scripts import load_script
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def module(name):
-    spec = importlib.util.spec_from_file_location(
-        name, ROOT / f"examples/captured-results/{name}.py"
-    )
-    value = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(value)
-    return value
+    return load_script(name, ROOT / f"examples/captured-results/{name}.py")
 
 
 def raw(value):

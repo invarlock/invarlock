@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -9,18 +8,14 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
+from tests._support_scripts import load_script
+
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / "examples/evaluator-qualification"
 
 
 def load(filename):
-    spec = importlib.util.spec_from_file_location(
-        filename[:-3] + "_test", EXAMPLE / "maintained" / filename
-    )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script(filename[:-3] + "_test", EXAMPLE / "maintained" / filename)
 
 
 def modules(monkeypatch, mapping):

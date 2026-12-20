@@ -6,46 +6,8 @@ import json
 
 import pytest
 
-from invarlock.report_insights import judge_review
 from invarlock.report_outputs import OutputDiff
-
-A, B = "a" * 64, "b" * 64
-
-
-def _review(ratings, bindings, *, direction="higher", outputs=None, shared=False):
-    units = [{"case_id": k, "unit_id": "shared" if shared else k} for k in ratings]
-    plan = {"sampling": {"case_units": units}}
-    if bindings is not None:
-        plan["answer_bindings"] = [
-            {
-                "case_id": key,
-                "baseline_answer_sha256": A,
-                "subject_answer_sha256": answer,
-                "baseline_request_sha256": B,
-                "subject_request_sha256": request,
-            }
-            for key, (answer, request) in bindings.items()
-        ]
-    trials = [
-        {
-            "case_id": key,
-            "side": side,
-            "status": "complete",
-            "parse": {"value": str(value)},
-        }
-        for key, pair in ratings.items()
-        for side, values in zip(("baseline", "subject"), pair, strict=True)
-        for value in values
-    ]
-    analysis = {"decision": "pass", "counts": {"repetitions": 2}}
-    return judge_review(
-        plan,
-        {"direction": direction},
-        analysis,
-        trials,
-        {key: {} for key in ratings},
-        outputs=outputs,
-    )[0]
+from tests.reporting._support_review import A, B, _review
 
 
 @pytest.mark.parametrize("direction", ["higher", "lower"])

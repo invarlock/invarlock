@@ -8,8 +8,6 @@ from typing import Any
 
 import pytest
 import yaml
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519
 
 import invarlock.runtime_behavior.transaction as runtime_transaction
 from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
@@ -22,7 +20,6 @@ from invarlock.core.schedule_preparation import (
 from invarlock.evaluation_runtime import CallerRuntimeResources
 from invarlock.evaluation_transaction import evaluate_request_file
 from invarlock.evidence_pack_contract import EVIDENCE_PATHS, canonical_json_bytes
-from invarlock.evidence_pack_integrity import public_key_fingerprint
 from invarlock.evidence_pack_support import EvidencePackStatus
 from invarlock.evidence_verification import (
     EvidenceVerificationError,
@@ -33,25 +30,13 @@ from invarlock.runtime_providers.hf_transformers import (
     HFTransformersProvider,
     hf_tokenizer_contract_sha256,
 )
+from tests._support_evidence_pack_signing import write_signing_key
 
 _IMAGE_DIGEST = "sha256:" + "6" * 64
 _ACCEPTED_RATIO_MAX = 1.0
 _REJECTED_RATIO_MAX = 1.01
 _MINIMUM_PROVEN_REGRESSION_RATIO = 10.0
 _MAXIMUM_PROVEN_IMPROVEMENT_RATIO = 0.1
-
-
-def _signing_key(path: Path) -> tuple[Path, str]:
-    key = ed25519.Ed25519PrivateKey.generate()
-    path.write_bytes(
-        key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
-    path.chmod(0o600)
-    return path, public_key_fingerprint(key.public_key())
 
 
 def _tokenizer(checkpoint: Path, transformers: Any, tokenizers: Any) -> Any:
@@ -278,8 +263,10 @@ def test_real_hf_scores_drive_accepted_and_rejected_normalized_nll_decisions(
         ),
         dataset_bytes,
     )
-    evidence_key, evidence_fingerprint = _signing_key(tmp_path / "evidence-key.pem")
-    verifier_key, _ = _signing_key(tmp_path / "verifier-key.pem")
+    evidence_key, evidence_fingerprint = write_signing_key(
+        tmp_path / "evidence-key.pem"
+    )
+    verifier_key, _ = write_signing_key(tmp_path / "verifier-key.pem")
     runtime_resources = CallerRuntimeResources(container_image_digest=_IMAGE_DIGEST)
 
     metric_kinds = {"normalized_nll_per_utf8_byte": "normalized_nll_ratio"}

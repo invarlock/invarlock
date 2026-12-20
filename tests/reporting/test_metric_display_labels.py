@@ -17,7 +17,7 @@ from invarlock.report_presentation import (
     render_markdown,
 )
 from tests._evaluation_support import build_pack, pack_json
-from tests.reporting.test_captured_summary import binary_comparison
+from tests.reporting._support_evidence import binary_comparison
 
 
 @pytest.mark.parametrize(

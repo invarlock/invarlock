@@ -8,7 +8,7 @@ import pytest
 
 from invarlock.evidence_pack import verify_comparison_evidence
 from invarlock.evidence_pack_contract import canonical_json_bytes, sha256_digest
-from tests.evidence_packs.test_evidence_pack import (
+from tests.evidence_packs._support_publication import (
     _rebind_and_resign_pack,
     _signing_key,
 )

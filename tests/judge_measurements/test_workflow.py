@@ -28,40 +28,11 @@ from invarlock.judge_measurements.workflow import (
     load_judge_request,
     preflight_judge_request,
 )
+from tests.judge_measurements._support_workflow import FIXTURES
+from tests.judge_measurements._support_workflow import staged as staged
 from tests.judge_measurements.support import _publish
 
 RUNNER = CliRunner()
-FIXTURES = Path(__file__).parents[1] / "fixtures" / "judge_measurements"
-
-
-@pytest.fixture
-def staged(tmp_path):
-    for name in (
-        "plan",
-        "measurements",
-        "baseline_run",
-        "subject_run",
-        "analysis_policy",
-    ):
-        shutil.copyfile(FIXTURES / f"{name}.json", tmp_path / f"{name}.json")
-    value = {
-        "format_version": "invarlock/evaluation-request-v3",
-        "execution": {"mode": "judge_import", "collection": None},
-        "comparison": {
-            "plan": "plan.json",
-            "measurements": "measurements.json",
-            "baseline_run": "baseline_run.json",
-            "subject_run": "subject_run.json",
-            "policy": "analysis_policy.json",
-        },
-        "output": {
-            "evidence": "evidence",
-            "signer_identity": "example-signer",
-        },
-    }
-    path = tmp_path / "request.json"
-    path.write_text(json.dumps(value))
-    return path, value
 
 
 def test_judge_request_rejects_unknown_execution_settings(tmp_path: Path) -> None:

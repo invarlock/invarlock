@@ -1,20 +1,17 @@
 from __future__ import annotations
 
-import importlib.util
 from pathlib import Path
 
 import pytest
+
+from tests._support_scripts import load_script
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "checks" / "check_coverage_branch_rate.py"
 
 
 def _load_module():
-    spec = importlib.util.spec_from_file_location("check_coverage_branch_rate", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("check_coverage_branch_rate", SCRIPT)
 
 
 def _report(path: Path, *, covered: int, valid: int) -> None:

@@ -1,6 +1,1 @@
-"""
-InvarLock Toolkit Test Suite
-========================
-
-Comprehensive testing for the InvarLock neural network pruning toolkit.
-"""
+"""Tests for paired model evaluation, evidence verification and reporting."""

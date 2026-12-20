@@ -77,7 +77,7 @@ def test_hosted_set_requires_independent_exclusive_service_pin(
 
 def test_hosted_judge_cannot_claim_native_execution_provenance(tmp_path):
     from invarlock.judge_measurements.native_capture import validate_native_capture
-    from tests.judge_measurements.test_native_capture import _capture
+    from tests.judge_measurements._support_native import _capture
 
     capture = _capture(tmp_path)
     baseline, subject = validate_native_capture(capture)

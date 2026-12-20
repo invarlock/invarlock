@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from invarlock.evidence_receipt import write_signed_verification_receipt
-from tests.evidence_packs.test_evidence_receipt import (
+from tests.evidence_packs._support_receipts import (
     _input_anchor_kwargs,
     _inputs,
     _key,

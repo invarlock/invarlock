@@ -14,7 +14,7 @@ from invarlock.judge_measurements.contracts import (
     JudgeMeasurementContractError,
     canonical_payload,
 )
-from tests.core.test_native_judge_transaction import _incomplete_measurements
+from tests.core._support_native_judge import _incomplete_measurements
 
 FIXTURES = Path(__file__).parents[1] / "fixtures/judge_measurements"
 

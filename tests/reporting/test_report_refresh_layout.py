@@ -177,7 +177,7 @@ def test_ambiguous_context_aliases_keep_all_values_under_their_original_labels(
 
 def test_equal_shortened_provider_labels_do_not_claim_equal_recorded_settings():
     from invarlock.record_reporting import _captured_context
-    from tests.reporting.test_hosted_service_context import runs
+    from tests.reporting._support_evidence import runs
 
     baseline, subject, _ = runs()
     baseline["service_identity"]["provider"] = "p" * 256 + "-baseline"

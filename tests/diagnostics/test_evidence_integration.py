@@ -17,7 +17,7 @@ from invarlock.diagnostics import (
 )
 from invarlock.evidence_pack import EvidenceObservation, verify_comparison_evidence
 from invarlock.evidence_pack_contract import canonical_json_bytes
-from tests.evidence_packs.test_evidence_pack import _publish, _verification_anchors
+from tests.evidence_packs._support_publication import _publish, _verification_anchors
 
 
 def test_smaller_gram_is_authenticated_without_changing_acceptance(tmp_path):

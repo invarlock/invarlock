@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -9,6 +8,8 @@ from types import ModuleType, SimpleNamespace
 
 import numpy as np
 import pytest
+
+from tests._support_scripts import load_script
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / "examples/evaluator-qualification"
@@ -28,13 +29,7 @@ PROVIDERS = [
 
 
 def load():
-    spec = importlib.util.spec_from_file_location(
-        "scalar_native_test", EXAMPLE / "maintained/scalar_native.py"
-    )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("scalar_native_test", EXAMPLE / "maintained/scalar_native.py")
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)

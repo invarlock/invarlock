@@ -14,9 +14,8 @@ import pytest
 from invarlock.record_reporting import _view
 from invarlock.report_insights import review_cases, scored_case
 from invarlock.report_presentation import render_html
-from tests._evaluation_support import write_snapshot
-from tests.reporting.test_case_diagnostics import changed_pack
-from tests.reporting.test_report_experience import evidence, pack_json
+from tests._evaluation_support import pack_json, write_snapshot
+from tests.reporting._support_evidence import changed_pack, evidence
 
 pytestmark = pytest.mark.manual
 

@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.scripts.test_installed_pip_audit import _archive, _record, _wheel
+from tests.scripts._support_wheels import _archive, _record, _wheel
 
 ROOT = Path(__file__).resolve().parents[2]
 JOBS = (

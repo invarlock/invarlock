@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import importlib.util
 import json
 import subprocess
 import sys
@@ -12,11 +11,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests._support_scripts import load_script
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "examples/integrations/evaluator-parity/real_judge.py"
-SPEC = importlib.util.spec_from_file_location("real_judge_journey_test", SCRIPT)
-REAL = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(REAL)
+REAL = load_script("real_judge_journey_test", SCRIPT)
 
 
 @pytest.fixture(scope="module")

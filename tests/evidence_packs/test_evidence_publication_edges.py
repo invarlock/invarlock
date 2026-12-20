@@ -16,7 +16,7 @@ from invarlock.evidence_pack_contract import (
     canonical_json_bytes,
     sha256_digest,
 )
-from tests.evidence_packs.test_evidence_pack import _digest, _publish
+from tests.evidence_packs._support_publication import _digest, _publish
 
 
 def test_low_level_writer_is_no_clobber(tmp_path: Path) -> None:

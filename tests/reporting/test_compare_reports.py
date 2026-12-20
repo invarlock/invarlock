@@ -12,7 +12,7 @@ from typer.testing import CliRunner
 from invarlock.cli.app import app
 from invarlock.evidence_reporting import EvidenceReportError, render_evidence
 from tests._evaluation_support import build_pack, example_project, write_snapshot
-from tests.reporting.test_report_trajectory import (
+from tests.reporting._support_evidence import (
     DIFFERENT_SCHEDULE,
     GGUF,
     HARNESS,
@@ -248,7 +248,7 @@ def test_projected_inputs_still_bind_the_original_case(tmp_path):
 
 def test_linked_captured_evaluator_keeps_output_context(tmp_path):
     from invarlock.evaluation_records.adapters import _inspect
-    from tests.evaluation_records.test_integration_audit import inspect_log
+    from tests.evaluation_records._support_integrations import inspect_log
 
     a, b, policy = example_project("classification")
     policy["slices"] = []

@@ -21,44 +21,11 @@ from invarlock.evidence_pack_contract import (
     parse_json_object,
     request_metric,
 )
+from tests.reporting.schema._support_contracts import _pairs
 
 
 def _digest(marker: str = "a") -> str:
     return "sha256:" + marker * 64
-
-
-def _pairs(
-    *, metric: str = "exact_match", baseline: float = 1.0, subject: float = 0.0
-) -> dict[str, object]:
-    second_baseline = baseline if metric == "normalized_nll_per_utf8_byte" else 1.0
-    second_subject = subject if metric == "normalized_nll_per_utf8_byte" else 1.0
-    payload: dict[str, object] = {
-        "format": PAIRED_RECORDS_FORMAT,
-        "metric": metric,
-        "schedule_sha256": "0" * 64,
-        "records": [
-            {
-                "record_id": "one",
-                "baseline": {"score": baseline},
-                "subject": {"score": subject},
-            },
-            {
-                "record_id": "two",
-                "baseline": {"score": second_baseline},
-                "subject": {"score": second_subject},
-            },
-        ],
-    }
-    if metric == "normalized_nll_per_utf8_byte":
-        payload["derived_measurements"] = {
-            "perplexity_ratio": {
-                "status": "unavailable",
-                "basis": "authenticated_target_likelihood",
-                "method": "target_token_weighted_perplexity_ratio_v1",
-                "reason": "target_token_counts_unavailable",
-            }
-        }
-    return payload
 
 
 def test_canonical_json_and_digest_normalization_are_closed() -> None:

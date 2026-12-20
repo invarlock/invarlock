@@ -28,44 +28,8 @@ from invarlock.judge_measurements.contracts import (
     canonical_payload,
     validate_measurements,
 )
-
-FIXTURES = Path(__file__).parent / "fixtures"
-
-
-@pytest.fixture
-def data():
-    plan, exported, frozen = [
-        json.loads((FIXTURES / f"{name}.json").read_text())
-        for name in ("plan", "export", "frozen")
-    ]
-    return (
-        plan,
-        exported,
-        frozen,
-        CollectionOptions.from_mapping(exported["collection"]),
-    )
-
-
-def frozen_runs(data):
-    runs = {
-        f"{side}_run": json.loads((FIXTURES / f"{side}_run.json").read_text())
-        for side in ("baseline", "subject")
-    }
-    for side in ("baseline", "subject"):
-        for record in runs[f"{side}_run"]["records"]:
-            record["input"] = data[2][record["id"]]["input"]
-            record["output"] = data[2][record["id"]][side]
-    return runs
-
-
-def ingest(data, exported=None):
-    plan, original, frozen, options = data
-    return import_export(
-        canonical_payload(original if exported is None else exported),
-        plan=plan,
-        options=options,
-        **frozen_runs(data),
-    )
+from tests.judge_measurements._support_runner import _failure, frozen_runs, ingest
+from tests.judge_measurements._support_runner import data as data
 
 
 def test_missing_grader_is_rejected() -> None:
@@ -1026,17 +990,6 @@ def _allow_two_attempts(data):
         sample["id"] = expected_trial_id(
             digest, metadata["case_id"], metadata["side"], metadata["repetition"]
         )
-
-
-def _failure(event, status):
-    event["error"] = {
-        "status": status,
-        "code": "connection",
-        "message": "No confirmed response.",
-    }
-    event["call"]["response"] = None
-    event["call"]["error"] = True
-    event["output"].update(model=None, request_id=None, finish_reason=None, usage=None)
 
 
 def test_transport_retry_retains_failure_and_selects_first_completed(data):

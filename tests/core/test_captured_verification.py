@@ -1,46 +1,19 @@
 """Focused captured-pack verification and receipt coverage."""
 
-import json
-
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from invarlock.captured_verification import (
     CapturedVerificationError,
     CapturedVerificationIncomplete,
     verify_captured_evidence,
 )
-from invarlock.evaluation_record_contracts.contracts import digest
 from invarlock.evaluation_records.templates import example_project
-from invarlock.evidence_pack_integrity import public_key_fingerprint
-from tests.core.test_captured_evaluation import _key, _request
-
-
-def _private_key(tmp_path, name="verifier.pem"):
-    path = tmp_path / name
-    key = Ed25519PrivateKey.generate()
-    path.write_bytes(
-        key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
-    return path, public_key_fingerprint(key.public_key())
-
-
-def _anchors(request):
-    manifest = json.loads((request.evidence / "manifest.json").read_text())
-    normalized = json.loads((request.evidence / "request.json").read_text())
-    baseline = json.loads((request.evidence / "records/baseline.json").read_text())
-    subject = json.loads((request.evidence / "records/subject.json").read_text())
-    return {
-        "baseline": digest(baseline),
-        "subject": digest(subject),
-        "request": digest(normalized),
-        "signer": manifest["signing_key_fingerprint"],
-    }
+from tests.core._support_captured_transactions import (
+    _anchors,
+    _key,
+    _private_key,
+    _request,
+)
 
 
 def test_signed_captured_pass_issues_scoped_receipt(tmp_path):

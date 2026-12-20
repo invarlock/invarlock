@@ -15,8 +15,8 @@ from invarlock.report_presentation import (
     ReportView,
 )
 from invarlock.report_reading import range_reading, suggested_action
+from tests.reporting._support_review import metric
 from tests.reporting.handoff import REFERENCE, context, pending_review
-from tests.reporting.test_report_reading import metric
 
 
 def visible(raw):

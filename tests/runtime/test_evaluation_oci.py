@@ -43,7 +43,7 @@ from invarlock.evaluation_oci import (
 from invarlock.evaluation_run import load_runtime_side_evidence
 from invarlock.evidence_pack import RuntimeSideEvidence
 from invarlock.evidence_pack_contract import schedule_bytes as canonical_schedule_bytes
-from tests.evidence_packs.test_evidence_pack import _schedule
+from tests.evidence_packs._support_publication import _schedule
 
 _BASELINE_DIGEST = "sha256:" + "a" * 64
 _SUBJECT_DIGEST = "sha256:" + "b" * 64

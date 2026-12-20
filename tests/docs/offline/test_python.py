@@ -4,7 +4,7 @@ import pytest
 
 from invarlock.evaluation_records.templates import example_project
 from invarlock.judge_measurements.contracts import JudgeMeasurementContractError
-from tests.core.test_native_judge_transaction import _completed_measurements, _recipe
+from tests.core._support_native_judge import _completed_measurements, _recipe
 from tests.docs.offline.commands import block, read, run
 
 

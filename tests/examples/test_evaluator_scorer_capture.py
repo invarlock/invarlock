@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 from pathlib import Path
 
 import pytest
 
 from invarlock.evidence_pack_contract import canonical_json_bytes
+from tests._support_scripts import load_script
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / "examples/evaluator-qualification"
@@ -23,13 +23,7 @@ ALL = [item["profile_id"] for item in PROFILES]
 
 @pytest.fixture
 def capture():
-    spec = importlib.util.spec_from_file_location(
-        "shortlist_capture", EXAMPLE / "maintained/capture.py"
-    )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("shortlist_capture", EXAMPLE / "maintained/capture.py")
 
 
 def arguments(ecosystem):

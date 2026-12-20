@@ -10,7 +10,6 @@ from invarlock.client_review_presentation import _score_chart, brief
 from invarlock.report_presentation import (
     CheckView,
     IntervalView,
-    MetricView,
     ReportView,
     ScoreView,
 )
@@ -21,27 +20,10 @@ from invarlock.report_reading import (
     score_scale,
     suggested_action,
 )
+from tests.reporting._support_review import metric
 from tests.reporting.handoff import pending_review
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-def metric(**changes):
-    value = MetricView(
-        name="Word match",
-        scope="overall",
-        decision="pass",
-        baseline="5%",
-        candidate="6%",
-        change="+1 pp",
-        count="400",
-        explanation="Recorded comparison",
-        scores=ScoreView("accuracy", 0.05, 0.06, "higher"),
-        interval=IntervalView(
-            -1.444, 3.526, 1, -2, "Paired interval", "pp", "minimum", 0
-        ),
-    )
-    return replace(value, **changes)
 
 
 def test_low_accuracy_uses_full_scale_without_invented_match_counts():

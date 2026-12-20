@@ -9,7 +9,8 @@ import pytest
 from invarlock.evidence_reporting import render_evidence
 from invarlock.record_reporting import _view
 from invarlock.report_presentation import render_html, render_markdown
-from tests.reporting.test_report_experience import evidence, pack_json
+from tests._evaluation_support import pack_json
+from tests.reporting._support_evidence import evidence
 
 
 def test_authored_review_is_complete_separate_and_escaped_in_both_formats():
@@ -200,7 +201,7 @@ def test_export_has_resolvable_sources_and_preserves_every_evidence_byte(
     tmp_path, family
 ):
     if family in {"native", "captured"}:
-        from tests.evidence_packs.test_shared_report_v2 import _pack
+        from tests.evidence_packs._support_reports import _pack
 
         root = _pack(tmp_path, family == "captured")
     elif family == "judge":

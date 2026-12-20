@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-import importlib.util
 from pathlib import Path
 
 import pytest
+
+from tests._support_scripts import load_script
+from tests.examples._support_qualification import result
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / "examples/evaluator-qualification"
@@ -25,13 +27,9 @@ PROVIDERS = [
 @pytest.fixture
 def semantics(monkeypatch):
     monkeypatch.syspath_prepend(str(EXAMPLE))
-    spec = importlib.util.spec_from_file_location(
+    return load_script(
         "scalar_semantics_test", EXAMPLE / "maintained/scalar_semantics.py"
     )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def pair(output="same", reference="same"):
@@ -41,27 +39,6 @@ def pair(output="same", reference="same"):
         "output": output,
         "reference": reference,
     }
-
-
-def result(provider, correct=True):
-    value = float(correct)
-    if provider == "openevals":
-        return {"score": correct, "key": "exact_match"}
-    if provider == "deepeval":
-        return {
-            "score": value,
-            "metric_score": value,
-            "successful": correct,
-            "threshold": 1,
-            "error": None,
-        }
-    if provider in {"autoevals", "opik"}:
-        return {
-            "score": value,
-            "name": "ExactMatch" if provider == "autoevals" else "equals_metric",
-            "error": None,
-        }
-    return {"score": value}
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)

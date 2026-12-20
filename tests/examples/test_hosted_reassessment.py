@@ -1,6 +1,5 @@
 """Two bounded assessments retain distinct signed results and original bytes."""
 
-import importlib.util
 import json
 import runpy
 import sys
@@ -12,15 +11,13 @@ from invarlock.engine import (
     EvidenceVerificationError,
     verify_signed_verification_receipt,
 )
+from tests._support_scripts import load_script
 
 SCRIPT = Path(__file__).resolve().parents[2] / "examples/hosted-service/reassessment.py"
 
 
 def module():
-    spec = importlib.util.spec_from_file_location("hosted_reassessment", SCRIPT)
-    value = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(value)
-    return value
+    return load_script("hosted_reassessment", SCRIPT)
 
 
 def test_later_assessment_preserves_original_bytes_and_authenticated_verdict(tmp_path):

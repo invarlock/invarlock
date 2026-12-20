@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import importlib.util
 import json
 import signal
 import sys
@@ -14,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from invarlock.engine import capture_evaluator_run, case_set_digest, freeze_case_set
+from tests._support_scripts import load_script
 
 SCRIPT = (
     Path(__file__).resolve().parents[2]
@@ -23,10 +23,7 @@ SCRIPT = (
 
 @pytest.fixture
 def helper():
-    spec = importlib.util.spec_from_file_location("harness_model_comparison", SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("harness_model_comparison", SCRIPT)
 
 
 class Tokenizer:

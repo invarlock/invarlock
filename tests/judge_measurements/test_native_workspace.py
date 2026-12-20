@@ -2,15 +2,12 @@
 
 import base64
 import json
-from types import SimpleNamespace
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from invarlock.evidence_pack_contract import RuntimeSideEvidence
 from invarlock.judge_measurements import native_workflow as workflow
-from invarlock.judge_measurements.native_capture import validate_native_capture
-from tests.judge_measurements.test_native_capture import _capture
+from tests.judge_measurements._support_native import native as native
 
 
 def test_lock_excludes_second_writer_and_detects_replacement(tmp_path):
@@ -45,46 +42,6 @@ def test_identity_is_compact_and_rejects_any_changed_decision(tmp_path):
     workflow._retain_identity(path, value)
     with pytest.raises(workflow.JudgeWorkflowError, match="different frozen request"):
         workflow._retain_identity(path, {"large": "different"})
-
-
-@pytest.fixture
-def native(tmp_path, monkeypatch):
-    frozen = _capture(tmp_path / "source")
-    baseline, subject = validate_native_capture(frozen)
-    request = SimpleNamespace(
-        comparison=SimpleNamespace(
-            judge=SimpleNamespace(
-                workspace=tmp_path / "workspace", signer_identity="native-signer"
-            )
-        ),
-        execution=SimpleNamespace(mode="import"),
-        output=SimpleNamespace(evidence=tmp_path / "result"),
-    )
-    monkeypatch.setattr(workflow, "collection_preflight", lambda *_: {})
-    monkeypatch.setattr(
-        workflow,
-        "collection_api",
-        lambda: SimpleNamespace(
-            CollectionOptions=lambda **kwargs: kwargs,
-            prepare_collection=lambda *_args, **_kwargs: {"budget_exhausted": False},
-        ),
-    )
-    kwargs = {
-        "request": request,
-        "normalized_request": frozen["normalized_request"],
-        "schedule": frozen["schedule"],
-        "policy_bytes": base64.b64decode(frozen["policy_base64"]),
-        "signing_key": Ed25519PrivateKey.generate(),
-        "expected_artifact_digests": {
-            "baseline": baseline["artifact_digest"],
-            "subject": subject["artifact_digest"],
-        },
-        "expected_runtime_digests": {
-            side: run["records"][0]["context"]["runtime_digest"]
-            for side, run in (("baseline", baseline), ("subject", subject))
-        },
-    }
-    return frozen, kwargs
 
 
 def test_ambiguous_capture_is_never_reexecuted(native, monkeypatch):

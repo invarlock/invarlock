@@ -1,7 +1,6 @@
 """Exercise the restricted codec without installing the server stack in core CI."""
 
 import asyncio
-import importlib.util
 import sys
 from datetime import date, time
 from enum import Enum
@@ -12,6 +11,8 @@ from uuid import UUID
 
 import numpy as np
 import pytest
+
+from tests._support_scripts import load_script
 
 
 @pytest.fixture
@@ -39,12 +40,7 @@ def codec(monkeypatch):
     )
     monkeypatch.setitem(sys.modules, "fastapi.routing", SimpleNamespace(APIRoute=Route))
     path = Path(__file__).parents[2] / "examples/qualification/k2_json_response.py"
-    spec = importlib.util.spec_from_file_location(
-        "examples.qualification.k2_json_response", path
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("examples.qualification.k2_json_response", path)
 
 
 def test_bytes_and_normalized_values(codec):

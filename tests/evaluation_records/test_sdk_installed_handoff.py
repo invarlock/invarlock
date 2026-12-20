@@ -19,12 +19,11 @@ from pathlib import Path
 
 import pytest
 
+from tests._support_scripts import load_script
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "examples/integrations/evaluator-parity/run.py"
-SPEC = importlib.util.spec_from_file_location("sdk_recipient_parity", SCRIPT)
-assert SPEC and SPEC.loader
-PARITY = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(PARITY)
+PARITY = load_script("sdk_recipient_parity", SCRIPT)
 
 
 def test_actual_sdk_exports_reach_installed_recipient(tmp_path, monkeypatch):

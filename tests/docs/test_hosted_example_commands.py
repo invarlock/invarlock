@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from invarlock.engine import compare_runs
-from tests.examples.test_hosted_service_capture import module, response, server
+from tests.examples._support_hosted_service import module, response, server
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / "examples/hosted-service"

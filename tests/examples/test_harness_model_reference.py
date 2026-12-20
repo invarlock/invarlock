@@ -17,7 +17,7 @@ from invarlock.engine import case_set_digest, freeze_case_set
 from invarlock.evidence_pack_integrity import public_key_fingerprint
 from invarlock.evidence_receipt import verify_signed_verification_receipt
 from tests._support_evidence_pack_signing import write_signing_key as _key
-from tests.examples.test_harness_model_handoff import module
+from tests.examples._support_handoff import module
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = ROOT / "examples/captured-results/references/mistral-7b-likelihood"

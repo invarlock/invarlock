@@ -6,8 +6,8 @@ import pytest
 
 from invarlock.judge_measurements.reporting import TEXT_DETAIL_LIMIT, _snapshot, _view
 from invarlock.report_presentation import render_html, render_markdown
+from tests.judge_measurements._support_native import _publication
 from tests.judge_measurements.support import _publish
-from tests.judge_measurements.test_native_capture import _publication
 
 
 @pytest.mark.parametrize("native", [False, True])

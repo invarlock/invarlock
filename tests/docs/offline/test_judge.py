@@ -6,7 +6,7 @@ from xml.etree import ElementTree
 
 import pytest
 
-from tests.core.test_captured_verification import _private_key
+from tests.core._support_captured_transactions import _private_key
 from tests.docs.offline.commands import ROOT, block, read, run, stage
 
 FIXTURE = "examples/judge-measurements"

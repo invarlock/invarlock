@@ -2,22 +2,19 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 from pathlib import Path
 
 import pytest
 
 from invarlock.engine import verify_signed_verification_receipt
+from tests._support_scripts import load_script
 
 SCRIPT = Path(__file__).resolve().parents[2] / "examples/hosted-service/reassessment.py"
 
 
 def module():
-    spec = importlib.util.spec_from_file_location("correction_fixture", SCRIPT)
-    value = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(value)
-    return value
+    return load_script("correction_fixture", SCRIPT)
 
 
 def test_correction_retains_error_and_authenticates_replacement(tmp_path):

@@ -14,7 +14,7 @@ from invarlock.captured_evaluation import evaluate_captured_request
 from invarlock.cli.app import app
 from invarlock.evaluation_records.templates import example_project
 from invarlock.evidence_pack_contract import canonical_json_bytes
-from tests.core.test_captured_evaluation import _key, _request
+from tests.core._support_captured_transactions import _key, _request
 
 RUNNER = CliRunner()
 

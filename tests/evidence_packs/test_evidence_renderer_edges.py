@@ -13,7 +13,7 @@ from invarlock import evidence_reporting as reporting
 from invarlock.evidence_pack_contract import build_comparison_report
 from invarlock.evidence_reporting import EvidenceReportError, render_evidence
 from invarlock.filesystem import atomic_file
-from tests.evidence_packs.test_evidence_reporting import _evidence, _report
+from tests.evidence_packs._support_reports import _evidence, _report
 
 
 def _nll_report(*, subject: float = 1.05, maximum: float = 1.1) -> dict[str, object]:

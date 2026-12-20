@@ -52,7 +52,7 @@ from invarlock.judge_measurements.openai_compatible_contract import (
     response_facts,
 )
 from invarlock.security import temporarily_allow_network
-from tests.judge_measurements.test_openai_compatible_workflows import (
+from tests.judge_measurements._support_workflow import (
     configuration,
     stage,
 )
