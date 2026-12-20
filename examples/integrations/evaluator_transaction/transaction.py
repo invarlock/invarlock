@@ -13,7 +13,7 @@ import stat
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, Literal, TypedDict, cast
 
 import yaml
 from cryptography.hazmat.primitives import serialization
@@ -49,6 +49,7 @@ from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
 from invarlock.core.runtime_provider import (
     ModelRuntimeSpec,
     RuntimeBackendIdentity,
+    RuntimeBehavioralSchedule,
     RuntimeDeviceFacts,
     RuntimeExecutionSettings,
     RuntimeProviderPluginIdentity,
@@ -101,6 +102,7 @@ from .worker import run_evaluator_worker
 IMAGE_ID = re.compile(r"^sha256:[0-9a-f]{64}$")
 SOURCE_COMMIT = re.compile(r"^[0-9a-f]{40}$")
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
+_ROLES: tuple[Literal["baseline", "subject"], ...] = ("baseline", "subject")
 
 
 def digest(payload: bytes) -> str:
@@ -508,10 +510,7 @@ def load_run(
     if run["samples"] != "samples.jsonl":
         raise BridgeError(f"{role} per-record output path is not canonical")
     samples = path.parent / run["samples"]
-    try:
-        sample_bytes = _read_regular_file(samples, label=f"{role} evaluator samples")
-    except BridgeError:
-        raise
+    sample_bytes = _read_regular_file(samples, label=f"{role} evaluator samples")
     if (
         digest(sample_bytes) != run["samples_sha256"]
         or len(sample_bytes.splitlines()) != run["record_count"]
@@ -738,6 +737,61 @@ def _worker_device(profile: CorpusProfile, requested: str | None) -> str:
     return device
 
 
+class _BoundRun(TypedDict):
+    manifest: dict[str, Any]
+    sample_bindings: list[dict[str, object]]
+
+
+def _adapt_worker_runs(
+    root: Path,
+    selected: str,
+    profile: CorpusProfile,
+    *,
+    image: str,
+    lock_digest: str,
+    dataset_digest: str,
+    policy: bytes,
+    schedule: RuntimeBehavioralSchedule,
+) -> dict[str, _BoundRun]:
+    """Authenticate both runs before adapting either set of samples."""
+    runs = {
+        role: load_run(
+            root / f"upstream/{role}/result/run-manifest.json",
+            role,
+            selected,
+            profile,
+        )
+        for role in _ROLES
+    }
+    baseline, subject = runs["baseline"][0], runs["subject"][0]
+    if (
+        baseline["task_config_sha256"] != subject["task_config_sha256"]
+        or baseline["execution_config_sha256"] != subject["execution_config_sha256"]
+    ):
+        raise BridgeError(
+            "baseline and subject used different evaluator configurations"
+        )
+    if any(
+        run["runtime_image_digest"] != image
+        or run["evaluator_lock_sha256"] != lock_digest
+        or run["dataset_sha256"] != dataset_digest
+        for run, _samples in runs.values()
+    ):
+        raise BridgeError(
+            "fresh worker runs are not bound to the inspected image, lock, and dataset"
+        )
+    (root / "inputs/acceptance.json").write_bytes(policy)
+    return {
+        role: {
+            "manifest": manifest,
+            "sample_bindings": adapt(
+                samples, schedule, root / f"imports/{role}-records.jsonl"
+            ),
+        }
+        for role, (manifest, samples) in runs.items()
+    }
+
+
 def _validate_checkpoint_settings(
     role: str,
     checkpoint: Path,
@@ -919,7 +973,7 @@ def complete(
     expected_policy = profile.acceptance_policy()
     if json.loads(policy) != expected_policy:
         raise BridgeError("prepared exact-match policy is not the fixed example policy")
-    for role in ("baseline", "subject"):
+    for role in _ROLES:
         output = root / f"upstream/{role}/result"
         _run_verified_worker(
             engine=container_engine,
@@ -932,38 +986,17 @@ def complete(
             profile=profile,
             device=device_selector,
         )
-    runs = {
-        role: load_run(
-            root / f"upstream/{role}/result/run-manifest.json",
-            role,
-            selected,
-            profile,
-        )
-        for role in ("baseline", "subject")
-    }
-    if (
-        runs["baseline"][0]["task_config_sha256"]
-        != runs["subject"][0]["task_config_sha256"]
-        or runs["baseline"][0]["execution_config_sha256"]
-        != runs["subject"][0]["execution_config_sha256"]
-    ):
-        raise BridgeError(
-            "baseline and subject used different evaluator configurations"
-        )
-    if any(
-        run["runtime_image_digest"] != image
-        or run["evaluator_lock_sha256"] != lock_digest
-        or run["dataset_sha256"] != dataset["sha256"]
-        for run, _samples in runs.values()
-    ):
-        raise BridgeError(
-            "fresh worker runs are not bound to the inspected image, lock, and dataset"
-        )
-    (root / "inputs/acceptance.json").write_bytes(policy)
-    sample_bindings: dict[str, list[dict[str, object]]] = {}
-    for role in ("baseline", "subject"):
-        records_path = root / f"imports/{role}-records.jsonl"
-        sample_bindings[role] = adapt(runs[role][1], schedule, records_path)
+    runs = _adapt_worker_runs(
+        root,
+        selected,
+        profile,
+        image=image,
+        lock_digest=lock_digest,
+        dataset_digest=dataset["sha256"],
+        policy=policy,
+        schedule=schedule,
+    )
+    baseline = runs["baseline"]["manifest"]
     provenance = _compact_provenance_bytes(
         {
             "format": "invarlock/evaluator-provenance-v1",
@@ -973,25 +1006,21 @@ def complete(
             "source_commit": source_commit,
             "base_image_id": base_image_id,
             "corpus_profile": prepared_corpus_provenance,
-            "task_config": runs["baseline"][0]["task_config"],
-            "task_config_sha256": runs["baseline"][0]["task_config_sha256"],
-            "execution_config": runs["baseline"][0]["execution_config"],
-            "execution_config_sha256": runs["baseline"][0]["execution_config_sha256"],
-            "runs": {
-                role: {
-                    "manifest": runs[role][0],
-                    "sample_bindings": sample_bindings[role],
-                }
-                for role in ("baseline", "subject")
-            },
+            "task_config": baseline["task_config"],
+            "task_config_sha256": baseline["task_config_sha256"],
+            "execution_config": baseline["execution_config"],
+            "execution_config_sha256": baseline["execution_config_sha256"],
+            "runs": runs,
         }
     )
     (root / "inputs/evaluator-provenance.json").write_bytes(provenance)
+    provenance_digest = digest(provenance)
+    policy_digest = sha256_digest(policy)
     provider = HFTransformersProvider()
     sides: dict[str, Any] = {}
     anchors: dict[str, str] = {}
     expected_artifacts = model_artifacts(selected_models)
-    for role in ("baseline", "subject"):
+    for role in _ROLES:
         records_path = root / f"imports/{role}-records.jsonl"
         original = comparison[role]
         if (
@@ -1015,9 +1044,10 @@ def complete(
             ),
             checkpoint,
         )
-        if runs[role][0]["model_tree_sha256"] != settings.get("checkpoint_tree_sha256"):
+        manifest = runs[role]["manifest"]
+        if manifest["model_tree_sha256"] != settings.get("checkpoint_tree_sha256"):
             raise BridgeError(f"{role} run used a different authenticated checkpoint")
-        execution = runs[role][0]["execution_config"]
+        execution = manifest["execution_config"]
         if (
             settings.get("seed") != execution["seed"]
             or settings.get("batch_size") != execution["batch_size"]
@@ -1028,9 +1058,9 @@ def complete(
             )
         side = write_runtime_import_side(
             root / f"imports/{role}",
-            role=cast(Literal["baseline", "subject"], role),
+            role=role,
             schedule=schedule,
-            policy_digest=sha256_digest(policy),
+            policy_digest=policy_digest,
             artifact_identity=identity,
             records=load_external_scoring_records_jsonl(
                 records_path, schedule=schedule
@@ -1041,9 +1071,9 @@ def complete(
             backend=RuntimeBackendIdentity(
                 f"{selected}-hf",
                 EVALUATORS[selected]["version"],
-                digest(provenance),
+                provenance_digest,
                 None,
-                runs[role][0]["task_config_sha256"],
+                manifest["task_config_sha256"],
             ),
             capabilities=provider.capabilities(),
             execution_settings=RuntimeExecutionSettings(
