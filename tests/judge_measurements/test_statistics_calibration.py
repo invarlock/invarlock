@@ -26,10 +26,22 @@ def _module():
     return module
 
 
-def test_frozen_statistical_calibration_matches_implementation():
-    result = _module().calibrate()
-    assert result["passed"] is True
-    assert result == json.loads(FIXTURE.read_text(encoding="utf-8"))
+def test_calibration_rejects_too_few_trials_even_with_no_misses(monkeypatch):
+    module = _module()
+    monkeypatch.setattr(module, "EXPERIMENTS", 1)
+    monkeypatch.setattr(
+        module,
+        "_scenarios",
+        lambda: (module.Scenario("fixed", 1, Decimal(1), lambda rng: Decimal(1)),),
+    )
+
+    result = module.calibrate()
+
+    (scenario,) = result["scenarios"]
+    assert scenario["misses"] == scenario["formula_mismatches"] == 0
+    upper = Decimal(scenario["miss_rate_wilson_simultaneous_95"][1])
+    assert upper > Decimal(result["allocated_error_per_comparison"])
+    assert scenario["passed"] is result["passed"] is False
 
 
 def test_calibration_rejects_intervals_that_miss_the_mean_and_formula(monkeypatch):
@@ -104,6 +116,6 @@ def test_script_entry_point_checks_frozen_calibration(monkeypatch, capsys):
         runpy.run_path(str(SCRIPT), run_name="__main__")
 
     assert caught.value.code == 0
-    assert json.loads(capsys.readouterr().out) == json.loads(
-        FIXTURE.read_text(encoding="utf-8")
-    )
+    output = capsys.readouterr().out
+    assert output == FIXTURE.read_text(encoding="utf-8")
+    assert json.loads(output)["passed"] is True
