@@ -16,7 +16,6 @@ from invarlock.report_analysis import (
     Finding,
     concentration,
     rate_range,
-    repeatability,
     source_findings,
 )
 from invarlock.report_distributions import (
@@ -26,6 +25,12 @@ from invarlock.report_distributions import (
     percentages,
 )
 from invarlock.report_outputs import OutputDiff, repeated_changes
+from invarlock.report_ratings import (
+    JudgeConsistency,
+    case_scores,
+    consistency,
+    retained_scores,
+)
 from invarlock.report_resources import Resource
 
 # Bound static previews independently of the complete interactive population.
@@ -93,6 +98,7 @@ class CaseReview:
     reconciled: bool = False
     rating_summaries: tuple[str, ...] = ()
     rating_groups: tuple[Finding, ...] = ()
+    judge_consistency: JudgeConsistency | None = None
 
     @property
     def rating_summary(self) -> str:
@@ -559,7 +565,9 @@ def _rating_input(binding: dict[str, Any]) -> str:
     return result
 
 
-def _rating_changes(review: CaseReview, inputs: dict[str, str]) -> CaseReview:
+def _rating_changes(
+    review: CaseReview, inputs: dict[str, str], scores: dict[str, str]
+) -> CaseReview:
     """Describe case means, separately from the policy's unit-weighted result."""
 
     def label(kind: str, *, lower: bool) -> str:
@@ -571,6 +579,10 @@ def _rating_changes(review: CaseReview, inputs: dict[str, str]) -> CaseReview:
     examples: dict[str, str] = {}
     rows = {}
     for i, row in enumerate(review.population):
+        if row.key in scores:
+            row = row._replace(
+                detail=" · ".join(filter(None, (row.detail, scores[row.key])))
+            )
         if row.delta:
             direction = "lower" if row.delta < 0 else "higher"
             kind = inputs.get(row.key, _UNKNOWN)
@@ -652,19 +664,12 @@ def judge_review(
     outputs: dict[str, OutputDiff] | None = None,
     resources: tuple[Resource, ...] = (),
 ) -> tuple[CaseReview, tuple[str, ...]]:
-    from fractions import Fraction
-
     from invarlock.judge_measurements.analysis import decode_analysis_policy
     from invarlock.judge_measurements.contracts import JudgeMeasurementContractError
     from invarlock.judge_measurements.precision import plan_precision
 
     counts = analysis["counts"]
-    values: dict[tuple[str, str], list[Fraction]] = {}
-    for trial in trials:
-        if trial["status"] == "complete":
-            values.setdefault((trial["case_id"], trial["side"]), []).append(
-                Fraction(trial["parse"]["value"])
-            )
+    values, indexed = retained_scores(trials, counts["repetitions"])
 
     def mean(case: str, side: str) -> float | None:
         scores = values.get((case, side), [])
@@ -694,19 +699,25 @@ def judge_review(
                 item["case_id"] for item in assignments if units[item["unit_id"]] > 1
             ),
         )
-    trials_note, variable = repeatability(values, counts["repetitions"])
+    stats, variable = consistency(
+        values, metadata, counts["repetitions"], indexed=indexed
+    )
     inputs = {b["case_id"]: _rating_input(b) for b in plan.get("answer_bindings", ())}
     cases = review_cases(
         rows,
         metadata=metadata,
-        variable=variable,
+        variable=tuple(sorted(variable)),
         shared_units=shared,
-        notes=notes + trials_note,
+        notes=notes + stats.notes(),
         outputs={k: v for k, v in (outputs or {}).items() if inputs.get(k) == _ANSWER},
         resources=resources,
         unit="score points",
     )
-    cases = _rating_changes(cases, inputs)
+    cases = _rating_changes(
+        replace(cases, judge_consistency=stats),
+        inputs,
+        {key: case_scores(values, key) for key, slot in variable.items() if slot},
+    )
     advice = []
     if analysis["decision"] == "insufficient_evidence":
         incomplete = counts["expected_trials"] - counts["completed_trials"]

@@ -205,24 +205,14 @@ def test_selected_cases_follow_requested_order_within_each_metric():
         bind_report(view, "digest", ("a", "missing", "d"))
 
 
-def test_repeats_precision_and_common_sources_are_descriptive():
+def test_precision_and_common_sources_are_descriptive():
     from invarlock.report_analysis import (
         precision_hint,
         rate_range,
-        repeatability,
         source_findings,
     )
     from invarlock.report_insights import scored_case
 
-    values = {
-        ("a", "baseline"): [1, 2],
-        ("a", "subject"): [1, 1],
-        ("b", "baseline"): [1, 1],
-        ("b", "subject"): [1],
-    }
-    notes, ids = repeatability(values, 2)
-    assert "1 baseline and 0 candidate" in notes[0] and ids == ("a",)
-    assert repeatability(values, 1) == repeatability({}, 2) == ((), ())
     assert "400 pairs (300 more)" in precision_hint(100, 2, 1, minimum=10)
     assert "50,000" in precision_hint(100, 100, 0.1, minimum=10)
     assert not precision_hint(100, 1, 2, minimum=10)
