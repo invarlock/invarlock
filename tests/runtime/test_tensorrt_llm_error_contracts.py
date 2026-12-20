@@ -264,6 +264,30 @@ def test_proc_fact_reader_rejects_missing_oversized_and_non_ascii_files(
         execution._read_bounded_proc_text(non_ascii, label="process fact")  # noqa: SLF001
 
 
+def test_proc_read_failure_closes_the_open_descriptor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fact = tmp_path / "status"
+    fact.write_bytes(b"status")
+    opened = []
+
+    def fail_read(descriptor: int, _size: int) -> bytes:
+        opened.append(descriptor)
+        raise OSError("read interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(execution.os, "read", fail_read)
+        with pytest.raises(
+            execution.TensorRTLLMExecutionError, match="process fact cannot be read"
+        ) as caught:
+            execution._read_bounded_proc_text(fact, label="process fact")
+
+    assert isinstance(caught.value.__cause__, OSError)
+    (descriptor,) = opened
+    with pytest.raises(OSError):
+        os.fstat(descriptor)
+
+
 def test_process_status_and_vendor_interpreter_contracts_fail_closed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -297,6 +321,38 @@ def test_run_directory_rejects_use_after_cleanup() -> None:
         execution.TensorRTLLMExecutionError, match="directory is closed"
     ):
         run_directory.recheck()
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_run_directory_does_not_report_success_when_files_remain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, blocked: bool
+) -> None:
+    root = tmp_path.resolve() / "run"
+    root.mkdir()
+    monkeypatch.setattr(execution.tempfile, "mkdtemp", lambda **kwargs: str(root))
+    directory = execution._RunDirectory.create()
+    payload = root / "payload"
+    payload.write_bytes(b"pending")
+
+    def incomplete_removal(path: Path) -> None:
+        assert path == root
+        if blocked:
+            raise PermissionError("removal denied")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(execution.shutil, "rmtree", incomplete_removal)
+        with pytest.raises(
+            execution.TensorRTLLMExecutionError, match="directory cleanup failed"
+        ) as caught:
+            directory.close()
+
+    assert payload.read_bytes() == b"pending"
+    if blocked:
+        assert isinstance(caught.value.__cause__, PermissionError)
+    else:
+        assert "cleanup left files behind" in str(caught.value.__cause__)
+    with pytest.raises(OSError):
+        os.fstat(directory.descriptor)
 
 
 def test_finite_float_parser_rejects_nonfinite_values() -> None:
@@ -500,15 +556,20 @@ def test_immutable_boundary_and_run_directory_reject_changed_state(
     original = run_directory.path
     moved = original.with_name(original.name + "-moved")
     original.rename(moved)
-    original.mkdir()
     try:
         with pytest.raises(
-            execution.TensorRTLLMExecutionError,
-            match="runtime directory changed",
+            execution.TensorRTLLMExecutionError, match="directory became unavailable"
         ):
             run_directory.recheck()
+        original.mkdir()
+        try:
+            with pytest.raises(
+                execution.TensorRTLLMExecutionError, match="runtime directory changed"
+            ):
+                run_directory.recheck()
+        finally:
+            original.rmdir()
     finally:
-        original.rmdir()
         moved.rename(original)
         run_directory.close()
 
