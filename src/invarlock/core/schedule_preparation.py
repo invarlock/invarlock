@@ -232,17 +232,18 @@ def validate_local_dataset_preparation(
         isinstance(limit, bool) or not isinstance(limit, int) or limit != selected_count
     ):
         raise ValueError("run dataset preparation limit does not match the selection")
-    if id_field is None:
-        expected_ids = [f"record/{index:08d}" for index in range(selected_count)]
-        if [record.record_id for record in schedule.records] != expected_ids:
-            raise ValueError(
-                "run dataset preparation positional IDs do not match the schedule"
-            )
-    records_have_content = [
+    if id_field is None and any(
+        record.record_id != f"record/{index:08d}"
+        for index, record in enumerate(schedule.records)
+    ):
+        raise ValueError(
+            "run dataset preparation positional IDs do not match the schedule"
+        )
+    all_records_have_content = all(
         any(part.kind == "content" for part in record.input_parts)
         for record in schedule.records
-    ]
-    if has_content_mapping != all(records_have_content):
+    )
+    if has_content_mapping != all_records_have_content:
         raise ValueError(
             "run dataset preparation content mappings do not match the schedule"
         )
