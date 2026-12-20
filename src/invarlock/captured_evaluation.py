@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from invarlock.judge_measurements.workflow import JudgeWorkflowResult
 
 from invarlock import captured_evidence_publication
+from invarlock.captured_compatibility import needs_updated_verifier
 from invarlock.captured_contracts import read_file, sha
 from invarlock.captured_evidence_publication import (
     CapturedEvidenceError,
@@ -64,6 +65,7 @@ class CapturedEvaluationTransactionResult:
     metric_summaries: tuple[dict[str, Any], ...] = field(
         default=(), repr=False, compare=False
     )
+    needs_updated_verifier: bool = field(default=False, repr=False, compare=False)
 
     def as_json(self) -> str:
         return canonical_json_bytes(
@@ -377,6 +379,9 @@ def evaluate_captured_request(
     prepared = capture.preflight
     try:
         comparison = _score_plan(capture.plan)
+        upgrade = not unsigned and needs_updated_verifier(
+            capture.plan.baseline, capture.plan.subject, capture.plan.policy, comparison
+        )
     except (
         EvaluationRecordsError,
         ValueError,
@@ -418,6 +423,7 @@ def evaluate_captured_request(
         ),
         request_digest=request_digest,
         metric_summaries=metric_summaries(comparison),
+        needs_updated_verifier=upgrade,
     )
 
 

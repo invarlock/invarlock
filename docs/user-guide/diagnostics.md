@@ -310,7 +310,10 @@ For example, the mean of `[0.09999999999999999, 0.1, 0.1]` rounds to
 input. For closely spaced values this correction preserves means already
 in range. With both signs present, more accurate summation keeps small
 residuals such as the `1` in `[1e16, 1, -1e16]`. The mean is one third.
-The input digest is unchanged.
+Large arrays of mixed signs and signed rounding errors use block sums
+when the values can be split into exactly representable parts. A wider
+range can require a slower sum over the original values. The choice is
+automatic and leaves the input digest unchanged.
 
 For very large inputs the diagnostic scales the deviations before squaring
 them and restores the scale after division. For example, with
@@ -427,8 +430,9 @@ To measure cancellation, retain the norm of the weighted vector sum as well.
 The individual norms alone cannot recover it.
 
 If the product of a gate weight and a norm is too small to represent,
-the observer sums exact products before rounding the summary. This slower
-path keeps contributions that become measurable together.
+the observer adds the products as integers in a common unit and rounds
+each summary value once. This preserves contributions that become
+measurable together. Ordinary inputs use the faster array calculation.
 
 For output magnitudes, evaluate the rejected experts separately on the
 same hidden states. Pass their L2 norms before gating. Retained slots may

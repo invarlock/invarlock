@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from xml.etree import ElementTree
 
 import pytest
@@ -180,3 +181,20 @@ def test_cli_receipt_write_failure_stays_structured(tmp_path):
     )
     assert result.exit_code == 2 and json.loads(result.output)["kind"] == "evidence_set"
     assert output.read_text() == "preserve"
+
+
+def test_combined_report_preserves_captured_replay_advice(tmp_path, monkeypatch):
+    from invarlock.captured_compatibility import REPLAY_NOTICE
+    from invarlock.evidence_sets import reporting
+
+    root, _ = fixture(tmp_path)
+    render = reporting.captured_view
+
+    def with_advice(*args):
+        view = render(*args)
+        return replace(view, assurance=(*view.assurance, REPLAY_NOTICE))
+
+    monkeypatch.setattr(reporting, "captured_view", with_advice)
+    view, _, _ = reporting.build_evidence_set_view(root)
+    assert view.assurance.count(REPLAY_NOTICE) == 1
+    assert view.decision == "pass"

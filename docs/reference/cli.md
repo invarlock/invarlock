@@ -215,6 +215,13 @@ For a captured request, set `execution.mode: captured` in
   limits stay the same. Captured mode rejects runtime, container and
   scorer extension flags.
 
+After signed publication, `evaluate` warns if the published v0.17.6 verifier
+cannot replay an unpaired Unicode surrogate in a selected `json_fields`
+answer. With `--json`, the warning goes to stderr. The result on stdout
+and the exit status keep their usual meanings. The same guidance appears
+in the terminal, Markdown and HTML reports for that pack.
+See [verifier compatibility](evaluation-records.md#verifier-compatibility).
+
 For setup, run `evaluate` without a request and choose exactly one action.
 
 | Action | Purpose |

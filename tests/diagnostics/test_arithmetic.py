@@ -38,6 +38,19 @@ def test_rounding_mean_keeps_the_sign_after_cancellation():
         assert result["changed"] == 4 and result["max_abs_error"] == 0.5
 
 
+@pytest.mark.parametrize("residual", [2.0**-79, 2.0**-80])
+def test_rounding_mean_preserves_a_residual_in_the_last_block(residual):
+    # One residual fits the exact block reduction. The next is half a step
+    # smaller and requires summing the original values, including prior blocks.
+    half = np.full(16_384, 0.5)
+    values = np.concatenate([half, -half, [-0.25, residual]])
+    values[half.size] = -0.25  # Leave +0.25 for the last block to cancel.
+    with np.errstate(all="raise"):
+        for reference in (values, values[::-1]):
+            result = rounding_observation(reference, np.rint(reference))
+            assert result["mean_error"] == -residual / values.size
+
+
 @pytest.mark.parametrize("large", [2.0**500, np.finfo(float).max])
 def test_rounding_mean_retains_subnormal_residuals_and_finite_extremes(large):
     tiny = math.ulp(0.0)
@@ -48,6 +61,15 @@ def test_rounding_mean_retains_subnormal_residuals_and_finite_extremes(large):
     assert result["mean_error"] == tiny
     assert result["rmse"] == large * math.sqrt(4 / 5)
     assert same["mean_error"] == same["rmse"] == large
+
+
+@pytest.mark.parametrize("value", [2.0**100, 2.0**-1000])
+def test_large_rounding_inputs_outside_the_block_scale_range(value):
+    errors = np.tile([value, -value], 2048)
+    errors[-1] = -value / 2
+    with np.errstate(all="raise"):
+        result = rounding_observation(np.zeros_like(errors), errors)
+    assert result["mean_error"] == value / (2 * errors.size)
 
 
 def test_overflow_distinguishes_wrapping_adds_from_final_overflow():

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, cast
 from xml.etree.ElementTree import Element, SubElement, tostring
 
+from invarlock.captured_compatibility import REPLAY_NOTICE
 from invarlock.captured_contracts import read_file, secure_directory, sha
 from invarlock.captured_reporting import _load as captured_snapshot
 from invarlock.captured_reporting import _view as captured_view
@@ -167,6 +168,7 @@ def build_evidence_set_view(
             "Same complete baseline and candidate runs, original case set, and evaluated candidate identity.",
         ),
         ("Recipient acceptance", "Not performed by report."),
+        *((REPLAY_NOTICE,) if REPLAY_NOTICE in first.assurance else ()),
     )
     facts = {
         "decision": decision,

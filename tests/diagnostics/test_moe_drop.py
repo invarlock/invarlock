@@ -96,6 +96,26 @@ def test_weighted_drop_total_keeps_subnormal_contributions_from_separate_tokens(
     }
 
 
+@pytest.mark.parametrize("order", ["C", "F"])
+def test_smallest_gate_product_breaks_ties_before_each_summary_rounds(order):
+    tiny = math.ulp(0.0)
+    # The middle token and the total each exceed a rounding midpoint only by
+    # products of the smallest subnormals. Dividing the rounded total by three
+    # would incorrectly round the mean up as well.
+    gates = np.array([[1, 0.5, tiny], [1, 1, tiny], [1, 0.5, 0]], order=order)
+    norms = np.array([[1, 2.0**-53, tiny]] * 3, order=order)
+    with np.errstate(all="raise"):
+        result = moe_drop_observation(
+            gates, np.zeros_like(gates), expert_output_l2=norms
+        )
+    assert result["weighted_output_l2"] == {
+        "total": math.nextafter(3.0, math.inf),
+        "mean": 1.0,
+        "maximum": math.nextafter(1.0, math.inf),
+        "last": 1.0,
+    }
+
+
 def test_weighted_drop_underflow_does_not_hide_an_overflowing_total():
     upper = np.finfo(float).max
     # The small additions round away separately but add up to half a step.
