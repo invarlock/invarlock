@@ -262,11 +262,10 @@ def _validate_input_bindings(
         "baseline_runtime": f"runtime:{identities['baseline_runtime'].digest}",
         "subject_runtime": f"runtime:{identities['subject_runtime'].digest}",
     }
-    side_evidence = {
-        "baseline": baseline_evidence,
-        "subject": subject_evidence,
-    }
-    for side in ("baseline", "subject"):
+    for side, evidence in (
+        ("baseline", baseline_evidence),
+        ("subject", subject_evidence),
+    ):
         side_request = comparison.get(side)
         artifact_request = (
             side_request.get("artifact") if isinstance(side_request, Mapping) else None
@@ -275,7 +274,7 @@ def _validate_input_bindings(
             raise EvidencePackError(f"normalized request {side} artifact is invalid")
         expected_locators[side] = artifact_request.get("locator")
         try:
-            artifact = decode_artifact_identity(side_evidence[side].artifact_identity)
+            artifact = decode_artifact_identity(evidence.artifact_identity)
         except RuntimeProviderEvidenceError as exc:
             raise EvidencePackError(
                 f"{side} provider artifact identity is invalid: {exc}"
@@ -360,15 +359,6 @@ def publish_comparison_evidence(
     policy_payload = parse_json_object(policy_bytes, label="policy")
     comparison = normalized_request["comparison"]
     assert isinstance(comparison, Mapping)
-
-    def provider_name(side: str) -> str:
-        side_request = comparison[side]
-        assert isinstance(side_request, Mapping)
-        runtime = side_request["runtime"]
-        assert isinstance(runtime, Mapping)
-        value = runtime["provider"]
-        assert isinstance(value, str)
-        return value
 
     paired = derive_paired_records(
         schedule=schedule,
@@ -512,37 +502,33 @@ def publish_comparison_evidence(
         staging = stage.path
         for relative, payload in sorted(payload_files.items()):
             _write_new(staging / relative, payload)
-        _preflight_runtime_side(
-            staging,
-            side="baseline",
-            runtime_digest=normalize_digest(
-                baseline_runtime.digest, label="baseline runtime digest"
-            ),
-            provider_name=provider_name("baseline"),
-            schedule_sha256=schedule.schedule_sha256,
-            policy_digest=policy.digest,
-            payload_files=payload_files,
-        )
-        _preflight_runtime_side(
-            staging,
-            side="subject",
-            runtime_digest=normalize_digest(
-                subject_runtime.digest, label="subject runtime digest"
-            ),
-            provider_name=provider_name("subject"),
-            schedule_sha256=schedule.schedule_sha256,
-            policy_digest=policy.digest,
-            payload_files=payload_files,
-        )
-        _write_new(staging / "checksums.sha256", checksums)
-        _write_new(staging / "manifest.json", manifest_bytes)
-        _write_new(staging / integrity.MANIFEST_SIGNATURE_FILENAME, signature_bytes)
-        expected_files = {
-            **payload_files,
+        for side in ("baseline", "subject"):
+            runtime_digest = normalize_digest(
+                identities[f"{side}_runtime"].digest, label=f"{side} runtime digest"
+            )
+            side_request = comparison[side]
+            assert isinstance(side_request, Mapping)
+            runtime = side_request["runtime"]
+            assert isinstance(runtime, Mapping)
+            provider_name = runtime["provider"]
+            assert isinstance(provider_name, str)
+            _preflight_runtime_side(
+                staging,
+                side=side,
+                runtime_digest=runtime_digest,
+                provider_name=provider_name,
+                schedule_sha256=schedule.schedule_sha256,
+                policy_digest=policy.digest,
+                payload_files=payload_files,
+            )
+        control_files = {
             "checksums.sha256": checksums,
             "manifest.json": manifest_bytes,
             integrity.MANIFEST_SIGNATURE_FILENAME: signature_bytes,
         }
+        for relative, payload in control_files.items():
+            _write_new(staging / relative, payload)
+        expected_files = payload_files | control_files
         try:
             stage.require_exact_files(expected_files)
         except OSError as exc:
