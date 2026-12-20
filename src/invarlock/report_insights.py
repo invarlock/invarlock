@@ -664,9 +664,10 @@ def _consistency_review(
     inputs: dict[str, str],
     values: Values,
     variable: dict[str, int | None],
+    *,
+    higher: bool,
 ) -> CaseReview:
     """Link only complete, comparable cases to the observations they support."""
-    matches = set()
     different = set()
     rows = review.population
     complete = [row.key for row in rows if row.outcome != "Missing"]
@@ -695,11 +696,21 @@ def _consistency_review(
         )
         if note and keys
     )
-    return replace(
+    review = replace(
         review,
         judge_consistency=stats,
         consistency_groups=groups,
         notes=review.notes + stats.notes(),
+    )
+    # A judge can be consistent on each side yet score identical inputs differently.
+    details = (
+        variable.keys() | different if stats.first_disagreements is not None else set()
+    )
+    return _rating_changes(
+        review,
+        inputs,
+        {key: case_scores(values, key) for key in details},
+        higher=higher,
     )
 
 
@@ -766,11 +777,8 @@ def judge_review(
         resources=resources,
         unit="score points",
     )
-    cases = _rating_changes(
-        _consistency_review(cases, stats, inputs, values, variable),
-        inputs,
-        {key: case_scores(values, key) for key, slot in variable.items() if slot},
-        higher=policy["direction"] == "higher",
+    cases = _consistency_review(
+        cases, stats, inputs, values, variable, higher=policy["direction"] == "higher"
     )
     advice = []
     if analysis["decision"] == "insufficient_evidence":

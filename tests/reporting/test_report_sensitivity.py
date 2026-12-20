@@ -230,18 +230,22 @@ def test_replayed_report_separates_new_disagreements_from_decision_changes(tmp_p
     assert "**Next plan**" in report.text
 
 
-def test_equal_scores_on_identical_inputs_do_not_create_a_false_case_link():
+def _review(scores, **options):
     from invarlock.report_insights import judge_review
 
-    plan, policy, data, _ = _retained(lambda i, s: (1, 1))
+    plan, policy, data, _ = _retained(scores, **options)
     full = _analyze(plan, data, decode_analysis_policy(policy, plan=plan))
-    review, _ = judge_review(
+    return judge_review(
         plan,
         policy,
         full.to_dict(),
         data["trials"],
         {c["case_id"]: {} for c in plan["answer_bindings"]},
-    )
+    )[0]
+
+
+def test_equal_scores_on_identical_inputs_do_not_create_a_false_case_link():
+    review = _review(lambda i, s: (1, 1))
     assert not review.consistency_groups and not review.variable
     assert review.judge_consistency.same_inputs_with_different_scores == 0
     assert "Scores differed" not in " ".join(review.notes)
@@ -256,23 +260,26 @@ def test_equal_scores_on_identical_inputs_do_not_create_a_false_case_link():
     ],
 )
 def test_report_distinguishes_checks_that_change(values, changed):
-    from invarlock.report_insights import judge_review
-
     same = changed == "candidate bound"
-    plan, policy, data, _ = _retained(
+    review = _review(
         lambda i, side: values if same or side == "subject" else (0, 0, 0),
         **({"allowed_degradation": "1", "subject_bound": "0.5"} if same else {}),
-    )
-    full = _analyze(plan, data, decode_analysis_policy(policy, plan=plan))
-    review, _ = judge_review(
-        plan,
-        policy,
-        full.to_dict(),
-        data["trials"],
-        {c["case_id"]: {} for c in plan["answer_bindings"]},
     )
     text = " ".join(review.notes)
     assert f"changed the result for {changed}" in text
     assert "Review the variable scores" in text
     assert "No check changed" not in text
     assert "keep 3 ratings" not in text
+
+
+def test_identical_inputs_can_disagree_across_internally_stable_sides():
+    review = _review(lambda i, side: (1, 1) if side == "baseline" else (0, 0))
+    summary = review.judge_consistency
+    assert summary.varied_cases == 0
+    assert summary.same_inputs_with_different_scores == 16
+    assert "Review the different scores on matching inputs" in summary.next_plan()
+    assert "Agreement here" not in summary.next_plan()
+    assert "Baseline scores 1, 1 · Candidate scores 0, 0" in review.cases[0].detail
+    assert not review.variable
+    assert len(review.consistency_groups) == 1
+    assert len(review.consistency_groups[0].members) == 16

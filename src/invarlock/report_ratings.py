@@ -116,6 +116,8 @@ class JudgeConsistency:
             return f"For a similar consistency audit, keep {self.repetitions} ratings per answer on a sample chosen in advance."
         if self.varied_cases:
             return "Review the cases where scores varied. Prioritize more independent units for tighter bounds."
+        if self.same_inputs_with_different_scores:
+            return "Review the different scores on matching inputs before collecting more cases."
         return "Prioritize more independent units for tighter bounds. Agreement here does not guarantee future agreement."
 
     def notes(self) -> tuple[str, ...]:
@@ -136,7 +138,7 @@ class JudgeConsistency:
             excluded = f" {self.excluded_cases:,} incomplete {unit} excluded."
         if not self.baseline or not self.candidate:
             return (
-                "Repeatability · One rating per answer on each side. Within-answer consistency is unknown."
+                "Repeatability · One rating per answer on each side. Within-answer consistency is unknown for each side."
                 + excluded,
             )
         n, total = self.complete_cases, self.baseline.total_pairs

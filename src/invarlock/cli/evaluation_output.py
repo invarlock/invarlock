@@ -27,7 +27,7 @@ def _print_judge_schedule(
     unit = "rating" if ratings == 1 else "ratings"
     console.print(f"Scheduled · {ratings} {unit} per answer on each side.")
     console.print(
-        "One rating cannot show variation for the same answer. That takes at least 2."
+        "One rating cannot show variation within a side. That takes at least 2."
         if ratings == 1
         else "Two or more ratings can reveal variation for the same answer."
     )
