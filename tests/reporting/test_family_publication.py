@@ -40,11 +40,12 @@ def _outputs(tmp_path: Path) -> dict[str, Path]:
         "html": tmp_path / "report.html",
         "markdown": tmp_path / "report.md",
         "junit": tmp_path / "report.xml",
+        "insights": tmp_path / "insights.json",
     }
 
 
 @pytest.mark.parametrize(
-    "mode", ["terminal", "json", "html", "markdown", "junit", "all"]
+    "mode", ["terminal", "json", "html", "markdown", "junit", "insights", "all"]
 )
 def test_family_cli_renders_only_requested_files(
     report_family, tmp_path, monkeypatch, mode
@@ -78,6 +79,10 @@ def test_family_cli_renders_only_requested_files(
             assert destination.read_bytes()
     if "junit" in selected:
         assert fromstring(outputs["junit"].read_bytes()).tag == "testsuite"
+    if "insights" in selected:
+        data = json.loads(outputs["insights"].read_bytes())
+        assert data["metrics"]
+        assert data["exploratory"] is True
     if mode == "terminal":
         assert result.stdout.strip()
     else:
@@ -97,7 +102,26 @@ def test_family_cli_renders_only_requested_files(
     assert _bytes(root) == before
 
 
-@pytest.mark.parametrize("failed_output", ["html", "markdown", "junit"])
+def test_malformed_insights_stop_publication_before_first_write(
+    report_family, tmp_path, monkeypatch
+):
+    root, *_ = report_family
+    outputs = _outputs(tmp_path)
+    monkeypatch.setattr("invarlock.report_data.export_insights", lambda view: "text")
+
+    with pytest.raises(
+        engine.EvidenceReportError, match="renderer for insights did not return bytes"
+    ) as caught:
+        engine.render_evidence(
+            root, html_path=outputs["html"], insights_path=outputs["insights"]
+        )
+
+    assert caught.value.failed_output is None
+    assert caught.value.written_outputs == {}
+    assert not any(path.exists() for path in outputs.values())
+
+
+@pytest.mark.parametrize("failed_output", ["html", "markdown", "junit", "insights"])
 @pytest.mark.parametrize("consumer", ["api", "cli_json", "cli_terminal"])
 def test_family_partial_write_preserves_completed_outputs_and_contract(
     report_family, tmp_path, monkeypatch, failed_output, consumer

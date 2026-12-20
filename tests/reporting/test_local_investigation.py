@@ -176,6 +176,35 @@ def test_full_population_survives_large_index_selection():
     )
 
 
+def test_selected_cases_follow_requested_order_within_each_metric():
+    from invarlock.report_data import bind_report, selected_cases
+    from invarlock.report_insights import review_cases, scored_case
+    from invarlock.report_presentation import MetricView, ReportView
+
+    def metric(name, keys):
+        rows = [scored_case(key, 1, 1, True) for key in keys]
+        return MetricView(
+            name, "overall", "pass", "1", "1", "0", "3", "", cases=review_cases(rows)
+        )
+
+    metrics = (
+        MetricView("Summary", "overall", "pass", "1", "1", "0", "8", ""),
+        metric("Alpha", ["a", "b", "shared"]),
+        metric("Unrelated", ["x", "y", "z"]),
+        metric("Beta", ["c", "d", "shared"]),
+    )
+    view = ReportView("T", "F", "pass", "", metrics, ())
+    bound = bind_report(view, "digest", ("d", "shared", "a"))
+    assert [(name, row.key) for name, row in selected_cases(bound)] == [
+        ("Alpha", "shared"),
+        ("Alpha", "a"),
+        ("Beta", "d"),
+        ("Beta", "shared"),
+    ]
+    with pytest.raises(ValueError, match="unavailable"):
+        bind_report(view, "digest", ("a", "missing", "d"))
+
+
 def test_repeats_precision_and_common_sources_are_descriptive():
     from invarlock.report_analysis import (
         precision_hint,

@@ -42,7 +42,7 @@ from invarlock.paired_exact_match import (
     paired_exact_match_statistics,
 )
 from invarlock.public_contracts import load_evidence_pack_schema
-from invarlock.report_data import bind_report, export_insights
+from invarlock.report_data import bind_report
 from invarlock.report_presentation import (
     CheckView,
     IntervalView,
@@ -60,9 +60,12 @@ from invarlock.report_presentation import (
 )
 from invarlock.report_publication import (
     ReportPublicationError,
-    publish_report_outputs,
+    _publish_report_view,
+    _requested_report_outputs,
     validate_report_destinations,
 )
+
+_REPORT_FORMAT = "invarlock/evidence-report-v2"
 
 _MAX_MANIFEST_BYTES = 256 * 1024
 _MAX_REPORT_BYTES = 64 * 1024 * 1024
@@ -87,6 +90,37 @@ class EvidenceReportError(ValueError):
             dict(payload.get("written_outputs", {})) if payload else {}
         )
         self.failed_output = payload.get("failed_output") if payload else None
+
+    @classmethod
+    def _from_render_failure(
+        cls,
+        cause: Exception,
+        *,
+        format_version: str,
+        kind: str,
+        requested: dict[str, str],
+        manifest_digest: str | None = None,
+    ) -> EvidenceReportError:
+        """Report partial writes only when the publisher reached the write step."""
+        publication = cause if isinstance(cause, ReportPublicationError) else None
+        outputs = {
+            "requested_outputs": requested,
+            "written_outputs": dict(publication.written_outputs) if publication else {},
+            "failed_output": publication.failed_output if publication else None,
+        }
+        payload: dict[str, Any] = {
+            "format_version": format_version,
+            "kind": kind,
+            "ok": False,
+        }
+        errors = [str(cause)[:1024]]
+        if format_version == _REPORT_FORMAT:
+            payload.update(
+                pack_manifest_digest=manifest_digest, **outputs, errors=errors
+            )
+        else:
+            payload.update(errors=errors, **outputs)
+        return cls(str(cause), payload=payload)
 
 
 @dataclass(frozen=True)
@@ -113,7 +147,7 @@ class EvidenceReportV2:
     def as_json(self) -> str:
         return canonical_json_bytes(
             {
-                "format_version": "invarlock/evidence-report-v2",
+                "format_version": _REPORT_FORMAT,
                 "kind": self.kind,
                 "ok": not self.errors,
                 "pack_manifest_digest": self.pack_manifest_digest,
@@ -1638,6 +1672,30 @@ def _render_native_evidence(evidence_path: Path) -> tuple[ReportView, str]:
     return view, "sha256:" + manifest_entry.sha256
 
 
+def _render_junit(view: ReportView) -> bytes:
+    suite = Element(
+        "testsuite",
+        name="InvarLock recorded policy checks",
+        tests=str(len(view.metrics)),
+        failures=str(sum(m.decision in {"fail", "regression"} for m in view.metrics)),
+        errors=str(sum(m.decision == "insufficient_evidence" for m in view.metrics)),
+    )
+    for metric in view.metrics:
+        case = SubElement(
+            suite,
+            "testcase",
+            name=xml_text(metric.name),
+            classname=xml_text(metric.scope),
+        )
+        if metric.decision != "pass":
+            SubElement(
+                case,
+                "error" if metric.decision == "insufficient_evidence" else "failure",
+                message=xml_text(metric.explanation),
+            )
+    return cast(bytes, tostring(suite, encoding="utf-8", xml_declaration=True))
+
+
 def render_evidence(
     evidence_path: Path,
     *,
@@ -1696,26 +1754,11 @@ def render_evidence(
         raise EvidenceReportError(
             f"evidence manifest schema failed: {exc}", exit_code=exc.exit_code
         ) from exc
-    requested = {
-        name: str(path)
-        for name, path in (
-            ("html", html_path),
-            ("markdown", markdown_path),
-            ("junit", junit_path),
-            ("insights", insights_path),
-        )
-        if path is not None
-    }
-    payload: dict[str, Any] = {
-        "format_version": "invarlock/evidence-report-v2",
-        "kind": "captured" if captured else "runtime",
-        "ok": False,
-        "pack_manifest_digest": None,
-        "requested_outputs": requested,
-        "written_outputs": {},
-        "failed_output": None,
-        "errors": [],
-    }
+    requested = _requested_report_outputs(
+        html=html_path, markdown=markdown_path, junit=junit_path, insights=insights_path
+    )
+    kind = "captured" if captured else "runtime"
+    bound_digest = None
     try:
         validate_report_destinations(requested, evidence=evidence)
         if captured:
@@ -1725,64 +1768,31 @@ def render_evidence(
         else:
             view, manifest_digest = _render_native_evidence(evidence)
         view = bind_report(view, manifest_digest, case_ids)
-        payload["pack_manifest_digest"] = manifest_digest
+        bound_digest = manifest_digest
         text = render_report_markdown(view, include_details=explain)
-
-        def render_junit() -> bytes:
-            suite = Element(
-                "testsuite",
-                name="InvarLock recorded policy checks",
-                tests=str(len(view.metrics)),
-                failures=str(
-                    sum(m.decision in {"fail", "regression"} for m in view.metrics)
-                ),
-                errors=str(
-                    sum(m.decision == "insufficient_evidence" for m in view.metrics)
-                ),
-            )
-            for metric in view.metrics:
-                case = SubElement(
-                    suite,
-                    "testcase",
-                    name=xml_text(metric.name),
-                    classname=xml_text(metric.scope),
-                )
-                if metric.decision != "pass":
-                    SubElement(
-                        case,
-                        "error"
-                        if metric.decision == "insufficient_evidence"
-                        else "failure",
-                        message=xml_text(metric.explanation),
-                    )
-            return cast(bytes, tostring(suite, encoding="utf-8", xml_declaration=True))
-
-        payload["written_outputs"] = publish_report_outputs(
+        written = _publish_report_view(
             requested,
-            {
-                "html": lambda: render_report_html(view).encode("utf-8"),
-                "markdown": lambda: text.encode("utf-8"),
-                "junit": render_junit,
-                "insights": lambda: export_insights(view),
-            },
             evidence=evidence,
+            view=view,
+            text=text,
+            html=render_report_html,
+            junit=lambda: _render_junit(view),
         )
-        payload["failed_output"] = None
-    except ReportPublicationError as exc:
-        payload["written_outputs"] = dict(exc.written_outputs)
-        payload["failed_output"] = exc.failed_output
-        payload["errors"] = [str(exc)[:1024]]
-        raise EvidenceReportError(str(exc), payload=payload) from exc
     except (OSError, ValueError, RuntimeError) as exc:
-        payload["errors"] = [str(exc)[:1024]]
-        raise EvidenceReportError(str(exc), payload=payload) from exc
+        raise EvidenceReportError._from_render_failure(
+            exc,
+            format_version=_REPORT_FORMAT,
+            kind=kind,
+            requested=requested,
+            manifest_digest=bound_digest,
+        ) from exc
     return EvidenceReportV2(
         text=text,
         _terminal_view=view,
-        kind=payload["kind"],
+        kind=kind,
         pack_manifest_digest=manifest_digest,
         requested_outputs=requested,
-        written_outputs=dict(payload["written_outputs"]),
+        written_outputs=written,
     )
 
 

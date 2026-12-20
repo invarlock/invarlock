@@ -20,7 +20,7 @@ from invarlock.record_reporting import (
     _configuration_preview,
     _short_context,
 )
-from invarlock.report_data import bind_report, export_insights
+from invarlock.report_data import bind_report
 from invarlock.report_presentation import (
     CheckView,
     IntervalView,
@@ -34,10 +34,12 @@ from invarlock.report_presentation import (
     xml_text,
 )
 from invarlock.report_publication import (
-    ReportPublicationError,
-    publish_report_outputs,
+    _publish_report_view,
+    _requested_report_outputs,
     validate_report_destinations,
 )
+
+_REPORT_FORMAT = "invarlock/judge-evidence-report-v1"
 
 CASE_DETAIL_LIMIT = 50
 TEXT_DETAIL_LIMIT = 2000
@@ -55,7 +57,7 @@ class JudgeEvidenceReport(EvidenceReportV2):
     def as_json(self) -> str:
         return canonical_payload(
             {
-                "format_version": "invarlock/judge-evidence-report-v1",
+                "format_version": _REPORT_FORMAT,
                 "kind": "judge",
                 "ok": not self.errors,
                 "evidence_digest": self.pack_manifest_digest,
@@ -1111,6 +1113,47 @@ def _view(
     return view, facts
 
 
+def _render_junit(view: ReportView, *, required: bool) -> bytes:
+    suite = Element(
+        "testsuite",
+        name="InvarLock bounded judge policy",
+        tests="1",
+        failures=str(int(required and view.decision == "regression")),
+        errors=str(int(required and view.decision == "insufficient_evidence")),
+        skipped=str(int(not required)),
+    )
+    properties = SubElement(suite, "properties")
+    SubElement(
+        properties,
+        "property",
+        name="decision_role",
+        value="required" if required else "advisory",
+    )
+    SubElement(properties, "property", name="policy_decision", value=view.decision)
+    case = SubElement(
+        suite,
+        "testcase",
+        name=xml_text(view.metrics[0].name),
+        classname="bounded-judge-fixed-benchmark-v1",
+    )
+    if not required:
+        SubElement(
+            case,
+            "skipped",
+            message=f"Advisory metric: {view.decision}; required decisions are not gated.",
+        )
+    elif view.decision != "pass":
+        SubElement(
+            case,
+            "failure" if view.decision == "regression" else "error",
+            message=xml_text(view.metrics[0].explanation),
+        )
+    SubElement(
+        case, "system-out"
+    ).text = "Offline replay completed. Recipient signer authorization and acceptance were not performed."
+    return cast(bytes, tostring(suite, encoding="utf-8", xml_declaration=True))
+
+
 def render_judge_evidence(
     evidence: Path,
     *,
@@ -1123,110 +1166,38 @@ def render_judge_evidence(
 ) -> JudgeEvidenceReport:
     from invarlock.judge_measurements.evidence import object_sha256
 
-    requested = {
-        name: str(path)
-        for name, path in (
-            ("html", html_path),
-            ("markdown", markdown_path),
-            ("junit", junit_path),
-            ("insights", insights_path),
-        )
-        if path is not None
-    }
-    written: dict[str, str] = {}
-    failed: str | None = None
+    requested = _requested_report_outputs(
+        html=html_path, markdown=markdown_path, junit=junit_path, insights=insights_path
+    )
     try:
         validate_report_destinations(requested, evidence=evidence)
         publication, artifacts = _snapshot(evidence)
         view, facts = _view(publication, artifacts, case_ids=case_ids)
-        view = bind_report(view, object_sha256(publication.envelope), case_ids)
+        digest = object_sha256(publication.envelope)
+        view = bind_report(view, digest, case_ids)
         text = render_markdown(view, include_details=explain)
         required = facts["assurance"]["decision_role"] == "required"
-
-        def render_junit() -> bytes:
-            suite = Element(
-                "testsuite",
-                name="InvarLock bounded judge policy",
-                tests="1",
-                failures=str(int(required and view.decision == "regression")),
-                errors=str(int(required and view.decision == "insufficient_evidence")),
-                skipped=str(int(not required)),
-            )
-            properties = SubElement(suite, "properties")
-            SubElement(
-                properties,
-                "property",
-                name="decision_role",
-                value="required" if required else "advisory",
-            )
-            SubElement(
-                properties, "property", name="policy_decision", value=view.decision
-            )
-            case = SubElement(
-                suite,
-                "testcase",
-                name=xml_text(view.metrics[0].name),
-                classname="bounded-judge-fixed-benchmark-v1",
-            )
-            if not required:
-                SubElement(
-                    case,
-                    "skipped",
-                    message=f"Advisory metric: {view.decision}; required decisions are not gated.",
-                )
-            elif view.decision != "pass":
-                SubElement(
-                    case,
-                    "failure" if view.decision == "regression" else "error",
-                    message=xml_text(view.metrics[0].explanation),
-                )
-            SubElement(
-                case, "system-out"
-            ).text = "Offline replay completed. Recipient signer authorization and acceptance were not performed."
-            return cast(bytes, tostring(suite, encoding="utf-8", xml_declaration=True))
-
-        written.update(
-            publish_report_outputs(
-                requested,
-                {
-                    "html": lambda: render_html(view).encode(),
-                    "markdown": lambda: text.encode(),
-                    "junit": render_junit,
-                    "insights": lambda: export_insights(view),
-                },
-                evidence=evidence,
-            )
+        written = _publish_report_view(
+            requested,
+            evidence=evidence,
+            view=view,
+            text=text,
+            html=render_html,
+            junit=lambda: _render_junit(view, required=required),
         )
         return JudgeEvidenceReport(
             text=text,
             _terminal_view=view,
             kind="judge",
-            pack_manifest_digest=object_sha256(publication.envelope),
+            pack_manifest_digest=digest,
             requested_outputs=requested,
             written_outputs=written,
             facts=facts,
         )
-    except ReportPublicationError as exc:
-        written.update(exc.written_outputs)
-        failed = exc.failed_output
-        payload = {
-            "format_version": "invarlock/judge-evidence-report-v1",
-            "kind": "judge",
-            "ok": False,
-            "errors": [str(exc)[:1024]],
-            "requested_outputs": requested,
-            "written_outputs": written,
-            "failed_output": failed,
-        }
-        raise EvidenceReportError(str(exc), payload=payload) from exc
     except (OSError, ValueError, RuntimeError) as exc:
-        payload = {
-            "format_version": "invarlock/judge-evidence-report-v1",
-            "kind": "judge",
-            "ok": False,
-            "errors": [str(exc)[:1024]],
-            "requested_outputs": requested,
-            "written_outputs": written,
-            "failed_output": failed,
-        }
-        raise EvidenceReportError(str(exc), payload=payload) from exc
+        raise EvidenceReportError._from_render_failure(
+            exc,
+            format_version=_REPORT_FORMAT,
+            kind="judge",
+            requested=requested,
+        ) from exc

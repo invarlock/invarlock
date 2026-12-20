@@ -29,7 +29,7 @@ from invarlock.evidence_sets.verification import (
 )
 from invarlock.judge_measurements.reporting import _snapshot as judge_snapshot
 from invarlock.judge_measurements.reporting import _view as judge_view
-from invarlock.report_data import bind_report, export_insights
+from invarlock.report_data import bind_report
 from invarlock.report_presentation import (
     ReportView,
     decision_label,
@@ -38,10 +38,12 @@ from invarlock.report_presentation import (
     xml_text,
 )
 from invarlock.report_publication import (
-    ReportPublicationError,
-    publish_report_outputs,
+    _publish_report_view,
+    _requested_report_outputs,
     validate_report_destinations,
 )
+
+_REPORT_FORMAT = "invarlock/evidence-set-report-v1"
 
 
 @dataclass(frozen=True)
@@ -51,7 +53,7 @@ class EvidenceSetReport(EvidenceReportV2):
     def as_json(self) -> str:
         return canonical_json_bytes(
             {
-                "format_version": "invarlock/evidence-set-report-v1",
+                "format_version": _REPORT_FORMAT,
                 "kind": "evidence_set",
                 "ok": not self.errors,
                 "index_sha256": self.pack_manifest_digest,
@@ -258,6 +260,33 @@ def build_evidence_set_view(
     return view, facts, sha(raw)
 
 
+def _render_junit(view: ReportView) -> bytes:
+    suite = Element(
+        "testsuite",
+        name="InvarLock combined component policy",
+        tests=str(len(view.metrics)),
+        failures=str(sum(m.decision == "regression" for m in view.metrics)),
+        errors=str(sum(m.decision == "insufficient_evidence" for m in view.metrics)),
+    )
+    for metric in view.metrics:
+        case = SubElement(
+            suite,
+            "testcase",
+            name=xml_text(metric.name),
+            classname="same-answer-component-conjunction-v1",
+        )
+        if metric.decision != "pass":
+            SubElement(
+                case,
+                "failure" if metric.decision == "regression" else "error",
+                message=xml_text(metric.explanation),
+            )
+        SubElement(
+            case, "system-out"
+        ).text = "Component policy result only; recipient acceptance not performed. No joint confidence guarantee."
+    return cast(bytes, tostring(suite, encoding="utf-8", xml_declaration=True))
+
+
 def render_evidence_set(
     evidence: Path,
     *,
@@ -268,63 +297,21 @@ def render_evidence_set(
     explain: bool = False,
     case_ids: tuple[str, ...] = (),
 ) -> EvidenceSetReport:
-    requested = {
-        name: str(path)
-        for name, path in (
-            ("html", html_path),
-            ("markdown", markdown_path),
-            ("junit", junit_path),
-            ("insights", insights_path),
-        )
-        if path is not None
-    }
-    written: dict[str, str] = {}
-    failed = None
+    requested = _requested_report_outputs(
+        html=html_path, markdown=markdown_path, junit=junit_path, insights=insights_path
+    )
     try:
         validate_report_destinations(requested, evidence=evidence)
         view, facts, digest = build_evidence_set_view(evidence, case_ids=case_ids)
         view = bind_report(view, digest, case_ids)
         text = render_markdown(view, include_details=explain)
-
-        def render_junit() -> bytes:
-            suite = Element(
-                "testsuite",
-                name="InvarLock combined component policy",
-                tests=str(len(view.metrics)),
-                failures=str(sum(m.decision == "regression" for m in view.metrics)),
-                errors=str(
-                    sum(m.decision == "insufficient_evidence" for m in view.metrics)
-                ),
-            )
-            for metric in view.metrics:
-                case = SubElement(
-                    suite,
-                    "testcase",
-                    name=xml_text(metric.name),
-                    classname="same-answer-component-conjunction-v1",
-                )
-                if metric.decision != "pass":
-                    SubElement(
-                        case,
-                        "failure" if metric.decision == "regression" else "error",
-                        message=xml_text(metric.explanation),
-                    )
-                SubElement(
-                    case, "system-out"
-                ).text = "Component policy result only; recipient acceptance not performed. No joint confidence guarantee."
-            return cast(bytes, tostring(suite, encoding="utf-8", xml_declaration=True))
-
-        written.update(
-            publish_report_outputs(
-                requested,
-                {
-                    "html": lambda: render_html(view).encode(),
-                    "markdown": lambda: text.encode(),
-                    "junit": render_junit,
-                    "insights": lambda: export_insights(view),
-                },
-                evidence=evidence,
-            )
+        written = _publish_report_view(
+            requested,
+            evidence=evidence,
+            view=view,
+            text=text,
+            html=render_html,
+            junit=lambda: _render_junit(view),
         )
         return EvidenceSetReport(
             text=text,
@@ -335,31 +322,10 @@ def render_evidence_set(
             written_outputs=written,
             facts=facts,
         )
-    except ReportPublicationError as exc:
-        written.update(exc.written_outputs)
-        failed = exc.failed_output
-        raise EvidenceReportError(
-            str(exc),
-            payload={
-                "format_version": "invarlock/evidence-set-report-v1",
-                "kind": "evidence_set",
-                "ok": False,
-                "errors": [str(exc)[:1024]],
-                "requested_outputs": requested,
-                "written_outputs": written,
-                "failed_output": failed,
-            },
-        ) from exc
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        raise EvidenceReportError(
-            str(exc),
-            payload={
-                "format_version": "invarlock/evidence-set-report-v1",
-                "kind": "evidence_set",
-                "ok": False,
-                "errors": [str(exc)[:1024]],
-                "requested_outputs": requested,
-                "written_outputs": written,
-                "failed_output": failed,
-            },
+        raise EvidenceReportError._from_render_failure(
+            exc,
+            format_version=_REPORT_FORMAT,
+            kind="evidence_set",
+            requested=requested,
         ) from exc

@@ -20,8 +20,15 @@ def bind_report(
     if len(requested) > 50 or len(requested) != len(set(requested)):
         raise ValueError("Choose up to 50 unique --case-id values")
     if requested:
-        found = {r.key for m in view.metrics if m.cases for r in m.cases.population}
-        if not set(requested) <= found:
+        # The same ID can appear in several metrics, or in only one slice.
+        # Keep just the requested IDs we have yet to find.
+        missing = set(requested)
+        for metric in view.metrics:
+            if metric.cases:
+                missing.difference_update(row.key for row in metric.cases.population)
+                if not missing:
+                    break
+        if missing:
             raise ValueError(
                 "Requested case IDs are unavailable in the retained results"
             )
@@ -31,13 +38,18 @@ def bind_report(
 def selected_cases(view: ReportView) -> list[tuple[str, Case]]:
     if not view.selected_ids:
         return []
+    wanted = set(view.selected_ids)
     result: list[tuple[str, Case]] = []
     for metric in view.metrics:
         if metric.cases:
-            by_id = {r.key: r for r in metric.cases.population}
-            result.extend(
-                (metric.display_name, by_id[k]) for k in view.selected_ids if k in by_id
-            )
+            by_id = {
+                row.key: row for row in metric.cases.population if row.key in wanted
+            }
+            if by_id:
+                label = metric.display_name
+                result.extend(
+                    (label, by_id[key]) for key in view.selected_ids if key in by_id
+                )
     return result
 
 

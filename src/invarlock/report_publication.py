@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from invarlock.report_presentation import ReportView
 
 
 class ReportPublicationError(ValueError):
@@ -19,6 +23,26 @@ class ReportPublicationError(ValueError):
         super().__init__(message)
         self.failed_output = failed_output
         self.written_outputs = dict(written_outputs or {})
+
+
+def _requested_report_outputs(
+    *,
+    html: Path | None,
+    markdown: Path | None,
+    junit: Path | None,
+    insights: Path | None,
+) -> dict[str, str]:
+    """Keep caller spellings in the order outputs are published."""
+    return {
+        name: str(path)
+        for name, path in (
+            ("html", html),
+            ("markdown", markdown),
+            ("junit", junit),
+            ("insights", insights),
+        )
+        if path is not None
+    }
 
 
 def validate_report_destinations(
@@ -96,6 +120,30 @@ def publish_report_outputs(
         # using the normalized path above for safety checks and I/O.
         written[name] = str(requested[name])
     return written
+
+
+def _publish_report_view(
+    requested: Mapping[str, str],
+    *,
+    evidence: Path,
+    view: ReportView,
+    text: str,
+    html: Callable[[ReportView], str],
+    junit: Callable[[], bytes],
+) -> dict[str, str]:
+    """Render only requested formats, using one bound view for all of them."""
+    from invarlock.report_data import export_insights
+
+    return publish_report_outputs(
+        requested,
+        {
+            "html": lambda: html(view).encode("utf-8"),
+            "markdown": lambda: text.encode("utf-8"),
+            "junit": junit,
+            "insights": lambda: export_insights(view),
+        },
+        evidence=evidence,
+    )
 
 
 __all__ = [
