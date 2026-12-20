@@ -134,6 +134,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reduce time and memory use for comparisons with overlapping slices.
   Metrics in each slice share the paired records and compute the bootstrap
   seed only when needed. The full policy still counts toward the work budget.
+- Align documentation titles with navigation and give each page type a
+  consistent opening. The assurance notes walk through a verified rejection
+  and explain how to check pairing, uncertainty and the limits of a decision.
 
 ## [0.17.6] - 2026-12-13
 

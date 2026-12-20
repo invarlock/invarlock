@@ -1,4 +1,15 @@
-# Evaluation lifecycle and failure boundaries
+# Evaluation lifecycle and failures<span id="evaluation-lifecycle-and-failure-boundaries"></span>
+
+> **Reference**
+>
+> **Surface:** What each transaction reads, writes and leaves behind on
+> failure.
+>
+> **Stability:** The documented behavior of `evaluate`, `verify` and `report`
+> is public.
+>
+> **Use this page when:** Finding where a run stopped, checking which files to
+> expect or planning a retry.
 
 The evaluate, verify, and report transactions have deliberately separate read
 and write boundaries. The stages below describe native exact-match/NLL and deterministic-extension
@@ -9,14 +20,6 @@ including a private resumable workspace.
 use the same transactions
 with paired runs, a captured directory pack, and independent run/request pins
 in place of native provider, schedule, and runtime bindings.
-
-> **Reference**
->
-> **Surface:** Transaction stages, write boundaries, failure classification, and outputs
->
-> **Stability:** Behavioral contract for public evaluate, verify, and report transactions
->
-> **Use this page when:** Diagnosing where a transaction stopped, designing retries, or determining which output may exist after failure
 
 ```text
 request parsed

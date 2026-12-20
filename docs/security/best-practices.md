@@ -1,26 +1,21 @@
 # Security practices
 
-These practices preserve the trust separation described in the
-[Trust model](trust-model.md). They supplement rather than replace host,
-container, key-management, and model-safety controls.
-
 > **Security guidance**
 >
-> **In plain language:** Keep signing authority, fixed inputs, and
-> acceptance expectations explicit so teams can detect incorrect handoffs,
-> unintended inputs and tampering before relying on a result.
+> **In plain language:** Keep signing keys separate and check the evidence
+> against expectations you obtained independently.
 >
-> **Objective:** Operate evidence production and verification while
-> preserving key separation, immutable inputs, independent anchors, and
-> fail-closed handling.
+> **Objective:** Preserve the original inputs and stop when a required check
+> fails.
 >
-> **Assets or boundary:** Evidence signer and verifier keys, artifact and runtime
-> identities, schedules, policies, evidence bundles, receipts, and the host
-> controls outside InvarLock's evidence contract.
+> **Assets or boundary:** Signing keys, artifact and runtime identities,
+> schedules, policies, evidence and receipts.
 >
-> **Use this page when:** Deploying or reviewing an InvarLock workflow,
-> defining custody and retention controls, or responding to suspected key,
-> runtime, or artifact compromise.
+> **Use this page when:** Setting up a workflow, reviewing key custody or
+> responding to suspected tampering.
+
+Use the [trust model](trust-model.md) to assign roles. Keep host, container,
+key management and model safety controls in place alongside these practices.
 
 ## Operating assumptions and residual risk
 
@@ -84,7 +79,7 @@ An evidence pack records its signing-key fingerprint in `manifest.json`. A signe
 receipt records the verifier fingerprint. Those embedded values identify the
 signing keys used; they are not their own authorization source.
 
-### Key-custody baseline
+### Protect signing keys<span id="key-custody-baseline"></span>
 
 | Lifecycle stage | Minimum practice |
 | --- | --- |
@@ -103,7 +98,7 @@ signing should place the key behind a narrowly authorized signing interface.
 That last control is deployment guidance: the current CLI accepts a local
 PKCS#8 Ed25519 key path and does not natively call a managed signer.
 
-### Fingerprint handling
+### Check key fingerprints<span id="fingerprint-handling"></span>
 
 InvarLock fingerprints the raw 32-byte Ed25519 public key with SHA-256 and
 prefixes the lowercase hexadecimal digest with `sha256:`. Do not substitute a
@@ -137,7 +132,7 @@ Record both a portable locator and authenticated material digest where the
 provider supports them. A locator helps a decision owner find material; only the
 digest or typed immutable identity determines equality.
 
-## Keep runtime configuration outside request authority
+## Keep runtime permissions with the host<span id="keep-runtime-configuration-outside-request-authority"></span>
 
 The request expresses comparison intent. Runtime image digest, device, and
 optional provider support resources come from caller-owned configuration. Keep
@@ -175,7 +170,7 @@ declaration and replay checks do not provide
 process isolation; enforce these restrictions with reviewed code and the
 deployment sandbox.
 
-### Use per-side OCI isolation
+## Use per-side OCI isolation
 
 For run mode, pin the baseline and subject image digests independently. Common
 image, device, and entrypoint options are convenience defaults; per-side
@@ -204,10 +199,10 @@ submitted pack:
 - verifier key authorization; and
 - verifier identity.
 
-Store them in protected CI or release configuration. A closed
-`invarlock/trust-inputs-v1` profile keeps the values reviewable as one unit;
-protect the referenced verifier key separately and do not populate the profile
-by parsing the evidence immediately before verification.
+Keep approved inputs in protected CI or release configuration. For native
+evidence, review the inputs together in an `invarlock/trust-inputs-v1`
+profile. Protect the referenced verifier key separately. Never populate
+the profile from the evidence you are about to verify.
 
 Captured comparison instead uses `invarlock/trust-inputs-v2` with complete-run
 and normalized-request pins. Bounded judge evidence uses its separate recipient
@@ -229,7 +224,7 @@ pass. For a scorer-bound request, the same preflight must load the explicitly
 authorized scorer and validate its exact descriptor, configuration schema, and
 task compatibility before compute is allocated.
 
-### Optional runtime release qualification
+## Optional runtime release qualification
 
 The following source-bound canary and readiness targets are maintainer and
 runtime-release controls. Ordinary `evaluate`, `verify` and `report` use does
@@ -271,7 +266,7 @@ recreates that commit's archive with system Git and compares the complete
 execution-source inventory and bytes with the supplied bundle. A copied tar
 whose PAX comment merely names another commit is rejected.
 
-### Verify the selected evidence
+## Verify the selected evidence
 
 Run the complete native verification transaction:
 
@@ -304,7 +299,7 @@ under caller control and collect a fresh run for requalification; the engine doe
 not continuously monitor the endpoint. See
 [hosted requalification](../user-guide/hosted-service-requalification.md).
 
-## Precommit schedule and run selection
+## Fix case and run selection in advance<span id="precommit-schedule-and-run-selection"></span>
 
 Pairing prevents the two sides from seeing different records. It does not
 prevent cherry-picking. Before subject results are visible, approve:
@@ -324,7 +319,7 @@ When evidence informs a high-impact decision, separate the person or service
 that selects the subject and retries from the person or service that controls
 the schedule and accepts the receipt.
 
-## Preserve canonical artifacts
+## Preserve the original evidence<span id="preserve-canonical-artifacts"></span>
 
 Treat the published evidence directory as immutable. Never edit, normalize,
 compress in place, or insert a receipt after publication. Store related output

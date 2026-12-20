@@ -1,17 +1,18 @@
-# Runtime-security API
-
-The public runtime-security facades expose the small set of primitives used to
-observe strict execution context and to harden an embedding process. They are
-defense-in-depth tools; they do not turn a Python process or container into a
-trusted execution environment.
+# Runtime security API
 
 > **Reference**
 >
-> **Surface:** `invarlock.runtime_security` and `invarlock.security`
+> **Surface:** `invarlock.runtime_security` and `invarlock.security`.
 >
-> **Stability:** Documented names are public; kernel, container, and socket behavior remains platform-dependent
+> **Stability:** Documented names are public. Behavior depends on the host
+> kernel, container and socket support.
 >
-> **Use this page when:** Embedding the engine, constructing runtime manifests, or applying process-local network and temporary-file controls
+> **Use this page when:** Embedding the engine, recording the runtime or
+> restricting network and temporary file access in a process.
+
+The public runtime security modules record execution context and help
+harden an embedding process. These controls cannot establish a trusted
+execution environment on their own.
 
 ## Runtime observation facade
 

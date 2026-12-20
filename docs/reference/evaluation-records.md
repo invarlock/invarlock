@@ -1,12 +1,15 @@
-# Evaluation Records
+# Evaluation records
 
 > **Reference**
 >
-> **Surface:** Captured evaluation records and evidence bindings.
+> **Surface:** Captured evaluation records, paired runs and their evidence
+> bindings.
 >
-> **Stability:** Public core contract for captured evaluation.
+> **Stability:** The core defines versioned public formats for captured
+> evidence.
 >
-> **Use this page when:** Implementing or reviewing captured evidence.
+> **Use this page when:** Preparing an export, checking record pairing or
+> reviewing a captured comparison.
 
 Captured comparisons use neutral evaluation record contracts. A record keeps
 its stable ID, input, expected value, output, score provenance, metadata, and
@@ -216,10 +219,12 @@ for capture, source identities, failed records and scorer-specific requirements.
 
 ## Hosted service identity
 
-A canonical run may include `service_identity` only with `artifact_digest: null`.
-Local artifact runs retain their existing digest contract and need no new field.
-The service descriptor is closed and requires every field below; unavailable
-observed model or exposed revision values are explicitly `null`.
+For a hosted service, a run can include `service_identity` only if
+`artifact_digest` is `null`. Local artifact runs keep their existing
+digest contract and need no extra field.
+
+The service descriptor requires exactly the fields below. Use `null`
+for an observed model or exposed revision that is unavailable.
 
 | Field | Accepted value and meaning |
 | --- | --- |
@@ -465,7 +470,7 @@ causality, missing observations or a normalized-NLL ratio, and rankings apply
 only within one additive metric and scope. Validate the complete source workflow
 before constructing its inputs; do not use a favorable subset to replace it.
 
-## Pack boundary
+## Captured pack contents<span id="pack-boundary"></span>
 
 Captured pack v2 has exactly `manifest.json`, `checksums.sha256`, `request.json`,
 `inputs/policy.json`, `records/baseline.json`, `records/subject.json`, and

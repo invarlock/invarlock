@@ -1,15 +1,18 @@
 # Command-line interface
 
-Use the same three commands for native runs, authenticated imports and
-captured results. Each evidence family has its own verification inputs.
-
 > **Reference**
 >
-> **Surface:** `invarlock evaluate`, `invarlock verify`, and `invarlock report`
+> **Surface:** `invarlock evaluate`, `invarlock verify` and
+> `invarlock report`.
 >
-> **Stability:** Stable public CLI; command help is authoritative for installed options
+> **Stability:** The public CLI is stable. Check command help for options in
+> your installed version.
 >
-> **Use this page when:** Automating a transaction, selecting flags or environment fallbacks, or interpreting outputs and exit status
+> **Use this page when:** Choosing flags, automating a command or interpreting
+> output and exit status.
+
+Use the same three commands for native runs, authenticated imports and
+captured results. Each evidence family has its own verification inputs.
 
 ## Try a local comparison
 
@@ -195,22 +198,31 @@ all three model roles inline; OCI worker controls do not apply to that route. Se
 
 ### Captured evaluation controls
 
-Captured requests use `invarlock/evaluation-request-v2` with
-`execution.mode: captured`. Use `--signing-key` (or `INVARLOCK_SIGNING_KEY`) for
-handoff, or explicit `--unsigned` for local reporting. The latter rejects an
-explicit key. `--baseline-run`, `--subject-run`, and `--output` are caller-relative
-path overrides confined to the request root; they do not change source identity
-pins. `--max-bootstrap-draws` controls the caller-owned captured work allowance
-(default 102,400,000). Runtime, container, and scorer-extension flags are rejected
-for this mode. Native resource limits are unchanged.
+For a captured request, set `execution.mode: captured` in
+`invarlock/evaluation-request-v2`.
 
-`--init DIRECTORY --example review|classification|extraction|judge|native-judge`, `--keygen DIRECTORY`,
-and `--freeze-cases FILE` are mutually exclusive setup actions on `evaluate`, without
-a request argument. `--case-set-output FILE` optionally writes the canonical case
-set. These actions emit `invarlock/evaluation-setup-v1` with `--json` and
-do not evaluate or establish assurance. The default `review` starter demonstrates
-gains, losses and a slower tail on 80 synthetic pairs. Choose `classification`
-for the smaller all-matching example.
+- **Handoff.** Supply `--signing-key` or `INVARLOCK_SIGNING_KEY`.
+  For local reporting, `--unsigned` rejects an explicit key.
+- **Paths.** Resolve `--baseline-run`, `--subject-run` and `--output`
+  relative to the caller. The paths must stay inside the request root.
+  Overrides preserve the source identity pins.
+- **Work limit.** Set `--max-bootstrap-draws` to control the captured
+  comparison budget. The default is 102,400,000 draws. Native resource
+  limits stay the same. Captured mode rejects runtime, container and
+  scorer extension flags.
+
+For setup, run `evaluate` without a request and choose exactly one action.
+
+| Action | Purpose |
+| --- | --- |
+| `--init DIRECTORY` | Create a starter. Choose `--example` with `review` (default), `classification`, `extraction`, `judge` or `native-judge`. |
+| `--keygen DIRECTORY` | Generate an Ed25519 key pair in a new directory. |
+| `--freeze-cases FILE` | Freeze the cases. Optionally save the canonical set with `--case-set-output FILE`. |
+
+With `--json`, these actions emit `invarlock/evaluation-setup-v1`. They
+perform no evaluation and establish no assurance. The `review` starter
+shows gains, losses and a slower tail on 80 synthetic pairs. Choose
+`classification` for a smaller example where all answers match.
 
 ```bash
 invarlock evaluate --freeze-cases cases.json --case-set-output frozen-cases.json --json
@@ -416,17 +428,21 @@ an error. The profile, its policy, and its verifier key must remain outside the
 submitted evidence directory. The canonical profile digest is included in the
 signed receipt.
 
-Captured evidence instead requires a `kind: captured`
-`invarlock/trust-inputs-v2` profile with `baseline_run_digest`,
-`subject_run_digest`, `request_digest`, and `evidence_signer_fingerprint` anchors,
-plus policy and verifier fields. It has no runtime anchors or installed-scorer
-authorization. See the [complete captured profile](../user-guide/captured-results.md#signed-handoff).
-Without a profile, use `--expected-baseline-run` and `--expected-subject-run`
-(environment alternatives `INVARLOCK_EXPECTED_BASELINE_RUN` and
-`INVARLOCK_EXPECTED_SUBJECT_RUN`) along with policy, request, signer and verifier
-options. The request digest is mandatory for captured evidence. Native and
-captured anchor families cannot be mixed. A recipient may independently set
-`--max-bootstrap-draws`, also with a profile; it is local work control, not trust.
+For captured evidence, choose one of two ways to supply the trust inputs.
+
+- **Profile.** Use `invarlock/trust-inputs-v2` with `kind: captured`.
+  Include `baseline_run_digest`, `subject_run_digest`, `request_digest`
+  and `evidence_signer_fingerprint`, plus the policy and verifier fields.
+  See the [complete captured profile](../user-guide/captured-results.md#signed-handoff).
+- **Individual options.** Supply `--expected-baseline-run` and
+  `--expected-subject-run` alongside the policy, request, signer and
+  verifier options. The run digests can also come from
+  `INVARLOCK_EXPECTED_BASELINE_RUN` and `INVARLOCK_EXPECTED_SUBJECT_RUN`.
+
+Both paths require the request digest. Captured inputs exclude native
+runtime anchors and installed scorer authorization. Keep the two anchor
+families separate. With either path the recipient can set
+`--max-bootstrap-draws` as a local work limit. It grants no trust.
 
 For native evidence, `request_digest` is optional for existing non-GGUF evidence
 and required when either request side selects `llama_cpp`. Record it from the execution-free
@@ -721,13 +737,13 @@ judge receipt outside the evidence. Its JSON `ok` field is true only when
 `accepted` is true.
 
 
-## Deterministic and judge evidence sets
+## Combined evidence sets<span id="deterministic-and-judge-evidence-sets"></span>
 
 Use the existing `evaluate` requests for each component, then index the two
 packs and run `verify` with an independent composition recipient policy.
 `report` shows their metrics together. Both components must bind the same
 original runs and case set; their statistical methods retain separate meanings.
-See [evidence sets](evidence-sets.md) for commands, policies and exit codes.
+See [combined evidence sets](evidence-sets.md) for commands, policies and exit codes.
 
 ## Related documentation
 
@@ -735,6 +751,6 @@ See [evidence sets](evidence-sets.md) for commands, policies and exit codes.
   runtime inputs.
 - [Python API](api-guide.md) exposes the same transactions to embedding
   applications.
-- [Evaluation lifecycle](lifecycle.md) explains write boundaries and retry
+- [Evaluation lifecycle and failures](lifecycle.md) explains write boundaries and retry
   behavior.
 - [Reports and receipts](reports.md) defines JSON results and formatted reports.

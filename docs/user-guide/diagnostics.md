@@ -1,24 +1,21 @@
-# Optional diagnostics
-
-`invarlock[diagnostics]` is the optional feature for descriptive
-numeric observations. It is useful when a paired decision needs supporting
-engineering context. Its canonical JSON can travel inside the authenticated
-`evaluate -> verify -> report` evidence transaction while remaining outside
-the acceptance calculation.
+# Run optional diagnostics<span id="optional-diagnostics"></span>
 
 > **User guide**
 >
-> **Outcome:** Produce deterministic numerical observations that support an
-> investigation without changing an InvarLock acceptance decision.
+> **Outcome:** Measure numerical changes between two sets of arrays without
+> changing the acceptance decision.
 >
-> **Audience:** Engineers comparing numerical artifacts after conversion,
-> quantization, or another externally managed transformation.
+> **Audience:** Engineers investigating a conversion, quantization or other
+> model change.
 >
-> **Prerequisites:** Fixed baseline and subject arrays, retained input
-> provenance, and a completed or planned paired evidence transaction whose
-> policy remains authoritative.
+> **Prerequisites:** Fixed baseline and subject arrays and a record of how you
+> obtained them.
 
-## Decide whether you need it
+Use `invarlock[diagnostics]` to investigate a change. You can attach the
+canonical JSON observations to a paired evaluation for authenticated review.
+The paired scorer and approved policy determine the verdict.
+
+## Decide when to use diagnostics<span id="decide-whether-you-need-it"></span>
 
 | Question | Use the diagnostics package? |
 | --- | --- |
@@ -90,7 +87,7 @@ except DiagnosticInputError as exc:
     print(f"diagnostic input rejected: {exc}")
 ```
 
-### Singular-value summary
+### Summarize singular values<span id="singular-value-summary"></span>
 
 `spectral_observation` computes exact singular values and a compact summary for
 one finite matrix:
@@ -122,7 +119,7 @@ This describes the supplied matrix and cannot establish model quality. For
 large matrices, consider a fixed slice or projection if a full SVD would be
 too expensive. Record that choice.
 
-### Covariance and Marchenko--Pastur reference
+### Check covariance with the Marchenko–Pastur reference<span id="covariance-and-marchenko-pastur-reference"></span>
 
 `rmt_observation` excludes constant columns, standardizes the remaining columns
 by population deviation, computes covariance eigenvalues, and reports theoretical
@@ -264,7 +261,7 @@ small-matrix recipe has quadratic feature cost; it does not inherit the smaller
 Gram method's memory saving. Report its input digests and preparation alongside
 the change observation.
 
-### Scalar variance summary
+### Measure scalar variance<span id="scalar-variance-summary"></span>
 
 `variance_observation` reports population and sample variance for a finite
 sequence:
@@ -479,7 +476,7 @@ Here the second layer processes the rows in a different order. Four
 losses affect three positions. Per-layer totals alone cannot recover
 the overlap.
 
-### Rounding error and signed overflow
+### Measure rounding error and signed overflow<span id="rounding-error-and-signed-overflow"></span>
 
 Keep the values before and after rounding in the same units. Measure them
 before accumulation so an overflow cannot dominate the rounding error.
@@ -623,14 +620,14 @@ When diagnostic work leads to a new acceptance rule, define and calibrate that
 rule outside the current bundle, review it, then create a new versioned policy
 and a new evidence transaction. Do not reinterpret an existing signed receipt.
 
-## Next step and upstream references
+## References and next steps<span id="next-step-and-upstream-references"></span>
 
 - [NumPy singular-value decomposition](https://numpy.org/doc/stable/reference/generated/numpy.linalg.svd.html)
   documents the underlying exact SVD operation.
 - [NumPy variance](https://numpy.org/doc/stable/reference/generated/numpy.var.html)
   documents population and degrees-of-freedom conventions.
 
-Continue with [Schedule and policy](schedule-and-policy.md) for the canonical
+Continue with [Set the schedule and policy](schedule-and-policy.md) for the canonical
 acceptance decision and
-[Evidence and verification](evidence-and-verification.md) for immutable output
+[Verify evidence and receipts](evidence-and-verification.md) for immutable output
 handling.

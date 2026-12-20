@@ -176,7 +176,7 @@ the current recipient requirements.
 - [ ] Document any new run, changed policy or correction separately.
       Preserve original attempts and link replacements. For an actual
       error, identify affected decisions and consumers and authenticate
-      the [correction notice](../user-guide/hosted-service-requalification.md#rehearse-a-correction-of-an-actual-error)
+      the [correction notice](../user-guide/hosted-service-requalification.md#correct-a-recorded-error)
       through an authorized channel.
 
 ## Record the decision<span id="minimal-decision-record"></span>

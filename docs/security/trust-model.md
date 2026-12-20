@@ -1,31 +1,24 @@
 # Trust model
 
+> **Security guidance**
+>
+> **In plain language:** A signature identifies a key. You still need an
+> independent reason to trust that key and the comparison it signed.
+>
+> **Objective:** Determine what each signer attests to and which inputs the
+> recipient must supply independently.
+>
+> **Assets or boundary:** Evidence, receipts, acceptance envelopes, signer
+> identities, policy and the sources of approved identities and inputs.
+>
+> **Use this page when:** Assigning roles, distributing trust anchors or
+> deciding whether to rely on a signed result.
+
 InvarLock separates evidence creation, technical verification, portable
 recipient acceptance, and presentation into four transactions. The separation
 preserves the team's intended comparison when inputs and signing roles are
 controlled independently. The same organization or operator can maintain those
 roles using separately approved expectations and distinct evidence/verifier keys.
-
-> **Security guidance**
->
-> **In plain language:** A valid signature identifies a key; trust comes from
-> independently deciding that the key, policy, artifacts, schedule, runtimes,
-> and scoped result are the ones you intended to rely on.
->
-> **Objective:** Define what evidence-signer, technical-verifier, and envelope
-> signatures establish, which anchors must remain independent, and the exact
-> scope of a trusted receipt or portable acceptance envelope.
->
-> **Assets or boundary:** Canonical evidence, evidence-signer, verifier, and
-> envelope-signing identities, technical and recipient policy, artifact,
-> schedule, subject, and runtime anchors, authorized scorer code when
-> selected, receipt and acceptance statements, and the authorization sources
-> that are intentionally outside submitted evidence.
->
-> **Use this page when:** Assigning evidence signer, technical verifier,
-> envelope signer, recipient, or receipt-verifier roles; designing
-> trust-anchor distribution; or evaluating whether a signed result supports
-> a proposed reliance decision.
 
 The equations and runtime anchors below describe native pack-v1 evidence.
 Captured comparisons and bounded judge measurements have separate trust inputs;
@@ -33,20 +26,29 @@ their boundaries are summarized after the anchor matrix.
 
 ## Trust statement
 
-Let $M$ be the canonical pack manifest, $\sigma_E$ its evidence signature,
-$\pi_V$ the independently supplied policy, $A_B$ and $A_S$ the expected
-artifact-identity digests, $d_{\mathcal S}$ the expected canonical schedule
-digest, $R_B$ and $R_S$ the expected runtime digests, and $K_E$ the expected
-evidence-signer fingerprint. Let $d_{\mathcal Q}$ be the independently
-approved normalized-request digest required when either side uses
-`llama_cpp`. Define the base verifier anchor set as:
+Write $M$ for the canonical pack manifest and $\sigma_E$ for the evidence
+signature. For a native pack, obtain these trust inputs independently.
+
+| Symbol | Expected value |
+| --- | --- |
+| $\pi_V$ | Approved policy |
+| $A_B$, $A_S$ | Baseline and subject artifact identity digests |
+| $d_{\mathcal S}$ | Canonical schedule digest |
+| $R_B$, $R_S$ | Baseline and subject runtime digests |
+| $K_E$ | Evidence signer fingerprint |
+
+These inputs form the base verifier anchor set.
 
 $$
 A_V^0=(\pi_V,A_B,A_S,d_{\mathcal S},R_B,R_S,K_E).
 $$
 
-For non-GGUF evidence, $A_V=A_V^0$. When either side uses `llama_cpp`,
-$A_V=(A_V^0,d_{\mathcal Q})$.
+For non-GGUF evidence, start with $A_V=A_V^0$. When either side uses
+`llama_cpp`, also require the independently approved digest of the
+normalized request, $d_{\mathcal Q}$. The required set then becomes
+$$
+A_V=(A_V^0,d_{\mathcal Q}).
+$$
 
 Let $V(E,A_V)$ be the replay result and $Q$ the signed receipt statement. The
 cryptographic checks establish:
@@ -113,11 +115,13 @@ independence.
 
 ## Captured, hosted and judge trust inputs
 
-Captured comparison uses `invarlock/trust-inputs-v2`: independent complete-run
-pins, normalized-request pin, policy bytes, signer fingerprint and verifier
-identity/key. Its v3 receipt states `captured_comparison` scope and each metric's
-recorded or recomputed scoring assurance. These anchors do not substitute for
-native artifact, schedule and runtime anchors.
+For a captured comparison, use `invarlock/trust-inputs-v2`. Supply the
+independent digests of both complete runs and the normalized request,
+the policy bytes, the signer fingerprint and the verifier identity and key.
+
+The v3 receipt states the `captured_comparison` scope and identifies
+recorded or recomputed scoring for each metric. Native verification
+still requires its own artifact, schedule and runtime anchors.
 
 A captured hosted run uses a declared `service_identity` and
 `artifact_digest: null`. The complete-run pin covers the descriptor's
@@ -140,7 +144,7 @@ scores and their aggregation, not the original judgment or the bounded judge
 trial contract. Judge accuracy studies are complementary evidence selected by
 the decision owner, not a prerequisite for runtime verification.
 
-## Signed bytes are not truthful measurements
+## What a signature proves<span id="signed-bytes-are-not-truthful-measurements"></span>
 
 The Ed25519 evidence signature establishes that:
 
@@ -172,7 +176,7 @@ $$
 X.509 certificate, decentralized identifier, or proof of possession. It is a
 compact key identifier that must be authorized elsewhere.
 
-## Digest identity is not execution attestation
+## What a digest proves<span id="digest-identity-is-not-execution-attestation"></span>
 
 A SHA-256 digest answers an identity question: the supplied bytes or canonical
 material match the digest. The verifier cross-checks independently expected
@@ -281,7 +285,7 @@ not prove that the schedule is representative or that the selected baseline,
 subject build, seed, policy, or run was chosen without looking at results.
 Review and precommit those choices outside the evidence transaction.
 
-## Receipt boundary
+## What the receipt covers<span id="receipt-boundary"></span>
 
 The signed receipt remains outside the immutable bundle so that multiple
 verifiers can evaluate identical evidence using independently sourced copies
@@ -301,14 +305,14 @@ keys. It binds:
 Archive the bundle and receipt together, but never insert a receipt into the
 already signed bundle.
 
-### Receipt verifier rule
+### Verify a received receipt<span id="receipt-verifier-rule"></span>
 
 A downstream receipt verifier should verify the receipt against independent expected
 verifier identity and fingerprint, then confirm that its statement binds the
 expected pack manifest and anchors. Trusting the public key embedded in the
 receipt without an external fingerprint check only proves self-consistency.
 
-## Portable acceptance boundary
+## What an acceptance attestation covers<span id="portable-acceptance-boundary"></span>
 
 Acceptance predicate v2 transports the signed receipt inside an in-toto
 Statement and DSSE envelope. The receipt signer is the technical verifier; the

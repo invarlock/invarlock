@@ -1,16 +1,18 @@
 # Python API
 
-Applications embed InvarLock through `invarlock.engine`. This module is the
-stable facade for the paired evaluation engine. Modules that encode or decode
-individual bundle files remain internal unless explicitly documented.
-
 > **Reference**
 >
-> **Surface:** Python facade exported by `invarlock.engine`
+> **Surface:** The Python API exported by `invarlock.engine`.
 >
-> **Stability:** Stable public API; undocumented `invarlock.*` imports remain internal
+> **Stability:** Documented exports are public. Undocumented `invarlock.*`
+> imports remain internal.
 >
-> **Use this page when:** Embedding evaluate, verify, report, request loading, receipt verification, or provider-ABI types in Python
+> **Use this page when:** Loading a request, running a comparison, checking a
+> receipt or integrating a provider in Python.
+
+Use `invarlock.engine` to embed the paired evaluation engine. Modules that
+encode or decode individual bundle files remain internal unless explicitly
+documented.
 
 ## Stable exports
 
@@ -226,7 +228,7 @@ deterministic or captured v2 packs and `verify_judge_evidence_with_policy` for
 judge evidence. The CLI dispatches both through `invarlock verify` with the
 corresponding recipient trust inputs.
 
-### Inspect one case and export all outcomes
+### Case inspection and export<span id="inspect-one-case-and-export-all-outcomes"></span>
 
 Report objects expose `insights` without extra configuration. Each access
 returns a fresh dictionary of descriptive results. To save the same JSON,
@@ -552,7 +554,7 @@ keywords and applies no fallback defaults. Environment and profile precedence be
 resolver, so later environment changes cannot alter the launch or its recorded
 provenance.
 
-## Direct executed evaluations and caller resources
+## Resources for direct execution<span id="direct-executed-evaluations-and-caller-resources"></span>
 
 `evaluate_request_file` accepts an optional `resource_resolver` implementing
 the runtime resource resolver protocol. This is a lower-level programmatic hook
@@ -685,7 +687,7 @@ observation-verification helpers that are outside the embedding facade. Backend
 imports must remain lazy so provider discovery does not import a heavyweight or
 hardware-specific runtime.
 
-## Author complete runtime-import evidence
+## Runtime import from external records<span id="author-complete-runtime-import-evidence"></span>
 
 The stable facade includes a typed authoring path for evaluation records emitted
 outside the native provider transaction. It is deliberately narrower than a

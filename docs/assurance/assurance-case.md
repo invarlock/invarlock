@@ -171,7 +171,7 @@ failures cannot establish performance on the full schedule.
   how the data was collected and aligned and what the change means.
 
 None changes the policy verdict. To
-[correct an actual error](../user-guide/hosted-service-requalification.md#rehearse-a-correction-of-an-actual-error),
+[correct an actual error](../user-guide/hosted-service-requalification.md#correct-a-recorded-error),
 preserve the original pack and receipt, identify the affected claim and
 link independently verified replacement evidence. Establish correction
 authority and notify affected consumers separately.

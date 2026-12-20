@@ -1,14 +1,16 @@
 # Architecture
 
-InvarLock separates paired evaluation, independent verification and reporting.
-
 > **Reference**
 >
-> **Surface:** Core transaction, package, data-flow, and trust boundaries
+> **Surface:** The engine, its packages, data flow and trust boundaries.
 >
-> **Stability:** Architectural contract for the paired evaluation engine; implementation internals may change behind documented public surfaces
+> **Stability:** Public interfaces define the contract. Internal
+> implementation details can change.
 >
-> **Use this page when:** Locating responsibilities, selecting an integration boundary, or inspecting where evidence-signing and verifier authority separate
+> **Use this page when:** Choosing where to integrate or checking which
+> component signs, verifies or displays a result.
+
+InvarLock separates paired evaluation, independent verification and reporting.
 
 Use [the CLI reference](cli.md) to choose inputs for `invarlock evaluate`,
 `invarlock verify` and `invarlock report`. Verification needs independently
@@ -200,7 +202,7 @@ The [judge measurement reference](judge-measurements.md) defines the separate
 frozen-answer collection and replay flow, missing-measurement handling, fixed
 benchmark statistical scope, and recipient-owned plan, result, and signer pins.
 
-## Stable and internal surfaces
+## Public interfaces and internal modules<span id="stable-and-internal-surfaces"></span>
 
 Embedding applications should use `invarlock.engine`. Provider implementations
 use the runtime-provider ABI in `invarlock.core.runtime_provider`. An embedding
@@ -216,7 +218,7 @@ JSON Schema alone.
 
 ## Related documentation
 
-- [Evaluation lifecycle](lifecycle.md) follows the transaction boundaries from
+- [Evaluation lifecycle and failures](lifecycle.md) follows the transaction boundaries from
   request loading through publication, verification, and rendering.
 - [Evidence artifacts](artifacts.md) inventories the canonical bundle and its
   dependency chain.

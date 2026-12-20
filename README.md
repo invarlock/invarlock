@@ -163,8 +163,8 @@ the evaluator and reviewer use separate keys.
 
 [Choose a scorer](docs/user-guide/captured-results.md#use-the-three-built-in-scorers)
 for expected answers, reference log probabilities or saved answers with a rubric.
-For complete provider sidecars, see the [offline import example](docs/user-guide/getting-started.md#secondary-offline-import-smoke)
-and its [import request](examples/request.yaml).
+For complete provider sidecars, [try an offline import](docs/user-guide/getting-started.md#secondary-offline-import-smoke)
+with the [import request](examples/request.yaml).
 
 </details>
 

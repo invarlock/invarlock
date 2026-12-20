@@ -1,17 +1,20 @@
 # Runtime providers
 
+> **Reference**
+>
+> **Surface:** Runtime provider ABI `1`, provider identities, settings,
+> resources and discovery.
+>
+> **Stability:** Providers must match ABI `1` exactly. First-party settings
+> and capability declarations are closed.
+>
+> **Use this page when:** Selecting, configuring, implementing or testing a
+> provider.
+
 Runtime-provider ABI `1` isolates backend-specific artifact identity and
 execution from the evidence transaction. Hugging Face Transformers is built
 into the core distribution. GGUF through `llama.cpp`, TensorRT-LLM, and Hugging
 Face vision-text are built-in providers with optional backend dependencies.
-
-> **Reference**
->
-> **Surface:** Runtime-provider ABI `1`, typed identities, settings, resources, discovery, and conformance
->
-> **Stability:** Providers must match versioned ABI `1` exactly; first-party settings and capability declarations are closed
->
-> **Use this page when:** Selecting, configuring, implementing, or validating a runtime provider
 
 ## Provider protocol
 
@@ -496,7 +499,7 @@ and evaluation are separate modes, nonzero exit is failure, unknown response
 fields fail closed, and configured input/output byte and timeout bounds apply.
 The provider documentation is the normative operator example for those bounds.
 
-## Authoring an ABI provider
+## Third-party provider requirements<span id="authoring-an-abi-provider"></span>
 
 Third-party authors implement the protocol against the stable ABI module, keep
 backend imports behind `prepare_execution` or `open`, and publish one entry

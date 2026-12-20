@@ -1,27 +1,24 @@
-# Model-change workflows
-
-InvarLock compares an authenticated baseline with an authenticated subject on
-the same paired schedule, applies a named policy, and creates evidence another
-party can verify independently. The system that trained, pruned, quantized,
-converted, or compiled the subject remains responsible for creating that
-artifact.
+# Evaluate a model change<span id="model-change-workflows"></span>
 
 > **User guide**
 >
-> **In plain language:** Create the candidate with the tool you already use,
-> then give InvarLock the immutable before-and-after artifacts or complete
-> per-record results.
+> **Outcome:** Compare a model change and produce signed evidence, an
+> independent verification receipt and a report.
 >
-> **Outcome:** A signed comparison bundle, an independently signed
-> verification receipt, and an evidence report.
+> **Audience:** Teams adapting, running, evaluating or releasing models.
 >
-> **Audience:** Model adaptation, runtime, evaluation, and release teams.
->
-> **Prerequisites:** Stable record IDs, a representative paired schedule, a
-> policy, and independently managed artifact, runtime, signer, and policy
-> identities.
+> **Prerequisites:** Stable case IDs, a representative schedule, a policy
+> and independent records of the expected artifacts, runtimes and signers.
 
-## Choose the execution boundary
+Create the candidate with your usual tools. The system that trained, pruned,
+quantized, converted or compiled it remains responsible for creating that
+artifact.
+
+Give InvarLock the immutable before-and-after artifacts or complete results
+for each case. It compares the baseline and candidate on the same cases,
+applies your policy and produces evidence another party can verify.
+
+## Choose how to evaluate the change<span id="choose-the-execution-boundary"></span>
 
 | Candidate form | InvarLock path | Maintained implementation |
 | --- | --- | --- |
@@ -32,14 +29,14 @@ artifact.
 | Vision-text checkpoint | Run mode | Built-in `hf_vision_text` provider |
 | TensorRT-LLM engine | Run mode | Built-in `tensorrt_llm` provider |
 | Complete InvarLock provider sidecars produced by a harness | Native import mode | Runtime-import authoring API and closed request contract; [runnable LM Evaluation Harness journey](https://github.com/invarlock/invarlock/tree/main/examples/integrations/lm-evaluation-harness) |
-| Evaluator exports or hosted endpoint captures | Captured mode | [Captured results](captured-results.md), with complete-run pins and captured assurance |
+| Evaluator exports or hosted endpoint captures | Captured mode | [Import and verify captured results](captured-results.md), with complete-run pins and captured assurance |
 
 The runtime must match the artifact that will be released. A quantized model
 loaded by llama.cpp should be evaluated through the GGUF provider rather than a
 different Hugging Face representation. A compiled TensorRT-LLM engine remains
 the subject; InvarLock does not rebuild it from its source checkpoint.
 
-## Keep the change boundary explicit
+## Separate model creation from evaluation<span id="keep-the-change-boundary-explicit"></span>
 
 ```text
 training · pruning · quantization · conversion · compilation
@@ -62,7 +59,7 @@ and similar facts as authenticated observations. Observation payloads have no
 acceptance authority; the selected scorer and its policy use their own
 authenticated inputs.
 
-## Select a metric that matches the task
+## Choose a metric for the task<span id="select-a-metric-that-matches-the-task"></span>
 
 - Use exact match for closed-answer tasks. Native pack-v1 reports include paired
   regressions, paired improvements, effect size, an interval, and McNemar's exact
@@ -82,7 +79,7 @@ authenticated inputs.
   analysis fit the decision. Keep other model-judge results as authenticated
   observations.
 
-## Prepare a meaningful paired schedule
+## Prepare the same cases for both models<span id="prepare-a-meaningful-paired-schedule"></span>
 
 Every conclusion is limited by its schedule. Native baseline and subject
 observations must use the same stable IDs in schedule order. Captured
@@ -97,7 +94,7 @@ balanced records. Production policies should set both a minimum record count
 and a maximum interval width, then increase the sample when the observed
 precision or subgroup coverage is inadequate.
 
-## Execute, verify, and report
+## Evaluate, verify and report<span id="execute-verify-and-report"></span>
 
 Run execution-free preflight before allocating model compute:
 
@@ -140,7 +137,7 @@ Read every result together with the schedule composition, paired effect and
 interval, metric semantics, artifact and runtime identities, policy thresholds,
 and separately authenticated operational observations.
 
-## Run the maintained journeys
+## Run the integration examples<span id="run-the-maintained-journeys"></span>
 
 The repository examples exercise real public commands:
 

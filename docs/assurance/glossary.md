@@ -185,7 +185,7 @@ review has no effect on the recorded decision.
 ## Review and correction
 
 **Renderer** presents retained results and their signature status.
-[Reports and job summaries](../reference/reports.md#keep-rendering-separate-from-recipient-acceptance)
+[Reports and job summaries](../reference/reports.md#report-rendering-and-recipient-acceptance)
 cannot grant recipient acceptance.
 
 **Diagnostic observation** describes supplied arrays or traces. Signing
@@ -204,6 +204,6 @@ alone cannot identify the cause of a discrepancy.
 
 **Correction of an assessment** documents an error and links independently
 verified replacement evidence while preserving the original. A
-[correction](../user-guide/hosted-service-requalification.md#rehearse-a-correction-of-an-actual-error)
+[correction](../user-guide/hosted-service-requalification.md#correct-a-recorded-error)
 does not establish a new observation or automatically revoke downstream
 approvals.

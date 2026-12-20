@@ -71,7 +71,7 @@ directory; to rerender existing evidence, choose new report paths. This syntheti
 fixture demonstrates composition and rejection handling, not model quality or
 production authorization.
 
-See [evidence sets](../../docs/reference/evidence-sets.md) for the closed index,
+See [combined evidence sets](../../docs/reference/evidence-sets.md) for the closed index,
 recipient policy and API. For the preceding generation stage, follow the
 [answer capture example](../answer-capture/README.md), then freeze its answers
 before repeated judging. Deterministic records remain original cases; judge

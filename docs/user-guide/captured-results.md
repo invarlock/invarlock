@@ -1,12 +1,14 @@
-# Captured Results
+# Import and verify captured results<span id="captured-results"></span>
 
 > **User guide**
 >
-> **Outcome:** Publish and independently verify captured evaluation evidence.
+> **Outcome:** Publish paired evaluation results and verify them
+> independently.
 >
-> **Audience:** Evaluator and release-integration engineers.
+> **Audience:** Engineers integrating an evaluator or a release workflow.
 >
-> **Prerequisites:** Paired records, a policy, and the core `invarlock` wheel.
+> **Prerequisites:** The core `invarlock` wheel. The local example supplies
+> the records and policy. For your own comparison, bring both.
 
 If an evaluator already produced paired records, use `evaluate`, `verify` and
 `report` with a captured request. It pins the baseline, subject and policy
@@ -264,7 +266,7 @@ enough pairs for the metric's minimum count and precision requirements.
 The same cases contribute to several slices, so do not add their counts.
 Each interval describes one slice. It gives no joint guarantee across slices.
 See [policy limits](../reference/evaluation-records.md#policy-and-identity)
-and [preflight](#preflight-and-local-ci) for the cost of overlapping slices.
+and [preflight](#run-preflight-and-local-ci-checks) for the cost of overlapping slices.
 
 ### Check for repeated cases
 
@@ -387,19 +389,22 @@ run/request/policy/signer pins and expected verifier identity/fingerprint.
 Its `ok` authenticates the receipt, including an authentic rejection; separately
 require `statement.verdict.ok` for a passing technical result.
 
-## Preflight and local CI
+## Run preflight and local CI checks<span id="preflight-and-local-ci"></span>
 
-Before publication, `evaluate --preflight --json` checks paired inputs, reviewed case
-membership, and the planned work allowance without scoring or writing evidence.
-Both evaluation and recipient verification accept `--max-bootstrap-draws`; each
-caller owns its allowance, and increasing the evaluation allowance does not raise
-the recipient's allowance. The default is 102,400,000 draws across the complete
-policy, including overlapping slices.
-Preflight emits `invarlock/evaluation-preflight-v3`, with `kind: captured`,
-`requested_authentication`, run/policy/request digests, record/scope counts, and
-required versus allowed bootstrap draws. It emits no decision, assurance, or
-receipt fields. For key-free pin derivation, use the pure SDK normalization and
-digest helpers; signed preflight validates the supplied signing key.
+Run `evaluate --preflight --json` to check the pairings, reviewed case
+membership and work allowance before scoring or writing evidence.
+
+The evaluator and recipient each set their own `--max-bootstrap-draws`.
+The default is 102,400,000 draws across the entire policy, including
+overlapping slices. Raising the evaluator's limit leaves the recipient's
+limit unchanged.
+
+The preflight result uses `invarlock/evaluation-preflight-v3`. Check
+`kind: captured`, `requested_authentication`, run, policy and request
+digests, record and scope counts, and required versus allowed draws.
+It has no decision, assurance or receipt fields. Signed preflight checks
+the supplied key. Use the SDK normalization and digest helpers to derive
+pins without a key.
 
 `evaluate --unsigned` publishes an explicitly unsigned local pack. It conflicts
 with an explicit signing key and never falls back to signing implicitly.
@@ -440,7 +445,7 @@ integrity rejection exits `6`. Every nonzero verification
 status rejects. Retry budget refusal only after approving an adequate local
 allowance, not by weakening policy.
 
-## Outputs and assurance
+## Interpret outputs and assurance<span id="outputs-and-assurance"></span>
 
 Captured evaluation emits `invarlock/evaluation-result-v2`, with `kind`, `ok`,
 `evidence`, `comparison_id`, baseline/subject run digests, `policy_digest`,
@@ -451,14 +456,18 @@ Captured verification emits `invarlock/evidence-pack-verify-v2`; its signed
 `verification_scope: captured_comparison`, replay status and scoring assurance.
 Only `invarlock/evidence-pack-v2` directories are captured evidence packs.
 
-`report --json` emits `invarlock/evidence-report-v2` with `kind: captured`, `ok`,
-`pack_manifest_digest`, `requested_outputs`, `written_outputs`, `failed_output`,
-and `errors`. Output maps use `html`, `markdown`, `junit` and `insights` keys.
-The command writes only requested files. Destinations are checked together for collisions
-before writing. If a later write fails, earlier outputs remain and are listed in
-`written_outputs`. JUnit represents regression as failure and insufficient
-evidence as error. See [reports](../reference/reports.md) and
-[capacity](../reference/evaluation-capacity.md).
+For `report --json`, read the `invarlock/evidence-report-v2` result.
+
+- Confirm `kind: captured`, `ok` and `pack_manifest_digest`.
+- Compare `requested_outputs` with `written_outputs`. The output maps
+  use `html`, `markdown`, `junit` and `insights` keys.
+- If a write failed, inspect `failed_output` and `errors`. Earlier files
+  remain in place and appear in `written_outputs`.
+
+The command checks all destinations for collisions before writing any
+of the requested files. JUnit represents a regression as a failure and
+insufficient evidence as an error. See [reports](../reference/reports.md)
+and [capacity](../reference/evaluation-capacity.md).
 
 The expanded views show both run IDs, complete-run digests, attributed artifact
 digests and evaluator name and version. When the records provide model, workflow,

@@ -173,13 +173,13 @@ the release manager accepted a rehearsal and declined deployment.
 If your application needs a minimum score, include it when you
 [set the policy](user-guide/schedule-and-policy.md).
 
-## Find the detailed contract
+## Find the right documentation<span id="find-the-detailed-contract"></span>
 
 | Question | Read |
 | --- | --- |
-| What does a pass establish? | [Assurance case](assurance/assurance-case.md) · [Decision semantics](assurance/decision-semantics.md) |
+| What does a pass establish? | [Assurance case](assurance/assurance-case.md) · [Decision rules and calculations](assurance/decision-semantics.md) |
 | What must I trust independently? | [Trust model](security/trust-model.md) · [Security practices](security/best-practices.md) |
-| How do I integrate InvarLock? | [Python API](reference/api-guide.md) · [Supported evaluators](reference/evaluator-qualification.md) · [Runtime providers](user-guide/runtime-providers.md) · [Examples](https://github.com/invarlock/invarlock/tree/main/examples) |
+| How do I integrate InvarLock? | [Python API](reference/api-guide.md) · [Supported evaluators](reference/evaluator-qualification.md) · [Configure runtime providers](user-guide/runtime-providers.md) · [Examples](https://github.com/invarlock/invarlock/tree/main/examples) |
 | Where can I inspect published comparisons? | [Public evidence](user-guide/public-evidence.md#published-evidence) |
 
 The [compatibility covenant](reference/compatibility.md) preserves verification

@@ -1,20 +1,19 @@
-# Evidence and verification
+# Verify evidence and receipts<span id="evidence-and-verification"></span>
+
+> **User guide**
+>
+> **Outcome:** Verify the evidence, check a signed receipt and render a
+> report.
+>
+> **Audience:** Verifiers and decision owners reviewing a comparison.
+>
+> **Prerequisites:** The complete evidence directory and independent trust
+> inputs for its format. To issue a receipt, use a separate verifier identity
+> and key.
 
 Obtain the signed evidence directory from the evaluator. Get the trust
 inputs independently. The verifier checks the evidence and can issue a signed
 receipt. The HTML report helps you read the result.
-
-> **User guide**
->
-> **Outcome:** Verify an immutable evidence bundle against independent
-> anchors, validate its signed receipt, and render an evidence report.
->
-> **Audience:** Verifier operators, decision owners, and downstream receipt
-> verifiers deciding whether to rely on one evidence transaction.
->
-> **Prerequisites:** A complete evidence directory, independently obtained
-> policy, runtime digests and evidence-signer fingerprint, plus an independently
-> selected verifier key and identity when issuing a receipt.
 
 Choose the verification procedure by the evidence you received.
 
@@ -27,7 +26,7 @@ Choose the verification procedure by the evidence you received.
 The steps below apply to native packs from `run` or `import`. A judge receipt
 or captured receipt cannot authorize native pack acceptance.
 
-## Artifact lifecycle at a glance
+## Follow the evidence from evaluation to review<span id="artifact-lifecycle-at-a-glance"></span>
 
 ```text
 closed request
@@ -44,7 +43,7 @@ verification.receipt.json               evidence.html
 The evidence directory is the only signed evaluation artifact. The receipt is a
 separate verifier statement. HTML is a reproducible view.
 
-## Canonical evidence layout
+## Inspect the evidence directory<span id="canonical-evidence-layout"></span>
 
 A completed bundle contains fixed roles similar to:
 
@@ -84,7 +83,7 @@ For the exact file-by-file contract, see
 [Evidence artifacts](../reference/artifacts.md). A normal user should not
 construct or repair this directory by hand; `evaluate` creates and signs it.
 
-## Evidence signature
+## What the signature proves<span id="evidence-signature"></span>
 
 The evidence signature proves that one Ed25519 key signed the manifest and that
 the manifest binds the bundle bytes. It does not establish that the signer was
@@ -101,7 +100,7 @@ sha256(EVIDENCE_SIGNER_PUBLIC_KEY_RAW_ED25519_BYTES)
 It is not the hash of a PEM or DER file. Obtain the expected fingerprint from a
 trusted key registry or authenticated handoff, never from the submitted bundle.
 
-## Independent verification inputs
+## Prepare independent verification inputs<span id="independent-verification-inputs"></span>
 
 The verifier supplies all acceptance authority from outside the evidence:
 
@@ -222,7 +221,7 @@ details. Treat the example as a field guide, not a replacement schema.
 | Receipt exists but command failed | The verifier may have signed a rejection | Validate the receipt and inspect its signed verdict; existence alone is not success. |
 | Command failed before receipt exists | Verification did not reach a signable result | Fix the structural or input problem and use a new receipt path. |
 
-## Signed receipt
+## Read the signed receipt<span id="signed-receipt"></span>
 
 The receipt is canonical JSON containing:
 
@@ -241,7 +240,7 @@ already exist. It is written read-only. A failed verification can still produce
 a valid receipt that records the rejection; the command then exits nonzero.
 Validate the verifier fingerprint independently before relying on the receipt.
 
-### Validate a received receipt
+### Validate a receipt<span id="validate-a-received-receipt"></span>
 
 Use the Python API to authenticate the receipt against your own trust inputs.
 This example covers a native v1 receipt issued without a trust profile.
@@ -289,7 +288,7 @@ independently obtained `expected_trust_profile_digest`. Omitting that argument
 expects a receipt with no recorded profile digest, as produced with explicit
 trust options; it does not disable the profile check.
 
-## Report semantics
+## Generate and interpret the report<span id="report-semantics"></span>
 
 ```bash
 invarlock report artifacts/evidence/
@@ -333,10 +332,10 @@ recovery.
 Use the report to inspect the comparison and verification to establish
 acceptance under independent anchors. Reporting checks the embedded signature
 without pinning the signer to an independent allowlist or validating a receipt.
-See [rendering and recipient acceptance](../reference/reports.md#keep-rendering-separate-from-recipient-acceptance)
+See [rendering and recipient acceptance](../reference/reports.md#report-rendering-and-recipient-acceptance)
 for the distinction.
 
-## Store and transfer
+## Store and transfer the evidence<span id="store-and-transfer"></span>
 
 Keep the immutable records together:
 
@@ -382,7 +381,7 @@ The receipt verifier obtains elsewhere:
 After transport, rerun receipt validation against the received evidence and
 anchors. Do not rely solely on a successful check performed before transfer.
 
-## Failure and recovery rules
+## Recover from verification failures<span id="failure-and-recovery-rules"></span>
 
 - **Never patch a signed bundle.** Recover the original immutable copy or
   produce a new transaction.

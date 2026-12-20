@@ -1,20 +1,20 @@
 # Environment variables
 
+> **Reference**
+>
+> **Surface:** Environment variables for the CLI, OCI launcher, providers and
+> security controls.
+>
+> **Stability:** Only documented operator inputs are public. Test and internal
+> variables are private.
+>
+> **Use this page when:** Configuring keys, trust anchors, runtime images,
+> devices or provider resources.
+
 InvarLock keeps environment configuration narrow. Comparison intent belongs in
 `request.yaml`. Environment variables are alternatives for command options that
 supply secrets, independent verification anchors, OCI launch choices, and
 caller-owned provider resources.
-
-> **Reference**
->
-> **Surface:** Public CLI, OCI launcher, provider-resource, and security
-> environment variables
->
-> **Stability:** Documented variables are public operator inputs;
-> repository-test and internal-only variables are excluded
->
-> **Use this page when:** Supplying key paths, independent verifier anchors,
-> runtime-image identity, device selection, or caller-owned provider support
 
 An explicit command option wins over its environment alternative. Empty values
 do not satisfy required paths, digests, fingerprints, or identities.
@@ -295,9 +295,9 @@ internals are not part of this public inventory. Treat this page and
 ## Related documentation
 
 - [Command-line interface](cli.md) lists the matching command options.
-- [Evaluation request](../user-guide/evaluation-request.md) separates comparison
+- [Write an evaluation request](../user-guide/evaluation-request.md) separates comparison
   intent from host authority.
 - [Runtime providers](runtime-providers.md) defines provider-specific identity
   and resource requirements.
-- [Evaluation lifecycle](lifecycle.md) describes validation and publication
+- [Evaluation lifecycle and failures](lifecycle.md) describes validation and publication
   boundaries.

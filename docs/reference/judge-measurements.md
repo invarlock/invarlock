@@ -1,18 +1,21 @@
 # Bounded judge measurements
 
+> **Reference**
+>
+> **Surface:** Requests, measurements, analysis and evidence for judging
+> frozen answers.
+>
+> **Stability:** Judge evidence has its own versioned contracts, including
+> when the request selects a native judge.
+>
+> **Use this page when:** Choosing a judge scorer, importing ratings or
+> reviewing the measurements behind a decision.
+
 A judge rates frozen baseline and subject answers against the same rubric.
 The `text-frozen-answer-v1` profile retains requests, responses, attempts and
 source mappings for replay. Failed calls retain a sanitized outcome, the
 admission decision and the full budget reservation. Private error details
 and raw failure responses stay out of the evidence.
-
-> **Reference**
->
-> **Surface:** Judge request, measurement, analysis and evidence contracts
->
-> **Stability:** Additive versioned formats; native metric selection and separately scoped judge evidence
->
-> **Use this page when:** Running a native judge scorer, importing ratings or reviewing judge evidence
 
 Use [matching wheels and examples](../user-guide/getting-started.md#matching-wheels-and-examples)
 from the same source revision or release.

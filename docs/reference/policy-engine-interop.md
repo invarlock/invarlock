@@ -1,19 +1,19 @@
-# Policy-engine interoperability
+# Policy engine interoperability
+
+> **Reference**
+>
+> **Surface:** Standalone DSSE verification followed by policy checks in
+> OPA/Rego or CUE.
+>
+> **Stability:** The maintained example uses the v2 predicate and
+> `invarlock/acceptance-policy-input-v1`.
+>
+> **Use this page when:** Connecting an external policy engine to an
+> authenticated acceptance envelope.
 
 The maintained policy-engine example demonstrates signature verification and a
 bounded set of recipient-policy checks without an InvarLock service or
 policy-engine plugin. It is not the full recipient-acceptance verifier.
-
-> **Reference**
->
-> **Surface:** Standalone DSSE verification followed by OPA/Rego or CUE
-> evaluation of the example's recipient-policy subset
->
-> **Stability:** Maintained example over the acceptance v2 predicate and
-> `invarlock/acceptance-policy-input-v1`
->
-> **Use this page when:** Studying standalone acceptance-envelope authentication
-> and external policy-engine integration
 
 ## Data flow
 
@@ -96,7 +96,7 @@ The exact tested tool versions live in
 README](https://github.com/invarlock/invarlock/tree/main/examples/policy-engine-interop)
 for pinned installation commands.
 
-## Assurance boundary
+## What the example verifies<span id="assurance-boundary"></span>
 
 Rego and CUE evaluate an authenticated projection; they do not themselves
 perform raw Ed25519 verification. This division is explicit in the example and

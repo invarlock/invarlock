@@ -2,14 +2,14 @@
 
 > **User guide**
 >
-> **Outcome:** Check the exact delivered package, both actual model directories,
-> signed evaluation evidence, and the recipient's current acceptance policy.
+> **Outcome:** Check the delivered package, both model directories and signed
+> evaluation evidence against the recipient’s current policy.
 >
-> **Audience:** Model publishers and recipients integrating an artifact handoff.
+> **Audience:** Model publishers and recipients.
 >
-> **Prerequisites:** Python 3.12 or newer, the installed
-> InvarLock wheel, a separately reviewed copy of the example script, complete
-> local package blobs, and independently selected trust inputs.
+> **Prerequisites:** Python 3.12+, the installed InvarLock wheel, a reviewed
+> copy of the example script, all local package blobs and independent trust
+> inputs.
 
 Use the [matching wheel and examples](getting-started.md#matching-wheels-and-examples).
 The example uses the public InvarLock verifier and needs no service account. Its result is a check at the time
@@ -20,7 +20,7 @@ This handoff consumes native pack-v1 evidence and its native acceptance
 attestation. Captured packs and judge envelopes are different assurance
 contracts and cannot be substituted, even when their signed decisions pass.
 
-## Select the package and the contents separately
+## Identify the package and its contents<span id="select-the-package-and-the-contents-separately"></span>
 
 A ModelKit digest identifies the exact OCI manifest bytes. It does not identify
 the contained model in InvarLock's checkpoint format. Changing a package description
@@ -169,7 +169,7 @@ for the stored layer, decompressed archive, and extracted model. Large models al
 require repeated content reads. Apply an outer execution deadline and disk quota
 appropriate to the expected artifact sizes.
 
-## Transfer actual evaluated models and run an inference smoke
+## Transfer the evaluated models and check inference<span id="transfer-actual-evaluated-models-and-run-an-inference-smoke"></span>
 
 The real journey is a separate launcher from the synthetic serialization tests.
 It requires actual model files, native signed evidence for those exact files,
@@ -240,7 +240,7 @@ A failed check stops the journey; inspect its saved diagnostics, restore the
 expected input, and rerun with a new output directory. The launcher does not
 contact an external registry or establish interoperability with a hosted service.
 
-## Review a retained real handoff
+## Review the Mistral handoff<span id="review-a-retained-real-handoff"></span>
 
 The [Mistral-7B ModelKit reference](https://github.com/invarlock/invarlock/blob/main/examples/integrations/modelkit-handoff/references/mistral-7b/README.md)
 records an actual BF16 baseline and published Q4_K_M subject, 128 fixed short
@@ -263,7 +263,7 @@ correctly. Repeating the physical package-content checks requires the original
 model files and complete selected package blobs listed in the reference; a fresh
 recipient must supply its own current policy, trust inputs and expected pair.
 
-## Exercise the supported boundary
+## Test the handoff with fixtures<span id="exercise-the-supported-boundary"></span>
 
 The real CLI test packs synthetic fixture bytes with the pinned executable,
 repackages them using gzip, copies the content store to an independent recipient,

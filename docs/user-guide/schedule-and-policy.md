@@ -1,4 +1,16 @@
-# Schedule and policy
+# Set the schedule and policy<span id="schedule-and-policy"></span>
+
+> **User guide**
+>
+> **Outcome:** Fix the cases, scoring rule and policy before collecting
+> candidate results.
+>
+> **Audience:** Evaluation owners, dataset curators, policy authors and
+> reviewers.
+>
+> **Prerequisites:** A specific claim to test, fixed source data, stable case
+> IDs, a supported metric or authorized scorer and an independent way to
+> distribute the policy.
 
 Before collecting results, choose the cases, the scoring rule and the
 threshold for a release decision. Both models score the same ordered records.
@@ -10,18 +22,6 @@ regression is acceptable. The paired interval describes uncertainty or
 sensitivity to the chosen schedule, depending on the metric.
 
 ![One fixed schedule produces exactly paired baseline and subject records before metric arithmetic and policy evaluation](../assets/user-guide-pairing-contract.svg)
-
-> **User guide**
->
-> **Outcome:** Freeze a digest-pinned local JSONL source and one closed
-> comparison policy before collecting subject results.
->
-> **Audience:** Evaluation owners, dataset curators, policy authors, and
-> independent decision owners.
->
-> **Prerequisites:** A concrete release-regression claim, fixed source
-> material, stable record identities, a supported built-in metric or
-> authorized scorer binding, and an independent policy-distribution path.
 
 ## Design the decision first
 
@@ -55,7 +55,7 @@ A reviewable claim is:
 That is narrower and more reproducible than “the new model is as good as the
 old model.”
 
-## Primary input: pinned local JSONL
+## Pin the local JSONL source<span id="primary-input-pinned-local-jsonl"></span>
 
 Run requests identify source bytes and field mapping directly:
 
@@ -90,11 +90,11 @@ they exist; they make a failed record identifiable outside one array position.
 
 The source may contain additional metadata fields. The declared ID, input,
 expected-output and optional content mappings enter the schedule; unmapped
-metadata does not. See the [dataset mapping contract](evaluation-request.md#run-mode-dataset-object)
+metadata does not. See the [dataset mapping contract](evaluation-request.md#dataset-for-a-run)
 for authenticated media inputs. Preserve any separate
 provenance, licenses, or adjudication records needed to justify the selection.
 
-## Canonical prepared schedule
+## Inspect the prepared schedule<span id="canonical-prepared-schedule"></span>
 
 The prepared contract is
 [`invarlock/runtime-behavioral-schedule-v1`](https://github.com/invarlock/invarlock/blob/main/contracts/runtime_behavioral_schedule.schema.json).
@@ -164,7 +164,7 @@ same IDs in exactly schedule order and repeat each corresponding input digest.
 Pairing by position under different IDs, dropping errors, or sorting after
 execution is rejected.
 
-## Curate the finite schedule
+## Select cases for the schedule<span id="curate-the-finite-schedule"></span>
 
 Review each selected record:
 
@@ -189,7 +189,7 @@ For larger schedules, check:
 These are governance and sampling controls outside the schema. A valid but
 biased schedule remains biased.
 
-## Metric-specific paired intervals
+## Paired intervals by metric<span id="metric-specific-paired-intervals"></span>
 
 New exact-match `invarlock/comparison-report-v3` reports use the continuity-corrected
 paired Newcombe hybrid-score 95% interval over the subject-minus-baseline
@@ -369,7 +369,7 @@ contract. The built-in `metric: judge` has its own bounded collection, retained
 measurement, analysis-policy and recipient contracts. Other judge summaries may
 be attached as observations, which have no acceptance authority.
 
-## Derived perplexity interpretation
+## Derived perplexity ratio<span id="derived-perplexity-interpretation"></span>
 
 For normalized NLL, the verifier also renders a token-weighted perplexity ratio
 when both artifacts bind the same authenticated tokenizer and every pair has
@@ -382,7 +382,7 @@ no policy threshold, interval, or verdict authority. If the tokenizer or token
 counts are not comparable, the report records why the interpretation is
 unavailable while the byte-normalized NLL decision remains well-defined.
 
-## Policy provenance and handoff
+## Approve and share the policy<span id="policy-provenance-and-handoff"></span>
 
 Policy JSON contains exactly one entry matching the request's built-in metric
 or `scorer_extension` binding. Keep it
@@ -439,6 +439,6 @@ schedule is scientifically or operationally sufficient.
 - [ ] Representativeness, contamination, repeated-tuning, and operational
       limitations are recorded outside the bundle.
 
-Continue with [Decision semantics](../assurance/decision-semantics.md) for the
+Continue with [Decision rules and calculations](../assurance/decision-semantics.md) for the
 exact arithmetic and [Pairing and replay](../assurance/pairing-and-replay.md)
 for record-level enforcement.

@@ -1,20 +1,21 @@
 # Compatibility covenant
 
+> **Reference**
+>
+> **Surface:** v0.13 evidence packs and signed verification receipts.
+>
+> **Stability:** Original parsing, binding, replay and decision rules remain
+> in force for these records.
+>
+> **Use this page when:** Keeping historical receipts or deciding whether an
+> older result meets current requirements.
+
 InvarLock treats the v0.13 technical decision contract as a permanent
 verification boundary:
 
 - **Verification support: permanent.**
 - **Dossier ingestion support: permanent.**
 - **Acceptance outcome: current recipient policy.**
-
-> **Reference**
->
-> **Surface:** v0.13 evidence packs and signed verification receipts
->
-> **Stability:** Original parsing, binding, replay, and decision semantics
->
-> **Use this page when:** Retaining historical receipts or deciding whether
-> an older result is acceptable now
 
 ## What remains stable
 
@@ -37,7 +38,7 @@ Future dossier implementations may ingest v0.13 receipts as explicitly
 versioned, first-class inputs. This covenant makes them **ingestible**; it does
 not require a current recipient to accept them.
 
-## What remains a current decision
+## What the recipient decides today<span id="what-remains-a-current-decision"></span>
 
 A recipient applies its current policy after authenticating the historical
 technical result. That decision may depend on:
@@ -53,7 +54,7 @@ An authentic historical pass can therefore be rejected today. This does not
 change the recorded result; it distinguishes historical technical verification
 from present-day acceptability.
 
-## Release-blocking evidence
+## Compatibility checks for a release<span id="release-blocking-evidence"></span>
 
 The committed v0.13 corpus lives at
 `tests/fixtures/compatibility/v0.13.0/corpus.json` and points only to the

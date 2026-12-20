@@ -1,20 +1,19 @@
-# CI integration
+# Verify evidence in CI<span id="ci-integration"></span>
+
+> **User guide**
+>
+> **Outcome:** Gate a GitHub Actions job on independent verification of a
+> native `invarlock/evidence-pack-v1` directory.
+>
+> **Audience:** Release engineers and verifier operators.
+>
+> **Prerequisites:** The pack, a matching InvarLock installation, an
+> independent policy and trust anchors, and a verifier key kept outside the
+> pack.
 
 Use the InvarLock evidence gate to check a native evidence pack against
 verifier-controlled inputs. A successful check produces a signed receipt
 and an HTML report. A failed check follows a separate upload path.
-
-> **User guide**
->
-> **Outcome:** Add a fail-closed GitHub Actions gate for an existing
-> `invarlock/evidence-pack-v1` directory.
->
-> **Audience:** Release engineers and verifier operators automating an
-> independent acceptance decision.
->
-> **Prerequisites:** An evidence pack, an independently managed policy and
-> trust anchors, an installed matching InvarLock version, and a verifier key
-> available to the job without being stored in the evidence artifact.
 
 The action runs the same public transactions documented by the
 [CLI reference](../reference/cli.md):
@@ -25,7 +24,7 @@ The action runs the same public transactions documented by the
    GGUF evidence, then writes a verifier-signed receipt.
 2. Only after verification exits `0`, `invarlock report EVIDENCE --html PATH --explain`
    renders the report without changing the evidence.
-3. The action selects the [upload contents](#outputs-and-status) by verifier
+3. The action selects the [upload contents](#check-the-outputs-and-status) by verifier
    exit status. It never uploads the verifier private key.
 
 The job summary separates integrity from the policy decision. After a completed
@@ -37,10 +36,10 @@ The summary never changes the exit status or substitutes for the signed receipt.
 
 This action and its deployment consumer are native pack-v1 integrations.
 Captured packs and judge evidence use different trust and receipt contracts;
-use the [captured CI workflow](captured-results.md#preflight-and-local-ci) or
+use the [captured CI workflow](captured-results.md#run-preflight-and-local-ci-checks) or
 [judge recipient workflow](../reference/judge-measurements.md) for those families.
 
-## Summaries for captured comparisons, judges and evidence sets
+## Read job summaries for other evidence types<span id="summaries-for-captured-comparisons-judges-and-evidence-sets"></span>
 
 Run `invarlock verify` with the usual independent inputs in GitHub Actions.
 The CLI appends a summary to the runner's step summary file automatically,
@@ -56,7 +55,7 @@ individual cases. The summary omits submitted labels, answers, case IDs,
 paths and raw errors. If the runner's summary file is unavailable, the
 verification output, receipt and exit status still apply.
 
-## Inputs
+## Set the action inputs<span id="inputs"></span>
 
 Every trust input must come from verifier-controlled configuration rather than
 from the submitted evidence directory.
@@ -92,7 +91,7 @@ additional files.
 The submitted evidence must also be a real directory with no symbolic links;
 this is checked before any failed-review material becomes uploadable.
 
-## Complete workflow
+## Add the verification workflow<span id="complete-workflow"></span>
 
 This example assumes an earlier evaluation job or a controlled checkout placed
 the submitted pack at `incoming/evidence`. Store the verifier private key as a
@@ -188,7 +187,7 @@ not a value read from the submitted checkout.
 `llama_cpp`; omit `expected-request-digest` for a non-GGUF workflow that does
 not maintain this additional anchor.
 
-## Protected deployment approval
+## Protect deployment approval<span id="protected-deployment-approval"></span>
 
 A successful verification job is necessary but is not, by itself, a portable
 deployment authorization. The deployment job must consume the uploaded signed
@@ -220,7 +219,7 @@ and rejects changed verifier and policy anchors. A mutable candidate path or
 tag is not enough: the deployment adapter must enforce the approved InvarLock
 artifact identity to close the time-of-check/time-of-use boundary.
 
-## Outputs and status
+## Check the outputs and status<span id="outputs-and-status"></span>
 
 The default action outputs are:
 
@@ -250,7 +249,7 @@ after artifact collection. Require job success and
 [validate the signed receipt](../reference/api-guide.md#verify-a-signed-receipt)
 before deploying. An uploaded artifact alone cannot establish acceptance.
 
-## Trust and secret handling
+## Protect trust inputs and secrets<span id="trust-and-secret-handling"></span>
 
 - Never derive `expected-signer` from `manifest.signature.json` in the pack.
 - For GGUF evidence, never derive `expected-request-digest` from the submitted
@@ -268,6 +267,6 @@ before deploying. An uploaded artifact alone cannot establish acceptance.
   treat job dependency, artifact presence, HTML, or unsigned verification JSON
   as deployment authority.
 
-Continue with [Evidence and verification](evidence-and-verification.md) for the
-handoff and receipt verifier rules and [Key management](key-management.md) for
+Continue with [Verify evidence and receipts](evidence-and-verification.md) for the
+handoff and receipt verifier rules and [Manage signing keys](key-management.md) for
 rotation and incident response.

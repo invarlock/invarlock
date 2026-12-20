@@ -1,18 +1,21 @@
-# Documentation development
-
-The documentation is a tested product surface. Maintained Markdown spans the
-MkDocs site, repository entry points, first-party provider documentation, public
-evidence guidance, scripts, examples, tests, and GitHub contribution templates.
+# Documentation formats and checks<span id="documentation-development"></span>
 
 > **Reference**
 >
-> **Surface:** Local docs build, lint, spelling, navigation, links, and rendered-math behavior
+> **Surface:** Documentation builds, lint, spelling, navigation, links and
+> rendering.
 >
-> **Stability:** Make targets are maintained contributor interfaces; visual theme internals may evolve
+> **Stability:** The documented Make targets are maintained. Theme internals
+> can change.
 >
-> **Use this page when:** Editing documentation, reviewing a docs-only change, or reproducing the documentation CI gate
+> **Use this page when:** Choosing a page format, editing a guide or
+> reproducing the documentation checks.
 
-## Authoritative commands
+These checks cover the MkDocs site, repository entry points, provider
+documentation, evidence guidance, scripts, examples, tests and GitHub
+contribution templates.
+
+## Documentation commands<span id="authoritative-commands"></span>
 
 | Command | Purpose | Network requirement |
 | --- | --- | --- |
@@ -58,7 +61,7 @@ temporary upstream failure is not proof that its URL is obsolete. Sitemap
 publication and browser-executed JavaScript requests are outside this navigation
 crawl.
 
-## Offline build versus browser rendering
+## Offline builds and browser rendering<span id="offline-build-versus-browser-rendering"></span>
 
 MkDocs builds the site without fetching remote content. The generated pages
 reference MathJax from jsDelivr for browser-side equation rendering. Therefore:
@@ -76,41 +79,128 @@ should mirror the pinned asset and review the resulting site change.
 
 ## Page-type contracts
 
-Every MkDocs page under a typed section declares its reader contract near the
-top. Use a standard Markdown blockquote with a bold page-type label and
-bold field names. Separate each field with a quoted blank line so it stays a
-distinct paragraph in both GitHub and the published MkDocs site:
+Start each guide, assurance note, reference or security page with its `#`
+title, a blank line and the blockquote for its directory. Use the exact
+label and fields below, once each and in order. Keep each answer short.
+Put background, diagrams and extra guidance after the block. The site
+[overview](../README.md) helps readers choose a task and has its own layout.
 
-| Directory | Required opener |
-| --- | --- |
-| `user-guide/` | Outcome, audience, prerequisites |
-| `assurance/` | In plain language, question, decision use, evidence |
-| `reference/` | Surface, stability, use-this-page-when |
-| `security/` | In plain language, objective, assets or boundary, use-this-page-when |
+Use a unique title in sentence case. Name the action in a user guide and
+the subject in a reference, assurance note or security page. Add each
+typed page to `mkdocs.yml` as a path under its section. The menu takes the
+title directly from the page.
 
-For example:
+When a title changes, update links that name it. Keep the file path
+when it still describes the topic and preserve existing fragment targets.
+For example, `## New heading<span id="old-heading"></span>` keeps the old
+bookmark. Leave no space before the span so GitHub and MkDocs agree on
+the new fragment.
+
+Keep the `>` on wrapped lines. Separate fields with a line containing
+only `>` so each field renders as a paragraph on GitHub and in MkDocs.
+Use bold for the labels. Keep examples of the markup inside fenced code
+blocks. A MkDocs callout can appear as code on GitHub.
+
+### User guide
+
+In `user-guide/`, tell the reader what they can do and what they need.
+Show the steps, the expected result and how to check it. Explain how to
+recover or continue if a step fails.
+
+```markdown
+> **User guide**
+>
+> **Outcome:** Verify a pack
+> and save a signed receipt.
+>
+> **Audience:** Release engineers
+> receiving a comparison.
+>
+> **Prerequisites:** The pack,
+> independent trust inputs,
+> a matching verifier and a
+> separate receipt signing key.
+```
+
+### Assurance note
+
+In `assurance/`, explain what a result establishes. Show the rule, where
+it is checked and which evidence a reviewer can inspect. Name assumptions
+and what would invalidate the conclusion.
 
 ```markdown
 > **Assurance note**
 >
-> **In plain language:** Explain the supported result in ordinary terms.
+> **In plain language:** A valid
+> receipt can record a rejection.
 >
-> **Question:** State the question this page answers.
+> **Question:** Did the comparison
+> meet its policy?
 >
-> **Decision use:** Explain how the reader can use the answer.
+> **Decision use:** Check the
+> verdict before relying on it.
 >
-> **Evidence:** Identify the records or checks supporting the claim.
+> **Evidence:** The policy,
+> verified comparison and signed
+> receipt.
 ```
 
-Use portable Markdown for content shared with GitHub. MkDocs-specific callout
-syntax exposes its indented fields as code on GitHub; escaping the asterisks
-also prevents bold labels. Keep literal Markdown examples inside fenced code
-blocks. Test both renderers when changing shared page structure.
+### Reference
 
-The opener does not replace the page body. A user guide must complete and
-validate a task; reference must enumerate exact syntax and failure behavior;
-assurance must connect claims to observable evidence and limits; security must
-name adversaries, controls, residual risks, and response.
+In `reference/`, specify the interface, defaults, allowed inputs, outputs
+and failures. Show the smallest useful example. Identify any trust or
+compatibility requirements that affect use.
+
+```markdown
+> **Reference**
+>
+> **Surface:** The command
+> `invarlock verify`.
+>
+> **Stability:** The CLI is public.
+> See installed help for options.
+>
+> **Use this page when:** Picking
+> flags or reading an exit code.
+```
+
+### Security guidance
+
+In `security/`, identify who could affect the system and which assumptions
+you rely on. Connect each threat to its controls, residual risk and response.
+Link to the relevant operating procedures.
+
+```markdown
+> **Security guidance**
+>
+> **In plain language:** Check who
+> may sign the evidence.
+>
+> **Objective:** Reject signatures
+> from unauthorized keys.
+>
+> **Assets or boundary:** The pack
+> and approved signer fingerprint.
+>
+> **Use this page when:** Setting
+> up independent verification.
+```
+
+### Check your page
+
+Run `python -m pytest tests/docs/test_documentation.py -q` to check page
+inventory and opening fields, including the examples above. Run
+`make docs-check` for lint and the strict site build. Inspect the rendered
+page at narrow and desktop widths.
+
+Use one page title. Start sections at `##` and use `###` for parts of
+that section. Keep sibling headings parallel. In a walkthrough, name the
+action. In a lookup table or troubleshooting guide, name the setting or
+symptom the reader will search for. Keep command names and error text
+exact. Use the same term for the same concept across pages.
+
+A glossary and a checklist can share an opening format while organizing
+their contents differently.
 
 Describe the current repository state without calendar dates, dated status
 updates or development history. Use Git history and the changelog to trace

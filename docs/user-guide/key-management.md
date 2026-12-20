@@ -1,4 +1,15 @@
-# Key management
+# Manage signing keys<span id="key-management"></span>
+
+> **User guide**
+>
+> **Outcome:** Set up separate signing keys for evidence and receipts,
+> distribute their fingerprints and plan for rotation or revocation.
+>
+> **Audience:** Key custodians, evaluators and verifiers.
+>
+> **Prerequisites:** Assigned signing roles, protected key storage, an
+> independent authenticated channel for fingerprints and a rotation and
+> incident response policy.
 
 InvarLock uses Ed25519 signatures for two distinct statements:
 
@@ -8,19 +19,6 @@ InvarLock uses Ed25519 signatures for two distinct statements:
 
 Use different keys for these roles. A verifier that accepts an evidence-signing key and
 then signs the result should not possess the evidence-signing private key.
-
-> **User guide**
->
-> **Outcome:** Establish separate evidence signer and verifier signing identities,
-> distribute their fingerprints independently, and retain or revoke them
-> without rewriting signed history.
->
-> **Audience:** Key custodians, evaluation operators, verifier operators, and
-> receipt verifiers responsible for signer authorization.
->
-> **Prerequisites:** Assigned evidence signer and verifier roles, protected key
-> storage, an authenticated fingerprint-distribution channel, and a recorded
-> rotation and incident-response policy.
 
 ## Key roles and compromise impact
 
@@ -86,7 +84,7 @@ inventory that records ownership, authorization, activation, and revocation.
 The `cryptography` project documents the PKCS8 and Ed25519 serialization forms
 in its [key serialization reference](https://cryptography.io/en/stable/hazmat/primitives/asymmetric/serialization/).
 
-## Fingerprint definition
+## Check the key fingerprint<span id="fingerprint-definition"></span>
 
 An InvarLock signing fingerprint is:
 
@@ -125,7 +123,7 @@ print("sha256:" + hashlib.sha256(raw_public_key).hexdigest())
 Run this calculation in the key's protected environment. Publish only the
 fingerprint or public key, never the private PEM.
 
-## Evidence signer use
+## Sign the evidence<span id="evidence-signer-use"></span>
 
 Pass the evidence-signing key explicitly:
 
@@ -144,7 +142,7 @@ The resulting bundle embeds the evidence-signing public key and fingerprint so i
 signature can be checked. Those embedded values are evidence, not authorization;
 the verifier still pins the expected fingerprint independently.
 
-## Verifier use
+## Sign a verification receipt<span id="verifier-use"></span>
 
 ```bash
 invarlock verify artifacts/evidence/ \
@@ -168,7 +166,7 @@ receipt includes that identity, the verifier public key and fingerprint, all
 external anchors, and the decision. A receipt verifier still pins the expected verifier
 fingerprint through its own trust configuration.
 
-## Distribute trust without circularity
+## Distribute fingerprints independently<span id="distribute-trust-without-circularity"></span>
 
 Use separate channels for artifacts and authorization:
 
@@ -226,7 +224,7 @@ Every expected value in that example must come from caller-owned trust
 configuration. Do not fill it from `result.statement`. Receipt authentication
 and a passing signed verdict are separate checks. For a v2 native receipt,
 also supply the independent `expected_request_digest`; GGUF requires that
-anchor. See [receipt validation](evidence-and-verification.md#validate-a-received-receipt)
+anchor. See [receipt validation](evidence-and-verification.md#validate-a-receipt)
 for trust-profile binding and the complete handoff rules. A receipt issued
 using a trust profile requires its independently obtained
 `expected_trust_profile_digest`; omission expects a receipt with no recorded
@@ -250,7 +248,7 @@ Perform negative checks with disposable test artifacts and keys. If a role or
 fingerprint is wrong, stop signing, correct the authorization source, and
 create a new transaction; never edit an existing bundle or receipt.
 
-## Rotation and retention
+## Rotate keys and retain historical records<span id="rotation-and-retention"></span>
 
 - Add a new public fingerprint to the trusted registry before using its key.
 - Record an activation boundary such as time or release identifier.
@@ -273,7 +271,7 @@ A practical rotation sequence is:
 6. remove access to the old private key; and
 7. test a new evidence and receipt transaction before relying on the rotation.
 
-## Incident response
+## Respond to a compromised key<span id="incident-response"></span>
 
 If a private key may be compromised:
 
@@ -289,5 +287,5 @@ A signature remains mathematically valid after revocation. Authorization policy
 must decide whether the signer was trusted at the relevant time.
 
 See [Security practices](../security/best-practices.md) for runtime and storage
-controls and [Evidence and verification](evidence-and-verification.md) for
+controls and [Verify evidence and receipts](evidence-and-verification.md) for
 receipt retention.

@@ -1,18 +1,21 @@
-# Deterministic and judge evidence sets
+# Combined evidence sets<span id="deterministic-and-judge-evidence-sets"></span>
+
+> **Reference**
+>
+> **Surface:** The evidence set index, recipient policy, verification and
+> reporting.
+>
+> **Stability:** Each component keeps its own format and meaning. The combined
+> formats have closed schemas.
+>
+> **Use this page when:** Requiring deterministic and repeated judge checks on
+> the same frozen answers.
 
 An evidence set combines one captured deterministic comparison and one required
 bounded judge comparison over the same complete baseline and subject runs. Both
 component policies must pass before a recipient accepts the combined result.
 
-> **Reference**
->
-> **Surface:** Evidence-set index, recipient policy, verification and reporting
->
-> **Stability:** Additive closed formats; existing component formats retain their meanings
->
-> **Use this page when:** Requiring deterministic and repeated-judge checks on the same frozen answers
-
-## Component boundary
+## Eligible components<span id="component-boundary"></span>
 
 Produce each component with its existing `evaluate` request. Captured metrics
 must be recomputed by `exact_match`, `normalized_match`, `numeric_tolerance`,
@@ -184,10 +187,10 @@ cannot be promoted into required acceptance. A common confidence family,
 arbitrary member graphs and additional evidence families are outside this
 profile. All existing standalone requests, evidence and receipts remain valid.
 
-For the individual contracts, see [captured results](../user-guide/captured-results.md)
+For the individual contracts, see [Import and verify captured results](../user-guide/captured-results.md)
 and [bounded judge measurements](judge-measurements.md).
 
-### Diagnosing shared-input mismatches
+## Shared input mismatches<span id="diagnosing-shared-input-mismatches"></span>
 
 A combined report rejects components with different frozen runs, case sets or
 subject identities. Its error names the first mismatched binding and shows its

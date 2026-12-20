@@ -1,17 +1,20 @@
-# Evaluation Capacity
+# Captured evaluation limits<span id="evaluation-capacity"></span>
 
 > **Reference**
 >
-> **Surface:** Bounded captured-evaluation workload and replay limits.
+> **Surface:** Size and work limits for captured evaluation and replay.
 >
-> **Stability:** Public core operational contract.
+> **Stability:** These limits are part of the public core contract.
 >
-> **Use this page when:** Setting recipient-side replay budgets.
+> **Use this page when:** Checking whether inputs fit or setting replay
+> budgets for a recipient.
 
 Captured evaluation enforces bounded input, record, artifact, and comparison
 sizes before doing statistical work. The verifier also charges the complete
 planned replay budget before evaluating a metric. These limits protect the
 recipient process and are independent of native runtime resource limits.
+
+## Input and evidence limits
 
 The table and bootstrap controls below apply to captured exact-match/NLL and
 deterministic multi-metric comparisons. Captured `metric: judge` shares the
@@ -34,6 +37,8 @@ does not apply to judging.
 | External signed verification receipt | 1 MiB |
 | Default complete comparison work | 102,400,000 planned bootstrap draws |
 
+## Bootstrap work limit
+
 Use `--max-bootstrap-draws` on `evaluate` and independently on `verify` to select
 each caller's integer allowance. The complete metric/slice schedule is charged
 before the first scorer call, including overlapping slices. Preflight reports
@@ -42,6 +47,8 @@ new pack or recipient receipt; it is incomplete verification, not a policy
 decision or integrity finding. Retry with a reviewed adequate allowance. Raising
 the evaluation allowance does not raise the verifier allowance or change signed
 policy. SDK `None` explicitly removes only this local work limit.
+
+## Memory use and oversized inputs
 
 These ceilings bound serialized material and planned work, not peak process
 memory. Captured readers check the file's byte allowance, read at most its

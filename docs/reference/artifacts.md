@@ -1,16 +1,15 @@
 # Evidence artifacts
 
-An `invarlock/evidence-pack-v1` bundle is a closed, signed evidence directory. Its paths
-are fixed by the manifest schema; additional files are rejected in strict
-verification.
-
 > **Reference**
 >
-> **Surface:** `invarlock/evidence-pack-v1` directory, manifest, payload inventory, and external outputs
+> **Surface:** The `invarlock/evidence-pack-v1` directory, manifest, payloads
+> and external outputs.
 >
-> **Stability:** Versioned public artifact contract; fixed paths and closed inventory are verification requirements
+> **Stability:** Pack v1 fixes the paths and inventory. Strict verification
+> rejects extra files.
 >
-> **Use this page when:** Inspecting a bundle, implementing artifact storage, or determining which bytes carry a particular claim
+> **Use this page when:** Inspecting a bundle, storing evidence or tracing a
+> claim to its files.
 
 This layout applies to native exact-match/NLL and deterministic-extension
 evidence. Captured comparisons use [evaluation records](evaluation-records.md)
@@ -293,7 +292,7 @@ different policy requires a newly evaluated evidence bundle.
   and digest rules.
 - [Reports and receipts](reports.md) defines the report and external receipt
   carried by or associated with a bundle.
-- [Evaluation lifecycle](lifecycle.md) explains atomic publication and failure
+- [Evaluation lifecycle and failures](lifecycle.md) explains atomic publication and failure
   boundaries.
 - [Architecture](architecture.md) places the artifact inventory within the
   evidence-signer-verifier trust model.

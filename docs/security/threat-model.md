@@ -1,27 +1,23 @@
 # Threat model
 
-This threat model covers the `evaluate`, `verify`, and `report` transactions,
-the portable acceptance-attestation handoff, and the public provider
-contracts. It distinguishes attacks that the evidence verifier or acceptance
-verifier can detect from claims that require controls outside InvarLock.
-
 > **Security guidance**
 >
-> **In plain language:** InvarLock can detect tampering and inconsistent
-> evidence, but it cannot independently attest execution or prove that the
-> chosen test and threshold are sufficient.
+> **In plain language:** Verification can detect changes to signed evidence.
+> It cannot prove how a model ran or whether the test covered the right risks.
 >
-> **Objective:** Identify threats to one evidence transaction and distinguish
-> verifier-enforced properties from risks that require deployment controls.
+> **Objective:** Separate threats the verifier can detect from those that need
+> operational controls.
 >
-> **Assets or boundary:** The `evaluate`, `verify`, `report`, and portable
-> acceptance data flows, provider-contract inputs, signing identities,
-> recipient policy, independent anchors, and signed outputs; host and
-> accelerator security remain external boundaries.
+> **Assets or boundary:** Provider inputs, signing identities, independent
+> anchors, policies and signed outputs. Host and accelerator security remain
+> external.
 >
-> **Use this page when:** Performing architecture review, assigning controls,
-> interpreting a verifier failure, or deciding whether a deployment needs
-> attestation or safeguards beyond InvarLock.
+> **Use this page when:** Reviewing a design, assigning controls or
+> investigating a failed check.
+
+The threats below cover `evaluate`, `verify`, `report`, the portable
+acceptance attestation and the public provider contracts. For each threat,
+identify what the verifier checks and who owns the remaining risk.
 
 ## Security objectives
 
@@ -71,7 +67,7 @@ The model does not assume that an evidence signature makes the evidence signer h
 The verifier treats the bundle as untrusted until replay succeeds, but replay
 can only reason about the facts in that bundle.
 
-## Adversary capability classes
+### Adversary capabilities<span id="adversary-capability-classes"></span>
 
 | Class | Capability | Expected outcome |
 | --- | --- | --- |
@@ -85,7 +81,7 @@ can only reason about the facts in that bundle.
 | Authorized malicious envelope signer | Controls an authorized DSSE key and can wrap or rewrap arbitrary material | Cannot authorize an unknown technical receipt verifier, renew receipt-authenticated evidence freshness, or change the exact subject without recipient-policy rejection |
 | Recipient-policy configuration attacker | Adds contradictory, duplicate, revoked, or attacker-controlled trust records | Duplicate identity/fingerprint pairs and zero-or-multiple signer matches fail closed; policy authorization and distribution remain deployment responsibilities |
 
-## Threats, controls, and residual risk
+## Threats, controls and residual risk
 
 The artifact, ordered-schedule and runtime controls in this table describe native
 pack-v1. Captured and judge evidence use the distinct bindings described below.
@@ -160,7 +156,7 @@ recipient policy, receipt and analysis checks. A generic external scalar rating
 does not supply the retained requests, responses and trial identities needed
 by that contract.
 
-## Trust-boundary data flow
+## Data flow across trust boundaries<span id="trust-boundary-data-flow"></span>
 
 For native pack-v1 evidence, the critical transitions are:
 
@@ -190,7 +186,7 @@ separate signing boundaries.
 
 ## Key attack scenarios
 
-### Mutually consistent fabricated execution
+### Fabricated execution records<span id="mutually-consistent-fabricated-execution"></span>
 
 A compromised evidence signer writes plausible artifact identities, runtime facts,
 provider observations, reports, and a runtime digest without running the model,
@@ -256,7 +252,7 @@ a newly selected verifier key where appropriate. Re-signing fabricated
 evidence does not repair it; obtain new evidence from a trusted evaluation
 environment.
 
-### Trusted transport signer substitutes technical authority
+### An authorized envelope carries an untrusted receipt<span id="trusted-transport-signer-substitutes-technical-authority"></span>
 
 An authorized envelope signer wraps a receipt issued by an attacker-controlled
 technical verifier and supplies that verifier's embedded public key. The outer
@@ -268,7 +264,7 @@ receipt-verifier registries. Acceptance verification authenticates the inner
 receipt and requires exactly one active receipt-verifier record matching both
 identity and fingerprint. Embedded key material alone is not a trust anchor.
 
-### Rewrapping renews old evidence
+### An old receipt in a new envelope<span id="rewrapping-renews-old-evidence"></span>
 
 An envelope signer places an old or undated receipt in a newly issued envelope
 and attempts to satisfy a current freshness policy using only the envelope
@@ -328,7 +324,17 @@ authenticated projection. It does not imply that arbitrary policy-engine
 configurations perform signature verification, full evidence replay, or safe
 acceptance without equivalent validation.
 
-## Verification-failure handling
+## Risks in client reports<span id="client-report-boundary"></span>
+
+Check a client receipt snapshot against independently supplied expectations.
+A byline, an opaque attachment or a key in the package cannot authorize
+acceptance. A summary PDF omits the replay records. Send its companion
+package when the recipient needs to verify the evidence.
+
+Review sensitive inputs and outputs before sharing full evidence. Renderer
+and delivery hashes identify bytes. They are unsigned and grant no authority.
+
+## Respond to verification failures<span id="verification-failure-handling"></span>
 
 Do not make a verifier error disappear by deleting files, relaxing signer
 pins, substituting the embedded policy, or changing runtime expectations. Use
@@ -346,7 +352,7 @@ A valid policy failure is evidence of nonacceptance, not an infrastructure
 error. An invalid bundle is no accepted evidence, not proof that the subject
 failed the metric.
 
-## Explicit non-goals
+## What the verifier cannot establish<span id="explicit-non-goals"></span>
 
 InvarLock does not claim to:
 
@@ -381,7 +387,3 @@ decision. Portable recipient verification is specified in
 - in-toto project,
   [Attestation Framework Specification 1.2](https://github.com/in-toto/attestation/blob/v1.2.0/spec/README.md),
   2026.
-
-## Client report boundary
-
-Client receipt snapshots require independently supplied expectations. A byline, opaque attachment or package-provided public key cannot authorize acceptance. Summary PDFs omit replay records and explicitly require a companion package. Full evidence can contain sensitive inputs and outputs; distribution review is separate from verification. Renderer and delivery hashes identify bytes but are unsigned and confer no authority.

@@ -2,14 +2,15 @@
 
 > **User guide**
 >
-> **Outcome:** Compare a fresh hosted-service capture with an approved baseline,
-> publish signed evidence, verify it offline, and record a scoped decision.
+> **Outcome:** Compare a fresh service capture with an approved baseline, sign
+> the evidence, verify it offline and record the decision.
 >
-> **Audience:** Evaluation engineers and owners of periodic or incident-triggered
-> service qualification.
+> **Audience:** Teams checking a hosted service periodically or after an
+> incident.
 >
-> **Prerequisites:** A capture harness with service access, a reviewed baseline
-> and case set, policy fixed before capture, the core wheel, and independent trust inputs.
+> **Prerequisites:** A capture tool with service access, an approved baseline
+> and case set, a policy fixed before capture, the core wheel and independent
+> trust inputs.
 
 Use a wheel and example files from the same source revision. For released
 packages, use their matching documentation; see
@@ -28,7 +29,7 @@ between campaigns. A model label or revision tells you what the endpoint
 reported. The saved exchange cannot establish which weights the provider loaded,
 what instructions it applied internally or whether the model is safe.
 
-## Fix the decision before capture
+## Set the criteria before capture<span id="fix-the-decision-before-capture"></span>
 
 Choose the relevant boundary: a model endpoint, a deployment with a fixed system
 prompt, or a complete application including retrieval and tools. Record the
@@ -59,7 +60,7 @@ escalation, repeat-confirmation and multiple-alert policy before repeated looks
 at results. Per-campaign intervals are not a joint guarantee across repeated
 campaigns, and incidental alerts do not establish an incident detector.
 
-## Rehearse a later assessment without rewriting history
+## Reassess a result without changing the original<span id="rehearse-a-later-assessment-without-rewriting-history"></span>
 
 The [reassessment example](https://github.com/invarlock/invarlock/blob/main/examples/hosted-service/reassessment.py)
 exercises an initial assessment A, a declared incident, and a later assessment B:
@@ -100,7 +101,7 @@ separate decisions; it does not automatically supersede earlier approvals. Its
 authenticate both receipts, require distinct input bindings, detect historical
 mutation, and verify refusal to overwrite a previous campaign.
 
-## Rehearse a correction of an actual error
+## Correct a recorded error<span id="rehearse-a-correction-of-an-actual-error"></span>
 
 The same offline example can exercise the third row of the table above:
 
@@ -131,7 +132,7 @@ notice, verify the replacement using independent trust inputs, and reconsider
 its own affected decisions. Preserving erroneous evidence maintains history;
 it does not justify continued reliance on the erroneous conclusion.
 
-## Capture fresh executions
+## Capture new service responses<span id="capture-fresh-executions"></span>
 
 The [HTTP capture and handoff example](https://github.com/invarlock/invarlock/blob/main/examples/hosted-service/README.md)
 shows how to compare a saved request with the protocol and read the returned
@@ -182,7 +183,7 @@ measurements. Its policy declares one shared `configuration_digest`; both hosted
 service descriptors and all likelihood rows must bind that same configuration.
 Different requested models, observations and tokenizer identities may be retained,
 but differing service configurations cannot use this NLL comparison profile. Generated-answer token probabilities, summary scores or guessed
-likelihoods do not supply them. Use [captured results](captured-results.md) for
+likelihoods do not supply them. Use [Import and verify captured results](captured-results.md) for
 scorer selection and explicit input projections.
 
 Repeated ratings of a frozen answer measure grading variability. They are not
@@ -289,7 +290,7 @@ publishing evidence. An input or publication failure must not cause reporting of
 a stale directory. Inspect the command result and retain diagnostics before
 retrying with a new output destination.
 
-## Verify offline using independent expectations
+## Verify the evidence offline<span id="verify-offline-using-independent-expectations"></span>
 
 The recipient obtains the approved runs, request, policy and signer authorization
 through a channel it controls, derives their canonical pins, and prepares
@@ -320,10 +321,10 @@ Independent expectations are useful for ordinary handoff mistakes:
 These checks rely on the expected values being correct. Independence means
 separate control of expectations and verification inputs; it does not require
 two organizations or two people. A copied expectation can agree perfectly with
-the wrong submission. Consult the [verification failure lab](verification-failure-lab.md)
+the wrong submission. See [Diagnose verification failures](verification-failure-lab.md)
 for executable recipient-failure examples under its native evidence contract.
 
-## Read the result and decide what happens next
+## Interpret the result<span id="read-the-result-and-decide-what-happens-next"></span>
 
 Keep four technical states separate from the organizational decision:
 

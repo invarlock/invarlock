@@ -183,11 +183,9 @@ def test_readme_links_to_the_schema_valid_public_request() -> None:
     assert request_url in readme
     guide = "docs/user-guide/getting-started.md"
     assert f"({guide}#secondary-offline-import-smoke)" in readme
-    example = (
-        _read(guide)
-        .split("## Secondary offline import smoke", 1)[1]
-        .split("\n## ", 1)[0]
-    )
+    # This bookmark is also used by the release-tagged package description.
+    assert 'id="secondary-offline-import-smoke"' in _read(guide)
+    example = _read(guide).split("## Try an offline import", 1)[1].split("\n## ", 1)[0]
     assert "invarlock evaluate request.yaml" in example
     assert "--runtime-image" not in example
     request = yaml.safe_load(_read("examples/request.yaml"))
@@ -431,50 +429,21 @@ def test_acceptance_docs_state_the_external_policy_engine_boundary() -> None:
     assert "do not themselves perform raw ed25519 verification" in text
 
 
-def test_navigation_contains_only_existing_pages() -> None:
-    config = yaml.safe_load(_read("mkdocs.yml"))
-    rendered = str(config["nav"])
-    for path in (
-        "user-guide/getting-started.md",
-        "user-guide/evaluation-request.md",
-        "user-guide/evidence-and-verification.md",
-        "user-guide/verification-failure-lab.md",
-        "user-guide/public-evidence.md",
-        "user-guide/ci-integration.md",
-        "user-guide/schedule-and-policy.md",
-        "user-guide/key-management.md",
-        "user-guide/runtime-providers.md",
-        "user-guide/diagnostics.md",
-        "user-guide/troubleshooting.md",
-        "assurance/assurance-case.md",
-        "assurance/decision-semantics.md",
-        "assurance/pairing-and-replay.md",
-        "assurance/reproducibility.md",
-        "assurance/acceptance-checklist.md",
-        "assurance/glossary.md",
-        "reference/cli.md",
-        "reference/architecture.md",
-        "reference/contracts.md",
-        "reference/compatibility.md",
-        "reference/acceptance-attestations.md",
-        "reference/policy-engine-interop.md",
-        "reference/evaluator-qualification.md",
-        "reference/api-guide.md",
-        "reference/artifacts.md",
-        "reference/reports.md",
-        "reference/runtime-providers.md",
-        "reference/runtime-security.md",
-        "reference/environment.md",
-        "reference/lifecycle.md",
-        "reference/release-verification.md",
-        "reference/documentation.md",
-        "security/trust-model.md",
-        "security/threat-model.md",
-        "security/best-practices.md",
-        "security/dependency-audit.md",
-    ):
-        assert path in rendered
-        assert REPO_ROOT.joinpath("docs", path).is_file()
+def test_navigation_uses_each_page_title_once() -> None:
+    overview, *sections = yaml.safe_load(_read("mkdocs.yml"))["nav"]
+    assert overview == {"Overview": "README.md"}
+    pages = ["README.md"]
+    for section in sections:
+        assert len(section) == 1
+        label, entries = next(iter(section.items()))
+        directory = label.lower().replace(" ", "-")
+        assert directory in DOCUMENT_TYPE_CONTRACTS
+        for entry in entries:
+            # A path uses the page heading. A mapping overrides it with a second title.
+            assert isinstance(entry, str), entry
+            assert Path(entry).parts[0] == directory, entry
+            pages.append(entry)
+    assert sorted(pages) == sorted(EXPECTED_DOC_PAGES)
 
 
 def test_docs_tree_has_only_the_documented_pages() -> None:
@@ -485,39 +454,80 @@ def test_docs_tree_has_only_the_documented_pages() -> None:
     assert actual == EXPECTED_DOC_PAGES
 
 
+def _check_opener(contract: str, directory: str, source: Path) -> None:
+    marker, fields = DOCUMENT_TYPE_CONTRACTS[directory]
+    assert all(
+        line == ">" or line.startswith("> ") for line in contract.splitlines()
+    ), source
+    paragraphs = contract.split("\n>\n")
+    assert paragraphs[0] == marker, source
+    assert len(paragraphs) == 1 + len(fields), f"unexpected fields in {source}"
+    for field, paragraph in zip(fields, paragraphs[1:], strict=True):
+        prefix = f"> {field} "
+        assert paragraph.startswith(prefix), f"expected {field} in {source}"
+        assert paragraph.removeprefix(prefix).strip(), f"empty {field} in {source}"
+
+    # Check the type and each field as separate paragraphs in both renderers.
+    expected = [marker.removeprefix("> ").strip("*")]
+    expected.extend(field.strip("*") for field in fields)
+    for html in (
+        MarkdownIt("commonmark").render(contract),
+        markdown.markdown(contract, extensions=["admonition", "tables"]),
+    ):
+        assert html.count("<blockquote>") == 1 and "<pre>" not in html, source
+        assert html.count("<p>") == len(expected), source
+        assert re.findall(r"<strong>([^<]+)</strong>", html) == expected, source
+
+
 def test_typed_docs_declare_their_reader_contract() -> None:
-    for directory, (marker, fields) in DOCUMENT_TYPE_CONTRACTS.items():
-        pages = sorted(REPO_ROOT.joinpath("docs", directory).glob("*.md"))
+    parser = MarkdownIt("commonmark")
+    markers = {marker for marker, _ in DOCUMENT_TYPE_CONTRACTS.values()}
+    titles: dict[str, Path] = {}
+    for directory in DOCUMENT_TYPE_CONTRACTS:
+        pages = sorted(REPO_ROOT.joinpath("docs", directory).rglob("*.md"))
         assert pages, f"no pages found for {directory}"
         for page in pages:
             text = page.read_text(encoding="utf-8")
-            opener = "\n".join(text.splitlines()[:32])
-            assert text.count(marker) == 1, page
-            assert marker in opener, f"reader contract is too late in {page}"
-            positions = [opener.index(field) for field in fields]
-            assert positions == sorted(positions), f"reader contract order in {page}"
-            for field in fields:
-                value = opener.split(field, maxsplit=1)[1].splitlines()[0].strip()
-                assert value, f"empty {field} in {page}"
+            lines = text.splitlines()
+            tokens = parser.parse(text)
+            previous = 0
+            for token in tokens:
+                if token.type == "heading_open":
+                    level = int(token.tag[1:])
+                    assert level <= previous + 1, f"skipped heading level in {page}"
+                    assert not (level == 1 and previous), f"second title in {page}"
+                    previous = level
 
-            # GitHub treats MkDocs-only indented callouts as code. Exercise
-            # both Markdown engines, not just the presence of source labels.
-            contract_lines = []
-            for line in text[text.index(marker) :].splitlines():
-                if not line.startswith(">"):
-                    break
-                contract_lines.append(line)
-            contract = "\n".join(contract_lines)
-            rendered = (
-                MarkdownIt("commonmark").render(contract),
-                markdown.markdown(contract, extensions=["admonition", "tables"]),
-            )
-            for html in rendered:
-                assert "<blockquote>" in html, page
-                assert "<pre>" not in html, page
-                for field in fields:
-                    assert f"<strong>{field.strip('*')}</strong>" in html, page
-                    assert field not in html, page
+            # A fenced example is not a second opener.
+            openers = [
+                token.map
+                for token in tokens
+                if token.type == "blockquote_open"
+                and token.map
+                and lines[token.map[0]] in markers
+            ]
+            assert len(openers) == 1, page
+            start, end = openers[0]
+            _check_opener("\n".join(lines[start:end]), directory, page)
+            assert lines[0].startswith("# ") and lines[1:start] == [""], page
+            # Ignore the optional bookmark for a previous title.
+            title = lines[0][2:].partition("<span ")[0].strip().casefold()
+            assert title, page
+            assert title not in titles, f"duplicate title in {page} and {titles[title]}"
+            titles[title] = page
+
+
+def test_documentation_examples_cover_each_page_type() -> None:
+    guide = REPO_ROOT / "docs/reference/documentation.md"
+    examples = [
+        token.content.strip()
+        for token in MarkdownIt("commonmark").parse(guide.read_text(encoding="utf-8"))
+        if token.type == "fence" and token.info == "markdown"
+    ]
+    for directory, (marker, _) in DOCUMENT_TYPE_CONTRACTS.items():
+        matches = [example for example in examples if example.startswith(marker)]
+        assert len(matches) == 1, f"expected one {directory} opener in {guide}"
+        _check_opener(matches[0], directory, guide)
 
 
 def test_workflow_diagram_tracks_current_transactions() -> None:

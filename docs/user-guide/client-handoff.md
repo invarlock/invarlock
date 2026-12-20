@@ -1,5 +1,15 @@
 # Prepare a client review package
 
+> **User guide**
+>
+> **Outcome:** Deliver a decision brief, an attributed review, a technical
+> appendix and the original evidence with verification instructions.
+>
+> **Audience:** Evaluation engineers, client reviewers and release owners.
+>
+> **Prerequisites:** Python 3.12+, a compatible InvarLock installation, the
+> evidence directory and a separately written review context.
+
 Open **Release decision** for the owner's decision and next action.
 **Policy check** shows the measured change and limits. **Verification**
 shows the recipient status and next steps. For signed evidence, select a
@@ -12,19 +22,9 @@ In **Service handover**, the model passes its comparison and the release
 manager declines deployment. In **Text completion**, the comparison itself
 fails. You can build both packages without making model calls.
 
-> **User guide**
->
-> **Outcome:** Deliver a decision brief, attributed review, technical appendix,
-> unchanged evidence and instructions for independent verification.
->
-> **Audience:** Evaluation engineers, client reviewers and release owners.
->
-> **Prerequisites:** Python 3.12+, a compatible InvarLock core, an evidence
-> directory and a separately authored review context.
-
 To create your own package, [supply the context](#supply-the-context) and
 [build a fresh package](#build-a-fresh-package). If you received one, go to
-[recipient verification and decision](#recipient-verification-and-decision).
+[Verify the package and record a decision](#verify-the-package-and-record-a-decision).
 
 Packaging validates native, captured, judge or combined evidence for
 rendering without running models. An attached receipt remains unverified
@@ -134,7 +134,7 @@ The brief and full review retain family-specific limits.
 Unsigned inventories identify bytes relative to an inventory; they do not establish
 signer authority or client acceptance. The delivery exporter creates a separate inventory and archive covering the PDFs; it preserves the original package inventory unchanged.
 
-## Recipient verification and decision
+## Verify the package and record a decision<span id="recipient-verification-and-decision"></span>
 
 Extract the ZIP, open **Verification** (`verification.html`), and obtain approved trust inputs from
 an independent source. Keep trust profiles and private verifier keys outside the
@@ -152,10 +152,10 @@ The aggregate result adds no new signed attestation.
 
 Retain the original evidence, context, review, new verification result and receipt,
 approved input identities and separately recorded owner decision. For full trust
-semantics, see [evidence and verification](evidence-and-verification.md) and
+semantics, see [Verify evidence and receipts](evidence-and-verification.md) and
 [reports and receipts](../reference/reports.md).
 
-## Structured decisions and generated facts
+## Separate owner decisions from computed results<span id="structured-decisions-and-generated-facts"></span>
 
 The optional `invarlock/client-review-context-v2` format adds required plain-text
 `intended_use`, `excluded_uses`, `decision_conditions` and `decision_state` fields.
@@ -218,7 +218,7 @@ in the JSON output to distinguish them. Without expectations, a supplied receipt
 remains an unverified attachment. Invalid evidence is rejected rather than given
 an apparently valid report. This workflow performs no model inference.
 
-## Reading layers and case selection
+## Review the decision and select cases<span id="reading-layers-and-case-selection"></span>
 
 Start with the owner’s decision and next action. Check the scope and
 exclusions before acting. The recorded policy result and recipient verification
@@ -291,7 +291,7 @@ where supported; judge repetitions are never counted as additional independent
 cases. Authenticated operational observations remain supplementary and do not
 change the policy requirements.
 
-## Export a portable PDF delivery
+## Export a PDF<span id="export-a-portable-pdf-delivery"></span>
 
 Install Playwright and its supported Chromium locally, then use the public API:
 

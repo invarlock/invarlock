@@ -1,19 +1,18 @@
 # Reports and receipts
 
-InvarLock separates provider facts, a canonical comparison report, independent
-verification output, a signed verification receipt, and console or HTML summaries.
-They have different trust meanings.
-
 > **Reference**
 >
-> **Surface:** Runtime-side reports, canonical comparison reports,
-> verification results, signed receipts, and console or HTML summaries
+> **Surface:** Runtime reports, canonical comparisons, verification results,
+> signed receipts and summaries.
 >
-> **Stability:** Versioned machine contracts are stable by format; console
-> and HTML output are presentation surfaces
+> **Stability:** Machine formats are versioned. Console text and HTML layout
+> can change.
 >
-> **Use this page when:** Parsing a decision, validating a receipt, or
-> distinguishing signed evidence from independently accepted evidence
+> **Use this page when:** Parsing a verdict, validating a receipt or checking
+> which statements a signature covers.
+
+Keep the provider's observations, the evaluator's comparison and the
+verifier's decision distinct. A summary helps readers inspect those records.
 
 Report formats depend on the selected scorer and evidence family. The native
 runtime sections below describe exact match, normalized NLL and deterministic
@@ -107,7 +106,7 @@ appendix puts unresolved checks first and retains the detailed methods.
 These presentation choices do not establish comprehension; that requires testing
 with the intended readers.
 
-## Reading a report for a release review
+## Release review<span id="reading-a-report-for-a-release-review"></span>
 
 Start with the **Recorded policy result** and **What was checked**. A passing
 result alone establishes neither recipient acceptance nor release approval.
@@ -182,7 +181,7 @@ These references locate the recorded result; they do not authenticate it.
 
 **What was checked** states the operations performed by reporting. Some workflows
 authenticate retained records without replaying the comparison; see
-[rendering and recipient acceptance](#keep-rendering-separate-from-recipient-acceptance).
+[rendering and recipient acceptance](#report-rendering-and-recipient-acceptance).
 A captured report that records a pass
 while an available displayed requirement fails is rejected as inconsistent;
 this check does not replay scoring.
@@ -223,7 +222,7 @@ distinct in the summary and results. For formatted labels, see **Recorded
 metric and scope identifiers** for the original names. Formatting leaves
 grouping, verification inputs and JUnit identifiers unchanged.
 
-### Deliver a complete review package
+### Client review packages<span id="deliver-a-complete-review-package"></span>
 
 An **original technical report** and its evidence remain unchanged when shared.
 A **client review package** also includes the interpretation, intended use,
@@ -293,7 +292,8 @@ explains the recorded decision without recalculating it from rounded chart value
 
 ## Runtime-side report
 
-Each side has an `invarlock/runtime-side-report-v1` object:
+The baseline and subject each have a runtime report with format
+`invarlock/runtime-side-report-v1`.
 
 ```json
 {
@@ -488,7 +488,7 @@ This is a ratio of equally weighted record means, not pooled NLL, byte-weighted
 loss, or perplexity. It measures expected-continuation likelihood regression
 under authenticated inputs and runtime, not general model quality.
 
-### Derived perplexity interpretation
+### Derived perplexity ratio<span id="derived-perplexity-interpretation"></span>
 
 ```json
 {
@@ -515,7 +515,7 @@ closed reason instead.
 This object is interpretation only. It is not a metric or policy input and has
 no threshold, confidence interval, or verdict authority.
 
-### Normalized-NLL paired resampling interval
+### Paired resampling for normalized NLL<span id="normalized-nll-paired-resampling-interval"></span>
 
 Every normalized-NLL comparison report contains:
 
@@ -605,8 +605,8 @@ is a gap from a supplied total, not proof of numerical error or causality.
 
 ## Verification result
 
-Native deterministic `invarlock verify --json` emits an `invarlock/evidence-pack-verify-v1` result. Important
-fields include:
+For native deterministic comparisons, `invarlock verify --json` returns
+`invarlock/evidence-pack-verify-v1`. Read the verification fields together.
 
 | Field | Meaning |
 | --- | --- |
@@ -791,7 +791,7 @@ weight artifact. An observed model name or exposed revision remains a source
 assertion. Replaying or rendering the evidence does not make new service calls
 or establish current service behavior.
 
-Use the [failure-state table](#failure-state-interpretation) to distinguish
+Use the [failure-state table](#failure-states) to distinguish
 an authentic policy rejection from a submission that cannot be verified.
 
 For exact match, means appear as percentages and changes as percentage points.
@@ -1111,7 +1111,7 @@ the group still identifies the recurring answer. Clear the search and
 confirm that the full group returns. This exercises the synthetic starter
 without sending records to a service.
 
-### Keep rendering separate from recipient acceptance
+### Report rendering and recipient acceptance<span id="keep-rendering-separate-from-recipient-acceptance"></span>
 
 The assurance panel distinguishes embedded bundle authentication from
 independent recipient acceptance. A bundle's embedded signer is not a
@@ -1166,7 +1166,7 @@ verification rejects adverse decisions. See the
 [captured-results guide](../user-guide/captured-results.md) for the full
 workflow and its assurance limits.
 
-## Failure-state interpretation
+## Failure states<span id="failure-state-interpretation"></span>
 
 | State | Integrity | Policy | Portable receipt | Interpretation |
 | --- | --- | --- | --- | --- |
@@ -1178,7 +1178,7 @@ workflow and its assurance limits.
 
 ## Related documentation
 
-- [Decision semantics](../assurance/decision-semantics.md) defines the exact
+- [Decision rules and calculations](../assurance/decision-semantics.md) defines the exact
   score, interval, and threshold arithmetic.
 - [Evidence artifacts](artifacts.md) maps reports to fixed bundle paths.
 - [Public contracts](contracts.md) specifies canonical bytes and signature

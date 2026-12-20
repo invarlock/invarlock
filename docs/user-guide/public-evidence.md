@@ -1,5 +1,16 @@
 # Publish public evidence
 
+> **User guide**
+>
+> **Outcome:** Verify a public evidence entry, publish it locally or as a
+> release asset with a digest, and update the wheel index.
+>
+> **Audience:** Maintainers publishing evidence for independent review.
+>
+> **Prerequisites:** An immutable signed pack, a separately signed receipt,
+> independent anchors, permission to publish every record and a clean
+> checkout.
+
 Public evidence is a curated index of immutable `invarlock/evidence-pack-v1`
 directories and independently signed verification receipts. Every current
 entry uses a 400-record paired schedule selected from a pinned public dataset.
@@ -7,14 +18,6 @@ The index spans the built-in Hugging Face text runtime and first-party GGUF,
 vision-text, and TensorRT-LLM runtimes. A comparison remains
 **Evidence not yet created** until its pack and receipt pass strict verification
 and disclosure review.
-
-> **User guide**
->
-> **Outcome:** Add one strictly verified evidence entry, publish it locally or as a hash-bound release asset, and keep the compact wheel index synchronized.
->
-> **Audience:** Evidence maintainers preparing public, independently reviewable InvarLock artifacts.
->
-> **Prerequisites:** An immutable signed evidence pack, a separately signed verification receipt, independently maintained anchors, permission to publish every record, and a clean repository checkout.
 
 ## Published evidence
 
@@ -74,7 +77,7 @@ It recomputes aggregates of recorded scores and does not add a native runtime qu
 The reference includes an offline recipient helper, source attribution and the
 full signed payload.
 
-## Publication boundary
+## Choose where to publish<span id="publication-boundary"></span>
 
 The source tree has two carriers:
 
@@ -120,7 +123,7 @@ Before indexing, independently repeat strict verification into a fresh receipt
 destination outside the pack and validate the received receipt with
 `verify_signed_verification_receipt`.
 
-## Disclosure review
+## Review what can be shared<span id="disclosure-review"></span>
 
 Review the entire pack and receipt before public staging. In particular, search
 record text, model outputs, locators, summaries, runtime descriptions, and error
@@ -211,7 +214,7 @@ download:
 The release asset URL is a carrier locator, not identity. If an asset is
 re-uploaded or moved, its digest and publication record must be revalidated.
 
-## Empty-state behavior
+## Keep a valid empty index<span id="empty-state-behavior"></span>
 
 When no evidence entries exist, retain the checked-in index:
 
@@ -244,4 +247,4 @@ disclosure-reviewed pack and receipt are publishable.
   actually available.
 
 For artifact roles, see [Evidence artifacts](../reference/artifacts.md). For
-acceptance semantics, see [Evidence and verification](evidence-and-verification.md).
+acceptance semantics, see [Verify evidence and receipts](evidence-and-verification.md).

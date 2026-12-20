@@ -1,26 +1,25 @@
-# Verification failure lab
-
-A failed check can mean the model missed a threshold, the evidence failed
-an integrity check or the command could not run. The exit code **and** the
-JSON result tell you which happened.
+# Diagnose verification failures<span id="verification-failure-lab"></span>
 
 > **User guide**
 >
-> **Outcome:** Distinguish a policy rejection from a signer or runtime mismatch,
-> changed evidence, unexpected files and an unauthorized receipt signer.
+> **Outcome:** Reproduce a policy rejection, damaged evidence and trust
+> mismatches. Use the exit code and JSON to tell them apart.
 >
 > **Audience:** Reviewers and CI authors handling failed checks.
 >
-> **Prerequisites:** A matching source checkout and installed core package,
-> Bash, `mktemp` and a writable temporary directory. No model or network
-> access is needed.
+> **Prerequisites:** A matching checkout and installed core package, Bash,
+> `mktemp` and a writable temporary directory. The lab runs offline without a
+> model.
 
-## Create a disposable valid transaction
+A command that could not run can also return a nonzero exit code. Check
+whether verification completed before interpreting a policy decision.
+
+## Create a test pack with disposable keys<span id="create-a-disposable-valid-transaction"></span>
 
 Start a fresh Bash session in the repository root. Run the Bash blocks in order
 in that session. Stop on any unexpected failure. The example uses disposable
 keys and a native evidence pack. In production, obtain the expected identities
-and policy [independently](evidence-and-verification.md#independent-verification-inputs).
+and policy [independently](evidence-and-verification.md#prepare-independent-verification-inputs).
 
 ```bash
 set -eu
@@ -96,7 +95,9 @@ elif not any(reason in error for error in result["errors"]):
 }
 ```
 
-## Authentic policy rejection
+## Reproduce each failure
+
+### A verified policy rejection<span id="authentic-policy-rejection"></span>
 
 The candidate misses one of 50 cases. Its accuracy drops from 100% to 98%.
 The paired interval's lower bound is about −10.4954 percentage points, below
@@ -111,11 +112,11 @@ expect_rejection 7 policy invarlock verify artifacts/rejected-evidence \
   --receipt policy-rejected.receipt.json
 ```
 
-Evaluation exits `0` because it published the evidence. Verification exits
-`7` with `integrity_ok: true` and `policy_verdict: fail`. The verifier signs
-a rejection in `policy-rejected.receipt.json`.
+Evaluation publishes the evidence and exits `0`. Verification exits `7`.
+Check both `integrity_ok: true` and `policy_verdict: fail`. The signed
+receipt in `policy-rejected.receipt.json` records the rejection.
 
-## Wrong evidence signer anchor
+### Wrong evidence signer anchor
 
 ```bash
 WRONG_SIGNER='sha256:0000000000000000000000000000000000000000000000000000000000000000'
@@ -130,7 +131,7 @@ The signer differs from the required fingerprint. Verification exits `6`
 with `authenticity: mismatch`, `integrity_ok: false` and no policy verdict.
 The signed receipt records rejection.
 
-## Changed authenticated bytes
+### Changed authenticated bytes
 
 ```bash
 cp -R artifacts/evidence tampered-evidence
@@ -142,7 +143,7 @@ expect_rejection 2 "checksum mismatch" invarlock report tampered-evidence
 Reporting stops before rendering. The changed report no longer matches
 its recorded digest. Leave the manifest and checksums intact.
 
-## Extra file in the closed bundle
+### Extra file in the closed bundle
 
 ```bash
 cp -R artifacts/evidence extra-file-evidence
@@ -154,7 +155,7 @@ expect_rejection 2 "extra files" invarlock report extra-file-evidence
 Reporting also exits `2` here, but the error identifies a file outside the
 signed inventory. Keep receipts and HTML outside the evidence directory.
 
-## Wrong runtime anchor
+### Wrong runtime anchor
 
 ```bash
 WRONG_RUNTIME='sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff'
@@ -172,7 +173,7 @@ exits `6` with `integrity_ok: false`, `assurance_status: not_verified` and
 runtime identity before retrying. Never copy the pack's digest into the
 reviewer's configuration to make the check pass.
 
-## Unauthorized receipt signer
+### Unauthorized receipt signer
 
 The accepted receipt embeds a verifier public key, but that key does not
 self-authorize. Verify the receipt through the Python facade with a deliberately
@@ -227,6 +228,6 @@ verifier fingerprint from a separate trust registry before relying on a receipt.
 Delete the disposable `WORK_DIR` after review. Never run tamper exercises on a
 published pack or overwrite a signed receipt that has been distributed.
 
-Continue with [Evidence and verification](evidence-and-verification.md) for the
-full trust model and [Troubleshooting](troubleshooting.md) for production
+Continue with [Verify evidence and receipts](evidence-and-verification.md) for the
+full trust model and [Troubleshoot a comparison](troubleshooting.md) for production
 recovery.

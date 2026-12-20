@@ -1,14 +1,17 @@
 # Release and distribution verification
 
-InvarLock ships one Python distribution with public optional-dependency extras:
-
 > **Reference**
 >
-> **Surface:** The core distribution, release checks, provenance, and installation verification
+> **Surface:** The core distribution, release checks, provenance and
+> installation checks.
 >
-> **Stability:** Coordinated version and ABI compatibility rules are public; the release workflow may evolve while preserving those checks
+> **Stability:** Version and ABI compatibility rules are public. Workflow
+> details can change while preserving those checks.
 >
-> **Use this page when:** Building, publishing, installing, or independently checking an InvarLock release set
+> **Use this page when:** Building, publishing, installing or independently
+> checking a release.
+
+InvarLock ships one Python distribution with optional extras.
 
 | Distribution | Role |
 | --- | --- |
@@ -229,7 +232,7 @@ select the tag archive from `importlib.metadata.version("invarlock")`. Local
 wheels require their exact build checkout's examples, with no mutable-branch
 fallback when a matching release archive is unavailable.
 
-## Test index and production publication
+## TestPyPI and PyPI publication<span id="test-index-and-production-publication"></span>
 
 TestPyPI rehearses publication and installation using the production candidate.
 For changes to package descriptions, packaging, installation or publication,
@@ -415,7 +418,7 @@ Yanking is a discovery warning, not remote uninstallation or revocation of
 bytes already downloaded. Security-sensitive compromise also requires the key,
 runtime, or dependency response described in the security documentation.
 
-## Keep the signature domains separate
+## What each signature covers<span id="keep-the-signature-domains-separate"></span>
 
 Three signature or provenance domains can appear in a deployment:
 
@@ -442,7 +445,7 @@ Evidence format versions are independent of package versions. A package update
 may preserve an existing format exactly; a breaking artifact interpretation
 requires a new format identifier and explicit reader support.
 
-## Reproducibility boundaries
+## What a release build establishes<span id="reproducibility-boundaries"></span>
 
 The workflow proves that its uploaded distributions came from one selected
 release commit under the recorded build workflow. It does not claim bit-for-bit

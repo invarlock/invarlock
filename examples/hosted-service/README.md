@@ -16,7 +16,7 @@ For an offline A → incident → B exercise, run
 `python examples/hosted-service/reassessment.py --output reassessment-example`.
 It signs and independently verifies two synthetic comparisons, preserves A
 byte-for-byte, and retains the declared trigger outside both evidence packs.
-See [reassessing without rewriting history](../../docs/user-guide/hosted-service-requalification.md#rehearse-a-later-assessment-without-rewriting-history)
+See [reassessing without rewriting history](../../docs/user-guide/hosted-service-requalification.md#reassess-a-result-without-changing-the-original)
 for its scope and the distinction between new observations, recipient policy
 changes, and corrections.
 
@@ -31,7 +31,7 @@ This offline scenario preserves a deliberately incorrect import and its signed
 pass, then signs and verifies a corrected import of the same retained source.
 It lists affected decisions only within a supplied dependency graph. Its
 explanatory correction notice does not authenticate correction authority or
-revoke approvals. See the [correction walkthrough](../../docs/user-guide/hosted-service-requalification.md#rehearse-a-correction-of-an-actual-error).
+revoke approvals. See the [correction walkthrough](../../docs/user-guide/hosted-service-requalification.md#correct-a-recorded-error).
 
 ## What this example supports
 

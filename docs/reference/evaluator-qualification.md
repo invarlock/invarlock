@@ -1,20 +1,19 @@
 # Evaluator qualification
 
+> **Reference**
+>
+> **Surface:** The four qualification contracts, `invarlock-qualify-evaluator`
+> and `invarlock.engine.qualify_evaluator_export`.
+>
+> **Stability:** The v1 qualification formats have closed schemas.
+>
+> **Use this page when:** Integrating an evaluator or checking which versions,
+> entry points and metrics were exercised.
+
 InvarLock qualifies evaluator evidence through one closed, evaluator-neutral
 boundary. `qualify_evaluator_export` consumes normalized contracts without
 dispatching to an evaluator SDK. Example-owned runners execute representative
 upstream tools and normalize their results into the same four contracts.
-
-> **Reference**
->
-> **Surface:** Four canonical JSON contracts, the
-> `invarlock-qualify-evaluator` companion CLI, and
-> `invarlock.engine.qualify_evaluator_export`
->
-> **Stability:** Closed v1 qualification formats
->
-> **Use this page when:** Integrating an open or proprietary evaluator, or
-> reviewing the maintained upstream-execution matrix
 
 A matrix row demonstrates the named version and entry point; it does not make
 that evaluator a built-in InvarLock plugin.
@@ -104,7 +103,7 @@ ratings. These separate journeys establish real retained-judge execution;
 they do not relabel old calls as new evaluator-specific measurements. See the
 [runnable real judge journey](https://github.com/invarlock/invarlock/blob/main/examples/integrations/evaluator-parity/README.md).
 
-## Three independent status axes
+## Adapter support, replay and signed evidence<span id="three-independent-status-axes"></span>
 
 The repository does not assign one cumulative “integration level.” Support,
 replay authority, and retained transaction evidence answer different questions
@@ -479,7 +478,7 @@ digest, exact generation settings, dataset digest, generation package versions,
 and every output. This command performs model execution; ordinary offline
 qualification does not.
 
-## Claim boundary
+## What qualification establishes<span id="claim-boundary"></span>
 
 The independently replayable demonstrations prove full per-record exact-match
 imports for one real, pinned model evaluation. They do not demonstrate every
@@ -492,7 +491,7 @@ row without a retained package begins with the already authenticated
 model-output corpus and demonstrates evaluator execution, normalization,
 qualification, and strict runtime-import replay.
 
-## Authority rules
+## How the verifier checks scores<span id="authority-rules"></span>
 
 `deterministic_per_record` recomputes the supported metric declared by the
 profile. The export must cover the independent schedule in exact order, bind
@@ -515,7 +514,7 @@ profiles; support for other metrics does not change those historical semantics.
 An observation-only result contains no import records and cannot be promoted
 with a CLI flag. `--require-verdict-authority` instead rejects it.
 
-## Proprietary evaluator path
+## Integrating a proprietary evaluator<span id="proprietary-evaluator-path"></span>
 
 A private SDK, CLI, or HTTP-backed evaluator uses the same boundary:
 

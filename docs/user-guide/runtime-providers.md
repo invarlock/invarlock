@@ -1,24 +1,22 @@
-# Runtime providers
+# Configure runtime providers<span id="runtime-providers"></span>
+
+> **User guide**
+>
+> **Outcome:** Choose and configure a runtime provider for each side of a
+> paired comparison.
+>
+> **Audience:** Runtime integrators and evaluation operators.
+>
+> **Prerequisites:** Artifacts and support files, the schedule and approved
+> policy, an offline environment for the provider, and the image and device
+> settings for a run.
 
 Choose a provider for each artifact. It checks the artifact identity, uses
 the resources you supply and records observations in schedule order.
 InvarLock pairs the records, computes the comparison, applies the policy
 and publishes evidence for independent verification.
 
-> **User guide**
->
-> **Outcome:** Select, inspect, and configure a provider so both artifacts
-> emit contract-complete records for one independently verifiable comparison.
->
-> **Audience:** Runtime integration engineers and evaluation operators working
-> with Hugging Face text, Hugging Face vision-text, GGUF/`llama.cpp`,
-> TensorRT-LLM, or complete imported provider material.
->
-> **Prerequisites:** Materialized artifacts and support files, a canonical
-> schedule and caller-approved policy, a provider-compatible offline environment,
-> and caller-owned runtime-image and device configuration.
-
-## Choose a provider path
+## Choose a provider<span id="choose-a-provider-path"></span>
 
 For `run` mode, the core package includes the providers. Install their
 execution dependencies in the runtime image. For complete sidecars from
@@ -81,7 +79,7 @@ Provider conformance and evidence verification answer different questions:
 A conformance pass is therefore a prerequisite, not evidence that a model or
 engine ran successfully.
 
-### Qualification host environment
+### Prepare the qualification host<span id="qualification-host-environment"></span>
 
 The maintained qualification targets use two Python variables with different
 roles. `QUALIFICATION_DRIVER_PYTHON` launches the orchestration driver;
@@ -653,11 +651,11 @@ paired-record file.
 Import is not a generic endpoint adapter and does not accept a score summary.
 The installed provider must reproduce the artifact identity from request
 settings, and InvarLock re-derives the pairs and report. See
-[Evaluation request](evaluation-request.md#import-mode) for the exact shape and
+[Write an evaluation request](evaluation-request.md#import-mode) for the exact shape and
 the [offline example](https://github.com/invarlock/invarlock/blob/main/examples/README.md)
 for runnable fixtures.
 
-### Adapt per-record output without hand-assembling evidence
+### Convert per-record outputs for import<span id="adapt-per-record-output-without-hand-assembling-evidence"></span>
 
 The stable Python facade provides a neutral record adapter for integrations
 that already emit one result for every frozen schedule entry. A JSONL line uses
@@ -766,7 +764,7 @@ command sequences. A separate verifier establishes acceptance with
 independently managed artifact identities, canonical schedule, policy,
 runtime-image identities, evidence signer, and verifier signer.
 
-## Validate the provider outcome and recover failures
+## Check the result and recover from failures<span id="validate-the-provider-outcome-and-recover-failures"></span>
 
 | Symptom | First check |
 | --- | --- |

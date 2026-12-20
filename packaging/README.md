@@ -157,8 +157,8 @@ the evaluator and reviewer use separate keys.
 
 [Choose a scorer](https://github.com/invarlock/invarlock/blob/v0.17.6/docs/user-guide/captured-results.md#use-the-three-built-in-scorers)
 for expected answers, reference log probabilities or saved answers with a rubric.
-For complete provider sidecars, see the [offline import example](https://github.com/invarlock/invarlock/blob/v0.17.6/docs/user-guide/getting-started.md#secondary-offline-import-smoke)
-and its [import request](https://github.com/invarlock/invarlock/blob/v0.17.6/examples/request.yaml).
+For complete provider sidecars, [try an offline import](https://github.com/invarlock/invarlock/blob/v0.17.6/docs/user-guide/getting-started.md#secondary-offline-import-smoke)
+with the [import request](https://github.com/invarlock/invarlock/blob/v0.17.6/examples/request.yaml).
 
 </details>
 

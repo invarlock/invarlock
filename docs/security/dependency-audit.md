@@ -1,20 +1,24 @@
-# Dependency-audit exceptions
-
-Dependency auditing is a release and maintenance control. An exception is a
-time-bounded, maintainer-approved statement that one known advisory does not currently
-block the repository; it is not a declaration that the dependency is safe.
+# Dependency audit exceptions
 
 > **Security guidance**
 >
-> **In plain language:** A vulnerability exception buys limited remediation time; it must identify an owner, public tracking issue, exact advisory, rationale, and near-term expiry.
+> **In plain language:** A temporary exception gives a team time to address
+> one advisory. The risk remains until the team resolves it.
 >
-> **Objective:** Keep `pip-audit` exceptions narrow, accountable, and self-expiring while preserving a fail-closed dependency gate.
+> **Objective:** Limit each `pip-audit` exception to a named advisory, owner,
+> public issue, rationale and expiry.
 >
-> **Assets or boundary:** Core, optional feature, and maintained runtime Python dependency sets audited by `make security`.
+> **Assets or boundary:** Python dependencies for the core, optional features
+> and maintained runtimes audited by `make security`.
 >
-> **Use this page when:** Assessing a new advisory, authorizing a temporary exception, reviewing an existing entry, or removing a remediated exception.
+> **Use this page when:** Assessing an advisory or approving, reviewing or
+> retiring an exception.
 
-## Default response
+A maintainer can approve a time limit during which a specific advisory
+does not block the release. Approval leaves the rest of the dependency
+checks in force.
+
+## Respond to an advisory<span id="default-response"></span>
 
 When `make security` reports an advisory:
 
@@ -70,7 +74,7 @@ by the upstream notice. A pin change does not establish that an existing image
 or deployed environment has been rebuilt. Keep historical evidence and its
 recorded dependency identities unchanged.
 
-## Regenerating patched dependency locks
+## Regenerate dependency locks<span id="regenerating-patched-dependency-locks"></span>
 
 `requirements/security-constraints.in` keeps `filelock` at 4.5.1 or newer and
 setuptools at 84.1.0 or newer when workflow and runtime locks are regenerated.
@@ -180,7 +184,7 @@ installed adversarial checks and the maintained Transformers, PEFT and Harness
 journeys. Update every runtime lock and image together, retain the upstream
 advisory scan, and preserve historical runtime identities and evidence.
 
-## Exception decision
+## When to approve an exception<span id="exception-decision"></span>
 
 An exception is appropriate only when all of these are true:
 
@@ -252,7 +256,7 @@ Its report separates remediated findings from blocking findings. An exception
 for another package would apply only to its approved bytes and would not claim
 that its upstream vulnerability had been fixed.
 
-## Review and removal
+## Review and remove exceptions<span id="review-and-removal"></span>
 
 - Review every entry when dependency locks change and at least once before a
   release candidate is accepted.
@@ -269,7 +273,7 @@ Run `make security` after each change. It includes `make cve-audit` for
 maintained locks as well as the tool environment audit and software bill of
 materials. Use `make cve-audit` alone to investigate a lock finding.
 
-## Incident boundary
+## When to report an incident<span id="incident-boundary"></span>
 
 An allowlist is not a vulnerability-response channel. Report suspected
 exploitable defects through the private process in the repository security

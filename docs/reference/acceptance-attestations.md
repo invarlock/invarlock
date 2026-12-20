@@ -1,19 +1,22 @@
 # Acceptance attestations
 
-An acceptance attestation transports one InvarLock technical decision about
-one exact derived artifact. It is an in-toto Statement v1 inside a DSSE
-envelope. It does not represent a recipient's final approval, exception,
-quorum, governance action, or deployment decision.
-
 > **Reference**
 >
-> **Surface:** `https://invarlock.dev/attestations/acceptance/v2`
-> standards-shaped in-toto/DSSE transport
+> **Surface:** The in-toto statement and DSSE envelope for one acceptance
+> attestation.
 >
-> **Stability:** Closed v2 predicate and recipient-policy contracts
+> **Stability:** The v2 predicate and recipient policy have closed schemas.
 >
-> **Use this page when:** Producing, transporting, or independently
-> evaluating a portable acceptance attestation
+> **Use this page when:** Producing, sharing or independently checking an
+> attestation.
+
+An acceptance attestation carries one InvarLock technical decision about
+one exact derived artifact. It uses an in-toto Statement v1 inside a DSSE
+envelope. The predicate type is
+`https://invarlock.dev/attestations/acceptance/v2`.
+
+The recipient decides whether to approve an exception, require a quorum
+or deploy the artifact. The attestation alone grants none of those approvals.
 
 The predicate format is `invarlock/acceptance-predicate-v2`; the envelope
 payload type is `application/vnd.in-toto+json`.
@@ -39,7 +42,7 @@ embedded receipt, then applies recipient policy with OPA/Rego and CUE without an
 InvarLock service or policy-engine plugin. The policy engines consume an
 authenticated projection; they do not perform raw signature verification or
 full evidence replay themselves. See
-[Policy-engine interoperability](policy-engine-interop.md). Full semantic replay
+[Policy engine interoperability](policy-engine-interop.md). Full semantic replay
 uses the InvarLock verifier.
 
 ## Statement and predicate
@@ -65,7 +68,7 @@ The closed source schema is
 `contracts/acceptance_predicate.schema.json`; the byte-identical packaged copy
 ships with the core wheel.
 
-## Authoritative receipt and contract-set labeling
+## Embedded receipt and contract versions<span id="authoritative-receipt-and-contract-set-labeling"></span>
 
 Version 2 uses `receipt.representation: embedded`. The embedded signed
 InvarLock receipt is the authoritative replayable technical result.

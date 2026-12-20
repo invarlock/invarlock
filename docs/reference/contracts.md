@@ -1,18 +1,21 @@
 # Public contracts
 
+> **Reference**
+>
+> **Surface:** JSON formats for requests, providers, runtimes, evidence,
+> reports and receipts.
+>
+> **Stability:** Each public format is closed. Incompatible changes to
+> structure or meaning require a new identifier.
+>
+> **Use this page when:** Writing a request, checking canonical bytes or
+> tracing digests and signatures across files.
+
 The workflow uses closed, versioned JSON contracts. Source mirrors live in
 [`contracts/`](https://github.com/invarlock/invarlock/tree/main/contracts), and
 byte-identical package-owned copies ship in the core wheel. Verification always
 loads the package-owned copies: a working directory or environment variable
 cannot substitute a different schema.
-
-> **Reference**
->
-> **Surface:** Versioned request, evidence, provider, runtime, report, and receipt contracts
->
-> **Stability:** Closed public interchange formats; incompatible shape or meaning changes require a new format identifier
->
-> **Use this page when:** Authoring contract objects, validating canonical bytes, or reviewing cross-file digest and signature bindings
 
 ## Schema-backed contracts
 
@@ -66,7 +69,7 @@ acceptance attestations, ModelKit acceptance, or deployment approval. See
 [Captured records](evaluation-records.md) for run, case-set, policy and request
 normalization contracts; these schema identifiers are not product-release pins.
 
-[Evidence sets](evidence-sets.md) compose existing deterministic and judge
+[Combined evidence sets](evidence-sets.md) compose existing deterministic and judge
 components over the same original runs. Their combined decision does not add a
 joint confidence guarantee or change either component's acceptance scope.
 
@@ -81,7 +84,7 @@ These fields do not express adapter maintenance or signed-journey maturity.
 Those independent axes belong to the examples-layer qualification catalog, so
 an export cannot promote itself by claiming support or demonstration status.
 
-## Identity and evaluation-context boundaries
+## Artifact identity and evaluation context<span id="identity-and-evaluation-context-boundaries"></span>
 
 A model name is a display label. It does not select the evaluated artifact,
 package, runtime, scorer or complete execution context. Independent verification
@@ -280,7 +283,7 @@ frozen-answer judge formats provide one such contract for their declared text
 profile; other judge outputs can be attached as authenticated observations
 without acceptance authority.
 
-### Evaluator input boundary
+### External evaluator inputs<span id="evaluator-input-boundary"></span>
 
 Native provider import mode is an extension boundary for measurements produced
 by an external evaluator. Under that contract, output is admissible for an acceptance
@@ -458,7 +461,7 @@ fixed 2,048-replicate `paired_percentile_bootstrap_sha256_v1` interval over the
 authenticated schedule and apply the policy ceiling to its upper bound. A
 scorer-extension comparison uses the same fixed paired-resampling method over
 unit-interval record values and applies `delta_min_pp` to the lower bound.
-[Decision semantics](../assurance/decision-semantics.md) defines the exact
+[Decision rules and calculations](../assurance/decision-semantics.md) defines the exact
 arithmetic.
 
 Every metric policy contains its threshold and may also contain the coupled
@@ -593,7 +596,7 @@ Schema validity is only the first layer. The verifier also recomputes:
 A custom reader that performs schema validation alone is not equivalent to
 `invarlock verify`.
 
-## Version and change discipline
+## Format versioning rules<span id="version-and-change-discipline"></span>
 
 A format identifier names one exact shape and interpretation. Additive fields
 are not silently accepted by closed objects. A breaking artifact change requires
@@ -618,7 +621,7 @@ provider ABI remains the runtime compatibility gate. Optional host features use
 user-facing extras; model execution dependencies belong to the maintained runtime
 images or source-checkout dependency groups. See [Release verification](release-verification.md).
 
-## Authored client review context
+## Client review context<span id="authored-client-review-context"></span>
 
 The builder accepts `invarlock/client-review-context-v1` and
 `invarlock/client-review-context-v2`. Version 2 adds structured owner decisions,

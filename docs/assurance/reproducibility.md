@@ -117,9 +117,9 @@ the source inputs, preprocessing, method and environment separately.
 
 | Observation | What can change the interpretation |
 | --- | --- |
-| [Variance and spectra](../user-guide/diagnostics.md#scalar-variance-summary) | Preserve array shape, original values, data type, masks, scaling and numerical library versions. Converting flags to integers or removing a mask can destroy information before validation. |
+| [Variance and spectra](../user-guide/diagnostics.md#measure-scalar-variance) | Preserve array shape, original values, data type, masks, scaling and numerical library versions. Converting flags to integers or removing a mask can destroy information before validation. |
 | [Covariance](../user-guide/diagnostics.md#bound-the-covariance-allocation) | Record constant-column handling and the selected method. Rounding near a reference edge can change a count. The distance to the edge is not an error bound. |
-| [Rounding and overflow](../user-guide/diagnostics.md#rounding-error-and-signed-overflow) | Retain the specified tie rule, integer width, operation order and intermediate values. A final sum alone can hide an earlier wrap. |
+| [Rounding and overflow](../user-guide/diagnostics.md#measure-rounding-error-and-signed-overflow) | Retain the specified tie rule, integer width, operation order and intermediate values. A final sum alone can hide an earlier wrap. |
 | [Expert routing](../user-guide/diagnostics.md#measure-capacity-drops) | Align requests, token positions, layers and expert identities. Count affected positions once across layers when measuring token coverage. A dropped assignment, an affected token and a wrong answer are different events. |
 
 A changed diagnostic can reflect a corrected calculation on unchanged
@@ -145,7 +145,7 @@ the same endpoint creates a new observation. See
 
 **Corrections.** Fixing a source mapping can change the assessment without
 new model calls. Retain the source export, original evidence, exact error
-and separately verified replacement. The [correction example](../user-guide/hosted-service-requalification.md#rehearse-a-correction-of-an-actual-error)
+and separately verified replacement. The [correction example](../user-guide/hosted-service-requalification.md#correct-a-recorded-error)
 explains how to link them. Recipients still need an authorized notice.
 
 **Judges.** Retain frozen answers, plan, attempts, responses, parsing,
