@@ -478,19 +478,19 @@ def validate_measurement_plan(value: JudgeMeasurementPlan) -> None:
         if _text_sha256(reference["text"]) != reference["sha256"]:
             _fail(f"prompt reference {reference['id']!r} digest does not match")
 
-    ratings: dict[str, Any] = {}
+    rating_labels: set[str] = set()
     rating_values: set[Decimal] = set()
     for rating in raw["scale"]["ratings"]:
         label = rating["label"]
         numeric_value = Decimal(str(rating["value"]))
-        if label in ratings:
+        if label in rating_labels:
             _fail("rating labels must be unique")
         if numeric_value in rating_values:
             _fail("rating numeric values must be unique")
-        ratings[label] = rating["value"]
+        rating_labels.add(label)
         rating_values.add(numeric_value)
     for demonstration in raw["prompt"]["demonstrations"]:
-        if demonstration["rating"] not in ratings:
+        if demonstration["rating"] not in rating_labels:
             _fail("every demonstration rating must exist in the declared scale")
 
     judge = raw["judge"]
@@ -512,18 +512,13 @@ def validate_measurement_plan(value: JudgeMeasurementPlan) -> None:
     }:
         _fail("runtime prompt format is only valid for direct runtime judge plans")
 
-    case_units: dict[str, str] = {}
-    for item in raw["sampling"]["case_units"]:
-        if item["case_id"] in case_units:
-            _fail("sampling case IDs must be unique")
-        case_units[item["case_id"]] = item["unit_id"]
-
-    bindings: dict[str, dict[str, Any]] = {}
-    for binding in raw["answer_bindings"]:
-        if binding["case_id"] in bindings:
-            _fail("answer-binding case IDs must be unique")
-        bindings[binding["case_id"]] = binding
-    if set(case_units) != set(bindings):
+    case_ids = {item["case_id"] for item in raw["sampling"]["case_units"]}
+    if len(case_ids) != len(raw["sampling"]["case_units"]):
+        _fail("sampling case IDs must be unique")
+    binding_ids = {item["case_id"] for item in raw["answer_bindings"]}
+    if len(binding_ids) != len(raw["answer_bindings"]):
+        _fail("answer-binding case IDs must be unique")
+    if case_ids != binding_ids:
         _fail("sampling and answer bindings must contain the same case IDs")
 
     schedule = raw["schedule"]
@@ -536,7 +531,7 @@ def validate_measurement_plan(value: JudgeMeasurementPlan) -> None:
         _require_integer(config["seed"], "judge seed")
     if schedule.get("trial_id_scheme") != TRIAL_ID_SCHEME:
         _fail("unsupported judge trial ID scheme")
-    expected = len(case_units) * 2 * schedule["repetitions"]
+    expected = len(case_ids) * 2 * schedule["repetitions"]
     if schedule["expected_trials"] != expected:
         _fail("expected_trials must equal cases × two sides × repetitions")
     if schedule["max_attempts"] > 1 and schedule["retry_on"] != ["transport_error"]:
@@ -1961,16 +1956,16 @@ def validate_measurements(
 
     _validate_frozen_answer_bindings(plan, baseline_run, subject_run)
 
-    sources: dict[str, dict[str, Any]] = {}
+    source_ids: set[str] = set()
     replayed: dict[str, dict[str, Any]] = {}
     inspect_collections: list[dict[str, Any]] = []
     runtime_sources: list[dict[str, Any]] = []
     openai_compatible_sources: list[dict[str, Any]] = []
     for source in raw["sources"]:
         source_id = source["source_id"]
-        if source_id in sources:
+        if source_id in source_ids:
             _fail("measurement source IDs must be unique")
-        sources[source_id] = source
+        source_ids.add(source_id)
         for record_index, trial in enumerate(
             _source_trials(
                 source,
@@ -1999,13 +1994,13 @@ def validate_measurements(
 
     bindings = {item["case_id"]: item for item in plan_raw["answer_bindings"]}
     repetitions = plan_raw["schedule"]["repetitions"]
-    expected_slots = {
+    remaining_slots = {
         (case_id, side, repetition)
         for case_id in bindings
         for side in ("baseline", "subject")
         for repetition in range(1, repetitions + 1)
     }
-    seen_slots: set[tuple[str, str, int]] = set()
+    expected_count = len(remaining_slots)
     seen_ids: set[str] = set()
     completed = 0
     source_positions: set[tuple[str, int, int]] = set()
@@ -2015,9 +2010,9 @@ def validate_measurements(
     for trial in raw["trials"]:
         trial_raw = cast(dict[str, Any], trial)
         slot = (trial_raw["case_id"], trial_raw["side"], trial_raw["repetition"])
-        if slot not in expected_slots or slot in seen_slots:
+        if slot not in remaining_slots:
             _fail("measurements contain an unknown or duplicate planned trial slot")
-        seen_slots.add(slot)
+        remaining_slots.remove(slot)
         expected_id = expected_trial_id(plan_sha256, *slot)
         if trial_raw["trial_id"] != expected_id or expected_id in seen_ids:
             _fail("measurement trial ID does not match its planned slot")
@@ -2032,7 +2027,7 @@ def validate_measurements(
         _check_attempts(
             trial_raw,
             plan=plan_raw,
-            source_ids=set(sources),
+            source_ids=source_ids,
             expected_request_sha256=binding[request_key],
         )
         for attempt in trial_raw["attempts"]:
@@ -2068,13 +2063,12 @@ def validate_measurements(
         if replayed.get(expected_id) != trial_raw:
             _fail(f"retained source replay differs for trial {expected_id!r}")
 
-    if set(replayed) != seen_ids:
+    if replayed.keys() != seen_ids:
         _fail("retained source replay contains omitted or extra trials")
-    if seen_slots != expected_slots:
+    if remaining_slots:
         _fail("measurements omit one or more planned trial slots")
 
     completeness = raw["completeness"]
-    expected_count = len(expected_slots)
     if completeness["expected_trials"] != expected_count:
         _fail("measurement expected-trial count is inconsistent")
     if completeness["recorded_trials"] != len(raw["trials"]):
