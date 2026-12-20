@@ -1352,7 +1352,10 @@ def _source_trials(
 
 
 def _runtime_provider_source_errors(
-    source: dict[str, Any], plan: dict[str, Any]
+    source: dict[str, Any],
+    plan: dict[str, Any],
+    *,
+    plan_sha256: str | None = None,
 ) -> list[str]:
     """Replay one local runtime source without importing its provider."""
 
@@ -1448,8 +1451,10 @@ def _runtime_provider_source_errors(
         or not 1 <= timeout_seconds <= 604800
     ):
         errors.append("retained runtime judge spec violates strict execution bounds")
-    plan_digest = _sha256(canonical_payload(plan))
-    if observation.schedule_sha256 != plan_digest:
+    # Full replay already hashed the supplied plan. A checkpoint checks it here.
+    if plan_sha256 is None:
+        plan_sha256 = _sha256(canonical_payload(plan))
+    if observation.schedule_sha256 != plan_sha256:
         errors.append("retained runtime judge observation differs from the plan")
     aggregate = scoring_records_sha256(observation.records)
     if observation.aggregate_source_sha256 != aggregate:
@@ -1512,7 +1517,10 @@ def _runtime_provider_source_errors(
 
 
 def _check_runtime_provider_sources(
-    runtime_sources: list[dict[str, Any]], plan: dict[str, Any]
+    runtime_sources: list[dict[str, Any]],
+    plan: dict[str, Any],
+    *,
+    plan_sha256: str | None = None,
 ) -> None:
     if not runtime_sources:
         return
@@ -1545,7 +1553,7 @@ def _check_runtime_provider_sources(
             or receipt != expected_receipt
         ):
             _fail("retained runtime judge shards have inconsistent runtime identity")
-        errors = _runtime_provider_source_errors(source, plan)
+        errors = _runtime_provider_source_errors(source, plan, plan_sha256=plan_sha256)
         if errors:
             _fail(errors[0])
 
@@ -1964,7 +1972,7 @@ def validate_measurements(
             replayed[trial_id] = trial
 
     _check_inspect_shard_budgets(inspect_collections, replayed, plan_raw)
-    _check_runtime_provider_sources(runtime_sources, plan_raw)
+    _check_runtime_provider_sources(runtime_sources, plan_raw, plan_sha256=plan_sha256)
     _check_openai_compatible_sources(openai_compatible_sources, plan_raw)
 
     bindings = {item["case_id"]: item for item in plan_raw["answer_bindings"]}
