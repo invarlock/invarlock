@@ -65,11 +65,11 @@ def test_comparison_and_journey_partitions_preserve_all_moved_files():
     assert partitions["examples-parity"] == (
         "tests/integration/test_evaluator_parity.py",
     )
-    assert set(partitions["examples-comparisons"]) == {
+    first, *remaining = coverage_runner.selection("examples-comparisons")
+    assert first == "tests/examples/test_captured_reference.py"
+    assert set(remaining) == {
         "tests/examples/test_evaluator_qualification_matrix.py",
         "tests/examples/test_hosted_service_reference.py",
-        "tests/examples/test_priority_workflow_reference.py",
-        "tests/examples/test_captured_reference.py",
         "tests/examples/test_ci_deployment_approval_example.py",
         "tests/examples/test_harness_model_comparison.py",
         "tests/examples/test_signed_transaction_costs.py",
@@ -128,6 +128,7 @@ def test_minimum_python_gate_requires_every_independent_check(result, dependency
 def test_judge_replays_have_independent_disjoint_partitions():
     expected = {
         "examples-judge": (
+            "tests/examples/test_priority_workflow_reference.py",
             "tests/examples/test_judge_measurements_reference.py",
             "tests/examples/test_judge_heldout_reference.py",
         ),
