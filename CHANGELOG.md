@@ -126,6 +126,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Speed up canonical size checks for long lists of token IDs while preserving
+  the encoded bytes, digests and memory limit.
 - Reduce time and memory use for comparisons with overlapping slices.
   Metrics in each slice share the paired records and compute the bootstrap
   seed only when needed. The full policy still counts toward the work budget.

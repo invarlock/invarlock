@@ -8,6 +8,8 @@ import json
 import math
 from collections.abc import Iterator
 from functools import lru_cache
+from itertools import repeat
+from operator import is_
 from pathlib import Path
 from typing import Any
 
@@ -71,6 +73,18 @@ def _fits_canonical_buffer(value: Any, remaining: int) -> bool:
                         return False
             if remaining < 0:
                 return False
+            if (
+                kind is list
+                and len(item) >= 16
+                and all(map(is_, map(type, item), repeat(int)))
+            ):
+                # Token ID arrays have a common upper bound. Account for
+                # the widest possible signed element on every position.
+                bits = max(min(item).bit_length(), max(item).bit_length())
+                remaining -= len(item) * ((bits * 30103) // 100000 + 2)
+                if remaining < 0:
+                    return False
+                continue
             ancestors.add(identity)
             stack.append((iter(item.values() if kind is dict else item), identity))
         else:
