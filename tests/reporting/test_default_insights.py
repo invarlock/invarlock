@@ -304,6 +304,7 @@ def test_native_observation_ambiguity_and_units():
         for side, value in (("baseline", 100), ("subject", 80), ("comparison", 50))
     ]
     tokens, memory = observed_resources(records)
+    assert (tokens.unit, memory.unit) == ("tokens", "bytes")
     assert memory.change == "-20 bytes (-20%)" and tokens.change == "No change"
     assert (
         missing_resources((tokens, memory)) == "No comparable measurements for latency."
@@ -402,6 +403,37 @@ def test_faster_mean_can_hide_slower_tail_and_measures_require_paired_ids():
     right["records"][-1]["context"]["http_observation"]["id"] = "other"
     (unavailable,) = measured_resources(left, right)
     assert unavailable.change == "Unavailable" and "19/20" in unavailable.source
+
+
+def test_latency_keeps_seconds_when_milliseconds_obscure_the_mean_or_p95():
+    from invarlock.report_resources import measured_resources
+
+    def run(times):
+        return {
+            "records": [
+                {"id": str(i), "context": {"elapsed_seconds": t}}
+                for i, t in enumerate(times)
+            ]
+        }
+
+    a, b = 0.0021, 0.0021000000000000003
+    assert a < b and a * 1000 == b * 1000
+    (single,) = measured_resources(run([a]), run([b]))
+    assert (single.baseline, single.candidate) == (f"{a} s", f"{b} s")
+    assert single.latency_changes == {"0": b - a}
+    assert single.change != "No change"
+
+    # The two P95 values come from different cases. The means remain distinct.
+    left = run([0.001] * 18 + [a, 0.010])
+    right = run([0.001] * 17 + [b, 0.004, 0.0009])
+    mean, tail = measured_resources(left, right)
+    assert mean.unit == tail.unit == "s"
+    assert (tail.baseline, tail.candidate) == (f"{a} s", f"{b} s")
+    assert mean.latency_changes["17"] == b - 0.001
+    assert tail.change != "No change"
+
+    (extreme,) = measured_resources(run([1e306]), run([1e307]))
+    assert extreme.unit == "s" and "inf" not in extreme.change
 
 
 def test_extreme_values_do_not_produce_nonfinite_or_contradictory_summaries():

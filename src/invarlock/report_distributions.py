@@ -14,14 +14,26 @@ def paired_numbers(left: float, right: float) -> tuple[str, str]:
     return a, b
 
 
+def _distinct_digits(values: set[float], digits: int, style: str) -> int:
+    """Use one precision for all numbers displayed together."""
+    while len({f"{v:.{digits}{style}}" for v in values}) < len(values):
+        digits += 1
+    return digits
+
+
+def display_precision(*values: float, digits: int = 5) -> int:
+    """Find the fewest significant digits needed to distinguish finite floats."""
+    # Only distinguish values representable by the general-format renderer.
+    distinct = {float(v) for v in values if math.isfinite(v)}
+    return _distinct_digits(distinct, digits, "g")
+
+
 def percentages(*rates: float, digits: int = 1) -> tuple[str, ...]:
     """Keep unequal shares distinct, including comparisons with none and all."""
     if not all(0 <= rate <= 1 for rate in rates):
         raise ValueError("Rates must be between 0 and 1.")
     values = [rate * 100 for rate in rates]
-    distinct = {0.0, 100.0, *values}
-    while len({f"{v:.{digits}f}" for v in distinct}) < len(distinct):
-        digits += 1
+    digits = _distinct_digits({0.0, 100.0, *values}, digits, "f")
     return tuple(f"{v:.{digits}f}%" for v in values)
 
 
@@ -64,10 +76,14 @@ def distribution(
         # A difference between finite extrema can overflow.
         return a * (1 - weight) + b * weight
 
-    def amount(x: float) -> str:
-        return f"{x:+.5g} {unit}" if x else f"0 {unit}"
-
     lower, median, upper = (quantile(q) for q in (0.25, 0.5, 0.75))
+    tails = (quantile(0.05), quantile(0.95)) if latency and n >= 20 else ()
+    displayed = (lower, median, upper, *tails) if n >= 4 else (median,)
+    digits = display_precision(*displayed)
+
+    def amount(x: float) -> str:
+        return f"{x:+.{digits}g} {unit}" if x else f"0 {unit}"
+
     low, high = ("faster", "slower") if latency else ("lower", "higher")
     counts = (
         (low, sum(d < 0 for d in values)),
@@ -82,8 +98,8 @@ def distribution(
             if lower == upper
             else f" · middle 50% from {amount(lower)} to {amount(upper)}"
         )
-    if latency and n >= 20:
-        summary += f" · 5th to 95th percentile of changes {amount(quantile(0.05))} to {amount(quantile(0.95))}"
+    if tails:
+        summary += f" · 5th to 95th percentile of changes {amount(tails[0])} to {amount(tails[1])}"
     # When quartiles coincide the rule would flag every non-modal value,
     # including every gain and loss on many binary tasks.
     if n >= 4 and upper > lower:

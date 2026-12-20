@@ -106,8 +106,7 @@ class CaseReview:
         for g in self.concentrations:
             group, overall = percentages(g.lost / g.n, self.overall_rate, digits=2)
             low, high = rate_range(g.lost, g.n)
-            # With all losses the Wilson upper endpoint is exactly one.
-            lower, upper = percentages(low, 1.0 if g.lost == g.n else high)
+            lower, upper = percentages(low, high)
             findings.append(
                 f"{g.rank} · {g.description} ({group} vs {overall} overall) "
                 f"· 95% reference range {lower}–{upper}"

@@ -76,6 +76,7 @@ def _row(name: str, unit: str, a: float, b: float, source: str) -> Resource:
         f"{after} {unit}",
         change,
         source,
+        unit=unit,
     )
 
 
@@ -122,6 +123,13 @@ def _provenance_problem(
         if source["unit"].lower() not in units:
             return f"Incompatible {side} unit."
     return "Measurement declarations differ."
+
+
+def _can_use_milliseconds(before: float, after: float) -> bool:
+    """Keep the existing scale bound and never turn unequal seconds into a tie."""
+    return max(before, after) < 1e300 and (
+        before == after or before * 1000 != after * 1000
+    )
 
 
 def measured_resources(
@@ -209,8 +217,19 @@ def measured_resources(
                     f"{source} · The total exceeds the numeric range. Inspect the recorded units."
                 )
             continue
+        tail = None
+        if name == "Latency" and any(pair != pairs[0] for pair in pairs):
+            # Nearest rank on each side can select two different cases.
+            rank = n - n // 20
+            pa, pb = (sorted(col)[rank - 1] for col in zip(*pairs, strict=True))
+            tail = (pa, pb)
         scale = 1
-        if unit == "s" and max(max(pair) for pair in pairs) < 1e300:
+        if (
+            unit == "s"
+            and _can_use_milliseconds(av, bv)
+            and (tail is None or _can_use_milliseconds(*tail))
+            and all(_can_use_milliseconds(x, y) for x, y in pairs)
+        ):
             scale, unit = 1000, "ms"
         changes = {k: (y - x) * scale for k, (x, y) in zip(left, pairs, strict=True)}
         # Use unrounded means and directions, counting ties in the denominator.
@@ -225,14 +244,14 @@ def measured_resources(
             paired=distribution(changes, unit, latency=name == "Latency"),
             latency_changes=changes if name == "Latency" else None,
             timing_reversal=reversal,
-            unit=unit,
         )
-        if name == "Latency" and any(pair != pairs[0] for pair in pairs):
-            # Nearest rank on each side, with no distributional assumptions.
-            rank = n - n // 20
-            pa, pb = (sorted(col)[rank - 1] * scale for col in zip(*pairs, strict=True))
+        if tail is not None:
             rows["P95 latency"] = _row(
-                "P95 latency", unit, pa, pb, "Nearest rank · " + source
+                "P95 latency",
+                unit,
+                tail[0] * scale,
+                tail[1] * scale,
+                "Nearest rank · " + source,
             )
     for name, reason in gaps.items():
         rows.setdefault(name, Resource(name, "—", "—", "Unavailable", reason))

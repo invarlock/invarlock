@@ -1093,6 +1093,9 @@ measurements in the same field. It shows the source, coverage, absolute
 change and relative change when the baseline is positive. Recorded scores
 require matching measurement provenance and units. When timings vary, the
 95th percentile uses the nearest rank on each side of the same set of pairs.
+Timing values recorded in seconds stay in seconds if converting to
+milliseconds would hide a difference or exceed the numeric range.
+The exported mean and 95th percentile use the same unit.
 From 20 pairs onward the report also shows the 5th and 95th percentiles
 of paired latency changes. These differ from subtracting separate percentiles.
 The HTML plot groups nearby cases by their changes in timing and score.

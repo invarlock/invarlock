@@ -53,6 +53,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep units on exported 95th-percentile latency, distinguish nearby
+  percentiles and retain seconds when conversion would hide a change.
+  Group reference ranges include the observed rate even when every
+  case regressed.
+
 - Show captured likelihood scores, the ratio and any unmet upper limit
   in GitHub Actions verification summaries.
 
