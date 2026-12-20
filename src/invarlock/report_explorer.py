@@ -78,6 +78,9 @@ def reading(metric: MetricView) -> tuple[str, ...]:
 def headline(view: ReportView) -> tuple[str, str] | None:
     """Surface one diagnostic lead even when the overall requirement passed."""
     for metric in view.metrics:
+        if metric.cases and metric.cases.rating_summary:
+            return "Judge ratings", metric.cases.rating_summary
+    for metric in view.metrics:
         if metric.cases and metric.cases.highlight:
             return "Scoring sensitivity", metric.cases.highlight
     for metric in view.metrics:

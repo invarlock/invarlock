@@ -108,7 +108,13 @@ def _brief_insights(view: ReportView, shown: tuple[str, ...]) -> list[str]:
     for metric in view.metrics:
         if cases := metric.cases:
             lines.append(f"{_label(metric)} · {_counts(metric)}")
-            for detail in (cases.highlight, *cases.transitions[:1], *cases.notes):
+            rating_notes = {g.text for g in cases.rating_groups}
+            for detail in (
+                cases.highlight,
+                *cases.rating_summaries,
+                *cases.transitions[:1],
+                *(note for note in cases.notes if note not in rating_notes),
+            ):
                 if not detail or detail in shown:
                     continue
                 if detail.startswith(

@@ -258,6 +258,9 @@ including cases outside the HTML preview. The `resources` list describes
 comparable measurements and coverage. These data are for exploration.
 Use the verifier and its receipt for acceptance.
 
+For changed judge case means, `rating_changes` on the metric maps each
+direction and input category to its case IDs.
+
 ## External evaluator qualification
 
 The stable SDK accepts a normalized export from any open or proprietary

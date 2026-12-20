@@ -113,6 +113,16 @@ def insights(view: ReportView) -> dict[str, Any]:
                 "counts": dict(Counter(r.outcome for r in rows)),
                 "cases": [_case(r) for r in rows],
                 "variable_ratings": list(cases.variable) if cases else [],
+                **(
+                    {
+                        "rating_changes": {
+                            g.label: [rows[i].key for i in g.members]
+                            for g in cases.rating_groups
+                        }
+                    }
+                    if cases and cases.rating_groups
+                    else {}
+                ),
                 "groups": [
                     {
                         "label": g.label,
