@@ -34,8 +34,9 @@ Run `make docs-examples` from the repository root after changing a command,
 fixture or expected result. The tests read selected blocks directly from the
 guides, use disposable keys and check reports and receipts. They also check
 expected nonzero exits, including an authenticated but inconclusive decision.
-PR coverage splits the examples between `core` and `core-reporting`. If a
-command fails in CI, use `make docs-examples` to run the set locally.
+PR coverage runs these checks across `core`, `core-reporting`,
+`core-evidence` and `runtime`. If a command fails in CI, use
+`make docs-examples` to run the set locally.
 
 Keep live collection, package installation, deployment and model downloads
 out of this suite. For a mixed example, select only its offline steps. The

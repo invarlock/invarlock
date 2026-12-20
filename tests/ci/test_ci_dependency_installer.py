@@ -95,7 +95,9 @@ def test_standard_setup_preserves_pins_bytecode_and_selected_python(name):
         assert 'case "$SHARD" in' in command
         pattern = command.splitlines()[1].strip().removesuffix(")")
         expected = (
-            CORE_PARTITIONS.keys() | EXAMPLE_PARTITIONS.keys() | {"core", "support"}
+            CORE_PARTITIONS.keys()
+            | EXAMPLE_PARTITIONS.keys()
+            | {"core", "support", "judge-offline"}
         )
         if name == "coverage-tests":
             expected.add("evidence-replay")

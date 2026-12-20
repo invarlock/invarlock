@@ -19,25 +19,27 @@ Workflow YAML is linted with `make workflow-lint`.
   output. Use `make coverage-report COVERAGE_TARGET_JOBS=1` on Linux to run
   them in sequence against already collected measurements. The branch check
   runs after all six reports succeed. Per-test timings are retained to
-  diagnose slow runs. CI and release coverage collect report and guide tests
-  separately from large capacity tests. The two 50,000-case budget checks
-  exercise the complete signed schedule and the refusal one draw below
-  the required budget independently.
+  diagnose slow runs. The `core-reporting` and `core-evidence` groups run
+  report and evidence tests with their respective guide checks. The two
+  50,000-case budget checks exercise the complete signed schedule and the
+  refusal one draw below the required budget independently.
 - Pushes to `staging/next` run at most six coverage groups, four Python
   3.12 test groups and two groups per installed parity matrix at once. This
   leaves more runners available for concurrent PRs. Both test matrices
   list core, runtime, support and examples first so these longer jobs can
   start in the first batch. Staging can take longer to finish. The same
   checks run on every push and other events keep full matrix parallelism.
-- Coverage groups offline judge and evidence replay tests separately from
-  SDK integration and qualification tests. The `evidence-replay` group is
-  required in both PR and release coverage. Python 3.12 keeps these tests in
-  the existing support and runtime groups.
+- Both Python versions run offline judge tests in `judge-offline`. The
+  runtime group retains the judge tests that need installed SDKs, network
+  clients or runtime diagnostics. PR and release coverage also require the
+  `evidence-replay` group for the longer judge and CLI replays. On Python
+  3.12 those cases stay in `judge-offline` and `support`.
 - Standard CI installs the locked wheel dependencies, test tools and Pillow
   for core, offline comparison, reporting, reference and support tests.
-  The runtime group also runs link, wheel and rendering checks. The main
-  examples group runs the documentation tests that need an HTTP client,
-  NumPy or Python-Markdown. Both groups install the SDKs they exercise.
+  The runtime group runs link, wheel and rendering checks, plus the offline
+  tutorials that need an HTTP client or NumPy. The main examples group runs
+  documentation checks that need Python-Markdown. Both groups install the
+  SDKs they exercise.
   The distribution checks build once, then test the wheel, Inspect and
   Langfuse concurrently in separate environments. The installed wheel
   smoke and combined coverage jobs use the same pinned uv version and

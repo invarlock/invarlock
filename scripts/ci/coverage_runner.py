@@ -20,15 +20,17 @@ CORE_PARTITIONS = {
         "tests/evaluation_comparison/test_capacity.py",
     ),
     "core-reporting": (
+        "tests/reporting",
+        "tests/docs/test_hosted_guide_commands.py",
+        "tests/docs/test_verification_failure_lab.py",
+    ),
+    "core-evidence": (
         "tests/evidence_packs",
         "tests/evidence_sets",
-        "tests/reporting",
         "tests/docs/offline/test_capture.py",
         "tests/docs/test_receipt_examples.py",
         "tests/docs/offline/test_replay.py",
         "tests/docs/offline/test_handoff.py",
-        "tests/docs/test_hosted_guide_commands.py",
-        "tests/docs/test_verification_failure_lab.py",
     ),
 }
 EXAMPLE_PARTITIONS = {
@@ -42,6 +44,10 @@ EXAMPLE_PARTITIONS = {
         "tests/examples/test_captured_wheel_smoke.py",
         "tests/examples/test_top_level_example_scripts.py",
         "tests/examples/test_harness_model_reference.py",
+        "tests/examples/test_modelkit_reference.py",
+        "tests/examples/test_container_engine_reference.py",
+        "tests/examples/test_acceptance_handoff_example.py",
+        "tests/examples/test_quickstart.py",
     ),
     "examples-parity": ("tests/integration/test_evaluator_parity.py",),
     "examples-judge": ("tests/examples/test_judge_measurements_reference.py",),
@@ -56,6 +62,9 @@ EXAMPLE_PARTITIONS = {
         "tests/examples/test_priority_workflow_reference.py",
         "tests/examples/test_captured_reference.py",
         "tests/examples/test_evaluator_qualification_matrix.py",
+        "tests/examples/test_ci_deployment_approval_example.py",
+        "tests/examples/test_harness_model_comparison.py",
+        "tests/examples/test_signed_transaction_costs.py",
     ),
 }
 # Start the larger groups early when staging caps simultaneous jobs.
@@ -65,6 +74,7 @@ SHARDS = (
     "support",
     "examples",
     *CORE_PARTITIONS,
+    "judge-offline",
     "evidence-replay",
     *EXAMPLE_PARTITIONS,
 )
@@ -77,9 +87,6 @@ MINIMUM_PYTHON_SHARDS = tuple(
 FAST_MARKERS = "not integration and not slow and not manual and not gpu"
 EXAMPLE_TESTS = (
     "tests/examples",
-    # These documented examples use HTTPX, NumPy and Python-Markdown.
-    "tests/docs/offline/test_judge.py",
-    "tests/docs/offline/test_python.py",
     "tests/docs/test_documentation.py",
     "tests/integration/test_evaluator_parity.py",
     "tests/evaluation_records/test_sdk_capture.py",
@@ -118,11 +125,28 @@ RUNTIME_SUPPORT_TESTS = (
     "tests/scripts/test_package_rendering.py",
     "tests/scripts/test_qualification_render_preflight.py",
 )
+# Keep network clients, diagnostics and installed SDK tests in the full
+# environment. The remaining judge cases need only the core recipient.
+JUDGE_ROOT = "tests/judge_measurements"
+JUDGE_RUNTIME_TESTS = (
+    f"{JUDGE_ROOT}/test_live_inspect_sdk.py",
+    f"{JUDGE_ROOT}/test_openai_compatible_collector.py",
+    f"{JUDGE_ROOT}/test_openai_compatible_workflows.py",
+    f"{JUDGE_ROOT}/test_runner_diagnostics.py",
+    f"{JUDGE_ROOT}/test_configured.py",
+)
+OFFLINE_JUDGE_TESTS = (
+    JUDGE_ROOT,
+    *(f"--ignore={path}" for path in JUDGE_RUNTIME_TESTS),
+)
 RUNTIME_TESTS = (
     "tests/diagnostics",
     "tests/runtime",
     "tests/runtime_providers",
-    "tests/judge_measurements",
+    # The offline tutorials need HTTPX and NumPy on both Python versions.
+    "tests/docs/offline/test_judge.py",
+    "tests/docs/offline/test_python.py",
+    *JUDGE_RUNTIME_TESTS,
     *RUNTIME_SUPPORT_TESTS,
 )
 SUPPORT_TESTS = (
@@ -182,6 +206,7 @@ def selection(shard: str) -> list[str]:
             "-m",
             FAST_MARKERS,
             *(f"--ignore={path}" for path in EXAMPLE_TESTS),
+            f"--ignore={JUDGE_ROOT}",
             *(f"--ignore={path}" for path in RUNTIME_TESTS),
             *(f"--ignore={path}" for path in SUPPORT_TESTS),
             *(
@@ -204,13 +229,14 @@ def selection(shard: str) -> list[str]:
         return list(REPLAY_TESTS)
     if shard == "support":
         return [path for path in SUPPORT_TESTS if path not in REPLAY_TESTS]
-    if shard == "runtime":
+    if shard in {"runtime", "judge-offline"}:
+        paths = RUNTIME_TESTS if shard == "runtime" else OFFLINE_JUDGE_TESTS
         return [
-            *RUNTIME_TESTS,
+            *paths,
             *(
                 f"--ignore={path}"
                 for path in (*SUPPORT_TESTS, *REPLAY_TESTS)
-                if any(path.startswith(f"{root}/") for root in RUNTIME_TESTS)
+                if any(path.startswith(f"{root}/") for root in paths)
             ),
         ]
     raise ValueError(f"unknown coverage shard: {shard}")
@@ -233,11 +259,15 @@ def test_selection(shard: str) -> list[str]:
         return arguments
     if shard == "runtime":
         return [*RUNTIME_TESTS, "tests/compatibility"]
+    if shard == "judge-offline":
+        return list(OFFLINE_JUDGE_TESTS)
     if shard == "support":
         arguments = [
             path
             for path in SUPPORT_TESTS
-            if not any(path.startswith(f"{root}/") for root in RUNTIME_TESTS)
+            if not any(
+                path.startswith(f"{root}/") for root in (*RUNTIME_TESTS, JUDGE_ROOT)
+            )
         ]
     else:
         arguments = selection(shard)

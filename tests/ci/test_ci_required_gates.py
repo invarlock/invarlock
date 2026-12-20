@@ -185,6 +185,8 @@ def test_ci_runs_the_repository_gates() -> None:
         "examples",
         "core-capacity",
         "core-reporting",
+        "core-evidence",
+        "judge-offline",
         "evidence-replay",
         "examples-journeys",
         "examples-parity",
