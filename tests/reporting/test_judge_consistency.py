@@ -116,3 +116,26 @@ def test_signed_single_rating_shows_the_limit_even_with_identical_inputs(tmp_pat
     compact = CliRunner().invoke(app, ["report", str(path), "--json"])
     assert compact.exit_code == 0
     assert "judge_consistency" not in json.dumps(json.loads(compact.output))
+
+
+def test_next_plan_depends_on_retained_observations():
+    once = _review({"one": ([0], [1])}, 1)
+    assert "two ratings per answer" in " ".join(once.notes)
+    missing = _review({"one": ([0, 0], [1])}, 2)
+    assert "missing ratings" in " ".join(missing.notes)
+    assert "sensitivity" not in " ".join(missing.notes).lower()
+    varied = _review({"one": ([1, 0], [1, 1])}, 2)
+    assert "three ratings" in " ".join(varied.notes)
+    stable = _review({"one": ([1, 1, 1], [1, 1, 1])}, 3)
+    assert "no new cases" in " ".join(stable.notes)
+    assert "independent units" in " ".join(stable.notes)
+    assert stable.judge_consistency.as_dict()["sensitivity"] is None
+    assert "No check changed" not in " ".join(stable.notes)
+
+
+def test_variation_before_last_rating_is_not_agreement():
+    earlier = _review({"one": ([1, 0, 1], [1, 1, 1])}, 3)
+    text = " ".join(earlier.notes)
+    assert "revealed no new cases" in text
+    assert "Review the cases where scores varied" in text
+    assert not earlier.consistency_groups

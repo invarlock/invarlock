@@ -195,8 +195,15 @@ def summary_lines(
         if item.previous_digest:
             result.append(("Earlier evidence", item.previous_digest))
     for m in view.metrics:
-        if lines := [line for line in reading(m) if line not in shown]:
+        ratings = m.cases.judge_consistency if m.cases else None
+        separate = ratings.notes() if ratings else ()
+        if lines := [
+            line for line in reading(m) if line not in shown and line not in separate
+        ]:
             result.append((_label(m), ". ".join(s.rstrip(".") for s in lines) + "."))
+        for line in separate:
+            title, _, detail = line.partition(" · ")
+            result.append((title, detail))
         if cases := m.cases:
             if cases.scores:
                 result.append(("Paired changes", cases.scores.summary))
@@ -545,12 +552,25 @@ def html(view: ReportView) -> str:
                 parts.append(
                     f"<p>{e(transition)}{jump(links.REPEATED if j == 0 else links.TRANSITION)}</p>"
                 )
+            ratings = m.cases.judge_consistency
+            separate = ratings.notes() if ratings else ()
             for note in m.cases.notes:
+                if note in separate:
+                    continue
                 target = links.note_target(m.cases, note)
                 link = jump(target)
                 if target == "Latency · regressions":
                     link += jump(links.SLOWER, "Inspect slower losses")
                 parts.append(f"<p>{e(note)}{link}</p>")
+            if separate:
+                parts.append('<h4>Judge consistency</h4><dl class="judge-consistency">')
+                for note in separate:
+                    title, _, detail = note.partition(" · ")
+                    link = jump(links.note_target(m.cases, note))
+                    parts.append(
+                        f"<div><dt>{e(title)}</dt><dd>{e(detail)}{link}</dd></div>"
+                    )
+                parts.append("</dl>")
             if m.cases.scores:
                 parts.append(_plot("Score", m.cases.scores))
             if m.cases.patterns:
@@ -636,6 +656,12 @@ STYLE = """
 .insights{margin-bottom:18px;padding:20px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .insights h3{margin:18px 0 6px}
 .insights p{margin:6px 0}
+.insights h4{margin:20px 0 6px;font-size:16px}
+.judge-consistency{margin:0;font-size:14px;font-variant-numeric:tabular-nums}
+.judge-consistency>div{display:grid;grid-template-columns:156px 1fr;gap:6px 16px;border-top:1px solid var(--line);padding:9px 0;break-inside:avoid}
+.judge-consistency dt{font-weight:650}
+.judge-consistency dd{margin:0;min-width:0}
+@media(max-width:680px){.judge-consistency>div{grid-template-columns:1fr;gap:2px}}
 .insights table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
 .insights th,.insights td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .insights small{display:block;font-weight:400;color:var(--muted)}

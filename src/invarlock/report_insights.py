@@ -1,4 +1,4 @@
-"""Exploratory descriptions of retained pairs. No scorer or policy execution."""
+"""Exploratory descriptions of retained pairs. Never change recorded decisions."""
 
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ from invarlock.report_distributions import (
 from invarlock.report_outputs import OutputDiff, repeated_changes
 from invarlock.report_ratings import (
     JudgeConsistency,
+    Values,
     case_scores,
     consistency,
     retained_scores,
@@ -99,6 +100,7 @@ class CaseReview:
     rating_summaries: tuple[str, ...] = ()
     rating_groups: tuple[Finding, ...] = ()
     judge_consistency: JudgeConsistency | None = None
+    consistency_groups: tuple[Finding, ...] = ()
 
     @property
     def rating_summary(self) -> str:
@@ -566,7 +568,7 @@ def _rating_input(binding: dict[str, Any]) -> str:
 
 
 def _rating_changes(
-    review: CaseReview, inputs: dict[str, str], scores: dict[str, str]
+    review: CaseReview, inputs: dict[str, str], scores: dict[str, str], *, higher: bool
 ) -> CaseReview:
     """Describe case means, separately from the policy's unit-weighted result."""
 
@@ -604,7 +606,7 @@ def _rating_changes(
     summaries = []
     for kind in _RATING_CHECKS:
         parts = []
-        for direction in ("lower", "higher"):
+        for direction in ("lower", "higher") if higher else ("higher", "lower"):
             members = groups.get((kind, direction))
             if not members:
                 continue
@@ -625,7 +627,9 @@ def _rating_changes(
             )
             summaries.append(f"{heading} · {' and '.join(parts)}.")
     notes = tuple(f.text for f in findings)
-    if any(kind == _SAME for kind, _ in groups):
+    if any(kind == _SAME for kind, _ in groups) and not (
+        review.judge_consistency and review.judge_consistency.same_inputs
+    ):
         notes += (
             "Ratings differed for identical answers and normalized judge requests. These observations do not identify the cause.",
         )
@@ -651,6 +655,51 @@ def _rating_changes(
         ),
         action_key=key,
         action=f"Inspect {key}. {_RATING_CHECKS[picks[key]]}" if key else "",
+    )
+
+
+def _consistency_review(
+    review: CaseReview,
+    stats: JudgeConsistency,
+    inputs: dict[str, str],
+    values: Values,
+    variable: dict[str, int | None],
+) -> CaseReview:
+    """Link only complete, comparable cases to the observations they support."""
+    matches = set()
+    different = set()
+    rows = review.population
+    complete = [row.key for row in rows if row.outcome != "Missing"]
+    if all(inputs.get(key, _UNKNOWN) != _UNKNOWN for key in complete):
+        matches = {key for key in complete if inputs[key] == _SAME}
+        different = {
+            key
+            for key in matches
+            if key in variable or values[key, "baseline"] != values[key, "subject"]
+        }
+        stats = replace(
+            stats,
+            same_inputs=len(matches),
+            same_inputs_with_different_scores=len(different),
+        )
+    added = {k for k, slot in variable.items() if slot == stats.repetitions}
+    groups = tuple(
+        Finding(note, name, tuple(i for i, row in enumerate(rows) if row.key in keys))
+        for note, name, keys in (
+            (stats.matching_inputs(), "Same inputs with different scores", different),
+            (
+                stats.added_evidence(),
+                f"First disagreement at rating {stats.repetitions}",
+                added,
+            ),
+        )
+        if note and keys
+    )
+    return replace(
+        review,
+        judge_consistency=stats,
+        consistency_groups=groups,
+        notes=review.notes + stats.notes(),
     )
 
 
@@ -702,21 +751,26 @@ def judge_review(
     stats, variable = consistency(
         values, metadata, counts["repetitions"], indexed=indexed
     )
+    if stats.first_disagreements and not stats.excluded_cases and "schedule" in plan:
+        from invarlock.report_sensitivity import sensitivity
+
+        stats = replace(stats, sensitivity=sensitivity(plan, policy, analysis, values))
     inputs = {b["case_id"]: _rating_input(b) for b in plan.get("answer_bindings", ())}
     cases = review_cases(
         rows,
         metadata=metadata,
         variable=tuple(sorted(variable)),
         shared_units=shared,
-        notes=notes + stats.notes(),
+        notes=notes,
         outputs={k: v for k, v in (outputs or {}).items() if inputs.get(k) == _ANSWER},
         resources=resources,
         unit="score points",
     )
     cases = _rating_changes(
-        replace(cases, judge_consistency=stats),
+        _consistency_review(cases, stats, inputs, values, variable),
         inputs,
         {key: case_scores(values, key) for key, slot in variable.items() if slot},
+        higher=policy["direction"] == "higher",
     )
     advice = []
     if analysis["decision"] == "insufficient_evidence":

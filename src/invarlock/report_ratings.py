@@ -5,9 +5,12 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
 from fractions import Fraction
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from invarlock.report_distributions import percentages
+from invarlock.report_distributions import paired_numbers, percentages
+
+if TYPE_CHECKING:
+    from invarlock.report_sensitivity import Sensitivity
 
 Values = dict[tuple[str, str], list[Fraction]]
 _SIDES = ("baseline", "subject")
@@ -52,14 +55,77 @@ class JudgeConsistency:
     candidate: RatingPairs | None = None
     # Entry zero counts cases first seen to vary at the second scheduled rating.
     first_disagreements: tuple[int, ...] | None = None
+    same_inputs: int | None = None
+    same_inputs_with_different_scores: int | None = None
+    sensitivity: Sensitivity | None = None
 
     def as_dict(self) -> dict[str, Any]:
         result = asdict(self)
         if self.first_disagreements is not None:
             result["first_disagreements"] = list(self.first_disagreements)
+        if self.sensitivity:
+            result["sensitivity"] = {
+                k: list(v) if isinstance(v, tuple) else v
+                for k, v in result["sensitivity"].items()
+            }
         return result
 
+    def added_evidence(self) -> str:
+        if self.repetitions < 3 or not self.first_disagreements:
+            return ""
+        previous = sum(self.first_disagreements[:-1])
+        extra = self.first_disagreements[-1]
+        count = f"{extra:,} more" if extra else "no new"
+        return (
+            f"First disagreement · The first {self.repetitions - 1} ratings per side revealed "
+            f"variation in {previous:,} {'case' if previous == 1 else 'cases'}. "
+            f"Rating {self.repetitions} revealed {count} {'case' if extra == 1 else 'cases'}."
+        )
+
+    def matching_inputs(self) -> str:
+        if not self.same_inputs:
+            return ""
+        text = (
+            f"Matching inputs · Both sides used the same answer and normalized judge request in "
+            f"{self.same_inputs:,} of {self.complete_cases:,} complete {'case' if self.complete_cases == 1 else 'cases'}."
+        )
+        if self.same_inputs_with_different_scores:
+            text += (
+                f" Scores differed in {self.same_inputs_with_different_scores:,} of those. "
+                "The scores alone cannot establish the cause."
+            )
+        return text
+
+    def next_plan(self) -> str:
+        """Guide a future design without changing the current schedule."""
+        if self.excluded_cases:
+            return "Resolve missing ratings before planning further repeats."
+        if self.repetitions == 1:
+            return "To check consistency, plan two ratings per answer with the same judge and rubric."
+        if self.sensitivity and (
+            self.sensitivity.changed_checks or self.sensitivity.prefix_changed_checks
+        ):
+            return "Review the variable scores before shortening the schedule."
+        if self.repetitions == 2 and self.varied_cases:
+            return "To check what two ratings missed, try three ratings per answer on a sample chosen in advance."
+        if (
+            self.repetitions > 2
+            and self.first_disagreements
+            and self.first_disagreements[-1]
+        ):
+            return f"For a similar consistency audit, keep {self.repetitions} ratings per answer on a sample chosen in advance."
+        if self.varied_cases:
+            return "Review the cases where scores varied. Prioritize more independent units for tighter bounds."
+        return "Prioritize more independent units for tighter bounds. Agreement here does not guarantee future agreement."
+
     def notes(self) -> tuple[str, ...]:
+        lines = [*self._frequency(), self.matching_inputs(), self.added_evidence()]
+        if self.sensitivity:
+            lines.append(_sensitivity_note(self.sensitivity))
+        lines.append("Next plan · " + self.next_plan())
+        return tuple(filter(None, lines))
+
+    def _frequency(self) -> tuple[str, ...]:
         if not self.complete_cases:
             return (
                 "Repeatability · No complete case pairs. Within-answer consistency is unknown.",
@@ -85,6 +151,31 @@ class JudgeConsistency:
             f"Candidate {c.unequal_pairs:,} of {total:,} ({rates[1]}). "
             "Each pair compares two ratings of the same answer on the same side. Pairs can share a rating.",
         )
+
+
+def _sensitivity_note(test: Sensitivity) -> str:
+    """Compare individual checks. The recorded full-schedule result stands."""
+    a, b = paired_numbers(float(test.effect_min), float(test.effect_max))
+    effect = f"stayed at {a}" if a == b else f"ranged from {a} to {b}"
+    names = {"paired_effect": "paired change", "subject_bound": "candidate bound"}
+
+    def describe(keys: tuple[str, ...]) -> str:
+        return " and ".join(names[key] for key in keys)
+
+    text = (
+        f"Schedule sensitivity · The mean score change {effect} when the same rating "
+        "position was left out of every answer in turn."
+    )
+    if not (test.changed_checks or test.prefix_changed_checks):
+        return (
+            text
+            + " No check changed in these tests or when keeping only the first ratings."
+        )
+    if test.changed_checks:
+        text += f" At least one omission changed the result for {describe(test.changed_checks)}."
+    if test.prefix_changed_checks:
+        text += f" Keeping only the first ratings changed the result for {describe(test.prefix_changed_checks)}."
+    return text
 
 
 def consistency(

@@ -93,6 +93,8 @@ def test_rating_changes_use_binding_identity_and_complete_mean_direction(directi
     matched = "z" if direction == "higher" else "d"
     assert any(r.key == matched and "Same answer" in why for r, why in result.shortlist)
     assert result.action_key == matched and "ratings" in result.action
+    first_group = result.rating_groups[0]
+    assert {result.population[i].key for i in first_group.members} == {matched}
     assert "cause" in " ".join(result.notes)
     assert A not in str(result) and B not in str(result)
     assert result == _review(

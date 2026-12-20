@@ -107,11 +107,12 @@ def filters(cases: CaseReview, view: ReportView) -> dict[str, tuple[int, ...]]:
     for label in extra:
         if label in groups:
             groups[label] = groups.pop(label)
+    groups.update((note.label, note.members) for note in cases.consistency_groups)
     return {label: ids for label, ids in groups.items() if ids}
 
 
 def note_target(cases: CaseReview, note: str) -> str:
-    for finding in cases.linked_notes:
+    for finding in (*cases.linked_notes, *cases.consistency_groups):
         if note == finding.text:
             return finding.label
     if note.startswith("Repeatability"):
