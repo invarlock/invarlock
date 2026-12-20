@@ -16,6 +16,51 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 
 @pytest.mark.parametrize(
+    "columns",
+    [
+        {"expected": "predictions"},
+        {"output": "targets"},
+        {"input": "predictions"},
+    ],
+)
+def test_mlflow_plural_columns_cannot_supply_two_roles(tmp_path, columns):
+    # Resolving the SDK's plural column names must never cause a prediction
+    # to become its own reference or replace the actual input.
+    report = {
+        "columns": columns,
+        "rows": [
+            {
+                "record_id": "one",
+                "input": "question",
+                "predictions": "wrong",
+                "targets": "correct",
+            }
+        ],
+    }
+    native = tmp_path / "native.json"
+    native.write_text(json.dumps(report))
+    identity = {"artifact_digest": "sha256:" + "b" * 64, "run_id": "run"}
+    with pytest.raises(EvaluationRecordsError, match="different source column"):
+        load_run(
+            native,
+            adapter="evaluator-native-json",
+            source={"name": "mlflow", "version": "3.14.0"},
+            **identity,
+        )
+    destination = tmp_path / "capture.json"
+    with pytest.raises(EvaluationRecordsError, match="different source column"):
+        export_evaluator_result(
+            "mlflow",
+            report,
+            destination,
+            expected_ids=["one"],
+            source_version="3.14.0",
+            **identity,
+        )
+    assert not destination.exists()
+
+
+@pytest.mark.parametrize(
     "native_ids,expected_error",
     [
         (("declared-run", "declared-run"), None),

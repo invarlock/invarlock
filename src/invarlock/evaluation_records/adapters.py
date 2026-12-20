@@ -14,7 +14,11 @@ from invarlock.evaluation_record_contracts.contracts import (
     MAX_RECORDS,
     EvaluationRecordsError,
 )
-from invarlock.evaluation_records.capture_facts import merge_capture_scores
+from invarlock.evaluation_records.capture_facts import (
+    capture_tags,
+    merge_capture_scores,
+    optional_native_object,
+)
 from invarlock.evaluator_capture import capture_evaluator_run
 from invarlock.evidence_pack_json import parse_json_bytes
 
@@ -103,14 +107,6 @@ def _scores(
     return result
 
 
-def _native_object(value: Any, label: str) -> dict[str, Any]:
-    if value is None:
-        return {}
-    if not isinstance(value, dict):
-        raise EvaluationRecordsError(f"native {label} must be an object or null")
-    return value
-
-
 def _task_error(value: Any) -> str | None:
     if value is None:
         return None
@@ -119,27 +115,10 @@ def _task_error(value: Any) -> str | None:
     raise EvaluationRecordsError("native task error must be nonempty text or an object")
 
 
-def _tags(row: dict[str, Any]) -> dict[str, str]:
-    # Only string metadata is exposed as slice tags; the original file digest
-    # binds other upstream fields, which are not decision inputs.
-    metadata = _native_object(row.get("metadata"), "metadata")
-    if not isinstance(metadata, dict):
-        raise EvaluationRecordsError("native metadata must be an object")
-    return {
-        k: v
-        for k, v in metadata.items()
-        if isinstance(v, str) and not k.startswith("invarlock_")
-    }
-
-
 def _with_capture_facts(
-    record: dict[str, Any], row: dict[str, Any], metadata: Any
+    record: dict[str, Any], row: dict[str, Any], metadata: dict[str, Any]
 ) -> dict[str, Any]:
     """Retain original fields and explicitly supplied continuation measurements."""
-    if metadata is None:
-        metadata = {}
-    if not isinstance(metadata, dict):
-        raise EvaluationRecordsError("native metadata must be an object")
     record["context"] = {**record.get("context", {}), "upstream_record": row}
     record["scores"] = merge_capture_scores(record.get("scores", {}), metadata)
     if "invarlock_likelihood" in metadata:
@@ -166,15 +145,13 @@ def _inspect(
         )
     result = []
     for row in _rows(value.get("samples"), "Inspect samples"):
-        output = _native_object(row.get("output"), "output")
+        output = optional_native_object(row.get("output"), "native output")
         choices = output.get("choices", [])
         if not isinstance(choices, list):
             raise EvaluationRecordsError("Inspect choices must be an array")
         task_error = _task_error(row.get("error"))
-        metadata = _native_object(row.get("metadata"), "metadata")
-        likelihood_only = (
-            isinstance(metadata, dict) and "invarlock_likelihood" in metadata
-        )
+        metadata = optional_native_object(row.get("metadata"), "native metadata")
+        likelihood_only = "invarlock_likelihood" in metadata
         if len(choices) > 1 or (
             not choices and task_error is None and not likelihood_only
         ):
@@ -208,10 +185,10 @@ def _inspect(
                     "expected": target,
                     "output": content,
                     "scores": _scores(
-                        _native_object(row.get("scores"), "scores"),
+                        optional_native_object(row.get("scores"), "native scores"),
                         allow_native_values=allow_native_score_values,
                     ),
-                    "metadata": _tags(row),
+                    "metadata": capture_tags(metadata),
                     "error": task_error,
                 },
                 row,
@@ -245,16 +222,14 @@ def _harness(
             and not isinstance(value, bool)
             and key not in ("doc_id",)
         }
-        metadata = _native_object(row.get("metadata"), "metadata")
+        metadata = optional_native_object(row.get("metadata"), "native metadata")
         # The native doc_id is the dataset position, not necessarily the user's
         # independently planned case ID. Only the dedicated export profile opts
         # into an explicit stable-ID mapping; historical parser identities stay fixed.
         record_id = _identifier(row["doc_id"])
         if allow_stable_ids and "invarlock_id" in metadata:
             record_id = _identifier(metadata["invarlock_id"])
-        facts = (
-            metadata.get("invarlock_likelihood") if isinstance(metadata, dict) else None
-        )
+        facts = metadata.get("invarlock_likelihood")
         response = row["filtered_resps"]
         task_error = _task_error(row.get("error"))
         if task_error is not None and response in (None, [], [None]):
@@ -314,7 +289,7 @@ def _harness(
                     "expected": row["target"],
                     "output": output,
                     "scores": scores,
-                    "metadata": _tags(row),
+                    "metadata": capture_tags(metadata),
                     "error": task_error,
                 },
                 row,
@@ -324,9 +299,8 @@ def _harness(
     return result
 
 
-def _promptfoo_error(row: dict[str, Any]) -> str | None:
+def _promptfoo_error(row: dict[str, Any], response: dict[str, Any]) -> str | None:
     """Distinguish Promptfoo's ASSERT failure from provider or grading ERROR."""
-    response = _native_object(row.get("response"), "response")
     error = row.get("error") or response.get("error")
     if "failureReason" not in row:
         # Older exports without typed reasons retain conservative error handling.
@@ -382,8 +356,8 @@ def _promptfoo(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "Promptfoo rows need testCase and prompt for pairing; use the full export or SDK capture"
             )
         # Never infer a reference answer from an assertion or successful judgment.
-        metadata = _native_object(case.get("metadata"), "metadata")
-        response = _native_object(row.get("response"), "response")
+        metadata = optional_native_object(case.get("metadata"), "native metadata")
+        response = optional_native_object(row.get("response"), "native response")
         expected = metadata.get("invarlock_expected")
         stable_id = metadata.get("invarlock_id")
         if stable_id is not None and (
@@ -417,11 +391,11 @@ def _promptfoo(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                             if row.get(k) is not None
                         }
                     ),
-                    "metadata": _tags(case),
-                    "error": _promptfoo_error(row),
+                    "metadata": capture_tags(metadata),
+                    "error": _promptfoo_error(row, response),
                 },
                 row,
-                case.get("metadata"),
+                metadata,
             )
         )
     return result

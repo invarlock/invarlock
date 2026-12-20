@@ -68,6 +68,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Reject MLflow tables where a plural column name causes one column to
+  supply both the predicted answer and its reference.
+
 - Keep small residuals in mixed-sign variance means and in gate-weighted
   expert output totals. Respect caller settings for NumPy arithmetic
   when normalizing inputs with very different magnitudes.

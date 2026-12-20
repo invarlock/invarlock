@@ -15,7 +15,11 @@ from invarlock.evaluation_record_contracts.contracts import (
     MAX_RECORDS,
     EvaluationRecordsError,
 )
-from invarlock.evaluation_records.capture_facts import merge_capture_scores
+from invarlock.evaluation_records.capture_facts import (
+    capture_tags,
+    merge_capture_scores,
+    optional_native_object,
+)
 
 _HOSTED_TEXT_FIELDS = {
     "source_trace_id",
@@ -264,13 +268,9 @@ def parse_langfuse_export(
                         "Langfuse media references require a bounded object array"
                     )
                 # Media descriptions remain opaque provenance. Import never resolves them.
-        metadata = item.get("metadata")
-        if metadata is None:
-            metadata = {}
-        if not isinstance(metadata, dict):
-            raise EvaluationRecordsError(
-                "Langfuse item metadata must be an object or null"
-            )
+        metadata = optional_native_object(
+            item.get("metadata"), "Langfuse item metadata"
+        )
         local_id = metadata.get("invarlock_id")
         item_id = item.get("id")
         if local_id is not None:
@@ -300,11 +300,7 @@ def parse_langfuse_export(
             "scores": merge_capture_scores(
                 _evaluations(native["evaluations"]), metadata
             ),
-            "metadata": {
-                key: val
-                for key, val in metadata.items()
-                if isinstance(val, str) and not key.startswith("invarlock_")
-            },
+            "metadata": capture_tags(metadata),
             "context": {
                 "langfuse": {
                     "name": result["name"],
