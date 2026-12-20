@@ -105,7 +105,7 @@ def validate_protocol(protocol, role):
         "torch_threads": 4,
         "separate_model_instances": True,
     }
-    if set(configuration) - required - set(fixed) - {"timeout_seconds"}:
+    if set(configuration) - required - set(fixed):
         raise ValueError("configuration contains unsupported model execution settings")
     for key in set(configuration) & set(fixed):
         if common.encoded(configuration[key]) != common.encoded(fixed[key]):
@@ -122,11 +122,6 @@ def validate_protocol(protocol, role):
         raise ValueError(
             "limits must bind the complete schedule and a finite wall-clock cap"
         )
-    if "timeout_seconds" in configuration and (
-        type(configuration["timeout_seconds"]) is not int
-        or configuration["timeout_seconds"] <= 0
-    ):
-        raise ValueError("legacy timeout_seconds must be a positive integer")
     if (
         "source_implementations" in protocol
         and protocol["source_implementations"] != comparison_helpers().UPSTREAM_HASHES
@@ -203,8 +198,6 @@ def validate_protocol(protocol, role):
                 "model or tokenizer inventory is incomplete or has a digest mismatch"
             )
     common.encoded(protocol)
-    # Historical configurations may carry a prior timeout. The live campaign's
-    # explicit limits govern both preflight and execution.
     return {**fixed, **configuration, "timeout_seconds": limits["max_seconds"]}
 
 

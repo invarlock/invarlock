@@ -86,8 +86,9 @@ python examples/integrations/evaluator-live/prepare.py \
 ```
 
 Review the protocol and printed digest independently. Use `mps` for a suitable
-Mac or `cpu` for an admitted CPU run. New protocols set the worker deadline in
-`limits.max_seconds` (six hours). Changing the limits, configuration, corpus or
+Mac or `cpu` for an admitted CPU run. Set the worker deadline only in
+`limits.max_seconds` (six hours by default). The worker rejects a second
+timeout in `configuration`. Changing the limits, configuration, corpus or
 policy changes the protocol identity.
 
 The CUDA runtime uses `lm-eval[hf]==0.4.12`, `transformers==5.14.1`,

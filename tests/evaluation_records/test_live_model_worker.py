@@ -475,7 +475,7 @@ def test_socket_serves_frozen_requests_and_rejects_duplicate_pairs(
         ("configuration", "device", "remote"),
         ("configuration", "dtype", "int8"),
         ("configuration", "unknown_option", True),
-        ("configuration", "timeout_seconds", -1),
+        ("configuration", "timeout_seconds", 3600),
         ("models", "subject", {}),
         ("model", "revision", "main"),
         ("model", "files", []),
@@ -518,9 +518,7 @@ def test_worker_requires_complete_configuration_roles_and_source_pins():
     with pytest.raises(ValueError):
         WORKER.validate_protocol(candidate, "baseline")
     candidate = protocol()
-    candidate["configuration"].update(
-        local_files_only=True, trust_remote_code=False, timeout_seconds=3600
-    )
+    candidate["configuration"].update(local_files_only=True, trust_remote_code=False)
     assert WORKER.validate_protocol(candidate, "baseline")["timeout_seconds"] == 60
 
 
