@@ -86,6 +86,43 @@ def test_incomplete_plan_gives_a_count_without_promising_a_pass():
     assert "10 more" in render_markdown(view)
 
 
+def test_width_advice_keeps_a_nearby_policy_limit_distinct():
+    baseline, candidate, policy = example_project("classification")
+    policy["metrics"] = policy["metrics"][:1]
+    policy["metrics"][0]["maximum_interval_width"] = 0.17524
+    policy["slices"] = []
+    snap = build_pack(baseline, candidate, policy)
+    report = pack_json(snap, "report")
+    view = _view(report, snap)
+    assert view.decision == "insufficient_evidence"
+    interval = report["metrics"][0]["interval"]
+    width = interval["upper"] - interval["lower"]
+    assert width > 0.17524
+    for text in (render_html(view), render_markdown(view)):
+        assert f"Interval width {width} score exceeds 0.17524 score" in text
+
+
+def test_recorded_case_counts_and_preview_use_the_comparison_precision():
+    baseline, candidate, policy = example_project("judge")
+    policy["metrics"] = policy["metrics"][:1]
+    policy["slices"] = []
+    # Only the second difference survives conversion to binary64.
+    for i in range(2):
+        baseline["records"][i]["scores"]["quality"] = 2**53 + i + 1
+        candidate["records"][i]["scores"]["quality"] = 2**53
+    snap = build_pack(baseline, candidate, policy)
+    view = _view(pack_json(snap, "report"), snap)
+    cases = view.metrics[0].cases
+    assert cases.summary == "1 regressed · 39 unchanged"
+    details = dict(view.explanations)
+    assert "1 regressed, 39 unchanged" in details["quality case population"]
+    assert "Record ID case-1:" in details["quality: regressed"]
+    for text in (render_html(view), render_markdown(view)):
+        assert "Record ID case-0: retained baseline score 9007199254740993" in text
+        assert "retained candidate score 9007199254740992" in text
+        assert "same 64-bit floating-point value" in text
+
+
 def test_reordered_results_keep_the_correct_measurement_and_scope():
     a, b, p = example_project("judge")
     for i, r in enumerate(b["records"]):

@@ -6,6 +6,14 @@ import math
 from dataclasses import dataclass
 
 
+def paired_numbers(left: float, right: float) -> tuple[str, str]:
+    """Keep compact labels unless rounding would hide a difference."""
+    a, b = f"{left:.5g}", f"{right:.5g}"
+    if a == b and left != right:
+        return str(left), str(right)
+    return a, b
+
+
 def percentages(*rates: float, digits: int = 1) -> tuple[str, ...]:
     """Keep unequal shares distinct, including comparisons with none and all."""
     if not all(0 <= rate <= 1 for rate in rates):

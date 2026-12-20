@@ -6,7 +6,7 @@ import math
 from typing import Any, NamedTuple
 
 from invarlock._numeric import finite_float
-from invarlock.report_distributions import Distribution, distribution
+from invarlock.report_distributions import Distribution, distribution, paired_numbers
 
 
 class MeasurementIssue(NamedTuple):
@@ -69,9 +69,7 @@ def _row(name: str, unit: str, a: float, b: float, source: str) -> Resource:
         percent = (b - a) / a * 100
         if math.isfinite(percent):
             change += f" ({percent:+.3g}%)"
-    before, after = f"{a:.5g}", f"{b:.5g}"
-    if before == after and a != b:
-        before, after = str(a), str(b)
+    before, after = paired_numbers(a, b)
     return Resource(
         name,
         f"{before} {unit}",

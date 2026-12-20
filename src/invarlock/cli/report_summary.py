@@ -7,6 +7,7 @@ from collections.abc import Callable
 from rich.cells import cell_len
 from rich.console import Console
 
+from invarlock.report_distributions import percentages
 from invarlock.report_explorer import _counts, _label, _timing, headline
 from invarlock.report_presentation import (
     UNSIGNED_ACTION,
@@ -128,9 +129,8 @@ def _brief_insights(view: ReportView, shown: tuple[str, ...]) -> list[str]:
                     detail = detail.partition("One source")[0].rstrip()
                 lines.append(detail)
             for group in cases.concentrations[:2]:
-                lines.append(
-                    f"{group.rank} · {group.description} ({group.lost / group.n:.1%})"
-                )
+                (share,) = percentages(group.lost / group.n)
+                lines.append(f"{group.rank} · {group.description} ({share})")
             if cases.shortlist:
                 keys = [r.key for r, _ in cases.shortlist]
                 lines.append(

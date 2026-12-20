@@ -53,6 +53,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Show distinct values when an interval barely exceeds its limit. Use the
+  comparison's scoring precision for recorded case outcomes throughout a
+  report. The terminal now reserves 0% and 100% group regression rates for
+  exact counts.
+
 - Keep the 40-pair `classification` starter for `evaluate --init DIRECTORY --json`
   so existing setup validators accept its output. Plain `--init` creates
   the 80-pair review. Use `--example review` to select it in either mode.
