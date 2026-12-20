@@ -134,6 +134,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Limit case selection memory to the requested IDs, even in large reports.
+  The report formats share publication checks and retain the requested case
+  order within each metric.
 - Compute judge intervals with a running exact sum and collapse complete
   repetitions once per unit. The pilot example now checks each saved analysis
   against the fresh signed replay before reporting it. It no longer repeats
