@@ -211,15 +211,21 @@ def test_long_invalid_identifier_is_rejected_without_excessive_backtracking():
     import subprocess
     import sys
 
+    # Start the five-second watchdog after interpreter startup and imports.
+    # Keep a separate outer bound in case the child stalls before that point.
     subprocess.run(
         [
             sys.executable,
             "-B",
             "-c",
+            "import faulthandler; "
             "from invarlock.report_presentation import display_label; "
-            "label = 'f1_' * 2000 + '!'; assert display_label(label) == label",
+            "label = 'f1_' * 2000 + '!'; "
+            "faulthandler.dump_traceback_later(5, exit=True); "
+            "assert display_label(label) == label; "
+            "faulthandler.cancel_dump_traceback_later()",
         ],
         check=True,
         capture_output=True,
-        timeout=5,
+        timeout=30,
     )
