@@ -932,51 +932,50 @@ def _recipient_policy_errors(
         errors.append("in-toto Statement type is invalid")
     if statement.get("predicateType") != ACCEPTANCE_PREDICATE_TYPE:
         errors.append("acceptance predicate type is invalid")
-    outer_signer = predicate["signers"]["envelope"]
-    if outer_signer["fingerprint"] != keyid:
+
+    signers = predicate["signers"]
+    envelope_signer = signers["envelope"]
+    if envelope_signer["fingerprint"] != keyid:
         errors.append("predicate envelope signer disagrees with DSSE key ID")
-    trusted_signers = [
-        item
-        for item in policy["trusted_signers"]
-        if item["fingerprint"] == keyid and item["identity"] == outer_signer["identity"]
-    ]
-    if not trusted_signers:
-        errors.append("envelope signer is not trusted by recipient policy")
-    elif len(trusted_signers) != 1:
-        errors.append("envelope signer has multiple matching recipient trust records")
-    elif trusted_signers[0]["status"] == "revoked":
-        errors.append("envelope signer is revoked by recipient policy")
-    receipt_signer = predicate["signers"]["receipt"]
-    trusted_receipt_verifiers = [
-        item
-        for item in policy["trusted_receipt_verifiers"]
-        if item["fingerprint"] == receipt_signer["fingerprint"]
-        and item["identity"] == receipt_signer["identity"]
-    ]
-    if not trusted_receipt_verifiers:
-        errors.append("receipt verifier is not trusted by recipient policy")
-    elif len(trusted_receipt_verifiers) != 1:
-        errors.append("receipt verifier has multiple matching recipient trust records")
-    elif trusted_receipt_verifiers[0]["status"] == "revoked":
-        errors.append("receipt verifier is revoked by recipient policy")
-    expected_trust_profile_digest = policy.get("expected_receipt_trust_profile_digest")
-    receipt_content = predicate["receipt"]["content"]
-    receipt_statement = receipt_content.get("statement")
-    receipt_verifier = (
-        receipt_statement.get("verifier")
-        if isinstance(receipt_statement, dict)
-        else None
-    )
-    receipt_trust_profile_digest = (
-        receipt_verifier.get("trust_profile_digest")
-        if isinstance(receipt_verifier, dict)
-        else None
-    )
-    if (
-        expected_trust_profile_digest is not None
-        and receipt_trust_profile_digest != expected_trust_profile_digest
+    receipt_signer = signers["receipt"]
+    # Use the authenticated DSSE key ID even if the predicate claims another key.
+    for label, registry, identity, fingerprint in (
+        ("envelope signer", "trusted_signers", envelope_signer["identity"], keyid),
+        (
+            "receipt verifier",
+            "trusted_receipt_verifiers",
+            receipt_signer["identity"],
+            receipt_signer["fingerprint"],
+        ),
     ):
-        errors.append("receipt trust-profile digest does not satisfy recipient policy")
+        matches = [
+            record
+            for record in policy[registry]
+            if record["fingerprint"] == fingerprint and record["identity"] == identity
+        ]
+        if not matches:
+            errors.append(f"{label} is not trusted by recipient policy")
+        elif len(matches) != 1:
+            errors.append(f"{label} has multiple matching recipient trust records")
+        elif matches[0]["status"] == "revoked":
+            errors.append(f"{label} is revoked by recipient policy")
+
+    expected_profile_digest = policy.get("expected_receipt_trust_profile_digest")
+    if expected_profile_digest is not None:
+        receipt_statement = predicate["receipt"]["content"].get("statement")
+        verifier = (
+            receipt_statement.get("verifier")
+            if isinstance(receipt_statement, dict)
+            else None
+        )
+        if (
+            not isinstance(verifier, dict)
+            or verifier.get("trust_profile_digest") != expected_profile_digest
+        ):
+            errors.append(
+                "receipt trust-profile digest does not satisfy recipient policy"
+            )
+
     if policy["expected_predicate_type"] != statement.get("predicateType"):
         errors.append("predicate type is not allowed by recipient policy")
     if (
@@ -991,11 +990,9 @@ def _recipient_policy_errors(
         or technical["integrity_ok"] is not True
     ):
         errors.append("technical verdict does not satisfy recipient policy")
-    relationship = predicate["signers"]["relationship"]
+    relationship = signers["relationship"]
     actual_relationship = (
-        "same_signer"
-        if predicate["signers"]["receipt"] == predicate["signers"]["envelope"]
-        else "countersigned"
+        "same_signer" if receipt_signer == envelope_signer else "countersigned"
     )
     if relationship != actual_relationship:
         errors.append("declared signer relationship is inconsistent")
