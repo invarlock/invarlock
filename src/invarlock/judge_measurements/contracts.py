@@ -24,8 +24,8 @@ from invarlock.core.runtime_provider import (
 )
 from invarlock.core.runtime_provider.scoring_digests import scoring_records_sha256
 from invarlock.evaluation_comparison.comparison import _check_run
-from invarlock.evaluation_records.cases import validate_run_case_set
-from invarlock.evaluation_records.io import run_digest
+from invarlock.evaluation_record_contracts.contracts import digest as record_digest
+from invarlock.evaluation_records.cases import _check_case_membership
 from invarlock.evidence_pack_contract import canonical_json_bytes
 from invarlock.evidence_pack_json import (
     StrictJsonError,
@@ -1832,9 +1832,9 @@ def _frozen_run_records(
     try:
         for side, run in (("baseline", baseline_run), ("subject", subject_run)):
             _check_run(run)
-            if run_digest(run) != plan[f"{side}_run_sha256"]:
+            if record_digest(run) != plan[f"{side}_run_sha256"]:
                 _fail(f"{side} run does not match the approved plan digest")
-            validate_run_case_set(run, plan["case_set_sha256"])
+            _check_case_membership(run, plan["case_set_sha256"])
     except JudgeMeasurementContractError:
         raise
     except (TypeError, ValueError) as exc:

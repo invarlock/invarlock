@@ -14,7 +14,7 @@ from invarlock.evaluation_record_contracts.contracts import (
     _canonical_chunks,
     digest,
 )
-from invarlock.evaluation_records.cases import validate_run_case_set
+from invarlock.evaluation_records.cases import _check_case_membership
 from invarlock.evaluation_records.io import run_digest
 from invarlock.public_contracts import (
     load_captured_evaluation_request_schema,
@@ -101,7 +101,7 @@ def normalize_captured_request(
     """Bind effective source intent and approved runs; never access a host path."""
 
     def resolve_run(side: str) -> tuple[Mapping[str, Any], str]:
-        run = baseline if side == "baseline" else subject
+        run = dict(baseline if side == "baseline" else subject)
         return run, run_digest(run)
 
     return _normalize_request(request, policy=policy, resolve_run=resolve_run)
@@ -129,7 +129,7 @@ def _normalize_request(
         source = authored["comparison"][side]
         run, actual = resolve_run(side)
         if "expected_case_set_digest" in policy:
-            validate_run_case_set(dict(run), policy["expected_case_set_digest"])
+            _check_case_membership(run, policy["expected_case_set_digest"])
         if "expected_run_digest" in source and source["expected_run_digest"] != actual:
             raise EvaluationRecordsError(f"{side} run digest differs from expected pin")
         identities = (

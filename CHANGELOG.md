@@ -134,6 +134,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Validate case-pinned runs once per comparison, evidence load or judge
+  replay. Each operation still checks both runs against the full planned
+  case set, including inputs, expected values and metadata.
 - Use each captured run's canonical bytes for size and digest checks when
   loading evidence. Verification still checks schemas, record identities,
   input projections and bindings, then independently replays the comparison.

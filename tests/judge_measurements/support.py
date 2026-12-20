@@ -7,8 +7,9 @@ import copy
 import hashlib
 import json
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
+import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -16,6 +17,7 @@ from invarlock.engine import evaluated_subject_digest
 from invarlock.evaluation_records.cases import case_set_digest
 from invarlock.evaluation_records.io import run_digest
 from invarlock.judge_measurement_types import JudgeMeasurementPlan, JudgeMeasurements
+from invarlock.judge_measurements import contracts
 from invarlock.judge_measurements.analysis import analyze_measurements
 from invarlock.judge_measurements.contracts import (
     canonical_payload,
@@ -30,10 +32,66 @@ from invarlock.judge_measurements.evidence import (
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "judge_measurements"
 
 
+def _fixture(name: str) -> dict[str, Any]:
+    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+
+
+def _plan() -> JudgeMeasurementPlan:
+    return cast(JudgeMeasurementPlan, _fixture("plan.json"))
+
+
+def _measurements() -> JudgeMeasurements:
+    return cast(JudgeMeasurements, _fixture("measurements.json"))
+
+
+def _run(side: str) -> dict[str, Any]:
+    return _fixture(f"{side}_run.json")
+
+
+def _retain_trials(value: JudgeMeasurements) -> None:
+    """Refresh the retained source only, preserving any invalid completeness fields."""
+    _replace_source(
+        value, {"format": contracts.SOURCE_FORMAT, "trials": value["trials"]}
+    )
+
+
+def _replace_source(value: JudgeMeasurements, payload_value: object) -> None:
+    source = value["sources"][0]
+    payload = contracts.canonical_payload(payload_value)
+    source["content"] = payload.decode("utf-8")
+    source["byte_size"] = len(payload)
+    source["sha256"] = hashlib.sha256(payload).hexdigest()
+
+
+def _bind_plan(value: JudgeMeasurements, plan: JudgeMeasurementPlan) -> None:
+    digest = contracts.measurement_plan_digest(plan)
+    value["plan_sha256"] = digest
+    for trial in value["trials"]:
+        trial["plan_sha256"] = digest
+        trial["trial_id"] = contracts.expected_trial_id(
+            digest, trial["case_id"], trial["side"], trial["repetition"]
+        )
+    _retain_trials(value)
+
+
+def _assert_measurement_error(
+    value: JudgeMeasurements, message: str, *, retain: bool = True
+) -> None:
+    if retain:
+        _retain_trials(value)
+    with pytest.raises(contracts.JudgeMeasurementContractError, match=message):
+        contracts.validate_measurements(
+            value,
+            _plan(),
+            baseline_run=_run("baseline"),
+            subject_run=_run("subject"),
+        )
+
+
 def _runs(plan):
     runs = []
     for side in ("baseline", "subject"):
-        run = json.loads((FIXTURES / f"{side}_run.json").read_text())
+        run = _run(side)
         template = run["records"][0]
         run["records"] = [
             {**copy.deepcopy(template), "id": case["case_id"]}
@@ -51,14 +109,8 @@ def _analyze(plan, data, policy):
 
 
 def _retain(data: JudgeMeasurements) -> None:
-    payload = canonical_payload(
-        {"format": "invarlock/retained-judge-json-v1", "trials": data["trials"]}
-    )
-    data["sources"][0].update(
-        content=payload.decode(),
-        sha256=hashlib.sha256(payload).hexdigest(),
-        byte_size=len(payload),
-    )
+    """Refresh a generated trial set and its derived completeness counts."""
+    _retain_trials(data)
     count = sum(trial["status"] == "complete" for trial in data["trials"])
     data["completeness"].update(
         completed_trials=count,
@@ -75,10 +127,8 @@ def _bundle(
     baseline: int = 0,
     subject: int = 1,
 ) -> tuple[JudgeMeasurementPlan, JudgeMeasurements]:
-    plan = cast(JudgeMeasurementPlan, json.loads((FIXTURES / "plan.json").read_text()))
-    data = cast(
-        JudgeMeasurements, json.loads((FIXTURES / "measurements.json").read_text())
-    )
+    plan = _plan()
+    data = _measurements()
     plan["sampling"]["case_units"] = [
         {"case_id": f"case-{i}", "unit_id": group} for i, group in enumerate(groups)
     ]

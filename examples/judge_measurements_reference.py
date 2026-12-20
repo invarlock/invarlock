@@ -23,7 +23,6 @@ from invarlock.judge_measurements.contracts import (
     canonical_payload,
     measurement_plan_digest,
     render_judge_request,
-    validate_measurement_plan,
 )
 
 FORMAT = "invarlock/k2-judge-answer-reference-v2"
@@ -387,8 +386,9 @@ def frozen_runs(
             for r in runs["baseline"]["records"]
         ],
     }
+    case_digest = case_set_digest(case_set)
     for run in runs.values():
-        validate_run_case_set(run, case_set_digest(case_set))
+        validate_run_case_set(run, case_digest)
     return {**runs, "case_set": case_set}
 
 
@@ -453,10 +453,10 @@ def bind_contracts(template: dict, runs: dict, split: str) -> dict:
         }
         for i in sorted(a)
     ]
-    validate_measurement_plan(plan)
+    plan_digest = measurement_plan_digest(plan)
     policy = {
         **template["analysis_policy"][split],
-        "plan_sha256": measurement_plan_digest(plan),
+        "plan_sha256": plan_digest,
         "minimum_units": len(a),
     }
     decode_analysis_policy(policy, plan=plan)
