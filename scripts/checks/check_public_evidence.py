@@ -368,24 +368,23 @@ def _check_artifact_summary(
     if not isinstance(slug, str) or not _safe_logical_path(logical, prefix=prefix):
         errors.append(f"{entry.get('slug', '<entry>')}: unsafe {role} path")
         return
-    local = root.parent / str(logical)
-    external = summary.get("external_asset")
     kind = summary.get("kind")
-    common_fields = {"kind", "path", "size_bytes"}
+    required_fields = {"kind", "path", "size_bytes"}
     if kind == "file":
-        required_fields = common_fields | {"sha256"}
+        required_fields.add("sha256")
     elif kind == "directory":
-        required_fields = common_fields | {"file_count", "control_hashes"}
+        required_fields.update(("file_count", "control_hashes"))
     else:
         errors.append(f"{logical}: artifact kind must be file or directory")
         return
-    if set(summary) != required_fields | ({"external_asset"} if external else set()):
+    external = summary.get("external_asset")
+    if external:
+        required_fields.add("external_asset")
+    if summary.keys() != required_fields:
         errors.append(f"{logical}: artifact summary fields are not closed")
     size = summary.get("size_bytes")
     if isinstance(size, bool) or not isinstance(size, int) or size < 0:
         errors.append(f"{logical}: artifact size is invalid")
-    if kind == "file" and _DIGEST.fullmatch(str(summary.get("sha256") or "")) is None:
-        errors.append(f"{logical}: artifact digest is invalid")
     if kind == "directory":
         count = summary.get("file_count")
         if isinstance(count, bool) or not isinstance(count, int) or count < 0:
@@ -394,13 +393,17 @@ def _check_artifact_summary(
         if not isinstance(controls, dict) or any(
             name not in {"manifest.json", "manifest.signature.json", "checksums.sha256"}
             or _DIGEST.fullmatch(str(digest)) is None
-            for name, digest in (controls.items() if isinstance(controls, dict) else ())
+            for name, digest in controls.items()
         ):
             errors.append(f"{logical}: artifact control hashes are invalid")
+    elif _DIGEST.fullmatch(str(summary.get("sha256") or "")) is None:
+        errors.append(f"{logical}: artifact digest is invalid")
+
+    local = root.parent / str(logical)
     if not local.exists() and not isinstance(external, dict):
         errors.append(f"{logical}: missing local artifact and external_asset")
     if isinstance(external, dict):
-        if set(external) != {"sha256", "url"}:
+        if external.keys() != {"sha256", "url"}:
             errors.append(f"{logical}: external asset fields are not closed")
         if not _safe_external_url(external.get("url")):
             errors.append(
