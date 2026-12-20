@@ -384,6 +384,65 @@ def _tensor_byte_length(
     return block_count * encoded_block_bytes
 
 
+def _read_tensor_records(
+    reader: _HeaderReader, tensor_count: int, *, alignment: int
+) -> list[dict[str, object]]:
+    records: dict[str, dict[str, object]] = {}
+    tensor_extents: list[tuple[int, int]] = []
+    for _ in range(tensor_count):
+        name = _decode_tensor_name(reader)
+        if name in records:
+            raise GGUFIdentityError(f"duplicate tensor name {name!r}")
+        dimension_count = reader.uint32(label="tensor dimension count")
+        if dimension_count < 1 or dimension_count > 4:
+            raise GGUFIdentityError("GGUF tensor dimension count is invalid")
+        dimensions: list[int] = []
+        element_count = 1
+        for _dimension in range(dimension_count):
+            size = reader.uint64(label="tensor dimension")
+            if size < 1 or element_count > _MAX_TENSOR_ELEMENTS // size:
+                raise GGUFIdentityError("GGUF tensor dimensions exceed the bound")
+            element_count *= size
+            dimensions.append(size)
+        tensor_type = reader.uint32(label="tensor type")
+        offset = reader.uint64(label="tensor offset")
+        byte_length = _tensor_byte_length(
+            dimensions=dimensions,
+            element_count=element_count,
+            tensor_type=tensor_type,
+        )
+        tensor_extents.append((offset, byte_length))
+        records[name] = {
+            "byte_length": byte_length,
+            "dimensions": dimensions,
+            "name": name,
+            "offset": offset,
+            "tensor_type": tensor_type,
+        }
+
+    padding_size = -reader.position % alignment
+    padding = reader.read_exact(padding_size, label="header padding")
+    if any(padding):
+        raise GGUFIdentityError("GGUF header padding must be zero-filled")
+    tensor_data_size = reader.file_size - reader.position
+    if tensor_count and tensor_data_size <= 0:
+        raise GGUFIdentityError("GGUF tensor data is missing or truncated")
+    for offset, byte_length in tensor_extents:
+        if offset % alignment != 0:
+            raise GGUFIdentityError("GGUF tensor offset is not aligned")
+        if offset >= tensor_data_size:
+            raise GGUFIdentityError("GGUF tensor offset exceeds tensor data")
+        if byte_length > tensor_data_size - offset:
+            raise GGUFIdentityError("GGUF tensor data is missing or truncated")
+
+    tensor_extents.sort()
+    for (offset, byte_length), (next_offset, _) in pairwise(tensor_extents):
+        if next_offset < offset + byte_length:
+            raise GGUFIdentityError("GGUF tensor data ranges overlap")
+
+    return [records[name] for name in sorted(records)]
+
+
 def _parse_gguf(
     descriptor: int,
     *,
@@ -437,69 +496,9 @@ def _parse_gguf(
     if alignment < 8 or alignment > _MAX_ALIGNMENT or alignment & (alignment - 1) != 0:
         raise GGUFIdentityError("GGUF general.alignment is invalid")
 
-    tensor_records: list[dict[str, object]] = []
-    tensor_names: set[str] = set()
-    tensor_extents: list[tuple[int, int]] = []
-    for _ in range(tensor_count):
-        name = _decode_tensor_name(reader)
-        if name in tensor_names:
-            raise GGUFIdentityError(f"duplicate tensor name {name!r}")
-        tensor_names.add(name)
-        dimension_count = reader.uint32(label="tensor dimension count")
-        if dimension_count < 1 or dimension_count > 4:
-            raise GGUFIdentityError("GGUF tensor dimension count is invalid")
-        dimensions: list[int] = []
-        element_count = 1
-        for _dimension in range(dimension_count):
-            size = reader.uint64(label="tensor dimension")
-            if size < 1 or element_count > _MAX_TENSOR_ELEMENTS // size:
-                raise GGUFIdentityError("GGUF tensor dimensions exceed the bound")
-            element_count *= size
-            dimensions.append(size)
-        tensor_type = reader.uint32(label="tensor type")
-        offset = reader.uint64(label="tensor offset")
-        byte_length = _tensor_byte_length(
-            dimensions=dimensions,
-            element_count=element_count,
-            tensor_type=tensor_type,
-        )
-        tensor_extents.append((offset, byte_length))
-        tensor_records.append(
-            {
-                "byte_length": byte_length,
-                "dimensions": dimensions,
-                "name": name,
-                "offset": offset,
-                "tensor_type": tensor_type,
-            }
-        )
-
-    tensor_data_start = reader.position + (
-        (alignment - reader.position % alignment) % alignment
-    )
-    padding_size = tensor_data_start - reader.position
-    padding = reader.read_exact(padding_size, label="header padding")
-    if any(padding):
-        raise GGUFIdentityError("GGUF header padding must be zero-filled")
-    tensor_data_size = file_size - tensor_data_start
-    if tensor_count and tensor_data_size <= 0:
-        raise GGUFIdentityError("GGUF tensor data is missing or truncated")
-    for offset, byte_length in tensor_extents:
-        if offset % alignment != 0:
-            raise GGUFIdentityError("GGUF tensor offset is not aligned")
-        if offset >= tensor_data_size:
-            raise GGUFIdentityError("GGUF tensor offset exceeds tensor data")
-        if byte_length > tensor_data_size - offset:
-            raise GGUFIdentityError("GGUF tensor data is missing or truncated")
-
-    tensor_extents.sort()
-    for (offset, byte_length), (next_offset, _) in pairwise(tensor_extents):
-        if next_offset < offset + byte_length:
-            raise GGUFIdentityError("GGUF tensor data ranges overlap")
-
+    tensor_records = _read_tensor_records(reader, tensor_count, alignment=alignment)
     metadata_records.sort(key=lambda record: str(record["key"]))
     tokenizer_records.sort(key=lambda record: str(record["key"]))
-    tensor_records.sort(key=lambda record: str(record["name"]))
     return (
         _canonical_records_sha256(metadata_records),
         _canonical_records_sha256(tensor_records),
