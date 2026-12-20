@@ -53,6 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Preserve correlations when column means round to an endpoint or tiny
+  squared deviations lose precision. Both covariance methods use the same
+  corrected standardization.
+
 - Preserve small residuals in the signed mean rounding error. Accept mixed
   Python and NumPy integers for overflow terms and expert IDs without
   rounding them through floating point.

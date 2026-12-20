@@ -136,6 +136,12 @@ For `n` samples and `p` varying features, the Marchenko–Pastur reference
 edges are `(1 - sqrt(p/n))**2` and `(1 + sqrt(p/n))**2`. The count above the
 upper edge uses a strict comparison.
 
+For closely spaced values, centering differences from the column minimum
+preserves variation that a rounded mean can hide. The calculation rescales
+columns with nonzero subnormal variance before standardizing them. Recomputing
+an older observation can change eigenvalues and counts above the edge.
+The input digest still identifies the original matrix.
+
 ```python
 import numpy as np
 from invarlock.diagnostics import rmt_observation

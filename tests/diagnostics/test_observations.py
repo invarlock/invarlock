@@ -174,6 +174,37 @@ def test_rmt_does_not_drop_a_small_difference(
         rmt_observation(np.column_stack((column, column * 1e-200)), method=method)
 
 
+@pytest.mark.parametrize("method", ["covariance", "smaller_gram"])
+@pytest.mark.parametrize("copies", [2, 6])
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_rmt_adjacent_columns_preserve_the_correlated_spike(
+    method: Literal["covariance", "smaller_gram"], copies: int, sign: int
+) -> None:
+    # These columns are perfectly anticorrelated. Their midpoints round to
+    # an endpoint, so centering directly on the rounded mean loses the spike.
+    pattern = np.tile([[0.0, 1.0], [1.0, 0.0]], (4, copies))
+    values = sign * (1.0 + pattern * math.ulp(1.0))
+    result = rmt_observation(values, method=method)
+    assert result["empirical_eigenvalue_max"] == pytest.approx(2 * copies)
+    assert result["eigenvalues_above_upper_edge"] == 1
+    assert result["input_sha256"] == variance_observation(values)["input_sha256"]
+
+
+@pytest.mark.parametrize("method", ["covariance", "smaller_gram"])
+def test_rmt_standardizes_columns_with_subnormal_squares(
+    method: Literal["covariance", "smaller_gram"],
+) -> None:
+    # The square rounds to one subnormal step, distorting a correlation
+    # even though the original values and their deviations are representable.
+    tiny = 1.125 * 2.0**-537
+    values = np.array([[-tiny, -1.0, 1.0], [tiny, 1.0, -1.0]])
+    with np.errstate(all="raise"):
+        single = rmt_observation(values[:, :1], method=method)
+        combined = rmt_observation(values, method=method)
+    assert single["empirical_eigenvalue_max"] == pytest.approx(1.0)
+    assert combined["empirical_eigenvalue_max"] == pytest.approx(3.0)
+
+
 @pytest.mark.parametrize("writable", [False, True])
 @pytest.mark.parametrize("step", [1, 2])
 def test_rmt_preserves_original_values_and_digest(writable: bool, step: int) -> None:

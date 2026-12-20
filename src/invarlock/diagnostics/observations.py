@@ -360,18 +360,33 @@ def rmt_observation(
     if sample_count < 2:
         raise DiagnosticInputError("RMT input requires at least two sample rows")
     # Rounding the mean of identical values can produce a nonzero deviation.
-    varying = np.min(matrix, axis=0) != np.max(matrix, axis=0)
+    minimum = np.min(matrix, axis=0)
+    maximum = np.max(matrix, axis=0)
+    varying = minimum != maximum
     varying_count = int(np.count_nonzero(varying))
     if varying_count == 0:
         raise DiagnosticInputError("RMT input has no varying feature columns")
     # Hash the private float64 copy before using it as the centering workspace.
     input_sha256 = _input_sha256(matrix)
-    # Keep large constants from overflowing the column sums.
-    matrix[:, ~varying] = 0.0
     with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+        # Subtraction is exact for same-sign values within a factor of two.
+        # Center their offsets so a rounded mean cannot hide a correlation.
+        # This also zeros large constants before they enter the column sums.
+        offsets = ((minimum > 0) & (maximum / 2 <= minimum)) | (
+            (maximum < 0) & (minimum / 2 >= maximum)
+        )
+        if np.any(offsets):
+            np.subtract(matrix, minimum, out=matrix, where=offsets)
+        del minimum, maximum, offsets
         matrix -= np.mean(matrix, axis=0, dtype=np.float64)
-        scales = np.sqrt(np.mean(matrix * matrix, axis=0, dtype=np.float64))
-    scales = scales[varying]
+        variances = np.mean(matrix * matrix, axis=0, dtype=np.float64)
+        # Recompute nonzero subnormal variances in larger units. The power
+        # of two cancels during standardization. Keep rejecting zero scales.
+        tiny = (variances > 0) & (variances < sys.float_info.min)
+        if np.any(tiny):
+            np.multiply(matrix, 2.0**512, out=matrix, where=tiny)
+            variances = np.mean(matrix * matrix, axis=0, dtype=np.float64)
+    scales = np.sqrt(variances)[varying]
     if not np.isfinite(scales).all() or np.any(scales == 0.0):
         raise DiagnosticInputError("RMT normalization is not representable as float64")
     use_dual = method == "smaller_gram" and varying_count > sample_count
