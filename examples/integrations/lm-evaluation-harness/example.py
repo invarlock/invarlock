@@ -520,17 +520,16 @@ def worker(role: str, model: Path, dataset: Path, output: Path) -> None:
         raise BridgeError("LM Evaluation Harness did not emit one per-record file")
     destination = output / "samples.jsonl"
     shutil.copy2(samples[0], destination)
-    bound = config
     sample_bytes = _read_regular_file(destination, label="Harness samples")
-    lines = sample_bytes.splitlines()
-    if profile is not None and len(lines) != profile.record_count:
+    record_count = len(sample_bytes.splitlines())
+    if profile is not None and record_count != profile.record_count:
         raise BridgeError("LM Evaluation Harness returned an incomplete corpus")
     manifest = {
         "format": "invarlock/lm-evaluation-harness-run-v1",
         "role": role,
         "harness_version": VERSION,
-        "task_config": bound,
-        "task_config_sha256": digest(canonical_json_bytes(bound)),
+        "task_config": config,
+        "task_config_sha256": digest(canonical_json_bytes(config)),
         "execution_config": execution,
         "execution_config_sha256": digest(canonical_json_bytes(execution)),
         "samples": destination.name,
@@ -538,7 +537,7 @@ def worker(role: str, model: Path, dataset: Path, output: Path) -> None:
         "model_tree_sha256": model_tree_sha256,
         "dataset_sha256": dataset_sha256,
         "runtime_image_digest": runtime_image_digest,
-        "record_count": len(lines),
+        "record_count": record_count,
         "stable_id_field": "id",
     }
     (output / "run-manifest.json").write_bytes(canonical_json_bytes(manifest))
@@ -595,6 +594,7 @@ def adapt(samples: Path, schedule: Any, destination: Path) -> list[dict[str, obj
     lines = _read_regular_file(samples, label="Harness samples").splitlines()
     if len(lines) != len(schedule.records):
         raise BridgeError("one Harness sample is required for every schedule record")
+    expected_generation = task_config("/records.jsonl")["generation_kwargs"]
     output: list[dict[str, object]] = []
     bindings: list[dict[str, object]] = []
     for index, (raw, expected) in enumerate(
@@ -603,9 +603,9 @@ def adapt(samples: Path, schedule: Any, destination: Path) -> list[dict[str, obj
         sample = json.loads(raw)
         if not isinstance(sample, dict):
             raise BridgeError(f"sample {index} is not an object")
-        if "results" in sample and not SAMPLE_FIELDS.issubset(sample):
-            raise BridgeError("aggregate-only Harness results are not accepted")
         if not SAMPLE_FIELDS.issubset(sample):
+            if "results" in sample:
+                raise BridgeError("aggregate-only Harness results are not accepted")
             raise BridgeError(f"sample {index} lacks per-record facts")
         doc = sample["doc"]
         if not isinstance(doc, dict) or doc.get("id") != expected.record_id:
@@ -617,7 +617,7 @@ def adapt(samples: Path, schedule: Any, destination: Path) -> list[dict[str, obj
         part = expected.input_parts[0] if len(expected.input_parts) == 1 else None
         if not isinstance(prompt, str) or part is None or prompt != part.text:
             raise BridgeError(f"sample {index} prompt does not match the schedule")
-        if generation != task_config("/records.jsonl")["generation_kwargs"]:
+        if generation != expected_generation:
             raise BridgeError(
                 f"sample {index} generation settings do not match the task"
             )
@@ -639,13 +639,14 @@ def adapt(samples: Path, schedule: Any, destination: Path) -> list[dict[str, obj
         ):
             raise BridgeError(f"sample {index} lacks one model response")
         response = responses[0]
+        response_sha256 = digest(response.encode())
         output.append(
             {
                 "record_id": expected.record_id,
                 "input_sha256": expected.input_sha256,
                 "status": "ok",
                 "output_text": response,
-                "output_sha256": digest(response.encode()),
+                "output_sha256": response_sha256,
             }
         )
         bindings.append(
@@ -654,7 +655,7 @@ def adapt(samples: Path, schedule: Any, destination: Path) -> list[dict[str, obj
                 "doc_sha256": sample["doc_hash"],
                 "prompt_sha256": sample["prompt_hash"],
                 "target_sha256": sample["target_hash"],
-                "output_sha256": digest(response.encode()),
+                "output_sha256": response_sha256,
             }
         )
     destination.write_bytes(b"".join(canonical_json_bytes(item) for item in output))
