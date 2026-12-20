@@ -16,10 +16,12 @@ ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "scripts/ci/coverage.coveragerc"
 CORE_PARTITIONS = {
     "core-capacity": (
-        # Keep the two long capacity tests apart in the initial worker split.
         "tests/evaluation_comparison/test_capacity.py",
-        "tests/docs/offline/test_replay.py",
         "tests/evaluation_comparison/test_default_resource_budget.py",
+    ),
+    "core-reporting": (
+        "tests/reporting",
+        "tests/docs/offline/test_replay.py",
         "tests/docs/offline/test_handoff.py",
         "tests/docs/test_hosted_guide_commands.py",
         "tests/docs/test_verification_failure_lab.py",

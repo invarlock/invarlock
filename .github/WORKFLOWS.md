@@ -19,7 +19,11 @@ Workflow YAML is linted with `make workflow-lint`.
   output. Use `make coverage-report COVERAGE_TARGET_JOBS=1` on Linux to run
   them in sequence against already collected measurements. The branch check
   runs after all six reports succeed. Per-test timings are retained to
-  diagnose slow runs.
+  diagnose slow runs. CI and release coverage collect report and guide tests
+  separately from large capacity tests. The 24-pack judge test reconstructs
+  the original captures in four offline processes before replaying receipts.
+  It checks the results in catalog order. The command-line replay remains
+  sequential.
 - `container-front-door-smoke.yml` builds the final runtime image and exercises
   `evaluate`, `verify`, and `report` through the installed command surface.
   It also checks network isolation with positive controls, resource limits,

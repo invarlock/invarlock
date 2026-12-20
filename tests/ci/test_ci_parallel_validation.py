@@ -13,18 +13,32 @@ import yaml
 from scripts.ci import coverage_runner
 
 
-def test_capacity_partition_preserves_fast_and_supplemental_cases():
-    paths = {
-        "tests/evaluation_comparison/test_capacity.py",
-        "tests/evaluation_comparison/test_default_resource_budget.py",
-        "tests/docs/offline/test_replay.py",
-        "tests/docs/offline/test_handoff.py",
-        "tests/docs/test_hosted_guide_commands.py",
-        "tests/docs/test_verification_failure_lab.py",
-    }
-    capacity = coverage_runner.selection("core-capacity")
-    assert set(capacity[:-2]) == paths
-    assert capacity[-2:] == ["-m", coverage_runner.FAST_MARKERS]
+@pytest.mark.parametrize(
+    ("shard", "paths"),
+    [
+        (
+            "core-capacity",
+            {
+                "tests/evaluation_comparison/test_capacity.py",
+                "tests/evaluation_comparison/test_default_resource_budget.py",
+            },
+        ),
+        (
+            "core-reporting",
+            {
+                "tests/reporting",
+                "tests/docs/offline/test_replay.py",
+                "tests/docs/offline/test_handoff.py",
+                "tests/docs/test_hosted_guide_commands.py",
+                "tests/docs/test_verification_failure_lab.py",
+            },
+        ),
+    ],
+)
+def test_core_partitions_preserve_fast_and_supplemental_cases(shard, paths):
+    selected = coverage_runner.selection(shard)
+    assert set(selected[:-2]) == paths
+    assert selected[-2:] == ["-m", coverage_runner.FAST_MARKERS]
     for path in paths:
         assert f"--ignore={path}" in coverage_runner.selection("core")
         assert f"--ignore={path}" not in coverage_runner.test_selection("supplement")

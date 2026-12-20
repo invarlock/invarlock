@@ -148,7 +148,7 @@ def test_ci_runs_the_repository_gates() -> None:
         for shard in jobs["coverage-tests"]["strategy"]["matrix"]["shard"]
         if shard != "examples-parity"
     ]
-    workers = "${{ matrix.shard == 'runtime' && 2 || 4 }}"
+    workers = "${{ matrix.shard == 'examples-judge-priority' && 2 || 4 }}"
     minimum = _step(tests, "Run disjoint minimum-Python tests")
     assert minimum["env"]["PYTEST_WORKERS"] == workers
     assert minimum["run"] == (
@@ -159,6 +159,7 @@ def test_ci_runs_the_repository_gates() -> None:
     assert coverage_tests["strategy"]["matrix"]["shard"] == [
         "core",
         "core-capacity",
+        "core-reporting",
         "examples",
         "examples-comparisons",
         "examples-parity",

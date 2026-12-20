@@ -322,7 +322,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [core, core-capacity, examples, examples-comparisons, examples-journeys, examples-judge, examples-judge-review, examples-judge-priority, support, runtime]
+        shard: [core, core-capacity, core-reporting, examples, examples-comparisons, examples-journeys, examples-judge, examples-judge-review, examples-judge-priority, support, runtime]
     steps:
       - name: Use disk-backed temporary storage
         run: printf 'TMPDIR=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
@@ -345,7 +345,7 @@ jobs:
           python -m pip install --no-deps --force-reinstall dist/*.whl
       - name: Run disjoint minimum-Python tests
         env:
-          PYTEST_WORKERS: ${{ matrix.shard == 'runtime' && 2 || 4 }}
+          PYTEST_WORKERS: ${{ matrix.shard == 'examples-judge-priority' && 2 || 4 }}
         run: python scripts/ci/coverage_runner.py test ${{ matrix.shard }} --workers "$PYTEST_WORKERS"
 
   minimum-python:
@@ -372,7 +372,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [core, core-capacity, examples, examples-comparisons, examples-parity, examples-journeys, examples-judge, examples-judge-review, examples-judge-priority, support, runtime]
+        shard: [core, core-capacity, core-reporting, examples, examples-comparisons, examples-parity, examples-journeys, examples-judge, examples-judge-review, examples-judge-priority, support, runtime]
     env:
       PYTHON: python
       PYTHONPATH: ${{ github.workspace }}/src
@@ -410,7 +410,7 @@ jobs:
           python -m pip check
       - name: Collect disjoint test coverage
         env:
-          PYTEST_WORKERS: ${{ matrix.shard == 'runtime' && 2 || 4 }}
+          PYTEST_WORKERS: ${{ matrix.shard == 'examples-judge-priority' && 2 || 4 }}
           INVARLOCK_REQUIRE_LANGFUSE_SDK: ${{ startsWith(matrix.shard, 'examples') && '1' || '0' }}
           INVARLOCK_REQUIRE_INSPECT_SDK: ${{ (matrix.shard == 'runtime' || startsWith(matrix.shard, 'examples')) && '1' || '0' }}
         run: make coverage-collect-${{ matrix.shard }} PYTEST_WORKERS="$PYTEST_WORKERS"

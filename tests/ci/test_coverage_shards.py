@@ -362,6 +362,8 @@ def test_real_collection_is_disjoint_and_preserves_marker_exceptions(
             files.setdefault(name, "def test_partitioned_example(): pass\n")
     for paths in runner.CORE_PARTITIONS.values():
         for name in paths:
+            if not name.endswith(".py"):
+                name += "/test_partitioned.py"
             files.setdefault(name, "def test_partitioned_capacity(): pass\n")
     for name, contents in files.items():
         path = tmp_path / name
@@ -535,6 +537,7 @@ def test_real_capacity_collection_retains_slow_release_cases(tmp_path):
             "import pytest\ndef test_replay(): pass\n"
             "@pytest.mark.integration\ndef test_integration(): pass\n"
         ),
+        "tests/reporting/test_receipt.py": "def test_receipt(): pass\n",
         "tests/docs/offline/test_handoff.py": "def test_handoff(): pass\n",
         "tests/docs/test_hosted_guide_commands.py": "def test_guide(): pass\n",
         "tests/docs/test_verification_failure_lab.py": "def test_lab(): pass\n",
@@ -547,7 +550,7 @@ def test_real_capacity_collection_retains_slow_release_cases(tmp_path):
         "[pytest]\nmarkers =\n slow\n integration\n manual\n gpu\n"
     )
     inventories = {}
-    for shard in ("core", "core-capacity", "supplement"):
+    for shard in ("core", "core-capacity", "core-reporting", "supplement"):
         path = tmp_path / f"{shard}.json"
         env = isolated_env()
         env.update(
@@ -583,6 +586,9 @@ def test_real_capacity_collection_retains_slow_release_cases(tmp_path):
         "core-capacity": {
             "tests/evaluation_comparison/test_capacity.py::test_capacity[12000]",
             "tests/evaluation_comparison/test_default_resource_budget.py::test_default_budget",
+        },
+        "core-reporting": {
+            "tests/reporting/test_receipt.py::test_receipt",
             "tests/docs/offline/test_replay.py::test_replay",
             "tests/docs/offline/test_handoff.py::test_handoff",
             "tests/docs/test_hosted_guide_commands.py::test_guide",
