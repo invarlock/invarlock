@@ -108,7 +108,11 @@ def test_request_anchor_uses_v2_and_is_required_for_gguf_receipts(
         expected_verifier_fingerprint=verifier,
     )
     assert rejected.ok is False
-    assert "independent request anchor" in " ".join(rejected.errors)
+    assert rejected.errors == (
+        "independent request anchor is required for llama_cpp evidence",
+        "signed receipt v2 requires an independent request anchor",
+        "receipt anchors do not match caller-supplied anchors",
+    )
 
 
 @pytest.mark.parametrize("field", ["verdict", "format"])

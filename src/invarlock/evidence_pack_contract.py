@@ -602,6 +602,36 @@ def _derived_perplexity_measurement(
     }
 
 
+def _authenticated_scorer_records(
+    schedule: RuntimeBehavioralSchedule,
+    observed_records: Sequence[RuntimeScoringRecord],
+    *,
+    side: str,
+) -> tuple[AuthenticatedScorerRecord, ...]:
+    records: list[AuthenticatedScorerRecord] = []
+    for scheduled, observed in zip(schedule.records, observed_records, strict=True):
+        if scheduled.expected_output is None or observed.output_text is None:
+            raise EvidencePackError(
+                f"{side} record {scheduled.record_id!r} lacks text scorer facts"
+            )
+        if observed.output_sha256 is None:
+            raise EvidencePackError(
+                f"{side} record {scheduled.record_id!r} lacks output digest"
+            )
+        records.append(
+            AuthenticatedScorerRecord(
+                record_id=scheduled.record_id,
+                input_sha256=scheduled.input_sha256,
+                facts={
+                    "expected_output": scheduled.expected_output,
+                    "output_text": observed.output_text,
+                    "output_sha256": observed.output_sha256,
+                },
+            )
+        )
+    return tuple(records)
+
+
 def derive_paired_records(
     *,
     schedule: RuntimeBehavioralSchedule,
@@ -619,7 +649,6 @@ def derive_paired_records(
 
     if len(schedule.records) > MAX_RECORDS:
         raise EvidencePackError(f"schedule exceeds the {MAX_RECORDS}-record limit")
-    side_values = {"baseline": baseline, "subject": subject}
     expected_artifacts = {
         "baseline": normalize_digest(
             baseline_identity_digest, label="baseline artifact identity"
@@ -636,9 +665,10 @@ def derive_paired_records(
             subject_runtime_digest, label="subject runtime identity"
         ),
     }
-    observations: dict[str, Any] = {}
-    artifact_identities: dict[str, Any] = {}
-    for side, values in side_values.items():
+    collection_metric = "exact_match" if scorer_binding is not None else metric
+    records_by_side: dict[str, tuple[RuntimeScoringRecord, ...]] = {}
+    tokenizer_digests: dict[str, str] = {}
+    for side, values in (("baseline", baseline), ("subject", subject)):
         try:
             artifact = decode_artifact_identity(values.artifact_identity)
             observation = decode_scoring_observation(values.scoring_observation)
@@ -659,7 +689,6 @@ def derive_paired_records(
                 f"{side} runtime provider evidence is invalid: "
                 + "; ".join(provider_errors)
             )
-        collection_metric = "exact_match" if scorer_binding is not None else metric
         if collection_metric not in receipt.capabilities.metrics:
             raise EvidencePackError(
                 f"{side} runtime provider evidence does not declare metric "
@@ -691,9 +720,8 @@ def derive_paired_records(
             "format": RUNTIME_SIDE_REPORT_FORMAT,
             "provider": observation.provider_name,
             "artifact_identity_sha256": observation.artifact_identity_sha256,
-            "scoring_observation_sha256": hashlib.sha256(
-                values.scoring_observation
-            ).hexdigest(),
+            # Provider validation already bound this digest to the observation bytes.
+            "scoring_observation_sha256": receipt.scoring_observation_sha256,
             "schedule_sha256": schedule.schedule_sha256,
             "record_count": len(observation.records),
         }
@@ -701,18 +729,18 @@ def derive_paired_records(
             raise EvidencePackError(
                 f"{side} runtime side report does not bind its provider observation"
             )
-        observations[side] = observation
-        artifact_identities[side] = artifact
+        records_by_side[side] = observation.records
+        tokenizer_digests[side] = artifact.tokenizer_metadata_sha256
 
     schedule_ids = [record.record_id for record in schedule.records]
-    for side, observation in observations.items():
-        observed_ids = [record.record_id for record in observation.records]
+    for side, observed_records in records_by_side.items():
+        observed_ids = [record.record_id for record in observed_records]
         if observed_ids != schedule_ids:
             raise EvidencePackError(
                 f"{side} observation record order does not match the schedule"
             )
 
-    replay_results = None
+    replay_payloads: dict[str, object] = {}
     replay_values: dict[str, tuple[float, ...]] = {}
     if scorer_binding is not None:
         if metric != scorer_binding.scorer_id:
@@ -731,31 +759,10 @@ def derive_paired_records(
                 or {"text"}
             )
         )
-        replay_payloads: dict[str, object] = {}
-        for side in ("baseline", "subject"):
-            records: list[AuthenticatedScorerRecord] = []
-            for scheduled, observed in zip(
-                schedule.records, observations[side].records, strict=True
-            ):
-                if scheduled.expected_output is None or observed.output_text is None:
-                    raise EvidencePackError(
-                        f"{side} record {scheduled.record_id!r} lacks text scorer facts"
-                    )
-                if observed.output_sha256 is None:
-                    raise EvidencePackError(
-                        f"{side} record {scheduled.record_id!r} lacks output digest"
-                    )
-                records.append(
-                    AuthenticatedScorerRecord(
-                        record_id=scheduled.record_id,
-                        input_sha256=scheduled.input_sha256,
-                        facts={
-                            "expected_output": scheduled.expected_output,
-                            "output_text": observed.output_text,
-                            "output_sha256": observed.output_sha256,
-                        },
-                    )
-                )
+        for side, observed_records in records_by_side.items():
+            records = _authenticated_scorer_records(
+                schedule, observed_records, side=side
+            )
             try:
                 replay = scorer_registry.replay(
                     ScorerReplayRequest(
@@ -764,23 +771,21 @@ def derive_paired_records(
                         input_kinds=input_kinds,
                         output_kind=SCORER_REPLAY_OUTPUT_KIND,
                         schedule_sha256=schedule.schedule_sha256,
-                        records=tuple(records),
+                        records=records,
                     )
                 )
             except ScorerExtensionError as exc:
                 raise EvidencePackError(str(exc)) from exc
             replay_payloads[side] = scorer_result_payload(replay)
             replay_values[side] = tuple(item.value for item in replay.record_results)
-        replay_results = replay_payloads
 
     paired: list[dict[str, object]] = []
     for index, scheduled in enumerate(schedule.records):
-        baseline_record = observations["baseline"].records[index]
-        subject_record = observations["subject"].records[index]
-        for side, record in (
-            ("baseline", baseline_record),
-            ("subject", subject_record),
-        ):
+        side_records = (
+            ("baseline", records_by_side["baseline"][index]),
+            ("subject", records_by_side["subject"][index]),
+        )
+        for side, record in side_records:
             if record.input_sha256 != scheduled.input_sha256:
                 raise EvidencePackError(
                     f"{side} record {record.record_id!r} input digest does not "
@@ -794,33 +799,21 @@ def derive_paired_records(
         paired_record: dict[str, object] = {
             "record_id": scheduled.record_id,
             "input_sha256": scheduled.input_sha256,
-            "baseline": {
-                "observation_record_digest": _record_digest(baseline_record),
-                "score": (
-                    replay_values["baseline"][index]
-                    if scorer_binding is not None
-                    else _score_record(
-                        baseline_record,
-                        expected_output=expected_output,
-                        metric=metric,
-                        side="baseline",
-                    )
-                ),
-            },
-            "subject": {
-                "observation_record_digest": _record_digest(subject_record),
-                "score": (
-                    replay_values["subject"][index]
-                    if scorer_binding is not None
-                    else _score_record(
-                        subject_record,
-                        expected_output=expected_output,
-                        metric=metric,
-                        side="subject",
-                    )
-                ),
-            },
         }
+        for side, record in side_records:
+            paired_record[side] = {
+                "observation_record_digest": _record_digest(record),
+                "score": (
+                    replay_values[side][index]
+                    if scorer_binding is not None
+                    else _score_record(
+                        record,
+                        expected_output=expected_output,
+                        metric=metric,
+                        side=side,
+                    )
+                ),
+            }
         paired.append(paired_record)
     result: dict[str, object] = {
         "format": PAIRED_RECORDS_FORMAT,
@@ -831,20 +824,15 @@ def derive_paired_records(
     if metric == "normalized_nll_per_utf8_byte":
         result["derived_measurements"] = {
             "perplexity_ratio": _derived_perplexity_measurement(
-                baseline_records=observations["baseline"].records,
-                subject_records=observations["subject"].records,
-                baseline_tokenizer_sha256=artifact_identities[
-                    "baseline"
-                ].tokenizer_metadata_sha256,
-                subject_tokenizer_sha256=artifact_identities[
-                    "subject"
-                ].tokenizer_metadata_sha256,
+                baseline_records=records_by_side["baseline"],
+                subject_records=records_by_side["subject"],
+                baseline_tokenizer_sha256=tokenizer_digests["baseline"],
+                subject_tokenizer_sha256=tokenizer_digests["subject"],
             )
         }
     if scorer_binding is not None:
-        assert replay_results is not None
         result["scorer_extension"] = scorer_binding_payload(scorer_binding)
-        result["scorer_replay"] = replay_results
+        result["scorer_replay"] = replay_payloads
     return result
 
 
@@ -944,6 +932,14 @@ def _paired_resampling_interval(
     )
 
 
+def _interval_width_field(
+    metric: str, scorer_binding: ScorerExtensionBinding | None
+) -> str:
+    if metric == "normalized_nll_per_utf8_byte" and scorer_binding is None:
+        return "maximum_interval_width_ratio"
+    return "maximum_interval_width_pp"
+
+
 def _resolved_metric_policy(
     policy: Mapping[str, object],
     *,
@@ -957,7 +953,7 @@ def _resolved_metric_policy(
         raise EvidencePackError(
             "policy resolved_policy fields must contain exactly metrics"
         )
-    metrics = resolved.get("metrics") if isinstance(resolved, Mapping) else None
+    metrics = resolved.get("metrics")
     if not isinstance(metrics, Mapping):
         raise EvidencePackError("policy resolved_policy.metrics must be an object")
     if scorer_binding is not None:
@@ -986,30 +982,25 @@ def _resolved_metric_policy(
                 "configuration_sha256",
             }
         )
-    interval_width_field = (
-        "maximum_interval_width_ratio"
-        if metric == "normalized_nll_per_utf8_byte" and scorer_binding is None
-        else "maximum_interval_width_pp"
-    )
+    interval_width_field = _interval_width_field(metric, scorer_binding)
     sample_fields = {"minimum_record_count", interval_width_field}
-    side_accuracy_field = {"minimum_side_accuracy"}
     selected_fields = set(selected)
-    if selected_fields & sample_fields and not sample_fields <= selected_fields:
-        raise EvidencePackError(
-            f"policy metrics.{metric_name}.minimum_record_count and "
-            f"{interval_width_field} must be provided together"
-        )
-    optional_fields = set()
-    if selected_fields & sample_fields:
-        optional_fields.update(sample_fields)
+    has_sample = not sample_fields.isdisjoint(selected_fields)
+    if has_sample:
+        if not sample_fields <= selected_fields:
+            raise EvidencePackError(
+                f"policy metrics.{metric_name}.minimum_record_count and "
+                f"{interval_width_field} must be provided together"
+            )
+        expected_fields.update(sample_fields)
     if "minimum_side_accuracy" in selected_fields:
         if metric != "exact_match" or scorer_binding is not None:
             raise EvidencePackError(
                 f"policy metrics.{metric_name}.minimum_side_accuracy is only "
                 "supported for exact_match"
             )
-        optional_fields.update(side_accuracy_field)
-    if selected_fields != expected_fields | optional_fields:
+        expected_fields.add("minimum_side_accuracy")
+    if selected_fields != expected_fields:
         raise EvidencePackError(
             f"policy metrics.{metric_name} must contain exactly the authorized fields"
         )
@@ -1024,7 +1015,7 @@ def _resolved_metric_policy(
             raise EvidencePackError(
                 "policy scorer_extension pin does not match the request binding"
             )
-    if sample_fields <= selected_fields:
+    if has_sample:
         minimum_record_count = selected.get("minimum_record_count")
         if (
             isinstance(minimum_record_count, bool)
@@ -1078,11 +1069,7 @@ def policy_sample_requirements(
     )
     if "minimum_record_count" not in selected:
         return {}
-    width_field = (
-        "maximum_interval_width_ratio"
-        if metric == "normalized_nll_per_utf8_byte" and scorer_binding is None
-        else "maximum_interval_width_pp"
-    )
+    width_field = _interval_width_field(metric, scorer_binding)
     return {
         "minimum_record_count": cast(int, selected["minimum_record_count"]),
         width_field: cast(float, selected[width_field]),
@@ -1102,11 +1089,7 @@ def _sample_qualification(
 
     if "minimum_record_count" not in selected_policy:
         return None
-    width_field = (
-        "maximum_interval_width_ratio"
-        if metric == "normalized_nll_per_utf8_byte" and scorer_binding is None
-        else "maximum_interval_width_pp"
-    )
+    width_field = _interval_width_field(metric, scorer_binding)
     unit = "ratio" if width_field.endswith("_ratio") else "percentage_points"
     minimum = cast(int, selected_policy["minimum_record_count"])
     maximum = cast(float, selected_policy[width_field])

@@ -370,6 +370,38 @@ def _load_receipt(path: Path) -> dict[str, Any]:
     return payload
 
 
+def _validate_receipt_fields(
+    statement: dict[str, Any], signature: dict[str, Any]
+) -> list[str]:
+    errors: list[str] = []
+    if set(statement) != {
+        "format",
+        "pack_manifest_digest",
+        "anchors",
+        "verifier",
+        "verdict",
+    }:
+        errors.append("signed receipt statement fields are invalid")
+    if statement.get("format") not in (
+        SIGNED_RECEIPT_FORMAT_V1,
+        SIGNED_RECEIPT_FORMAT_V2,
+    ):
+        errors.append("signed receipt format is invalid")
+    manifest_claim = statement.get("pack_manifest_digest")
+    if (
+        not isinstance(manifest_claim, str)
+        or _DIGEST_RE.fullmatch(manifest_claim) is None
+    ):
+        errors.append("signed receipt pack manifest digest is invalid")
+    if set(signature) != {"format", "algorithm", "public_key", "value"}:
+        errors.append("signed receipt signature fields are invalid")
+    if signature.get("format") != SIGNED_RECEIPT_SIGNATURE_FORMAT:
+        errors.append("signed receipt signature format is invalid")
+    if signature.get("algorithm") != "ed25519":
+        errors.append("signed receipt algorithm must be ed25519")
+    return errors
+
+
 def _validate_receipt_verifier(
     verifier: object,
     *,
@@ -620,10 +652,8 @@ def verify_signed_verification_receipt(
     except EvidenceReceiptError as exc:
         return ReceiptVerification(False, False, None, None, (str(exc),))
     statement = receipt.get("statement")
-    if (
-        isinstance(statement, dict)
-        and statement.get("format") == SIGNED_RECEIPT_FORMAT_V3
-    ):
+    receipt_format = statement.get("format") if isinstance(statement, dict) else None
+    if receipt_format == SIGNED_RECEIPT_FORMAT_V3:
         from invarlock.captured_verification import verify_captured_receipt
 
         if any(
@@ -675,35 +705,10 @@ def verify_signed_verification_receipt(
     if not _outside_pack(pack_dir, receipt_path):
         errors.append("verification receipt is inside the evidence pack")
     signature = receipt.get("signature")
-    signed = isinstance(statement, dict) and isinstance(signature, dict)
-    if not signed:
+    if not isinstance(statement, dict) or not isinstance(signature, dict):
         errors.append("signed verification receipt is required")
         return ReceiptVerification(False, False, None, None, tuple(errors))
-    assert isinstance(statement, dict) and isinstance(signature, dict)
-    expected_statement_fields = {
-        "format",
-        "pack_manifest_digest",
-        "anchors",
-        "verifier",
-        "verdict",
-    }
-    if set(statement) != expected_statement_fields:
-        errors.append("signed receipt statement fields are invalid")
-    receipt_format = statement.get("format")
-    if receipt_format not in (SIGNED_RECEIPT_FORMAT_V1, SIGNED_RECEIPT_FORMAT_V2):
-        errors.append("signed receipt format is invalid")
-    manifest_claim = statement.get("pack_manifest_digest")
-    if (
-        not isinstance(manifest_claim, str)
-        or _DIGEST_RE.fullmatch(manifest_claim) is None
-    ):
-        errors.append("signed receipt pack manifest digest is invalid")
-    if set(signature) != {"format", "algorithm", "public_key", "value"}:
-        errors.append("signed receipt signature fields are invalid")
-    if signature.get("format") != SIGNED_RECEIPT_SIGNATURE_FORMAT:
-        errors.append("signed receipt signature format is invalid")
-    if signature.get("algorithm") != "ed25519":
-        errors.append("signed receipt algorithm must be ed25519")
+    errors.extend(_validate_receipt_fields(statement, signature))
 
     external_verifier = normalize_expected_fingerprint(expected_verifier_fingerprint)
     if external_verifier is None:
@@ -740,22 +745,16 @@ def verify_signed_verification_receipt(
         manifest_digest, pack_request_digest, gguf_request = _native_pack_context(
             pack_dir
         )
-        if gguf_request and expected_request_digest is None:
+        has_request_anchor = expected_request_digest is not None
+        if gguf_request and not has_request_anchor:
             errors.append(
                 "independent request anchor is required for llama_cpp evidence"
             )
-        if receipt_format == SIGNED_RECEIPT_FORMAT_V1:
-            if expected_request_digest is not None:
-                errors.append("request anchors require signed receipt format v2")
-            receipt_request_digest = None
-        elif receipt_format == SIGNED_RECEIPT_FORMAT_V2:
-            if expected_request_digest is None:
-                errors.append(
-                    "signed receipt v2 requires an independent request anchor"
-                )
-            receipt_request_digest = expected_request_digest
-        else:
-            receipt_request_digest = expected_request_digest
+        v1_receipt = receipt_format == SIGNED_RECEIPT_FORMAT_V1
+        if v1_receipt and has_request_anchor:
+            errors.append("request anchors require signed receipt format v2")
+        elif receipt_format == SIGNED_RECEIPT_FORMAT_V2 and not has_request_anchor:
+            errors.append("signed receipt v2 requires an independent request anchor")
         normalized_request = _normalized_optional_digest(
             expected_request_digest, label="expected request anchor"
         )
@@ -767,7 +766,7 @@ def verify_signed_verification_receipt(
             expected_schedule_digest=expected_schedule_digest,
             expected_runtime_digests=expected_runtime_digests,
             expected_pack_signer_fingerprint=expected_pack_signer_fingerprint,
-            expected_request_digest=receipt_request_digest,
+            expected_request_digest=None if v1_receipt else expected_request_digest,
         )
         if statement.get("pack_manifest_digest") != manifest_digest:
             errors.append("receipt does not bind the supplied pack manifest")
