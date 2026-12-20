@@ -849,108 +849,112 @@ def _metric_requirements(
     return tuple(checks), visual
 
 
+def _metric_view(
+    m: dict[str, Any],
+    policy: dict[str, Any] | None,
+    source_index: int,
+    raw_names: set[str],
+    raw_scopes: set[str],
+) -> MetricView:
+    fmt = _MetricFormat(m, policy)
+    missing = len(m["missing_ids"])
+    complete = m["count"] - missing
+    checks, visual = _metric_requirements(m, policy, fmt, complete)
+    explanation = (
+        "The policy thresholds are unavailable in this report; the retained decision has not been independently replayed."
+        if policy is None
+        else "The retained comparison does not include an explanation for this result."
+    )
+    count_summary = (
+        f"{complete:,} usable pair{'s' if complete != 1 else ''} · "
+        f"{missing:,} missing result{'s' if missing != 1 else ''} · "
+        f"{m['count']:,} included pair{'s' if m['count'] != 1 else ''}."
+    )
+    notes = [
+        "Higher values are better."
+        if m["direction"] == "higher"
+        else "Lower values are better.",
+        "Recorded scoring basis: captured reference-continuation likelihood facts; NLL means, ratio and interval were recomputed when the comparison was created. Model execution and the supplied likelihood facts are not independently established."
+        if fmt.likelihood
+        else "Recorded scoring basis: expected and output values, scored when the comparison was created."
+        if m["scoring_assurance"] == "recomputed"
+        else "Recorded scoring basis: external measurements or judgments, aggregated when the comparison was created.",
+        f"{count_summary} Counts in overlapping slices must not be added together.",
+    ]
+    counts = _binary_match_counts(m) if fmt.binary else None
+    if counts is not None:
+        notes.append(
+            f"Matches: baseline {counts[0]:,} of {m['count']:,}; candidate {counts[1]:,} of {m['count']:,}."
+        )
+    if fmt.binary and policy is not None and "subject_minimum" not in policy:
+        notes.append("No absolute minimum score is required by this policy.")
+    if policy is None:
+        notes.append(
+            "Requirements are unavailable in this comparison-only view. The original decision is displayed without independent replay."
+        )
+    scores = ScoreView(
+        "loss"
+        if fmt.likelihood
+        else "accuracy"
+        if fmt.binary and m["aggregation"] == "mean"
+        else "score",
+        m["baseline_mean"],
+        m["subject_mean"],
+        m["direction"],
+    )
+    baseline, candidate = scores.labels(
+        fmt.score_unit, percentage=fmt.percentage, limits=fmt.limits
+    )
+    metric = MetricView(
+        name=m["name"],
+        show_recorded_name=m["name"] in raw_names,
+        show_recorded_scope=m["slice"] in raw_scopes,
+        quality_floor="unknown"
+        if policy is None
+        else "configured"
+        if fmt.limits
+        else "absent",
+        scores=scores,
+        evidence_source=f"reports/evaluation.report.json#/metrics/{source_index}",
+        scope=m["slice"],
+        decision=m["decision"],
+        baseline=baseline,
+        candidate=candidate,
+        change=fmt.change_label(),
+        count=f"{complete:,}",
+        count_label="Usable pairs",
+        baseline_detail=f"{counts[0]:,} of {m['count']:,} matched"
+        if counts is not None
+        else "",
+        candidate_detail=f"{counts[1]:,} of {m['count']:,} matched"
+        if counts is not None
+        else "",
+        count_summary=count_summary,
+        count_detail=(
+            f"{missing:,} missing · {m['count']:,} included"
+            + (f" · ≥ {policy['minimum_count']:,} required" if policy else "")
+        ),
+        explanation=explanation,
+        checks=checks,
+        interval=visual,
+        notes=tuple(notes),
+    )
+    return replace(metric, explanation=_captured_opening(metric))
+
+
 def _metric_views(
     comparison: dict[str, Any], policy_metrics: dict[str, dict[str, Any]]
 ) -> tuple[MetricView, ...]:
     """Project recorded metrics consistently for CLI and SDK presentation."""
     raw_names = _ambiguous_labels({m["name"] for m in comparison["metrics"]})
     raw_scopes = _ambiguous_labels({m["slice"] for m in comparison["metrics"]})
-    metrics: list[MetricView] = []
-    for source_index, m in enumerate(comparison["metrics"]):
-        policy = policy_metrics.get(m["name"])
-        fmt = _MetricFormat(m, policy)
-        missing = len(m["missing_ids"])
-        complete = m["count"] - missing
-        checks, visual = _metric_requirements(m, policy, fmt, complete)
-        explanation = (
-            "The policy thresholds are unavailable in this report; the retained decision has not been independently replayed."
-            if policy is None
-            else "The retained comparison does not include an explanation for this result."
-        )
-        count_summary = (
-            f"{complete:,} usable pair{'s' if complete != 1 else ''} · "
-            f"{missing:,} missing result{'s' if missing != 1 else ''} · "
-            f"{m['count']:,} included pair{'s' if m['count'] != 1 else ''}."
-        )
-        notes = [
-            "Higher values are better."
-            if m["direction"] == "higher"
-            else "Lower values are better.",
-            "Recorded scoring basis: captured reference-continuation likelihood facts; NLL means, ratio and interval were recomputed when the comparison was created. Model execution and the supplied likelihood facts are not independently established."
-            if fmt.likelihood
-            else "Recorded scoring basis: expected and output values, scored when the comparison was created."
-            if m["scoring_assurance"] == "recomputed"
-            else "Recorded scoring basis: external measurements or judgments, aggregated when the comparison was created.",
-            f"{count_summary} Counts in overlapping slices must not be added together.",
-        ]
-        counts = _binary_match_counts(m) if fmt.binary else None
-        if counts is not None:
-            notes.append(
-                f"Matches: baseline {counts[0]:,} of {m['count']:,}; candidate {counts[1]:,} of {m['count']:,}."
-            )
-        if fmt.binary and policy is not None and "subject_minimum" not in policy:
-            notes.append("No absolute minimum score is required by this policy.")
-        if policy is None:
-            notes.append(
-                "Requirements are unavailable in this comparison-only view. The original decision is displayed without independent replay."
-            )
-        scores = ScoreView(
-            "loss"
-            if fmt.likelihood
-            else "accuracy"
-            if fmt.binary and m["aggregation"] == "mean"
-            else "score",
-            m["baseline_mean"],
-            m["subject_mean"],
-            m["direction"],
-        )
-        baseline, candidate = scores.labels(
-            fmt.score_unit, percentage=fmt.percentage, limits=fmt.limits
-        )
-        metrics.append(
-            MetricView(
-                name=m["name"],
-                show_recorded_name=m["name"] in raw_names,
-                show_recorded_scope=m["slice"] in raw_scopes,
-                quality_floor="unknown"
-                if policy is None
-                else "configured"
-                if fmt.limits
-                else "absent",
-                scores=scores,
-                evidence_source=f"reports/evaluation.report.json#/metrics/{source_index}",
-                scope=m["slice"],
-                decision=m["decision"],
-                baseline=baseline,
-                candidate=candidate,
-                change=fmt.change_label(),
-                count=f"{complete:,}",
-                count_label="Usable pairs",
-                baseline_detail=f"{counts[0]:,} of {m['count']:,} matched"
-                if counts is not None
-                else "",
-                candidate_detail=f"{counts[1]:,} of {m['count']:,} matched"
-                if counts is not None
-                else "",
-                count_summary=count_summary,
-                count_detail=(
-                    f"{missing:,} missing · {m['count']:,} included"
-                    + (f" · ≥ {policy['minimum_count']:,} required" if policy else "")
-                ),
-                explanation=explanation,
-                checks=checks,
-                interval=visual,
-                notes=tuple(notes),
-            )
-        )
-        metrics[-1] = replace(metrics[-1], explanation=_captured_opening(metrics[-1]))
-    # Bring actionable findings first; original order and exact values remain in evidence.
-    metrics.sort(
-        key=lambda m: {"regression": 0, "insufficient_evidence": 1, "pass": 2}[
-            m.decision
-        ]
+    metrics = (
+        _metric_view(m, policy_metrics.get(m["name"]), index, raw_names, raw_scopes)
+        for index, m in enumerate(comparison["metrics"])
     )
-    return tuple(metrics)
+    # Stable sorting keeps evidence pointers and original order within each outcome.
+    priority = {"regression": 0, "insufficient_evidence": 1, "pass": 2}
+    return tuple(sorted(metrics, key=lambda metric: priority[metric.decision]))
 
 
 def _view(comparison: dict[str, Any], evidence: CapturedSnapshot | None) -> ReportView:
