@@ -103,6 +103,12 @@ class EvidenceVerification:
         )
 
 
+def _require_anchor(value: object, label: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise EvidenceVerificationError(f"independent {label} is required")
+    return value
+
+
 def _require_file(path: Path | None, *, label: str) -> Path:
     if path is None:
         raise EvidenceVerificationError(f"{label} is required")
@@ -370,37 +376,22 @@ def verify_evidence(
                 "independent policy bytes must be exact bytes"
             )
         policy = Path(policy_path) if policy_path is not None else Path("policy.json")
-    if (
-        not isinstance(expected_baseline_artifact, str)
-        or not expected_baseline_artifact
-    ):
-        raise EvidenceVerificationError(
-            "independent baseline artifact anchor is required"
-        )
-    if not isinstance(expected_subject_artifact, str) or not expected_subject_artifact:
-        raise EvidenceVerificationError(
-            "independent subject artifact anchor is required"
-        )
-    if not isinstance(expected_schedule, str) or not expected_schedule:
-        raise EvidenceVerificationError("independent schedule anchor is required")
-    if not isinstance(expected_baseline_runtime, str) or not expected_baseline_runtime:
-        raise EvidenceVerificationError(
-            "independent baseline runtime anchor is required"
-        )
-    if not isinstance(expected_subject_runtime, str) or not expected_subject_runtime:
-        raise EvidenceVerificationError(
-            "independent subject runtime anchor is required"
-        )
-    if not isinstance(expected_signer, str) or not expected_signer:
-        raise EvidenceVerificationError("independent evidence signer is required")
-    runtimes = {
-        "baseline": expected_baseline_runtime,
-        "subject": expected_subject_runtime,
-    }
     artifacts = {
-        "baseline": expected_baseline_artifact,
-        "subject": expected_subject_artifact,
+        "baseline": _require_anchor(
+            expected_baseline_artifact, "baseline artifact anchor"
+        ),
+        "subject": _require_anchor(
+            expected_subject_artifact, "subject artifact anchor"
+        ),
     }
+    schedule = _require_anchor(expected_schedule, "schedule anchor")
+    runtimes = {
+        "baseline": _require_anchor(
+            expected_baseline_runtime, "baseline runtime anchor"
+        ),
+        "subject": _require_anchor(expected_subject_runtime, "subject runtime anchor"),
+    }
+    signer = _require_anchor(expected_signer, "evidence signer")
     receipt = Path(receipt_path) if receipt_path is not None else None
     if receipt is None:
         raise EvidenceVerificationError(
@@ -440,9 +431,9 @@ def verify_evidence(
         evidence,
         policy_path=policy,
         expected_artifact_digests=artifacts,
-        expected_schedule_digest=expected_schedule,
+        expected_schedule_digest=schedule,
         expected_runtime_digests=runtimes,
-        expected_signer_fingerprint=expected_signer,
+        expected_signer_fingerprint=signer,
         expected_request_digest=expected_request_digest,
         scorer_registry=scorer_registry,
         policy_bytes=policy_bytes,
@@ -458,9 +449,9 @@ def verify_evidence(
             receipt,
             policy_path=policy,
             expected_artifact_digests=artifacts,
-            expected_schedule_digest=expected_schedule,
+            expected_schedule_digest=schedule,
             expected_runtime_digests=runtimes,
-            expected_pack_signer_fingerprint=expected_signer,
+            expected_pack_signer_fingerprint=signer,
             expected_request_digest=expected_request_digest,
             verifier_identity=verifier_identity,
             verifier_signing_key_path=verifier_key,
