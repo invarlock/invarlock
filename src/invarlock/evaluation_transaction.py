@@ -7,7 +7,8 @@ import json
 import os
 import re
 import stat
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, overload
@@ -53,6 +54,7 @@ from invarlock.core.scorer_extension import (
 )
 from invarlock.evaluation_comparison.capacity import DEFAULT_MAX_BOOTSTRAP_DRAWS
 from invarlock.evaluation_run import (
+    EvaluationRunResult,
     RuntimeComparisonExecutor,
     execute_runtime_comparison,
 )
@@ -495,6 +497,18 @@ def _revalidate_output_parent(
         )
 
 
+@contextmanager
+def _publishing_output(request: EvaluationRequest) -> Iterator[None]:
+    """Hold the output parent open and verify its identity around publication."""
+    anchor = _prepare_output_parent(request.root, request.output.evidence)
+    try:
+        _revalidate_output_parent(anchor, request.output.evidence, published=False)
+        yield
+        _revalidate_output_parent(anchor, request.output.evidence, published=True)
+    finally:
+        anchor.close()
+
+
 def _parse_object(payload: bytes, *, label: str) -> dict[str, Any]:
     try:
         value = parse_json_bytes(payload, label=label)
@@ -547,7 +561,7 @@ def _side_evidence(
     )
 
 
-def _validate_import_side(
+def _validate_side_evidence(
     comparison: ComparisonSideRequest,
     evidence: RuntimeSideEvidence,
     *,
@@ -629,6 +643,118 @@ def _validate_import_side(
     if request_binding_errors:
         raise EvaluationTransactionError(f"{side} {request_binding_errors[0]}")
     return receipt.outer_image_digest
+
+
+@dataclass(frozen=True)
+class _ValidatedSide:
+    evidence: RuntimeSideEvidence
+    artifact_digest: str
+    runtime_digest: str
+
+
+def _validated_sides(
+    prepared: _PreparedEvaluation, executed: EvaluationRunResult | None
+) -> tuple[_ValidatedSide, _ValidatedSide]:
+    """Read imports afresh at each boundary and validate both worker receipts."""
+    request = prepared.request
+    if request.execution.mode == "import":
+        assert request.execution.baseline is not None
+        assert request.execution.subject is not None
+        baseline = _side_evidence(request, request.execution.baseline, side="baseline")
+        subject = _side_evidence(request, request.execution.subject, side="subject")
+    else:
+        assert executed is not None
+        baseline, subject = executed.baseline, executed.subject
+
+    def validate(
+        role: RuntimeSideRole,
+        side: ComparisonSideRequest,
+        evidence: RuntimeSideEvidence,
+    ) -> _ValidatedSide:
+        runtime_digest = _validate_side_evidence(
+            side,
+            evidence,
+            side=role,
+            provider=prepared.registry.get_runtime_provider(side.runtime.provider),
+            task=request.comparison.task,
+            metric=request.comparison.collection_metric,
+            schedule=prepared.schedule,
+            policy_digest=prepared.policy_digest,
+        )
+        return _ValidatedSide(
+            evidence, sha256_digest(evidence.artifact_identity), runtime_digest
+        )
+
+    return (
+        validate("baseline", request.comparison.baseline, baseline),
+        validate("subject", request.comparison.subject, subject),
+    )
+
+
+def _read_imported_pairs(request: EvaluationRequest) -> dict[str, Any]:
+    assert request.execution.records is not None
+    raw = _read_request_file(
+        request.root, request.execution.records, label="imported paired records"
+    )
+    records = _parse_object(raw, label="imported paired records")
+    if raw != canonical_json_bytes(records):
+        raise EvaluationTransactionError(
+            "imported paired records must use canonical JSON"
+        )
+    return records
+
+
+def _derive_pairs(
+    prepared: _PreparedEvaluation,
+    baseline: _ValidatedSide,
+    subject: _ValidatedSide,
+    *,
+    scorer_registry: ScorerExtensionRegistry | None = None,
+) -> dict[str, object]:
+    return derive_paired_records(
+        schedule=prepared.schedule,
+        metric="exact_match"
+        if prepared.selected_metric == "judge"
+        else prepared.selected_metric,
+        baseline=baseline.evidence,
+        subject=subject.evidence,
+        baseline_identity_digest=baseline.artifact_digest,
+        subject_identity_digest=subject.artifact_digest,
+        baseline_runtime_digest=baseline.runtime_digest,
+        subject_runtime_digest=subject.runtime_digest,
+        scorer_binding=prepared.request.comparison.scorer_extension,
+        scorer_registry=scorer_registry,
+    )
+
+
+def _check_imported_pairs(supplied: dict[str, Any], derived: dict[str, object]) -> None:
+    if supplied != derived:
+        raise EvaluationTransactionError(
+            "imported paired records do not equal verifier-derived pairs"
+        )
+
+
+def _check_worker_digests(
+    executed: EvaluationRunResult,
+    preflight: EvaluationPreflightResult,
+    baseline: _ValidatedSide,
+    subject: _ValidatedSide,
+) -> None:
+    expected = preflight.runtime_image_digests
+    assert expected is not None
+    for role, side in (("baseline", baseline), ("subject", subject)):
+        if side.runtime_digest != expected[role]:
+            raise EvaluationTransactionError(
+                f"{role} validated runtime digest does not match preflight"
+            )
+    for role, side, reported in (
+        ("baseline", baseline, executed.baseline_runtime_digest),
+        ("subject", subject, executed.subject_runtime_digest),
+    ):
+        if side.runtime_digest != reported:
+            raise EvaluationTransactionError(
+                f"{role} worker runtime digest does not match its validated receipt"
+            )
 
 
 def _normalized_side(side: ComparisonSideRequest) -> dict[str, object]:
@@ -1065,6 +1191,140 @@ def _captured_request(
     return loaded
 
 
+def _route_request(
+    request: Path | EvaluationRequest | CapturedEvaluationRequest,
+    *,
+    unsigned: bool,
+    max_bootstrap_draws: int | None,
+    runtime_arguments: tuple[object, ...],
+) -> Path | EvaluationRequest | CapturedEvaluationRequest:
+    """Reject incompatible controls before resolving runtime inputs or keys."""
+    captured = _captured_request(request)
+    if captured is not None:
+        # Explicit None is still a supplied runtime option.
+        if any(not isinstance(value, _Omitted) for value in runtime_arguments):
+            raise CapturedEvaluationError(
+                "runtime/scorer arguments are not valid for captured requests"
+            )
+        return captured
+    if (
+        unsigned
+        or type(max_bootstrap_draws) is not int
+        or max_bootstrap_draws != DEFAULT_MAX_BOOTSTRAP_DRAWS
+    ):
+        raise EvaluationTransactionError(
+            "captured controls are not valid for runtime requests"
+        )
+    return request
+
+
+def _none_if_omitted[T](value: T | _Omitted) -> T | None:
+    return None if isinstance(value, _Omitted) else value
+
+
+def _preflight_runtime(
+    prepared: _PreparedEvaluation,
+    runtime_image_digests: Mapping[str, str] | None,
+    resource_resolver: RuntimeResourceResolver | None,
+) -> dict[str, str]:
+    """Confirm both inspected images before validating provider-specific inputs."""
+    request = prepared.request
+    if runtime_image_digests is None or set(runtime_image_digests) != {
+        "baseline",
+        "subject",
+    }:
+        raise EvaluationTransactionError(
+            "run preflight requires both locally available runtime images"
+        )
+    normalized_runtime_digests = {
+        side: normalize_digest(
+            str(runtime_image_digests[side]),
+            label=f"{side} runtime image digest",
+        )
+        for side in ("baseline", "subject")
+    }
+    sides: tuple[tuple[RuntimeSideRole, ComparisonSideRequest], ...] = (
+        ("baseline", request.comparison.baseline),
+        ("subject", request.comparison.subject),
+    )
+    providers = tuple(
+        (
+            side_name,
+            side,
+            prepared.registry.get_runtime_provider(side.runtime.provider),
+        )
+        for side_name, side in sides
+    )
+    if resource_resolver is None:
+        if any(
+            isinstance(provider, RuntimeProviderInputPreflight)
+            for _side_name, _side, provider in providers
+        ):
+            raise EvaluationTransactionError(
+                "run preflight requires caller-owned runtime resources for "
+                "provider input validation"
+            )
+        return normalized_runtime_digests
+
+    for side_name, side, provider in providers:
+        spec = ModelRuntimeSpec(
+            provider_name=side.runtime.provider,
+            model_id=side.artifact.model_id,
+            settings=side.runtime.settings,
+        )
+        try:
+            resources = resource_resolver.resolve(
+                request_root=request.root,
+                role=side_name,
+                side=side,
+                provider=provider,
+            )
+        except (OSError, RuntimeError, TypeError, ValueError) as exc:
+            raise EvaluationTransactionError(
+                f"{side_name} caller-owned runtime resources are invalid: {exc}"
+            ) from exc
+        expected_runtime_digest = normalized_runtime_digests[side_name]
+        if resources.container_image_digest != expected_runtime_digest:
+            raise EvaluationTransactionError(
+                f"{side_name} caller-owned runtime resources do not "
+                "match the inspected runtime image digest"
+            )
+        try:
+            validate_runtime_evaluation_inputs(
+                provider, spec, resources, prepared.schedule
+            )
+        except (OSError, RuntimeError, TypeError, ValueError) as exc:
+            raise EvaluationTransactionError(
+                f"{side_name} provider {provider.name!r} input preflight failed: {exc}"
+            ) from exc
+    return normalized_runtime_digests
+
+
+def _sample_qualification(prepared: _PreparedEvaluation) -> dict[str, object] | None:
+    if not prepared.sample_requirements:
+        return None
+    minimum = prepared.sample_requirements["minimum_record_count"]
+    width_field = next(
+        field
+        for field in prepared.sample_requirements
+        if field != "minimum_record_count"
+    )
+    return {
+        "record_count": {
+            "minimum": minimum,
+            "observed": len(prepared.schedule.records),
+            "status": "pass",
+        },
+        "interval_width": {
+            "maximum": prepared.sample_requirements[width_field],
+            "unit": (
+                "ratio" if width_field.endswith("_ratio") else "percentage_points"
+            ),
+            "status": "pending_execution",
+        },
+    }
+
+
 @overload
 def preflight_evaluation_request(
     request_path: EvaluationRequest,
@@ -1121,51 +1381,32 @@ def preflight_evaluation_request(
     """Validate an evaluation transaction without execution or filesystem mutation."""
 
     try:
-        captured = _captured_request(request_path)
-        if captured is not None:
+        routed = _route_request(
+            request_path,
+            unsigned=unsigned,
+            max_bootstrap_draws=max_bootstrap_draws,
+            runtime_arguments=(
+                scorer_registry,
+                runtime_image_digests,
+                resource_resolver,
+                registry,
+            ),
+        )
+        if isinstance(routed, CapturedEvaluationRequest):
             from invarlock.captured_evaluation import preflight_captured_request
 
-            if any(
-                not isinstance(value, _Omitted)
-                for value in (
-                    scorer_registry,
-                    runtime_image_digests,
-                    resource_resolver,
-                    registry,
-                )
-            ):
-                raise CapturedEvaluationError(
-                    "runtime/scorer arguments are not valid for captured requests"
-                )
             return preflight_captured_request(
-                captured,
+                routed,
                 signing_key_path=signing_key_path,
                 unsigned=unsigned,
                 max_bootstrap_draws=max_bootstrap_draws,
             )
-        if (
-            unsigned
-            or type(max_bootstrap_draws) is not int
-            or max_bootstrap_draws != DEFAULT_MAX_BOOTSTRAP_DRAWS
-        ):
-            raise EvaluationPreflightError(
-                "captured controls are not valid for runtime requests"
-            )
-        assert not isinstance(request_path, CapturedEvaluationRequest)
-        scorer_registry = (
-            None if isinstance(scorer_registry, _Omitted) else scorer_registry
-        )
-        runtime_image_digests = (
-            None
-            if isinstance(runtime_image_digests, _Omitted)
-            else runtime_image_digests
-        )
-        resource_resolver = (
-            None if isinstance(resource_resolver, _Omitted) else resource_resolver
-        )
-        registry = None if isinstance(registry, _Omitted) else registry
+        scorer_registry = _none_if_omitted(scorer_registry)
+        runtime_image_digests = _none_if_omitted(runtime_image_digests)
+        resource_resolver = _none_if_omitted(resource_resolver)
+        registry = _none_if_omitted(registry)
         prepared = _prepare_evaluation_inputs(
-            request_path,
+            routed,
             signing_key_path=signing_key_path,
             scorer_registry=scorer_registry,
             authenticate_artifacts=True,
@@ -1211,143 +1452,27 @@ def preflight_evaluation_request(
         normalized_runtime_digests: dict[str, str] | None = None
         artifact_digests = prepared.artifact_digests
         if request.execution.mode == "run":
-            if runtime_image_digests is None or set(runtime_image_digests) != {
-                "baseline",
-                "subject",
-            }:
-                raise EvaluationTransactionError(
-                    "run preflight requires both locally available runtime images"
-                )
-            normalized_runtime_digests = {
-                side: normalize_digest(
-                    str(runtime_image_digests[side]),
-                    label=f"{side} runtime image digest",
-                )
-                for side in ("baseline", "subject")
-            }
+            normalized_runtime_digests = _preflight_runtime(
+                prepared, runtime_image_digests, resource_resolver
+            )
             checks.append("runtime_images")
-            sides: tuple[tuple[RuntimeSideRole, ComparisonSideRequest], ...] = (
-                ("baseline", request.comparison.baseline),
-                ("subject", request.comparison.subject),
-            )
-            providers = tuple(
-                (
-                    side_name,
-                    side,
-                    prepared.registry.get_runtime_provider(side.runtime.provider),
-                )
-                for side_name, side in sides
-            )
-            if resource_resolver is None:
-                if any(
-                    isinstance(provider, RuntimeProviderInputPreflight)
-                    for _side_name, _side, provider in providers
-                ):
-                    raise EvaluationTransactionError(
-                        "run preflight requires caller-owned runtime resources for "
-                        "provider input validation"
-                    )
-            else:
-                for side_name, side, provider in providers:
-                    spec = ModelRuntimeSpec(
-                        provider_name=side.runtime.provider,
-                        model_id=side.artifact.model_id,
-                        settings=side.runtime.settings,
-                    )
-                    try:
-                        resources = resource_resolver.resolve(
-                            request_root=request.root,
-                            role=side_name,
-                            side=side,
-                            provider=provider,
-                        )
-                    except (OSError, RuntimeError, TypeError, ValueError) as exc:
-                        raise EvaluationTransactionError(
-                            f"{side_name} caller-owned runtime resources are "
-                            f"invalid: {exc}"
-                        ) from exc
-                    expected_runtime_digest = normalized_runtime_digests[side_name]
-                    if resources.container_image_digest != expected_runtime_digest:
-                        raise EvaluationTransactionError(
-                            f"{side_name} caller-owned runtime resources do not "
-                            "match the inspected runtime image digest"
-                        )
-                    try:
-                        validate_runtime_evaluation_inputs(
-                            provider, spec, resources, prepared.schedule
-                        )
-                    except (OSError, RuntimeError, TypeError, ValueError) as exc:
-                        raise EvaluationTransactionError(
-                            f"{side_name} provider {provider.name!r} input "
-                            f"preflight failed: {exc}"
-                        ) from exc
+            if resource_resolver is not None:
                 checks.append("runtime_resources")
         else:
-            assert request.execution.baseline is not None
-            assert request.execution.subject is not None
-            imported_sides = {
-                "baseline": _side_evidence(
-                    request,
-                    request.execution.baseline,
-                    side="baseline",
-                ),
-                "subject": _side_evidence(
-                    request,
-                    request.execution.subject,
-                    side="subject",
-                ),
-            }
+            baseline, subject = _validated_sides(prepared, executed=None)
             artifact_digests = {
-                side: sha256_digest(evidence.artifact_identity)
-                for side, evidence in imported_sides.items()
+                "baseline": baseline.artifact_digest,
+                "subject": subject.artifact_digest,
             }
-            imported_runtimes: dict[str, str] = {}
-            for side_name, side in (
-                ("baseline", request.comparison.baseline),
-                ("subject", request.comparison.subject),
-            ):
-                imported_runtimes[side_name] = _validate_import_side(
-                    side,
-                    imported_sides[side_name],
-                    side=side_name,
-                    provider=prepared.registry.get_runtime_provider(
-                        side.runtime.provider
-                    ),
-                    task=request.comparison.task,
-                    metric=request.comparison.collection_metric,
-                    schedule=prepared.schedule,
-                    policy_digest=prepared.policy_digest,
-                )
-            assert request.execution.records is not None
-            records_raw = _read_request_file(
-                request.root,
-                request.execution.records,
-                label="imported paired records",
-            )
-            records_payload = _parse_object(
-                records_raw,
-                label="imported paired records",
-            )
-            if records_raw != canonical_json_bytes(records_payload):
-                raise EvaluationTransactionError(
-                    "imported paired records must use canonical JSON"
-                )
+            records = _read_imported_pairs(request)
             if prepared.selected_metric == "judge":
-                normalized_runtime_digests = imported_runtimes
-                derived = derive_paired_records(
-                    schedule=prepared.schedule,
-                    metric="exact_match",
-                    baseline=imported_sides["baseline"],
-                    subject=imported_sides["subject"],
-                    baseline_identity_digest=artifact_digests["baseline"],
-                    subject_identity_digest=artifact_digests["subject"],
-                    baseline_runtime_digest=imported_runtimes["baseline"],
-                    subject_runtime_digest=imported_runtimes["subject"],
+                normalized_runtime_digests = {
+                    "baseline": baseline.runtime_digest,
+                    "subject": subject.runtime_digest,
+                }
+                _check_imported_pairs(
+                    records, _derive_pairs(prepared, baseline, subject)
                 )
-                if records_payload != derived:
-                    raise EvaluationTransactionError(
-                        "imported paired records do not equal verifier-derived pairs"
-                    )
         assert artifact_digests is not None
         assert set(artifact_digests) == {"baseline", "subject"}
         normalized_request = _normalized_request(
@@ -1355,30 +1480,6 @@ def preflight_evaluation_request(
             prepared.schedule,
             prepared.observations,
         )
-        sample_qualification: dict[str, object] | None = None
-        if prepared.sample_requirements:
-            minimum = prepared.sample_requirements["minimum_record_count"]
-            width_field = next(
-                field
-                for field in prepared.sample_requirements
-                if field != "minimum_record_count"
-            )
-            sample_qualification = {
-                "record_count": {
-                    "minimum": minimum,
-                    "observed": len(prepared.schedule.records),
-                    "status": "pass",
-                },
-                "interval_width": {
-                    "maximum": prepared.sample_requirements[width_field],
-                    "unit": (
-                        "ratio"
-                        if width_field.endswith("_ratio")
-                        else "percentage_points"
-                    ),
-                    "status": "pending_execution",
-                },
-            }
         return EvaluationPreflightResult(
             execution_mode=request.execution.mode,
             output=request.output.evidence.relative_to(request.root).as_posix(),
@@ -1394,7 +1495,7 @@ def preflight_evaluation_request(
             },
             checks=tuple(checks),
             runtime_image_digests=normalized_runtime_digests,
-            sample_qualification=sample_qualification,
+            sample_qualification=_sample_qualification(prepared),
             judge=prepared.judge,
         )
     except CapturedEvaluationError as exc:
@@ -1483,55 +1584,34 @@ def evaluate_request_file(
     """Execute or import, authenticate, and publish one closed request."""
 
     try:
-        captured = _captured_request(request_path)
-        if captured is not None:
+        routed = _route_request(
+            request_path,
+            unsigned=unsigned,
+            max_bootstrap_draws=max_bootstrap_draws,
+            runtime_arguments=(
+                scorer_registry,
+                runtime_image_digests,
+                resource_resolver,
+                registry,
+                runtime_executor,
+            ),
+        )
+        if isinstance(routed, CapturedEvaluationRequest):
             from invarlock.captured_evaluation import evaluate_captured_request
 
-            if any(
-                not isinstance(value, _Omitted)
-                for value in (
-                    resource_resolver,
-                    runtime_executor,
-                    runtime_image_digests,
-                    scorer_registry,
-                    registry,
-                )
-            ):
-                raise CapturedEvaluationError(
-                    "runtime/scorer arguments are not valid for captured requests"
-                )
             return evaluate_captured_request(
-                captured,
+                routed,
                 signing_key_path=signing_key_path,
                 unsigned=unsigned,
                 max_bootstrap_draws=max_bootstrap_draws,
             )
-        if (
-            unsigned
-            or type(max_bootstrap_draws) is not int
-            or max_bootstrap_draws != DEFAULT_MAX_BOOTSTRAP_DRAWS
-        ):
-            raise EvaluationTransactionError(
-                "captured controls are not valid for runtime requests"
-            )
-        assert not isinstance(request_path, CapturedEvaluationRequest)
-        resource_resolver = (
-            None if isinstance(resource_resolver, _Omitted) else resource_resolver
-        )
-        runtime_executor = (
-            None if isinstance(runtime_executor, _Omitted) else runtime_executor
-        )
-        runtime_image_digests = (
-            None
-            if isinstance(runtime_image_digests, _Omitted)
-            else runtime_image_digests
-        )
-        scorer_registry = (
-            None if isinstance(scorer_registry, _Omitted) else scorer_registry
-        )
-        registry = None if isinstance(registry, _Omitted) else registry
+        scorer_registry = _none_if_omitted(scorer_registry)
+        runtime_image_digests = _none_if_omitted(runtime_image_digests)
+        resource_resolver = _none_if_omitted(resource_resolver)
+        registry = _none_if_omitted(registry)
+        runtime_executor = _none_if_omitted(runtime_executor)
         prepared = _prepare_evaluation_inputs(
-            request_path,
+            routed,
             signing_key_path=signing_key_path,
             scorer_registry=scorer_registry,
             registry=registry,
@@ -1582,20 +1662,9 @@ def evaluate_request_file(
             os.close(output_probe.descriptor)
         normalized = _normalized_request(request, schedule, observations)
 
-        def capture() -> tuple[
-            RuntimeSideEvidence, RuntimeSideEvidence, str, str, dict[str, Any]
-        ]:
-            if request.execution.mode == "import":
-                assert request.execution.records is not None
-                assert request.execution.baseline is not None
-                assert request.execution.subject is not None
-                baseline_evidence = _side_evidence(
-                    request, request.execution.baseline, side="baseline"
-                )
-                subject_evidence = _side_evidence(
-                    request, request.execution.subject, side="subject"
-                )
-            else:
+        def capture() -> tuple[_ValidatedSide, _ValidatedSide, dict[str, object]]:
+            executed = None
+            if request.execution.mode == "run":
                 if runtime_executor is not None:
                     executed = runtime_executor.execute(
                         request,
@@ -1612,93 +1681,15 @@ def evaluate_request_file(
                         schedule_bytes=canonical_schedule,
                         policy_digest=policy_digest,
                     )
-                baseline_evidence = executed.baseline
-                subject_evidence = executed.subject
-            # Import and live workers converge at the same host-side verifier.  A
-            # worker-reported digest is never accepted without independently
-            # validating all six files and reproducing the artifact identity.
-            baseline_runtime = _validate_import_side(
-                request.comparison.baseline,
-                baseline_evidence,
-                side="baseline",
-                provider=registry.get_runtime_provider(
-                    request.comparison.baseline.runtime.provider
-                ),
-                task=request.comparison.task,
-                metric=request.comparison.collection_metric,
-                schedule=schedule,
-                policy_digest=policy_digest,
-            )
-            subject_runtime = _validate_import_side(
-                request.comparison.subject,
-                subject_evidence,
-                side="subject",
-                provider=registry.get_runtime_provider(
-                    request.comparison.subject.runtime.provider
-                ),
-                task=request.comparison.task,
-                metric=request.comparison.collection_metric,
-                schedule=schedule,
-                policy_digest=policy_digest,
-            )
-            if request.execution.mode == "run":
-                expected_runtime_digests = preflight_result.runtime_image_digests
-                assert expected_runtime_digests is not None
-                if baseline_runtime != expected_runtime_digests["baseline"]:
-                    raise EvaluationTransactionError(
-                        "baseline validated runtime digest does not match preflight"
-                    )
-                if subject_runtime != expected_runtime_digests["subject"]:
-                    raise EvaluationTransactionError(
-                        "subject validated runtime digest does not match preflight"
-                    )
-                if baseline_runtime != executed.baseline_runtime_digest:
-                    raise EvaluationTransactionError(
-                        "baseline worker runtime digest does not match its validated receipt"
-                    )
-                if subject_runtime != executed.subject_runtime_digest:
-                    raise EvaluationTransactionError(
-                        "subject worker runtime digest does not match its validated receipt"
-                    )
-            baseline_digest = sha256_digest(baseline_evidence.artifact_identity)
-            subject_digest = sha256_digest(subject_evidence.artifact_identity)
-            derived = derive_paired_records(
-                schedule=schedule,
-                metric="exact_match" if selected_metric == "judge" else selected_metric,
-                baseline=baseline_evidence,
-                subject=subject_evidence,
-                baseline_identity_digest=baseline_digest,
-                subject_identity_digest=subject_digest,
-                baseline_runtime_digest=baseline_runtime,
-                subject_runtime_digest=subject_runtime,
-                scorer_binding=request.comparison.scorer_extension,
-                scorer_registry=scorer_registry,
+            baseline, subject = _validated_sides(prepared, executed)
+            if executed is not None:
+                _check_worker_digests(executed, preflight_result, baseline, subject)
+            derived = _derive_pairs(
+                prepared, baseline, subject, scorer_registry=scorer_registry
             )
             if request.execution.mode == "import":
-                assert request.execution.records is not None
-                imported_records_raw = _read_request_file(
-                    request.root,
-                    request.execution.records,
-                    label="imported paired records",
-                )
-                imported_records = _parse_object(
-                    imported_records_raw, label="imported paired records"
-                )
-                if imported_records_raw != canonical_json_bytes(imported_records):
-                    raise EvaluationTransactionError(
-                        "imported paired records must use canonical JSON"
-                    )
-                if imported_records != derived:
-                    raise EvaluationTransactionError(
-                        "imported paired records do not equal verifier-derived pairs"
-                    )
-            return (
-                baseline_evidence,
-                subject_evidence,
-                baseline_runtime,
-                subject_runtime,
-                derived,
-            )
+                _check_imported_pairs(_read_imported_pairs(request), derived)
+            return baseline, subject, derived
 
         if selected_metric == "judge":
             from invarlock.judge_measurements.native_workflow import (
@@ -1706,17 +1697,11 @@ def evaluate_request_file(
             )
 
             def capture_judge() -> tuple[RuntimeSideEvidence, RuntimeSideEvidence]:
-                baseline, subject, _, _, _ = capture()
-                return baseline, subject
+                baseline, subject, _ = capture()
+                return baseline.evidence, subject.evidence
 
-            output_anchor = _prepare_output_parent(
-                request.root, request.output.evidence
-            )
-            try:
-                _revalidate_output_parent(
-                    output_anchor, request.output.evidence, published=False
-                )
-                judge_result = evaluate_native_judge(
+            with _publishing_output(request):
+                return evaluate_native_judge(
                     request,
                     normalized_request=normalized,
                     schedule=schedule.to_payload(),
@@ -1727,43 +1712,24 @@ def evaluate_request_file(
                     expected_artifact_digests=preflight_result.artifact_digests,
                     expected_runtime_digests=preflight_result.runtime_image_digests,
                 )
-                _revalidate_output_parent(
-                    output_anchor, request.output.evidence, published=True
-                )
-                return judge_result
-            finally:
-                output_anchor.close()
 
-        (
-            baseline_evidence,
-            subject_evidence,
-            baseline_runtime,
-            subject_runtime,
-            derived,
-        ) = capture()
-        baseline_digest = sha256_digest(baseline_evidence.artifact_identity)
-        subject_digest = sha256_digest(subject_evidence.artifact_identity)
-
+        baseline, subject, derived = capture()
         comparison_id = _comparison_id(
             normalized,
-            baseline_identity=baseline_evidence.artifact_identity,
-            subject_identity=subject_evidence.artifact_identity,
+            baseline_identity=baseline.evidence.artifact_identity,
+            subject_identity=subject.evidence.artifact_identity,
             schedule_payload=canonical_schedule,
             policy_payload=policy_bytes,
-            baseline_runtime_digest=baseline_runtime,
-            subject_runtime_digest=subject_runtime,
+            baseline_runtime_digest=baseline.runtime_digest,
+            subject_runtime_digest=subject.runtime_digest,
             paired_records=derived,
         )
-        output_anchor = _prepare_output_parent(request.root, request.output.evidence)
-        try:
-            _revalidate_output_parent(
-                output_anchor, request.output.evidence, published=False
-            )
+        with _publishing_output(request):
             publication = publish_comparison_evidence(
                 request.output.evidence,
                 comparison_id=comparison_id,
                 baseline=InputIdentity(
-                    digest=baseline_digest,
+                    digest=baseline.artifact_digest,
                     locator=_stable_locator(
                         request.comparison.baseline.artifact.locator,
                         label="baseline artifact locator",
@@ -1771,7 +1737,7 @@ def evaluate_request_file(
                     media_type="application/json",
                 ),
                 subject=InputIdentity(
-                    digest=subject_digest,
+                    digest=subject.artifact_digest,
                     locator=_stable_locator(
                         request.comparison.subject.artifact.locator,
                         label="subject artifact locator",
@@ -1784,33 +1750,28 @@ def evaluate_request_file(
                     media_type="application/json",
                 ),
                 baseline_runtime=InputIdentity(
-                    digest=baseline_runtime,
-                    locator=f"runtime:{baseline_runtime}",
+                    digest=baseline.runtime_digest,
+                    locator=f"runtime:{baseline.runtime_digest}",
                 ),
                 subject_runtime=InputIdentity(
-                    digest=subject_runtime,
-                    locator=f"runtime:{subject_runtime}",
+                    digest=subject.runtime_digest,
+                    locator=f"runtime:{subject.runtime_digest}",
                 ),
                 policy=InputIdentity(
-                    digest=sha256_digest(policy_bytes),
+                    digest=policy_digest,
                     locator="inputs/policy.json",
                     media_type="application/json",
                 ),
                 normalized_request=normalized,
                 schedule=schedule,
                 policy_bytes=policy_bytes,
-                baseline_evidence=baseline_evidence,
-                subject_evidence=subject_evidence,
+                baseline_evidence=baseline.evidence,
+                subject_evidence=subject.evidence,
                 signing_key_path=signing_key,
                 observations=observations,
                 scorer_registry=scorer_registry,
                 expected_paired_records=derived,
             )
-            _revalidate_output_parent(
-                output_anchor, request.output.evidence, published=True
-            )
-        finally:
-            output_anchor.close()
     except CapturedEvaluationError as exc:
         error = EvaluationTransactionError(str(exc))
         error.captured = True
