@@ -222,6 +222,52 @@ def test_punctuation_links_use_the_recorded_rule_if_detail_wording_changes():
     }
 
 
+def test_repeated_output_links_prefer_losses_and_break_ties_in_population_order():
+    from invarlock.report_insights import CaseReview
+    from invarlock.report_links import filters
+
+    def row(key, outcome, before, after):
+        return Case(key, outcome, "", "", output=OutputDiff(before, after, ()))
+
+    changed = (
+        row("c1", "Changed", "c", "d"),
+        row("c2", "Changed", "c", "d"),
+    )
+    losses = (
+        row("l1", "Lost", "b", "z"),
+        row("l2", "Regressed", "a", "y"),
+        row("l3", "Lost", "x", "y"),
+        row("l4", "Lost", "b", "z"),
+    )
+    review = CaseReview(
+        "", 6, changed, retained=changed + losses, transitions=("answer", "pair")
+    )
+    groups = filters(review, view(review))
+    assert groups["Changed outputs"] == (0, 1)
+    assert groups["Regressions"] == (2, 3, 4, 5)
+    assert groups["Recurring answer"] == groups["Frequent transition"] == (2, 5)
+
+    review = CaseReview("", 2, changed, transitions=("answer",))
+    groups = filters(review, view(review))
+    assert groups["Recurring answer"] == (0, 1)
+    assert "Frequent transition" not in groups
+
+
+def test_formatting_links_keep_rule_order_and_count_each_case_once():
+    from invarlock.report_links import filters
+
+    rows = [
+        Case("a", "Lost", "", "", sensitive=("outer whitespace", "letter case")),
+        Case("b", "Gained", "", "", sensitive=("letter case", "letter case")),
+    ]
+    review = review_cases(rows)
+    groups = filters(review, view(review))
+    labels = [label for label in groups if label in ("Letter case", "Outer whitespace")]
+    assert labels == ["Letter case", "Outer whitespace"]
+    assert [review.population[i].key for i in groups["Letter case"]] == ["a", "b"]
+    assert [review.population[i].key for i in groups["Outer whitespace"]] == ["a"]
+
+
 def test_scope_finding_uses_exact_slice_even_if_identical_to_a_group():
     from dataclasses import replace
 
