@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Signed captured evaluations and their reports warn when a selected JSON
+  answer field requires a newer verifier than the published v0.17.6 build.
+  With `--json`, the warning goes to stderr.
+
 - The default local starter now demonstrates gains, regressions and a slower
   latency tail. Reports identify the comparison up front and connect findings
   to filtered cases, local answer differences and a downloadable retest list.

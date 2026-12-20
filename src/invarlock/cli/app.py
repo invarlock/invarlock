@@ -676,6 +676,13 @@ def evaluate(
     else:
         print_evaluation(console, outcome, preflight=preflight)
     if (
+        isinstance(result, CapturedEvaluationTransactionResult)
+        and result.needs_updated_verifier
+    ):
+        from invarlock.captured_compatibility import REPLAY_NOTICE
+
+        typer.echo(REPLAY_NOTICE[1], err=json_out)
+    if (
         preflight
         and isinstance(result, JudgeWorkflowResult)
         and not result.payload["ready"]

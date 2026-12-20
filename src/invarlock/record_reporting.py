@@ -10,6 +10,7 @@ from dataclasses import replace
 from typing import Any, cast
 from xml.etree.ElementTree import Element, SubElement, tostring
 
+from invarlock.captured_compatibility import REPLAY_NOTICE, needs_updated_verifier
 from invarlock.captured_contracts import (
     CAPTURED_PACK_FORMAT,
     PAYLOADS,
@@ -1194,6 +1195,14 @@ def _assemble_view(
     from invarlock.report_cases import captured_case_readings, captured_insights
 
     unsigned = bool(manifest and manifest["authentication"] == "unsigned_local")
+    upgrade = bool(
+        inputs
+        and manifest
+        and not unsigned
+        and needs_updated_verifier(
+            inputs["baseline"], inputs["subject"], inputs["policy"], comparison
+        )
+    )
     view = ReportView(
         unsigned=unsigned,
         explanations=captured_case_readings(inputs, comparison) if inputs else (),
@@ -1219,6 +1228,7 @@ def _assemble_view(
                 else "Comparison structure checked; evidence inputs were not supplied.",
             ),
             ("Signing", signing),
+            *((REPLAY_NOTICE,) if upgrade else ()),
             ("Replay and scoring", "Scoring and replay were not performed by report."),
             (
                 "Independent recipient verification",

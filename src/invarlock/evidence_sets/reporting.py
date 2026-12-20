@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, cast
 from xml.etree.ElementTree import Element, SubElement, tostring
 
+from invarlock.captured_compatibility import REPLAY_NOTICE
 from invarlock.captured_contracts import read_file, secure_directory, sha
 from invarlock.captured_reporting import _load as captured_snapshot
 from invarlock.captured_reporting import _view as captured_view
@@ -155,6 +156,7 @@ def build_evidence_set_view(
             "Deterministic scoring replay",
             "Not performed by report; recorded component result shown.",
         ),
+        *((REPLAY_NOTICE,) if REPLAY_NOTICE in first.assurance else ()),
         (
             "Judge signature",
             "Signature present; recipient authorization not performed."
