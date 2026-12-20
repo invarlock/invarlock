@@ -128,6 +128,46 @@ def _open_url(url: str, *, timeout: float) -> BinaryIO:
     )
 
 
+def _read_hosted_metadata(
+    metadata_url: str, *, project: str, timeout: float, allow_missing: bool
+) -> dict[str, Mapping[str, object]] | None:
+    """Index hosted files by name and return None for an allowed HTTP 404."""
+    try:
+        with _open_url(metadata_url, timeout=timeout) as response:
+            metadata_bytes = response.read(_MAX_METADATA_BYTES + 1)
+    except urllib.error.HTTPError as exc:
+        if allow_missing and exc.code == 404:
+            return None
+        raise
+    if len(metadata_bytes) > _MAX_METADATA_BYTES:
+        raise HostedDistributionVerificationError(
+            f"hosted metadata is too large for {project}"
+        )
+    metadata = json.loads(metadata_bytes)
+    if not isinstance(metadata, dict):
+        raise HostedDistributionVerificationError(
+            f"hosted metadata is malformed for {project}"
+        )
+    urls = metadata.get("urls")
+    if not isinstance(urls, list):
+        raise HostedDistributionVerificationError(
+            f"hosted metadata has no URL list for {project}"
+        )
+    hosted: dict[str, Mapping[str, object]] = {}
+    for entry in urls:
+        if not isinstance(entry, dict):
+            raise HostedDistributionVerificationError(
+                f"hosted metadata has malformed files for {project}"
+            )
+        filename = entry.get("filename")
+        if not isinstance(filename, str) or filename in hosted:
+            raise HostedDistributionVerificationError(
+                f"hosted metadata has malformed or duplicate files for {project}"
+            )
+        hosted[filename] = entry
+    return hosted
+
+
 @contextmanager
 def _stage_wheel(destination: Path | None) -> Iterator[BinaryIO | None]:
     if destination is None:
@@ -161,39 +201,11 @@ def _verify_project(
     allow_missing: bool = False,
 ) -> None:
     metadata_url = f"{api_root}/{project}/{version}/json"
-    try:
-        with _open_url(metadata_url, timeout=timeout) as response:
-            metadata_bytes = response.read(_MAX_METADATA_BYTES + 1)
-    except urllib.error.HTTPError as exc:
-        if allow_missing and exc.code == 404:
-            return
-        raise
-    if len(metadata_bytes) > _MAX_METADATA_BYTES:
-        raise HostedDistributionVerificationError(
-            f"hosted metadata is too large for {project}"
-        )
-    metadata = json.loads(metadata_bytes)
-    if not isinstance(metadata, dict):
-        raise HostedDistributionVerificationError(
-            f"hosted metadata is malformed for {project}"
-        )
-    urls = metadata.get("urls")
-    if not isinstance(urls, list):
-        raise HostedDistributionVerificationError(
-            f"hosted metadata has no URL list for {project}"
-        )
-    hosted: dict[str, Mapping[str, object]] = {}
-    for entry in urls:
-        if not isinstance(entry, dict):
-            raise HostedDistributionVerificationError(
-                f"hosted metadata has malformed files for {project}"
-            )
-        filename = entry.get("filename")
-        if not isinstance(filename, str) or filename in hosted:
-            raise HostedDistributionVerificationError(
-                f"hosted metadata has malformed or duplicate files for {project}"
-            )
-        hosted[filename] = entry
+    hosted = _read_hosted_metadata(
+        metadata_url, project=project, timeout=timeout, allow_missing=allow_missing
+    )
+    if hosted is None:
+        return
     if allow_missing:
         unexpected = set(hosted) - set(expected)
         if unexpected:
