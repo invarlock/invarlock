@@ -588,7 +588,7 @@ def _check_attempts(
     if len(attempts) > plan["schedule"]["max_attempts"]:
         _fail(f"trial {trial['trial_id']!r} exceeds its approved attempt limit")
 
-    completed: list[int] = []
+    expected_selected: int | None = None
     terminal = False
     for index, attempt in enumerate(attempts):
         if terminal:
@@ -609,7 +609,7 @@ def _check_attempts(
 
         status = attempt["status"]
         if status == "completed":
-            completed.append(attempt["attempt"])
+            expected_selected = attempt["attempt"]
             if attempt["response"] is None or attempt["error"] is not None:
                 _fail("completed judge attempts require a response and no error")
             if (
@@ -637,7 +637,6 @@ def _check_attempts(
             terminal = True
 
     selected = trial["selected_attempt"]
-    expected_selected = completed[0] if completed else None
     if selected != expected_selected:
         _fail(
             f"trial {trial['trial_id']!r} did not select the first completed response"
@@ -646,34 +645,24 @@ def _check_attempts(
     parsed = trial["parse"]
     scale = {item["label"]: item["value"] for item in plan["scale"]["ratings"]}
     if selected is not None:
-        attempt = attempts[selected - 1]
-        response = attempt["response"]
+        response = attempts[selected - 1]["response"]
         assert response is not None  # established by completed-attempt validation
         try:
             decoded = parse_json_bytes(
                 response["text"].encode("utf-8"), label="judge response"
             )
         except StrictJsonError:
-            expected_parse = {"status": "invalid", "rating": None, "value": None}
+            decoded = None
+        if (
+            isinstance(decoded, dict)
+            and set(decoded) == {"rating"}
+            and isinstance(decoded["rating"], str)
+            and decoded["rating"] in scale
+        ):
+            rating = decoded["rating"]
+            expected_parse = {"status": "ok", "rating": rating, "value": scale[rating]}
         else:
-            if (
-                isinstance(decoded, dict)
-                and set(decoded) == {"rating"}
-                and isinstance(decoded["rating"], str)
-                and decoded["rating"] in scale
-            ):
-                rating = decoded["rating"]
-                expected_parse = {
-                    "status": "ok",
-                    "rating": rating,
-                    "value": scale[rating],
-                }
-            else:
-                expected_parse = {
-                    "status": "invalid",
-                    "rating": None,
-                    "value": None,
-                }
+            expected_parse = {"status": "invalid", "rating": None, "value": None}
     elif attempts and attempts[-1]["status"] == "refusal":
         expected_parse = {"status": "refusal", "rating": None, "value": None}
     else:
