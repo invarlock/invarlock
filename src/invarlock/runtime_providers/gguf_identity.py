@@ -10,6 +10,7 @@ import re
 import stat
 import struct
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 
 from invarlock.core.runtime_provider.types import GGUFArtifactIdentity
@@ -438,7 +439,7 @@ def _parse_gguf(
 
     tensor_records: list[dict[str, object]] = []
     tensor_names: set[str] = set()
-    tensor_extents: list[tuple[int, int, str]] = []
+    tensor_extents: list[tuple[int, int]] = []
     for _ in range(tensor_count):
         name = _decode_tensor_name(reader)
         if name in tensor_names:
@@ -462,7 +463,7 @@ def _parse_gguf(
             element_count=element_count,
             tensor_type=tensor_type,
         )
-        tensor_extents.append((offset, byte_length, name))
+        tensor_extents.append((offset, byte_length))
         tensor_records.append(
             {
                 "byte_length": byte_length,
@@ -483,7 +484,7 @@ def _parse_gguf(
     tensor_data_size = file_size - tensor_data_start
     if tensor_count and tensor_data_size <= 0:
         raise GGUFIdentityError("GGUF tensor data is missing or truncated")
-    for offset, byte_length, _name in tensor_extents:
+    for offset, byte_length in tensor_extents:
         if offset % alignment != 0:
             raise GGUFIdentityError("GGUF tensor offset is not aligned")
         if offset >= tensor_data_size:
@@ -491,11 +492,9 @@ def _parse_gguf(
         if byte_length > tensor_data_size - offset:
             raise GGUFIdentityError("GGUF tensor data is missing or truncated")
 
-    ordered_extents = sorted(tensor_extents)
-    for previous, current in zip(ordered_extents, ordered_extents[1:], strict=False):
-        previous_offset, previous_length, _previous_name = previous
-        current_offset, _current_length, _current_name = current
-        if current_offset < previous_offset + previous_length:
+    tensor_extents.sort()
+    for (offset, byte_length), (next_offset, _) in pairwise(tensor_extents):
+        if next_offset < offset + byte_length:
             raise GGUFIdentityError("GGUF tensor data ranges overlap")
 
     metadata_records.sort(key=lambda record: str(record["key"]))
