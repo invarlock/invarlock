@@ -653,6 +653,34 @@ def test_report_json_loader_and_manifest_path_inventory_fail_closed(
     assert reporting._manifest_payload_paths({"paired_records": None}) == set()
 
 
+def test_observations_require_all_manifest_bindings(tmp_path: Path) -> None:
+    evidence, _signer = _evidence(tmp_path, with_observation=True)
+    manifest = _manifest(evidence)
+    loaded, errors = reporting._load_observations(evidence, manifest)
+    assert len(loaded) == 1 and not errors
+
+    missing = manifest.copy()
+    del missing["observations"]
+    assert reporting._load_observations(evidence, missing) == (
+        [],
+        ["normalized request observations are missing from manifest"],
+    )
+
+    inputs = manifest["inputs"]
+    assert isinstance(inputs, dict)
+    for role in ("dataset", "policy", "baseline", "subject"):
+        entry = inputs[role]
+        unbound = {**entry, "material_digest": None}
+        candidate = {**manifest, "inputs": {**inputs, role: unbound}}
+        assert reporting._load_observations(evidence, candidate) == (
+            [],
+            ["manifest observation bindings are unavailable"],
+        )
+        assert reporting._reference_binding_errors(evidence, candidate) == [
+            f"manifest material digest does not bind {entry['path']}"
+        ]
+
+
 def test_observation_loader_rejects_each_untrusted_manifest_surface(
     tmp_path: Path,
 ) -> None:
