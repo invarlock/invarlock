@@ -34,7 +34,8 @@ Run `make docs-examples` from the repository root after changing a command,
 fixture or expected result. The tests read selected blocks directly from the
 guides, use disposable keys and check reports and receipts. They also check
 expected nonzero exits, including an authenticated but inconclusive decision.
-The core coverage job runs these tests on pull requests.
+PR coverage splits the examples between `core` and `core-reporting`. If a
+command fails in CI, use `make docs-examples` to run the set locally.
 
 Keep live collection, package installation, deployment and model downloads
 out of this suite. For a mixed example, select only its offline steps. The
@@ -49,29 +50,29 @@ The external-link check serves the rendered site on loopback and follows
 navigation links, including outbound URLs. Directory links resolve to index
 pages as they do on the published site.
 Canonical URLs use the published `latest/` directory. The weekly documentation
-job runs this check; to run it on a branch manually:
+job runs this check. You can also start it manually on the staging branch.
 
 ```bash
 gh workflow run docs-ci.yml --ref staging/next -f external_links=true
 ```
 
-The check fails on unreachable destinations and link warnings, including
-redirects. Review the reported response before changing a link: a rate limit or
-temporary upstream failure is not proof that its URL is obsolete. Sitemap
-publication and browser-executed JavaScript requests are outside this navigation
-crawl.
+The check fails on unreachable destinations and warnings, including
+redirects. Inspect the response before changing a link. A rate limit or
+temporary outage can affect a valid URL. The crawl excludes sitemap
+publication and requests made by browser scripts.
 
 ## Offline builds and browser rendering<span id="offline-build-versus-browser-rendering"></span>
 
-MkDocs builds the site without fetching remote content. The generated pages
-reference MathJax from jsDelivr for browser-side equation rendering. Therefore:
+MkDocs builds the site without fetching remote content. In an offline
+browser, readers can still use prose, code, navigation, tables and local
+images. Equations remain available as TeX. Typesetting requires the pinned
+MathJax assets from jsDelivr or an approved local mirror. Check a page
+with equations in the target browser after building the site.
 
-- prose, code, navigation, tables, images, and raw TeX remain available in a
-  fully offline browser;
-- equations render typographically only when the browser can load that pinned
-  MathJax URL or an operator supplies an approved local mirror; and
-- a successful offline build does not prove that a deployed browser may reach
-  the CDN.
+Each page loads as a new document. MathJax typesets it once at startup.
+If you change navigation or script loading, check that each formula has
+one rendered expression and one accessible MathML representation. Running
+a second pass over the same page can create extra keyboard stops.
 
 Do not weaken content-security policy or grant broad network access merely to
 render equations. Deployments requiring fully offline mathematical rendering
@@ -202,15 +203,15 @@ exact. Use the same term for the same concept across pages.
 A glossary and a checklist can share an opening format while organizing
 their contents differently.
 
-Describe the current repository state without calendar dates, dated status
-updates or development history. Use Git history and the changelog to trace
-changes. Keep public prose focused on the reader's task and supported behavior;
-internal experiment logs do not belong in an interface reference.
-Do not scatter publication-availability notices or hard-coded product pins across
-guides. Follow [Matching wheels and examples](../user-guide/getting-started.md#matching-wheels-and-examples):
-released wheels use their installed-version tag archive, and local wheels use
-their exact build checkout. Preserve contract versions, dependency constraints,
-historical evidence provenance, and v0.13 compatibility semantics.
+Describe the current behavior and keep development history in the
+changelog. State the limits of a claim next to the result. Keep internal
+experiment logs out of public references.
+
+Use the [matching source for each wheel](../user-guide/getting-started.md#matching-wheels-and-examples).
+Released wheels use the installed version's tag archive. Local wheels use
+their exact build checkout. Keep version selection in one place. Preserve
+contract versions, dependency constraints, historical evidence provenance
+and the v0.13 compatibility commitment.
 
 ## Links and versioned contracts
 
@@ -220,23 +221,26 @@ historical evidence provenance, and v0.13 compatibility semantics.
 - Treat links to mutable repository branches as source navigation, not a
   version guarantee. Installed contract copies and the selected release source
   remain authoritative.
-- Keep diagrams accessible with `<title>`, `<desc>`, and meaningful surrounding
-  alt text.
+- Give each diagram a `<title>`, a `<desc>` and meaningful alt text at its
+  point of use. Include the conclusion in the surrounding text. Make the
+  full-size diagram available to readers who need to zoom in.
+- Check table totals, units and chart labels against the source data. Link
+  to the retained example or identify the numbers as illustrative. If the
+  source is generated, update the generator and check its output.
 - When a command contains placeholders, label them and state what authority
   supplies the real value.
 
 ## Review checklist
 
-Before accepting a documentation change:
+1. Compare each command and option with installed `--help` or the public API.
+2. Check fields against the packaged schemas and replay behavior.
+3. Run at least one affected example exactly as written. Check both success
+   and a relevant failure, including recovery.
+4. Check navigation, inbound links and old bookmarks after renaming a section.
+5. At phone and desktop widths, enlarge the text and follow the links by
+   keyboard. Make sure readers can reach the last column of wide tables and
+   the end of long commands.
+6. Run `make docs-check` from a clean source tree.
 
-1. compare every command and option with current `--help` or the public API;
-2. verify fields against package-owned schemas and implementation replay;
-3. run at least one literal user journey affected by the change;
-4. check failure and recovery behavior, not only the successful path;
-5. confirm all new pages are present in navigation;
-6. inspect desktop and narrow layouts when visual structure changes; and
-7. run `make docs-check` from a clean source tree.
-
-A green build proves syntax and internal site consistency. It does not by
-itself prove that claims match code; maintainers still need code-to-document
-traceability and a behavior check.
+The build checks syntax and internal links. Use the example and its
+outputs to verify the claims a reader will rely on.
