@@ -627,18 +627,15 @@ def _garak(value: Any) -> list[dict[str, Any]]:
     return records
 
 
-def _openai_run_ids(entry: dict[str, Any]) -> set[str]:
+def _collect_openai_run_ids(entry: dict[str, Any], run_ids: set[str]) -> None:
     """Bind the recorder's event, spec and final-report identity claims."""
-    ids = {_id(entry["run_id"])} if "run_id" in entry else set()
-    if "spec" in entry:
-        spec = _obj(entry["spec"], "OpenAI Evals run spec")
-        if "run_id" in spec:
-            ids.add(_id(spec["run_id"]))
-    if "final_report" in entry:
-        final_report = _obj(entry["final_report"], "OpenAI Evals final report")
-        if "run_id" in final_report:
-            ids.add(_id(final_report["run_id"]))
-    return ids
+    if "run_id" in entry:
+        run_ids.add(_id(entry["run_id"]))
+    for key, label in (("spec", "run spec"), ("final_report", "final report")):
+        if key in entry:
+            nested = _obj(entry[key], f"OpenAI Evals {label}")
+            if "run_id" in nested:
+                run_ids.add(_id(nested["run_id"]))
 
 
 def _openai(value: Any) -> list[dict[str, Any]]:
@@ -647,29 +644,23 @@ def _openai(value: Any) -> list[dict[str, Any]]:
     events = _array(report.get("events"), "OpenAI Evals events")
     summary = {key: item for key, item in report.items() if key != "events"}
     grouped: dict[str, list[dict[str, Any]]] = {}
-    run_ids = _openai_run_ids(report)
-    sample_run_ids = set()
-    events_without_run_id = 0
+    run_ids: set[str] = set()
+    _collect_openai_run_ids(report, run_ids)
+    sample_run_id_presence: set[bool] = set()
     event_ids = set()
     for raw in events:
         event = _obj(raw, "OpenAI Evals event")
-        run_ids.update(_openai_run_ids(event))
+        _collect_openai_run_ids(event, run_ids)
         if (
             ("spec" in event or "final_report" in event)
             and "type" not in event
             and "sample_id" not in event
-        ):
-            summary.setdefault("log_entries", []).append(event)
-            continue
-        if event.get("type") == "final_report" and event.get("sample_id") is None:
+        ) or (event.get("type") == "final_report" and event.get("sample_id") is None):
             summary.setdefault("log_entries", []).append(event)
             continue
         ident = _id(event.get("sample_id"))
         _obj(event.get("data"), "OpenAI Evals event data")
-        if "run_id" in event:
-            sample_run_ids.add(_id(event["run_id"]))
-        else:
-            events_without_run_id += 1
+        sample_run_id_presence.add("run_id" in event)
         if "event_id" in event:
             event_id = event["event_id"]
             if type(event_id) is not int or event_id < 0 or event_id in event_ids:
@@ -680,7 +671,7 @@ def _openai(value: Any) -> list[dict[str, Any]]:
         grouped.setdefault(ident, []).append(event)
     if len(run_ids) > 1:
         raise EvaluationRecordsError("OpenAI Evals log contains multiple runs")
-    if sample_run_ids and events_without_run_id:
+    if len(sample_run_id_presence) > 1:
         raise EvaluationRecordsError("OpenAI Evals sample events have mixed run IDs")
     records = []
     for ident, case_events in grouped.items():
