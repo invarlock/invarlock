@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from invarlock.report_distributions import display_precision
@@ -368,7 +369,10 @@ def can_display_percent(values: Iterable[float | None]) -> bool:
     return len(percentages) == len(magnitudes) and all(map(math.isfinite, percentages))
 
 
-def exact_number(value: float) -> str:
-    """Round-trip representation with no redundant decimal zero."""
-    text = str(value)
-    return text[:-2] if text.endswith(".0") else text
+def exact_number(value: float, *, percentage: bool = False) -> str:
+    """Keep the round-trip digits, even when displaying a rate in percent."""
+    text = str(value).removesuffix(".0")
+    if percentage:
+        # Shift the decimal point without a second binary rounding operation.
+        return format(Decimal(text), "%").removesuffix("%")
+    return text

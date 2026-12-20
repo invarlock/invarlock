@@ -83,3 +83,21 @@ def test_normalized_loss_uses_upper_ratio_and_ratio_precision():
 def test_unsupported_comparison_has_no_generic_success_fallback():
     with pytest.raises(ValueError, match="unsupported"):
         core_policy_checks({"comparison": {"kind": "unknown"}, "uncertainty": {}})
+
+
+def test_accuracy_checks_scale_the_recorded_decimals_without_extra_digits():
+    checks = core_policy_checks(
+        {
+            "comparison": {"kind": "exact_match_delta_pp", "minimum": -2},
+            "uncertainty": {"scope": "paired_binary_outcomes", "lower": -1},
+            "side_accuracy": {
+                "minimum": 0.29,
+                "baseline": {"observed": 0.555, "passed": True},
+                "subject": {"observed": 0.2899999999999999, "passed": False},
+            },
+        }
+    )
+    assert [(c["observed"], c["required"], c["passed"]) for c in checks[1:]] == [
+        ("55.5%", ">= 29%", True),
+        ("28.99999999999999%", ">= 29%", False),
+    ]

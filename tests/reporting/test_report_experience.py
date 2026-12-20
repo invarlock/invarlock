@@ -638,3 +638,24 @@ def test_multiple_scopes_of_one_metric_need_no_tabs_or_script():
     assert "<script" not in html
     assert html.count('id="metric-result-') == 2
     assert "overall" in html and "exceptions" in html
+
+
+def test_binary_check_labels_scale_the_decimal_without_changing_the_bound():
+    from invarlock.record_reporting import _metric_views
+
+    report = deepcopy(pack_json(evidence(), "report"))
+    result = report["metrics"][0]
+    result["interval"].update(lower=-0.29, upper=0)
+    rule = {
+        "minimum_count": 1,
+        "maximum_regression": 0.29,
+        "maximum_interval_width": 0.29,
+        "subject_minimum": 0.555,
+    }
+    metric = _metric_views(report, {result["name"]: rule})[0]
+    checks = {c.name: c for c in metric.checks}
+    assert checks["Allowed change"].observed == "-29 pp"
+    assert checks["Allowed change"].required == ">= -29 pp"
+    assert checks["Interval width"].observed == "29 pp"
+    assert checks["Interval width"].required == "<= 29 pp"
+    assert checks["Subject minimum"].required == ">= 55.5%"
