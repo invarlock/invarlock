@@ -21,6 +21,10 @@ from examples.integrations.evaluator_transaction.build_attestation import (
     sign_evaluator_build_attestation,
     write_evaluator_build_attestation,
 )
+from examples.integrations.evaluator_transaction.model_profiles import (
+    ModelProfile,
+    Snapshot,
+)
 from invarlock.core.runtime_provider import (
     build_runtime_behavioral_schedule_from_material,
 )
@@ -73,16 +77,22 @@ def _schedule():
     )
 
 
-def _sample(module: ModuleType, *, score: float = 1.0) -> dict[str, object]:
-    output = "Answer"
+def _sample(
+    module: ModuleType,
+    *,
+    record_id: str = "stable-1",
+    prompt: str = "Prompt",
+    target: str = "Answer",
+    score: float = 1.0,
+) -> dict[str, object]:
     return {
-        "record_id": "stable-1",
-        "prompt": "Prompt",
-        "target": "Answer",
-        "output": output,
-        "input_sha256": module.digest(b"Prompt"),
-        "target_sha256": module.digest(b"Answer"),
-        "output_sha256": module.digest(output.encode()),
+        "record_id": record_id,
+        "prompt": prompt,
+        "target": target,
+        "output": target,
+        "input_sha256": module.digest(prompt.encode()),
+        "target_sha256": module.digest(target.encode()),
+        "output_sha256": module.digest(target.encode()),
         "reported_score": score,
         "score_detail": {"score": score},
         "status": "ok",
@@ -155,14 +165,7 @@ def test_evaluator_image_copy_inputs_are_explicitly_allowlisted(evaluator: str) 
 
 def test_evaluator_transaction_dataset_digest_matches_the_staging_writer() -> None:
     module = _module()
-    records = json.loads(
-        (ROOT / "examples/integrations/lm-evaluation-harness/records.json").read_text(
-            encoding="utf-8"
-        )
-    )
-    staged_bytes = b"".join(
-        (json.dumps(record, sort_keys=True) + "\n").encode() for record in records
-    )
+    staged_bytes = _records_bytes()
     assert (
         module.corpus_profile("quick").dataset_sha256
         == hashlib.sha256(staged_bytes).hexdigest()
@@ -181,7 +184,7 @@ def test_inspect_bridge_restores_the_authenticated_causal_boundary() -> None:
     )
 
 
-def _records_bytes(module: ModuleType, *, duplicate: bool = False) -> bytes:
+def _records_bytes(*, duplicate: bool = False) -> bytes:
     records = json.loads(
         (ROOT / "examples/integrations/lm-evaluation-harness/records.json").read_text(
             encoding="utf-8"
@@ -196,11 +199,11 @@ def _records_bytes(module: ModuleType, *, duplicate: bool = False) -> bytes:
 
 def test_evaluator_transaction_record_loader_accepts_only_pinned_corpora() -> None:
     module = _module()
-    assert len(module.adapters._records(_records_bytes(module))) == 102
+    assert len(module.adapters._records(_records_bytes())) == 102
     with pytest.raises(module.BridgeError, match="not a pinned evaluator corpus"):
         module.adapters._records(module.canonical_json_bytes({"id": "only-one"}))
     with pytest.raises(module.BridgeError, match="not a pinned evaluator corpus"):
-        module.adapters._records(_records_bytes(module, duplicate=True))
+        module.adapters._records(_records_bytes(duplicate=True))
 
 
 def test_evaluator_transaction_worker_and_cli_command_wrappers_are_bounded(
@@ -220,7 +223,7 @@ def test_inspect_runner_binds_each_sample_to_native_output_and_score(
 ) -> None:
     module = _module()
     monkeypatch.setenv("INVARLOCK_EVALUATOR", "inspect-ai")
-    records = [json.loads(line) for line in _records_bytes(module).splitlines()]
+    records = [json.loads(line) for line in _records_bytes().splitlines()]
 
     class FakeSample:
         def __init__(self, item: dict[str, str]) -> None:
@@ -255,7 +258,7 @@ def test_inspect_runner_binds_each_sample_to_native_output_and_score(
     monkeypatch.setitem(sys.modules, "inspect_ai.solver", solver)
 
     generated, scored = module.adapters._run_inspect_ai(
-        Path("/model"), _records_bytes(module)
+        Path("/model"), _records_bytes()
     )
     assert generated[0]["output"] == records[0]["expected"]
     assert generated[-1]["id"] == records[-1]["id"]
@@ -269,7 +272,7 @@ def test_openai_runner_binds_event_identity_and_restores_environment(
     close_error: bool,
 ) -> None:
     module = _module()
-    records = [json.loads(line) for line in _records_bytes(module).splitlines()]
+    records = [json.loads(line) for line in _records_bytes().splitlines()]
     samples = [{"input": item["prompt"], "ideal": item["expected"]} for item in records]
     targets = iter(item["expected"] for item in records)
 
@@ -338,10 +341,10 @@ def test_openai_runner_binds_event_identity_and_restores_environment(
 
     if close_error:
         with pytest.raises(RuntimeError, match="generator cleanup failed"):
-            module.adapters._run_openai_evals(Path("/model"), _records_bytes(module))
+            module.adapters._run_openai_evals(Path("/model"), _records_bytes())
     else:
         generated, scored = module.adapters._run_openai_evals(
-            Path("/model"), _records_bytes(module)
+            Path("/model"), _records_bytes()
         )
         assert generated[0]["output"] == records[0]["expected"]
         assert scored[-1][0] == 1.0
@@ -367,29 +370,11 @@ def test_openai_completion_callback_rejects_invalid_adapter_results() -> None:
         module.adapters._OpenAIHfCompletionFn(Generator([]))(prompt="Prompt")
 
 
-def test_evaluator_transaction_complete_replays_and_authenticates_a_fully_stubbed_transaction(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    module = _module()
-    prepared = tmp_path / "prepared"
-    image = "sha256:" + "1" * 64
-    records = json.loads(
-        (ROOT / "examples/integrations/lm-evaluation-harness/records.json").read_text(
-            encoding="utf-8"
-        )
-    )
-    raw_dataset = b"".join(
-        (json.dumps(record, sort_keys=True) + "\n").encode() for record in records
-    )
+def _prepare_quick_request(
+    module: ModuleType, prepared: Path, image: str, models: ModelProfile
+) -> bytes:
     quick = module.corpus_profile("quick")
-    models = module.model_profile("quick")
-    tree_digests = {
-        snapshot.role: snapshot.checkpoint_tree_sha256 for snapshot in models.snapshots
-    }
-    tokenizer_digests = {
-        snapshot.role: snapshot.tokenizer_contract_sha256
-        for snapshot in models.snapshots
-    }
+    raw_dataset = _records_bytes()
     assert module.digest(raw_dataset) == quick.dataset_sha256
     dataset_path = prepared / "evaluation/inputs/records.jsonl"
     dataset_path.parent.mkdir(parents=True)
@@ -409,38 +394,30 @@ def test_evaluator_transaction_complete_replays_and_authenticates_a_fully_stubbe
     policy_path = prepared / "evaluation/inputs/acceptance.json"
     policy_path.write_bytes(module.canonical_json_bytes(policy))
     (prepared / "evaluation/inputs/corpus-profile.json").write_bytes(
-        module.canonical_json_bytes(
-            module.corpus_provenance(module.corpus_profile("quick"))
-        )
+        module.canonical_json_bytes(module.corpus_provenance(quick))
     )
+    artifacts = module.model_artifacts(models)
+    comparisons = {}
     for role in ("baseline", "subject"):
         (prepared / f"evaluation/models/{role}").mkdir(parents=True)
-
-    expected_settings = {
-        "batch_size": models.batch_size,
-        "checkpoint_tree_sha256": tree_digests["baseline"],
-        "context_length": 64,
-        "max_output_tokens": module.MAX_GENERATION_TOKENS,
-        "offline": True,
-        "seed": module.SEED,
-        "timeout_seconds": module.PER_RECORD_TIMEOUT_SECONDS,
-        "tokenizer_metadata_sha256": tokenizer_digests["baseline"],
-    }
-    comparisons: dict[str, object] = {}
-    for role in ("baseline", "subject"):
+        snapshot = models.snapshot(role)
         settings = {
-            **expected_settings,
-            "checkpoint_tree_sha256": tree_digests[role],
-            "tokenizer_metadata_sha256": tokenizer_digests[role],
+            "batch_size": models.batch_size,
+            "checkpoint_tree_sha256": snapshot.checkpoint_tree_sha256,
+            "context_length": 64,
+            "max_output_tokens": module.MAX_GENERATION_TOKENS,
+            "offline": True,
+            "seed": module.SEED,
+            "timeout_seconds": module.PER_RECORD_TIMEOUT_SECONDS,
+            "tokenizer_metadata_sha256": snapshot.tokenizer_contract_sha256,
         }
         comparisons[role] = {
-            "artifact": module.model_artifacts(models)[role],
+            "artifact": artifacts[role],
             "runtime": {"provider": "hf_transformers", "settings": settings},
         }
     request = {
         "comparison": {
-            "baseline": comparisons["baseline"],
-            "subject": comparisons["subject"],
+            **comparisons,
             "dataset": {
                 "path": "inputs/records.jsonl",
                 "sha256": quick.dataset_sha256,
@@ -457,51 +434,52 @@ def test_evaluator_transaction_complete_replays_and_authenticates_a_fully_stubbe
         }
     }
     prepared_request = prepared / "evaluation/request.yaml"
-    prepared_request.parent.mkdir(parents=True, exist_ok=True)
     prepared_request.write_text(yaml.safe_dump(request), encoding="utf-8")
     (prepared / "runtime-image-id.txt").write_text(image + "\n", encoding="ascii")
+    return raw_dataset
 
+
+def _stub_inspect_worker(
+    module: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    models: ModelProfile,
+    image: str,
+    dataset: bytes,
+) -> None:
+    """Write both worker outputs from the same records staged for the request."""
     lock_digest = module.evaluator_lock_digest("inspect-ai")
+    records = [json.loads(line) for line in dataset.splitlines()]
 
-    def write_run(role: str, output: Path) -> None:
+    def write_run(*, role: str, output: Path, **_kwargs: object) -> None:
         output.mkdir(parents=True)
-        samples = []
-        for record in records:
-            samples.append(
-                {
-                    "record_id": record["id"],
-                    "prompt": record["prompt"],
-                    "target": record["expected"],
-                    "output": record["expected"],
-                    "input_sha256": module.digest(record["prompt"].encode()),
-                    "target_sha256": module.digest(record["expected"].encode()),
-                    "output_sha256": module.digest(record["expected"].encode()),
-                    "reported_score": 1.0,
-                    "score_detail": {"score": 1.0},
-                    "status": "ok",
-                }
+        samples = [
+            _sample(
+                module,
+                record_id=record["id"],
+                prompt=record["prompt"],
+                target=record["expected"],
             )
+            for record in records
+        ]
         sample_bytes = b"".join(module.canonical_json_bytes(item) for item in samples)
         (output / "samples.jsonl").write_bytes(sample_bytes)
+        task = module.task_config("/records.jsonl", "inspect-ai")
+        execution = module.execution_config("inspect-ai")
         manifest = {
             "format": "invarlock/evaluator-run-v1",
             "role": role,
             "evaluator": "inspect-ai",
             "evaluator_version": module.EVALUATORS["inspect-ai"]["version"],
-            "task_config": module.task_config("/records.jsonl", "inspect-ai"),
-            "task_config_sha256": module.digest(
-                module.canonical_json_bytes(
-                    module.task_config("/records.jsonl", "inspect-ai")
-                )
-            ),
-            "execution_config": module.execution_config("inspect-ai"),
+            "task_config": task,
+            "task_config_sha256": module.digest(module.canonical_json_bytes(task)),
+            "execution_config": execution,
             "execution_config_sha256": module.digest(
-                module.canonical_json_bytes(module.execution_config("inspect-ai"))
+                module.canonical_json_bytes(execution)
             ),
             "samples": "samples.jsonl",
             "samples_sha256": module.digest(sample_bytes),
-            "model_tree_sha256": tree_digests[role],
-            "dataset_sha256": quick.dataset_sha256,
+            "model_tree_sha256": models.snapshot(role).checkpoint_tree_sha256,
+            "dataset_sha256": module.corpus_profile("quick").dataset_sha256,
             "evaluator_lock_sha256": lock_digest,
             "runtime_image_digest": image,
             "record_count": 102,
@@ -511,16 +489,20 @@ def test_evaluator_transaction_complete_replays_and_authenticates_a_fully_stubbe
             module.canonical_json_bytes(manifest)
         )
 
+    monkeypatch.setattr(module, "_run_verified_worker", write_run)
+
+
+def _stub_runtime_imports(
+    module: ModuleType, monkeypatch: pytest.MonkeyPatch, models: ModelProfile
+) -> None:
+    def snapshot(path: Path) -> Snapshot:
+        return models.snapshot("subject" if "subject" in str(path) else "baseline")
+
     monkeypatch.setattr(module, "_inspect_runtime_image", lambda *_a, **_k: None)
     monkeypatch.setattr(
         module,
         "checkpoint_tree_sha256",
-        lambda path: tree_digests["subject" if "subject" in str(path) else "baseline"],
-    )
-    monkeypatch.setattr(
-        module,
-        "_run_verified_worker",
-        lambda **kwargs: write_run(kwargs["role"], kwargs["output"]),
+        lambda path: snapshot(path).checkpoint_tree_sha256,
     )
     monkeypatch.setattr(
         module,
@@ -546,15 +528,16 @@ def test_evaluator_transaction_complete_replays_and_authenticates_a_fully_stubbe
         module, "write_runtime_import_paired_records", lambda *_a, **_k: None
     )
 
-    class FakeTokenizer:
-        def __init__(self, digest_value: str) -> None:
-            self.digest = digest_value
-
     transformers = types.ModuleType("transformers")
-    transformers.AutoTokenizer = SimpleNamespace(
-        from_pretrained=lambda path, **_kwargs: FakeTokenizer(
-            tokenizer_digests["subject" if "subject" in str(path) else "baseline"]
-        )
+    monkeypatch.setattr(
+        transformers,
+        "AutoTokenizer",
+        SimpleNamespace(
+            from_pretrained=lambda path, **_kwargs: SimpleNamespace(
+                digest=snapshot(path).tokenizer_contract_sha256
+            )
+        ),
+        raising=False,
     )
     monkeypatch.setitem(sys.modules, "transformers", transformers)
     monkeypatch.setattr(
@@ -570,6 +553,18 @@ def test_evaluator_transaction_complete_replays_and_authenticates_a_fully_stubbe
             return {}
 
     monkeypatch.setattr(module, "HFTransformersProvider", FakeProvider)
+
+
+def test_evaluator_transaction_complete_replays_and_authenticates_a_fully_stubbed_transaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = _module()
+    prepared = tmp_path / "prepared"
+    image = "sha256:" + "1" * 64
+    models = module.model_profile("quick")
+    dataset = _prepare_quick_request(module, prepared, image, models)
+    _stub_inspect_worker(module, monkeypatch, models, image, dataset)
+    _stub_runtime_imports(module, monkeypatch, models)
     evidence_key = tmp_path / "evidence.pem"
     verifier_key = tmp_path / "verifier.pem"
     builder_key = tmp_path / "builder.pem"
@@ -623,7 +618,8 @@ def test_evaluator_transaction_complete_replays_and_authenticates_a_fully_stubbe
             "locator": snapshot.locator,
         }
         assert (
-            side["runtime"]["settings"]["checkpoint_tree_sha256"] == tree_digests[role]
+            side["runtime"]["settings"]["checkpoint_tree_sha256"]
+            == snapshot.checkpoint_tree_sha256
         )
         assert imported_request["execution"][role]["receipt"] == (
             f"imports/{role}/runtime-provider.receipt.json"
@@ -1617,7 +1613,7 @@ def test_hf_generator_and_compatibility_adapter_are_exercised_without_model_weig
             pass
 
     monkeypatch.setattr(module.adapters, "_HfGreedyGenerator", FakeGenerator)
-    generated = module.adapters._generate(tmp_path / "model", _records_bytes(module))
+    generated = module.adapters._generate(tmp_path / "model", _records_bytes())
     assert len(generated) == 102
     assert generated[0]["output"] == "Answer"
 
@@ -1674,7 +1670,7 @@ def test_evaluator_transaction_runner_rejects_malformed_native_results_and_resto
     monkeypatch.setattr(module.adapters, "_HfGreedyGenerator", FakeGenerator)
     monkeypatch.setenv("EVALS_SEQUENTIAL", "previous")
     with pytest.raises(module.BridgeError, match="one match event"):
-        module.adapters._run_openai_evals(Path("/model"), _records_bytes(module))
+        module.adapters._run_openai_evals(Path("/model"), _records_bytes())
     assert module.os.environ["EVALS_SEQUENTIAL"] == "previous"
 
 
@@ -2059,7 +2055,7 @@ def test_evaluator_transaction_native_runner_and_worker_failure_boundaries(
 ) -> None:
     module = _module()
     monkeypatch.setenv("INVARLOCK_EVALUATOR", "inspect-ai")
-    records = [json.loads(line) for line in _records_bytes(module).splitlines()]
+    records = [json.loads(line) for line in _records_bytes().splitlines()]
 
     class Sample:
         def __init__(
@@ -2094,7 +2090,7 @@ def test_evaluator_transaction_native_runner_and_worker_failure_boundaries(
 
     def run_logs(samples: object, status: str = "success") -> None:
         logs[:] = [SimpleNamespace(status=status, samples=samples)]
-        module.adapters._run_inspect_ai(Path("/model"), _records_bytes(module))
+        module.adapters._run_inspect_ai(Path("/model"), _records_bytes())
 
     with pytest.raises(module.BridgeError, match="one successful sample log"):
         run_logs(None, status="failed")
@@ -2157,7 +2153,7 @@ def test_evaluator_transaction_native_runner_and_worker_failure_boundaries(
         monkeypatch.setitem(sys.modules, name, value)
     monkeypatch.setattr(module.adapters, "_HfGreedyGenerator", FakeGenerator)
     with pytest.raises(module.BridgeError, match="ambiguous"):
-        module.adapters._run_openai_evals(Path("/model"), _records_bytes(module))
+        module.adapters._run_openai_evals(Path("/model"), _records_bytes())
 
     assert module._run_local_cli([sys.executable, "-c", "print('ok')"]) == "ok\n"
 
@@ -2325,7 +2321,7 @@ def test_evaluator_transaction_remaining_artifact_and_worker_guards(
 
     monkeypatch.setattr(module.adapters, "_HfGreedyGenerator", ShortGenerator)
     with pytest.raises(module.BridgeError, match="incomplete result"):
-        module.adapters._generate(tmp_path / "model", _records_bytes(module))
+        module.adapters._generate(tmp_path / "model", _records_bytes())
 
     with pytest.raises(module.BridgeError, match="inspected image"):
         module.complete(
@@ -2453,6 +2449,6 @@ def test_generation_failure_releases_the_model_owner(tmp_path, monkeypatch):
     generator = Generator()
     monkeypatch.setattr(module.adapters, "_HfGreedyGenerator", lambda path: generator)
     with pytest.raises(RuntimeError) as failure:
-        module.adapters._generate(tmp_path, _records_bytes(module))
+        module.adapters._generate(tmp_path, _records_bytes())
     assert failure.value is error
     assert closed == [generator]
