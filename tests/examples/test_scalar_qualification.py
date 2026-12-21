@@ -260,6 +260,7 @@ def _assert_retained_manifest(artifact, definition):
     sources = (
         "batch_semantics.py",
         "profile_binding.py",
+        "publication.py",
         "qualify_scalar.py",
         "scalar-boundaries.json",
         "scalar-profiles.json",

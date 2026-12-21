@@ -22,7 +22,8 @@
     "batch_runner.py": "sha256:9127590014d6e5d98db76f6abdcf04999b0344082309de83550876dbe16b46b1",
     "batch_semantics.py": "sha256:516b9a5fbfa233bee2d1b92a6c89c2a1c784068375c4a6277ebc1f65bdb63ca8",
     "profile_binding.py": "sha256:5dade9fe3a96c0ae29a9ca57dd437b2b45dff95837868caaf3c451096e27635b",
-    "qualify_batch.py": "sha256:0a7f687b0523e02c2e732dd620945e95d560fb02b5ee67577361cf2ed7d92755"
+    "publication.py": "sha256:44568bb265d29b21e47b6ac4d9970b21fa8c312bbd40938e010805977952f96d",
+    "qualify_batch.py": "sha256:db6e3ce2ffd11217ec0499daeb5f4e9c41c04c1597da234e20f6c851b68865e8"
   },
   "upstream_version": "4.14.1"
 }

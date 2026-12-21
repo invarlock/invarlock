@@ -236,7 +236,7 @@
           }
         ]
       },
-      "id": "9f72c6aa-ebb4-49e8-95d1-2ade1644cb38",
+      "id": "2363ffe0-89b2-4574-810d-f533d84e5617",
       "latencyMs": 1,
       "namedScores": {},
       "prompt": {
@@ -344,8 +344,8 @@
           }
         ]
       },
-      "id": "9f152da5-de4c-40ae-9e9d-96fd63ec9baa",
-      "latencyMs": 1,
+      "id": "97468212-987b-4e07-b407-6434b1fce561",
+      "latencyMs": 0,
       "namedScores": {},
       "prompt": {
         "raw": "Answer",
@@ -452,8 +452,8 @@
           }
         ]
       },
-      "id": "dc12f72d-e2e2-4958-a386-ff20a2fa4242",
-      "latencyMs": 0,
+      "id": "8443d276-a257-41cf-a4c3-aa1bdadf4e99",
+      "latencyMs": 1,
       "namedScores": {},
       "prompt": {
         "raw": "answer",
@@ -559,8 +559,8 @@
           }
         ]
       },
-      "id": "5a8b5057-6fb5-44ab-9521-35c6f0fb81a0",
-      "latencyMs": 1,
+      "id": "e4fe17e7-ef41-43db-889e-cf0b4cfaa0c6",
+      "latencyMs": 0,
       "namedScores": {},
       "prompt": {
         "raw": " answer",
@@ -667,8 +667,8 @@
           }
         ]
       },
-      "id": "d4c2a4a5-6ddb-4690-8c52-b6967ad451b7",
-      "latencyMs": 1,
+      "id": "88d39606-35e2-45d1-a974-52da40133c29",
+      "latencyMs": 2,
       "namedScores": {},
       "prompt": {
         "raw": " answer",
@@ -775,8 +775,8 @@
           }
         ]
       },
-      "id": "66908537-e342-4177-9ee3-24a4c94a6d7a",
-      "latencyMs": 1,
+      "id": "8c2e4bad-5d16-4102-a3ce-40c8363a8593",
+      "latencyMs": 0,
       "namedScores": {},
       "prompt": {
         "raw": "answer",
@@ -882,8 +882,8 @@
           }
         ]
       },
-      "id": "6290d803-b192-44bb-a9f9-4a173bb068fb",
-      "latencyMs": 0,
+      "id": "fa633d36-125a-41f0-9ccd-ecba5d1a8943",
+      "latencyMs": 3,
       "namedScores": {},
       "prompt": {
         "raw": "!answer!",
@@ -990,8 +990,8 @@
           }
         ]
       },
-      "id": "d66881c9-2e9a-4ca9-a5dd-c232bd2fa6a0",
-      "latencyMs": 0,
+      "id": "0ad32706-af0d-4333-bec8-4e7f030c277d",
+      "latencyMs": 1,
       "namedScores": {},
       "prompt": {
         "raw": "answer!",
@@ -1098,8 +1098,8 @@
           }
         ]
       },
-      "id": "8336f13f-a083-4c57-8d03-1ce9166b61d8",
-      "latencyMs": 1,
+      "id": "f2f12f80-1663-4575-a3cf-49b0b8167f08",
+      "latencyMs": 0,
       "namedScores": {},
       "prompt": {
         "raw": "a b",
@@ -1206,8 +1206,8 @@
           }
         ]
       },
-      "id": "0c3ebd8d-77a8-4ff4-a6fe-ddfc0aebd4e1",
-      "latencyMs": 1,
+      "id": "c48057d8-79f3-47dc-aac7-f242fa0076ab",
+      "latencyMs": 0,
       "namedScores": {},
       "prompt": {
         "raw": "a,b",
@@ -1313,8 +1313,8 @@
           }
         ]
       },
-      "id": "3125d93e-42c9-43a4-94cf-3dadadbe7eb2",
-      "latencyMs": 1,
+      "id": "ec09f039-2335-432a-be81-ac2fd3920b42",
+      "latencyMs": 0,
       "namedScores": {},
       "prompt": {
         "raw": "é",
@@ -1421,8 +1421,8 @@
           }
         ]
       },
-      "id": "f2c77872-ee7b-4bb5-91bc-65ce7ca3e4d8",
-      "latencyMs": 1,
+      "id": "85644d10-dbee-4bf7-9454-51c4d4389b35",
+      "latencyMs": 0,
       "namedScores": {},
       "prompt": {
         "raw": "É",
@@ -1529,7 +1529,7 @@
           }
         ]
       },
-      "id": "eabf1040-fe04-4d38-b65c-9b666ff339f2",
+      "id": "a5a4bd2f-d396-4d0b-b3b6-12261aa081ea",
       "latencyMs": 0,
       "namedScores": {},
       "prompt": {
@@ -1637,7 +1637,7 @@
           }
         ]
       },
-      "id": "0504ab9a-1d7e-4eb0-927c-809fa0b650c5",
+      "id": "5f51b457-63ca-4a1a-b32b-005e3c01f608",
       "latencyMs": 0,
       "namedScores": {},
       "prompt": {
@@ -1745,8 +1745,8 @@
           }
         ]
       },
-      "id": "d1a821ba-8e1f-4ef3-9882-d9a36a694a87",
-      "latencyMs": 0,
+      "id": "d2c74577-4855-4b1b-836a-619daaee3d00",
+      "latencyMs": 1,
       "namedScores": {},
       "prompt": {
         "raw": " answer",
@@ -1852,8 +1852,8 @@
           }
         ]
       },
-      "id": "eda6cbce-04e9-4960-bfef-9da6cb232b87",
-      "latencyMs": 1,
+      "id": "ad1554eb-57f1-44fc-926e-f912a8ef1c1d",
+      "latencyMs": 0,
       "namedScores": {},
       "prompt": {
         "raw": " answer",
@@ -1960,7 +1960,7 @@
           }
         ]
       },
-      "id": "2a325b64-60d6-46ba-a989-5b27305991dd",
+      "id": "c10e7439-df55-4327-9036-d87d120f5761",
       "latencyMs": 0,
       "namedScores": {},
       "prompt": {
@@ -2067,8 +2067,8 @@
           }
         ]
       },
-      "id": "70c8e08c-7035-4248-8449-2e22a15abdfe",
-      "latencyMs": 1,
+      "id": "095cecb8-c712-44d4-b48d-2148062fc383",
+      "latencyMs": 0,
       "namedScores": {},
       "prompt": {
         "raw": "",
@@ -2175,7 +2175,7 @@
           }
         ]
       },
-      "id": "27f7b4f5-5c1b-4926-a949-d3aa82559379",
+      "id": "39c972ec-c7fb-4aaa-831d-b45986f731b9",
       "latencyMs": 0,
       "namedScores": {},
       "prompt": {
@@ -2283,7 +2283,7 @@
           }
         ]
       },
-      "id": "8a978e11-01d1-4e13-ac2e-23c4a24e0602",
+      "id": "d60696b0-378d-45e5-b822-afd09b2e0cd9",
       "latencyMs": 0,
       "namedScores": {},
       "prompt": {
@@ -2391,7 +2391,7 @@
           }
         ]
       },
-      "id": "d300be51-632d-4cff-bba3-a0eb993b1f18",
+      "id": "d84eb885-7e7a-4b07-8940-7485ff9446b6",
       "latencyMs": 1,
       "namedScores": {},
       "prompt": {
@@ -2499,8 +2499,8 @@
           }
         ]
       },
-      "id": "66b85b07-34d3-4e1a-88fd-d68e447c4ff7",
-      "latencyMs": 1,
+      "id": "153cfbec-81bc-4e66-adb0-6d39f8a24653",
+      "latencyMs": 0,
       "namedScores": {},
       "prompt": {
         "raw": "1,000",
@@ -2607,8 +2607,8 @@
           }
         ]
       },
-      "id": "8eedcca2-d3bc-4583-b3c1-f69114d00a5b",
-      "latencyMs": 0,
+      "id": "a1e1c757-dd19-40eb-8dac-958ff4c7a921",
+      "latencyMs": 1,
       "namedScores": {},
       "prompt": {
         "raw": "$42",

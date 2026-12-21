@@ -362,13 +362,22 @@ cd "$repo_root"
 PYTHONPATH=src python examples/evaluator-qualification/maintained/qualify_scalar.py --provider lm-evaluation-harness --output /tmp/lm-literal-qualification
 ```
 
-Choose the matching provider and lock for each row. The qualification command
-uses the invoking Python interpreter for its isolated upstream environment.
+Choose the matching provider and lock for each row. The maintained Inspect,
+batch and scalar commands use the invoking Python version and isolate the
+Python evaluator dependencies from the calling environment. The upstream
+output records the packages actually installed. A pinned evaluator version
+alone does not fix every transitive dependency.
 Use `make evaluator-scalar-semantics PYTHON=python3.12` to audit all eleven
 providers in a temporary working directory with their matching dependency locks.
 Pass `--cases cases.json --schedule schedule.json` to qualify a new evaluation.
 Both inputs are frozen before execution, and the destination must be new.
 Atomic publication refuses to replace even a directory created concurrently.
+
+When changing an evaluator runner, rerun its boundary audit and qualification
+in fresh directories. Compare the ordered native results, score vector and
+record digest with the retained run. Keep the original inputs and the actual
+environment of each execution. A new source digest on its own cannot establish
+that a scorer ran.
 
 The 39-case differential checks both historical and current native semantics,
 including whitespace, case, Unicode, empty strings, multiple targets and NUL

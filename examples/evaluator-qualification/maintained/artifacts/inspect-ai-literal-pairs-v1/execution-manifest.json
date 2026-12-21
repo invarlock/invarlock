@@ -21,7 +21,8 @@
     "inspect_literal_runner.py": "sha256:d73019f60767823eebfe28a0812d83d4632aac0fd733242a0f040e51e94f5acf",
     "inspect_semantics.py": "sha256:bd9e15c23d4d121a7f81f5c854e5c6479cd6f308323e478852fdcc83ab206b05",
     "profile_binding.py": "sha256:5dade9fe3a96c0ae29a9ca57dd437b2b45dff95837868caaf3c451096e27635b",
-    "qualify_inspect.py": "sha256:861432998e6f1be9637d3263548b6d3fa6554643914149e1bd8fbce734f1ed29"
+    "publication.py": "sha256:44568bb265d29b21e47b6ac4d9970b21fa8c312bbd40938e010805977952f96d",
+    "qualify_inspect.py": "sha256:8476b9b311093a6c0972d7f1913f8bc5bedf921524edac03e2f01cdd518fee41"
   },
   "upstream_version": "0.3.254"
 }

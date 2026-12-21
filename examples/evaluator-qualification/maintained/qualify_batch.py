@@ -4,11 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
-import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -17,8 +14,7 @@ sys.path.insert(0, str(ROOT.parent))
 
 import matrix  # noqa: E402
 from maintained.batch_semantics import PROVIDERS  # noqa: E402
-
-from invarlock.filesystem import publish_directory_no_replace  # noqa: E402
+from maintained.publication import run_and_publish  # noqa: E402
 
 
 def execute(
@@ -31,38 +27,9 @@ def execute(
         for item in matrix.load(ROOT / "batch-profiles.json")["profiles"]
         if item["historical_profile"] == provider
     )
-    environment = os.environ.copy()
-    environment["PYTHONPATH"] = str(ROOT.parent)
-    environment["UV_PYTHON"] = sys.executable
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(
-        prefix=".batch-qualification-", dir=output.parent
-    ) as temporary:
-        artifacts = Path(temporary)
-        profile_path = matrix.write_profile(definition, artifacts=artifacts)
-        artifact = profile_path.parent
-        captured_cases = artifact / "cases.json"
-        captured_schedule = artifact / "schedule.json"
-        shutil.copyfile(cases, captured_cases)
-        shutil.copyfile(schedule, captured_schedule)
-        subprocess.run(
-            matrix.runner_command(
-                definition,
-                profile_path,
-                cases=captured_cases,
-                schedule=captured_schedule,
-            ),
-            check=True,
-            env=environment,
-        )
-        result = matrix.qualify(
-            definition, artifacts=artifacts, schedule=captured_schedule
-        ).as_dict()
-        (artifact / "qualification-result.json").write_bytes(
-            matrix.canonical_json_bytes(result)
-        )
-        publish_directory_no_replace(artifact, output)
-    return result
+    return run_and_publish(
+        definition, kind="batch", cases=cases, schedule=schedule, output=output
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

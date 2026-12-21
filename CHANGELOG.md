@@ -141,6 +141,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Maintained Inspect and Evidently qualification uses the same compatible
+  dependencies as the boundary checks. The Python evaluators run in isolated
+  environments so packages in the calling environment cannot mask missing
+  dependencies.
 - Judge collection rejects malformed runtime and OpenAI-compatible
   checkpoints before making any further calls.
 - Retained Inspect requests with oversized integer sampling values now produce
