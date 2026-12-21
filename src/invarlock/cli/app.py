@@ -21,7 +21,7 @@ from invarlock.cli.guidance import (
     show_command,
     terminal_value,
 )
-from invarlock.evaluation_comparison.capacity import DEFAULT_MAX_BOOTSTRAP_DRAWS
+from invarlock.evaluation_comparison.defaults import DEFAULT_MAX_BOOTSTRAP_DRAWS
 from invarlock.security import enforce_default_security
 
 if TYPE_CHECKING:

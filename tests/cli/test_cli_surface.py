@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from typing import cast
 
 from typer.core import TyperArgument, TyperCommand, TyperGroup, TyperOption
@@ -33,6 +35,39 @@ def _options(name: str) -> set[str]:
         for option in param.opts
         if option.startswith("--")
     }
+
+
+def test_help_and_version_skip_scoring_imports() -> None:
+    # The test process already has comparison modules loaded by other tests.
+    script = """
+import sys
+from invarlock.cli import app
+app(standalone_mode=False)
+print(*sys.modules, file=sys.stderr)
+"""
+    for flag in ("--help", "--version"):
+        result = subprocess.run(
+            [sys.executable, "-c", script, flag],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        assert result.stdout
+        imported = set(result.stderr.split())
+        assert "invarlock.core.scoring" not in imported
+        assert "invarlock.evaluation_comparison.capacity" not in imported
+
+
+def test_bootstrap_defaults_match_the_comparison_budget() -> None:
+    from invarlock.evaluation_comparison.capacity import DEFAULT_MAX_BOOTSTRAP_DRAWS
+
+    for command in ("evaluate", "verify"):
+        option = next(
+            param
+            for param in _command(command).params
+            if param.name == "max_bootstrap_draws"
+        )
+        assert option.default == DEFAULT_MAX_BOOTSTRAP_DRAWS == 102_400_000
 
 
 def test_core_help_renders() -> None:
