@@ -1,18 +1,26 @@
 from __future__ import annotations
 
 import base64
-import csv
 import hashlib
 import io
 import os
 import tarfile
 import zipfile
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from scripts.release import release_distribution_validation as validation
+from tests.scripts._support_release_archives import (
+    _minimal_sdist_entries,
+    _symlink_tar_info,
+    _tar_info,
+    _write_readme_sdist,
+    _write_sdist,
+    _write_wheel,
+)
 
 
 def _metadata(
@@ -39,44 +47,6 @@ def _spec(project_root: Path) -> validation.DistributionValidationSpec:
     )
 
 
-def _record(files: dict[str, bytes]) -> bytes:
-    record_name = "example-1.0.dist-info/RECORD"
-    rows: list[list[str]] = []
-    for name, payload in sorted(files.items()):
-        if name == record_name:
-            rows.append([name, "", ""])
-            continue
-        digest = base64.urlsafe_b64encode(hashlib.sha256(payload).digest()).decode()
-        rows.append([name, f"sha256={digest.rstrip('=')}", str(len(payload))])
-    output = io.StringIO()
-    csv.writer(output, lineterminator="\n").writerows(rows)
-    return output.getvalue().encode()
-
-
-def _write_wheel(
-    path: Path,
-    *,
-    extra_files: dict[str, bytes] | None = None,
-    directories: tuple[str, ...] = (),
-) -> dict[str, bytes]:
-    files = {
-        "example/__init__.py": b"VALUE = 1\n",
-        "example-1.0.dist-info/METADATA": (
-            b"Metadata-Version: 2.1\nName: example\nVersion: 1.0\n\n"
-        ),
-        "example-1.0.dist-info/WHEEL": b"Wheel-Version: 1.0\n",
-        "example-1.0.dist-info/RECORD": b"",
-    }
-    files.update(extra_files or {})
-    files["example-1.0.dist-info/RECORD"] = _record(files)
-    with zipfile.ZipFile(path, "w") as archive:
-        for directory in directories:
-            archive.writestr(directory.rstrip("/") + "/", b"")
-        for name, payload in files.items():
-            archive.writestr(name, payload)
-    return files
-
-
 def _validate_wheel(path: Path, project_root: Path) -> None:
     validation._validate_wheel_distribution(
         _spec(project_root),
@@ -92,61 +62,18 @@ def _validate_wheel(path: Path, project_root: Path) -> None:
     )
 
 
-def _tar_info(
-    name: str, payload: bytes | None = None
-) -> tuple[tarfile.TarInfo, bytes | None]:
-    member = tarfile.TarInfo(name)
-    if payload is None:
-        member.type = tarfile.DIRTYPE
-        member.mode = 0o755
-    else:
-        member.size = len(payload)
-        member.mode = 0o644
-    return member, payload
-
-
-def _symlink_tar_info(name: str) -> tuple[tarfile.TarInfo, None]:
-    member = tarfile.TarInfo(name)
-    member.type = tarfile.SYMTYPE
-    member.linkname = "target"
-    return member, None
-
-
-def _write_sdist(
-    path: Path, entries: list[tuple[tarfile.TarInfo, bytes | None]]
+def _validate_sdist(
+    path: Path,
+    project_root: Path,
+    sources: dict[str, validation.CheckoutSource],
 ) -> None:
-    with tarfile.open(path, "w:gz") as archive:
-        for member, payload in entries:
-            archive.addfile(
-                member, io.BytesIO(payload) if payload is not None else None
-            )
-
-
-def _minimal_sdist_entries(
-    *, package_payload: bytes | None = None
-) -> list[tuple[tarfile.TarInfo, bytes | None]]:
-    root = "example-1.0"
-    entries = [
-        _tar_info(root),
-        _tar_info(f"{root}/src"),
-        _tar_info(f"{root}/src/example"),
-        _tar_info(f"{root}/src/example.egg-info"),
-        _tar_info(
-            f"{root}/PKG-INFO",
-            b"Metadata-Version: 2.1\nName: example\nVersion: 1.0\n\n",
-        ),
-        _tar_info(
-            f"{root}/pyproject.toml",
-            b'[project]\nname = "example"\nversion = "1.0"\n',
-        ),
-        _tar_info(
-            f"{root}/setup.cfg",
-            b"[egg_info]\ntag_build =\ntag_date = 0\n",
-        ),
-    ]
-    if package_payload is not None:
-        entries.append(_tar_info(f"{root}/src/example/__init__.py", package_payload))
-    return entries
+    validation._validate_sdist_distribution(
+        _spec(project_root),
+        path,
+        sources,
+        expected_metadata=_metadata(),
+        expected_entry_points={},
+    )
 
 
 @pytest.mark.parametrize("candidate", [Path("missing"), Path("directory")])
@@ -273,35 +200,20 @@ def test_archives_validate_readme_metadata(
         validate = validation._validate_wheel_distribution
     else:
         artifact = tmp_path / "example-1.0.tar.gz"
-        entries = [
-            entry
-            for entry in _minimal_sdist_entries(package_payload=package)
-            if entry[0].name
-            not in {"example-1.0/PKG-INFO", "example-1.0/pyproject.toml"}
-        ]
-        entries.extend(
-            [
-                _tar_info("example-1.0/PKG-INFO", raw),
-                _tar_info("example-1.0/pyproject.toml", pyproject),
-                _tar_info("example-1.0/packaging"),
-                _tar_info(
-                    "example-1.0/packaging/README.md",
-                    (tmp_path / "packaging/README.md").read_bytes(),
-                ),
-            ]
+        _write_readme_sdist(
+            artifact,
+            package=package,
+            metadata=raw,
+            pyproject=pyproject,
+            readme=tmp_path / "packaging/README.md",
         )
-        _write_sdist(artifact, entries)
         validate = validation._validate_sdist_distribution
-    if error is not None:
-        with pytest.raises(validation.ReleasePreflightError, match=error):
-            validate(
-                _spec(tmp_path),
-                artifact,
-                sources,
-                expected_metadata=expected,
-                expected_entry_points={},
-            )
-    else:
+    outcome = (
+        pytest.raises(validation.ReleasePreflightError, match=error)
+        if error is not None
+        else nullcontext()
+    )
+    with outcome:
         validate(
             _spec(tmp_path),
             artifact,
@@ -823,13 +735,7 @@ def test_sdist_validation_rejects_structural_payloads(
     sdist = tmp_path / "candidate.tar.gz"
     _write_sdist(sdist, [extra])
     with pytest.raises(validation.ReleasePreflightError, match=message):
-        validation._validate_sdist_distribution(
-            _spec(tmp_path),
-            sdist,
-            {},
-            expected_metadata=_metadata(),
-            expected_entry_points={},
-        )
+        _validate_sdist(sdist, tmp_path, {})
 
 
 def test_sdist_validation_rejects_missing_and_substituted_runtime_sources(
@@ -846,24 +752,12 @@ def test_sdist_validation_rejects_missing_and_substituted_runtime_sources(
     missing = tmp_path / "missing.tar.gz"
     _write_sdist(missing, _minimal_sdist_entries())
     with pytest.raises(validation.ReleasePreflightError, match="files do not match"):
-        validation._validate_sdist_distribution(
-            _spec(tmp_path),
-            missing,
-            sources,
-            expected_metadata=_metadata(),
-            expected_entry_points={},
-        )
+        _validate_sdist(missing, tmp_path, sources)
 
     substituted = tmp_path / "substituted.tar.gz"
     _write_sdist(substituted, _minimal_sdist_entries(package_payload=b"evil"))
     with pytest.raises(validation.ReleasePreflightError, match="sources do not match"):
-        validation._validate_sdist_distribution(
-            _spec(tmp_path),
-            substituted,
-            sources,
-            expected_metadata=_metadata(),
-            expected_entry_points={},
-        )
+        _validate_sdist(substituted, tmp_path, sources)
 
 
 def test_sdist_validation_rejects_corrupt_archive(tmp_path: Path) -> None:
@@ -872,13 +766,7 @@ def test_sdist_validation_rejects_corrupt_archive(tmp_path: Path) -> None:
     with pytest.raises(
         validation.ReleasePreflightError, match="readable source archive"
     ):
-        validation._validate_sdist_distribution(
-            _spec(tmp_path),
-            sdist,
-            {},
-            expected_metadata=_metadata(),
-            expected_entry_points={},
-        )
+        _validate_sdist(sdist, tmp_path, {})
 
 
 def test_sdist_validation_rejects_excessive_member_count(
@@ -890,13 +778,7 @@ def test_sdist_validation_rejects_excessive_member_count(
     monkeypatch.setattr(validation, "MAX_ARCHIVE_MEMBERS", 0)
 
     with pytest.raises(validation.ReleasePreflightError, match="too many"):
-        validation._validate_sdist_distribution(
-            _spec(tmp_path),
-            sdist,
-            {},
-            expected_metadata=_metadata(),
-            expected_entry_points={},
-        )
+        _validate_sdist(sdist, tmp_path, {})
 
 
 def test_distribution_pair_rejects_checkout_identity(
@@ -1037,13 +919,7 @@ def test_sdist_rejects_operating_system_metadata(
     with pytest.raises(
         validation.ReleasePreflightError, match="operating-system metadata"
     ):
-        validation._validate_sdist_distribution(
-            _spec(tmp_path),
-            sdist,
-            {},
-            expected_metadata=_metadata(),
-            expected_entry_points={},
-        )
+        _validate_sdist(sdist, tmp_path, {})
 
 
 def test_checkout_metadata_is_ignored_without_deleting_it(tmp_path: Path) -> None:
