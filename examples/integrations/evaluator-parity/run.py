@@ -525,6 +525,41 @@ print(json.dumps({'invarlock':invarlock.__file__,'sdk_modules_absent':absent}))"
     )
 
 
+def offline_cli(output, python, run, *, timeout, scope, error_type):
+    """Keep a command log while running each CLI step in a fresh offline process."""
+    environment = dict(os.environ)
+    environment.pop("PYTHONPATH", None)
+    environment.pop("INVARLOCK_SIGNING_KEY", None)
+    environment.pop("INVARLOCK_ALLOW_NETWORK", None)
+    environment.pop("INVARLOCK_ALLOW_JUDGE_NETWORK", None)
+    message = f"{scope} forbids network calls"
+    bootstrap = (
+        "import runpy,socket,sys\n"
+        f"def blocked(*args,**kwargs): raise RuntimeError({message!r})\n"
+        "socket.socket.connect=blocked; socket.create_connection=blocked\n"
+        "sys.argv=['invarlock',*sys.argv[1:]]\n"
+        "runpy.run_module('invarlock',run_name='__main__')"
+    )
+    commands = []
+
+    def command(*args, allowed=(0,)):
+        arguments = list(map(str, args))
+        result = run(
+            [str(python), "-I", "-c", bootstrap, *arguments],
+            cwd=output,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+        commands.append({"command": arguments, "exit_code": result.returncode})
+        if result.returncode not in allowed:
+            raise error_type(result.stdout + result.stderr)
+        return json.loads(result.stdout)
+
+    return command, commands
+
+
 def journey(
     output, evaluator, scorer, python, *, input_format="envelope", native_captures=None
 ):
@@ -535,38 +570,14 @@ def journey(
         input_format=input_format,
         native_captures=native_captures,
     )
-    environment = dict(os.environ)
-    environment.pop("PYTHONPATH", None)
-    environment.pop("INVARLOCK_SIGNING_KEY", None)
-    environment.pop("INVARLOCK_ALLOW_NETWORK", None)
-    environment.pop("INVARLOCK_ALLOW_JUDGE_NETWORK", None)
-    commands = []
-
-    def command(*args, allowed=(0,)):
-        bootstrap = (
-            "import runpy,socket,sys\n"
-            "def blocked(*args,**kwargs): raise RuntimeError('evaluator parity forbids network calls')\n"
-            "socket.socket.connect=blocked; socket.create_connection=blocked\n"
-            "sys.argv=['invarlock',*sys.argv[1:]]\n"
-            "runpy.run_module('invarlock',run_name='__main__')"
-        )
-        result = subprocess.run(
-            [str(python), "-I", "-c", bootstrap, *map(str, args)],
-            cwd=output,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-        commands.append(
-            {"command": list(map(str, args)), "exit_code": result.returncode}
-        )
-        require(
-            result.returncode in allowed,
-            result.stdout + result.stderr,
-        )
-        return json.loads(result.stdout)
-
+    command, commands = offline_cli(
+        output,
+        python,
+        subprocess.run,
+        timeout=120,
+        scope="evaluator parity",
+        error_type=ValueError,
+    )
     status = 7 if scorer == "normalized_nll" else 0
     decision = "regression" if status else "pass"
     preflight = command(
