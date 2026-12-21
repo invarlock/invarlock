@@ -23,13 +23,15 @@ from invarlock.judge_measurement_types import (
 from invarlock.security import network_policy_allows, temporarily_allow_network
 
 from ._deadline import request_deadline
+from ._openai_compatible_replay import _openai_compatible_source_errors
 from ._plan_contract import _validate_frozen_answer_bindings
 from ._retained import RetainedTrials, parse_rating, planned_trial
 from ._trial_contract import _check_attempts, _validate_measurement_trial_shape
 from .contracts import (
     JUDGE_REQUEST_MAX_BYTES,
     MEASUREMENTS_MAX_BYTES,
-    _openai_compatible_source_errors,
+    OPENAI_COMPATIBLE_SOURCE_FORMAT,
+    OPENAI_COMPATIBLE_SOURCE_PROFILE,
     canonical_payload,
     measurement_plan_digest,
     render_judge_request,
@@ -50,8 +52,6 @@ from .openai_compatible_contract import (
 )
 
 OPENAI_COMPATIBLE_COLLECTION_PROFILE = COLLECTION_PROFILE
-OPENAI_COMPATIBLE_SOURCE_PROFILE = "retained-openai-compatible-judge-v1"
-OPENAI_COMPATIBLE_SOURCE_FORMAT = "invarlock/retained-openai-compatible-judge-v1"
 OPENAI_COMPATIBLE_API_KEY_ENV = "INVARLOCK_OPENAI_COMPATIBLE_API_KEY"
 _MAX_HTTP_RESPONSE_BYTES = 2 * 1024 * 1024
 _MAX_SOURCE_BYTES = 16 * 1024 * 1024

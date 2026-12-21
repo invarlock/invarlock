@@ -15,11 +15,13 @@ from typing import Any
 
 import pytest
 
+from invarlock.judge_measurements._openai_compatible_replay import (
+    _check_openai_compatible_sources,
+    _openai_compatible_source_errors,
+)
 from invarlock.judge_measurements._retained import parse_rating
 from invarlock.judge_measurements.contracts import (
     JudgeMeasurementContractError,
-    _check_openai_compatible_sources,
-    _openai_compatible_source_errors,
     canonical_payload,
     render_judge_request,
     validate_measurement_plan,
