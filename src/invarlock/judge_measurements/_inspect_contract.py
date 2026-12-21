@@ -182,6 +182,46 @@ def _check_retained_inspect_request(
     return normalized_request
 
 
+def _check_retained_inspect_outcome(
+    attempt: dict[str, Any],
+    call: dict[str, Any],
+    *,
+    event_error: object,
+    completed: bool,
+) -> None:
+    if completed:
+        if (
+            event_error is not None
+            or call.get("error") not in (None, False)
+            or not isinstance(call.get("response"), dict)
+        ):
+            _fail("completed retained Inspect call has an inconsistent outcome")
+        return
+
+    if (
+        event_error is None
+        or call.get("error") is not True
+        or (
+            call.get("response") is not None
+            and not isinstance(call.get("response"), dict)
+        )
+    ):
+        _fail("failed retained Inspect call has an inconsistent outcome")
+    attempt_error = attempt.get("error")
+    if (
+        not isinstance(event_error, dict)
+        or set(event_error) != {"status", "code", "message"}
+        or event_error.get("status") != attempt.get("status")
+        or not isinstance(attempt_error, dict)
+        or {
+            "code": event_error.get("code"),
+            "message": event_error.get("message"),
+        }
+        != attempt_error
+    ):
+        _fail("retained Inspect error differs from its attempt")
+
+
 def _check_retained_inspect_event(
     attempt: object, event: object, collection: dict[str, Any]
 ) -> None:
@@ -262,37 +302,9 @@ def _check_retained_inspect_event(
         maximum_output_tokens=event["config"]["max_tokens"],
     )
 
-    event_error = event.get("error")
-    if completed:
-        if (
-            event_error is not None
-            or call.get("error") not in (None, False)
-            or not isinstance(call.get("response"), dict)
-        ):
-            _fail("completed retained Inspect call has an inconsistent outcome")
-    else:
-        if (
-            event_error is None
-            or call.get("error") is not True
-            or (
-                call.get("response") is not None
-                and not isinstance(call.get("response"), dict)
-            )
-        ):
-            _fail("failed retained Inspect call has an inconsistent outcome")
-        attempt_error = attempt.get("error")
-        if (
-            not isinstance(event_error, dict)
-            or set(event_error) != {"status", "code", "message"}
-            or event_error.get("status") != attempt.get("status")
-            or not isinstance(attempt_error, dict)
-            or {
-                "code": event_error.get("code"),
-                "message": event_error.get("message"),
-            }
-            != attempt_error
-        ):
-            _fail("retained Inspect error differs from its attempt")
+    _check_retained_inspect_outcome(
+        attempt, call, event_error=event.get("error"), completed=completed
+    )
 
     if response is not None:
         completion = output.get("completion")
@@ -309,8 +321,6 @@ def _check_retained_inspect_event(
         "finish_reason"
     ) != attempt.get("finish_reason"):
         _fail("retained Inspect output metadata does not match its attempt")
-    if (event.get("error") is None) != completed:
-        _fail("retained Inspect error state does not match its attempt")
 
 
 def _inspect_source_trials(decoded: dict[str, Any]) -> list[dict[str, Any]]:
