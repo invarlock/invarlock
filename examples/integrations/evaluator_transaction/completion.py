@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
@@ -24,6 +25,7 @@ from invarlock.core.schedule_preparation import (
     LocalDatasetRequest,
     prepare_local_evaluation_schedule_bytes,
 )
+from invarlock.evidence_pack_support import EvidencePackStatus
 from invarlock.runtime_providers.hf_transformers import HFTransformersProvider
 
 
@@ -53,9 +55,9 @@ def validate_completion_paths(
             raise error_type(f"{label} must remain outside the transaction")
 
 
-class _KeyReader[T](Protocol):
+class _LabeledReader[T](Protocol):
     def __call__(self, path: Path, *, label: str) -> T:
-        """Load a key from a checked path and identify its role in any error."""
+        """Read a checked path and identify its role in any error."""
 
 
 def load_signers(
@@ -67,8 +69,8 @@ def load_signers(
     verifier: Path,
     builder: Path,
     validate_paths: Callable[..., None],
-    private_key: _KeyReader[ed25519.Ed25519PrivateKey],
-    public_key: _KeyReader[ed25519.Ed25519PublicKey],
+    private_key: _LabeledReader[ed25519.Ed25519PrivateKey],
+    public_key: _LabeledReader[ed25519.Ed25519PublicKey],
 ) -> tuple[
     ed25519.Ed25519PrivateKey, ed25519.Ed25519PrivateKey, ed25519.Ed25519PublicKey
 ]:
@@ -246,3 +248,74 @@ def run_commands(
             allow_policy_failure=(allow_policy_fail and arguments[0] == "verify"),
         )
     return evidence, receipt, report
+
+
+def _has_score(section: object, key: str) -> bool:
+    value = section.get(key) if isinstance(section, dict) else None
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def validate_completed_outputs(
+    evidence: Path,
+    receipt: Path,
+    report: Path,
+    *,
+    require_policy_pass: bool,
+    require_scores: bool,
+    read_file: _LabeledReader[bytes],
+    error_type: type[ValueError],
+) -> None:
+    """Match the receipt to the report before enforcing the requested policy outcome."""
+    try:
+        evaluation = json.loads(
+            read_file(
+                evidence / "reports/evaluation.report.json",
+                label="evaluation report",
+            )
+        )
+        signed = json.loads(read_file(receipt, label="verification receipt"))
+    except (error_type, OSError, json.JSONDecodeError) as exc:
+        raise error_type(
+            "the completed transaction is missing verified outputs"
+        ) from exc
+    if require_scores and (
+        not isinstance(evaluation, dict) or not isinstance(signed, dict)
+    ):
+        raise error_type("the completed transaction returned invalid outputs")
+    statement = signed.get("statement") if isinstance(signed, dict) else None
+    verdict = statement.get("verdict") if isinstance(statement, dict) else None
+    policy_verdict = (
+        verdict.get("policy_verdict") if isinstance(verdict, dict) else None
+    )
+    evaluation_verdict = (
+        evaluation.get("verdict") if isinstance(evaluation, dict) else None
+    )
+    expected_status = (
+        int(EvidencePackStatus.OK)
+        if policy_verdict == "pass"
+        else int(EvidencePackStatus.REPORTS)
+    )
+    if (
+        not isinstance(evaluation, dict)
+        or evaluation_verdict not in {"pass", "fail"}
+        or evaluation.get("metric") != "exact_match"
+        or (
+            require_scores
+            and not (
+                _has_score(evaluation.get("comparison"), "value")
+                and _has_score(evaluation.get("baseline"), "mean_score")
+                and _has_score(evaluation.get("subject"), "mean_score")
+            )
+        )
+        or not isinstance(verdict, dict)
+        or verdict.get("integrity_ok") is not True
+        or policy_verdict != evaluation_verdict
+        or verdict.get("ok") is not (policy_verdict == "pass")
+        or type(verdict.get("verification_status")) is not int
+        or verdict.get("verification_status") != expected_status
+        or not report.is_file()
+        or report.is_symlink()
+    ):
+        raise error_type("the completed transaction did not verify a coherent result")
+    if require_policy_pass and policy_verdict != "pass":
+        raise error_type("the completed transaction did not verify a passing result")

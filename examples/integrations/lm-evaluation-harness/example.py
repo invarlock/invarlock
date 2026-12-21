@@ -682,66 +682,15 @@ def validate_completed_outputs(
     *,
     require_policy_pass: bool = True,
 ) -> None:
-    """Require a coherent verified decision, and optionally a policy pass."""
-
-    try:
-        evaluation_report = json.loads(
-            _read_regular_file(
-                evidence / "reports/evaluation.report.json",
-                label="evaluation report",
-            )
-        )
-        verification_receipt = json.loads(
-            _read_regular_file(receipt, label="verification receipt")
-        )
-    except (BridgeError, OSError, json.JSONDecodeError) as exc:
-        raise BridgeError(
-            "the completed transaction is missing verified outputs"
-        ) from exc
-    if not isinstance(evaluation_report, dict) or not isinstance(
-        verification_receipt, dict
-    ):
-        raise BridgeError("the completed transaction returned invalid outputs")
-    statement = verification_receipt.get("statement")
-    receipt_verdict = statement.get("verdict") if isinstance(statement, dict) else None
-    comparison = evaluation_report.get("comparison")
-    baseline = evaluation_report.get("baseline")
-    subject = evaluation_report.get("subject")
-    policy_verdict = (
-        receipt_verdict.get("policy_verdict")
-        if isinstance(receipt_verdict, dict)
-        else None
+    completion.validate_completed_outputs(
+        evidence,
+        receipt,
+        report,
+        require_policy_pass=require_policy_pass,
+        require_scores=True,
+        read_file=_read_regular_file,
+        error_type=BridgeError,
     )
-    evaluation_verdict = evaluation_report.get("verdict")
-    expected_status = (
-        int(EvidencePackStatus.OK)
-        if policy_verdict == "pass"
-        else int(EvidencePackStatus.REPORTS)
-    )
-    if (
-        evaluation_verdict not in {"pass", "fail"}
-        or evaluation_report.get("metric") != "exact_match"
-        or not isinstance(comparison, dict)
-        or isinstance(comparison.get("value"), bool)
-        or not isinstance(comparison.get("value"), (int, float))
-        or not isinstance(baseline, dict)
-        or not isinstance(subject, dict)
-        or isinstance(baseline.get("mean_score"), bool)
-        or not isinstance(baseline.get("mean_score"), (int, float))
-        or isinstance(subject.get("mean_score"), bool)
-        or not isinstance(subject.get("mean_score"), (int, float))
-        or not isinstance(receipt_verdict, dict)
-        or receipt_verdict.get("integrity_ok") is not True
-        or policy_verdict != evaluation_verdict
-        or receipt_verdict.get("ok") is not (policy_verdict == "pass")
-        or type(receipt_verdict.get("verification_status")) is not int
-        or receipt_verdict.get("verification_status") != expected_status
-        or not report.is_file()
-        or report.is_symlink()
-    ):
-        raise BridgeError("the completed transaction did not verify a coherent result")
-    if require_policy_pass and policy_verdict != "pass":
-        raise BridgeError("the completed transaction did not verify a passing result")
 
 
 def _validated_comparison(request: object) -> tuple[dict[str, Any], CorpusProfile]:

@@ -598,47 +598,15 @@ def validate_completed_outputs(
     *,
     require_policy_pass: bool = True,
 ) -> None:
-    try:
-        evaluation = json.loads(
-            _read_regular_file(
-                evidence / "reports/evaluation.report.json",
-                label="evaluation report",
-            )
-        )
-        signed = json.loads(_read_regular_file(receipt, label="verification receipt"))
-    except (BridgeError, OSError, json.JSONDecodeError) as exc:
-        raise BridgeError(
-            "the completed transaction is missing verified outputs"
-        ) from exc
-    statement = signed.get("statement") if isinstance(signed, dict) else None
-    verdict = statement.get("verdict") if isinstance(statement, dict) else None
-    policy_verdict = (
-        verdict.get("policy_verdict") if isinstance(verdict, dict) else None
+    completion.validate_completed_outputs(
+        evidence,
+        receipt,
+        report,
+        require_policy_pass=require_policy_pass,
+        require_scores=False,
+        read_file=_read_regular_file,
+        error_type=BridgeError,
     )
-    evaluation_verdict = (
-        evaluation.get("verdict") if isinstance(evaluation, dict) else None
-    )
-    expected_status = (
-        int(EvidencePackStatus.OK)
-        if policy_verdict == "pass"
-        else int(EvidencePackStatus.REPORTS)
-    )
-    if (
-        not isinstance(evaluation, dict)
-        or evaluation_verdict not in {"pass", "fail"}
-        or evaluation.get("metric") != "exact_match"
-        or not isinstance(verdict, dict)
-        or verdict.get("integrity_ok") is not True
-        or policy_verdict != evaluation_verdict
-        or verdict.get("ok") is not (policy_verdict == "pass")
-        or type(verdict.get("verification_status")) is not int
-        or verdict.get("verification_status") != expected_status
-        or not report.is_file()
-        or report.is_symlink()
-    ):
-        raise BridgeError("the completed transaction did not verify a coherent result")
-    if require_policy_pass and policy_verdict != "pass":
-        raise BridgeError("the completed transaction did not verify a passing result")
 
 
 def _prepared_profile(payload: bytes) -> CorpusProfile:
