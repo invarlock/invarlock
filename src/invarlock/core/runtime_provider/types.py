@@ -71,11 +71,15 @@ _METRICS = frozenset({"exact_match", "normalized_nll_per_utf8_byte"})
 _EXECUTION_MODES = frozenset({"in_process", "local_process", "container"})
 
 
-def _require_nonempty_string(value: object, *, field_name: str) -> str:
+def _require_nonempty_string(
+    value: object, *, field_name: str, max_characters: int | None = None
+) -> str:
     if not isinstance(value, str) or not value or value != value.strip():
         raise ValueError(f"{field_name} must be a non-empty trimmed string")
     if any(ord(character) < 32 for character in value):
         raise ValueError(f"{field_name} must not contain control characters")
+    if max_characters is not None and len(value) > max_characters:
+        raise ValueError(f"{field_name} must not exceed {max_characters} characters")
     return value
 
 
@@ -120,8 +124,12 @@ def _require_image_digest(value: object, *, field_name: str) -> str | None:
     return value
 
 
-def _require_safe_logical_name(value: object, *, field_name: str) -> str:
-    text = _require_nonempty_string(value, field_name=field_name)
+def _require_safe_logical_name(
+    value: object, *, field_name: str, max_characters: int | None = None
+) -> str:
+    text = _require_nonempty_string(
+        value, field_name=field_name, max_characters=max_characters
+    )
     normalized = text.replace("\\", "/")
     if normalized.startswith("/") or any(
         part in {"", ".", ".."} for part in normalized.split("/")
