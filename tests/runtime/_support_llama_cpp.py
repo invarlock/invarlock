@@ -3,20 +3,55 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import sys
 from pathlib import Path
+
+import pytest
 
 from invarlock.core.runtime_provider import (
     ModelRuntimeSpec,
     RuntimeExecutionContext,
     artifact_identity_sha256,
 )
+from invarlock.runtime_providers import llama_cpp
 from invarlock.runtime_providers.gguf_identity import read_gguf_artifact_identity
 from invarlock.runtime_providers.llama_cpp import LlamaCppRuntimeBindings
 from tests.runtime._support import _gguf_fixture
 
 _IMAGE_DIGEST = "sha256:" + "a" * 64
 _BACKEND_VERSION = "version: 4242 (test) built with TestCompiler for TestOS"
+
+
+def _authenticated_test_cpu() -> llama_cpp.RuntimeDeviceFacts:
+    canonical_identity = {
+        "fields": {"model name": ["observed test CPU"]},
+        "machine": "test-machine",
+    }
+    identity_sha256 = hashlib.sha256(
+        json.dumps(
+            canonical_identity,
+            ensure_ascii=False,
+            allow_nan=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
+    return llama_cpp.RuntimeDeviceFacts(
+        device_kind="cpu",
+        device_name=(
+            f"observed test CPU [test-machine; cpu_identity_sha256={identity_sha256}]"
+        ),
+    )
+
+
+def _configure_llama_cpp_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INVARLOCK_CONTAINER_EXECUTION", "1")
+    monkeypatch.setenv("INVARLOCK_RUNTIME_IMAGE_DIGEST", _IMAGE_DIGEST)
+    monkeypatch.setenv("INVARLOCK_RUNTIME_IMAGE", "invarlock-runtime@" + _IMAGE_DIGEST)
+    monkeypatch.setattr(llama_cpp, "strict_container_boundary_present", lambda: True)
+    monkeypatch.setattr(llama_cpp, "_require_isolated_network_namespace", lambda: None)
+    monkeypatch.setattr(llama_cpp, "_observe_linux_cpu", _authenticated_test_cpu)
 
 
 def _write_fake_llama_completion(path: Path) -> None:

@@ -454,6 +454,40 @@ def test_hf_strict_open_rejects_training_mode_submodule(
         )
 
 
+def _scoring_settings(*, max_output_tokens: int) -> RuntimeExecutionSettings:
+    return RuntimeExecutionSettings(
+        seed=7,
+        context_length=8,
+        batch_size=1,
+        max_output_tokens=max_output_tokens,
+        timeout_seconds=30,
+    )
+
+
+def _scorer_with_forbidden_tokenizer(reason: str) -> HFTransformersCausalScorer:
+    torch = pytest.importorskip("torch")
+
+    class TinyCausal(torch.nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.weight = torch.nn.Parameter(torch.ones(1))
+
+    class NeverCalledTokenizer:
+        eos_token_id = None
+
+        def __call__(self, _text: str, **_kwargs):
+            raise AssertionError(f"{reason} reached text tokenization")
+
+        def decode(self, _token_ids, **_kwargs) -> str:
+            raise AssertionError(f"{reason} reached text decoding")
+
+    return HFTransformersCausalScorer(
+        model=TinyCausal().eval(),
+        tokenizer=NeverCalledTokenizer(),
+        artifact_identity_sha256="a" * 64,
+    )
+
+
 def test_hf_owned_scorer_enables_and_restores_deterministic_algorithms() -> None:
     torch = pytest.importorskip("torch")
     observed: list[bool] = []
@@ -495,13 +529,7 @@ def test_hf_owned_scorer_enables_and_restores_deterministic_algorithms() -> None
             ),
         ),
     )
-    settings = RuntimeExecutionSettings(
-        seed=7,
-        context_length=8,
-        batch_size=1,
-        max_output_tokens=1,
-        timeout_seconds=30,
-    )
+    settings = _scoring_settings(max_output_tokens=1)
     prior_enabled = bool(torch.are_deterministic_algorithms_enabled())
     prior_warn_only = bool(torch.is_deterministic_algorithms_warn_only_enabled())
     torch.use_deterministic_algorithms(False, warn_only=False)
@@ -518,27 +546,7 @@ def test_hf_owned_scorer_enables_and_restores_deterministic_algorithms() -> None
 
 
 def test_hf_owned_scorer_does_not_execute_future_task_contracts() -> None:
-    torch = pytest.importorskip("torch")
-
-    class TinyCausal(torch.nn.Module):
-        def __init__(self) -> None:
-            super().__init__()
-            self.weight = torch.nn.Parameter(torch.ones(1))
-
-    class NeverCalledTokenizer:
-        eos_token_id = None
-
-        def __call__(self, _text: str, **_kwargs):
-            raise AssertionError("future task reached text tokenization")
-
-        def decode(self, _token_ids, **_kwargs) -> str:
-            raise AssertionError("future task reached text decoding")
-
-    scorer = HFTransformersCausalScorer(
-        model=TinyCausal().eval(),
-        tokenizer=NeverCalledTokenizer(),
-        artifact_identity_sha256="a" * 64,
-    )
+    scorer = _scorer_with_forbidden_tokenizer("future task")
     batch = EvaluationBatch(
         schedule_sha256="b" * 64,
         records=(
@@ -555,35 +563,10 @@ def test_hf_owned_scorer_does_not_execute_future_task_contracts() -> None:
     )
 
     with pytest.raises(ValueError, match="supports only text_causal"):
-        scorer(
-            batch,
-            RuntimeExecutionSettings(
-                seed=7,
-                context_length=8,
-                batch_size=1,
-                max_output_tokens=1,
-                timeout_seconds=30,
-            ),
-        )
+        scorer(batch, _scoring_settings(max_output_tokens=1))
 
 
 def test_hf_owned_scorer_rejects_structured_content_on_text_task() -> None:
-    torch = pytest.importorskip("torch")
-
-    class TinyCausal(torch.nn.Module):
-        def __init__(self) -> None:
-            super().__init__()
-            self.weight = torch.nn.Parameter(torch.ones(1))
-
-    class NeverCalledTokenizer:
-        eos_token_id = None
-
-        def __call__(self, _text: str, **_kwargs):
-            raise AssertionError("structured content reached text tokenization")
-
-        def decode(self, _token_ids, **_kwargs) -> str:
-            raise AssertionError("structured content reached text decoding")
-
     prompt = "What is shown?"
     parts = (
         EvaluationInputPart(
@@ -601,11 +584,7 @@ def test_hf_owned_scorer_rejects_structured_content_on_text_task() -> None:
             sha256=hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
         ),
     )
-    scorer = HFTransformersCausalScorer(
-        model=TinyCausal().eval(),
-        tokenizer=NeverCalledTokenizer(),
-        artifact_identity_sha256="a" * 64,
-    )
+    scorer = _scorer_with_forbidden_tokenizer("structured content")
     batch = EvaluationBatch(
         schedule_sha256="b" * 64,
         records=(
@@ -619,16 +598,7 @@ def test_hf_owned_scorer_rejects_structured_content_on_text_task() -> None:
     )
 
     with pytest.raises(ValueError, match="requires one prompt text input part"):
-        scorer(
-            batch,
-            RuntimeExecutionSettings(
-                seed=7,
-                context_length=8,
-                batch_size=1,
-                max_output_tokens=1,
-                timeout_seconds=30,
-            ),
-        )
+        scorer(batch, _scoring_settings(max_output_tokens=1))
 
 
 def test_hf_exact_match_stops_at_eos_and_excludes_special_tokens() -> None:
@@ -677,13 +647,7 @@ def test_hf_exact_match_stops_at_eos_and_excludes_special_tokens() -> None:
                 ),
             ),
         ),
-        RuntimeExecutionSettings(
-            seed=7,
-            context_length=8,
-            batch_size=1,
-            max_output_tokens=4,
-            timeout_seconds=30,
-        ),
+        _scoring_settings(max_output_tokens=4),
     )
 
     assert observation.records[0].output_text == "visible"
@@ -746,16 +710,7 @@ def test_hf_owned_scorer_emits_precomputed_teacher_forced_nll_facts() -> None:
         metric="normalized_nll_per_utf8_byte",
     )
 
-    observation = scorer(
-        batch,
-        RuntimeExecutionSettings(
-            seed=7,
-            context_length=8,
-            batch_size=1,
-            max_output_tokens=2,
-            timeout_seconds=30,
-        ),
-    )
+    observation = scorer(batch, _scoring_settings(max_output_tokens=2))
 
     record = observation.records[0]
     # The four-token uniform distribution assigns log(1/4) to each of the two
@@ -812,16 +767,7 @@ def test_hf_owned_scorer_rejects_boundary_unstable_target_tokenization() -> None
     )
 
     with pytest.raises(ValueError, match="exact tokenizer continuation"):
-        scorer(
-            batch,
-            RuntimeExecutionSettings(
-                seed=7,
-                context_length=8,
-                batch_size=1,
-                max_output_tokens=1,
-                timeout_seconds=30,
-            ),
-        )
+        scorer(batch, _scoring_settings(max_output_tokens=1))
 
 
 @pytest.mark.parametrize(
