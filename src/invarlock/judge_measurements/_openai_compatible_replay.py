@@ -205,33 +205,60 @@ def _compatible_response_errors(
         if status != 200 or response_body is None:
             errors.append("retained compatible success response is incomplete")
             return errors
-        try:
-            facts = response_facts(
-                decoded_response,
-                approved_models=judge["approved_resolved_models"],
-                max_output_tokens=judge["config"]["max_output_tokens"],
+        errors.extend(
+            _compatible_completion_errors(
+                decoded_response, attempt=attempt, identity=identity, judge=judge
             )
-        except OpenAICompatibleContractError:
-            errors.append("retained compatible success response is invalid")
-            return errors
-        content = facts["content"]
-        response = attempt.get("response")
-        if (
-            attempt.get("status") != "completed"
-            or not isinstance(response, dict)
-            or response.get("text") != content
-            or response.get("sha256") != _text_sha256(content)
-            or attempt.get("resolved_model") != facts["model"]
-            or attempt.get("request_id") != facts["request_id"]
-            or attempt.get("finish_reason") != facts["finish_reason"]
-            or attempt.get("usage") != facts["usage"]
-            or identity["response_model"] != facts["model"]
-            or identity["request_id"] != facts["request_id"]
-            or identity["system_fingerprint"] != facts["system_fingerprint"]
-        ):
-            errors.append("retained compatible completion identity is invalid")
-        return errors
+        )
+    else:
+        errors.extend(
+            _compatible_failure_errors(http, attempt=attempt, identity=identity)
+        )
+    return errors
 
+
+def _compatible_completion_errors(
+    decoded_response: object,
+    *,
+    attempt: dict[str, Any],
+    identity: dict[str, Any],
+    judge: dict[str, Any],
+) -> list[str]:
+    try:
+        facts = response_facts(
+            decoded_response,
+            approved_models=judge["approved_resolved_models"],
+            max_output_tokens=judge["config"]["max_output_tokens"],
+        )
+    except OpenAICompatibleContractError:
+        return ["retained compatible success response is invalid"]
+    content = facts["content"]
+    response = attempt.get("response")
+    if (
+        attempt.get("status") != "completed"
+        or not isinstance(response, dict)
+        or response.get("text") != content
+        or response.get("sha256") != _text_sha256(content)
+        or attempt.get("resolved_model") != facts["model"]
+        or attempt.get("request_id") != facts["request_id"]
+        or attempt.get("finish_reason") != facts["finish_reason"]
+        or attempt.get("usage") != facts["usage"]
+        or identity["response_model"] != facts["model"]
+        or identity["request_id"] != facts["request_id"]
+        or identity["system_fingerprint"] != facts["system_fingerprint"]
+    ):
+        return ["retained compatible completion identity is invalid"]
+    return []
+
+
+def _compatible_failure_errors(
+    http: dict[str, Any], *, attempt: dict[str, Any], identity: dict[str, Any]
+) -> list[str]:
+    errors: list[str] = []
+    outcome = http["outcome"]
+    status = http.get("response_status")
+    response_body = http.get("response_body")
+    headers = http.get("response_headers")
     if outcome == "http_error" and (
         status == 200 or (response_body is None and not 300 <= cast(int, status) <= 399)
     ):
