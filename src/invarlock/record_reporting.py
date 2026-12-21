@@ -418,26 +418,23 @@ def _metric_views(
 
 def _view(comparison: dict[str, Any], evidence: CapturedSnapshot | None) -> ReportView:
     validate(comparison, "comparison")
-    manifest = None
-    signer = None
-    inputs = None
-    if evidence is not None:
-        try:
-            check_sizes(evidence.files)
-            manifest = json_object(evidence.manifest_bytes, "captured manifest")
-            validate_contract(manifest)
-            expected = {"manifest.json", "checksums.sha256", *PAYLOADS.values()}
-            if manifest["authentication"] == "signed":
-                expected.add("manifest.signature.json")
-            if set(evidence.files) != expected:
-                raise CapturedContractError("captured file inventory is invalid")
-            manifest, inputs, signer = load_payloads(evidence)
-        except CapturedContractError as exc:
-            raise EvaluationRecordsError(str(exc)) from exc
-        if canonical_json_bytes(inputs["report"]) != canonical_json_bytes(comparison):
-            raise EvaluationRecordsError(
-                "report comparison differs from supplied evidence"
-            )
+    if evidence is None:
+        return _assemble_view(comparison)
+    try:
+        check_sizes(evidence.files)
+        manifest = json_object(evidence.manifest_bytes, "captured manifest")
+        validate_contract(manifest)
+        expected = {"manifest.json", "checksums.sha256", *PAYLOADS.values()}
+        if manifest["authentication"] == "signed":
+            expected.add("manifest.signature.json")
+        if set(evidence.files) != expected:
+            raise CapturedContractError("captured file inventory is invalid")
+        manifest, inputs, signer = load_payloads(evidence)
+    except CapturedContractError as exc:
+        raise EvaluationRecordsError(str(exc)) from exc
+    # load_payloads already checked that the immutable report bytes are canonical.
+    if evidence.files[PAYLOADS["report"]] != canonical_json_bytes(comparison):
+        raise EvaluationRecordsError("report comparison differs from supplied evidence")
     return _assemble_view(comparison, inputs, manifest, signer)
 
 

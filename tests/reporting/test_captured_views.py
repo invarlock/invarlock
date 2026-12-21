@@ -175,6 +175,23 @@ def test_junit_escapes_terminal_controls_and_xml_forbidden_characters(tmp_path):
     assert b"\xc2\x9b" not in destination.read_bytes()
 
 
+def test_sdk_checks_canonical_comparison_bytes_without_reencoding_the_snapshot(
+    tmp_path, monkeypatch
+):
+    supplied = _value("comparison-pass.json")
+    supplied["metrics"][0]["delta"] = 1  # Equal to 1.0 in Python, different JSON.
+    assert supplied == _value("comparison-pass.json")
+    encode = Mock(wraps=canonical_json_bytes)
+    monkeypatch.setattr(record_reporting, "canonical_json_bytes", encode)
+    with captured_contracts.captured_snapshot(_pack(tmp_path)) as snapshot:
+        with pytest.raises(
+            record_reporting.EvaluationRecordsError,
+            match="differs from supplied evidence",
+        ):
+            record_reporting._view(supplied, snapshot)
+    encode.assert_called_once_with(supplied)
+
+
 def test_standalone_and_judge_identities_follow_the_supplied_runs():
     from invarlock.judge_measurements._report_sources import _captured_comparison
 
