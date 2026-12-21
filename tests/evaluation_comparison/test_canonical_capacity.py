@@ -129,9 +129,13 @@ def test_nested_nonfinite_numbers_keep_streaming_diagnostics(number: float) -> N
     assert str(caught.value) == f"value is not canonical JSON: {expected.value}"
 
 
-def test_shared_containers_are_not_mistaken_for_cycles():
+def test_shared_containers_are_not_mistaken_for_cycles(monkeypatch):
     shared = {"a": [1, 2, 3]}
     value = [shared, shared]
+    assert contracts._fits_canonical_buffer(value, 65536)
+    assert b"".join(contracts._canonical_chunks(value)) == canonical_json_bytes(value)
+    # Stream both copies, resuming the outer array after each nested list.
+    monkeypatch.setattr(contracts, "_CANONICAL_BUFFER_BYTES", 2)
     assert b"".join(contracts._canonical_chunks(value)) == canonical_json_bytes(value)
 
 
@@ -144,6 +148,7 @@ def test_circular_values_are_rejected(shape):
         value.append((value,))
     else:
         value.append(value)
+    assert not contracts._fits_canonical_buffer(value, 65536)
     with pytest.raises(EvaluationRecordsError, match="Circular reference"):
         contracts.digest(value)
 

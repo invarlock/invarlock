@@ -40,6 +40,7 @@ from invarlock.paired_exact_match import paired_exact_match_statistics
 
 _Pair = tuple[dict[str, Any], dict[str, Any]]
 BOOTSTRAP_REPLICATES = 2048
+_NUMPY_BOOTSTRAP_MIN_PAIRS = 4096
 _NATIVE_LITTLE_ENDIAN_UINT64 = sys.byteorder == "little" and struct.calcsize("Q") == 8
 _BINARY_METRICS = frozenset(
     ("exact_match", "normalized_match", "numeric_tolerance", "json_exact")
@@ -174,21 +175,69 @@ def _bootstrap_words(stream: bytes) -> Iterable[int]:
     return (word for (word,) in struct.iter_unpack("<Q", stream))
 
 
-def _bootstrap_mean(
-    differences: list[float], seed: str, replicate: int, ceiling: int
-) -> float:
+def _bootstrap_sampler(differences: list[float]) -> Callable[[bytes], list[float]]:
+    """Map each SHAKE block to paired differences without modulo bias."""
     count = len(differences)
+    ceiling = (2**64 // count) * count
+
+    def sample(stream: bytes) -> list[float]:
+        # Bind once per block to avoid three closure lookups on every draw.
+        scores, size, limit = differences, count, ceiling
+        return [
+            scores[word % size] for word in _bootstrap_words(stream) if word < limit
+        ]
+
+    if count < _NUMPY_BOOTSTRAP_MIN_PAIRS:
+        return sample
+    # A missing package or incompatible compiled extension must not prevent replay.
+    unavailable = (
+        ImportError,
+        AttributeError,
+        OSError,
+        RuntimeError,
+        TypeError,
+        ValueError,
+    )
+    try:
+        import numpy as np
+
+        values = np.asarray(differences, dtype=np.float64)
+        word_type = np.dtype(np.uint64).newbyteorder("<")
+        divisor = np.uint64(count)
+        # For powers of two every word is valid and the ceiling exceeds uint64.
+        cutoff = np.uint64(ceiling) if ceiling < 2**64 else None
+    except unavailable:
+        return sample
+
+    enabled = True
+
+    def array_sample(stream: bytes) -> list[float]:
+        nonlocal enabled
+        if not enabled:
+            return sample(stream)
+        try:
+            words = np.frombuffer(stream, dtype=word_type)
+            if cutoff is not None and words.max() >= cutoff:
+                words = words[words < cutoff]
+            accepted: list[float] = values[words % divisor].tolist()
+            return accepted
+        except unavailable:
+            enabled = False
+            return sample(stream)
+
+    return array_sample
+
+
+def _bootstrap_mean(
+    sample_block: Callable[[bytes], list[float]], count: int, seed: str, replicate: int
+) -> float:
     sample: list[float] = []
     block = 0
     while len(sample) < count:
         stream = hashlib.shake_256(f"{seed}:{replicate}:{block}".encode()).digest(
             count * 8
         )
-        accepted = [
-            differences[word % count]
-            for word in _bootstrap_words(stream)
-            if word < ceiling
-        ]
+        accepted = sample_block(stream)
         if sample:
             # A rejected word requires a fresh block, but only fill the shortfall.
             sample.extend(accepted[: count - len(sample)])
@@ -228,11 +277,9 @@ def _interval(
         lower = upper = differences[0]
     else:
         seed = bootstrap_seed()
-        # Fixed SHAKE stream and little-endian uint64 mapping make replay independent
-        # of Python's random module. Rejection sampling avoids modulo bias.
-        ceiling = (2**64 // count) * count
+        sample_block = _bootstrap_sampler(differences)
         draws = sorted(
-            _bootstrap_mean(differences, seed, replicate, ceiling)
+            _bootstrap_mean(sample_block, count, seed, replicate)
             for replicate in range(BOOTSTRAP_REPLICATES)
         )
 

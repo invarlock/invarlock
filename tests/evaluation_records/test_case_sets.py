@@ -183,6 +183,24 @@ def test_membership_preserves_json_types_text_and_nested_order(left, right):
     assert case_set_digest(value) != case_set_digest(changed)
 
 
+def test_case_digest_sorts_nested_numeric_keys_after_json_conversion():
+    value = planned(example_project("judge")[0])
+    row = value["cases"][0]
+    row["input"] = [{"answers": {2: -0.0, 10: 1e-300}}]
+    row["expected"] = {False: "false", 2: "two"}
+    normalized = json.loads(canonical_json_bytes(value))
+    # Sorting the original keys numerically gives a different byte sequence.
+    assert canonical_json_bytes(normalized) != canonical_json_bytes(value)
+    assert case_set_digest(value) == digest(normalized)
+
+
+def test_case_digest_rejects_unsortable_nested_keys():
+    value = planned(example_project("judge")[0])
+    value["cases"][0]["input"] = [{"answers": {2: "two", "10": "ten"}}]
+    with pytest.raises(EvaluationRecordsError, match="value is not canonical JSON"):
+        case_set_digest(value)
+
+
 def test_numeric_lexical_forms_follow_parsed_json_semantics():
     value = {
         "format": CASE_SET_FORMAT,
@@ -209,6 +227,7 @@ def test_numeric_lexical_forms_follow_parsed_json_semantics():
         lambda v: v["cases"][0].update(id="bad\nID"),
         lambda v: v["cases"][0].update(metadata={"cluster": 3}),
         lambda v: v["cases"][0].update(input=float("nan")),
+        lambda v: v["cases"][0].update(output=v["cases"][0].pop("expected")),
     ],
 )
 def test_closed_case_contract_rejects_invalid_values(mutation):
