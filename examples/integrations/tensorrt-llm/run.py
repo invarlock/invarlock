@@ -28,6 +28,7 @@ from examples.integrations.trust_material import (
     load_external_key,
     uses_external_trust,
     validate_new_trust_root,
+    validate_trust_options,
     write_ephemeral_key,
 )
 from invarlock.core.schedule_preparation import (
@@ -501,28 +502,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if arguments.container_engine not in {"docker", "podman"}:
             raise ValueError("container engine must be docker or podman")
-        trust_values = (
-            arguments.evidence_signing_key,
-            arguments.verifier_signing_key,
-            arguments.trust_root,
-        )
-        provided_trust = any(value is not None for value in trust_values)
-        external_trust = all(value is not None for value in trust_values)
-        if provided_trust and not external_trust:
-            raise ValueError(
-                "--evidence-signing-key, --verifier-signing-key, and "
-                "--trust-root must be supplied together"
-            )
-        if not external_trust and not arguments.ephemeral_trust_root:
-            raise ValueError(
-                "caller-owned --evidence-signing-key, --verifier-signing-key, "
-                "and --trust-root are required; use --ephemeral-trust-root only "
-                "for a disposable non-acceptance demo"
-            )
-        if external_trust and arguments.ephemeral_trust_root:
-            raise ValueError(
-                "--ephemeral-trust-root cannot be combined with caller-owned trust"
-            )
+        validate_trust_options(arguments)
         devices = (arguments.baseline_device, arguments.subject_device)
         if any(_DEVICE.fullmatch(device) is None for device in devices):
             raise ValueError("devices must use cuda:<nonnegative-index>")

@@ -33,6 +33,7 @@ from examples.integrations.trust_material import (
     load_external_key,
     uses_external_trust,
     validate_new_trust_root,
+    validate_trust_options,
 )
 from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
 from invarlock.core.runtime_provider import (
@@ -617,28 +618,10 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     arguments = _parser().parse_args(argv)
-    trust_values = (
-        arguments.evidence_signing_key,
-        arguments.verifier_signing_key,
-        arguments.trust_root,
-    )
-    provided_trust = any(value is not None for value in trust_values)
-    external_trust = all(value is not None for value in trust_values)
-    if provided_trust and not external_trust:
-        raise SystemExit(
-            "--evidence-signing-key, --verifier-signing-key, and --trust-root "
-            "must be supplied together"
-        )
-    if not external_trust and not arguments.ephemeral_trust_root:
-        raise SystemExit(
-            "caller-owned --evidence-signing-key, --verifier-signing-key, and "
-            "--trust-root are required; use --ephemeral-trust-root only for a "
-            "disposable non-acceptance demo"
-        )
-    if external_trust and arguments.ephemeral_trust_root:
-        raise SystemExit(
-            "--ephemeral-trust-root cannot be combined with caller-owned trust"
-        )
+    try:
+        validate_trust_options(arguments)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
     if not arguments.prepare_only and not arguments.runtime_image:
         raise SystemExit("full execution requires --runtime-image")
     try:

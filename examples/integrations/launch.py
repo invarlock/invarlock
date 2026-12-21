@@ -54,6 +54,7 @@ try:
         add_ephemeral_trust_option,
         add_external_trust_options,
         read_external_file,
+        validate_trust_options,
     )
 except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibility
     if not exc.name or not exc.name.startswith("examples"):
@@ -62,6 +63,7 @@ except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibili
         add_ephemeral_trust_option,
         add_external_trust_options,
         read_external_file,
+        validate_trust_options,
     )
 try:
     from examples.integrations.evaluator_transaction.build_attestation import (
@@ -790,33 +792,10 @@ def _runtime_device_argument(value: str) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     arguments = _parser().parse_args(argv)
-    trust_values = (
-        arguments.evidence_signing_key,
-        arguments.verifier_signing_key,
-        arguments.trust_root,
-    )
-    provided_trust = any(value is not None for value in trust_values)
-    external_trust = all(value is not None for value in trust_values)
-    if provided_trust and not external_trust:
-        print(
-            "FAIL --evidence-signing-key, --verifier-signing-key, and "
-            "--trust-root must be supplied together",
-            file=sys.stderr,
-        )
-        return 2
-    if not external_trust and not arguments.ephemeral_trust_root:
-        print(
-            "FAIL caller-owned --evidence-signing-key, --verifier-signing-key, "
-            "and --trust-root are required; use --ephemeral-trust-root only for "
-            "a disposable non-acceptance demo",
-            file=sys.stderr,
-        )
-        return 2
-    if external_trust and arguments.ephemeral_trust_root:
-        print(
-            "FAIL --ephemeral-trust-root cannot be combined with caller-owned trust",
-            file=sys.stderr,
-        )
+    try:
+        external_trust = validate_trust_options(arguments)
+    except ValueError as exc:
+        print(f"FAIL {exc}", file=sys.stderr)
         return 2
     if (
         arguments.integration == "hf-vision-text"

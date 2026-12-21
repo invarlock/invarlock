@@ -16,6 +16,7 @@ from cryptography.hazmat.primitives.asymmetric import ed25519
 from invarlock.evidence_pack_integrity import public_key_fingerprint
 
 _MAX_TRUST_FILE_BYTES = 4 * 1024 * 1024
+_TRUST_FLAGS = "--evidence-signing-key, --verifier-signing-key, and --trust-root"
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,24 @@ def add_ephemeral_trust_option(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _select_external_trust(
+    paths: tuple[Path | None, Path | None, Path | None],
+    *,
+    ephemeral: bool,
+    incomplete: str,
+    missing: str,
+    mixed: str,
+) -> bool:
+    supplied = sum(path is not None for path in paths)
+    if 0 < supplied < len(paths):
+        raise ValueError(incomplete)
+    if supplied and ephemeral:
+        raise ValueError(mixed)
+    if not supplied and not ephemeral:
+        raise ValueError(missing)
+    return supplied == len(paths)
+
+
 def uses_external_trust(
     evidence_signing_key: Path | None,
     verifier_signing_key: Path | None,
@@ -58,19 +77,39 @@ def uses_external_trust(
 ) -> bool:
     """Require a complete set of caller paths or explicit disposable trust."""
 
-    paths = (evidence_signing_key, verifier_signing_key, trust_root)
-    supplied = sum(path is not None for path in paths)
-    if 0 < supplied < len(paths):
-        raise ValueError(
-            "evidence key, verifier key, and trust root must be supplied together"
-        )
-    if supplied and ephemeral_trust_root:
-        raise ValueError("external trust material cannot use ephemeral mode")
-    if not supplied and not ephemeral_trust_root:
-        raise ValueError(
-            "caller-owned evidence/verifier keys and trust root are required"
-        )
-    return supplied == len(paths)
+    return _select_external_trust(
+        (evidence_signing_key, verifier_signing_key, trust_root),
+        ephemeral=ephemeral_trust_root,
+        incomplete="evidence key, verifier key, and trust root must be supplied together",
+        missing="caller-owned evidence/verifier keys and trust root are required",
+        mixed="external trust material cannot use ephemeral mode",
+    )
+
+
+def validate_trust_options(
+    arguments: argparse.Namespace,
+    *,
+    required_message: str = f"caller-owned {_TRUST_FLAGS} are required",
+    conflict_message: str = (
+        "--ephemeral-trust-root cannot be combined with caller-owned trust"
+    ),
+) -> bool:
+    """Validate command flags and report whether the caller supplies trust."""
+
+    return _select_external_trust(
+        (
+            arguments.evidence_signing_key,
+            arguments.verifier_signing_key,
+            arguments.trust_root,
+        ),
+        ephemeral=arguments.ephemeral_trust_root,
+        incomplete=f"{_TRUST_FLAGS} must be supplied together",
+        missing=(
+            f"{required_message}; use --ephemeral-trust-root only for a "
+            "disposable non-acceptance demo"
+        ),
+        mixed=conflict_message,
+    )
 
 
 def _absolute(path: Path) -> Path:
@@ -413,5 +452,6 @@ __all__ = [
     "require_distinct_signers",
     "uses_external_trust",
     "validate_new_trust_root",
+    "validate_trust_options",
     "write_ephemeral_key",
 ]
