@@ -7,7 +7,6 @@ import argparse
 import copy
 import importlib.util
 import json
-import os
 import subprocess
 from pathlib import Path
 
@@ -33,6 +32,8 @@ REFERENCES = {
 
 def module(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load replay helper {name}")
     result = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(result)
     return result
@@ -121,7 +122,6 @@ def prepare(output, reference):
     from invarlock.judge_measurements.acceptance import (
         replay_signed_judge_verification_receipt,
     )
-    from invarlock.judge_measurements.evidence import DECISION_SCOPE, object_sha256
 
     raw, documents = retained(reference)
     policy = recipe(documents)
@@ -175,37 +175,15 @@ def prepare(output, reference):
         },
         "output": {"evidence": "evidence"},
     }
-    plan = documents["plan"]
-    trust = {
-        "format": "invarlock/judge-measurement-recipient-policy-v1",
-        "decision_scope": DECISION_SCOPE,
-        "intended_subject": documents["subject_run"]["artifact_digest"],
-        "required_metric_name": documents["analysis_policy"]["metric_name"],
-        "trusted_signer": {
-            "identity": "retained-judge-replay",
-            "public_key_sha256": fingerprint,
-        },
-        "bindings": {
-            **{
-                name: plan[name]
-                for name in (
-                    "baseline_run_sha256",
-                    "subject_run_sha256",
-                    "case_set_sha256",
-                )
-            },
-            **{
-                f"{name}_sha256": object_sha256(documents[name])
-                for name in (
-                    "plan",
-                    "measurements",
-                    "analysis_policy",
-                    "analysis_result",
-                )
-            },
-        },
-        "required_decision": "pass",
-    }
+    trust = PARITY.judge_trust(
+        "retained-judge-replay",
+        fingerprint,
+        documents["subject_run"],
+        documents["plan"],
+        documents["measurements"],
+        documents["analysis_policy"],
+        documents["analysis_result"],
+    )
     origin = {
         "archive_sha256": REFERENCES[reference]["sha256"],
         "reference": reference,
@@ -229,36 +207,14 @@ def prepare(output, reference):
 
 def journey(output, reference, python):
     documents, origin = prepare(output, reference)
-    environment = dict(os.environ)
-    environment.pop("PYTHONPATH", None)
-    environment.pop("INVARLOCK_SIGNING_KEY", None)
-    environment.pop("INVARLOCK_ALLOW_NETWORK", None)
-    environment.pop("INVARLOCK_ALLOW_JUDGE_NETWORK", None)
-    commands = []
-
-    def command(*args, allowed=(0,)):
-        # Block network at the process executing the installed CLI, including
-        # accidental collection paths. The measurements are already complete.
-        bootstrap = (
-            "import runpy,socket,sys\n"
-            "def blocked(*args,**kwargs): raise RuntimeError('retained replay forbids network calls')\n"
-            "socket.socket.connect=blocked; socket.create_connection=blocked\n"
-            "sys.argv=['invarlock',*sys.argv[1:]]\n"
-            "runpy.run_module('invarlock',run_name='__main__')"
-        )
-        result = subprocess.run(
-            [str(python), "-I", "-c", bootstrap, *args],
-            cwd=output,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=180,
-        )
-        commands.append({"command": list(args), "exit_code": result.returncode})
-        if result.returncode not in allowed:
-            raise RuntimeError(result.stdout + result.stderr)
-        return json.loads(result.stdout)
-
+    command, commands = PARITY.offline_cli(
+        output,
+        python,
+        subprocess.run,
+        timeout=180,
+        scope="retained replay",
+        error_type=RuntimeError,
+    )
     preflight = command(
         "evaluate",
         "request.json",
@@ -347,9 +303,11 @@ def journey(output, reference, python):
     path = output / "evidence/measurements.json"
     raw, mode = path.read_bytes(), path.stat().st_mode & 0o777
     altered = json.loads(raw)
-    altered["trials"][0]["attempts"][0]["response"]["text"] = '{"rating":"incorrect"}'
+    response = altered["trials"][0]["attempts"][0]["response"]
+    original = response["text"]
+    response["text"] = '{"rating":"incorrect"}'
     PARITY.require(
-        altered != json.loads(raw),
+        response["text"] != original,
         "judge tamper probe did not alter the measurement",
     )
     path.chmod(mode | 0o200)

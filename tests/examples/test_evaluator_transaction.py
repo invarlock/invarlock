@@ -182,20 +182,16 @@ def _stub_runtime_imports(
     monkeypatch.setattr(
         module, "validate_completed_outputs", lambda *_args, **_kwargs: None
     )
+
+    def write_side(directory, *, role, records, artifact_identity, **kwargs):
+        assert directory.name == role
+        assert len(records) == 102
+        assert artifact_identity.artifact_identity_bytes.endswith(role.encode())
+        return SimpleNamespace(provider_evidence=artifact_identity)
+
+    monkeypatch.setattr(module.completion, "write_runtime_import_side", write_side)
     monkeypatch.setattr(
-        module,
-        "load_external_scoring_records_jsonl",
-        lambda *_args, **_kwargs: [],
-    )
-    monkeypatch.setattr(
-        module,
-        "write_runtime_import_side",
-        lambda *args, **kwargs: SimpleNamespace(
-            provider_evidence=SimpleNamespace(artifact_identity_bytes=b"identity")
-        ),
-    )
-    monkeypatch.setattr(
-        module, "write_runtime_import_paired_records", lambda *_a, **_k: None
+        module.completion, "write_runtime_import_paired_records", lambda *_a, **_k: None
     )
 
     transformers = types.ModuleType("transformers")
@@ -271,6 +267,15 @@ def test_evaluator_transaction_complete_replays_and_authenticates_a_fully_stubbe
     assert evidence == tmp_path / "transaction/evidence"
     assert receipt == tmp_path / "transaction/verifier/verification.receipt.json"
     assert report == tmp_path / "transaction/comparison-report.html"
+    trust = json.loads((tmp_path / "trust-root/trusted-inputs.json").read_bytes())
+    assert trust["verifier"]["identity"] == "invarlock-example/inspect-ai-verifier"
+    assert (
+        tmp_path / "trust-root/verifier.pem"
+    ).read_bytes() == verifier_key.read_bytes()
+    assert (
+        trust["anchors"]["baseline_artifact_digest"]
+        != trust["anchors"]["subject_artifact_digest"]
+    )
     imported_request = yaml.safe_load((evidence.parent / "request.yaml").read_bytes())
     assert imported_request["observations"] == [
         {

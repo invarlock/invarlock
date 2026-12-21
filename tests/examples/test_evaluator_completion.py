@@ -1,5 +1,6 @@
 """Both evaluator bridges enforce the same trust and command boundaries."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -13,7 +14,14 @@ _HARNESS = (
 )
 
 
-@pytest.mark.parametrize("bridge", ["evaluator", "harness"])
+@pytest.fixture
+def bridge(request):
+    if request.param == "evaluator":
+        return transaction
+    return load_script("lm_eval_example", _HARNESS)
+
+
+@pytest.mark.parametrize("bridge", ["evaluator", "harness"], indirect=True)
 @pytest.mark.parametrize(
     "target, message",
     [
@@ -29,11 +37,6 @@ def test_trust_paths_rejected_before_reading_keys(tmp_path, bridge, target, mess
     root = tmp_path / "transaction"
     prepared = tmp_path / "prepared"
     prepared.mkdir()
-    module = (
-        transaction
-        if bridge == "evaluator"
-        else load_script("lm_eval_example", _HARNESS)
-    )
     paths = {
         "evidence_signing_key": tmp_path / "evidence.pem",
         "verifier_signing_key": tmp_path / "verifier.pem",
@@ -46,15 +49,15 @@ def test_trust_paths_rejected_before_reading_keys(tmp_path, bridge, target, mess
     else:
         paths[target] = root / paths[target].name
 
-    with pytest.raises(module.BridgeError, match=message):
-        module.complete(
+    with pytest.raises(bridge.BridgeError, match=message):
+        bridge.complete(
             root,
             prepared,
             "sha256:" + "1" * 64,
             source_commit="2" * 40,
             base_image_id="sha256:" + "3" * 64,
             **paths,
-            **({"selected": "inspect-ai"} if bridge == "evaluator" else {}),
+            **({"selected": "inspect-ai"} if bridge is transaction else {}),
         )
 
     assert not root.exists()
@@ -125,3 +128,43 @@ def test_failed_handoff_stops_before_report(tmp_path, failure):
     assert commands == (
         ["evaluate"] if failure == "evaluate" else ["evaluate", "verify"]
     )
+
+
+@pytest.mark.parametrize("bridge", ["evaluator", "harness"], indirect=True)
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("verification_status", False),
+        ("integrity_ok", 1),
+        ("ok", 1),
+        ("policy_verdict", "fail"),
+    ],
+)
+def test_bridge_requires_consistent_typed_verification_even_when_rejection_allowed(
+    tmp_path, bridge, field, value
+):
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    evaluation = {
+        "metric": "exact_match",
+        "verdict": "pass",
+        "baseline": {"mean_score": 0.8},
+        "subject": {"mean_score": 0.9},
+        "comparison": {"value": 10.0},
+    }
+    (reports / "evaluation.report.json").write_text(json.dumps(evaluation))
+    verdict = {
+        "policy_verdict": "pass",
+        "ok": True,
+        "integrity_ok": True,
+        "verification_status": 0,
+    }
+    verdict[field] = value
+    receipt = tmp_path / "receipt.json"
+    receipt.write_text(json.dumps({"statement": {"verdict": verdict}}))
+    report = tmp_path / "report.html"
+    report.touch()
+    with pytest.raises(bridge.BridgeError, match="coherent result"):
+        bridge.validate_completed_outputs(
+            tmp_path, receipt, report, require_policy_pass=False
+        )

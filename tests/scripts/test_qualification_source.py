@@ -269,6 +269,14 @@ def test_authenticate_and_create_reject_identity_and_archive_failures(
         "run",
         lambda *_args, **_kwargs: SimpleNamespace(returncode=1),
     )
+    bundle.write_bytes(_tar_payload(comment=commit, member=tarfile.TarInfo("file")))
+    with pytest.raises(SystemExit, match="could not be archived for authentication"):
+        qualification_source.authenticate_bundle(
+            repository=repository,
+            commit=commit,
+            bundle=bundle,
+            bundle_sha256=qualification_source._sha256(bundle),
+        )
     with pytest.raises(SystemExit, match="archive creation failed"):
         qualification_source._create(repository, commit, tmp_path / "created.tar")
 

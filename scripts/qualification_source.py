@@ -63,6 +63,27 @@ def _commit_identity(repository: Path, reference: str) -> str:
     return commit
 
 
+def _git_archive(repository: Path, commit: str, output: Path) -> bool:
+    completed = subprocess.run(
+        [
+            _git(),
+            "--no-replace-objects",
+            "-C",
+            str(repository),
+            "archive",
+            "--format=tar",
+            f"--output={output}",
+            commit,
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env=_git_environment(),
+    )
+    return completed.returncode == 0
+
+
 def _sha256(path: Path) -> str:
     with path.open("rb") as handle:
         return "sha256:" + hashlib.file_digest(handle, "sha256").hexdigest()
@@ -154,24 +175,7 @@ def authenticate_bundle(
 
     with tempfile.TemporaryDirectory(prefix="invarlock-source-verify-") as temporary:
         expected = Path(temporary) / "expected.tar"
-        completed = subprocess.run(
-            [
-                _git(),
-                "--no-replace-objects",
-                "-C",
-                str(repository),
-                "archive",
-                "--format=tar",
-                f"--output={expected}",
-                commit,
-            ],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=120,
-            env=_git_environment(),
-        )
-        if completed.returncode != 0:
+        if not _git_archive(repository, commit, expected):
             raise SystemExit("source commit could not be archived for authentication")
         expected_payload = _regular_file_bytes(expected)
     if payload != expected_payload:
@@ -203,24 +207,7 @@ def _create(repository: Path, reference: str, output: Path) -> dict[str, object]
     os.close(descriptor)
     temporary = Path(temporary_name)
     try:
-        completed = subprocess.run(
-            [
-                _git(),
-                "--no-replace-objects",
-                "-C",
-                str(repository),
-                "archive",
-                "--format=tar",
-                f"--output={temporary}",
-                commit,
-            ],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=120,
-            env=_git_environment(),
-        )
-        if completed.returncode != 0:
+        if not _git_archive(repository, commit, temporary):
             raise SystemExit("Git source archive creation failed")
         with tarfile.open(temporary, mode="r:") as archive:
             if (archive.pax_headers or {}).get("comment") != commit:

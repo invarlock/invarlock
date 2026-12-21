@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
+import os
 import shlex
 import subprocess
 import sys
@@ -29,6 +30,19 @@ def _launcher_module() -> ModuleType:
     )
 
 
+def test_worker_module_resolves_siblings_without_the_checkout_on_pythonpath() -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "evaluator_transaction.cli", "worker", "--help"],
+        cwd=ROOT / "examples/integrations",
+        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "--role" in result.stdout
+
+
 @pytest.mark.parametrize("evaluator", ["inspect-ai", "openai-evals"])
 def test_evaluator_transaction_worker_images_include_flat_script_dependencies(
     evaluator: str,
@@ -38,6 +52,7 @@ def test_evaluator_transaction_worker_images_include_flat_script_dependencies(
     )
 
     for helper in (
+        "bounded_command.py",
         "trust_material.py",
         "local_registry.py",
         "launch.py",
@@ -372,7 +387,6 @@ def test_launcher_returns_the_verified_child_image_id(
             )
         return ""
 
-    monkeypatch.setattr(launcher, "run", fake_run)
     result = launcher._build_image(
         "inspect-ai",
         launcher.REPOSITORY,
@@ -380,6 +394,7 @@ def test_launcher_returns_the_verified_child_image_id(
         "docker",
         builder_signing_key=launcher.ed25519.Ed25519PrivateKey.generate(),
         cleanup_tags=[],
+        runner=fake_run,
     )
 
     build = next(command for command in calls if command[:2] == ["docker", "build"])
@@ -636,7 +651,14 @@ def test_evaluator_transaction_launcher_entrypoint_covers_success_and_cleanup_pa
     )
     result = launcher.main(
         "inspect-ai",
-        ["--container-engine", "podman", "--allow-policy-fail", *args],
+        [
+            "--container-engine",
+            "podman",
+            "--corpus-profile",
+            "deployment",
+            "--allow-policy-fail",
+            *args,
+        ],
     )
     assert result == 0
     assert cleanup == [[launcher.OwnedImageTag("owned-tag", "sha256:" + "a" * 64)]]
@@ -646,12 +668,16 @@ def test_evaluator_transaction_launcher_entrypoint_covers_success_and_cleanup_pa
         for command in commands
         if "examples.integrations.evaluator_transaction.cli" in " ".join(command)
     )
+    assert completion[completion.index("--device") + 1] == "cuda"
+    assert completion[completion.index("--evaluator") + 1] == "inspect-ai"
+    assert completion[completion.index("--runtime-image") + 1] == "sha256:" + "a" * 64
+    assert "--builder-signing-key" not in completion
     assert "--allow-policy-fail" in completion
     assert "Complete integration workspace" in capsys.readouterr().out
 
 
 def test_evaluator_transaction_launcher_reports_build_and_cleanup_failures(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     launcher = _launcher_module()
     common = _launcher_args(tmp_path, tmp_path / "workspace")
@@ -690,6 +716,11 @@ def test_evaluator_transaction_launcher_reports_build_and_cleanup_failures(
     )
     cleanup_args = _launcher_args(tmp_path, workspace)
     assert launcher.main("inspect-ai", cleanup_args) == 2
+    captured = capsys.readouterr()
+    assert "build failed" in captured.err
+    assert "cleanup failed" in captured.err
+    assert "Complete integration workspace" not in captured.out
+    assert "done" not in captured.out
 
 
 def test_evaluator_transaction_launcher_command_and_inspection_helpers_fail_closed(
@@ -718,7 +749,7 @@ def test_evaluator_transaction_launcher_command_and_inspection_helpers_fail_clos
 
     monkeypatch.setattr(launcher, "run", lambda *_args, **_kwargs: "not-json")
     with pytest.raises(RuntimeError, match="not JSON"):
-        launcher._image_layers("docker", "image", tmp_path)
+        launcher.inspect_image_layers(launcher.run, "docker", "image", tmp_path)
     monkeypatch.setattr(launcher, "run", lambda *_args, **_kwargs: "{}")
     with pytest.raises(RuntimeError, match="inspection is invalid"):
-        launcher._image_layers("docker", "image", tmp_path)
+        launcher.inspect_image_layers(launcher.run, "docker", "image", tmp_path)

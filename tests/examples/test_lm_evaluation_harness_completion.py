@@ -417,6 +417,14 @@ def test_complete_replays_real_import_transaction(
         tmp_path / "transaction", prepared, image, **kwargs
     )
 
+    trust = json.loads((tmp_path / "trust-root/trusted-inputs.json").read_bytes())
+    assert (
+        trust["verifier"]["identity"]
+        == "invarlock-example/lm-evaluation-harness-verifier"
+    )
+    assert (tmp_path / "trust-root/verifier.pem").read_bytes() == (
+        tmp_path / "verifier.pem"
+    ).read_bytes()
     assert evidence.is_dir()
     statement = json.loads(receipt.read_text(encoding="utf-8"))["statement"]
     assert statement["verdict"]["ok"] is True
