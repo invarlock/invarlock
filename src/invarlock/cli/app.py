@@ -9,9 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import typer
 from rich.console import Console
-from rich.markdown import Markdown
 
-from invarlock.cli.evaluation_output import print_evaluation
 from invarlock.cli.guidance import (
     LOCAL_EXAMPLE,
     CoreCommandGroup,
@@ -675,6 +673,8 @@ def _run_evaluation(
     if json_out:
         _echo_json(result.as_json())
     else:
+        from invarlock.cli.evaluation_output import print_evaluation
+
         print_evaluation(console, outcome, preflight=options.preflight)
     if (
         options.preflight
@@ -844,10 +844,6 @@ def verify(
         CapturedReportError,
         is_captured_manifest,
     )
-    from invarlock.cli.verification_output import (
-        print_verification,
-        print_verification_error,
-    )
     from invarlock.cli.verification_summary import append_job_summary
     from invarlock.cli.verification_workflow import (
         VerificationOptions,
@@ -907,6 +903,8 @@ def verify(
         if json_out:
             _echo_json(exc.as_json())
         else:
+            from invarlock.cli.verification_output import print_verification_error
+
             print_verification_error(
                 console,
                 exc,
@@ -919,6 +917,8 @@ def verify(
     if json_out:
         _echo_json(result.as_json())
     else:
+        from invarlock.cli.verification_output import print_verification
+
         print_verification(console, result)
 
 
@@ -1145,6 +1145,8 @@ def report(
         _echo_json(result.as_json())
     else:
         if explain or case_id or result._terminal_view is None:
+            from rich.markdown import Markdown
+
             console.print(Markdown(result.text))
         else:
             from invarlock.cli.report_summary import print_summary

@@ -37,7 +37,7 @@ def _options(name: str) -> set[str]:
     }
 
 
-def test_help_and_version_skip_scoring_imports() -> None:
+def test_help_and_version_skip_comparison_and_output_modules() -> None:
     # The test process already has comparison modules loaded by other tests.
     script = """
 import sys
@@ -54,6 +54,7 @@ print(*sys.modules, file=sys.stderr)
         )
         assert result.stdout
         imported = set(result.stderr.split())
+        assert "invarlock.cli.evaluation_output" not in imported
         assert "invarlock.core.scoring" not in imported
         assert "invarlock.evaluation_comparison.capacity" not in imported
 
