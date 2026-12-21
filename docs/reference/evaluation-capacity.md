@@ -60,6 +60,16 @@ incomplete and says nothing about policy or integrity. Retry with an allowance
 the host can support. Raising one caller's limit leaves the other caller's
 limit and signed policy unchanged. SDK `None` removes only the local work limit.
 
+### Resampling large comparisons
+
+When a scalar metric has at least 4,096 pairs with varying score differences,
+InvarLock can use NumPy to select bootstrap samples if it is already installed.
+The standard installation uses Python and needs no extra configuration.
+Both paths use the same sequence of draws, reject the same out-of-range
+values and sum each sample in the same order. The interval, the 2,048
+replicates and the planned work limit stay the same. Each slice is handled
+independently.
+
 ## Memory use and oversized inputs
 
 These limits cover serialized bytes and planned work. Peak process memory

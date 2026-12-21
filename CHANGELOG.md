@@ -81,6 +81,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   masks that have no matching tensor in the loaded model. GGUF requests
   require CPU thread count and both prompt batch sizes.
 
+- Large paired comparisons use NumPy for scalar resampling when available.
+  The default installation still computes the same intervals with Python.
+  Captured record validation checks keys and field values together.
+
 - Four public examples now use signed imports of recorded observations.
   Each import has a new request, signature and receipt. The model outputs
   and policy results are unchanged.
