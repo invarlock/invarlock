@@ -33,6 +33,7 @@ SHARING_NOTICE = (
     "Share it only with authorized recipients."
 )
 CONTEXT_FORMAT_V2 = "invarlock/client-review-context-v2"
+_PACKAGE_FORMAT = "invarlock/client-review-package-v1"
 CONTEXT_LIMIT = 64 * 1024
 RECEIPT_LIMIT = 8 * 1024**2
 _PAGES = (
@@ -396,6 +397,60 @@ def _write_pages(
     )
 
 
+def _render_package(
+    root: Path,
+    view: ReportView,
+    context: dict[str, Any],
+    *,
+    kind: str,
+    digest: str,
+    snapshot: dict[str, Any] | None,
+    receipt_state: ReceiptState,
+    include_scored_answers: bool,
+) -> str:
+    """Bind presentation inputs, render the staged files and inventory their bytes."""
+    from invarlock.report_provenance import identity, renderer_identity, write_archive
+
+    verification: str = snapshot["state"] if snapshot else "not_performed"
+    sources = renderer_identity()
+    renderer_digest = identity(sources)
+    snapshot_digest = identity(
+        {
+            "renderer": renderer_digest,
+            "evidence": digest,
+            "context": file_hash(root / "review-context.json"),
+            "verification": snapshot,
+            "configuration": {
+                "delivery": "extracted-package",
+                "format": "client-review-v2",
+                "include_scored_answers": include_scored_answers,
+            },
+        }
+    )
+    technical = _technical_report(view, context, digest, snapshot, snapshot_digest)
+    _write_pages(root, technical, context, kind, receipt_state)
+    files = file_inventory(root)
+    _json(
+        root / "package-manifest.json",
+        {
+            "format": _PACKAGE_FORMAT,
+            "generator_version": __version__,
+            "generator_source_sha256": renderer_digest,
+            "renderer_sources": sources,
+            "snapshot_sha256": snapshot_digest,
+            "reproducibility": "HTML, Markdown and ZIP are deterministic for identical source, context, evidence and verification snapshot. A new receipt check includes a new local check time. PDF bytes may differ by browser and metadata; delivery records exact file hashes.",
+            "evidence_kind": kind,
+            "evidence_statement_sha256": digest,
+            "recipient_verification": verification,
+            "historical_receipt": receipt_state,
+            "inventory_scope": "All delivered files except this inventory and handoff.zip; unsigned identity record, not acceptance.",
+            "files": files,
+        },
+    )
+    write_archive(root, root / "handoff.zip", [*files, "package-manifest.json"])
+    return verification
+
+
 def build_client_review(
     evidence: Path,
     *,
@@ -414,8 +469,6 @@ def build_client_review(
     With independent expectations, the existing family-specific contract checks
     the receipt and binds a snapshot; current authorization is not established.
     """
-    from invarlock.report_provenance import identity, renderer_identity, write_archive
-
     evidence, output = Path(evidence).absolute(), Path(output).absolute()
     try:
         validate_report_destinations({"package": output}, evidence=evidence)
@@ -461,47 +514,15 @@ def build_client_review(
                     receipt_state = "authenticated_snapshot"
                 (root / "review-context.json").write_bytes(raw_context)
                 _json(root / "original-file-hashes.json", original_hashes)
-                sources = renderer_identity()
-                renderer_digest = identity(sources)
-                snapshot_digest = identity(
-                    {
-                        "renderer": renderer_digest,
-                        "evidence": digest,
-                        "context": file_hash(root / "review-context.json"),
-                        "verification": snapshot,
-                        "configuration": {
-                            "delivery": "extracted-package",
-                            "format": "client-review-v2",
-                            "include_scored_answers": include_scored_answers,
-                        },
-                    }
-                )
-                technical = _technical_report(
-                    view, context, digest, snapshot, snapshot_digest
-                )
-                _write_pages(root, technical, context, kind, receipt_state)
-                files = file_inventory(root)
-                _json(
-                    root / "package-manifest.json",
-                    {
-                        "format": "invarlock/client-review-package-v1",
-                        "generator_version": __version__,
-                        "generator_source_sha256": renderer_digest,
-                        "renderer_sources": sources,
-                        "snapshot_sha256": snapshot_digest,
-                        "reproducibility": "HTML, Markdown and ZIP are deterministic for identical source, context, evidence and verification snapshot. A new receipt check includes a new local check time. PDF bytes may differ by browser and metadata; delivery records exact file hashes.",
-                        "evidence_kind": kind,
-                        "evidence_statement_sha256": digest,
-                        "recipient_verification": snapshot["state"]
-                        if snapshot
-                        else "not_performed",
-                        "historical_receipt": receipt_state,
-                        "inventory_scope": "All delivered files except this inventory and handoff.zip; unsigned identity record, not acceptance.",
-                        "files": files,
-                    },
-                )
-                write_archive(
-                    root, root / "handoff.zip", [*files, "package-manifest.json"]
+                verification = _render_package(
+                    root,
+                    view,
+                    context,
+                    kind=kind,
+                    digest=digest,
+                    snapshot=snapshot,
+                    receipt_state=receipt_state,
+                    include_scored_answers=include_scored_answers,
                 )
                 # Validate copied originals after rendering; hashes do not authorize a signer.
                 delivered_evidence = {
@@ -518,16 +539,14 @@ def build_client_review(
             stage.publish()
             stage.require_published_binding()
         return {
-            "format_version": "invarlock/client-review-package-v1",
+            "format_version": _PACKAGE_FORMAT,
             "ok": True,
             "kind": kind,
             "output": str(output),
             "brief": str(output / "brief.html"),
             "archive": str(output / "handoff.zip"),
             "evidence_statement_sha256": digest,
-            "recipient_verification": snapshot["state"]
-            if snapshot
-            else "not_performed",
+            "recipient_verification": verification,
         }
     except (OSError, ValueError, RuntimeError, TypeError) as exc:
         raise ClientReviewError(str(exc)) from exc
