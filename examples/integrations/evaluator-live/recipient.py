@@ -305,6 +305,74 @@ def key(path):
     return public_key_fingerprint(private.public_key())
 
 
+def _capture_source(protocol, role, evaluator, version, route, native, originals):
+    run_id = (
+        native["run_name"] if evaluator == "langfuse" else f"live-{evaluator}-{role}"
+    )
+    source = {
+        "path": f"{role}.json",
+        "adapter": "evaluator-json" if route == "envelope" else "evaluator-native-json",
+        "source": {"name": evaluator, "version": version},
+        "run_id": run_id,
+        "artifact_digest": protocol["models"][role]["artifact_digest"],
+    }
+    if "http_services" in protocol:
+        service_identity = common.decode(originals["capture.json"])["service_identity"]
+        source.update(artifact_digest=None, service_identity=service_identity)
+    if bindings.projection(evaluator):
+        source["input_projection"] = bindings.projection(evaluator)
+    return source
+
+
+def _retained_metadata(result, bound):
+    """Use worker observations for outcomes and replay, SDK bindings for projections."""
+    metadata = {
+        "invarlock_model_execution": result["metadata"]["invarlock_model_execution"],
+        "invarlock_task_outcome": {
+            "output": result["output"],
+            "error": result.get("error"),
+        },
+    }
+    for name, owner in (
+        ("invarlock_capture_binding", bound),
+        ("invarlock_transport_replay", result),
+        ("invarlock_serialization_binding", bound),
+    ):
+        if name in owner["metadata"]:
+            metadata[name] = owner["metadata"][name]
+    return metadata
+
+
+def _check_normalized_run(run, results, cases, evaluator, version, service_identity):
+    indexed = {row["id"]: row for row in run["records"]}
+    if len(indexed) != len(run["records"]) or set(indexed) != set(results):
+        raise ValueError(
+            "normalized capture differs from the complete planned schedule"
+        )
+    for case in cases:
+        row, result = indexed[case["id"]], results[case["id"]]
+        bound = bindings.check_record(
+            row,
+            result,
+            case,
+            evaluator,
+            version,
+            cases=cases,
+            service_identity=service_identity,
+        )
+        if any(
+            not contains(row, name, value) for name, value in case["metadata"].items()
+        ):
+            raise ValueError("native export omitted or changed frozen case metadata")
+        retained_metadata = _retained_metadata(result, bound)
+        if any(
+            not contains(row, name, value) for name, value in retained_metadata.items()
+        ):
+            raise ValueError(
+                "native export omitted or changed original execution metadata"
+            )
+
+
 def prepare(
     protocol_path,
     protocol_sha256,
@@ -350,28 +418,9 @@ def prepare(
         for name, raw in originals.items():
             (retained / name).parent.mkdir(parents=True, exist_ok=True)
             (retained / name).write_bytes(raw)
-        run_id = (
-            native["run_name"]
-            if evaluator == "langfuse"
-            else f"live-{evaluator}-{role}"
+        source = _capture_source(
+            protocol, role, evaluator, version, route, native, originals
         )
-        source = {
-            "path": f"{role}.json",
-            "adapter": "evaluator-json"
-            if route == "envelope"
-            else "evaluator-native-json",
-            "source": {"name": evaluator, "version": version},
-            "run_id": run_id,
-            "artifact_digest": protocol["models"][role]["artifact_digest"],
-        }
-        service_identity = None
-        if "http_services" in protocol:
-            service_identity = common.decode(originals["capture.json"])[
-                "service_identity"
-            ]
-            source.update(artifact_digest=None, service_identity=service_identity)
-        if bindings.projection(evaluator):
-            source["input_projection"] = bindings.projection(evaluator)
         path = output / f"{role}.json"
         if route == "native-json":
             path.write_bytes(originals["native.json"])
@@ -395,57 +444,14 @@ def prepare(
                     if k not in ("path", "adapter", "source")
                 },
             )
-        indexed = {row["id"]: row for row in run["records"]}
-        if len(indexed) != len(run["records"]) or set(indexed) != set(results):
-            raise ValueError(
-                "normalized capture differs from the complete planned schedule"
-            )
-        for case in protocol["cases"]:
-            row, result = indexed[case["id"]], results[case["id"]]
-            bound = bindings.check_record(
-                row,
-                result,
-                case,
-                evaluator,
-                version,
-                cases=protocol["cases"],
-                service_identity=service_identity,
-            )
-            if any(
-                not contains(row, name, value)
-                for name, value in case["metadata"].items()
-            ):
-                raise ValueError(
-                    "native export omitted or changed frozen case metadata"
-                )
-            retained_metadata = {
-                "invarlock_model_execution": result["metadata"][
-                    "invarlock_model_execution"
-                ],
-                "invarlock_task_outcome": {
-                    "output": result["output"],
-                    "error": result.get("error"),
-                },
-            }
-            if "invarlock_capture_binding" in bound["metadata"]:
-                retained_metadata["invarlock_capture_binding"] = bound["metadata"][
-                    "invarlock_capture_binding"
-                ]
-            if "invarlock_transport_replay" in result["metadata"]:
-                retained_metadata["invarlock_transport_replay"] = result["metadata"][
-                    "invarlock_transport_replay"
-                ]
-            if "invarlock_serialization_binding" in bound["metadata"]:
-                retained_metadata["invarlock_serialization_binding"] = bound[
-                    "metadata"
-                ]["invarlock_serialization_binding"]
-            if any(
-                not contains(row, name, value)
-                for name, value in retained_metadata.items()
-            ):
-                raise ValueError(
-                    "native export omitted or changed original execution metadata"
-                )
+        _check_normalized_run(
+            run,
+            results,
+            protocol["cases"],
+            evaluator,
+            version,
+            source.get("service_identity"),
+        )
         runs.append(run)
         sources.append(source)
     for scorer in SCORERS:
