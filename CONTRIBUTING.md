@@ -167,8 +167,10 @@ Provider tests should cover:
 ## Tests and quality
 
 Use pytest for behavior and adversarial tests, Ruff for lint and formatting,
-mypy for the typed public surface, MkDocs plus markdownlint/cspell for docs, and
-actionlint for workflows. Avoid repository-specific meta-frameworks when an
+mypy for the Python package, MkDocs plus markdownlint/cspell for docs, and
+actionlint for workflows. Annotate function parameters and return types
+throughout `src/invarlock`, including private helpers. Run `make typecheck` to
+check the package. Avoid repository-specific meta-frameworks when an
 established tool expresses the same check.
 
 Useful targets:
