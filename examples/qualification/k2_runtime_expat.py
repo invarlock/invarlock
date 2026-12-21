@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -279,10 +280,173 @@ def check_abi(source, library, output, *, wide):
     execute([str(output)])
 
 
+def _cmake_options(source, build, *, wide, shared):
+    return [
+        "cmake",
+        "-S",
+        str(source),
+        "-B",
+        str(build),
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_C_FLAGS_RELEASE=-O2 -DNDEBUG -fstack-protector-strong -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3",
+        "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,relro,-z,now",
+        "-DCMAKE_INSTALL_PREFIX=/usr",
+        "-DCMAKE_INSTALL_LIBDIR=lib/x86_64-linux-gnu",
+        "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+        "-DEXPAT_BUILD_TOOLS=OFF",
+        "-DEXPAT_BUILD_EXAMPLES=OFF",
+        "-DEXPAT_BUILD_DOCS=OFF",
+        "-DEXPAT_BUILD_PKGCONFIG=ON",
+        "-DEXPAT_SYMBOL_VERSIONING=OFF",
+        "-DEXPAT_DTD=ON",
+        "-DEXPAT_GE=ON",
+        "-DEXPAT_NS=ON",
+        "-DEXPAT_CHAR_TYPE=" + ("ushort" if wide else "char"),
+        "-DEXPAT_SHARED_LIBS=" + ("ON" if shared else "OFF"),
+        "-DEXPAT_BUILD_TESTS=" + ("OFF" if wide else "ON"),
+    ]
+
+
+def _build_libraries(source, work, output, env):
+    stages = {}
+    old_symbols = {
+        stem: symbols(Path("/") / LIBDIR / (stem + ".so.1"))
+        for stem in ("libexpat", "libexpatw")
+    }
+    for wide in (False, True):
+        stem = "libexpatw" if wide else "libexpat"
+        for shared in (True, False):
+            name = stem + ("-shared" if shared else "-static")
+            build, stage = work / name, work / (name + "-stage")
+            options = _cmake_options(source, build, wide=wide, shared=shared)
+            log = output / (name + ".log")
+            execute(options, env=env, log=log)
+            execute(
+                ["cmake", "--build", str(build), "--parallel", "2"],
+                env=env,
+                timeout=900,
+                log=log,
+            )
+            if not wide:
+                execute(
+                    ["ctest", "--test-dir", str(build), "--output-on-failure"],
+                    env=env,
+                    timeout=900,
+                    log=log,
+                )
+            execute(
+                ["cmake", "--install", str(build)],
+                env={**env, "DESTDIR": str(stage)},
+                log=log,
+            )
+            library = stage / LIBDIR / (stem + (".so.1.12.4" if shared else ".a"))
+            check_abi(source, library, work / (name + "-abi"), wide=wide)
+            if shared:
+                dynamic = execute(["readelf", "--dynamic", str(library)]).decode()
+                if f"[{stem}.so.1]" not in dynamic or not old_symbols[stem] <= symbols(
+                    library
+                ):
+                    raise ValueError(
+                        "Expat shared library ABI or exported symbols differ"
+                    )
+            stages[name] = stage
+    return stages
+
+
+def _stage_packages(stages, work, runtime, development):
+    # Preserve the narrow CMake/pkg-config export, public headers, and both
+    # library widths; wide exports cannot overwrite the narrow target metadata.
+    shutil.copytree(
+        stages["libexpat-shared"] / "usr", development / "usr", symlinks=True
+    )
+    # The minimal base excludes ordinary /usr/share/doc payloads. Retain the
+    # explicitly owned copyright files below, rather than recording filtered
+    # upstream AUTHORS/README files as installed package content.
+    docs = development / "usr/share/doc"
+    if docs.exists():
+        shutil.rmtree(docs)
+    for stem in ("libexpat", "libexpatw"):
+        shared = stages[stem + "-shared"] / LIBDIR
+        (runtime / LIBDIR).mkdir(parents=True, exist_ok=True)
+        (development / LIBDIR).mkdir(parents=True, exist_ok=True)
+        for suffix in (".so.1.12.4", ".so.1"):
+            target = runtime / LIBDIR / (stem + suffix)
+            shutil.copy2(shared / (stem + suffix), target, follow_symlinks=False)
+            copied = development / LIBDIR / (stem + suffix)
+            if copied.exists() or copied.is_symlink():
+                copied.unlink()
+        link = development / LIBDIR / (stem + ".so")
+        if not link.is_symlink():
+            link.symlink_to(stem + ".so.1")
+        shutil.copy2(
+            stages[stem + "-static"] / LIBDIR / (stem + ".a"),
+            development / LIBDIR / (stem + ".a"),
+        )
+    config = development / "usr/include/x86_64-linux-gnu/expat_config.h"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(work / "libexpat-shared/expat_config.h", config)
+
+
+def _runtime_dependencies(work, runtime):
+    # Ask Debian tooling for the real ELF dependency floor of both libraries.
+    (work / "debian").mkdir()
+    (work / "debian/control").write_text(
+        "Source: expat\nSection: libs\nPriority: optional\nMaintainer: InvarLock maintainers\nStandards-Version: 4.6.2\n\nPackage: libexpat1\nArchitecture: amd64\nDescription: Locally built Expat\n"
+    )
+    dependencies = (
+        execute(
+            [
+                "dpkg-shlibdeps",
+                "-O",
+                *[
+                    "-e" + str(runtime / LIBDIR / (stem + ".so.1.12.4"))
+                    for stem in ("libexpat", "libexpatw")
+                ],
+            ],
+            cwd=work,
+        )
+        .decode()
+        .strip()
+    )
+    if not dependencies.startswith("shlibs:Depends=") or "\n" in dependencies:
+        raise ValueError("Expat ELF dependency metadata is ambiguous")
+    return dependencies.removeprefix("shlibs:Depends=")
+
+
+def _build_packages(source, work, runtime, development, output, env):
+    dependencies = _runtime_dependencies(work, runtime)
+    for name, tree in zip(PACKAGES, (runtime, development), strict=True):
+        control = tree / "DEBIAN"
+        control.mkdir()
+        depends = (
+            dependencies if name == "libexpat1" else f"libexpat1 (= {PACKAGE_VERSION})"
+        )
+        (control / "control").write_text(
+            f"Package: {name}\nSource: expat ({PACKAGE_VERSION})\nVersion: {PACKAGE_VERSION}\nArchitecture: amd64\nMulti-Arch: same\nMaintainer: InvarLock maintainers\nDepends: {depends}\nDescription: Locally built whole-release Expat {VERSION}\n"
+        )
+        if name == "libexpat1":
+            (control / "shlibs").write_text(
+                "\n".join(
+                    f"{stem} 1 libexpat1 (>= {PACKAGE_VERSION})"
+                    for stem in ("libexpat", "libexpatw")
+                )
+                + "\n"
+            )
+            (control / "triggers").write_text("activate-noawait ldconfig\n")
+        doc = tree / "usr/share/doc" / name
+        doc.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source / "COPYING", doc / "copyright")
+        artifact = output / f"{name}_{PACKAGE_VERSION}_amd64.deb"
+        execute(
+            ["dpkg-deb", "--root-owner-group", "--build", str(tree), str(artifact)],
+            env=env,
+        )
+        validate_package_identity(package_metadata(artifact), name)
+
+
 def build_install(bundle, output):
     import json
     import platform
-    import shutil
 
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise ValueError("Expat packages require Linux x86_64")
@@ -296,153 +460,9 @@ def build_install(bundle, output):
         source = unpack_source(payloads["expat-2.8.4.tar.xz"], work)
         (work / "abi.c").write_text(ABI_SOURCE)
         runtime, development = work / "libexpat1", work / "libexpat1-dev"
-        stages = {}
-        old_symbols = {
-            stem: symbols(Path("/") / LIBDIR / (stem + ".so.1"))
-            for stem in ("libexpat", "libexpatw")
-        }
-        for wide in (False, True):
-            stem = "libexpatw" if wide else "libexpat"
-            for shared in (True, False):
-                name = stem + ("-shared" if shared else "-static")
-                build, stage = work / name, work / (name + "-stage")
-                options = [
-                    "cmake",
-                    "-S",
-                    str(source),
-                    "-B",
-                    str(build),
-                    "-DCMAKE_BUILD_TYPE=Release",
-                    "-DCMAKE_C_FLAGS_RELEASE=-O2 -DNDEBUG -fstack-protector-strong -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3",
-                    "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,relro,-z,now",
-                    "-DCMAKE_INSTALL_PREFIX=/usr",
-                    "-DCMAKE_INSTALL_LIBDIR=lib/x86_64-linux-gnu",
-                    "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
-                    "-DEXPAT_BUILD_TOOLS=OFF",
-                    "-DEXPAT_BUILD_EXAMPLES=OFF",
-                    "-DEXPAT_BUILD_DOCS=OFF",
-                    "-DEXPAT_BUILD_PKGCONFIG=ON",
-                    "-DEXPAT_SYMBOL_VERSIONING=OFF",
-                    "-DEXPAT_DTD=ON",
-                    "-DEXPAT_GE=ON",
-                    "-DEXPAT_NS=ON",
-                    "-DEXPAT_CHAR_TYPE=" + ("ushort" if wide else "char"),
-                    "-DEXPAT_SHARED_LIBS=" + ("ON" if shared else "OFF"),
-                    "-DEXPAT_BUILD_TESTS=" + ("OFF" if wide else "ON"),
-                ]
-                log = output / (name + ".log")
-                execute(options, env=env, log=log)
-                execute(
-                    ["cmake", "--build", str(build), "--parallel", "2"],
-                    env=env,
-                    timeout=900,
-                    log=log,
-                )
-                if not wide:
-                    execute(
-                        ["ctest", "--test-dir", str(build), "--output-on-failure"],
-                        env=env,
-                        timeout=900,
-                        log=log,
-                    )
-                execute(
-                    ["cmake", "--install", str(build)],
-                    env={**env, "DESTDIR": str(stage)},
-                    log=log,
-                )
-                library = stage / LIBDIR / (stem + (".so.1.12.4" if shared else ".a"))
-                check_abi(source, library, work / (name + "-abi"), wide=wide)
-                if shared:
-                    dynamic = execute(["readelf", "--dynamic", str(library)]).decode()
-                    if f"[{stem}.so.1]" not in dynamic or not old_symbols[
-                        stem
-                    ] <= symbols(library):
-                        raise ValueError(
-                            "Expat shared library ABI or exported symbols differ"
-                        )
-                stages[name] = stage
-        # Preserve the narrow CMake/pkg-config export, public headers, and both
-        # library widths; wide exports cannot overwrite the narrow target metadata.
-        shutil.copytree(
-            stages["libexpat-shared"] / "usr", development / "usr", symlinks=True
-        )
-        # The minimal base excludes ordinary /usr/share/doc payloads. Retain the
-        # explicitly owned copyright files below, rather than recording filtered
-        # upstream AUTHORS/README files as installed package content.
-        docs = development / "usr/share/doc"
-        if docs.exists():
-            shutil.rmtree(docs)
-        for stem in ("libexpat", "libexpatw"):
-            shared = stages[stem + "-shared"] / LIBDIR
-            (runtime / LIBDIR).mkdir(parents=True, exist_ok=True)
-            (development / LIBDIR).mkdir(parents=True, exist_ok=True)
-            for suffix in (".so.1.12.4", ".so.1"):
-                target = runtime / LIBDIR / (stem + suffix)
-                shutil.copy2(shared / (stem + suffix), target, follow_symlinks=False)
-                copied = development / LIBDIR / (stem + suffix)
-                if copied.exists() or copied.is_symlink():
-                    copied.unlink()
-            link = development / LIBDIR / (stem + ".so")
-            if not link.is_symlink():
-                link.symlink_to(stem + ".so.1")
-            shutil.copy2(
-                stages[stem + "-static"] / LIBDIR / (stem + ".a"),
-                development / LIBDIR / (stem + ".a"),
-            )
-        config = development / "usr/include/x86_64-linux-gnu/expat_config.h"
-        config.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(work / "libexpat-shared/expat_config.h", config)
-        # Ask Debian tooling for the real ELF dependency floor of both libraries.
-        (work / "debian").mkdir()
-        (work / "debian/control").write_text(
-            "Source: expat\nSection: libs\nPriority: optional\nMaintainer: InvarLock maintainers\nStandards-Version: 4.6.2\n\nPackage: libexpat1\nArchitecture: amd64\nDescription: Locally built Expat\n"
-        )
-        dependencies = (
-            execute(
-                [
-                    "dpkg-shlibdeps",
-                    "-O",
-                    *[
-                        "-e" + str(runtime / LIBDIR / (stem + ".so.1.12.4"))
-                        for stem in ("libexpat", "libexpatw")
-                    ],
-                ],
-                cwd=work,
-            )
-            .decode()
-            .strip()
-        )
-        if not dependencies.startswith("shlibs:Depends=") or "\n" in dependencies:
-            raise ValueError("Expat ELF dependency metadata is ambiguous")
-        for name, tree in zip(PACKAGES, (runtime, development), strict=True):
-            control = tree / "DEBIAN"
-            control.mkdir()
-            depends = (
-                dependencies.removeprefix("shlibs:Depends=")
-                if name == "libexpat1"
-                else f"libexpat1 (= {PACKAGE_VERSION})"
-            )
-            (control / "control").write_text(
-                f"Package: {name}\nSource: expat ({PACKAGE_VERSION})\nVersion: {PACKAGE_VERSION}\nArchitecture: amd64\nMulti-Arch: same\nMaintainer: InvarLock maintainers\nDepends: {depends}\nDescription: Locally built whole-release Expat {VERSION}\n"
-            )
-            if name == "libexpat1":
-                (control / "shlibs").write_text(
-                    "\n".join(
-                        f"{stem} 1 libexpat1 (>= {PACKAGE_VERSION})"
-                        for stem in ("libexpat", "libexpatw")
-                    )
-                    + "\n"
-                )
-                (control / "triggers").write_text("activate-noawait ldconfig\n")
-            doc = tree / "usr/share/doc" / name
-            doc.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source / "COPYING", doc / "copyright")
-            artifact = output / f"{name}_{PACKAGE_VERSION}_amd64.deb"
-            execute(
-                ["dpkg-deb", "--root-owner-group", "--build", str(tree), str(artifact)],
-                env=env,
-            )
-            validate_package_identity(package_metadata(artifact), name)
+        stages = _build_libraries(source, work, output, env)
+        _stage_packages(stages, work, runtime, development)
+        _build_packages(source, work, runtime, development, output, env)
         expected_files = {**file_inventory(runtime), **file_inventory(development)}
         artifacts = {
             path.name: hashlib.sha256(read(path)).hexdigest()
