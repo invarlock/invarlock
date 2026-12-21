@@ -36,11 +36,27 @@ class EvaluationRecordsError(ValueError):
 
 def _fits_canonical_buffer(value: Any, remaining: int) -> bool:
     """Conservatively size a plain JSON subtree, stopping at the buffer bound."""
+    # A record can start directly on its entries. Count each key with its value.
     ancestors: set[int] = set()
-    stack: list[tuple[Iterator[Any], int | None]] = [(iter((value,)), None)]
-    while stack:
-        iterator, parent = stack[-1]
-        for item in iterator:
+    stack: list[tuple[Iterator[tuple[Any, Any]], bool, int]] = []
+    entries: Iterator[tuple[Any, Any]]
+    keyed = type(value) is dict
+    if keyed:
+        remaining -= 2 + len(value)
+        if remaining < len(value):
+            return False
+        ancestors.add(id(value))
+        entries = iter(value.items())
+    else:
+        entries = iter(((None, value),))
+    while True:
+        for key, item in entries:
+            if keyed:
+                if type(key) is not str:
+                    return False
+                remaining -= 6 * len(key) + 3
+                if remaining < 0:
+                    return False
             kind = type(item)
             if kind is str:
                 # Control characters require six bytes; other Unicode uses at most
@@ -65,13 +81,6 @@ def _fits_canonical_buffer(value: Any, remaining: int) -> bool:
                 identity = id(item)
                 if identity in ancestors:
                     return False
-                if kind is dict:
-                    for key in item:
-                        if type(key) is not str:
-                            return False
-                        remaining -= 6 * len(key) + 3
-                        if remaining < 0:
-                            return False
                 if (
                     kind is list
                     and count >= 16
@@ -84,20 +93,21 @@ def _fits_canonical_buffer(value: Any, remaining: int) -> bool:
                     bits = max(min(item).bit_length(), max(item).bit_length())
                     remaining -= count * ((bits * 30103) // 100000 + 2)
                 else:
-                    # Resume the parent iterator after the child is exhausted.
+                    # Resume this iterator after the child is exhausted.
                     ancestors.add(identity)
-                    children = item.values() if kind is dict else item
-                    stack.append((iter(children), identity))
+                    stack.append((entries, keyed, identity))
+                    keyed = kind is dict
+                    entries = iter(item.items()) if keyed else enumerate(item)
                     break
             else:
                 return False
             if remaining < 0:
                 return False
         else:
-            stack.pop()
-            if parent is not None:
-                ancestors.remove(parent)
-    return True
+            if not stack:
+                return True
+            entries, keyed, identity = stack.pop()
+            ancestors.remove(identity)
 
 
 def _canonical_chunks(value: Any) -> Iterator[bytes]:

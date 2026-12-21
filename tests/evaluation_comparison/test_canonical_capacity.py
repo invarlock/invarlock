@@ -1,6 +1,7 @@
 """Bound canonical byte checks without allocating a complete second artifact."""
 
 import hashlib
+import json
 import sys
 
 import pytest
@@ -94,6 +95,38 @@ def test_empty_containers_and_later_siblings_count_toward_the_buffer():
     encoded = canonical_json_bytes(value)
     assert not contracts._fits_canonical_buffer(value, len(encoded) - 2)
     assert contracts._fits_canonical_buffer(value, 65536)
+
+
+def test_mapping_keys_and_array_indices_resume_in_their_own_scope() -> None:
+    value = {"a": [{"b": "π"}, 1], "c": {"d": None}}
+    # Four one-character keys, four containers, and three scalar values.
+    bound = 4 * 9 + (4 + 4 + 3 + 3) + (8 + 1 + 4)
+    assert not contracts._fits_canonical_buffer(value, bound - 1)
+    assert contracts._fits_canonical_buffer(value, bound)
+    assert b"".join(contracts._canonical_chunks(value)) == canonical_json_bytes(value)
+
+
+def test_unusual_keys_after_nested_arrays_stay_with_the_standard_encoder() -> None:
+    class Key(str):
+        pass
+
+    for key in (Key("key"), 1, None):
+        value = {"a": [[{"x": 1}], {key: "value"}]}
+        assert not contracts._fits_canonical_buffer(value, 65536)
+        assert b"".join(contracts._canonical_chunks(value)) == canonical_json_bytes(
+            value
+        )
+
+
+@pytest.mark.parametrize("number", [float("nan"), float("inf"), float("-inf")])
+def test_nested_nonfinite_numbers_keep_streaming_diagnostics(number: float) -> None:
+    value = {"a": [{"score": number}]}
+    assert not contracts._fits_canonical_buffer(value, 65536)
+    with pytest.raises(ValueError) as expected:
+        list(json.JSONEncoder(allow_nan=False).iterencode(value))
+    with pytest.raises(EvaluationRecordsError) as caught:
+        contracts.digest(value)
+    assert str(caught.value) == f"value is not canonical JSON: {expected.value}"
 
 
 def test_shared_containers_are_not_mistaken_for_cycles():
