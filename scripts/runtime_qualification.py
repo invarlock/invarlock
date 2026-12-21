@@ -933,12 +933,9 @@ def _frozen_execution_context(
             ),
             python_identity=python_identity,
         )
-        probed = _successful_json(
-            _run(
-                [inputs.python, "-c", _CANDIDATE_PROBE],
-                context=context,
-                stage="candidate_probe",
-            ),
+        probed = _run_json(
+            [inputs.python, "-c", _CANDIDATE_PROBE],
+            context=context,
             stage="candidate_probe",
             expected_format="invarlock/qualification-candidate-probe-v1",
         )
@@ -1267,6 +1264,20 @@ def _run(
     return completed
 
 
+def _run_json(
+    command: list[str],
+    *,
+    context: ExecutionContext,
+    stage: str,
+    expected_format: str,
+) -> dict[str, object]:
+    return _successful_json(
+        _run(command, context=context, stage=stage),
+        stage=stage,
+        expected_format=expected_format,
+    )
+
+
 def _successful_json(
     completed: subprocess.CompletedProcess[str],
     *,
@@ -1526,21 +1537,18 @@ def _receipt_check(
     expected_verifier_fingerprint: object,
 ) -> str:
     helper = context.source_root / "scripts" / "qualification_receipt_check.py"
-    checked = _successful_json(
-        _run(
-            [
-                inputs.python,
-                str(helper),
-                "--receipt",
-                str(inputs.receipt),
-                "--evidence",
-                str(inputs.evidence),
-                "--trust-profile",
-                str(inputs.trust_profile),
-            ],
-            context=context,
-            stage="receipt_verification",
-        ),
+    checked = _run_json(
+        [
+            inputs.python,
+            str(helper),
+            "--receipt",
+            str(inputs.receipt),
+            "--evidence",
+            str(inputs.evidence),
+            "--trust-profile",
+            str(inputs.trust_profile),
+        ],
+        context=context,
         stage="receipt_verification",
         expected_format="invarlock/qualification-receipt-check-v1",
     )
@@ -1575,29 +1583,26 @@ def _canary_prerequisite(
             "canary_prerequisite", "signed canary inputs are incomplete"
         )
     helper = context.source_root / "scripts" / "qualification_receipt_check.py"
-    checked = _successful_json(
-        _run(
-            [
-                inputs.python,
-                str(helper),
-                "--receipt",
-                str(inputs.canary_receipt),
-                "--evidence",
-                str(inputs.canary_evidence),
-                "--trust-profile",
-                str(inputs.canary_trust_profile),
-                "--expected-runtime-image-digest",
-                inputs.runtime_image_digest,
-                "--expected-request",
-                str(inputs.request),
-                "--expected-request-root",
-                str(inputs.request_root),
-                "--expected-runtime-device",
-                inputs.runtime_device,
-            ],
-            context=context,
-            stage="canary_prerequisite",
-        ),
+    checked = _run_json(
+        [
+            inputs.python,
+            str(helper),
+            "--receipt",
+            str(inputs.canary_receipt),
+            "--evidence",
+            str(inputs.canary_evidence),
+            "--trust-profile",
+            str(inputs.canary_trust_profile),
+            "--expected-runtime-image-digest",
+            inputs.runtime_image_digest,
+            "--expected-request",
+            str(inputs.request),
+            "--expected-request-root",
+            str(inputs.request_root),
+            "--expected-runtime-device",
+            inputs.runtime_device,
+        ],
+        context=context,
         stage="canary_prerequisite",
         expected_format="invarlock/qualification-receipt-check-v1",
     )
@@ -1836,22 +1841,9 @@ def _verify_report_binding(
         )
 
 
-def _run_captured(
-    inputs: QualificationInputs,
-    *,
-    request_sha256: str,
-    context: ExecutionContext,
-) -> dict[str, object]:
-    assert inputs.summary is not None
-    _fresh_destination(inputs.summary, label="qualification summary")
-    if inputs.report is not None:
-        _fresh_destination(inputs.report, label="qualification report")
-    canary = (
-        None
-        if inputs.mode == "canary"
-        else _canary_prerequisite(inputs, context=context)
-    )
-    preflight_result, verification_inputs = _preflight(inputs, context=context)
+def _evaluate_pack(
+    inputs: QualificationInputs, *, context: ExecutionContext, request_sha256: str
+) -> str:
     _runtime_source_binding(inputs, context=context)
 
     completed_evaluation = _run(
@@ -1896,24 +1888,30 @@ def _run_captured(
         raise QualificationError(
             "evaluation_binding", "captured request changed during qualification"
         )
+    return pack_digest
 
-    verified = _successful_json(
-        _run(
-            [
-                inputs.python,
-                "-m",
-                "invarlock",
-                "verify",
-                str(inputs.evidence),
-                "--trust-profile",
-                str(inputs.trust_profile),
-                "--receipt",
-                str(inputs.receipt),
-                "--json",
-            ],
-            context=context,
-            stage="verification",
-        ),
+
+def _verify_pack(
+    inputs: QualificationInputs,
+    *,
+    context: ExecutionContext,
+    pack_digest: str,
+    verification_inputs: dict[str, object],
+) -> str:
+    verified = _run_json(
+        [
+            inputs.python,
+            "-m",
+            "invarlock",
+            "verify",
+            str(inputs.evidence),
+            "--trust-profile",
+            str(inputs.trust_profile),
+            "--receipt",
+            str(inputs.receipt),
+            "--json",
+        ],
+        context=context,
         stage="verification",
         expected_format="invarlock/evidence-pack-verify-v1",
     )
@@ -1928,43 +1926,74 @@ def _run_captured(
             "verification did not bind the pack published by evaluation",
         )
     _verify_binding_unit(verified, expected=verification_inputs, receipt=inputs.receipt)
-    receipt_digest = _receipt_check(
+    return _receipt_check(
         inputs,
         context=context,
         expected_pack_digest=pack_digest,
         expected_verifier_fingerprint=verification_inputs["verifier_fingerprint"],
     )
 
+
+def _render_report(
+    inputs: QualificationInputs, *, context: ExecutionContext, pack_digest: str
+) -> dict[str, object]:
+    assert inputs.report is not None
+    rendered = _run_json(
+        [
+            inputs.python,
+            "-m",
+            "invarlock",
+            "report",
+            str(inputs.evidence),
+            "--html",
+            str(inputs.report),
+            "--explain",
+            "--json",
+        ],
+        context=context,
+        stage="report",
+        expected_format="invarlock/evidence-report-v2",
+    )
+    _verify_report_binding(rendered, pack_digest=pack_digest, report=inputs.report)
+    return {
+        "pack_manifest_digest": pack_digest,
+        "sha256": _sha256_bytes(
+            _read_regular_bytes(
+                inputs.report, label="qualification report", stage="report"
+            )
+        ),
+    }
+
+
+def _run_captured(
+    inputs: QualificationInputs,
+    *,
+    request_sha256: str,
+    context: ExecutionContext,
+) -> dict[str, object]:
+    assert inputs.summary is not None
+    _fresh_destination(inputs.summary, label="qualification summary")
+    if inputs.report is not None:
+        _fresh_destination(inputs.report, label="qualification report")
+    canary = (
+        None
+        if inputs.mode == "canary"
+        else _canary_prerequisite(inputs, context=context)
+    )
+    preflight_result, verification_inputs = _preflight(inputs, context=context)
+    pack_digest = _evaluate_pack(inputs, context=context, request_sha256=request_sha256)
+    receipt_digest = _verify_pack(
+        inputs,
+        context=context,
+        pack_digest=pack_digest,
+        verification_inputs=verification_inputs,
+    )
+
     report_identity: dict[str, object] | None = None
     if inputs.report is not None:
-        rendered = _successful_json(
-            _run(
-                [
-                    inputs.python,
-                    "-m",
-                    "invarlock",
-                    "report",
-                    str(inputs.evidence),
-                    "--html",
-                    str(inputs.report),
-                    "--explain",
-                    "--json",
-                ],
-                context=context,
-                stage="report",
-            ),
-            stage="report",
-            expected_format="invarlock/evidence-report-v2",
+        report_identity = _render_report(
+            inputs, context=context, pack_digest=pack_digest
         )
-        _verify_report_binding(rendered, pack_digest=pack_digest, report=inputs.report)
-        report_identity = {
-            "pack_manifest_digest": pack_digest,
-            "sha256": _sha256_bytes(
-                _read_regular_bytes(
-                    inputs.report, label="qualification report", stage="report"
-                )
-            ),
-        }
         repeated_receipt_digest = _receipt_check(
             inputs,
             context=context,
