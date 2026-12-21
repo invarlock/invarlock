@@ -193,6 +193,15 @@ def test_report_is_private_on_creation_and_replacement(surface, existing) -> Non
     assert json.loads(surface.report.read_text())["status"] == "accepted_exception"
 
 
+_DIST_INFO_MUTATIONS = {
+    "metadata": ("METADATA", b"Name: accelerate\nName: evil\nVersion: 1.14.0\n"),
+    "record": ("RECORD", b"wrong,,\n"),
+    "installer": ("INSTALLER", b"unknown\n"),
+    "requested": ("REQUESTED", b"unexpected"),
+    "direct-url": ("direct_url.json", b'{"dir_info":{"editable":true}}'),
+}
+
+
 @pytest.mark.parametrize(
     "mutation",
     [
@@ -206,11 +215,7 @@ def test_report_is_private_on_creation_and_replacement(surface, existing) -> Non
         "duplicate",
         "egg-info",
         "alternate-module",
-        "metadata",
-        "record",
-        "installer",
-        "requested",
-        "direct-url",
+        *_DIST_INFO_MUTATIONS,
         "missing-distribution",
         "extra-distribution",
         "wrong-version",
@@ -256,18 +261,9 @@ def test_binding_mutations_block_before_scanner(surface, mutation, tmp_path) -> 
         (surface.root / "accelerate.egg-info").mkdir()
     elif mutation == "alternate-module":
         (surface.root / "accelerate.py").write_bytes(b"extra")
-    elif mutation == "metadata":
-        (metadata / "METADATA").write_bytes(
-            b"Name: accelerate\nName: evil\nVersion: 1.14.0\n"
-        )
-    elif mutation == "record":
-        (metadata / "RECORD").write_bytes(b"wrong,,\n")
-    elif mutation == "installer":
-        (metadata / "INSTALLER").write_bytes(b"unknown\n")
-    elif mutation == "requested":
-        (metadata / "REQUESTED").write_bytes(b"unexpected")
-    elif mutation == "direct-url":
-        (metadata / "direct_url.json").write_text('{"dir_info":{"editable":true}}')
+    elif mutation in _DIST_INFO_MUTATIONS:
+        filename, contents = _DIST_INFO_MUTATIONS[mutation]
+        (metadata / filename).write_bytes(contents)
     elif mutation == "missing-distribution":
         shutil.rmtree(surface.root / "pip-26.2.dist-info")
     elif mutation == "extra-distribution":
