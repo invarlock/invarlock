@@ -241,6 +241,65 @@ class ImmutableFileSnapshot:
                 self.cleanup()
 
 
+def _snapshot_inventory(
+    pack_dir: Path,
+) -> tuple[list[tuple[Path, FileIdentity]], list[str]]:
+    """Check entry types and resource limits before creating any snapshot files."""
+    paths: list[tuple[Path, FileIdentity]] = []
+    errors: list[str] = []
+    total_bytes = 0
+    for entry_count, path in enumerate(pack_dir.rglob("*"), start=1):
+        if entry_count > MAX_PACK_SNAPSHOT_ENTRIES:
+            errors.append(
+                "evidence pack exceeds the "
+                f"{MAX_PACK_SNAPSHOT_ENTRIES}-entry snapshot limit"
+            )
+            break
+        try:
+            info = path.lstat()
+            mode = info.st_mode
+        except OSError as exc:
+            errors.append(
+                "unable to inspect evidence-pack entry: "
+                f"{path.relative_to(pack_dir)} ({exc})"
+            )
+            continue
+        if stat.S_ISLNK(mode):
+            errors.append(
+                "evidence packs must not contain symlinks: "
+                f"{path.relative_to(pack_dir)}"
+            )
+            continue
+        if not stat.S_ISREG(mode):
+            if not stat.S_ISDIR(mode):
+                errors.append(
+                    "evidence packs must contain only regular files and directories: "
+                    f"{path.relative_to(pack_dir)}"
+                )
+            continue
+        if len(paths) >= MAX_PACK_SNAPSHOT_FILES:
+            errors.append(
+                "evidence pack exceeds the "
+                f"{MAX_PACK_SNAPSHOT_FILES}-file snapshot limit"
+            )
+            break
+        if info.st_size > MAX_PACK_SNAPSHOT_FILE_BYTES:
+            errors.append(
+                f"evidence-pack file {path.relative_to(pack_dir)} exceeds "
+                f"the {MAX_PACK_SNAPSHOT_FILE_BYTES}-byte snapshot limit"
+            )
+            break
+        total_bytes += info.st_size
+        if total_bytes > MAX_PACK_SNAPSHOT_TOTAL_BYTES:
+            errors.append(
+                "evidence pack exceeds the "
+                f"{MAX_PACK_SNAPSHOT_TOTAL_BYTES}-byte total snapshot limit"
+            )
+            break
+        paths.append((path, _identity_from_stat(info)))
+    return paths, errors
+
+
 @dataclass(frozen=True)
 class PackSnapshot:
     source_root: Path
@@ -255,60 +314,7 @@ class PackSnapshot:
     ) -> tuple[PackSnapshot | None, list[str]]:
         if pack_dir.is_symlink() or not pack_dir.is_dir():
             return None, [f"Pack directory not found or unsafe: {pack_dir.name}"]
-        paths: list[tuple[Path, FileIdentity]] = []
-        errors: list[str] = []
-        entry_count = 0
-        total_bytes = 0
-        for path in pack_dir.rglob("*"):
-            entry_count += 1
-            if entry_count > MAX_PACK_SNAPSHOT_ENTRIES:
-                errors.append(
-                    "evidence pack exceeds the "
-                    f"{MAX_PACK_SNAPSHOT_ENTRIES}-entry snapshot limit"
-                )
-                break
-            try:
-                info = path.lstat()
-                mode = info.st_mode
-            except OSError as exc:
-                errors.append(
-                    "unable to inspect evidence-pack entry: "
-                    f"{path.relative_to(pack_dir)} ({exc})"
-                )
-                continue
-            if stat.S_ISLNK(mode):
-                errors.append(
-                    "evidence packs must not contain symlinks: "
-                    f"{path.relative_to(pack_dir)}"
-                )
-                continue
-            if stat.S_ISREG(mode):
-                if len(paths) >= MAX_PACK_SNAPSHOT_FILES:
-                    errors.append(
-                        "evidence pack exceeds the "
-                        f"{MAX_PACK_SNAPSHOT_FILES}-file snapshot limit"
-                    )
-                    break
-                if info.st_size > MAX_PACK_SNAPSHOT_FILE_BYTES:
-                    errors.append(
-                        f"evidence-pack file {path.relative_to(pack_dir)} exceeds "
-                        f"the {MAX_PACK_SNAPSHOT_FILE_BYTES}-byte snapshot limit"
-                    )
-                    break
-                total_bytes += info.st_size
-                if total_bytes > MAX_PACK_SNAPSHOT_TOTAL_BYTES:
-                    errors.append(
-                        "evidence pack exceeds the "
-                        f"{MAX_PACK_SNAPSHOT_TOTAL_BYTES}-byte total snapshot limit"
-                    )
-                    break
-                paths.append((path, _identity_from_stat(info)))
-                continue
-            if not stat.S_ISDIR(mode):
-                errors.append(
-                    "evidence packs must contain only regular files and directories: "
-                    f"{path.relative_to(pack_dir)}"
-                )
+        paths, errors = _snapshot_inventory(pack_dir)
         if errors:
             return None, errors
         entries: list[SnapshotEntry] = []
