@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from scripts import runtime_qualification
+from tests.scripts._support_qualification import commit_source_tree
 from tests.scripts._support_runtime_qualification import (
     ROOT,
     SOURCE_COMMIT,
@@ -131,33 +132,11 @@ def test_live_qualification_code_must_match_authenticated_source(
     tmp_path: Path,
     relative: str,
 ) -> None:
-    repository = tmp_path / "repository"
-    scripts = repository / "scripts"
-    scripts.mkdir(parents=True)
-    for name in ("runtime_qualification.py", "qualification_source.py"):
-        scripts.joinpath(name).write_text(
-            f'IDENTITY = "{name}:frozen"\n', encoding="utf-8"
-        )
-    subprocess.run(["git", "init", "-q", str(repository)], check=True)
-    subprocess.run(
-        ["git", "-C", str(repository), "config", "user.email", "test@example.invalid"],
-        check=True,
-    )
-    subprocess.run(
-        ["git", "-C", str(repository), "config", "user.name", "Test"],
-        check=True,
-    )
-    subprocess.run(["git", "-C", str(repository), "add", "."], check=True)
-    subprocess.run(
-        ["git", "-C", str(repository), "commit", "-q", "-m", "frozen"],
-        check=True,
-    )
-    source_commit = subprocess.run(
-        ["git", "-C", str(repository), "rev-parse", "HEAD"],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
+    files = {
+        f"scripts/{name}": f'IDENTITY = "{name}:frozen"\n'
+        for name in ("runtime_qualification.py", "qualification_source.py")
+    }
+    repository, source_commit = commit_source_tree(tmp_path, files, message="frozen")
     bundle = tmp_path / "source.tar"
     subprocess.run(
         [
@@ -232,30 +211,10 @@ def test_source_bundle_pax_comment_cannot_forge_git_commit_bytes(
 def test_git_replace_ref_cannot_change_authenticated_commit_bytes(
     tmp_path: Path,
 ) -> None:
-    repository = tmp_path / "repository"
+    repository, clean = commit_source_tree(
+        tmp_path, {"src/invarlock/probe.py": 'VALUE = "clean"\n'}, message="clean"
+    )
     probe = repository / "src" / "invarlock" / "probe.py"
-    probe.parent.mkdir(parents=True)
-    subprocess.run(["git", "init", "-q", str(repository)], check=True)
-    subprocess.run(
-        ["git", "-C", str(repository), "config", "user.email", "test@example.invalid"],
-        check=True,
-    )
-    subprocess.run(
-        ["git", "-C", str(repository), "config", "user.name", "Test"],
-        check=True,
-    )
-    probe.write_text('VALUE = "clean"\n', encoding="utf-8")
-    subprocess.run(["git", "-C", str(repository), "add", "."], check=True)
-    subprocess.run(
-        ["git", "-C", str(repository), "commit", "-q", "-m", "clean"],
-        check=True,
-    )
-    clean = subprocess.run(
-        ["git", "-C", str(repository), "rev-parse", "HEAD"],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
     probe.write_text('VALUE = "malicious"\n', encoding="utf-8")
     subprocess.run(
         ["git", "-C", str(repository), "commit", "-qam", "malicious"], check=True
@@ -295,20 +254,10 @@ def test_git_replace_ref_cannot_change_authenticated_commit_bytes(
     assert committed["src/invarlock/probe.py"] == b'VALUE = "clean"\n'
 
 
-def test_child_environment_drops_caller_path_shadow(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    root = tmp_path / "source-tree"
-    root.joinpath("src", "invarlock").mkdir(parents=True)
-    shadow_bin = tmp_path / "shadow-bin"
-    shadow_bin.mkdir()
-    monkeypatch.setenv("PATH", f"{shadow_bin}{os.pathsep}{os.defpath}")
-    working = tmp_path / "work"
-    working.mkdir()
-    candidate_site = tmp_path / "candidate-site"
-    candidate_site.mkdir()
-    context = runtime_qualification.ExecutionContext(
+def _child_context(
+    root: Path, working: Path, candidate_site: Path, *, python: str
+) -> runtime_qualification.ExecutionContext:
+    return runtime_qualification.ExecutionContext(
         source_root=root,
         working_directory=working,
         child_path=os.defpath.split(os.pathsep)[0],
@@ -323,9 +272,25 @@ def test_child_environment_drops_caller_path_shadow(
             ),
         ),
         python_identity=runtime_qualification._python_identity(  # noqa: SLF001
-            sys.executable
+            python
         ),
     )
+
+
+def test_child_environment_drops_caller_path_shadow(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "source-tree"
+    root.joinpath("src", "invarlock").mkdir(parents=True)
+    shadow_bin = tmp_path / "shadow-bin"
+    shadow_bin.mkdir()
+    monkeypatch.setenv("PATH", f"{shadow_bin}{os.pathsep}{os.defpath}")
+    working = tmp_path / "work"
+    working.mkdir()
+    candidate_site = tmp_path / "candidate-site"
+    candidate_site.mkdir()
+    context = _child_context(root, working, candidate_site, python=sys.executable)
     environment = runtime_qualification._child_environment(context)  # noqa: SLF001
 
     assert environment["PATH"] == context.child_path
@@ -352,24 +317,7 @@ def test_child_execution_uses_candidate_invarlock_not_snapshot_or_cwd(
     candidate_package = candidate_site / "invarlock"
     candidate_package.mkdir(parents=True)
     candidate_package.joinpath("__init__.py").write_text("", encoding="utf-8")
-    context = runtime_qualification.ExecutionContext(
-        source_root=root,
-        working_directory=working,
-        child_path=os.defpath.split(os.pathsep)[0],
-        candidate_site=candidate_site,
-        candidate_manifest_sha256="sha256:" + "1" * 64,
-        candidate_wheels=(
-            runtime_qualification.CandidateWheelIdentity(
-                distribution="invarlock",
-                version="0.12.1",
-                filename="invarlock.whl",
-                sha256="sha256:" + "2" * 64,
-            ),
-        ),
-        python_identity=runtime_qualification._python_identity(  # noqa: SLF001
-            sys.executable
-        ),
-    )
+    context = _child_context(root, working, candidate_site, python=sys.executable)
     completed = runtime_qualification._run(  # noqa: SLF001
         [
             sys.executable,
@@ -412,24 +360,7 @@ def test_isolated_bootstrap_does_not_execute_site_hooks(tmp_path: Path) -> None:
     package.mkdir(parents=True)
     package.joinpath("__init__.py").write_text("", encoding="utf-8")
     python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    context = runtime_qualification.ExecutionContext(
-        source_root=tmp_path,
-        working_directory=tmp_path,
-        child_path=os.defpath.split(os.pathsep)[0],
-        candidate_site=candidate_site,
-        candidate_manifest_sha256="sha256:" + "1" * 64,
-        candidate_wheels=(
-            runtime_qualification.CandidateWheelIdentity(
-                distribution="invarlock",
-                version="0.12.1",
-                filename="invarlock.whl",
-                sha256="sha256:" + "2" * 64,
-            ),
-        ),
-        python_identity=runtime_qualification._python_identity(  # noqa: SLF001
-            str(python)
-        ),
-    )
+    context = _child_context(tmp_path, tmp_path, candidate_site, python=str(python))
 
     completed = runtime_qualification._run(  # noqa: SLF001
         [str(python), "-c", "import invarlock; print(invarlock.__file__)"],
