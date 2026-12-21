@@ -2,10 +2,12 @@
 
 import base64
 import json
+from unittest.mock import Mock
 
 import pytest
 
 from invarlock.evidence_pack_contract import RuntimeSideEvidence
+from invarlock.judge_measurements import native_capture
 from invarlock.judge_measurements import native_workflow as workflow
 from tests.judge_measurements._support_native import native as native
 
@@ -65,6 +67,7 @@ def test_ambiguous_capture_is_never_reexecuted(native, monkeypatch):
 def test_partial_collection_resumes_without_regenerating_answers(native, monkeypatch):
     frozen, kwargs = native
     captures = []
+    runs = []
 
     def capture():
         captures.append(1)
@@ -79,14 +82,24 @@ def test_partial_collection_resumes_without_regenerating_answers(native, monkeyp
         )
 
     def timed_out(**kwargs):
+        runs.append((kwargs["baseline_run"], kwargs["subject_run"]))
         kwargs["status"]["stop_reason"] = "deadline"
         return {"trials": [{"attempts": []}]}
 
     monkeypatch.setattr(workflow, "collect_frozen", timed_out)
-    for _ in range(2):
+
+    def attempt():
         with pytest.raises(workflow.JudgeWorkflowError) as error:
             workflow.evaluate_native_judge(**kwargs, capture=capture)
         assert error.value.payload["resumable"]
+
+    attempt()
+    validate = Mock(wraps=native_capture.validate_native_capture)
+    monkeypatch.setattr(native_capture, "validate_native_capture", validate)
+    attempt()
+    assert validate.call_count == 1
+    assert validate.call_args.args == (frozen,)
+    assert len(runs) == 2 and runs[0] == runs[1]
     assert captures == [1]
     assert not kwargs["request"].output.evidence.exists()
     kwargs["expected_runtime_digests"]["subject"] = "sha256:" + "f" * 64
@@ -100,6 +113,25 @@ def test_malformed_retained_capture_is_controlled_error(native, monkeypatch):
     path.mkdir(mode=0o700)
     (path / "native_capture.json").write_text(json.dumps({}))
     with pytest.raises(ValueError, match="exactly the defined fields"):
+        workflow.evaluate_native_judge(
+            **kwargs, capture=lambda: pytest.fail("unexpected recapture")
+        )
+
+
+def test_resume_rejects_corrupt_side_before_request_mismatch(native, monkeypatch):
+    frozen, kwargs = native
+    workspace = kwargs["request"].comparison.judge.workspace
+    workspace.mkdir(mode=0o700)
+    frozen["subject"]["provider_receipt"] = "invalid!"
+    (workspace / "native_capture.json").write_text(json.dumps(frozen))
+    kwargs["normalized_request"] = {}
+    monkeypatch.setattr(
+        workflow, "collect_frozen", lambda **_: pytest.fail("unexpected collection")
+    )
+
+    with pytest.raises(
+        ValueError, match="subject provider_receipt is not valid base64"
+    ):
         workflow.evaluate_native_judge(
             **kwargs, capture=lambda: pytest.fail("unexpected recapture")
         )
