@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import dataclass
 from typing import Any, cast
 
 from invarlock.evaluation_record_contracts.contracts import digest
@@ -305,6 +306,187 @@ def _prompt_change(
     )
 
 
+@dataclass(frozen=True)
+class _RunIdentity:
+    description: str
+    model: dict[str, str] | None = None
+    key: str | None = None
+    service: dict[str, Any] | None = None
+    context: tuple[tuple[str, str], ...] = ()
+    details: tuple[tuple[str, Any], ...] = ()
+
+
+def _artifact_identity(run: dict[str, Any]) -> _RunIdentity:
+    records = run["records"]
+    model_key, key_label = _common_context(records, "model_key")
+    recorded_model = _recorded_model_identity(run, records)
+    if recorded_model is None:
+        model_id, id_label = _common_context(records, "model_id")
+    else:
+        model_id = recorded_model["id"]
+        id_label = _short_context(model_id)
+    if model_id is not None:
+        identity = "Recorded model ID: " + id_label
+    elif model_key is not None:
+        identity = "Recorded model key: " + key_label
+    else:
+        identity = "Recorded run: " + _short_context(str(run["run_id"]), 128)
+    return _RunIdentity(identity, model=recorded_model, key=model_key)
+
+
+def _service_identity(service: dict[str, Any], label: str) -> _RunIdentity:
+    requested = _short_context(service["requested_model"])
+    observed = _short_context(service["observed_model"] or "")
+    deployment = _short_context(service["deployment"])
+    identity = (
+        "Observed model: " + observed if observed else "Requested model: " + requested
+    )
+    identity += " · Deployment: " + deployment
+    harness = service["harness"]
+    window = service["observation_window"]
+    context = tuple(
+        (label + " " + key, value)
+        for key, value in (
+            ("provider", _short_context(service["provider"])),
+            ("service", _short_context(service["service"])),
+            ("deployment", deployment),
+            ("requested model", requested),
+            ("observed model", observed or "Not exposed"),
+            (
+                "exposed revision",
+                _short_context(service["exposed_revision"] or "Not exposed"),
+            ),
+            (
+                "observation window",
+                f"{window['started_at']} → {window['ended_at']}",
+            ),
+            (
+                "service provenance",
+                "Captured service declaration. Model weights are not identified.",
+            ),
+            (
+                "service harness",
+                _short_context(f"{harness['name']} {harness['version']}"),
+            ),
+        )
+    )
+    preview = _configuration_preview(service["configuration"])
+    preview["note"] = (
+        "Full declared configuration remains in the captured run. Its digest identifies the declaration."
+    )
+    return _RunIdentity(
+        identity,
+        service=service,
+        context=context,
+        details=((label + " declared service configuration", preview),),
+    )
+
+
+def _run_context(
+    run: dict[str, Any],
+    label: str,
+    identity: _RunIdentity,
+    message_source: str,
+    indexed: dict[str, tuple[tuple[str, str], ...]] | None,
+) -> tuple[tuple[str, str], ...]:
+    records = run["records"]
+    source = run.get("source")
+    evaluator = (
+        _short_context(f"{source['name']} {source['version']}")
+        if isinstance(source, dict)
+        and isinstance(source.get("name"), str)
+        and isinstance(source.get("version"), str)
+        else "Unavailable in recorded run"
+    )
+    recorded_context: tuple[tuple[str, str], ...] = (
+        (label + " evaluator", evaluator),
+        (
+            label + " model revision",
+            _short_context(identity.model["revision"])
+            if identity.model is not None
+            else _common_context(records, "model_revision")[1],
+        ),
+        (label + " capture role", _common_context(records, "role")[1]),
+        (
+            label + " workflow",
+            _common_context(records, "workflow", "metadata")[1],
+        ),
+        (
+            label + " dataset",
+            _context_summary(records, "dataset"),
+        ),
+        (label + " records", f"{len(records):,}"),
+        (
+            label
+            + (
+                " HTTP request message roles"
+                if message_source == "http_request"
+                else " effective message roles"
+            ),
+            _prompt_roles(indexed),
+        ),
+    )
+    if identity.service is not None:
+        harness = identity.service["harness"]
+        source_is_harness = isinstance(source, dict) and all(
+            source.get(key) == harness[key] for key in ("name", "version")
+        )
+        recorded_context = tuple(
+            (key, value)
+            for key, value in recorded_context
+            if value != "Unavailable in recorded context"
+            and not (key == label + " evaluator" and source_is_harness)
+        )
+    return recorded_context
+
+
+def _identity_change(left: _RunIdentity, right: _RunIdentity) -> str:
+    """Compare service declarations, complete model bindings or fallback labels."""
+    if left.service is not None and right.service is not None:
+        changed = [
+            key.replace("_", " ")
+            for key in (
+                "provider",
+                "service",
+                "deployment",
+                "requested_model",
+                "observed_model",
+                "exposed_revision",
+                "configuration",
+                "harness",
+            )
+            if left.service[key] != right.service[key]
+        ]
+        model = (
+            "Declared service fields differ: " + ", ".join(changed) + "."
+            if changed
+            else "Declared service and configuration fields are unchanged across the recorded observation windows."
+        )
+        return (
+            model
+            + " This comparison does not identify the cause of an observed performance change or establish identical hidden weights."
+        )
+    if left.service is not None or right.service is not None:
+        return "The runs use different identity profiles: a model artifact and a hosted service. The service declaration does not identify model weights."
+    if left.model is not None and right.model is not None:
+        if left.model == right.model:
+            return (
+                "Both runs record model ID "
+                + _short_context(left.model["id"])
+                + " at the same revision and attributed artifact. Verification checks the retained identity bindings; the report does not reexecute the model."
+            )
+        return "The runs record different model IDs, revisions or attributed artifacts. Verification checks these retained identity bindings; the report does not reexecute either model."
+    if left.key is not None and left.key == right.key:
+        return (
+            "Both runs record model key "
+            + _short_context(left.key)
+            + ". This does not establish identical model weights or revisions."
+        )
+    if left.key is not None and right.key is not None:
+        return "The runs record different model keys; these labels do not establish checkpoint identities."
+    return "Model-key comparison is unavailable because recorded values are missing or mixed."
+
+
 def _captured_context(
     inputs: dict[str, dict[str, Any]],
 ) -> tuple[
@@ -315,10 +497,7 @@ def _captured_context(
 ]:
     subjects = []
     context = [("Evaluation mode", "Captured evaluator outputs")]
-    services: list[dict[str, Any]] = []
-    service_details: list[tuple[str, Any]] = []
-    model_keys = []
-    model_identities: list[dict[str, str]] = []
+    identities = []
     sides = ("baseline", "subject")
     messages = [_effective_messages(inputs[side]["records"]) for side in sides]
     message_source = "effective_messages"
@@ -332,169 +511,26 @@ def _captured_context(
             message_source = "http_request"
     for side, indexed in zip(sides, messages, strict=True):
         run = inputs[side]
-        records = run["records"]
         label = side.title()
         service = run.get("service_identity")
-        recorded_model = None
-        if service is None:
-            model_key, key_label = _common_context(records, "model_key")
-            model_keys.append(model_key)
-            recorded_model = _recorded_model_identity(run, records)
-            if recorded_model is None:
-                model_id, id_label = _common_context(records, "model_id")
-            else:
-                model_identities.append(recorded_model)
-                model_id = recorded_model["id"]
-                id_label = _short_context(model_id)
-            if model_id is not None:
-                identity = "Recorded model ID: " + id_label
-            elif model_key is not None:
-                identity = "Recorded model key: " + key_label
-            else:
-                identity = "Recorded run: " + _short_context(str(run["run_id"]), 128)
-        else:
-            services.append(service)
-            requested = _short_context(service["requested_model"])
-            observed = _short_context(service["observed_model"] or "")
-            deployment = _short_context(service["deployment"])
-            identity = (
-                "Observed model: " + observed
-                if observed
-                else "Requested model: " + requested
-            )
-            identity += " · Deployment: " + deployment
-            harness = service["harness"]
-            window = service["observation_window"]
-            context.extend(
-                (label + " " + key, value)
-                for key, value in (
-                    ("provider", _short_context(service["provider"])),
-                    ("service", _short_context(service["service"])),
-                    ("deployment", deployment),
-                    ("requested model", requested),
-                    ("observed model", observed or "Not exposed"),
-                    (
-                        "exposed revision",
-                        _short_context(service["exposed_revision"] or "Not exposed"),
-                    ),
-                    (
-                        "observation window",
-                        f"{window['started_at']} → {window['ended_at']}",
-                    ),
-                    (
-                        "service provenance",
-                        "Captured service declaration. Model weights are not identified.",
-                    ),
-                    (
-                        "service harness",
-                        _short_context(f"{harness['name']} {harness['version']}"),
-                    ),
-                )
-            )
-            preview = _configuration_preview(service["configuration"])
-            preview["note"] = (
-                "Full declared configuration remains in the captured run. Its digest identifies the declaration."
-            )
-            service_details.append((label + " declared service configuration", preview))
-        subjects.append((label, identity))
-        source = run.get("source")
-        evaluator = (
-            _short_context(f"{source['name']} {source['version']}")
-            if isinstance(source, dict)
-            and isinstance(source.get("name"), str)
-            and isinstance(source.get("version"), str)
-            else "Unavailable in recorded run"
+        identity = (
+            _artifact_identity(run)
+            if service is None
+            else _service_identity(service, label)
         )
-        recorded_context: tuple[tuple[str, str], ...] = (
-            (label + " evaluator", evaluator),
-            (
-                label + " model revision",
-                _short_context(recorded_model["revision"])
-                if recorded_model is not None
-                else _common_context(records, "model_revision")[1],
-            ),
-            (label + " capture role", _common_context(records, "role")[1]),
-            (
-                label + " workflow",
-                _common_context(records, "workflow", "metadata")[1],
-            ),
-            (
-                label + " dataset",
-                _context_summary(records, "dataset"),
-            ),
-            (label + " records", f"{len(records):,}"),
-            (
-                label
-                + (
-                    " HTTP request message roles"
-                    if message_source == "http_request"
-                    else " effective message roles"
-                ),
-                _prompt_roles(indexed),
-            ),
-        )
-        if service is not None:
-            source_is_harness = isinstance(source, dict) and all(
-                source.get(key) == harness[key] for key in ("name", "version")
-            )
-            recorded_context = tuple(
-                (key, value)
-                for key, value in recorded_context
-                if value != "Unavailable in recorded context"
-                and not (key == label + " evaluator" and source_is_harness)
-            )
-        context.extend(recorded_context)
-    if services:
+        identities.append(identity)
+        subjects.append((label, identity.description))
+        context.extend(identity.context)
+        context.extend(_run_context(run, label, identity, message_source, indexed))
+    left, right = identities
+    if left.service is not None or right.service is not None:
         context.append(
             (
                 "Measurement scope",
                 "Verification checks retained observations; it does not remeasure the service.",
             )
         )
-        if len(services) == 2:
-            left, right = services
-            changed = [
-                key.replace("_", " ")
-                for key in (
-                    "provider",
-                    "service",
-                    "deployment",
-                    "requested_model",
-                    "observed_model",
-                    "exposed_revision",
-                    "configuration",
-                    "harness",
-                )
-                if left[key] != right[key]
-            ]
-            model = (
-                "Declared service fields differ: " + ", ".join(changed) + "."
-                if changed
-                else "Declared service and configuration fields are unchanged across the recorded observation windows."
-            )
-            model += " This comparison does not identify the cause of an observed performance change or establish identical hidden weights."
-        else:
-            model = "The runs use different identity profiles: a model artifact and a hosted service. The service declaration does not identify model weights."
-    elif len(model_identities) == 2:
-        left_identity, right_identity = model_identities
-        if left_identity == right_identity:
-            model = (
-                "Both runs record model ID "
-                + _short_context(left_identity["id"])
-                + " at the same revision and attributed artifact. Verification checks the retained identity bindings; the report does not reexecute the model."
-            )
-        else:
-            model = "The runs record different model IDs, revisions or attributed artifacts. Verification checks these retained identity bindings; the report does not reexecute either model."
-    elif model_keys[0] is not None and model_keys[0] == model_keys[1]:
-        model = (
-            "Both runs record model key "
-            + _short_context(model_keys[0])
-            + ". This does not establish identical model weights or revisions."
-        )
-    elif all(key is not None for key in model_keys):
-        model = "The runs record different model keys; these labels do not establish checkpoint identities."
-    else:
-        model = "Model-key comparison is unavailable because recorded values are missing or mixed."
+    model = _identity_change(left, right)
     prompt, details = _prompt_change(messages[0], messages[1], source=message_source)
     if message_source == "http_request":
         context.append(
@@ -507,7 +543,7 @@ def _captured_context(
         tuple(subjects),
         tuple(context),
         (model, prompt),
-        (*details, *service_details),
+        (*details, *left.details, *right.details),
     )
 
 
