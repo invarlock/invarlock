@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import copy
-import hashlib
 import json
 import sys
 from pathlib import Path
@@ -10,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from tests._support_scripts import load_script as load
+from tests.examples._support_qualification import assert_retained_qualification
 from tests.examples._support_qualification import result as scalar_result
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -247,71 +247,13 @@ def test_current_scalar_qualification_uses_atomic_no_replace(
     )
 
 
-def _file_digests(root, names):
-    return {
-        name: "sha256:" + hashlib.sha256((root / name).read_bytes()).hexdigest()
-        for name in names
-    }
-
-
-def _assert_retained_manifest(artifact, definition):
-    import matrix
-
-    sources = (
-        "batch_semantics.py",
-        "profile_binding.py",
-        "publication.py",
-        "qualify_scalar.py",
-        "scalar-boundaries.json",
-        "scalar-profiles.json",
-        "scalar_differential.py",
-        "scalar_native.py",
-        "scalar_runner.py",
-        "scalar_semantics.py",
-    )
-    outputs = (
-        "boundary-observation.json",
-        "cases.json",
-        "export.json",
-        "profile.json",
-        "qualification-result.json",
-        "schedule.json",
-        "upstream-output.json",
-    )
-    manifest = matrix.load(artifact / "execution-manifest.json")
-    assert manifest["format"] == "invarlock/scalar-maintenance-execution-v1"
-    assert manifest["profile_id"] == definition["profile_id"]
-    assert manifest["upstream_version"] == definition["upstream"]["version"]
-    assert manifest["model_output_count"] == 102
-    assert manifest["differential_case_count"] == 39
-    assert manifest["native_batch_identity_assurance"] is False
-    assert manifest["new_model_inference"] is False
-    assert manifest["signed_transaction"] is False
-    assert manifest["sources_sha256"] == _file_digests(MAINTAINED, sources)
-    assert manifest["artifacts_sha256"] == _file_digests(artifact, outputs)
-    for name in ("cases.json", "schedule.json"):
-        assert (artifact / name).read_bytes() == (
-            EXAMPLE / "authoritative" / name
-        ).read_bytes()
-
-
-def _assert_retained_boundaries(artifact, definition):
+def _assert_retained_boundaries(observation, definition):
     import matrix
     from maintained.scalar_semantics import validate_result
 
     provider = definition["historical_profile"]
-    observation = matrix.load(artifact / "boundary-observation.json")
-    assert observation["format"] == "invarlock/scalar-semantic-observation-v1"
-    assert observation["authority"] == "none"
-    assert observation["provider"] == provider
-    assert observation["upstream_version"] == definition["upstream"]["version"]
     assert observation["source_bindings"] == definition["source_bindings"]
-    assert observation["scorer_configuration"] == definition["scorer_configuration"]
-    assert observation["candidate_dependency"] is False
-    assert observation["semantic_drift"] is False
-    assert observation["problems"] == []
     cases = matrix.load(MAINTAINED / "scalar-boundaries.json")["cases"]
-    assert len(cases) == 39
     for case, row in zip(cases, observation["cases"], strict=True):
         assert row["record_id"] == case["record_id"]
         supported = provider in case["supported_for"]
@@ -351,26 +293,13 @@ def test_retained_current_scalar_proofs_bind_native_calls_and_replay_all_scores(
     definitions, provider
 ):
     import matrix
-    from maintained.profile_binding import require_current_profile
     from maintained.scalar_semantics import validate_result
 
     definition = next(d for d in definitions if d["historical_profile"] == provider)
     artifact = MAINTAINED / "artifacts" / definition["profile_id"]
-    _assert_retained_manifest(artifact, definition)
-    require_current_profile(matrix.load(artifact / "profile.json"), definition, EXAMPLE)
-    result = matrix.qualify(
-        definition, artifacts=artifact.parent, schedule=artifact / "schedule.json"
-    ).as_dict()
-    assert (
-        matrix.canonical_json_bytes(result)
-        == (artifact / "qualification-result.json").read_bytes()
+    result, observation = assert_retained_qualification(
+        artifact, definition, kind="scalar"
     )
-    historical = matrix.load(
-        EXAMPLE / "authoritative/artifacts" / provider / "qualification-result.json"
-    )
-    assert result["record_count"] == 102
-    assert result["scores"] == historical["scores"]
-    assert result["records_sha256"] == historical["records_sha256"]
     cases = matrix.load(artifact / "cases.json")
     raw = matrix.load(artifact / "upstream-output.json")
     package = definition["upstream"]
@@ -391,7 +320,4 @@ def test_retained_current_scalar_proofs_bind_native_calls_and_replay_all_scores(
         assert row["detail"]["source_bindings"] == definition["source_bindings"]
         assert row["score"] == score
         assert validate_result(provider, case, row["detail"]["native"]) == score
-    _assert_retained_boundaries(artifact, definition)
-    for path in artifact.iterdir():
-        data = path.read_bytes().lower()
-        assert b"/users/" not in data and b"/private/tmp/" not in data
+    _assert_retained_boundaries(observation, definition)

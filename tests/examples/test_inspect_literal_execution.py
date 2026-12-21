@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import hashlib
 import json
 import subprocess
 from pathlib import Path
@@ -11,7 +10,11 @@ from types import SimpleNamespace
 import pytest
 
 from tests._support_scripts import load_script
-from tests.examples._support_qualification import EXAMPLE, _upstream
+from tests.examples._support_qualification import (
+    EXAMPLE,
+    _upstream,
+    assert_retained_qualification,
+)
 
 MAINTAINED = EXAMPLE / "maintained"
 
@@ -216,36 +219,5 @@ def test_retained_literal_profile_replays_without_changing_historical_outputs():
     artifacts = MAINTAINED / "artifacts"
     artifact = artifacts / "inspect-ai-literal-pairs-v1"
     definition = module.matrix.load(MAINTAINED / "inspect-profile.json")
-    expected_profile = module.matrix.canonical_json_bytes(
-        module.matrix.qualification_profile(definition)
-    )
-    assert (artifact / "profile.json").read_bytes() == expected_profile
-    replayed = module.matrix.qualify(
-        definition, artifacts=artifacts, schedule=artifact / "schedule.json"
-    ).as_dict()
-    assert (
-        artifact / "qualification-result.json"
-    ).read_bytes() == module.matrix.canonical_json_bytes(replayed)
-    historical = module.matrix.load(
-        EXAMPLE / "authoritative/artifacts/inspect-ai/qualification-result.json"
-    )
-    assert replayed["record_count"] == 102
-    assert replayed["scores"] == historical["scores"]
-    assert replayed["records_sha256"] == historical["records_sha256"]
-    manifest = module.matrix.load(artifact / "execution-manifest.json")
-    for name, digest in manifest["sources_sha256"].items():
-        assert (
-            "sha256:" + hashlib.sha256((MAINTAINED / name).read_bytes()).hexdigest()
-            == digest
-        )
-    for name, digest in manifest["artifacts_sha256"].items():
-        assert (
-            "sha256:" + hashlib.sha256((artifact / name).read_bytes()).hexdigest()
-            == digest
-        )
-    observation = module.matrix.load(artifact / "boundary-observation.json")
-    assert observation["authority"] == "none" and not observation["semantic_drift"]
-    assert len(observation["cases"]) == 28
-    for path in artifact.iterdir():
-        data = path.read_bytes().lower()
-        assert b"/users/" not in data and b"/private/tmp/" not in data
+    assert definition["historical_profile"] == "inspect-ai"
+    assert_retained_qualification(artifact, definition, kind="inspect-literal")
