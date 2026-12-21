@@ -6,7 +6,6 @@ import hashlib
 import importlib.metadata
 import json
 import sys
-from contextlib import contextmanager
 from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -30,10 +29,10 @@ from invarlock.judge_measurements.contracts import (
     validate_measurements,
 )
 from tests.judge_measurements._support_runner import (
-    Config,
     _failure,
     frozen_runs,
     ingest,
+    install_inspect_model,
 )
 from tests.judge_measurements._support_runner import data as data
 
@@ -559,114 +558,7 @@ def live_collection(data, monkeypatch, tmp_path):
         {"input": "Two plus two?", "answer": "Four.", "rating": "correct"}
     ]
     data = (bind_requests(plan, data[2]), data[1], data[2], data[3])
-    current_sink = None
-
-    @contextmanager
-    def use_model_event_sink(sink):
-        nonlocal current_sink
-        prior = current_sink
-        current_sink = sink
-        try:
-            yield
-        finally:
-            current_sink = prior
-
-    class Message:
-        role = "user"
-
-        def __init__(self, content):
-            self.content = content
-
-    class SystemMessage(Message):
-        role = "system"
-
-    class AssistantMessage(Message):
-        role = "assistant"
-
-    fake_module = SimpleNamespace(
-        ChatMessageSystem=SystemMessage,
-        ChatMessageUser=Message,
-        ChatMessageAssistant=AssistantMessage,
-        GenerateConfig=lambda **kwargs: Config(**kwargs),
-        use_model_event_sink=use_model_event_sink,
-    )
-    monkeypatch.setattr(importlib.metadata, "version", lambda _: "0.3.263")
-    monkeypatch.setitem(sys.modules, "inspect_ai.model", fake_module)
-    monkeypatch.setitem(sys.modules, "inspect_ai.model._model", fake_module)
-
-    class Model:
-        name = "example-judge"
-        calls = 0
-
-        def __init__(self):
-            self.config = Config()
-            self.api = SimpleNamespace(
-                client=SimpleNamespace(max_retries=0),
-                config=Config(),
-                model_args={},
-                responses_api=False,
-            )
-
-        def __str__(self):
-            return self.name
-
-        @property
-        def current_sink(self):
-            return current_sink
-
-        def event(self, input, tools, tool_choice, config):
-            output = SimpleNamespace(
-                model="example-judge-001",
-                completion='{"rating":"correct"}',
-                error=None,
-                metadata=None,
-                choices=[SimpleNamespace(stop_reason="stop")],
-                usage=SimpleNamespace(
-                    input_tokens=30,
-                    input_tokens_cache_read=None,
-                    input_tokens_cache_write=None,
-                    output_tokens=5,
-                    total_cost=0.00005,
-                ),
-            )
-            event = SimpleNamespace(
-                uuid=f"event-live-{self.calls}",
-                model=self.name,
-                input=input,
-                tools=tools,
-                tool_choice=tool_choice,
-                config=config,
-                retries=0,
-                cache=None,
-                call=SimpleNamespace(
-                    request={
-                        "model": self.name,
-                        "messages": [
-                            {"role": message.role, "content": message.content}
-                            for message in input
-                        ],
-                        "temperature": config.temperature,
-                        "top_p": config.top_p,
-                        "max_tokens": config.max_tokens,
-                        "seed": config.seed,
-                        "reasoning_effort": config.reasoning_effort,
-                    },
-                    response={"rating": "correct"},
-                    error=None,
-                ),
-                output=output,
-                error=None,
-            )
-            return output, event
-
-        async def generate(self, *, input, tools, tool_choice, config, cache):
-            self.calls += 1
-            output, event = self.event(input, tools, tool_choice, config)
-            assert current_sink is not None
-            current_sink.on_pending(event)
-            current_sink.on_complete(event)
-            return output
-
+    Model = install_inspect_model(monkeypatch)
     runner = RunnerOptions(
         checkpoint_directory=tmp_path / "checkpoint",
         scorer_id="correctness",
