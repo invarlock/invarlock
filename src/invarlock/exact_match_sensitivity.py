@@ -24,7 +24,9 @@ from invarlock.paired_exact_match import (
 )
 
 
-def _native_report(baseline, subject, policy) -> dict[str, object]:
+def _native_report(
+    baseline: Sequence[bool], subject: Sequence[bool], policy: Mapping[str, object]
+) -> dict[str, object]:
     # These synthetic bindings are confined to an arithmetic oracle. They are
     # never returned as evidence or used to claim authentication of the inputs.
     return build_comparison_report(
@@ -43,7 +45,9 @@ def _native_report(baseline, subject, policy) -> dict[str, object]:
     )
 
 
-def _table(n: int, b: int, a: int, c: int, policy: Mapping[str, object]):
+def _table(
+    n: int, b: int, a: int, c: int, policy: Mapping[str, object]
+) -> dict[str, object]:
     interval = _paired_effect_confidence_interval(
         pair_count=n,
         both_pass_count=a,
@@ -82,7 +86,9 @@ def _table(n: int, b: int, a: int, c: int, policy: Mapping[str, object]):
     }
 
 
-def _flip_indices(baseline, subject, a_change: int, c_change: int) -> list[int]:
+def _flip_indices(
+    baseline: Sequence[bool], subject: Sequence[bool], a_change: int, c_change: int
+) -> list[int]:
     indices = []
     for baseline_value, change in ((True, a_change), (False, c_change)):
         eligible = [
