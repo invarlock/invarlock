@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import importlib.metadata
 import json
@@ -12,7 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
-from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -25,17 +24,7 @@ from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
 from invarlock.core.runtime_provider import (
     HFSnapshotArtifactIdentity,
     ModelRuntimeSpec,
-    RuntimeBackendIdentity,
     RuntimeBehavioralSchedule,
-    RuntimeDeviceFacts,
-    RuntimeExecutionSettings,
-    RuntimeProviderPluginIdentity,
-    canonical_runtime_behavioral_schedule_json,
-    load_runtime_behavioral_schedule,
-)
-from invarlock.core.schedule_preparation import (
-    LocalDatasetRequest,
-    prepare_local_evaluation_schedule_bytes,
 )
 from invarlock.evaluation_oci import OciEvaluationError
 from invarlock.evidence_pack_contract import canonical_json_bytes, sha256_digest
@@ -55,6 +44,7 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 if not TYPE_CHECKING and Path(__file__).with_name("evaluator_transaction").is_dir():
     # The image installs the transaction package and helpers beside this script.
     from bounded_command import run_bounded_command
+    from evaluator_transaction import bridge_cli, completion
     from evaluator_transaction.corpora import (
         CorpusProfile,
         corpus_profile,
@@ -78,6 +68,7 @@ else:
         sys.path.insert(0, str(REPOSITORY_ROOT))
 
     from examples.integrations.bounded_command import run_bounded_command
+    from examples.integrations.evaluator_transaction import bridge_cli, completion
     from examples.integrations.evaluator_transaction.corpora import (
         CorpusProfile,
         corpus_profile,
@@ -182,6 +173,11 @@ class BridgeError(ValueError):
     """The harness output cannot support verifier replay."""
 
 
+_validate_completion_paths = partial(
+    completion.validate_completion_paths, error_type=BridgeError
+)
+
+
 def digest(payload: bytes) -> str:
     return hashlib.sha256(payload).hexdigest()
 
@@ -223,6 +219,19 @@ def _transaction_command_succeeded(
     return returncode == 0 or (
         allow_policy_failure and returncode == int(EvidencePackStatus.REPORTS)
     )
+
+
+def _run_local_cli(command: list[str], *, allow_policy_failure: bool) -> None:
+    completed = _run_bounded_command(
+        command,
+        timeout_seconds=CLI_TIMEOUT_SECONDS,
+        label="InvarLock transaction command",
+    )
+    if not _transaction_command_succeeded(
+        completed.returncode,
+        allow_policy_failure=allow_policy_failure,
+    ):
+        raise BridgeError(completed.stderr or completed.stdout)
 
 
 def _read_regular_file(
@@ -822,18 +831,8 @@ def _authenticated_prepared_corpus(
         raise BridgeError("prepared corpus profile is invalid") from exc
     if provenance != corpus_provenance(profile):
         raise BridgeError("prepared corpus provenance does not match the dataset")
-    schedule = prepare_local_evaluation_schedule_bytes(
-        LocalDatasetRequest(
-            path=dataset_path,
-            sha256=digest(raw_dataset),
-            format="jsonl",
-            name=dataset["name"],
-            split=dataset["split"],
-            input_field=dataset["input_field"],
-            expected_output_field=dataset["expected_output_field"],
-            id_field=dataset["id_field"],
-        ),
-        raw_dataset,
+    schedule = completion.prepare_schedule(
+        dataset_path, raw_dataset, dataset, sha256=digest(raw_dataset)
     )
     return dataset["sha256"], schedule, cast(dict[str, Any], provenance)
 
@@ -879,6 +878,43 @@ def _authenticated_checkpoint(
     return identity
 
 
+def _adapt_worker_runs(
+    root: Path,
+    outputs: dict[_Role, Path],
+    *,
+    image: str,
+    profile: CorpusProfile,
+    dataset_sha256: str,
+    policy: bytes,
+    schedule: RuntimeBehavioralSchedule,
+) -> dict[_Role, completion.BoundRun]:
+    """Authenticate both Harness manifests before adapting either sample file."""
+    runs = {
+        role: load_run(output / "run-manifest.json", role, image, profile)
+        for role, output in outputs.items()
+    }
+    baseline, _ = runs["baseline"]
+    subject, _ = runs["subject"]
+    if (
+        baseline["task_config_sha256"] != subject["task_config_sha256"]
+        or baseline["execution_config_sha256"] != subject["execution_config_sha256"]
+        or any(run["dataset_sha256"] != dataset_sha256 for run, _ in runs.values())
+    ):
+        raise BridgeError(
+            "fresh worker runs used different Harness configurations or dataset"
+        )
+    (root / "inputs/acceptance.json").write_bytes(policy)
+    return {
+        role: {
+            "manifest": manifest,
+            "sample_bindings": adapt(
+                samples, schedule, root / f"imports/{role}-records.jsonl"
+            ),
+        }
+        for role, (manifest, samples) in runs.items()
+    }
+
+
 def complete(
     root: Path,
     prepared: Path,
@@ -913,29 +949,16 @@ def complete(
             "an inspected image and caller-owned evidence, verifier, and trust roots "
             "builder public key, and build attestation are required"
         )
-    if build_attestation.is_symlink():
-        raise BridgeError("build attestation must not be a symlink")
-    if build_attestation.is_relative_to(root):
-        raise BridgeError("build attestation must remain outside the transaction")
-    if trust_root.exists() or trust_root.is_symlink():
-        raise BridgeError("trust root must be new and outside the transaction")
-    if trust_root.is_relative_to(root):
-        raise BridgeError("trust root must remain outside the transaction")
-    for key_path, label in (
-        (evidence_signing_key, "evidence signing key"),
-        (verifier_signing_key, "verifier signing key"),
-        (builder_public_key, "builder public key"),
-    ):
-        if key_path.is_relative_to(root):
-            raise BridgeError(f"{label} must remain outside the transaction")
-    evidence_key = _external_ed25519_key(
-        evidence_signing_key, label="evidence signing key"
-    )
-    verifier_key = _external_ed25519_key(
-        verifier_signing_key, label="verifier signing key"
-    )
-    builder_key = _external_ed25519_public_key(
-        builder_public_key, label="builder public key"
+    evidence_key, verifier_key, builder_key = completion.load_signers(
+        root,
+        build_attestation=build_attestation,
+        trust_root=trust_root,
+        evidence=evidence_signing_key,
+        verifier=verifier_signing_key,
+        builder=builder_public_key,
+        validate_paths=_validate_completion_paths,
+        private_key=_external_ed25519_key,
+        public_key=_external_ed25519_public_key,
     )
     _require_distinct_signers(evidence_key, verifier_key, builder_key)
     request0 = yaml.safe_load(
@@ -962,14 +985,7 @@ def complete(
     dataset_sha256, schedule, prepared_corpus_provenance = (
         _authenticated_prepared_corpus(prepared, comparison0, profile)
     )
-    root.mkdir(parents=True)
-    (root / "inputs").mkdir()
-    (root / "imports").mkdir()
-    (root / "upstream").mkdir()
-    (root / "verifier").mkdir()
-    schedule_path = root / "inputs/schedule.json"
-    schedule_path.write_bytes(canonical_runtime_behavioral_schedule_json(schedule))
-    schedule = load_runtime_behavioral_schedule(schedule_path)
+    schedule = completion.initialize_workspace(root, schedule)
     if any(not record.expected_output for record in schedule.records):
         raise BridgeError("prepared exact-match targets must be non-empty")
     prepared_policy = prepared / "evaluation/inputs/acceptance.json"
@@ -988,30 +1004,16 @@ def complete(
             profile=profile,
             device=device_selector,
         )
-    runs = {
-        role: load_run(output / "run-manifest.json", role, image, profile)
-        for role, output in outputs.items()
-    }
-    baseline, _ = runs["baseline"]
-    subject, _ = runs["subject"]
-    if (
-        baseline["task_config_sha256"] != subject["task_config_sha256"]
-        or baseline["execution_config_sha256"] != subject["execution_config_sha256"]
-        or any(run["dataset_sha256"] != dataset_sha256 for run, _ in runs.values())
-    ):
-        raise BridgeError(
-            "fresh worker runs used different Harness configurations or dataset"
-        )
-    (root / "inputs/acceptance.json").write_bytes(policy)
-    bound_runs = {
-        role: {
-            "manifest": manifest,
-            "sample_bindings": adapt(
-                samples, schedule, root / f"imports/{role}-records.jsonl"
-            ),
-        }
-        for role, (manifest, samples) in runs.items()
-    }
+    bound_runs = _adapt_worker_runs(
+        root,
+        outputs,
+        image=image,
+        profile=profile,
+        dataset_sha256=dataset_sha256,
+        policy=policy,
+        schedule=schedule,
+    )
+    baseline = bound_runs["baseline"]["manifest"]
     provenance = _compact_provenance_bytes(
         {
             "format": "invarlock/lm-evaluation-harness-provenance-v2",
@@ -1032,7 +1034,8 @@ def complete(
     provider = HFTransformersProvider()
     sides: dict[_Role, RuntimeImportSideEvidence] = {}
     anchors: dict[_Role, str] = {}
-    for role, (manifest, _) in runs.items():
+    for role, bound_run in bound_runs.items():
+        manifest = bound_run["manifest"]
         records_path = root / f"imports/{role}-records.jsonl"
         original = comparison0[role]
         settings = original["runtime"]["settings"]
@@ -1047,12 +1050,7 @@ def complete(
             selected_models,
             provider,
         )
-        execution = manifest["execution_config"]
-        if (
-            settings.get("seed") != execution["seed"]
-            or settings.get("batch_size") != execution["batch_size"]
-            or settings.get("max_output_tokens") != execution["max_generation_tokens"]
-        ):
+        if not completion.execution_matches(settings, manifest["execution_config"]):
             raise BridgeError(f"{role} runtime settings do not match Harness execution")
         side = write_runtime_import_side(
             root / f"imports/{role}",
@@ -1063,31 +1061,16 @@ def complete(
             records=load_external_scoring_records_jsonl(
                 records_path, schedule=schedule
             ),
-            plugin=RuntimeProviderPluginIdentity(
-                "hf_transformers", "invarlock", INVARLOCK_VERSION
+            **completion.runtime_facts(
+                provider=provider,
+                invarlock_version=INVARLOCK_VERSION,
+                backend="lm-evaluation-harness-hf",
+                version=VERSION,
+                provenance_digest=provenance_digest,
+                manifest=manifest,
+                settings=settings,
+                image=image,
             ),
-            backend=RuntimeBackendIdentity(
-                "lm-evaluation-harness-hf",
-                VERSION,
-                provenance_digest,
-                None,
-                manifest["task_config_sha256"],
-            ),
-            capabilities=provider.capabilities(),
-            execution_settings=RuntimeExecutionSettings(
-                settings["seed"],
-                settings["context_length"],
-                settings["batch_size"],
-                settings["max_output_tokens"],
-                settings["timeout_seconds"],
-                False,
-            ),
-            device=RuntimeDeviceFacts(
-                str(execution["device"]), f"container-{execution['device']}"
-            ),
-            runtime_image_ref=image,
-            runtime_image_digest=image,
-            generated_at_utc=datetime.now(tz=UTC).isoformat(),
         )
         sides[role] = side
         anchors[role] = sha256_digest(side.provider_evidence.artifact_identity_bytes)
@@ -1122,109 +1105,39 @@ def complete(
         trust_root=trust_root,
         policy_bytes=policy,
         verifier_identity="invarlock-example/lm-evaluation-harness-verifier",
-        anchors={
-            "baseline_artifact_digest": anchors["baseline"],
-            "subject_artifact_digest": anchors["subject"],
-            "schedule_digest": f"sha256:{schedule.schedule_sha256}",
-            "baseline_runtime_digest": image,
-            "subject_runtime_digest": image,
-            "evidence_signer_fingerprint": evidence_fingerprint,
-        },
+        anchors=completion.trust_anchors(
+            baseline=anchors["baseline"],
+            subject=anchors["subject"],
+            schedule=schedule,
+            image=image,
+            evidence_fingerprint=evidence_fingerprint,
+        ),
     )
-    trust_path = trust.trusted_inputs
-    evidence, receipt, report = (
-        root / "evidence",
-        root / "verifier/verification.receipt.json",
-        root / "comparison-report.html",
+    evidence, receipt, report = completion.run_commands(
+        root,
+        request_path=request_path,
+        evidence_signing_key=evidence_signing_key,
+        trust_path=trust.trusted_inputs,
+        allow_policy_fail=allow_policy_fail,
+        run_cli=_run_local_cli,
     )
-    commands = [
-        [
-            "evaluate",
-            str(request_path),
-            "--signing-key",
-            str(evidence_signing_key),
-            "--json",
-        ],
-        [
-            "verify",
-            str(evidence),
-            "--trust-profile",
-            str(trust_path),
-            "--receipt",
-            str(receipt),
-            "--json",
-        ],
-        ["report", str(evidence), "--html", str(report)],
-    ]
-    for arguments in commands:
-        completed = _run_bounded_command(
-            [sys.executable, "-m", "invarlock", *arguments],
-            timeout_seconds=CLI_TIMEOUT_SECONDS,
-            label="InvarLock transaction command",
-        )
-        if not _transaction_command_succeeded(
-            completed.returncode,
-            allow_policy_failure=(allow_policy_fail and arguments[0] == "verify"),
-        ):
-            raise BridgeError(completed.stderr or completed.stdout)
     validate_completed_outputs(
         evidence, receipt, report, require_policy_pass=not allow_policy_fail
     )
     return evidence, receipt, report
 
 
-def _absolute_path(path: Path) -> Path:
-    """Normalize CLI paths without resolving symlinks before validation."""
-    return Path(os.path.abspath(path.expanduser()))
-
-
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    subparsers = parser.add_subparsers(dest="command", required=True)
-    worker_parser = subparsers.add_parser("worker")
-    worker_parser.add_argument("--role", choices=_ROLES, required=True)
-    worker_parser.add_argument("--model", type=Path, required=True)
-    worker_parser.add_argument("--dataset", type=Path, required=True)
-    worker_parser.add_argument("--output", type=Path, required=True)
-    bridge_parser = subparsers.add_parser("complete")
-    bridge_parser.add_argument("--workspace", type=Path, required=True)
-    bridge_parser.add_argument("--prepared", type=Path, required=True)
-    bridge_parser.add_argument("--runtime-image", required=True)
-    bridge_parser.add_argument(
-        "--container-engine", choices=("docker", "podman"), default="docker"
-    )
-    bridge_parser.add_argument("--evidence-signing-key", type=Path, required=True)
-    bridge_parser.add_argument("--verifier-signing-key", type=Path, required=True)
-    bridge_parser.add_argument("--trust-root", type=Path, required=True)
-    bridge_parser.add_argument("--builder-public-key", type=Path, required=True)
-    bridge_parser.add_argument("--source-commit", required=True)
-    bridge_parser.add_argument("--base-image-id", required=True)
-    bridge_parser.add_argument("--build-attestation", type=Path, required=True)
-    bridge_parser.add_argument("--device")
-    bridge_parser.add_argument(
-        "--allow-policy-fail",
-        action="store_true",
-        help="retain a verified policy rejection as a completed evidence transaction",
-    )
-    args = parser.parse_args(argv)
+    args = bridge_cli.parse_args(argv, description=__doc__, roles=_ROLES)
     try:
         if args.command == "worker":
             worker(args.role, args.model, args.dataset, args.output)
         else:
             evidence, receipt, report = complete(
-                _absolute_path(args.workspace),
-                _absolute_path(args.prepared),
+                bridge_cli.absolute_path(args.workspace),
+                bridge_cli.absolute_path(args.prepared),
                 args.runtime_image,
-                container_engine=args.container_engine,
-                evidence_signing_key=_absolute_path(args.evidence_signing_key),
-                verifier_signing_key=_absolute_path(args.verifier_signing_key),
-                trust_root=_absolute_path(args.trust_root),
-                source_commit=args.source_commit,
-                base_image_id=args.base_image_id,
-                builder_public_key=_absolute_path(args.builder_public_key),
-                build_attestation=_absolute_path(args.build_attestation),
-                device=args.device,
-                allow_policy_fail=args.allow_policy_fail,
+                **bridge_cli.completion_options(args),
             )
             print(f"Evidence: {evidence}\nReceipt: {receipt}\nReport: {report}")
     except (BridgeError, OSError, RuntimeError, TypeError, ValueError) as exc:

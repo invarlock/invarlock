@@ -261,6 +261,26 @@ def compose_evaluator_worker_command(
     return command
 
 
+def _open_output_archive(payload: bytes | Path, max_bytes: int) -> io.BufferedIOBase:
+    """Apply the transport limit before handing either input form to tarfile."""
+    limit = max_bytes + _EVALUATOR_STATUS_RESERVE_BYTES
+    if isinstance(payload, bytes):
+        if len(payload) > limit:
+            raise OciEvaluationError("evaluator worker output exceeds its size limit")
+        return io.BytesIO(payload)
+    try:
+        facts = payload.lstat()
+        if payload.is_symlink() or not stat.S_ISREG(facts.st_mode):
+            raise OciEvaluationError("evaluator worker output archive is unsafe")
+        if facts.st_size > limit:
+            raise OciEvaluationError("evaluator worker output exceeds its size limit")
+        return payload.open("rb")
+    except OSError as exc:
+        raise OciEvaluationError(
+            "evaluator worker output archive is unavailable"
+        ) from exc
+
+
 def _extract_output_archive(
     payload: bytes | Path,
     *,
@@ -270,24 +290,7 @@ def _extract_output_archive(
 ) -> Path:
     """Extract one worker-owned tar stream without accepting links or devices."""
 
-    if isinstance(payload, bytes):
-        if len(payload) > max_bytes + _EVALUATOR_STATUS_RESERVE_BYTES:
-            raise OciEvaluationError("evaluator worker output exceeds its size limit")
-        payload_stream: io.BufferedIOBase = io.BytesIO(payload)
-    else:
-        try:
-            facts = payload.lstat()
-            if payload.is_symlink() or not stat.S_ISREG(facts.st_mode):
-                raise OciEvaluationError("evaluator worker output archive is unsafe")
-            if facts.st_size > max_bytes + _EVALUATOR_STATUS_RESERVE_BYTES:
-                raise OciEvaluationError(
-                    "evaluator worker output exceeds its size limit"
-                )
-            payload_stream = payload.open("rb")
-        except OSError as exc:
-            raise OciEvaluationError(
-                "evaluator worker output archive is unavailable"
-            ) from exc
+    payload_stream = _open_output_archive(payload, max_bytes)
     staged_output = staging_root / output_name
     total_output_bytes = 0
     try:

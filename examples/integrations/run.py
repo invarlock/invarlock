@@ -13,7 +13,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import shutil
 import sys
 from dataclasses import dataclass
@@ -30,7 +29,7 @@ except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibili
     from bounded_command import run_bounded_command  # type: ignore[no-redef]
 
 try:
-    from examples.integrations import compact_model_profile
+    from examples.integrations import compact_model_profile, torchao_materialization
 except ModuleNotFoundError as exc:
     if exc.name != "examples":
         raise
@@ -38,27 +37,24 @@ except ModuleNotFoundError as exc:
     # root, on sys.path. Keep the maintained one-command entry point usable with
     # the same PYTHONPATH=src boundary as an installed core package.
     import compact_model_profile  # type: ignore[no-redef]
+    import torchao_materialization
 try:
+    from examples.integrations.integration_workspace import create_workspace
     from examples.integrations.trust_material import (
         add_ephemeral_trust_option,
         add_external_trust_options,
         create_trust_material,
-        load_external_key,
-        uses_external_trust,
-        validate_new_trust_root,
         validate_trust_options,
         write_ephemeral_key,
     )
 except ModuleNotFoundError as exc:
     if exc.name != "examples":
         raise
+    from integration_workspace import create_workspace
     from trust_material import (  # type: ignore[no-redef]
         add_ephemeral_trust_option,
         add_external_trust_options,
         create_trust_material,
-        load_external_key,
-        uses_external_trust,
-        validate_new_trust_root,
         validate_trust_options,
         write_ephemeral_key,
     )
@@ -262,6 +258,46 @@ def _target_row_derivative(
     return target_id, margin
 
 
+@dataclass(frozen=True)
+class _Baseline:
+    """Keep the saved checkpoint identity independent of the mutable model."""
+
+    path: Path
+    tokenizer_digest: str
+    tree_digest: str
+
+    def save_subject(
+        self, model: Any, tokenizer: Any, *, library: str, identical_error: str
+    ) -> tuple[Path, str]:
+        subject = self.path.with_name("subject")
+        observed_digest = compact_model_profile.save_checkpoint(
+            model, tokenizer, subject
+        )
+        if observed_digest != self.tokenizer_digest:
+            raise RuntimeError(
+                f"the {library} baseline and subject tokenizers do not match"
+            )
+        subject_digest = checkpoint_tree_sha256(subject)
+        if self.tree_digest == subject_digest:
+            raise RuntimeError(identical_error)
+        return subject, subject_digest
+
+
+def _load_baseline(
+    paths: ExamplePaths, *, torch: Any, transformers: Any
+) -> tuple[Any, Any, _Baseline]:
+    model, tokenizer = compact_model_profile.load_model_and_tokenizer(
+        torch=torch, transformers=transformers
+    )
+    path = paths.evaluation / "models" / "baseline"
+    tokenizer_digest = compact_model_profile.save_checkpoint(model, tokenizer, path)
+    return (
+        model,
+        tokenizer,
+        _Baseline(path, tokenizer_digest, checkpoint_tree_sha256(path)),
+    )
+
+
 def _create_hf_checkpoints(
     paths: ExamplePaths, *, expected_output: str
 ) -> tuple[dict[str, Path], str]:
@@ -275,27 +311,21 @@ def _create_hf_checkpoints(
         ) from exc
 
     torch.manual_seed(_SEED)
-    model, tokenizer = compact_model_profile.load_model_and_tokenizer(
-        torch=torch, transformers=transformers
+    model, tokenizer, baseline = _load_baseline(
+        paths, torch=torch, transformers=transformers
     )
-    baseline = paths.evaluation / "models" / "baseline"
-    tokenizer_digest = compact_model_profile.save_checkpoint(model, tokenizer, baseline)
-    baseline_digest = checkpoint_tree_sha256(baseline)
     target_id, margin = _target_row_derivative(
         model,
         tokenizer,
         torch,
         expected_output=expected_output,
     )
-    subject = paths.evaluation / "models" / "subject"
-    observed_digest = compact_model_profile.save_checkpoint(model, tokenizer, subject)
-    if observed_digest != tokenizer_digest:
-        raise RuntimeError("the Qwen3.5 baseline and subject tokenizers do not match")
-    subject_digest = checkpoint_tree_sha256(subject)
-    if baseline_digest == subject_digest:
-        raise RuntimeError(
-            "the transformed Qwen3.5 subject is identical to its baseline"
-        )
+    subject, subject_digest = baseline.save_subject(
+        model,
+        tokenizer,
+        library="Qwen3.5",
+        identical_error="the transformed Qwen3.5 subject is identical to its baseline",
+    )
     (paths.evaluation / "inputs" / "subject-transformation.json").write_bytes(
         canonical_json_bytes(
             {
@@ -303,7 +333,7 @@ def _create_hf_checkpoints(
                 "library": "transformers",
                 "library_version": str(transformers.__version__),
                 **compact_model_profile.provenance(
-                    checkpoint_tree_sha256=baseline_digest
+                    checkpoint_tree_sha256=baseline.tree_digest
                 ),
                 "method": "causal-output-row-fit",
                 "expected_output": expected_output,
@@ -313,7 +343,7 @@ def _create_hf_checkpoints(
             }
         )
     )
-    return {"baseline": baseline, "subject": subject}, tokenizer_digest
+    return {"baseline": baseline.path, "subject": subject}, baseline.tokenizer_digest
 
 
 def _create_peft_checkpoints(paths: ExamplePaths) -> tuple[dict[str, Path], str]:
@@ -330,14 +360,9 @@ def _create_peft_checkpoints(paths: ExamplePaths) -> tuple[dict[str, Path], str]
 
     torch.manual_seed(_SEED)
     torch.cuda.manual_seed_all(_SEED)
-    baseline_model, tokenizer = compact_model_profile.load_model_and_tokenizer(
-        torch=torch, transformers=transformers
+    baseline_model, tokenizer, baseline = _load_baseline(
+        paths, torch=torch, transformers=transformers
     )
-    baseline = paths.evaluation / "models" / "baseline"
-    tokenizer_digest = compact_model_profile.save_checkpoint(
-        baseline_model, tokenizer, baseline
-    )
-    baseline_digest = checkpoint_tree_sha256(baseline)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model_dtype = next(baseline_model.parameters()).dtype
 
@@ -399,13 +424,13 @@ def _create_peft_checkpoints(paths: ExamplePaths) -> tuple[dict[str, Path], str]
 
     adapter = paths.root / "upstream" / "peft-adapter"
     adapter.parent.mkdir(parents=True)
-    training_model.peft_config["default"].base_model_name_or_path = str(baseline)
+    training_model.peft_config["default"].base_model_name_or_path = str(baseline.path)
     training_model.save_pretrained(adapter, safe_serialization=True)
     del training_model, baseline_model
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
     reloaded_base = transformers.AutoModelForCausalLM.from_pretrained(
-        baseline,
+        baseline.path,
         local_files_only=True,
         dtype=model_dtype,
         trust_remote_code=False,
@@ -414,15 +439,12 @@ def _create_peft_checkpoints(paths: ExamplePaths) -> tuple[dict[str, Path], str]
         reloaded_base, adapter, is_trainable=False
     )
     subject_model = reloaded.merge_and_unload().to("cpu")
-    subject = paths.evaluation / "models" / "subject"
-    observed_digest = compact_model_profile.save_checkpoint(
-        subject_model, tokenizer, subject
+    subject, subject_digest = baseline.save_subject(
+        subject_model,
+        tokenizer,
+        library="PEFT",
+        identical_error="the merged PEFT subject is identical to its baseline",
     )
-    if observed_digest != tokenizer_digest:
-        raise RuntimeError("the PEFT baseline and subject tokenizers do not match")
-    subject_digest = checkpoint_tree_sha256(subject)
-    if baseline_digest == subject_digest:
-        raise RuntimeError("the merged PEFT subject is identical to its baseline")
     (paths.evaluation / "inputs" / "subject-transformation.json").write_bytes(
         canonical_json_bytes(
             {
@@ -430,7 +452,7 @@ def _create_peft_checkpoints(paths: ExamplePaths) -> tuple[dict[str, Path], str]
                 "library": "peft",
                 "library_version": str(peft.__version__),
                 **compact_model_profile.provenance(
-                    checkpoint_tree_sha256=baseline_digest
+                    checkpoint_tree_sha256=baseline.tree_digest
                 ),
                 "target_modules": list(compact_model_profile.PEFT_TARGET_MODULES),
                 "training_record_count": len(_example_records()),
@@ -443,7 +465,7 @@ def _create_peft_checkpoints(paths: ExamplePaths) -> tuple[dict[str, Path], str]
             }
         )
     )
-    return {"baseline": baseline, "subject": subject}, tokenizer_digest
+    return {"baseline": baseline.path, "subject": subject}, baseline.tokenizer_digest
 
 
 def _create_torchao_checkpoints(paths: ExamplePaths) -> tuple[dict[str, Path], str]:
@@ -460,159 +482,51 @@ def _create_torchao_checkpoints(paths: ExamplePaths) -> tuple[dict[str, Path], s
         ) from exc
 
     torch.manual_seed(_SEED)
-    baseline_model, tokenizer = compact_model_profile.load_model_and_tokenizer(
-        torch=torch, transformers=transformers
+    baseline_model, tokenizer, baseline = _load_baseline(
+        paths, torch=torch, transformers=transformers
     )
-    baseline = paths.evaluation / "models" / "baseline"
-    tokenizer_digest = compact_model_profile.save_checkpoint(
-        baseline_model, tokenizer, baseline
-    )
-    baseline_digest = checkpoint_tree_sha256(baseline)
     model_dtype = next(baseline_model.parameters()).dtype
 
     quantized_model = baseline_model.eval()
 
-    def quantization_target(module: Any, fully_qualified_name: str) -> bool:
-        # Qwen ties lm_head.weight to the token embedding. Quantizing only the
-        # output projection would break that alias, and a dense HF checkpoint
-        # cannot represent the two different values. Keep the tied output
-        # unmodified so every transformed tensor can be materialized exactly.
-        return isinstance(module, torch.nn.Linear) and fully_qualified_name != "lm_head"
-
-    quantization_config = Int8WeightOnlyConfig(version=2)
-    quantize_(
+    dense = torchao_materialization.quantize_and_materialize(
         quantized_model,
-        quantization_config,
-        filter_fn=quantization_target,
+        torch,
+        quantize=quantize_,
+        config=Int8WeightOnlyConfig(version=2),
     )
-    quantized_names = sorted(
-        name
-        for name, value in quantized_model.state_dict().items()
-        if type(value).__module__.startswith("torchao.")
-    )
-    if not quantized_names:
-        raise RuntimeError("TorchAO did not create any quantized tensors")
-    if "lm_head.weight" in quantized_names:
-        raise RuntimeError("TorchAO quantized the tied output projection")
-
-    materialized_state = {
-        name: (
-            value.dequantize().detach().cpu().clone()
-            if hasattr(value, "dequantize")
-            else value.detach().cpu().clone()
-        )
-        for name, value in quantized_model.state_dict().items()
-    }
-    if any(
-        value.is_floating_point() and not bool(torch.isfinite(value).all())
-        for value in materialized_state.values()
-    ):
-        raise RuntimeError("TorchAO materialization produced a non-finite tensor")
     subject_model = transformers.AutoModelForCausalLM.from_pretrained(
-        baseline,
+        baseline.path,
         local_files_only=True,
         dtype=model_dtype,
         trust_remote_code=False,
     ).eval()
-    loading = subject_model.load_state_dict(materialized_state, strict=True)
+    loading = subject_model.load_state_dict(dense.tensors, strict=True)
     if loading.missing_keys or loading.unexpected_keys:
         raise RuntimeError("the materialized TorchAO state is incomplete")
-    loaded_state = subject_model.state_dict()
-    loaded_mismatches = [
-        name
-        for name in quantized_names
-        if name not in loaded_state
-        or loaded_state[name].shape != materialized_state[name].shape
-        or loaded_state[name].dtype != materialized_state[name].dtype
-        or not torch.equal(loaded_state[name], materialized_state[name])
-    ]
-    if loaded_mismatches:
-        raise RuntimeError(
-            "the dense model does not preserve TorchAO materialization: "
-            + ", ".join(loaded_mismatches[:5])
-        )
+    dense.check_model(subject_model, torch=torch, label="dense model")
 
     records = _example_records()
-    probe = tokenizer(
-        [record["prompt"] for record in records],
-        add_special_tokens=True,
-        padding=True,
-        return_tensors="pt",
-    )
-    with torch.inference_mode():
-        live_logits = quantized_model(**probe, use_cache=False).logits
-        materialized_logits = subject_model(**probe, use_cache=False).logits
-    if not bool(torch.isfinite(live_logits).all()) or not bool(
-        torch.isfinite(materialized_logits).all()
-    ):
-        raise RuntimeError("TorchAO materialization probe produced non-finite logits")
-    record_indices = torch.arange(len(records))
-    final_positions = probe["attention_mask"].sum(dim=1) - 1
-    live_next_token_logits = live_logits[record_indices, final_positions].float()
-    materialized_next_token_logits = materialized_logits[
-        record_indices, final_positions
-    ].float()
-    logit_delta = (live_next_token_logits - materialized_next_token_logits).abs()
-    if not bool(torch.isfinite(logit_delta).all()):
-        raise RuntimeError(
-            "TorchAO materialization probe produced a non-finite difference"
+    max_abs_logit_delta, mean_abs_logit_delta, top1_agreement_count = (
+        torchao_materialization.probe_logits(
+            quantized_model, subject_model, tokenizer, records, torch
         )
-    max_abs_logit_delta = float(logit_delta.max())
-    mean_abs_logit_delta = float(logit_delta.mean())
-    top1_agreement_count = int(
-        (
-            live_next_token_logits.argmax(dim=-1)
-            == materialized_next_token_logits.argmax(dim=-1)
-        )
-        .sum()
-        .item()
     )
+    materialized_digest = dense.digest(torch)
 
-    materialized_digest = hashlib.sha256()
-    for name in quantized_names:
-        tensor = materialized_state[name].contiguous()
-        descriptor = canonical_json_bytes(
-            {
-                "dtype": str(tensor.dtype),
-                "name": name,
-                "shape": list(tensor.shape),
-            }
-        )
-        payload = tensor.view(torch.uint8).numpy().tobytes(order="C")
-        materialized_digest.update(len(descriptor).to_bytes(8, "big"))
-        materialized_digest.update(descriptor)
-        materialized_digest.update(len(payload).to_bytes(8, "big"))
-        materialized_digest.update(payload)
-
-    subject = paths.evaluation / "models" / "subject"
-    observed_digest = compact_model_profile.save_checkpoint(
-        subject_model, tokenizer, subject
+    subject, subject_digest = baseline.save_subject(
+        subject_model,
+        tokenizer,
+        library="TorchAO",
+        identical_error="the materialized TorchAO subject is identical to baseline",
     )
-    if observed_digest != tokenizer_digest:
-        raise RuntimeError("the TorchAO baseline and subject tokenizers do not match")
-    subject_digest = checkpoint_tree_sha256(subject)
-    if baseline_digest == subject_digest:
-        raise RuntimeError("the materialized TorchAO subject is identical to baseline")
     persisted_model = transformers.AutoModelForCausalLM.from_pretrained(
         subject,
         local_files_only=True,
         dtype=model_dtype,
         trust_remote_code=False,
     ).eval()
-    persisted_state = persisted_model.state_dict()
-    persisted_mismatches = [
-        name
-        for name in quantized_names
-        if name not in persisted_state
-        or persisted_state[name].shape != materialized_state[name].shape
-        or persisted_state[name].dtype != materialized_state[name].dtype
-        or not torch.equal(persisted_state[name], materialized_state[name])
-    ]
-    if persisted_mismatches:
-        raise RuntimeError(
-            "the saved checkpoint does not preserve TorchAO materialization: "
-            + ", ".join(persisted_mismatches[:5])
-        )
+    dense.check_model(persisted_model, torch=torch, label="saved checkpoint")
     (paths.evaluation / "inputs" / "subject-transformation.json").write_bytes(
         canonical_json_bytes(
             {
@@ -622,7 +536,7 @@ def _create_torchao_checkpoints(paths: ExamplePaths) -> tuple[dict[str, Path], s
                 "torch_version": str(torch.__version__),
                 "transformers_version": str(transformers.__version__),
                 **compact_model_profile.provenance(
-                    checkpoint_tree_sha256=baseline_digest
+                    checkpoint_tree_sha256=baseline.tree_digest
                 ),
                 "quantization": {
                     "configuration": "Int8WeightOnlyConfig(version=2)",
@@ -630,11 +544,9 @@ def _create_torchao_checkpoints(paths: ExamplePaths) -> tuple[dict[str, Path], s
                     "materialization": "dequantize-dense-state-v1",
                     "selected_module_type": "torch.nn.Linear",
                 },
-                "quantized_tensors": quantized_names,
-                "quantized_tensor_count": len(quantized_names),
-                "dequantized_tensor_state_sha256": (
-                    "sha256:" + materialized_digest.hexdigest()
-                ),
+                "quantized_tensors": dense.quantized_names,
+                "quantized_tensor_count": len(dense.quantized_names),
+                "dequantized_tensor_state_sha256": materialized_digest,
                 "dequantized_tensor_state_loaded_exact": True,
                 "dequantized_tensor_state_save_reload_exact": True,
                 "live_kernel_observation": {
@@ -653,7 +565,7 @@ def _create_torchao_checkpoints(paths: ExamplePaths) -> tuple[dict[str, Path], s
             }
         )
     )
-    return {"baseline": baseline, "subject": subject}, tokenizer_digest
+    return {"baseline": baseline.path, "subject": subject}, baseline.tokenizer_digest
 
 
 def _create_checkpoints(
@@ -696,53 +608,22 @@ def _prepare_workspace(
         raise ValueError(f"unsupported comparison metric: {metric}")
     if metric == "exact_match" and integration != "hf-transformers":
         raise ValueError("exact-match preparation requires hf-transformers")
-    external_trust = uses_external_trust(
-        evidence_signing_key,
-        verifier_signing_key,
-        trust_root,
+    workspace = create_workspace(
+        root,
+        evidence_signing_key=evidence_signing_key,
+        verifier_signing_key=verifier_signing_key,
+        trust_root=trust_root,
         ephemeral_trust_root=ephemeral_trust_root,
     )
-    root = Path(os.path.abspath(root.expanduser()))
-    if root.exists() or root.is_symlink():
-        raise FileExistsError(
-            f"workspace already exists: {root}; choose a new disposable path"
-        )
-    root.parent.mkdir(parents=True, exist_ok=True)
-    root.mkdir()
-    paths = _paths(
-        root,
-        evidence_key=(
-            Path(os.path.abspath(evidence_signing_key.expanduser()))
-            if external_trust
-            else None
-        ),
-        trust_root=(
-            Path(os.path.abspath(trust_root.expanduser())) if external_trust else None
-        ),
-    )
+    paths = _paths(workspace.root, **workspace.initial_trust_paths())
     try:
         (paths.evaluation / "inputs").mkdir(parents=True)
-        if external_trust:
-            assert evidence_signing_key is not None
-            assert verifier_signing_key is not None
-            assert trust_root is not None
-            trust_root = validate_new_trust_root(trust_root, transaction_root=root)
-            evidence_key_path, evidence_key_bytes, evidence_signer = load_external_key(
-                evidence_signing_key,
-                transaction_root=root,
-                label="evidence signing key",
-            )
-            _verifier_key_path, verifier_key_bytes, verifier = load_external_key(
-                verifier_signing_key,
-                transaction_root=root,
-                label="verifier signing key",
-            )
-            if evidence_signer == verifier:
-                raise ValueError("evidence and verifier signing keys must be distinct")
+        caller = workspace.authenticate_caller()
+        if caller is not None:
             paths = _paths(
-                root,
-                evidence_key=evidence_key_path,
-                trust_root=Path(os.path.abspath(trust_root.expanduser())),
+                workspace.root,
+                evidence_key=caller.evidence_key,
+                trust_root=caller.trust_root,
             )
         else:
             paths.independent_policy.parent.mkdir(parents=True)
@@ -811,7 +692,7 @@ def _prepare_workspace(
         policy_bytes = canonical_json_bytes(policy)
         request_policy = paths.evaluation / "inputs" / "acceptance.json"
         request_policy.write_bytes(policy_bytes)
-        if not external_trust:
+        if caller is None:
             paths.independent_policy.write_bytes(policy_bytes)
 
         def side(role: str) -> dict[str, object]:
@@ -885,10 +766,12 @@ def _prepare_workspace(
             )
             for role in ("baseline", "subject")
         }
-        if external_trust:
-            assert evidence_key_bytes is not None
-            assert verifier_key_bytes is not None
-            assert trust_root is not None
+        if caller is not None:
+            assert caller.evidence_key_bytes is not None
+            assert caller.verifier_key_bytes is not None
+            assert caller.trust_root is not None
+            evidence_signer = caller.evidence_signer
+            verifier = caller.verifier_signer
         else:
             evidence_signer = _write_private_key(paths.evidence_key)
             verifier = _write_private_key(paths.verifier_key)
@@ -920,14 +803,14 @@ def _prepare_workspace(
             },
             "allow_installed_scorers": False,
         }
-        if external_trust:
+        if caller is not None:
             material = create_trust_material(
-                transaction_root=root,
+                transaction_root=workspace.root,
                 evidence_key=paths.evidence_key,
-                verifier_key_bytes=verifier_key_bytes,
+                verifier_key_bytes=caller.verifier_key_bytes,
                 evidence_fingerprint=evidence_signer,
                 verifier_fingerprint=verifier,
-                trust_root=trust_root,
+                trust_root=caller.trust_root,
                 policy_bytes=policy_bytes,
                 verifier_identity=f"invarlock-example/{integration}-verifier",
                 anchors=anchors,
@@ -940,7 +823,7 @@ def _prepare_workspace(
             paths.trusted_inputs.write_bytes(canonical_json_bytes(trust_profile))
         return paths, anchors
     except Exception:
-        shutil.rmtree(root)
+        shutil.rmtree(workspace.root)
         raise
 
 

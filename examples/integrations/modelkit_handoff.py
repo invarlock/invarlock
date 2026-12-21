@@ -239,6 +239,38 @@ def _inventory_digest(files: dict[str, tuple[str, int]]) -> str:
     return "sha256:" + hashlib.sha256(raw).hexdigest()
 
 
+def _read_size_extension(
+    archive: BinaryIO, member: tarfile.TarInfo, limits: Limits
+) -> int:
+    # KitOps uses one local POSIX size record when a regular file is
+    # too large for USTAR. Bound this payload before the tar parser can
+    # read it. No path, link, sparse, global or other overrides apply.
+    if not 1 <= member.size <= 128:
+        raise ModelKitError("unsupported size extension header")
+    payload = archive.read(member.size)
+    match = re.fullmatch(rb"([1-9][0-9]*) size=([1-9][0-9]*)\n", payload)
+    if match is None or int(match[1]) != len(payload):
+        raise ModelKitError("invalid or unsupported size extension header")
+    size = int(match[2])
+    if size > min(limits.max_model_bytes, limits.max_archive_bytes):
+        raise ModelKitError("size extension exceeds recipient byte limit")
+    padding_size = (-member.size) % 512
+    padding = archive.read(padding_size)
+    if len(padding) != padding_size or padding.strip(b"\0"):
+        raise ModelKitError("size extension padding must be complete and zero")
+    return size
+
+
+def _check_archive_end(archive: BinaryIO) -> None:
+    """Require a second end header and only null padding before rewinding."""
+    if archive.read(512) != b"\0" * 512:
+        raise ModelKitError("archive must have two zero end headers")
+    while trailing := archive.read(_CHUNK):
+        if trailing.strip(b"\0"):
+            raise ModelKitError("unexpected content after archive end headers")
+    archive.seek(0)
+
+
 def _archive_headers(archive: BinaryIO, limits: Limits) -> None:
     """Bound metadata parsing before tarfile can consume extension payloads."""
     length = archive.seek(0, os.SEEK_END)
@@ -250,12 +282,7 @@ def _archive_headers(archive: BinaryIO, limits: Limits) -> None:
         if block == b"\0" * 512:
             if pending_size is not None:
                 raise ModelKitError("size extension has no following regular header")
-            if archive.read(512) != b"\0" * 512:
-                raise ModelKitError("archive must have two zero end headers")
-            while trailing := archive.read(_CHUNK):
-                if trailing.strip(b"\0"):
-                    raise ModelKitError("unexpected content after archive end headers")
-            archive.seek(0)
+            _check_archive_end(archive)
             return
         if len(block) != 512:
             raise ModelKitError("incomplete archive header")
@@ -264,22 +291,9 @@ def _archive_headers(archive: BinaryIO, limits: Limits) -> None:
         if members > limits.max_members:
             raise ModelKitError("archive member limit exceeded")
         if member.type == tarfile.XHDTYPE:
-            # KitOps uses one local POSIX size record when a regular file is
-            # too large for USTAR. Bound this payload before the tar parser can
-            # read it. No path, link, sparse, global or other overrides apply.
-            if pending_size is not None or not 1 <= member.size <= 128:
+            if pending_size is not None:
                 raise ModelKitError("unsupported size extension header")
-            payload = archive.read(member.size)
-            match = re.fullmatch(rb"([1-9][0-9]*) size=([1-9][0-9]*)\n", payload)
-            if match is None or int(match[1]) != len(payload):
-                raise ModelKitError("invalid or unsupported size extension header")
-            pending_size = int(match[2])
-            if pending_size > min(limits.max_model_bytes, limits.max_archive_bytes):
-                raise ModelKitError("size extension exceeds recipient byte limit")
-            padding_size = (-member.size) % 512
-            padding = archive.read(padding_size)
-            if len(padding) != padding_size or padding.strip(b"\0"):
-                raise ModelKitError("size extension padding must be complete and zero")
+            pending_size = _read_size_extension(archive, member, limits)
             continue
         if member.type not in {tarfile.REGTYPE, tarfile.AREGTYPE, tarfile.DIRTYPE}:
             raise ModelKitError("unsupported extended or special archive header")

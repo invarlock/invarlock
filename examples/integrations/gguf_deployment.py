@@ -28,6 +28,18 @@ from examples.integrations.evaluator_transaction.image_cleanup import (
     temporary_image_tag,
 )
 from examples.integrations.evaluator_transaction.model_profiles import Snapshot
+from examples.integrations.gguf_deployment_bindings import (
+    _BASELINE_TIMEOUT_SECONDS,
+    _SEED,
+    _SUBJECT_CPU_THREADS,
+    _SUBJECT_PROMPT_BATCH_SIZE,
+    _SUBJECT_PROMPT_MICROBATCH_SIZE,
+    _SUBJECT_TIMEOUT_SECONDS,
+    validate_transformation_binding,
+)
+from examples.integrations.gguf_deployment_bindings import (
+    validate_runtime_spec_bindings as _validate_runtime_spec_bindings,
+)
 from examples.integrations.gguf_deployment_profiles import (
     DEFAULT_DEPLOYMENT_PROFILE,
     DeploymentProfile,
@@ -46,20 +58,18 @@ from examples.integrations.gguf_llama_cpp import (
     _sha256_file,
     _stage_backend,
 )
+from examples.integrations.integration_workspace import (
+    load_external_trust_material as _load_external_trust_material,
+)
 from examples.integrations.run import ExamplePaths, _paths, _write_private_key
 from examples.integrations.trust_material import (
     add_ephemeral_trust_option,
     add_external_trust_options,
-    load_external_key,
     uses_external_trust,
-    validate_new_trust_root,
     validate_trust_options,
 )
 from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
 from invarlock.core.runtime_provider import ModelRuntimeSpec, artifact_identity_sha256
-from invarlock.core.runtime_provider.request_bindings import (
-    LLAMA_CPP_REQUEST_SETTINGS,
-)
 from invarlock.core.schedule_preparation import (
     LocalDatasetRequest,
     prepare_local_evaluation_schedule_bytes,
@@ -77,13 +87,7 @@ _LLAMA_SOURCE_COMMIT = "12127defda4f41b7679cb2477a4b0d65ee6a0c8f"
 _LLAMA_SOURCE_SHA256 = (
     "5ab75e394f4c71425ecce64a213dab3b8e3e9cfe0f19d0dcda4d5a4f7733da83"
 )
-_SEED = 20_260_716
-_BASELINE_TIMEOUT_SECONDS = 300
-_SUBJECT_TIMEOUT_SECONDS = 600
 _WORKER_CPUS = "16"
-_SUBJECT_CPU_THREADS = 16
-_SUBJECT_PROMPT_BATCH_SIZE = 512
-_SUBJECT_PROMPT_MICROBATCH_SIZE = 512
 _VERIFIER_IDENTITY = "invarlock-example/gguf-deployment-verifier"
 
 
@@ -94,41 +98,6 @@ class ConversionResult:
     intermediate_byte_length: int
     subject_sha256: str
     subject_byte_length: int
-
-
-def _load_external_trust_material(
-    *,
-    evidence_signing_key: Path,
-    verifier_signing_key: Path,
-    trust_root: Path,
-    transaction_root: Path,
-) -> tuple[Path, Path, bytes, str, bytes, str]:
-    """Authenticate all caller-owned trust inputs without creating new state."""
-
-    validated_trust_root = validate_new_trust_root(
-        trust_root,
-        transaction_root=transaction_root,
-    )
-    evidence_key_path, evidence_key_bytes, evidence_signer = load_external_key(
-        evidence_signing_key,
-        transaction_root=transaction_root,
-        label="evidence signing key",
-    )
-    _verifier_key_path, verifier_key_bytes, verifier = load_external_key(
-        verifier_signing_key,
-        transaction_root=transaction_root,
-        label="verifier signing key",
-    )
-    if evidence_signer == verifier:
-        raise ValueError("evidence and verifier signing keys must be distinct")
-    return (
-        validated_trust_root,
-        evidence_key_path,
-        evidence_key_bytes,
-        evidence_signer,
-        verifier_key_bytes,
-        verifier,
-    )
 
 
 def _conversion_command(
@@ -404,14 +373,6 @@ def _transformation_document(
     }
 
 
-def _is_sha256_hex(value: object) -> bool:
-    return (
-        isinstance(value, str)
-        and len(value) == 64
-        and all(character in "0123456789abcdef" for character in value)
-    )
-
-
 def _validate_transformation_binding(
     transformation: Mapping[str, object],
     *,
@@ -421,114 +382,17 @@ def _validate_transformation_binding(
     baseline_image_id: str,
     subject_image_id: str,
 ) -> None:
-    if (
-        set(transformation)
-        != {
-            "conversion",
-            "format",
-            "quantization",
-            "source",
-            "subject",
-        }
-        or transformation.get("format") != _TRANSFORMATION_FORMAT
-    ):
-        raise RuntimeError("deployment transformation document is invalid")
-    if transformation.get("source") != {
-        "repository": profile.source.repository,
-        "revision": profile.source.revision,
-        "checkpoint_tree_sha256": profile.source.checkpoint_tree_sha256,
-        "tokenizer_contract_sha256": profile.source.tokenizer_contract_sha256,
-    }:
-        raise RuntimeError("deployment transformation source identity is invalid")
-
-    conversion = transformation.get("conversion")
-    if not isinstance(conversion, dict) or set(conversion) != {
-        "output",
-        "runtime_image_digest",
-        "tool",
-    }:
-        raise RuntimeError("deployment transformation conversion is invalid")
-    if conversion.get("runtime_image_digest") != baseline_image_id or conversion.get(
-        "tool"
-    ) != {
-        "name": "llama.cpp/convert_hf_to_gguf.py",
-        "source_commit": _LLAMA_SOURCE_COMMIT,
-        "source_sha256": _LLAMA_SOURCE_SHA256,
-        "source_tag": "b10015",
-    }:
-        raise RuntimeError("deployment transformation conversion identity is invalid")
-    intermediate = conversion.get("output")
-    if (
-        not isinstance(intermediate, dict)
-        or set(intermediate) != {"byte_length", "filename", "sha256", "type"}
-        or intermediate.get("filename") != profile.intermediate_name
-        or intermediate.get("type") != "BF16"
-        or not _is_sha256_hex(intermediate.get("sha256"))
-        or isinstance(intermediate.get("byte_length"), bool)
-        or not isinstance(intermediate.get("byte_length"), int)
-        or intermediate["byte_length"] <= 0
-    ):
-        raise RuntimeError("deployment transformation intermediate identity is invalid")
-
-    if transformation.get("quantization") != {
-        "runtime_image_digest": subject_image_id,
-        "tool": "llama-quantize",
-        "type": profile.quantization,
-    }:
-        raise RuntimeError("deployment transformation quantization identity is invalid")
-    if transformation.get("subject") != {
-        "filename": subject.name,
-        "sha256": subject_sha256,
-        "byte_length": subject.stat().st_size,
-    }:
-        raise RuntimeError("deployment transformation subject identity is invalid")
-
-
-def _validate_runtime_spec_bindings(
-    *,
-    profile: DeploymentProfile,
-    baseline_spec: Mapping[str, object],
-    subject_spec: Mapping[str, object],
-    subject_sha256: str,
-    subject_byte_length: int,
-) -> None:
-    baseline_settings = baseline_spec.get("settings")
-    expected_baseline_settings = {
-        "batch_size": 1,
-        "checkpoint_tree_sha256": profile.source.checkpoint_tree_sha256,
-        "context_length": profile.corpus.context_length,
-        "immutable_revision": profile.source.revision,
-        "max_output_tokens": 1,
-        "offline": True,
-        "seed": _SEED,
-        "timeout_seconds": _BASELINE_TIMEOUT_SECONDS,
-        "tokenizer_metadata_sha256": profile.source.tokenizer_contract_sha256,
-    }
-    if baseline_spec.get("model_id") != profile.source.repository or (
-        baseline_settings != expected_baseline_settings
-    ):
-        raise RuntimeError("deployment baseline runtime specification is not pinned")
-
-    subject_settings = subject_spec.get("settings")
-    if (
-        subject_spec.get("model_id") != f"gguf-sha256-{subject_sha256}.gguf"
-        or not isinstance(subject_settings, dict)
-        or set(subject_settings) != LLAMA_CPP_REQUEST_SETTINGS
-        or subject_settings.get("artifact_sha256") != subject_sha256
-        or subject_settings.get("artifact_byte_length") != subject_byte_length
-        or subject_settings.get("batch_size") != 1
-        or subject_settings.get("context_length") != profile.corpus.context_length
-        or subject_settings.get("cpu_threads") != _SUBJECT_CPU_THREADS
-        or subject_settings.get("max_output_tokens") != 1
-        or subject_settings.get("prompt_batch_size") != _SUBJECT_PROMPT_BATCH_SIZE
-        or subject_settings.get("prompt_microbatch_size")
-        != _SUBJECT_PROMPT_MICROBATCH_SIZE
-        or subject_settings.get("seed") != _SEED
-        or subject_settings.get("timeout_seconds") != _SUBJECT_TIMEOUT_SECONDS
-    ):
-        raise RuntimeError(
-            "deployment subject runtime specification is not bound to the GGUF bytes"
-        )
+    validate_transformation_binding(
+        transformation,
+        profile=profile,
+        subject=subject,
+        subject_sha256=subject_sha256,
+        baseline_image_id=baseline_image_id,
+        subject_image_id=subject_image_id,
+        expected_format=_TRANSFORMATION_FORMAT,
+        source_commit=_LLAMA_SOURCE_COMMIT,
+        source_sha256=_LLAMA_SOURCE_SHA256,
+    )
 
 
 def _artifact_anchor(
