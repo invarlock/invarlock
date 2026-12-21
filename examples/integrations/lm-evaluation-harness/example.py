@@ -65,7 +65,12 @@ if not TYPE_CHECKING and Path(__file__).with_name("evaluator_transaction").is_di
     from evaluator_transaction.model_profiles import ModelProfile, model_profile
     from evaluator_transaction.worker import run_evaluator_worker
     from launch import inspect_evaluator_image
-    from trust_material import create_trust_material, read_external_file
+    from trust_material import (
+        create_trust_material,
+        load_external_public_key,
+        read_external_file,
+        require_distinct_signers,
+    )
 else:
     if str(REPOSITORY_ROOT) not in sys.path:
         sys.path.insert(0, str(REPOSITORY_ROOT))
@@ -86,7 +91,9 @@ else:
     from examples.integrations.launch import inspect_evaluator_image
     from examples.integrations.trust_material import (
         create_trust_material,
+        load_external_public_key,
         read_external_file,
+        require_distinct_signers,
     )
 
 _Role = Literal["baseline", "subject"]
@@ -295,14 +302,7 @@ def _external_ed25519_key(path: Path, *, label: str) -> ed25519.Ed25519PrivateKe
 
 
 def _external_ed25519_public_key(path: Path, *, label: str) -> ed25519.Ed25519PublicKey:
-    try:
-        payload = read_external_file(path, label=label)
-        key = serialization.load_pem_public_key(payload)
-    except (OSError, TypeError, ValueError) as exc:
-        raise BridgeError(f"{label} is not an Ed25519 public key") from exc
-    if not isinstance(key, ed25519.Ed25519PublicKey):
-        raise BridgeError(f"{label} is not an Ed25519 public key")
-    return key
+    return load_external_public_key(path, label=label, error_type=BridgeError)
 
 
 def _require_distinct_signers(
@@ -310,16 +310,9 @@ def _require_distinct_signers(
     verifier_key: ed25519.Ed25519PrivateKey,
     builder_key: ed25519.Ed25519PublicKey | None = None,
 ) -> None:
-    fingerprints = [
-        public_key_fingerprint(evidence_key.public_key()),
-        public_key_fingerprint(verifier_key.public_key()),
-    ]
-    if builder_key is not None:
-        fingerprints.append(public_key_fingerprint(builder_key))
-    if len(fingerprints) != len(set(fingerprints)):
-        raise BridgeError(
-            "evidence, verifier, and builder signing keys must be distinct"
-        )
+    require_distinct_signers(
+        evidence_key, verifier_key, builder_key, error_type=BridgeError
+    )
 
 
 def _tokenizer_metadata_digest(checkpoint: Path) -> str:

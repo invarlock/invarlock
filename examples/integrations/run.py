@@ -15,15 +15,12 @@ import hashlib
 import json
 import os
 import shutil
-import stat
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import yaml
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519
 
 try:
     from examples.integrations.bounded_command import run_bounded_command
@@ -46,6 +43,7 @@ try:
         create_trust_material,
         load_external_key,
         validate_new_trust_root,
+        write_ephemeral_key,
     )
 except ModuleNotFoundError as exc:
     if exc.name != "examples":
@@ -54,6 +52,7 @@ except ModuleNotFoundError as exc:
         create_trust_material,
         load_external_key,
         validate_new_trust_root,
+        write_ephemeral_key,
     )
 from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
 from invarlock.core.runtime_provider import ModelRuntimeSpec, artifact_identity_sha256
@@ -63,7 +62,6 @@ from invarlock.core.schedule_preparation import (
     prepare_local_evaluation_schedule_bytes,
 )
 from invarlock.evidence_pack_contract import canonical_json_bytes, normalize_digest
-from invarlock.evidence_pack_integrity import public_key_fingerprint
 from invarlock.runtime_providers.hf_transformers import HFTransformersProvider
 
 _SEED = 20_260_716
@@ -117,16 +115,7 @@ def _paths(
 
 
 def _write_private_key(path: Path) -> str:
-    key = ed25519.Ed25519PrivateKey.generate()
-    path.write_bytes(
-        key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
-    path.chmod(stat.S_IRUSR | stat.S_IWUSR)
-    return public_key_fingerprint(key.public_key())
+    return write_ephemeral_key(path)
 
 
 def _example_records(*, expected_output: str = " target") -> tuple[dict[str, str], ...]:

@@ -134,6 +134,42 @@ def read_external_file(path: Path, *, label: str) -> bytes:
         os.close(parent)
 
 
+def load_external_public_key(
+    path: Path, *, label: str, error_type: type[ValueError]
+) -> ed25519.Ed25519PublicKey:
+    """Load a caller-owned Ed25519 public key using the bridge's error type."""
+
+    try:
+        payload = read_external_file(path, label=label)
+        key = serialization.load_pem_public_key(payload)
+    except (OSError, TypeError, ValueError) as exc:
+        raise error_type(f"{label} is not an Ed25519 public key") from exc
+    if not isinstance(key, ed25519.Ed25519PublicKey):
+        raise error_type(f"{label} is not an Ed25519 public key")
+    return key
+
+
+def require_distinct_signers(
+    evidence_key: ed25519.Ed25519PrivateKey,
+    verifier_key: ed25519.Ed25519PrivateKey,
+    builder_key: ed25519.Ed25519PublicKey | None,
+    *,
+    error_type: type[ValueError],
+) -> None:
+    """Reject reuse of a signing key across transaction roles."""
+
+    fingerprints = [
+        public_key_fingerprint(evidence_key.public_key()),
+        public_key_fingerprint(verifier_key.public_key()),
+    ]
+    if builder_key is not None:
+        fingerprints.append(public_key_fingerprint(builder_key))
+    if len(fingerprints) != len(set(fingerprints)):
+        raise error_type(
+            "evidence, verifier, and builder signing keys must be distinct"
+        )
+
+
 def _write_new_file_at(
     parent: int,
     name: str,
@@ -164,6 +200,20 @@ def _write_new_file_at(
         raise ValueError("trust-material file could not be written securely") from exc
     finally:
         os.close(descriptor)
+
+
+def write_ephemeral_key(path: Path) -> str:
+    """Write an example signing key and return its public fingerprint."""
+    key = ed25519.Ed25519PrivateKey.generate()
+    path.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    path.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    return public_key_fingerprint(key.public_key())
 
 
 def load_external_key(
@@ -313,6 +363,9 @@ __all__ = [
     "TrustMaterial",
     "create_trust_material",
     "load_external_key",
+    "load_external_public_key",
     "read_external_file",
+    "require_distinct_signers",
     "validate_new_trust_root",
+    "write_ephemeral_key",
 ]

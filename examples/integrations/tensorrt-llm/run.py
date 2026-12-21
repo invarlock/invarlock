@@ -9,21 +9,23 @@ import json
 import math
 import os
 import re
-import stat
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any, cast
 
 import yaml
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519
+
+if __name__ == "__main__":
+    # Resolve the shared examples relative to this launcher in any working directory.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from examples.integrations.bounded_command import run_bounded_command
 from examples.integrations.trust_material import (
     create_trust_material,
     load_external_key,
     validate_new_trust_root,
+    write_ephemeral_key,
 )
 from invarlock.core.schedule_preparation import (
     LocalDatasetRequest,
@@ -31,7 +33,6 @@ from invarlock.core.schedule_preparation import (
 )
 from invarlock.evaluation_oci import ContainerEngine, _gpu_arguments
 from invarlock.evidence_pack_contract import canonical_json_bytes
-from invarlock.evidence_pack_integrity import public_key_fingerprint
 
 _DIGEST = re.compile(r"^sha256:[a-f0-9]{64}$")
 _DEVICE = re.compile(r"^cuda:(0|[1-9][0-9]*)$")
@@ -77,16 +78,7 @@ def _root(value: Path) -> Path:
 
 
 def _key(path: Path) -> str:
-    key = ed25519.Ed25519PrivateKey.generate()
-    path.write_bytes(
-        key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
-    path.chmod(stat.S_IRUSR | stat.S_IWUSR)
-    return public_key_fingerprint(key.public_key())
+    return write_ephemeral_key(path)
 
 
 def _require_signed_side_floor(policy: bytes) -> None:

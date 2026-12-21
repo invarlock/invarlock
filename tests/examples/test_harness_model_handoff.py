@@ -2,6 +2,7 @@
 
 import copy
 import json
+from operator import setitem
 
 import pytest
 
@@ -277,104 +278,112 @@ def test_raw_declarations_cannot_drift_even_with_reapproved_raw_hash(
         project(material)
 
 
+def _record_fault(name, match, mutate):
+    return pytest.param(
+        "raw-results", lambda raw: mutate(raw["records"][0]), match, id=name
+    )
+
+
+def _harness_fault(name, match, **changes):
+    return _record_fault(
+        name, match, lambda row: row["context"]["harness"].update(changes)
+    )
+
+
+def _likelihood_fault(name, match="typed likelihood", **changes):
+    return _record_fault(name, match, lambda row: row["likelihood"].update(changes))
+
+
+def _token_fault(name, match, field, value):
+    def mutate(tokens):
+        tokens[0][field] = value
+
+    return pytest.param("tokenizations", mutate, match, id=name)
+
+
 @pytest.mark.parametrize(
-    "fault",
+    "document,mutate,match",
     [
-        "missing",
-        "extra",
-        "order",
-        "input",
-        "reference",
-        "metadata",
-        "model",
-        "generated-output",
-        "logprob",
-        "positive-logprob",
-        "huge-logprob",
-        "greedy-bool",
-        "greedy-value",
-        "token-count",
-        "byte-count",
-        "config",
-        "tokenizer",
-        "index-bool",
-        "input-bytes",
-        "token-row-drift",
-        "decode-context",
-        "decode-joined",
-        "decode-continuation",
-        "token-prefix",
-        "truncation",
-        "token-bool",
+        pytest.param(
+            "raw-results",
+            lambda raw: raw["records"].pop(),
+            "missing or extra",
+            id="missing",
+        ),
+        pytest.param(
+            "raw-results",
+            lambda raw: raw["records"].append(copy.deepcopy(raw["records"][0])),
+            "missing or extra",
+            id="extra",
+        ),
+        pytest.param(
+            "raw-results",
+            lambda raw: raw["records"].reverse(),
+            "record order",
+            id="order",
+        ),
+        _record_fault(
+            "input",
+            "record order",
+            lambda row: row.update(input=row["input"] + "other"),
+        ),
+        _record_fault(
+            "reference",
+            "record order",
+            lambda row: row.update(expected=row["expected"] + "other"),
+        ),
+        _record_fault(
+            "metadata",
+            "record order",
+            lambda row: row["metadata"].update(source_id="other"),
+        ),
+        _record_fault(
+            "model",
+            "record model context",
+            lambda row: row["context"].update(model_id="other"),
+        ),
+        _record_fault(
+            "generated-output",
+            "generated answer",
+            lambda row: row.update(output="answer"),
+        ),
+        _likelihood_fault("logprob", logprob_sum=-3),
+        _record_fault(
+            "positive-logprob",
+            "invalid native",
+            lambda row: setitem(row["context"]["harness"]["result"], 0, 1),
+        ),
+        _record_fault(
+            "huge-logprob",
+            "invalid native",
+            lambda row: setitem(row["context"]["harness"]["result"], 0, -(10**400)),
+        ),
+        _harness_fault("greedy-bool", "invalid native", is_greedy=1),
+        _harness_fault("greedy-value", "invalid native", is_greedy=False),
+        _likelihood_fault("token-count", token_count=2),
+        _likelihood_fault("byte-count", "utf8_byte_count", utf8_byte_count=2),
+        _likelihood_fault("config", configuration_digest="sha256:" + "f" * 64),
+        _likelihood_fault("tokenizer", tokenizer_digest="sha256:" + "f" * 64),
+        _harness_fault("index-bool", "request index", request_index=False),
+        _harness_fault("input-bytes", "context byte count", input_utf8_byte_count=1),
+        _harness_fault(
+            "token-row-drift", "retained tokenization", joined_token_ids=[3, 4]
+        ),
+        _token_fault("decode-context", "round trip", "decoded_context", "changed"),
+        _token_fault("decode-joined", "round trip", "decoded_joined", "changed"),
+        _token_fault(
+            "decode-continuation", "round trip", "decoded_continuation", "changed"
+        ),
+        _token_fault("token-prefix", "token boundary", "joined_token_ids", [7]),
+        _token_fault("truncation", "token sequence", "joined_token_ids", [1] * 514),
+        _token_fault("token-bool", "token sequence", "context_token_ids", [True]),
     ],
 )
-def test_record_likelihood_and_contextual_token_boundaries_fail_closed(material, fault):
-    def mutate(raw):
-        rows = raw["records"]
-        row = rows[0]
-        harness = row["context"]["harness"]
-        if fault == "missing":
-            rows.pop()
-        elif fault == "extra":
-            rows.append(copy.deepcopy(row))
-        elif fault == "order":
-            rows.reverse()
-        elif fault == "input":
-            row["input"] += "other"
-        elif fault == "reference":
-            row["expected"] += "other"
-        elif fault == "metadata":
-            row["metadata"]["source_id"] = "other"
-        elif fault == "model":
-            row["context"]["model_id"] = "other"
-        elif fault == "generated-output":
-            row["output"] = "answer"
-        elif fault == "logprob":
-            row["likelihood"]["logprob_sum"] = -3
-        elif fault == "positive-logprob":
-            harness["result"][0] = 1
-        elif fault == "huge-logprob":
-            harness["result"][0] = -(10**400)
-        elif fault == "greedy-bool":
-            harness["is_greedy"] = 1
-        elif fault == "greedy-value":
-            harness["is_greedy"] = False
-        elif fault == "token-count":
-            row["likelihood"]["token_count"] = 2
-        elif fault == "byte-count":
-            row["likelihood"]["utf8_byte_count"] = 2
-        elif fault == "config":
-            row["likelihood"]["configuration_digest"] = "sha256:" + "f" * 64
-        elif fault == "tokenizer":
-            row["likelihood"]["tokenizer_digest"] = "sha256:" + "f" * 64
-        elif fault == "index-bool":
-            harness["request_index"] = False
-        elif fault == "input-bytes":
-            harness["input_utf8_byte_count"] = 1
-        else:
-            harness["joined_token_ids"] = [3, 4]
-
-    if fault.startswith("decode-") or fault in {
-        "token-prefix",
-        "truncation",
-        "token-bool",
-    }:
-
-        def tokens_change(tokens):
-            first = tokens[0]
-            if fault.startswith("decode-"):
-                first["decoded_" + fault.split("-")[1]] = "changed"
-            elif fault == "token-prefix":
-                first["joined_token_ids"] = [7]
-            elif fault == "truncation":
-                first["joined_token_ids"] = [1] * 514
-            else:
-                first["context_token_ids"] = [True]
-
-        change(material, "tokenizations", tokens_change)
-    else:
-        change(material, "raw-results", mutate)
-    with pytest.raises((ValueError, TypeError)):
+def test_record_likelihood_and_contextual_token_boundaries_fail_closed(
+    material, document, mutate, match
+):
+    change(material, document, mutate)
+    with pytest.raises((ValueError, TypeError), match=match):
         project(material)
     assert not material[2].exists()
 
@@ -402,8 +411,17 @@ def test_record_likelihood_and_contextual_token_boundaries_fail_closed(material,
     ],
 )
 def test_manifest_completeness_and_timing_failures(material, fault):
-    if fault in {"tokenizations-count", "tokenizations-type"}:
-        change(material, "tokenizations", lambda value: value.clear())
+    match = None
+    if fault == "tokenizations-count":
+        change(material, "tokenizations", list.clear)
+    elif fault == "tokenizations-type":
+        handoff, capture, _, _, _ = material
+        path = capture / "baseline" / "tokenizations.json"
+        # Keep all 400 rows so a length check alone cannot reject the object.
+        rows = json.loads(path.read_bytes())
+        by_index = {str(index): row for index, row in enumerate(rows)}
+        path.write_bytes(handoff.canonical_json_bytes(by_index))
+        match = "missing or extra likelihood records"
     elif fault in {"status", "count-bool", "calls", "wall", "start", "finish"}:
 
         def modify(raw):
@@ -445,88 +463,119 @@ def test_manifest_completeness_and_timing_failures(material, fault):
                 value["packages"]["torch"] = "other"
 
         change(material, "manifest", modify)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=match):
         project(material)
     assert not material[2].exists()
 
 
+def _reuse_baseline_inventory(protocol):
+    models = protocol["models"]
+    for field in ("files", "artifact_digest", "tokenizer_digest"):
+        models["subject"][field] = models["baseline"][field]
+
+
+def _model_file_fault(name, match, **changes):
+    def mutate(protocol):
+        protocol["models"]["baseline"]["files"][0].update(changes)
+
+    return pytest.param(mutate, match, id=name)
+
+
 @pytest.mark.parametrize(
-    "fault",
+    "mutate,match",
     [
-        "shape",
-        "source",
-        "models",
-        "model-name",
-        "model-path",
-        "model-count",
-        "model-hash",
-        "model-inventory",
-        "model-digest",
-        "same-models",
-        "implementations",
-        "dataset",
-        "configuration",
-        "case-count",
-        "case-reference",
-        "case-context",
-        "case-size",
-        "case-metadata",
-        "schedule-pin",
-        "metric",
-        "metric-configuration",
+        pytest.param(lambda p: p.update(extra=1), "protocol fields", id="shape"),
+        pytest.param(
+            lambda p: p["source"].update(version="different"),
+            "unsupported protocol",
+            id="source",
+        ),
+        pytest.param(
+            lambda p: p["models"].pop("subject"), "models fields", id="models"
+        ),
+        pytest.param(
+            lambda p: p["models"]["baseline"].update(id="other"),
+            "model identity",
+            id="model-name",
+        ),
+        _model_file_fault("model-path", "inventory path", path="../config.json"),
+        _model_file_fault("model-count", "byte count", byte_size=False),
+        _model_file_fault("model-hash", "SHA-256", sha256="bad"),
+        pytest.param(
+            lambda p: p["models"]["baseline"]["files"].reverse(),
+            "unordered model inventory",
+            id="model-inventory",
+        ),
+        pytest.param(
+            lambda p: p["models"]["baseline"].update(
+                artifact_digest="sha256:" + "f" * 64
+            ),
+            "inventory digest",
+            id="model-digest",
+        ),
+        pytest.param(
+            _reuse_baseline_inventory, "artifacts must differ", id="same-models"
+        ),
+        pytest.param(
+            lambda p: p["source_implementations"].update({"lm_eval.api.model": 2}),
+            "SHA-256",
+            id="implementations",
+        ),
+        pytest.param(
+            lambda p: p.update(dataset={}), "dataset provenance", id="dataset"
+        ),
+        pytest.param(
+            lambda p: p["configuration"].update(truncation=True),
+            "context or cache",
+            id="configuration",
+        ),
+        pytest.param(lambda p: p["cases"].pop(), "400-case", id="case-count"),
+        pytest.param(
+            lambda p: p["cases"][0].update(expected=""),
+            "context or reference",
+            id="case-reference",
+        ),
+        pytest.param(
+            lambda p: p["cases"][0].update(input=p["cases"][0]["input"] + " "),
+            "context or reference",
+            id="case-context",
+        ),
+        pytest.param(
+            lambda p: p["cases"][0].update(input="x" * 65536),
+            "text exceeds",
+            id="case-size",
+        ),
+        pytest.param(
+            lambda p: p["cases"][0]["metadata"].update(source_id="changed"),
+            "frozen schedule",
+            id="case-metadata",
+        ),
+        pytest.param(
+            lambda p: p["policy"].update(expected_case_set_digest="sha256:" + "f" * 64),
+            "frozen schedule",
+            id="schedule-pin",
+        ),
+        pytest.param(
+            lambda p: p["policy"]["metrics"][0].update(minimum_count=399),
+            "likelihood bindings",
+            id="metric",
+        ),
+        pytest.param(
+            lambda p: p["policy"]["metrics"][0]["configuration"].update(
+                configuration_digest="sha256:" + "f" * 64
+            ),
+            "likelihood bindings",
+            id="metric-configuration",
+        ),
     ],
 )
 def test_protocol_requires_fixed_models_and_complete_frozen_case_policy(
-    material, fault
+    material, mutate, match
 ):
     handoff, capture, _, _, _ = material
     value = json.loads((capture / "baseline" / "protocol.json").read_bytes())
-    if fault == "shape":
-        value["extra"] = 1
-    elif fault == "source":
-        value["source"]["version"] = "different"
-    elif fault == "models":
-        del value["models"]["subject"]
-    elif fault == "model-name":
-        value["models"]["baseline"]["id"] = "other"
-    elif fault == "model-path":
-        value["models"]["baseline"]["files"][0]["path"] = "../config.json"
-    elif fault == "model-count":
-        value["models"]["baseline"]["files"][0]["byte_size"] = False
-    elif fault == "model-hash":
-        value["models"]["baseline"]["files"][0]["sha256"] = "bad"
-    elif fault == "model-inventory":
-        value["models"]["baseline"]["files"].reverse()
-    elif fault == "model-digest":
-        value["models"]["baseline"]["artifact_digest"] = "sha256:" + "f" * 64
-    elif fault == "same-models":
-        for field in ("files", "artifact_digest", "tokenizer_digest"):
-            value["models"]["subject"][field] = value["models"]["baseline"][field]
-    elif fault == "implementations":
-        value["source_implementations"]["lm_eval.api.model"] = 2
-    elif fault == "dataset":
-        value["dataset"] = {}
-    elif fault == "configuration":
-        value["configuration"]["truncation"] = True
-    elif fault == "case-count":
-        value["cases"].pop()
-    elif fault == "case-reference":
-        value["cases"][0]["expected"] = ""
-    elif fault == "case-context":
-        value["cases"][0]["input"] += " "
-    elif fault == "case-size":
-        value["cases"][0]["input"] = "x" * 65536
-    elif fault == "case-metadata":
-        value["cases"][0]["metadata"]["source_id"] = "changed"
-    elif fault == "schedule-pin":
-        value["policy"]["expected_case_set_digest"] = "sha256:" + "f" * 64
-    elif fault == "metric":
-        value["policy"]["metrics"][0]["minimum_count"] = 399
-    else:
-        value["policy"]["metrics"][0]["configuration"]["configuration_digest"] = (
-            "sha256:" + "f" * 64
-        )
-    with pytest.raises(ValueError):
+    mutate(value)
+    with pytest.raises(ValueError, match=match):
         handoff.validate_protocol(value)
 
 

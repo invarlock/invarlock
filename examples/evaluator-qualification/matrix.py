@@ -672,6 +672,36 @@ def qualify(
     )
 
 
+def _flagship_claim(
+    profile_id: str, claims: list[dict[str, object]]
+) -> dict[str, object]:
+    flagship = [claim for claim in claims if claim["role"] == "flagship"]
+    if len(flagship) != 1:
+        raise ValueError(
+            "release-focus profile must have exactly one retained flagship "
+            f"transaction: {profile_id}"
+        )
+    return flagship[0]
+
+
+def _verify_profile_artifacts(profile: dict[str, Any]) -> None:
+    profile_id = profile["profile_id"]
+    artifact = ARTIFACTS.joinpath(profile_id)
+    expected_profile = canonical_json_bytes(qualification_profile(profile))
+    if (artifact / "profile.json").read_bytes() != expected_profile:
+        raise ValueError(f"{profile_id}: profile is stale")
+    result = qualify(profile)
+    retained = (artifact / "qualification-result.json").read_bytes()
+    if retained != canonical_json_bytes(result.as_dict()):
+        raise ValueError(f"{profile_id}: qualification result is stale")
+    raw = load(artifact / "upstream-output.json")
+    if raw.get("format") != "invarlock/upstream-evaluator-execution-v1":
+        raise ValueError(f"{profile_id}: raw output format is invalid")
+    if raw.get("upstream") != profile["upstream"]:
+        raise ValueError(f"{profile_id}: upstream identity is invalid")
+    print(f"verified {profile_id}: {result.outcome}", flush=True)
+
+
 def verify() -> None:
     matrix_profiles = profiles()
     profiles_by_id = {profile["profile_id"]: profile for profile in matrix_profiles}
@@ -704,41 +734,17 @@ def verify() -> None:
         retained_claims[profile_id] = retained_transactions(
             status["retained_signed_transactions"], profile_id=profile_id
         )
-    focus = release_focus()
-    for profile_id in focus:
+    flagship_claims = []
+    for profile_id in release_focus():
         focused_profile = profiles_by_id.get(profile_id)
         if focused_profile is None:
             raise ValueError(f"release-focus profile is missing: {profile_id}")
         if focused_profile["authority"]["mode"] != "deterministic_per_record":
             raise ValueError(f"release-focus profile is not replayable: {profile_id}")
-        flagship_claims = [
-            claim
-            for claim in retained_claims[profile_id]
-            if claim["role"] == "flagship"
-        ]
-        if len(flagship_claims) != 1:
-            raise ValueError(
-                "release-focus profile must have exactly one retained flagship "
-                f"transaction: {profile_id}"
-            )
+        flagship_claims.append(_flagship_claim(profile_id, retained_claims[profile_id]))
+
     for profile in matrix_profiles:
-        artifact = ARTIFACTS.joinpath(profile["profile_id"])
-        expected_profile = canonical_json_bytes(qualification_profile(profile))
-        if (artifact / "profile.json").read_bytes() != expected_profile:
-            raise ValueError(f"{profile['profile_id']}: profile is stale")
-        result = qualify(profile)
-        retained = (artifact / "qualification-result.json").read_bytes()
-        if retained != canonical_json_bytes(result.as_dict()):
-            raise ValueError(f"{profile['profile_id']}: qualification result is stale")
-        raw = load(artifact / "upstream-output.json")
-        if raw.get("format") != "invarlock/upstream-evaluator-execution-v1":
-            raise ValueError(f"{profile['profile_id']}: raw output format is invalid")
-        if raw.get("upstream") != profile["upstream"]:
-            raise ValueError(f"{profile['profile_id']}: upstream identity is invalid")
-        print(
-            f"verified {profile['profile_id']}: {result.outcome}",
-            flush=True,
-        )
+        _verify_profile_artifacts(profile)
     retained_packages = {
         str(claim["package_id"])
         for claims in retained_claims.values()
@@ -754,17 +760,8 @@ def verify() -> None:
     for profile_id, claims in sorted(retained_claims.items()):
         for claim in claims:
             verify_signed_transaction(profile_id, claim)
-    if len(focus) == 2:
-        flagship_packages = [
-            str(
-                next(
-                    claim["package_id"]
-                    for claim in retained_claims[profile_id]
-                    if claim["role"] == "flagship"
-                )
-            )
-            for profile_id in focus
-        ]
+    if len(flagship_claims) == 2:
+        flagship_packages = [str(claim["package_id"]) for claim in flagship_claims]
         expected_comparison = canonical_json_bytes(
             flagship_comparison_document(flagship_packages)
         )
@@ -851,15 +848,9 @@ def main() -> None:
                 levels[profile_id]["retained_signed_transactions"],
                 profile_id=profile_id,
             )
-            flagship = [claim for claim in claims if claim["role"] == "flagship"]
-            if len(flagship) != 1:
-                raise ValueError(
-                    "release-focus profile must have exactly one retained flagship "
-                    "transaction: "
-                    f"{profile_id}"
-                )
-            verify_signed_transaction(profile_id, flagship[0])
-            packages.append(str(flagship[0]["package_id"]))
+            flagship = _flagship_claim(profile_id, claims)
+            verify_signed_transaction(profile_id, flagship)
+            packages.append(str(flagship["package_id"]))
         FLAGSHIP_COMPARISON.write_bytes(
             canonical_json_bytes(flagship_comparison_document(packages))
         )

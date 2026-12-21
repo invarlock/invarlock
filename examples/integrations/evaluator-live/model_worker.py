@@ -45,27 +45,10 @@ def comparison_helpers():
     return module
 
 
-def validate_protocol(protocol, role):
-    if role not in {"baseline", "subject"} or not isinstance(protocol, dict):
-        raise ValueError("worker requires a declared baseline or subject role")
-    common.cases(protocol["cases"])
-    evaluators, versions = protocol["evaluators"], protocol["versions"]
-    maintained = common.versions()
-    if (
-        not isinstance(evaluators, list)
-        or not evaluators
-        or len(evaluators) != len(set(evaluators))
-        or not isinstance(versions, dict)
-        or set(versions) != set(evaluators)
-        or any(
-            name not in maintained or versions[name] != maintained[name]
-            for name in evaluators
-        )
-    ):
-        raise ValueError("evaluators must have unique maintained version pins")
-    configuration = protocol["configuration"]
+def _execution_configuration(configuration):
     required = {"device", "dtype", "batch_size", "max_length", "max_new_tokens", "seed"}
-    if not isinstance(configuration, dict) or not required <= set(configuration):
+    declared = set(configuration) if isinstance(configuration, dict) else set()
+    if not required <= declared:
         raise ValueError(
             "configuration must explicitly declare model execution settings"
         )
@@ -80,9 +63,8 @@ def validate_protocol(protocol, role):
     }.items():
         if type(configuration[key]) is not int or configuration[key] != expected:
             raise ValueError(f"configuration requires {key}={expected}")
-    if type(configuration["max_length"]) is not int or configuration[
-        "max_length"
-    ] not in {512, 1024}:
+    max_length = configuration["max_length"]
+    if type(max_length) is not int or max_length not in {512, 1024}:
         raise ValueError("configuration requires a declared 512- or 1024-token context")
     fixed = {
         "backend": "causal",
@@ -105,11 +87,80 @@ def validate_protocol(protocol, role):
         "torch_threads": 4,
         "separate_model_instances": True,
     }
-    if set(configuration) - required - set(fixed):
+    fixed_keys = set(fixed)
+    if declared - required - fixed_keys:
         raise ValueError("configuration contains unsupported model execution settings")
-    for key in set(configuration) & set(fixed):
+    for key in declared & fixed_keys:
         if common.encoded(configuration[key]) != common.encoded(fixed[key]):
             raise ValueError(f"configuration cannot enable {key}")
+    return {**fixed, **configuration}
+
+
+def _validate_model_files(model):
+    files = model["files"]
+    if not isinstance(files, list) or not files:
+        raise ValueError("model requires a nonempty file inventory")
+    allowed = TOKENIZER_FILES | {
+        "config.json",
+        "generation_config.json",
+        "model.safetensors.index.json",
+    }
+    names = []
+    tokenizer_files = []
+    total_bytes = 0
+    for fact in files:
+        if not isinstance(fact, dict) or set(fact) != {"path", "byte_size", "sha256"}:
+            raise ValueError("invalid model file fact")
+        name = fact["path"]
+        if not isinstance(name, str) or not (
+            name in allowed
+            or re.fullmatch(r"model(?:-[0-9]{5}-of-[0-9]{5})?\.safetensors", name)
+        ):
+            raise ValueError("model inventory contains an unsupported file")
+        if (
+            type(fact["byte_size"]) is not int
+            or fact["byte_size"] <= 0
+            or not isinstance(fact["sha256"], str)
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}", fact["sha256"])
+        ):
+            raise ValueError("model files require bounded sizes and SHA-256 pins")
+        names.append(name)
+        total_bytes += fact["byte_size"]
+        if name in TOKENIZER_FILES:
+            tokenizer_files.append(fact)
+    if (
+        names != sorted(set(names))
+        or "config.json" not in names
+        or not any(name.endswith(".safetensors") for name in names)
+        or not tokenizer_files
+        or total_bytes > MAX_MODEL_BYTES
+        or common.digest(files) != model["artifact_digest"]
+        or common.digest(tokenizer_files) != model["tokenizer_digest"]
+    ):
+        raise ValueError(
+            "model or tokenizer inventory is incomplete or has a digest mismatch"
+        )
+
+
+def validate_protocol(protocol, role):
+    if role not in {"baseline", "subject"} or not isinstance(protocol, dict):
+        raise ValueError("worker requires a declared baseline or subject role")
+    common.cases(protocol["cases"])
+    evaluators, versions = protocol["evaluators"], protocol["versions"]
+    maintained = common.versions()
+    if (
+        not isinstance(evaluators, list)
+        or not evaluators
+        or len(evaluators) != len(set(evaluators))
+        or not isinstance(versions, dict)
+        or set(versions) != set(evaluators)
+        or any(
+            name not in maintained or versions[name] != maintained[name]
+            for name in evaluators
+        )
+    ):
+        raise ValueError("evaluators must have unique maintained version pins")
+    configuration = _execution_configuration(protocol["configuration"])
     limits = protocol["limits"]
     if (
         not isinstance(limits, dict)
@@ -122,17 +173,20 @@ def validate_protocol(protocol, role):
         raise ValueError(
             "limits must bind the complete schedule and a finite wall-clock cap"
         )
-    if (
-        "source_implementations" in protocol
-        and protocol["source_implementations"] != comparison_helpers().UPSTREAM_HASHES
-    ):
-        raise ValueError(
-            "Harness source pins differ from the maintained implementation"
-        )
+    helpers = None
+    if "source_implementations" in protocol:
+        pins = protocol["source_implementations"]
+        helpers = comparison_helpers()
+        if pins != helpers.UPSTREAM_HASHES:
+            raise ValueError(
+                "Harness source pins differ from the maintained implementation"
+            )
     models = protocol["models"]
     if not isinstance(models, dict) or set(models) != {"baseline", "subject"}:
         raise ValueError("both model roles require independent artifact identities")
-    supported_models = comparison_helpers().MODELS
+    if helpers is None:
+        helpers = comparison_helpers()
+    supported_models = helpers.MODELS
     for model_role, model in models.items():
         if not isinstance(model, dict) or set(model) != {
             "id",
@@ -153,52 +207,10 @@ def validate_protocol(protocol, role):
             raise ValueError(
                 "worker requires the declared pinned Mistral model profile"
             )
-        files = model["files"]
-        if not isinstance(files, list) or not files:
-            raise ValueError("model requires a nonempty file inventory")
-        names = []
-        for fact in files:
-            if not isinstance(fact, dict) or set(fact) != {
-                "path",
-                "byte_size",
-                "sha256",
-            }:
-                raise ValueError("invalid model file fact")
-            name = fact["path"]
-            if not isinstance(name, str) or not (
-                name
-                in TOKENIZER_FILES
-                | {
-                    "config.json",
-                    "generation_config.json",
-                    "model.safetensors.index.json",
-                }
-                or re.fullmatch(r"model(?:-[0-9]{5}-of-[0-9]{5})?\.safetensors", name)
-            ):
-                raise ValueError("model inventory contains an unsupported file")
-            if (
-                type(fact["byte_size"]) is not int
-                or fact["byte_size"] <= 0
-                or not isinstance(fact["sha256"], str)
-                or not re.fullmatch(r"sha256:[0-9a-f]{64}", fact["sha256"])
-            ):
-                raise ValueError("model files require bounded sizes and SHA-256 pins")
-            names.append(name)
-        tokenizer_files = [fact for fact in files if fact["path"] in TOKENIZER_FILES]
-        if (
-            names != sorted(set(names))
-            or "config.json" not in names
-            or not any(name.endswith(".safetensors") for name in names)
-            or not tokenizer_files
-            or sum(fact["byte_size"] for fact in files) > MAX_MODEL_BYTES
-            or common.digest(files) != model["artifact_digest"]
-            or common.digest(tokenizer_files) != model["tokenizer_digest"]
-        ):
-            raise ValueError(
-                "model or tokenizer inventory is incomplete or has a digest mismatch"
-            )
+        _validate_model_files(model)
     common.encoded(protocol)
-    return {**fixed, **configuration, "timeout_seconds": limits["max_seconds"]}
+    configuration["timeout_seconds"] = limits["max_seconds"]
+    return configuration
 
 
 def inventory(model_dir, model):

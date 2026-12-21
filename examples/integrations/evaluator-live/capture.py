@@ -47,18 +47,8 @@ def local_environment(evaluator, *, http_endpoint=None):
     )
 
 
-def capture(
-    protocol,
-    role,
-    evaluator,
-    socket_path,
-    output,
-    *,
-    http_capability_file=None,
-    recover_from=None,
-    worker_ledger=None,
-    recovery_sha256=None,
-):
+def _admit_capture(protocol, role, evaluator, socket_path, http_capability_file):
+    """Check the requested transport and return the verified SDK version."""
     if evaluator not in protocol["evaluators"] or role not in {"baseline", "subject"}:
         raise ValueError("evaluator or role is outside the admitted campaign")
     if "http_services" in protocol:
@@ -88,14 +78,32 @@ def capture(
         actual = importlib.metadata.version(package)
     if actual != expected:
         raise ValueError("installed SDK version differs from the campaign")
+    return actual
+
+
+def capture(
+    protocol,
+    role,
+    evaluator,
+    socket_path,
+    output,
+    *,
+    http_capability_file=None,
+    recover_from=None,
+    worker_ledger=None,
+    recovery_sha256=None,
+):
+    actual = _admit_capture(
+        protocol, role, evaluator, socket_path, http_capability_file
+    )
     recovery = None
-    recovery_module = None
-    if any(
-        value is not None for value in (recover_from, worker_ledger, recovery_sha256)
-    ):
-        if any(
-            value is None for value in (recover_from, worker_ledger, recovery_sha256)
-        ):
+    provided = (
+        recover_from is not None,
+        worker_ledger is not None,
+        recovery_sha256 is not None,
+    )
+    if any(provided):
+        if not all(provided):
             raise ValueError(
                 "recovery requires original capture, worker ledger, and independent digest"
             )
@@ -104,13 +112,11 @@ def capture(
             recover_from, worker_ledger, protocol, role, evaluator, recovery_sha256
         )
     http = common.module("http_service") if "http_services" in protocol else None
-    if http and recovery:
-        raise ValueError("HTTP captures cannot reuse Unix transport recoveries")
-    http_service = http.service(protocol, role) if http else None
-    http_capability = (
-        http.read_capability(http_capability_file) if http is not None else None
-    )
     if http:
+        if recovery:
+            raise ValueError("HTTP captures cannot reuse Unix transport recoveries")
+        http_service = http.service(protocol, role)
+        http_capability = http.read_capability(http_capability_file)
         local_environment(
             evaluator, http_endpoint=http.endpoint(http_service["endpoint"])
         )
@@ -120,27 +126,24 @@ def capture(
     output = Path(output)
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     worker_protocol = {**protocol, "role": role}
-    client = (
-        http.TaskClient
-        if http
-        else (recovery_module.TaskClient if recovery else common.TaskClient)
-    )
+    endpoint = socket_path
+    if http:
+        client = http.TaskClient
+        endpoint = http_service["endpoint"]
+        options = {"protocol": protocol, "role": role, "capability": http_capability}
+    elif recovery:
+        client = recovery_module.TaskClient
+        options = {"recovery": recovery}
+    else:
+        client = common.TaskClient
+        options = {}
     task = client(
-        http_service["endpoint"] if http else socket_path,
+        endpoint,
         evaluator,
         common.digest(worker_protocol),
         protocol["cases"],
         output / "tasks",
-        **({"recovery": recovery} if recovery else {}),
-        **(
-            {
-                "protocol": protocol,
-                "role": role,
-                "capability": http_capability,
-            }
-            if http
-            else {}
-        ),
+        **options,
     )
     if recovery:
         recovery.stage(output)

@@ -130,6 +130,107 @@ def _element_id(element: Mapping[str, object], *, label: str) -> str:
     return value
 
 
+def _type_term(element: Mapping[str, object], field: str) -> object:
+    """Reject structured JSON before matching agent and relationship types."""
+    value = element.get(field)
+    if isinstance(value, (dict, list)):
+        raise SpdxObservationError(f"SPDX {field} cannot be an array or object")
+    return value
+
+
+def _validate_ai_package(
+    graph: Sequence[Mapping[str, object]], creation_id: str
+) -> str:
+    """Check the package, supplier and declared hash before linking the document."""
+    package = _one_by_type(graph, "ai_AIPackage")
+    package_id = _element_id(package, label="SPDX ai_AIPackage")
+    required_package_fields = {
+        "ai_typeOfModel",
+        "creationInfo",
+        "name",
+        "releaseTime",
+        "software_downloadLocation",
+        "software_packageVersion",
+        "software_primaryPurpose",
+        "spdxId",
+        "suppliedBy",
+        "type",
+        "verifiedUsing",
+    }
+    if not required_package_fields.issubset(package):
+        raise SpdxObservationError(
+            "SPDX ai_AIPackage is missing required example fields"
+        )
+    if package.get("creationInfo") != creation_id:
+        raise SpdxObservationError("SPDX ai_AIPackage creationInfo binding is invalid")
+    if package.get("software_primaryPurpose") != "model":
+        raise SpdxObservationError("SPDX ai_AIPackage primary purpose must be model")
+    _string_array(package.get("ai_typeOfModel"), label="SPDX ai_typeOfModel")
+
+    supplier_id = package.get("suppliedBy")
+    if not isinstance(supplier_id, str):
+        raise SpdxObservationError("SPDX ai_AIPackage suppliedBy must be one agent ID")
+    supplier_count = sum(
+        1
+        for item in graph
+        if _type_term(item, "type")
+        in {"Agent", "Organization", "Person", "SoftwareAgent"}
+        and item.get("spdxId") == supplier_id
+    )
+    if supplier_count != 1:
+        raise SpdxObservationError("SPDX suppliedBy agent is missing or ambiguous")
+
+    hashes = _object_array(
+        package.get("verifiedUsing"), label="SPDX ai_AIPackage.verifiedUsing"
+    )
+    if len(hashes) != 1:
+        raise SpdxObservationError(
+            "SPDX ai_AIPackage must have exactly one example integrity method"
+        )
+    integrity_hash = hashes[0]
+    if set(integrity_hash) != {"algorithm", "hashValue", "type"}:
+        raise SpdxObservationError("SPDX example Hash fields are invalid")
+    hash_value = integrity_hash.get("hashValue")
+    if (
+        integrity_hash.get("type") != "Hash"
+        or integrity_hash.get("algorithm") != "sha256"
+        or not isinstance(hash_value, str)
+        or len(hash_value) != _SHA256_HEX_LENGTH
+        or any(character not in "0123456789abcdef" for character in hash_value)
+    ):
+        raise SpdxObservationError("SPDX example Hash must be lowercase SHA-256")
+    return package_id
+
+
+def _validate_license_relationships(
+    graph: Sequence[Mapping[str, object]], package_id: str, document_elements: set[str]
+) -> None:
+    counts = {"hasConcludedLicense": 0, "hasDeclaredLicense": 0}
+    for relationship in graph:
+        if (
+            relationship.get("type") != "Relationship"
+            or relationship.get("from") != package_id
+        ):
+            continue
+        relationship_type = _type_term(relationship, "relationshipType")
+        if relationship_type not in counts:
+            continue
+        if relationship.get("to") != [NO_ASSERTION_LICENSE]:
+            raise SpdxObservationError(
+                f"SPDX {relationship_type} must point to NoAssertion"
+            )
+        relationship_id = _element_id(relationship, label="SPDX Relationship")
+        if relationship_id not in document_elements:
+            raise SpdxObservationError(
+                f"SPDX {relationship_type} is not listed in document elements"
+            )
+        counts[relationship_type] += 1
+    if any(count != 1 for count in counts.values()):
+        raise SpdxObservationError(
+            "SPDX AI package requires one declared and one concluded license relationship"
+        )
+
+
 def _validate_spdx_subset(document: Mapping[str, object]) -> tuple[str, ...]:
     """Validate only the explicitly documented example subset."""
 
@@ -169,63 +270,7 @@ def _validate_spdx_subset(document: Mapping[str, object]) -> tuple[str, ...]:
             "SPDX SpdxDocument profileConformance is missing the example profiles"
         )
 
-    package = _one_by_type(graph, "ai_AIPackage")
-    package_id = _element_id(package, label="SPDX ai_AIPackage")
-    required_package_fields = {
-        "ai_typeOfModel",
-        "creationInfo",
-        "name",
-        "releaseTime",
-        "software_downloadLocation",
-        "software_packageVersion",
-        "software_primaryPurpose",
-        "spdxId",
-        "suppliedBy",
-        "type",
-        "verifiedUsing",
-    }
-    if not required_package_fields.issubset(package):
-        raise SpdxObservationError(
-            "SPDX ai_AIPackage is missing required example fields"
-        )
-    if package.get("creationInfo") != creation_id:
-        raise SpdxObservationError("SPDX ai_AIPackage creationInfo binding is invalid")
-    if package.get("software_primaryPurpose") != "model":
-        raise SpdxObservationError("SPDX ai_AIPackage primary purpose must be model")
-    _string_array(package.get("ai_typeOfModel"), label="SPDX ai_typeOfModel")
-
-    supplier_id = package.get("suppliedBy")
-    if not isinstance(supplier_id, str):
-        raise SpdxObservationError("SPDX ai_AIPackage suppliedBy must be one agent ID")
-    suppliers = [
-        item
-        for item in graph
-        if item.get("type") in {"Agent", "Organization", "Person", "SoftwareAgent"}
-        and item.get("spdxId") == supplier_id
-    ]
-    if len(suppliers) != 1:
-        raise SpdxObservationError("SPDX suppliedBy agent is missing or ambiguous")
-
-    hashes = _object_array(
-        package.get("verifiedUsing"), label="SPDX ai_AIPackage.verifiedUsing"
-    )
-    if len(hashes) != 1:
-        raise SpdxObservationError(
-            "SPDX ai_AIPackage must have exactly one example integrity method"
-        )
-    integrity_hash = hashes[0]
-    if set(integrity_hash) != {"algorithm", "hashValue", "type"}:
-        raise SpdxObservationError("SPDX example Hash fields are invalid")
-    hash_value = integrity_hash.get("hashValue")
-    if (
-        integrity_hash.get("type") != "Hash"
-        or integrity_hash.get("algorithm") != "sha256"
-        or not isinstance(hash_value, str)
-        or len(hash_value) != _SHA256_HEX_LENGTH
-        or any(character not in "0123456789abcdef" for character in hash_value)
-    ):
-        raise SpdxObservationError("SPDX example Hash must be lowercase SHA-256")
-
+    package_id = _validate_ai_package(graph, creation_id)
     document_elements = set(
         _string_array(spdx_document.get("element"), label="SPDX SpdxDocument.element")
     )
@@ -238,29 +283,7 @@ def _validate_spdx_subset(document: Mapping[str, object]) -> tuple[str, ...]:
     if package_id not in document_elements or document_roots != {package_id}:
         raise SpdxObservationError("SPDX document does not root the AI package")
 
-    relationships = [item for item in graph if item.get("type") == "Relationship"]
-    expected_relationships = {"hasConcludedLicense", "hasDeclaredLicense"}
-    actual_relationships: list[str] = []
-    for relationship in relationships:
-        if relationship.get("from") != package_id:
-            continue
-        relationship_type = relationship.get("relationshipType")
-        if relationship_type not in expected_relationships:
-            continue
-        if relationship.get("to") != [NO_ASSERTION_LICENSE]:
-            raise SpdxObservationError(
-                f"SPDX {relationship_type} must point to NoAssertion"
-            )
-        relationship_id = _element_id(relationship, label="SPDX Relationship")
-        if relationship_id not in document_elements:
-            raise SpdxObservationError(
-                f"SPDX {relationship_type} is not listed in document elements"
-            )
-        actual_relationships.append(cast(str, relationship_type))
-    if sorted(actual_relationships) != sorted(expected_relationships):
-        raise SpdxObservationError(
-            "SPDX AI package requires one declared and one concluded license relationship"
-        )
+    _validate_license_relationships(graph, package_id, document_elements)
 
     return (
         "canonical_json_bytes",
