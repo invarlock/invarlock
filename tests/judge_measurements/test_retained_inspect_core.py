@@ -51,14 +51,18 @@ def retained():
     return measurements, source
 
 
+def source_content(source):
+    payload = c.canonical_payload(source)
+    return {
+        "content": payload.decode(),
+        "byte_size": len(payload),
+        "sha256": hashlib.sha256(payload).hexdigest(),
+    }
+
+
 def replay(retained):
     measurements, source = retained
-    payload = c.canonical_payload(source)
-    measurements["sources"][0].update(
-        content=payload.decode(),
-        byte_size=len(payload),
-        sha256=hashlib.sha256(payload).hexdigest(),
-    )
+    measurements["sources"][0].update(source_content(source))
     c.validate_measurements(
         measurements,
         _plan(),
@@ -140,6 +144,26 @@ def test_provider_neutral_responses_replay_and_bind_output_metadata(retained):
     response = retained[1]["records"][0]["events"][0]["call"]["response"]
     response["model"] = "different-model"
     with pytest.raises(c.JudgeMeasurementContractError, match="resolved model"):
+        replay(retained)
+
+
+@pytest.mark.parametrize(
+    "field,value,message",
+    [
+        ("unknown", None, "unsupported shape"),
+        ("model", None, "resolved model"),
+        ("id", None, "request ID"),
+        ("usage.input_tokens", 36, "usage contradicts"),
+        ("usage.output_tokens", 6, "usage contradicts"),
+    ],
+)
+def test_normalized_response_must_preserve_provider_identity_and_usage(
+    retained, field, value, message
+):
+    _, event, _ = event_parts(retained)
+    response = normalized_response(event)
+    set_path(response, field, value)
+    with pytest.raises(c.JudgeMeasurementContractError, match=message):
         replay(retained)
 
 
@@ -278,6 +302,7 @@ def test_retained_normalized_config_cannot_hide_invalid_numbers(
 @pytest.mark.parametrize(
     "value,message",
     [
+        pytest.param(True, "normalized config is invalid", id="boolean"),
         pytest.param(10**399, "normalized config is invalid", id="overflow"),
         pytest.param(10**300, "generation config differs", id="finite-mismatch"),
         pytest.param("invalid", "normalized config is invalid", id="invalid-text"),
@@ -489,7 +514,15 @@ def test_normalized_completion_must_match_selected_trial_response(retained):
         c._check_retained_inspect_event(attempt, event, collection)
 
 
-@pytest.mark.parametrize("mutation", ["role", "temperature", "token_limit"])
+@pytest.mark.parametrize(
+    ("mutation", "message"),
+    [
+        ("role", "messages differ"),
+        ("temperature", "projection"),
+        ("token_limit", "projection"),
+        ("reasoning_effort", "reasoning effort differs"),
+    ],
+)
 @pytest.mark.parametrize(
     ("judge_model", "reasoning_effort", "max_output_tokens"),
     [
@@ -498,7 +531,7 @@ def test_normalized_completion_must_match_selected_trial_response(retained):
     ],
 )
 def test_gpt56_projection_is_version_bound_and_preserves_approved_semantics(
-    retained, mutation, judge_model, reasoning_effort, max_output_tokens
+    retained, mutation, message, judge_model, reasoning_effort, max_output_tokens
 ):
     attempt, event, collection = event_parts(retained)
     normalized = json.loads(attempt["request"]["text"])
@@ -522,12 +555,34 @@ def test_gpt56_projection_is_version_bound_and_preserves_approved_semantics(
         call["request"]["messages"][0]["role"] = "system"
     elif mutation == "temperature":
         call["request"]["temperature"] = 1
+    elif mutation == "reasoning_effort":
+        call["request"].pop("reasoning_effort")
     else:
         call["request"]["max_tokens"] = call["request"].pop("max_completion_tokens")
-    with pytest.raises(
-        c.JudgeMeasurementContractError, match="projection|messages differ"
-    ):
+    with pytest.raises(c.JudgeMeasurementContractError, match=message):
         c._check_retained_inspect_event(attempt, event, collection)
+
+
+def test_individually_valid_inspect_shards_must_share_their_reservations(retained):
+    measurements, source = retained
+    record = source["records"].pop()
+    attempt = record["trial"]["attempts"][0]
+    attempt["source"].update(source_id="second", record_index=0)
+    second = {**source, "records": [record]}
+    measurements["sources"].append(
+        {
+            **measurements["sources"][0],
+            "source_id": "second",
+            **source_content(second),
+        }
+    )
+    replay(retained)
+
+    source["collection"]["max_calls"] -= 1
+    with pytest.raises(
+        c.JudgeMeasurementContractError, match="same collection options"
+    ):
+        replay(retained)
 
 
 @pytest.mark.parametrize("segments", [1, 3])
@@ -568,15 +623,12 @@ def test_provider_response_reuse_cannot_inflate_trials(retained, segments):
             )
             native(event)
             source["records"].append({"trial": trial, "events": [event]})
-        payload = c.canonical_payload(source)
         measurements["sources"].append(
             dict(
                 source_template,
                 source_id=source_id,
                 profile=measurements["source_profile"],
-                content=payload.decode(),
-                byte_size=len(payload),
-                sha256=hashlib.sha256(payload).hexdigest(),
+                **source_content(source),
             )
         )
     assert len(measurements["trials"]) == 96
