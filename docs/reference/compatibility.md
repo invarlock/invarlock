@@ -31,6 +31,11 @@ inputs and technical decision against their own policy.
 
 ## Regenerate a comparison
 
+Native verification, reporting and acceptance require report v3. Keep
+packs with report v1 or v2 and their original receipts intact for audit.
+A new import has its own request, manifest and signature. A recipient
+must approve the new inputs independently before relying on the result.
+
 If the report format is unsupported, native verification returns exit
 code `4` without a verdict or a new receipt. Editing the format field would
 invalidate the signed evidence. A receipt or summary alone cannot reconstruct
