@@ -152,6 +152,48 @@ def _outer_container_errors(
     return errors
 
 
+def _report_reference_errors(
+    report_bytes: bytes,
+    manifest: dict[str, object],
+    *,
+    report_path: Path,
+    require_strict_runtime: bool,
+) -> list[str]:
+    """Check report and config declarations before opening any sibling file."""
+    errors: list[str] = []
+    report = manifest.get("report")
+    if not isinstance(report, dict):
+        report = {}
+    expected_sha = report.get("sha256")
+    actual_sha = hashlib.sha256(report_bytes).hexdigest()
+    if not isinstance(expected_sha, str) or not expected_sha:
+        errors.append("manifest is missing report.sha256")
+    elif expected_sha != actual_sha:
+        errors.append(
+            f"report digest mismatch: manifest={expected_sha} actual={actual_sha}"
+        )
+
+    if not report_bytes:
+        errors.append("report file is empty")
+
+    config = manifest.get("config")
+    if (
+        require_strict_runtime
+        and isinstance(config, dict)
+        and config.get("source") != "file"
+    ):
+        errors.append("strict runtime manifest requires a verifiable file config")
+    expected_report_name = report_path.name
+    for field in _REPORT_NAME_FIELDS:
+        name = report.get(field)
+        if name != expected_report_name:
+            errors.append(
+                f"report.{field} does not match the verified report filename: "
+                f"manifest={name!r} actual={expected_report_name!r}"
+            )
+    return errors
+
+
 def _verify_loaded_report_manifest(
     report_bytes: bytes,
     manifest: dict[str, object],
@@ -197,36 +239,14 @@ def _verify_loaded_report_manifest(
         _outer_container_errors(runtime, require_strict_runtime=require_strict_runtime)
     )
 
-    report = manifest.get("report")
-    if not isinstance(report, dict):
-        report = {}
-    expected_sha = report.get("sha256")
-    actual_sha = hashlib.sha256(report_bytes).hexdigest()
-    if not isinstance(expected_sha, str) or not expected_sha:
-        errors.append("manifest is missing report.sha256")
-    elif expected_sha != actual_sha:
-        errors.append(
-            f"report digest mismatch: manifest={expected_sha} actual={actual_sha}"
+    errors.extend(
+        _report_reference_errors(
+            report_bytes,
+            manifest,
+            report_path=report_path,
+            require_strict_runtime=require_strict_runtime,
         )
-
-    if not report_bytes:
-        errors.append("report file is empty")
-
-    config = manifest.get("config")
-    if (
-        require_strict_runtime
-        and isinstance(config, dict)
-        and config.get("source") != "file"
-    ):
-        errors.append("strict runtime manifest requires a verifiable file config")
-    expected_report_name = report_path.name
-    for field in _REPORT_NAME_FIELDS:
-        name = report.get(field)
-        if name != expected_report_name:
-            errors.append(
-                f"report.{field} does not match the verified report filename: "
-                f"manifest={name!r} actual={expected_report_name!r}"
-            )
+    )
 
     collision_errors = _reference_collision_errors(
         manifest, report_path=report_path, manifest_path=manifest_path

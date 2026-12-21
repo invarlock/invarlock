@@ -424,14 +424,16 @@ def _hf_request_binding_errors(
     settings: Mapping[str, object],
     artifact_identity: ModelArtifactIdentity,
     receipt: RuntimeProviderReceipt,
-    *,
-    allowed_settings: frozenset[str],
-    required_request_settings: frozenset[str],
 ) -> tuple[str, ...]:
     errors: list[str] = []
     if not isinstance(artifact_identity, HFSnapshotArtifactIdentity):
         return (f"{provider_name} request and HF artifact identity do not agree",)
-    required_settings = set(required_request_settings)
+    if provider_name == "hf_vision_text":
+        allowed_settings = HF_VISION_TEXT_REQUEST_SETTINGS
+        required_settings = set(HF_VISION_TEXT_REQUIRED_REQUEST_SETTINGS)
+    else:
+        allowed_settings = HF_TRANSFORMERS_REQUEST_SETTINGS
+        required_settings = set(HF_TRANSFORMERS_REQUIRED_REQUEST_SETTINGS)
     required_settings.update(
         request_field
         for request_field, identity_field in HF_TRANSFORMERS_ARTIFACT_REQUEST_BINDINGS
@@ -512,87 +514,17 @@ def _tensorrt_request_binding_errors(
     return tuple(errors)
 
 
-def runtime_request_binding_errors(
-    *,
-    provider_name: object,
-    settings: object,
+def _llama_cpp_request_binding_errors(
+    settings: Mapping[str, object],
     artifact_identity: ModelArtifactIdentity,
     receipt: RuntimeProviderReceipt,
 ) -> tuple[str, ...]:
-    """Bind authenticated provider evidence to one normalized request side.
-
-    The generic provider identity and shared execution settings are checked for
-    every provider. First-party providers additionally require their complete
-    closed request configuration and bind it to artifact and backend facts in the
-    provider receipt. This keeps the independent verifier free of provider or
-    provider imports while still rejecting substituted runtime provenance.
-    """
-
-    errors: list[str] = []
-    if not isinstance(provider_name, str) or not provider_name:
-        return ("normalized request provider is invalid",)
-    if not isinstance(settings, Mapping):
-        return ("normalized request runtime settings are invalid",)
-    provider_matches = provider_name == receipt.plugin.name
-    if not provider_matches:
-        errors.append("request provider does not match provider receipt")
-
-    execution = receipt.execution_settings
-    for field in sorted(RUNTIME_EXECUTION_REQUEST_SETTINGS):
-        if field in settings and settings[field] != getattr(execution, field):
-            errors.append(
-                f"provider receipt does not match request runtime setting {field!r}"
-            )
-
-    if not provider_matches:
-        return tuple(errors)
-
-    if provider_name == "hf_transformers":
-        return (
-            *errors,
-            *_hf_request_binding_errors(
-                provider_name,
-                cast(Mapping[str, object], settings),
-                artifact_identity,
-                receipt,
-                allowed_settings=HF_TRANSFORMERS_REQUEST_SETTINGS,
-                required_request_settings=HF_TRANSFORMERS_REQUIRED_REQUEST_SETTINGS,
-            ),
-        )
-
-    if provider_name == "hf_vision_text":
-        return (
-            *errors,
-            *_hf_request_binding_errors(
-                provider_name,
-                cast(Mapping[str, object], settings),
-                artifact_identity,
-                receipt,
-                allowed_settings=HF_VISION_TEXT_REQUEST_SETTINGS,
-                required_request_settings=HF_VISION_TEXT_REQUIRED_REQUEST_SETTINGS,
-            ),
-        )
-
-    if provider_name == "tensorrt_llm":
-        return (
-            *errors,
-            *_tensorrt_request_binding_errors(
-                cast(Mapping[str, object], settings), artifact_identity, receipt
-            ),
-        )
-
-    if provider_name != "llama_cpp":
-        if isinstance(artifact_identity, GGUFArtifactIdentity):
-            errors.append("llama_cpp request and GGUF artifact identity do not agree")
-        return tuple(errors)
     if not isinstance(artifact_identity, GGUFArtifactIdentity):
-        errors.append("llama_cpp request and GGUF artifact identity do not agree")
-        return tuple(errors)
-
+        return ("llama_cpp request and GGUF artifact identity do not agree",)
     if frozenset(settings) != LLAMA_CPP_REQUEST_SETTINGS:
-        errors.append("llama_cpp request settings are not the closed supported set")
-        return tuple(errors)
-    errors.extend(llama_cpp_execution_profile_errors(settings))
+        return ("llama_cpp request settings are not the closed supported set",)
+    execution = receipt.execution_settings
+    errors = list(llama_cpp_execution_profile_errors(settings))
     expected_settings: dict[str, object] = {
         "artifact_byte_length": artifact_identity.byte_length,
         "artifact_sha256": artifact_identity.sha256,
@@ -619,6 +551,65 @@ def runtime_request_binding_errors(
         errors.append("llama_cpp provider receipt backend build digest must be null")
     if receipt.execution_settings.allow_network:
         errors.append("llama_cpp provider receipt must disable network access")
+    return tuple(errors)
+
+
+def runtime_request_binding_errors(
+    *,
+    provider_name: object,
+    settings: object,
+    artifact_identity: ModelArtifactIdentity,
+    receipt: RuntimeProviderReceipt,
+) -> tuple[str, ...]:
+    """Bind authenticated provider evidence to one normalized request side.
+
+    The generic provider identity and shared execution settings are checked for
+    every provider. First-party providers additionally require their complete
+    closed request configuration and bind it to artifact and backend facts in the
+    provider receipt. This keeps the independent verifier free of runtime
+    provider imports while still rejecting substituted runtime provenance.
+    """
+
+    errors: list[str] = []
+    if not isinstance(provider_name, str) or not provider_name:
+        return ("normalized request provider is invalid",)
+    if not isinstance(settings, Mapping):
+        return ("normalized request runtime settings are invalid",)
+    provider_matches = provider_name == receipt.plugin.name
+    if not provider_matches:
+        errors.append("request provider does not match provider receipt")
+
+    execution = receipt.execution_settings
+    for field in sorted(RUNTIME_EXECUTION_REQUEST_SETTINGS):
+        if field in settings and settings[field] != getattr(execution, field):
+            errors.append(
+                f"provider receipt does not match request runtime setting {field!r}"
+            )
+
+    if not provider_matches:
+        return tuple(errors)
+
+    request_settings = cast(Mapping[str, object], settings)
+    if provider_name in ("hf_transformers", "hf_vision_text"):
+        errors.extend(
+            _hf_request_binding_errors(
+                provider_name, request_settings, artifact_identity, receipt
+            )
+        )
+    elif provider_name == "tensorrt_llm":
+        errors.extend(
+            _tensorrt_request_binding_errors(
+                request_settings, artifact_identity, receipt
+            )
+        )
+    elif provider_name == "llama_cpp":
+        errors.extend(
+            _llama_cpp_request_binding_errors(
+                request_settings, artifact_identity, receipt
+            )
+        )
+    elif isinstance(artifact_identity, GGUFArtifactIdentity):
+        errors.append("llama_cpp request and GGUF artifact identity do not agree")
     return tuple(errors)
 
 
