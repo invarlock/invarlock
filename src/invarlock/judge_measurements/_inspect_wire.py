@@ -10,6 +10,7 @@ from .contracts import (
     _INSPECT_BRIDGED_REASONING_TOKENS,
     JudgeMeasurementContractError,
     _check_inspect_provider_projection,
+    _check_inspect_provider_response,
 )
 
 
@@ -268,3 +269,157 @@ def _check_provider_wire_call(
         _check_trace_headers(request.get("extra_headers"))
     elif provider == "openai" and "extra_headers" in request:
         _check_trace_headers(request.get("extra_headers"))
+
+
+def _token_count(
+    value: object, *, optional: bool = False, source: str = "provider"
+) -> int:
+    if value is None and optional:
+        return 0
+    if type(value) is not int or value < 0:
+        raise InspectJudgeError(f"{source} token usage must use nonnegative integers")
+    return value
+
+
+def _wire_tokens(usage: dict[str, Any], name: str, *, optional: bool = False) -> int:
+    return _token_count(usage.get(name), optional=optional, source="provider response")
+
+
+def _anthropic_wire_response(response: dict[str, Any]) -> dict[str, Any]:
+    content = response.get("content")
+    usage = response.get("usage")
+    if (
+        response.get("role") != "assistant"
+        or not isinstance(content, list)
+        or not isinstance(usage, dict)
+    ):
+        raise InspectJudgeError("Anthropic provider response has an unsupported shape")
+    if usage.get("iterations"):
+        raise InspectJudgeError(
+            "Anthropic provider response contains unsupported iterations"
+        )
+    texts = []
+    for part in content:
+        if not isinstance(part, dict) or part.get("type") not in {
+            "text",
+            "thinking",
+            "redacted_thinking",
+        }:
+            raise InspectJudgeError(
+                "Anthropic provider response contains unsupported content"
+            )
+        if part["type"] == "text":
+            if not isinstance(part.get("text"), str):
+                raise InspectJudgeError("Anthropic provider response text is invalid")
+            texts.append(part["text"])
+    reasons = {
+        "end_turn": "stop",
+        "stop_sequence": "stop",
+        "max_tokens": "max_tokens",
+        "refusal": "content_filter",
+    }
+    if response.get("stop_reason") not in reasons:
+        raise InspectJudgeError(
+            "Anthropic provider response finish reason is unsupported"
+        )
+    return {
+        "format": "invarlock/judge-provider-response-v1",
+        "content": "\n".join(texts),
+        "model": response.get("model"),
+        "id": response.get("id"),
+        "finish_reason": reasons[response["stop_reason"]],
+        "usage": {
+            "input_tokens": _wire_tokens(usage, "input_tokens")
+            + _wire_tokens(usage, "cache_read_input_tokens", optional=True)
+            + _wire_tokens(usage, "cache_creation_input_tokens", optional=True),
+            "output_tokens": _wire_tokens(usage, "output_tokens"),
+        },
+    }
+
+
+def _google_wire_response(response: dict[str, Any]) -> dict[str, Any]:
+    candidates = response.get("candidates")
+    usage = response.get("usageMetadata")
+    if (
+        not isinstance(candidates, list)
+        or len(candidates) != 1
+        or not isinstance(candidates[0], dict)
+        or not isinstance(usage, dict)
+    ):
+        raise InspectJudgeError("Google provider response has an unsupported shape")
+    candidate = candidates[0]
+    content = candidate.get("content") or {}
+    if not isinstance(content, dict) or content.get("role") not in (None, "model"):
+        raise InspectJudgeError("Google provider response content is invalid")
+    parts = content.get("parts") or []
+    if not isinstance(parts, list):
+        raise InspectJudgeError("Google provider response content is invalid")
+    texts = []
+    for part in parts:
+        if not isinstance(part, dict) or any(
+            value is not None
+            for key, value in part.items()
+            if key not in {"text", "thought", "thoughtSignature"}
+        ):
+            raise InspectJudgeError(
+                "Google provider response contains unsupported content"
+            )
+        if part.get("text") is not None:
+            if not isinstance(part["text"], str):
+                raise InspectJudgeError("Google provider response text is invalid")
+            if part.get("thought") is not True:
+                texts.append(part["text"])
+    reasons = {
+        "STOP": "stop",
+        "MAX_TOKENS": "max_tokens",
+        "SAFETY": "content_filter",
+        "RECITATION": "content_filter",
+        "BLOCKLIST": "content_filter",
+        "PROHIBITED_CONTENT": "content_filter",
+        "SPII": "content_filter",
+    }
+    reason = candidate.get("finishReason") or "STOP"
+    if reason not in reasons:
+        raise InspectJudgeError("Google provider response finish reason is unsupported")
+    return {
+        "format": "invarlock/judge-provider-response-v1",
+        "content": "\n".join(texts),
+        "model": response.get("modelVersion"),
+        "id": response.get("responseId"),
+        "finish_reason": reasons[reason],
+        "usage": {
+            "input_tokens": _wire_tokens(usage, "promptTokenCount"),
+            "output_tokens": _wire_tokens(usage, "candidatesTokenCount", optional=True)
+            + _wire_tokens(usage, "thoughtsTokenCount", optional=True),
+        },
+    }
+
+
+def _check_wire_response(
+    response: dict[str, Any],
+    output: dict[str, Any],
+    request: dict[str, Any],
+    grader: str,
+) -> None:
+    provider = grader.partition("/")[0]
+    if provider == "anthropic":
+        response = _anthropic_wire_response(response)
+        request = {}
+    elif provider == "google":
+        response = _google_wire_response(response)
+        request = {}
+    elif provider in {"openai", "openrouter"}:
+        if not isinstance(response.get("choices"), list) or not isinstance(
+            response.get("usage"), dict
+        ):
+            raise InspectJudgeError(
+                "provider response is missing its completion or usage"
+            )
+        _wire_tokens(response["usage"], "prompt_tokens")
+        _wire_tokens(response["usage"], "completion_tokens")
+    try:
+        _check_inspect_provider_response(
+            response=response, output=output, request=request
+        )
+    except JudgeMeasurementContractError as exc:
+        raise InspectJudgeError(str(exc)) from None
