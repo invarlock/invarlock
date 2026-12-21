@@ -488,6 +488,7 @@ def evaluate_native_judge(
         try:
             raw = read_file(frozen_path, NATIVE_CAPTURE_MAX_BYTES)
         except FileNotFoundError:
+            resumed = False
             unchanged()
             admission = workspace / "capture-admission.json"
             try:
@@ -511,23 +512,22 @@ def evaluate_native_judge(
             )
             write_file_no_replace(frozen_path, canonical_payload(frozen))
         else:
+            resumed = True
             frozen = parse_json_bytes(raw, label="retained native judge capture")
             if not isinstance(frozen, dict):
                 raise JudgeWorkflowError(
                     "retained native judge capture must be an object"
                 )
-            validate_native_capture(frozen)
-            if (
-                frozen["normalized_request"] != normalized_request
-                or frozen["schedule"] != schedule
-                or frozen["policy_base64"]
-                != base64.b64encode(policy_bytes).decode("ascii")
-                or frozen["recipe"] != recipe
-            ):
-                raise JudgeWorkflowError(
-                    "retained native capture differs from the frozen request"
-                )
         baseline_run, subject_run = validate_native_capture(frozen)
+        if resumed and (
+            frozen["normalized_request"] != normalized_request
+            or frozen["schedule"] != schedule
+            or frozen["policy_base64"] != base64.b64encode(policy_bytes).decode("ascii")
+            or frozen["recipe"] != recipe
+        ):
+            raise JudgeWorkflowError(
+                "retained native capture differs from the frozen request"
+            )
         for role, run in (("baseline", baseline_run), ("subject", subject_run)):
             if run["artifact_digest"] != expected_artifact_digests[role]:
                 raise JudgeWorkflowError(

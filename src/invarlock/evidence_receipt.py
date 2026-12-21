@@ -172,28 +172,15 @@ def _statement(
     policy_bytes: bytes | None,
 ) -> dict[str, object]:
     policy = _load_policy_bytes(policy_path, policy_bytes)
-    artifacts = {
-        side: _normalized_digest(value, label=f"{side} artifact anchor")
-        for side, value in sorted(expected_artifact_digests.items())
-    }
-    if set(artifacts) != {"baseline", "subject"}:
-        raise EvidenceReceiptError(
-            "artifact anchors must contain exactly baseline and subject"
-        )
+    artifacts = _expected_anchor_pair(expected_artifact_digests, kind="artifact")
     schedule = _normalized_digest(expected_schedule_digest, label="schedule anchor")
-    runtimes = {
-        side: _normalized_digest(value, label=f"{side} runtime anchor")
-        for side, value in sorted(expected_runtime_digests.items())
-    }
-    if set(runtimes) != {"baseline", "subject"}:
-        raise EvidenceReceiptError(
-            "runtime anchors must contain exactly baseline and subject"
-        )
+    runtimes = _expected_anchor_pair(expected_runtime_digests, kind="runtime")
     pack_signer = normalize_expected_fingerprint(expected_pack_signer_fingerprint)
     if pack_signer is None:
         raise EvidenceReceiptError(
             "pack signer anchor must be a sha256:... fingerprint"
         )
+    policy_digest = _digest(policy)
     result_anchors = result.payload.get("anchors")
     if isinstance(result_anchors, dict):
         recorded_policy = result_anchors.get("policy_digest")
@@ -201,7 +188,7 @@ def _statement(
         recorded_schedule = result_anchors.get("schedule_digest")
         recorded_runtimes = result_anchors.get("runtime_digests")
         recorded_signer = result_anchors.get("signer_fingerprint")
-        if recorded_policy is not None and recorded_policy != _digest(policy):
+        if recorded_policy is not None and recorded_policy != policy_digest:
             raise EvidenceReceiptError(
                 "verification result policy anchor does not match caller policy"
             )
@@ -246,7 +233,7 @@ def _statement(
     if errors := _validate_receipt_verdict(verdict):
         raise EvidenceReceiptError("; ".join(errors))
     anchors: dict[str, object] = {
-        "policy_digest": _digest(policy),
+        "policy_digest": policy_digest,
         "artifact_digests": artifacts,
         "schedule_digest": schedule,
         "runtime_digests": runtimes,

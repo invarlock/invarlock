@@ -5,7 +5,7 @@ import copy
 import hashlib
 import json
 import shutil
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -16,30 +16,20 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 import invarlock.acceptance_attestation as target
 from invarlock.acceptance_attestation import AcceptanceAttestationError
 from invarlock.evidence_pack_integrity import public_key_fingerprint
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
-GOLDEN = REPO_ROOT / "examples/acceptance-handoff/golden"
-EVIDENCE = GOLDEN / "evidence"
-ISSUED_AT = datetime(2026, 7, 25, 12, 0, tzinfo=UTC)
+from tests.attestations._support_acceptance import (
+    EVIDENCE,
+    GOLDEN,
+    ISSUED_AT,
+    RECEIPT,
+    _canonical,
+    _policy,
+)
 
 
 def _object(path: Path) -> dict[str, Any]:
     value = json.loads(path.read_bytes())
     assert isinstance(value, dict)
     return value
-
-
-def _canonical(value: object) -> bytes:
-    return (
-        json.dumps(
-            value,
-            allow_nan=False,
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=True,
-        )
-        + "\n"
-    ).encode()
 
 
 def _private_key(seed: int = 31) -> ed25519.Ed25519PrivateKey:
@@ -55,6 +45,28 @@ def _write_private_key(path: Path, key: ed25519.Ed25519PrivateKey) -> None:
             serialization.PrivateFormat.PKCS8,
             serialization.NoEncryption(),
         )
+    )
+
+
+def _write_attestation(
+    output: Path,
+    *,
+    signing_key_path: Path,
+    receipt: Path = RECEIPT,
+    evidence: Path = EVIDENCE,
+    signer_identity: str = "recipient-tests/envelope",
+    issued_at: datetime = ISSUED_AT,
+    evaluation_completed_at: datetime | None = None,
+) -> None:
+    target.write_acceptance_attestation(
+        receipt,
+        evidence,
+        output,
+        signing_key_path=signing_key_path,
+        signer_identity=signer_identity,
+        policy_identity="recipient-tests/policy",
+        issued_at=issued_at,
+        evaluation_completed_at=evaluation_completed_at,
     )
 
 
@@ -95,43 +107,6 @@ def _signed_envelope(
         )
     )
     return fingerprint, key.public_key()
-
-
-def _policy(
-    fingerprint: str,
-    *,
-    envelope_identity: str = "recipient-tests/envelope",
-) -> dict[str, Any]:
-    return {
-        "format": target.RECIPIENT_POLICY_FORMAT,
-        "expected_predicate_type": target.ACCEPTANCE_PREDICATE_TYPE,
-        "trusted_signers": [
-            {
-                "identity": envelope_identity,
-                "fingerprint": fingerprint,
-                "status": "active",
-            }
-        ],
-        "trusted_receipt_verifiers": [
-            {
-                "identity": "verifier.example/release-qualification",
-                "fingerprint": (
-                    "sha256:"
-                    "74a97c1d8fe8d7d58faac074d3a3a926"
-                    "7d8db501d9e4aed77eaeb9ad4efb32ff"
-                ),
-                "status": "active",
-            }
-        ],
-        "freshness": {
-            "max_envelope_age_seconds": 3600,
-            "max_evidence_age_seconds": None,
-            "clock_skew_seconds": 0,
-        },
-        "allowed_contract_versions": ["0.15.0"],
-        "required_technical_verdict": "pass",
-        "allow_countersigned_receipts": True,
-    }
 
 
 def _resign_receipt(
@@ -237,14 +212,10 @@ def test_no_clobber_and_invalid_evidence_are_rejected(tmp_path: Path) -> None:
     private = tmp_path / "envelope-signer.pem"
     _write_private_key(private, _private_key())
     with pytest.raises(AcceptanceAttestationError, match="real directory"):
-        target.write_acceptance_attestation(
-            GOLDEN / "verification.receipt.json",
-            tmp_path / "missing",
+        _write_attestation(
             tmp_path / "envelope.json",
             signing_key_path=private,
-            signer_identity="recipient-tests/envelope",
-            policy_identity="recipient-tests/policy",
-            issued_at=ISSUED_AT,
+            evidence=tmp_path / "missing",
         )
 
 
@@ -263,15 +234,16 @@ def test_writer_rejects_receipt_bound_to_a_different_manifest(tmp_path: Path) ->
         AcceptanceAttestationError,
         match="receipt does not bind the supplied evidence manifest",
     ):
-        target.write_acceptance_attestation(
-            GOLDEN / "verification.receipt.json",
-            evidence,
-            tmp_path / "acceptance.json",
-            signing_key_path=private,
-            signer_identity="recipient-tests/envelope",
-            policy_identity="recipient-tests/policy",
-            issued_at=ISSUED_AT,
+        _write_attestation(
+            tmp_path / "acceptance.json", signing_key_path=private, evidence=evidence
         )
+
+
+def _write_resigned_receipt(tmp_path: Path, receipt: dict[str, Any]) -> Path:
+    _resign_receipt(receipt, _private_key())
+    path = tmp_path / "receipt.json"
+    path.write_bytes(_canonical(receipt))
+    return path
 
 
 @pytest.mark.parametrize(
@@ -292,27 +264,45 @@ def test_writer_rejects_receipt_bound_to_a_different_manifest(tmp_path: Path) ->
 def test_writer_rejects_resigned_receipt_with_conflicting_anchors(
     tmp_path: Path, anchors: dict[str, Any] | None, message: str
 ) -> None:
-    receipt = _object(GOLDEN / "verification.receipt.json")
+    receipt = _object(RECEIPT)
     if anchors is None:
         receipt["statement"]["anchors"] = None
     else:
         receipt["statement"]["anchors"].update(anchors)
-    _resign_receipt(receipt, _private_key())
-    path = tmp_path / "receipt.json"
-    path.write_bytes(_canonical(receipt))
+    path = _write_resigned_receipt(tmp_path, receipt)
     output = tmp_path / "acceptance.json"
     private = tmp_path / "envelope-signer.pem"
     _write_private_key(private, _private_key(7))
 
     with pytest.raises(AcceptanceAttestationError, match=message):
-        target.write_acceptance_attestation(
-            path,
-            EVIDENCE,
-            output,
-            signing_key_path=private,
-            signer_identity="recipient-tests/envelope",
-            policy_identity="recipient-tests/policy",
-            issued_at=ISSUED_AT,
+        _write_attestation(output, signing_key_path=private, receipt=path)
+    assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    ("integrity_ok", "verdict", "message"),
+    [
+        (False, None, "only integrity-verified receipts"),
+        (True, None, "no completed technical policy verdict"),
+        (True, "fail", "comparison report verdict disagrees"),
+    ],
+)
+def test_writer_checks_receipt_verdict_before_opening_signing_key(
+    tmp_path: Path, integrity_ok: bool, verdict: str | None, message: str
+) -> None:
+    receipt = _object(RECEIPT)
+    receipt["statement"]["verdict"].update(
+        ok=False,
+        integrity_ok=integrity_ok,
+        policy_verdict=verdict,
+        verification_status=7,
+    )
+    path = _write_resigned_receipt(tmp_path, receipt)
+    output = tmp_path / "acceptance.json"
+
+    with pytest.raises(AcceptanceAttestationError, match=message):
+        _write_attestation(
+            output, signing_key_path=tmp_path / "absent.pem", receipt=path
         )
     assert not output.exists()
 
@@ -399,7 +389,7 @@ def test_embedded_receipt_malformed_inputs_are_rejected(
     mutation: Any,
     message: str,
 ) -> None:
-    receipt = _object(GOLDEN / "verification.receipt.json")
+    receipt = _object(RECEIPT)
     mutation(receipt)
 
     with pytest.raises(AcceptanceAttestationError, match=message):
@@ -407,7 +397,7 @@ def test_embedded_receipt_malformed_inputs_are_rejected(
 
 
 def test_embedded_receipt_rejects_wrong_key_type_and_fingerprint() -> None:
-    receipt = _object(GOLDEN / "verification.receipt.json")
+    receipt = _object(RECEIPT)
     p256 = ec.generate_private_key(ec.SECP256R1())
     receipt["signature"]["public_key"]["value"] = (
         p256.public_key()
@@ -420,14 +410,14 @@ def test_embedded_receipt_rejects_wrong_key_type_and_fingerprint() -> None:
     with pytest.raises(AcceptanceAttestationError, match="must be Ed25519"):
         target._authenticate_receipt(receipt)
 
-    receipt = _object(GOLDEN / "verification.receipt.json")
+    receipt = _object(RECEIPT)
     receipt["statement"]["verifier"]["signing_key_fingerprint"] = "sha256:" + "0" * 64
     with pytest.raises(AcceptanceAttestationError, match="does not match"):
         target._authenticate_receipt(receipt)
 
 
 def test_embedded_receipt_authenticates_optional_trust_profile_digest() -> None:
-    receipt = _object(GOLDEN / "verification.receipt.json")
+    receipt = _object(RECEIPT)
     receipt["statement"]["verifier"]["trust_profile_digest"] = "sha256:" + "a" * 64
     key = _private_key()
     _resign_receipt(receipt, key)
@@ -806,7 +796,7 @@ def test_recipient_policy_errors_cover_identity_time_and_verdict_rules() -> None
     keyid = predicate["signers"]["envelope"]["fingerprint"]
     policy = _policy(
         keyid,
-        envelope_identity=predicate["signers"]["envelope"]["identity"],
+        identity=predicate["signers"]["envelope"]["identity"],
     )
     assert not target._recipient_policy_errors(
         statement,
@@ -837,33 +827,25 @@ def test_recipient_policy_errors_cover_identity_time_and_verdict_rules() -> None
     assert "technical verdict" in " ".join(errors)
     assert "relationship is inconsistent" in " ".join(errors)
 
+    statement = _statement()
     predicate = _statement()["predicate"]
+    signer = predicate["signers"]["envelope"]
+    keyid = signer["fingerprint"]
+    policy = _policy(keyid, identity=signer["identity"])
     predicate["timestamps"]["attestation_issued_at"] = (
         ISSUED_AT + timedelta(minutes=10)
     ).isoformat()
     future = target._recipient_policy_errors(
-        _statement(),
-        predicate,
-        _policy(
-            predicate["signers"]["envelope"]["fingerprint"],
-            envelope_identity=predicate["signers"]["envelope"]["identity"],
-        ),
-        keyid=predicate["signers"]["envelope"]["fingerprint"],
-        now=ISSUED_AT,
+        statement, predicate, policy, keyid=keyid, now=ISSUED_AT
     )
     assert "future" in " ".join(future)
 
     with pytest.raises(AcceptanceAttestationError, match="timezone"):
         target._recipient_policy_errors(
-            _statement(),
-            _statement()["predicate"],
-            _policy(
-                _statement()["predicate"]["signers"]["envelope"]["fingerprint"],
-                envelope_identity=(
-                    _statement()["predicate"]["signers"]["envelope"]["identity"]
-                ),
-            ),
-            keyid=_statement()["predicate"]["signers"]["envelope"]["fingerprint"],
+            statement,
+            statement["predicate"],
+            policy,
+            keyid=keyid,
             now=datetime(2026, 7, 25, 12, 0),
         )
 
@@ -874,7 +856,7 @@ def test_recipient_policy_errors_require_exactly_one_matching_trust_record() -> 
     keyid = predicate["signers"]["envelope"]["fingerprint"]
     policy = _policy(
         keyid,
-        envelope_identity=predicate["signers"]["envelope"]["identity"],
+        identity=predicate["signers"]["envelope"]["identity"],
     )
     for registry in ("trusted_signers", "trusted_receipt_verifiers"):
         policy[registry].append({**policy[registry][0], "status": "revoked"})
@@ -915,7 +897,7 @@ def test_public_verifier_rejects_invalid_policy_and_statement_shapes(
     decision = target.verify_acceptance_attestation(
         envelope,
         trusted_public_keys={fingerprint: public},
-        recipient_policy=_policy(fingerprint),
+        recipient_policy=_policy(fingerprint, identity="recipient-tests/envelope"),
         expected_subject_digest=statement["predicate"]["subject"]["artifact_digest"],
         now=ISSUED_AT,
     )
@@ -927,7 +909,7 @@ def test_public_verifier_rejects_invalid_policy_and_statement_shapes(
     decision = target.verify_acceptance_attestation(
         envelope,
         trusted_public_keys={fingerprint: public},
-        recipient_policy=_policy(fingerprint),
+        recipient_policy=_policy(fingerprint, identity="recipient-tests/envelope"),
         expected_subject_digest="sha256:" + "0" * 64,
         now=ISSUED_AT,
     )
@@ -941,42 +923,16 @@ def test_writer_rejects_naive_time_bad_identity_and_existing_output(
     _write_private_key(private, _private_key())
 
     for kwargs, message in (
-        ({"signer_identity": "../bad", "issued_at": ISSUED_AT}, "identity"),
-        (
-            {
-                "signer_identity": "recipient-tests/envelope",
-                "issued_at": datetime(2026, 7, 25, 12, 0),
-            },
-            "timezone",
-        ),
-        (
-            {
-                "signer_identity": "recipient-tests/envelope",
-                "issued_at": ISSUED_AT,
-                "evaluation_completed_at": datetime(2026, 7, 25, 11, 0),
-            },
-            "timezone",
-        ),
+        ({"signer_identity": "../bad"}, "identity"),
+        ({"issued_at": datetime(2026, 7, 25, 12, 0)}, "timezone"),
+        ({"evaluation_completed_at": datetime(2026, 7, 25, 11, 0)}, "timezone"),
     ):
         with pytest.raises(AcceptanceAttestationError, match=message):
-            target.write_acceptance_attestation(
-                GOLDEN / "verification.receipt.json",
-                EVIDENCE,
-                tmp_path / f"{message}.json",
-                signing_key_path=private,
-                policy_identity="recipient-tests/policy",
-                **kwargs,
+            _write_attestation(
+                tmp_path / f"{message}.json", signing_key_path=private, **kwargs
             )
 
     output = tmp_path / "existing-envelope.json"
     output.write_bytes(b"existing")
     with pytest.raises(AcceptanceAttestationError, match="already exists"):
-        target.write_acceptance_attestation(
-            GOLDEN / "verification.receipt.json",
-            EVIDENCE,
-            output,
-            signing_key_path=private,
-            signer_identity="recipient-tests/envelope",
-            policy_identity="recipient-tests/policy",
-            issued_at=ISSUED_AT,
-        )
+        _write_attestation(output, signing_key_path=private)

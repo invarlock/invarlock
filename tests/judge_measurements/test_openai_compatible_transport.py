@@ -150,6 +150,7 @@ def test_header_and_rating_helpers_cover_closed_failure_shapes(tmp_path):
             False,
         ),
         ({"body": b"x" * (2 * 1024 * 1024 + 1)}, "response_too_large", False),
+        ({"status": 307, "headers": {"server": "judge"}}, "http_error", False),
     ],
 )
 def test_failures_are_durable_redacted_and_replayable(
@@ -167,6 +168,11 @@ def test_failures_are_durable_redacted_and_replayable(
         source = json.loads(retained["content"])
         assert source["http"]["outcome"] == outcome
         assert (source["http"]["response_body"] is not None) is body_retained
+        if not body_retained:
+            assert source["http"]["response_headers"] == {
+                "http_error": {"content-type": "application/json", "server": "judge"},
+                "response_too_large": {"content-type": "application/json"},
+            }.get(outcome, {})
         assert source["trials"][0]["attempts"][0]["status"] == "cancelled"
 
 
@@ -197,10 +203,11 @@ def test_bearer_echo_is_never_retained(tmp_path, monkeypatch, location):
     )
     encoded = canonical_payload(measurements)
     assert secret.encode() not in encoded
-    assert all(
-        json.loads(item["content"])["http"]["outcome"] == "credential_echo"
-        for item in measurements["sources"]
-    )
+    for item in measurements["sources"]:
+        http = json.loads(item["content"])["http"]
+        assert http["outcome"] == "credential_echo"
+        assert http["response_headers"] == {}
+        assert http["response_body"] is None
 
 
 @pytest.mark.parametrize(
@@ -223,6 +230,9 @@ def test_bearer_malformed_bodies_are_redacted_without_overclaiming_echo(
     for retained in measurements["sources"]:
         source = json.loads(retained["content"])
         assert source["http"]["outcome"] == "malformed_response"
+        assert source["http"]["response_headers"] == {
+            "content-type": "application/json"
+        }
         assert source["http"]["response_body"] is None
 
 

@@ -61,18 +61,23 @@ def _envelope(
     *,
     signer_identity: str = "envelope-signer.example/release-assurance",
     seed: int = 7,
+    receipt_path: Path = RECEIPT,
+    issued_at: datetime = ISSUED_AT,
+    evaluation_completed_at: datetime | None = datetime(
+        2026, 7, 25, 11, 55, tzinfo=UTC
+    ),
 ) -> tuple[Path, Path, str]:
     private, public, fingerprint = _key(tmp_path, "envelope-signer", seed)
     envelope = tmp_path / "acceptance.dsse.json"
     write_acceptance_attestation(
-        RECEIPT,
+        receipt_path,
         EVIDENCE,
         envelope,
         signing_key_path=private,
         signer_identity=signer_identity,
         policy_identity="evaluation.example/policies/release-regression-v3",
-        issued_at=ISSUED_AT,
-        evaluation_completed_at=datetime(2026, 7, 25, 11, 55, tzinfo=UTC),
+        issued_at=issued_at,
+        evaluation_completed_at=evaluation_completed_at,
     )
     return envelope, public, fingerprint
 

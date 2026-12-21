@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -186,6 +187,50 @@ def brief(
     return _brief_markdown(view, content, digest=digest)
 
 
+def _markdown_facts(
+    rows: Iterable[tuple[str, str]], *, colon: bool = True
+) -> list[str]:
+    end = ":" if colon else ""
+    return [f"- **{markdown_text(k)}{end}** {markdown_text(v)}" for k, v in rows]
+
+
+def _markdown_result(index: int, m: MetricView, *, multiple: bool) -> list[str]:
+    clean = markdown_text
+    lines = [
+        f"### {clean(m.display_name)} / {clean(m.display_scope)}",
+        "",
+        clean(score_caption(m)),
+        "",
+        f"- Baseline: {clean(m.baseline)}"
+        + (f" · {clean(m.baseline_detail)}" if m.baseline_detail else ""),
+        f"- Candidate: {clean(m.candidate)}"
+        + (f" · {clean(m.candidate_detail)}" if m.candidate_detail else ""),
+        f"- Change: {clean(observed_change(m))} · {clean(decision_label(m.decision))} ({'required' if m.required else 'advisory'})",
+        f"- {clean(m.count_label)}: {clean(m.count)}. {clean(m.count_detail)}",
+        "",
+        *(_markdown_facts(change_boundary(m), colon=False) if multiple else []),
+        "",
+        clean(range_reading(m)),
+        "",
+    ]
+    if pairs := m.match_changes:
+        lines.append(
+            f"- Matches lost: {pairs.lost:,} · Matches gained: {pairs.gained:,}"
+        )
+        if pairs.both_matched is not None and pairs.both_missed is not None:
+            lines.append(
+                f"- Both matched: {pairs.both_matched:,} · Both missed: {pairs.both_missed:,}"
+            )
+        lines.append("")
+    if needs_review(m):
+        lines += [f"**Suggested follow-up:** {clean(suggested_action(m))}", ""]
+    lines += [
+        f"[See result {index}: evidence and checks](technical-report.html#metric-result-{index})",
+        "",
+    ]
+    return lines
+
+
 def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -> str:
     review = view.review
     assert review is not None
@@ -208,25 +253,22 @@ def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -
     if lead_with_owner:
         lines += [f"**Owner decision:** {decision}", "", action, ""]
     lines += ["## Generated facts", ""]
-    lines += [
-        f"- **{clean(k)}:** {clean(v)}"
-        for k, v in content.essentials
-        if k in _STATUS_KEYS
-    ]
-    if len(view.metrics) == 1 and (lead := observation(view.metrics[0])):
-        lines += [
-            "",
-            f"**{clean(lead)}** {clean(range_reading(view.metrics[0], concise=True, include_requirement=False))}",
-        ]
-    requirements = [
-        f"- **{clean(k)}:** {clean(v)}"
-        for k, v in content.essentials
-        if k.startswith("Result ") and " check:" in k
-    ]
+    requirements: list[str] = []
+    results: list[str] = []
+    for key, value in content.essentials:
+        if key in _STATUS_KEYS:
+            target = lines
+        elif key.startswith("Result "):
+            target = requirements if " check:" in key else results
+        else:
+            continue
+        target.append(f"- **{clean(key)}:** {clean(value)}")
     if len(view.metrics) == 1:
-        requirements += [
-            f"- **{clean(k)}** {clean(v)}" for k, v in change_boundary(view.metrics[0])
-        ]
+        single = view.metrics[0]
+        if lead := observation(single):
+            reading = range_reading(single, concise=True, include_requirement=False)
+            lines += ["", f"**{clean(lead)}** {clean(reading)}"]
+        requirements += _markdown_facts(change_boundary(single), colon=False)
     if requirements:
         lines += ["", "## Requirements", "", *requirements]
     if view.decision_scope:
@@ -238,54 +280,17 @@ def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -
         else "## Intended use and owner decision",
         "",
     ]
-    lines += [
-        f"- **{clean(k)}:** {clean(v)}"
-        for k, v in view.owner_facts
-        if k == "Owner decision state"
-    ]
-    lines += [f"- **{clean(k)}:** {clean(v)}" for k, v in content.conditions]
+    lines += _markdown_facts(
+        (k, v) for k, v in view.owner_facts if k == "Owner decision state"
+    )
+    lines += _markdown_facts(content.conditions)
     if not lead_with_owner:
         lines += [f"- **Owner decision:** {decision}", f"- {action}"]
     lines += ["", "## Results at a glance", ""]
     if content.more:
         lines += [content.more, ""]
-    for index, m in content.metrics:
-        lines += [
-            f"### {clean(m.display_name)} / {clean(m.display_scope)}",
-            "",
-            clean(score_caption(m)),
-            "",
-            f"- Baseline: {clean(m.baseline)}"
-            + (f" · {clean(m.baseline_detail)}" if m.baseline_detail else ""),
-            f"- Candidate: {clean(m.candidate)}"
-            + (f" · {clean(m.candidate_detail)}" if m.candidate_detail else ""),
-            f"- Change: {clean(observed_change(m))} · {clean(decision_label(m.decision))} ({'required' if m.required else 'advisory'})",
-            f"- {clean(m.count_label)}: {clean(m.count)}. {clean(m.count_detail)}",
-            "",
-            *[
-                f"- **{clean(k)}** {clean(v)}"
-                for k, v in change_boundary(m)
-                if len(view.metrics) > 1
-            ],
-            "",
-            clean(range_reading(m)),
-            "",
-        ]
-        if pairs := m.match_changes:
-            lines.append(
-                f"- Matches lost: {pairs.lost:,} · Matches gained: {pairs.gained:,}"
-            )
-            if pairs.both_matched is not None and pairs.both_missed is not None:
-                lines.append(
-                    f"- Both matched: {pairs.both_matched:,} · Both missed: {pairs.both_missed:,}"
-                )
-            lines.append("")
-        if needs_review(m):
-            lines += [f"**Suggested follow-up:** {clean(suggested_action(m))}", ""]
-        lines += [
-            f"[See result {index}: evidence and checks](technical-report.html#metric-result-{index})",
-            "",
-        ]
+    for index, metric in content.metrics:
+        lines += _markdown_result(index, metric, multiple=len(view.metrics) > 1)
     if insights := summary_lines(view):
         lines += [
             "## Exploratory observations",
@@ -293,7 +298,7 @@ def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -
             "The recorded policy result is unchanged.",
             "",
         ]
-        lines += [f"- **{clean(k)}** {clean(v)}" for k, v in insights]
+        lines += _markdown_facts(insights, colon=False)
         lines += [
             "",
             "[Inspect cases in this report](technical-report.html#case-review)",
@@ -305,30 +310,17 @@ def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -
         clean(view.summary),
         "",
     ]
-    lines += [
-        f"- **{clean(k)}:** {clean(v)}"
-        for k, v in view.subjects + content.owner_detail[1:]
-    ]
-    lines += [
-        f"- **{clean(k)}:** {clean(v)}"
-        for k, v in content.essentials
-        if k.startswith("Result ") and " check:" not in k
-    ]
+    lines += _markdown_facts(view.subjects + content.owner_detail[1:])
+    lines += results
     lines += ["## Decision limits", ""] + [f"- {clean(v)}" for v in content.limits]
-    lines += [
-        "",
-        "## Recipient check",
-        "",
-        content.receipt_note,
-        "",
-    ]
+    lines += ["", "## Recipient check", "", content.receipt_note, ""]
     if review.summary:
         lines += ["## Decision rationale", ""]
-        lines += [f"- **{clean(k)}:** {clean(v)}" for k, v in review.summary]
+        lines += _markdown_facts(review.summary)
     else:
         lines += [clean(_MISSING_INTERPRETATION), ""]
     lines += ["", "## Evidence record", ""]
-    lines += [f"- **{clean(k)}:** {clean(v)}" for k, v in content.deferred]
+    lines += _markdown_facts(content.deferred)
     if "Report snapshot identity" in content.facts:
         lines += [
             "",
@@ -346,23 +338,142 @@ def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -
     return "\n".join(lines)
 
 
-def _client_html(
-    view: ReportView, content: _ClientContent, *, digest: str, full: bool
-) -> str:
+def _entries(rows: _Rows) -> str:
+    return "".join(
+        f'<dl class="entry"><dt>{escape(k)}</dt><dd>{escape(v)}</dd></dl>'
+        for k, v in rows
+    )
+
+
+def _owner_html(view: ReportView, content: _ClientContent) -> tuple[str, str]:
+    """Keep long decisions and exceptions with their scope before the next action."""
     review = view.review
     assert review is not None
     conditions = content.conditions
     e = escape
     is_exception = is_owner_exception(review.decision_state, view.decision)
     use_headline = len(review.decision) <= 160 and not is_exception
-    title = review.decision if use_headline else view.title
-    subtitle = (
-        view.title
-        if use_headline
-        else "Owner exception"
-        if is_exception
-        else "Decision brief"
+    if use_headline:
+        title, subtitle = review.decision, view.title
+    else:
+        title = view.title
+        subtitle = "Owner exception" if is_exception else "Decision brief"
+        conditions = (("Owner decision", review.decision),) + conditions
+    if is_exception:
+        conditions = (
+            ("Decision status", content.facts["Owner decision state"]),
+        ) + conditions
+    else:
+        conditions = tuple(
+            ("Owner scope", f"{review.decision_state.capitalize()} · {v}")
+            if k == "Intended use"
+            else (k, v)
+            for k, v in conditions
+        )
+    action = (
+        f'<div class="action"><strong>Next action</strong>{e(review.next_action)}</div>'
     )
+    heading = (
+        f'<h1>{e(title)}</h1><div class="subhead"><span>{e(subtitle)}</span>'
+        f"<span>{e(review.byline)}</span></div>"
+    )
+    follow_up = _entries(conditions)
+    if use_headline:
+        return f'<div class="decision"><div>{heading}</div>{action}</div>', follow_up
+    return heading, follow_up + action
+
+
+def _recipient_html(view: ReportView, content: _ClientContent) -> str:
+    trust = (
+        content.recipient
+        if content.authenticated
+        else "Not performed for this recipient."
+    )
+    if view.unsigned:
+        trust += " Unsigned local evidence. A signed copy is required."
+    if content.authenticated:
+        trust += " Current authorization and freshness are unconfirmed."
+    guide = (
+        f'<a class="screen-only" href="verification.html">{"How to request signed evidence" if view.unsigned else "How to verify"}</a>'
+        if any(target == "verification.html" for _, target in view.handoff_links)
+        else ""
+    )
+    return f'<div class="recipient"><p><strong>Recipient verification</strong> {escape(trust)}</p>{guide}</div>'
+
+
+def _supporting_html(
+    view: ReportView,
+    content: _ClientContent,
+    *,
+    current: str,
+    identities: str,
+    full: bool,
+) -> str:
+    review = view.review
+    assert review is not None
+    e = escape
+    rationale = (
+        _entries(review.summary)
+        if review.summary
+        else f'<p class="scope">{e(_MISSING_INTERPRETATION)}</p>'
+    )
+    owner = rationale + _rows(content.owner_detail)
+    navigation = _handoff_links(view, omit=(current, "verification.receipt.json"))
+    attachments = _handoff_links(
+        view,
+        omit=(
+            "brief.html",
+            "review.html",
+            "technical-report.html",
+            "verification.html",
+            "changes.html",
+            "policy.html",
+        ),
+    )
+    facts = tuple((k, v) for k, v in content.essentials if k.startswith("Result "))
+    tools = (
+        '<details><summary>Generated facts</summary><div class="detail">'
+        f"{attachments}<p>{e(content.receipt_note)}</p>"
+        f"{_rows(facts + content.deferred)}{identities}</div></details>"
+        f'<nav aria-label="Review package">{navigation}</nav>'
+    )
+    limits = "<ul>" + "".join(f"<li>{e(v)}</li>" for v in content.limits) + "</ul>"
+    if full:
+        basis = (
+            '<details class="support print-open"><summary>Review basis</summary>'
+            '<div><section class="basis"><h2>Review basis</h2>'
+            f"{_rows(review.basis)}</section></div></details>"
+            if review.basis
+            else ""
+        )
+        return (
+            f"<h2>Decision rationale</h2>{owner}{basis}"
+            f"{_supporting_record(view, content.metrics)}"
+            f'<h2>Scope and limitations</h2>{limits}<div class="tools">{tools}</div>'
+        )
+
+    details = "".join(
+        _metric_detail(m)
+        + f'<a href="technical-report.html#metric-result-{i}">See result {i}: evidence and checks</a>'
+        for i, m in content.metrics
+    )
+    return (
+        '<div class="tools"><details><summary>Results at a glance</summary><div class="detail">'
+        f"<p>{e(view.summary)}</p>{_rows(view.subjects)}{details}{limits}</div></details>"
+        '<details><summary>Decision rationale</summary><div class="detail">'
+        f"{owner}</div></details>{tools}</div>"
+        f'<section class="paper"><h2>Decision rationale</h2>{rationale}</section>'
+    )
+
+
+def _client_html(
+    view: ReportView, content: _ClientContent, *, digest: str, full: bool
+) -> str:
+    review = view.review
+    assert review is not None
+    e = escape
+    current = "review.html" if full else "brief.html"
+    heading, follow_up = _owner_html(view, content)
     single = len(view.metrics) == 1
     policy = ""
     if (
@@ -380,138 +491,13 @@ def _client_html(
         for _, m in content.metrics
     )
 
-    def entries(rows: tuple[tuple[str, str], ...]) -> str:
-        return "".join(
-            f'<dl class="entry"><dt>{e(k)}</dt><dd>{e(v)}</dd></dl>' for k, v in rows
-        )
-
-    if not use_headline:
-        conditions = (("Owner decision", review.decision),) + conditions
-    if is_exception:
-        conditions = (
-            ("Decision status", content.facts["Owner decision state"]),
-        ) + conditions
-    else:
-        conditions = tuple(
-            ("Owner scope", f"{review.decision_state.capitalize()} · {v}")
-            if k == "Intended use"
-            else (k, v)
-            for k, v in conditions
-        )
-    trust = (
-        content.recipient
-        if content.authenticated
-        else "Not performed for this recipient."
-    )
-    if view.unsigned:
-        trust += " Unsigned local evidence. A signed copy is required."
-    if content.authenticated:
-        trust += " Current authorization and freshness are unconfirmed."
-    guide = (
-        f'<a class="screen-only" href="verification.html">{"How to request signed evidence" if view.unsigned else "How to verify"}</a>'
-        if any(target == "verification.html" for _, target in view.handoff_links)
-        else ""
-    )
-    verification = f'<div class="recipient"><p><strong>Recipient verification</strong> {e(trust)}</p>{guide}</div>'
-    snapshot = content.facts.get("Report snapshot identity")
     identities = (
         f'<strong>Evidence statement</strong><div class="identity">{e(digest)}</div>'
-        + (
+    )
+    if snapshot := content.facts.get("Report snapshot identity"):
+        identities += (
             f'<strong>Report snapshot</strong><div class="identity">{e(snapshot)}</div>'
-            if snapshot
-            else ""
         )
-    )
-    rationale = (
-        entries(review.summary)
-        if review.summary
-        else f'<p class="scope">{e(_MISSING_INTERPRETATION)}</p>'
-    )
-    navigation = _handoff_links(
-        view,
-        omit=("review.html" if full else "brief.html", "verification.receipt.json"),
-    )
-    attachments = _handoff_links(
-        view,
-        omit=(
-            "brief.html",
-            "review.html",
-            "technical-report.html",
-            "verification.html",
-            "changes.html",
-            "policy.html",
-        ),
-    )
-    fact_details = (
-        '<details><summary>Generated facts</summary><div class="detail">'
-        + attachments
-        + f"<p>{e(content.receipt_note)}</p>"
-        + _rows(
-            tuple((k, v) for k, v in content.essentials if k.startswith("Result "))
-            + content.deferred
-        )
-        + identities
-        + "</div></details>"
-    )
-    nav = f'<nav aria-label="Review package">{navigation}</nav>'
-    limit_list = "<ul>" + "".join(f"<li>{e(v)}</li>" for v in content.limits) + "</ul>"
-    if full:
-        supporting = (
-            "<h2>Decision rationale</h2>"
-            + rationale
-            + _rows(content.owner_detail)
-            + (
-                '<details class="support print-open"><summary>Review basis</summary>'
-                '<div><section class="basis"><h2>Review basis</h2>'
-                + _rows(review.basis)
-                + "</section></div></details>"
-                if review.basis
-                else ""
-            )
-            + _supporting_record(view, content.metrics)
-            + "<h2>Scope and limitations</h2>"
-            + limit_list
-            + '<div class="tools">'
-            + fact_details
-            + nav
-            + "</div>"
-        )
-    else:
-        supporting = (
-            '<div class="tools"><details><summary>Results at a glance</summary><div class="detail">'
-            + f"<p>{e(view.summary)}</p>"
-            + _rows(view.subjects)
-            + "".join(
-                _metric_detail(m)
-                + f'<a href="technical-report.html#metric-result-{i}">See result {i}: evidence and checks</a>'
-                for i, m in content.metrics
-            )
-            + limit_list
-            + "</div></details>"
-            + '<details><summary>Decision rationale</summary><div class="detail">'
-            + rationale
-            + _rows(content.owner_detail)
-            + "</div></details>"
-            + fact_details
-            + nav
-            + "</div>"
-            + '<section class="paper"><h2>Decision rationale</h2>'
-            + rationale
-            + "</section>"
-        )
-    action = (
-        f'<div class="action"><strong>Next action</strong>{e(review.next_action)}</div>'
-    )
-    # Keep long decisions and exceptions ahead of the next action.
-    heading = (
-        f'<h1>{e(title)}</h1><div class="subhead"><span>{e(subtitle)}</span>'
-        f"<span>{e(review.byline)}</span></div>"
-    )
-    follow_up = entries(conditions)
-    if use_headline:
-        heading = f'<div class="decision"><div>{heading}</div>{action}</div>'
-    else:
-        follow_up += action
     insights = ""
     leads = opening_findings(view)
     finding = _opening_findings_html(view, leads, companion=True)
@@ -524,9 +510,9 @@ def _client_html(
         )
     body = (
         f'<header class="masthead">{_BRAND_MARK}InvarLock<span class="family">{e(review.label)}</span></header>'
-        + _review_navigation(view, "review.html" if full else "brief.html")
+        + _review_navigation(view, current)
         + heading
-        + verification
+        + _recipient_html(view, content)
         + f'<section aria-label="Recorded policy result" class="{"single" if single else "multi"}">'
         + policy
         + finding
@@ -535,7 +521,9 @@ def _client_html(
         + "</section>"
         + follow_up
         + insights
-        + supporting
+        + _supporting_html(
+            view, content, current=current, identities=identities, full=full
+        )
         + '<footer class="identity-block paper">Use the companion package for the original evidence and verification instructions.'
         + identities
         + "</footer>"

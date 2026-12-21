@@ -234,28 +234,23 @@ def _metric(request: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def write_acceptance_attestation(
-    receipt_path: Path,
-    evidence_path: Path,
-    output_path: Path,
-    *,
-    signing_key_path: Path,
-    signer_identity: str,
-    policy_identity: str,
-    issued_at: datetime,
-    evaluation_completed_at: datetime | None = None,
-) -> AcceptanceAttestation:
-    """Wrap one signed receipt in a canonical in-toto Statement and DSSE envelope."""
+@dataclass(frozen=True)
+class _BoundEvidence:
+    artifacts: dict[str, dict[str, Any]]
+    contracts: dict[str, Any]
+    schedule_format: object
+    schedule_digest: str
+    dataset_identity: dict[str, Any]
+    request: dict[str, Any]
+    report: dict[str, Any]
+    policy_digest: object
+    verdict: dict[str, Any]
 
-    evidence = Path(evidence_path)
-    if not evidence.is_dir() or evidence.is_symlink():
-        raise AcceptanceAttestationError("evidence must be a real directory")
-    receipt_raw, receipt = _load_object(
-        Path(receipt_path), label="verification receipt"
-    )
-    receipt_statement, receipt_identity, receipt_fingerprint = _authenticate_receipt(
-        receipt
-    )
+
+def _bind_receipt_evidence(
+    evidence: Path, receipt_statement: dict[str, Any]
+) -> _BoundEvidence:
+    """Check the manifest and its referenced bytes before opening the signing key."""
     manifest_raw, manifest = _load_object(
         evidence / "manifest.json", label="evidence manifest"
     )
@@ -263,50 +258,31 @@ def write_acceptance_attestation(
         raise AcceptanceAttestationError(
             "receipt does not bind the supplied evidence manifest"
         )
-    evidence_references = manifest.get("evidence")
-    if not isinstance(evidence_references, dict):
+    references = manifest.get("evidence")
+    if not isinstance(references, dict):
         raise AcceptanceAttestationError("evidence manifest references are invalid")
-    baseline_raw, baseline_identity = _bound_object(
-        evidence,
-        evidence_references.get("baseline_provider_identity"),
-        label="baseline artifact identity",
-    )
-    subject_raw, subject_identity = _bound_object(
-        evidence,
-        evidence_references.get("subject_provider_identity"),
-        label="subject artifact identity",
-    )
-    schedule_raw, schedule = _bound_object(
-        evidence,
-        evidence_references.get("schedule"),
-        label="evaluation schedule",
-    )
-    _report_raw, report = _bound_object(
-        evidence,
-        evidence_references.get("evaluation_report"),
-        label="comparison report",
-    )
-    _request_raw, request = _bound_object(
-        evidence,
-        evidence_references.get("request"),
-        label="evaluation request",
-    )
+
+    def read(role: str, label: str) -> tuple[bytes, dict[str, Any]]:
+        return _bound_object(evidence, references.get(role), label=label)
+
+    identities = {
+        side: read(f"{side}_provider_identity", f"{side} artifact identity")
+        for side in ("baseline", "subject")
+    }
+    schedule_raw, schedule = read("schedule", "evaluation schedule")
+    _, report = read("evaluation_report", "comparison report")
+    _, request = read("request", "evaluation request")
+
     anchors = receipt_statement.get("anchors")
     if not isinstance(anchors, dict):
         raise AcceptanceAttestationError("receipt anchors are invalid")
     artifact_anchors = anchors.get("artifact_digests")
     if not isinstance(artifact_anchors, dict):
         raise AcceptanceAttestationError("receipt artifact anchors are invalid")
-    baseline = _artifact(
-        baseline_raw,
-        baseline_identity,
-        anchor=artifact_anchors.get("baseline"),
-    )
-    subject = _artifact(
-        subject_raw,
-        subject_identity,
-        anchor=artifact_anchors.get("subject"),
-    )
+    artifacts = {
+        side: _artifact(*identity, anchor=artifact_anchors.get(side))
+        for side, identity in identities.items()
+    }
     schedule_digest = _digest(schedule_raw)
     if anchors.get("schedule_digest") != schedule_digest:
         raise AcceptanceAttestationError(
@@ -331,10 +307,52 @@ def write_acceptance_attestation(
         raise AcceptanceAttestationError(
             "comparison report verdict disagrees with receipt"
         )
-    if report.get("policy_digest") != anchors.get("policy_digest"):
+    policy_digest = anchors.get("policy_digest")
+    if report.get("policy_digest") != policy_digest:
         raise AcceptanceAttestationError(
             "comparison report policy disagrees with receipt"
         )
+    return _BoundEvidence(
+        artifacts=artifacts,
+        contracts={
+            "invarlock_release": "0.15.0",
+            "evidence_pack": manifest.get("format"),
+            "comparison_report": report.get("format"),
+            "receipt": receipt_statement.get("format"),
+        },
+        schedule_format=schedule.get("format_version"),
+        schedule_digest=schedule_digest,
+        dataset_identity=dataset_identity,
+        request=request,
+        report=report,
+        policy_digest=policy_digest,
+        verdict=verdict,
+    )
+
+
+def write_acceptance_attestation(
+    receipt_path: Path,
+    evidence_path: Path,
+    output_path: Path,
+    *,
+    signing_key_path: Path,
+    signer_identity: str,
+    policy_identity: str,
+    issued_at: datetime,
+    evaluation_completed_at: datetime | None = None,
+) -> AcceptanceAttestation:
+    """Wrap one signed receipt in a canonical in-toto Statement and DSSE envelope."""
+
+    evidence = Path(evidence_path)
+    if not evidence.is_dir() or evidence.is_symlink():
+        raise AcceptanceAttestationError("evidence must be a real directory")
+    receipt_raw, receipt = _load_object(
+        Path(receipt_path), label="verification receipt"
+    )
+    receipt_statement, receipt_identity, receipt_fingerprint = _authenticate_receipt(
+        receipt
+    )
+    bound = _bind_receipt_evidence(evidence, receipt_statement)
     key = _load_private_key(Path(signing_key_path))
     envelope_fingerprint = public_key_fingerprint(key.public_key())
     envelope_identity = _safe_identity(
@@ -348,28 +366,23 @@ def write_acceptance_attestation(
     )
     predicate: dict[str, Any] = {
         "format": ACCEPTANCE_PREDICATE_FORMAT,
-        "subject": subject,
-        "baseline": baseline,
-        "contracts": {
-            "invarlock_release": "0.15.0",
-            "evidence_pack": manifest.get("format"),
-            "comparison_report": report.get("format"),
-            "receipt": receipt_statement.get("format"),
-        },
+        "subject": bound.artifacts["subject"],
+        "baseline": bound.artifacts["baseline"],
+        "contracts": bound.contracts,
         "evaluation_source": {
-            "schedule_format": schedule.get("format_version"),
-            "schedule_digest": schedule_digest,
-            "identity_digest": _digest(_canonical_json_bytes(dataset_identity)),
-            "identity": dataset_identity,
+            "schedule_format": bound.schedule_format,
+            "schedule_digest": bound.schedule_digest,
+            "identity_digest": _digest(_canonical_json_bytes(bound.dataset_identity)),
+            "identity": bound.dataset_identity,
         },
-        "metric": _metric(request, report),
+        "metric": _metric(bound.request, bound.report),
         "policy": {
             "identity": _safe_identity(
                 policy_identity, label="evaluated policy identity"
             ),
-            "digest": anchors.get("policy_digest"),
+            "digest": bound.policy_digest,
         },
-        "technical_verdict": dict(verdict),
+        "technical_verdict": dict(bound.verdict),
         "timestamps": {
             "evaluation_completed_at": _timestamp(
                 evaluation_completed_at, label="evaluation completion timestamp"
@@ -399,6 +412,15 @@ def write_acceptance_attestation(
             "content": receipt,
         },
     }
+    return _write_signed_predicate(output_path, predicate, key, envelope_fingerprint)
+
+
+def _write_signed_predicate(
+    output_path: Path,
+    predicate: dict[str, Any],
+    key: ed25519.Ed25519PrivateKey,
+    envelope_fingerprint: str,
+) -> AcceptanceAttestation:
     try:
         jsonschema.Draft202012Validator(load_acceptance_predicate_schema()).validate(
             predicate
@@ -407,6 +429,7 @@ def write_acceptance_attestation(
         raise AcceptanceAttestationError(
             abbreviate(f"acceptance predicate is invalid: {exc.message}")
         ) from exc
+    subject = predicate["subject"]
     subject_digest = subject["artifact_digest"].removeprefix("sha256:")
     statement = {
         "_type": IN_TOTO_STATEMENT_TYPE,

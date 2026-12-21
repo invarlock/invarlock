@@ -516,6 +516,19 @@ def _client(configuration: Mapping[str, Any], headers: Mapping[str, str]) -> Any
     )
 
 
+def _exchange_failure(
+    outcome: str, status: int, headers: dict[str, str]
+) -> dict[str, Any]:
+    """Retain only the status and explicitly safe headers when discarding the body."""
+    return {
+        "outcome": outcome,
+        "response_status": status,
+        "response_headers": headers,
+        "response_body": None,
+        "raw": None,
+    }
+
+
 async def _bounded_exchange(
     client: Any,
     *,
@@ -533,87 +546,39 @@ async def _bounded_exchange(
                 content_encoding is not None
                 and content_encoding.casefold() != "identity"
             ):
-                return {
-                    "outcome": "malformed_response",
-                    "response_status": status,
-                    "response_headers": {},
-                    "response_body": None,
-                    "raw": None,
-                }
+                return _exchange_failure("malformed_response", status, {})
             try:
                 headers = _safe_headers(response, credential)
             except OpenAICompatibleJudgeError as exc:
                 if "bearer credential" in str(exc):
-                    return {
-                        "outcome": "credential_echo",
-                        "response_status": status,
-                        "response_headers": {},
-                        "response_body": None,
-                        "raw": None,
-                    }
-                return {
-                    "outcome": "malformed_response",
-                    "response_status": status,
-                    "response_headers": {},
-                    "response_body": None,
-                    "raw": None,
-                }
+                    return _exchange_failure("credential_echo", status, {})
+                return _exchange_failure("malformed_response", status, {})
             if 300 <= status <= 399:
-                return {
-                    "outcome": "http_error",
-                    "response_status": status,
-                    "response_headers": headers,
-                    "response_body": None,
-                    "raw": None,
-                }
+                return _exchange_failure("http_error", status, headers)
             chunks: list[bytes] = []
             size = 0
             secret = credential.encode("utf-8") if credential is not None else None
             async for chunk in response.aiter_raw(chunk_size=64 * 1024):
                 size += len(chunk)
                 if size > _MAX_HTTP_RESPONSE_BYTES:
-                    return {
-                        "outcome": "response_too_large",
-                        "response_status": status,
-                        "response_headers": headers,
-                        "response_body": None,
-                        "raw": None,
-                    }
+                    return _exchange_failure("response_too_large", status, headers)
                 chunks.append(chunk)
             raw = b"".join(chunks)
             if secret is not None and secret in raw:
-                return {
-                    "outcome": "credential_echo",
-                    "response_status": status,
-                    "response_headers": {},
-                    "response_body": None,
-                    "raw": None,
-                }
+                return _exchange_failure("credential_echo", status, {})
             try:
                 decoded_for_safety = parse_json_bytes(
                     raw, label="compatible HTTP response"
                 )
             except ValueError:
                 if credential is not None:
-                    return {
-                        "outcome": "malformed_response",
-                        "response_status": status,
-                        "response_headers": headers,
-                        "response_body": None,
-                        "raw": None,
-                    }
+                    return _exchange_failure("malformed_response", status, headers)
                 decoded_for_safety = None
             if has_credential_field(decoded_for_safety) or (
                 credential is not None
                 and contains_secret(decoded_for_safety, credential)
             ):
-                return {
-                    "outcome": "credential_echo",
-                    "response_status": status,
-                    "response_headers": {},
-                    "response_body": None,
-                    "raw": None,
-                }
+                return _exchange_failure("credential_echo", status, {})
             media_type = headers.get("content-type", "application/octet-stream")
             return {
                 "outcome": "success" if status == 200 else "http_error",

@@ -54,15 +54,16 @@ def attach_insights(
         )
     try:
         pairs = records("records/paired-records.json")
-        rows = [
-            scored_case(
-                k,
-                finite_float(r["baseline"]["score"]),
-                finite_float(r["subject"]["score"]),
-                report["metric"] != "normalized_nll_per_utf8_byte",
-            )
-            for k, r in pairs.items()
-        ]
+        # Read both scores before loading any supporting records. Exact-match
+        # rows are built from the reconciled outputs below.
+        rows = []
+        for key, pair in pairs.items():
+            baseline_score = finite_float(pair["baseline"]["score"])
+            subject_score = finite_float(pair["subject"]["score"])
+            higher = report["metric"] != "normalized_nll_per_utf8_byte"
+            if not metric.match_changes:
+                rows.append(scored_case(key, baseline_score, subject_score, higher))
+
         notes: tuple[str, ...] = ("Recorded scores from records/paired-records.json.",)
         outputs = {}
         highlight = ""

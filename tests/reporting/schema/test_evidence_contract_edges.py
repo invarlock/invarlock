@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+from collections.abc import Mapping
 
 import pytest
 
@@ -123,15 +124,25 @@ def test_parse_json_object_rejects_ambiguous_and_nonobject_payloads() -> None:
         parse_json_object(b"[]", label="report")
 
 
+def _comparison_report(
+    pairs: Mapping[str, object],
+    policy: Mapping[str, object],
+    *,
+    comparison_id: str = "comparison-1",
+    policy_digest: str = _digest(),
+) -> dict[str, object]:
+    return build_comparison_report(
+        comparison_id=comparison_id,
+        paired_records=pairs,
+        policy=policy,
+        policy_digest=policy_digest,
+    )
+
+
 def test_exact_match_report_replays_policy_pass_and_fail() -> None:
     policy = {"resolved_policy": {"metrics": {"exact_match": {"delta_min_pp": -100}}}}
 
-    report = build_comparison_report(
-        comparison_id="comparison-1",
-        paired_records=_pairs(),
-        policy=policy,
-        policy_digest=_digest(),
-    )
+    report = _comparison_report(_pairs(), policy)
 
     assert report["format"] == COMPARISON_REPORT_FORMAT
     assert report["comparison"] == {
@@ -151,29 +162,17 @@ def test_exact_match_report_replays_policy_pass_and_fail() -> None:
     failing_policy = {
         "resolved_policy": {"metrics": {"exact_match": {"delta_min_pp": -90}}}
     }
-    assert (
-        build_comparison_report(
-            comparison_id="comparison-1",
-            paired_records=_pairs(),
-            policy=failing_policy,
-            policy_digest=_digest(),
-        )["verdict"]
-        == "fail"
-    )
+    assert _comparison_report(_pairs(), failing_policy)["verdict"] == "fail"
 
 
 def test_normalized_nll_report_replays_ratio_policy() -> None:
-    report = build_comparison_report(
-        comparison_id="comparison-1",
-        paired_records=_pairs(
-            metric="normalized_nll_per_utf8_byte", baseline=2.0, subject=2.2
-        ),
-        policy={
+    report = _comparison_report(
+        _pairs(metric="normalized_nll_per_utf8_byte", baseline=2.0, subject=2.2),
+        {
             "resolved_policy": {
                 "metrics": {"normalized_nll_per_utf8_byte": {"ratio_max": 1.2}}
             }
         },
-        policy_digest=_digest(),
     )
 
     assert report["comparison"] == {
@@ -185,10 +184,9 @@ def test_normalized_nll_report_replays_ratio_policy() -> None:
 
 
 def test_sample_qualification_fails_closed_on_count_or_precision() -> None:
-    report = build_comparison_report(
-        comparison_id="comparison-1",
-        paired_records=_pairs(),
-        policy={
+    report = _comparison_report(
+        _pairs(),
+        {
             "resolved_policy": {
                 "metrics": {
                     "exact_match": {
@@ -199,7 +197,6 @@ def test_sample_qualification_fails_closed_on_count_or_precision() -> None:
                 }
             }
         },
-        policy_digest=_digest(),
     )
 
     assert report["sample_qualification"] == {
@@ -233,11 +230,8 @@ def test_sample_qualification_policy_rejects_invalid_limits(
 ) -> None:
     selected: dict[str, object] = {"delta_min_pp": -10.0, field: value}
     with pytest.raises(EvidencePackError, match=message):
-        build_comparison_report(
-            comparison_id="comparison-1",
-            paired_records=_pairs(),
-            policy={"resolved_policy": {"metrics": {"exact_match": selected}}},
-            policy_digest=_digest(),
+        _comparison_report(
+            _pairs(), {"resolved_policy": {"metrics": {"exact_match": selected}}}
         )
 
 
@@ -252,12 +246,7 @@ def test_signed_side_accuracy_policy_controls_verdict_and_report() -> None:
             }
         }
     }
-    report = build_comparison_report(
-        comparison_id="comparison-1",
-        paired_records=_pairs(baseline=1.0, subject=0.0),
-        policy=policy,
-        policy_digest=_digest(),
-    )
+    report = _comparison_report(_pairs(baseline=1.0, subject=0.0), policy)
     assert report["verdict"] == "fail"
     assert report["side_accuracy"] == {
         "minimum": 0.75,
@@ -289,18 +278,8 @@ def test_paired_interval_is_deterministic_and_controls_the_verdict() -> None:
     }
     policy = {"resolved_policy": {"metrics": {"exact_match": {"delta_min_pp": -75.0}}}}
 
-    first = build_comparison_report(
-        comparison_id="comparison-1",
-        paired_records=pairs,
-        policy=policy,
-        policy_digest=_digest(),
-    )
-    second = build_comparison_report(
-        comparison_id="comparison-1",
-        paired_records=pairs,
-        policy=policy,
-        policy_digest=_digest(),
-    )
+    first = _comparison_report(pairs, policy)
+    second = _comparison_report(pairs, policy)
 
     assert first == second
     assert first["comparison"] == {
@@ -384,12 +363,7 @@ def test_comparison_report_rejects_malformed_records_and_policy(
     pairs: dict[str, object], policy: dict[str, object], message: str
 ) -> None:
     with pytest.raises(EvidencePackError, match=message):
-        build_comparison_report(
-            comparison_id="comparison-1",
-            paired_records=pairs,
-            policy=policy,
-            policy_digest=_digest(),
-        )
+        _comparison_report(pairs, policy)
 
 
 @pytest.mark.parametrize(
@@ -429,30 +403,15 @@ def test_comparison_report_rejects_ignored_policy_controls(
     policy: dict[str, object],
 ) -> None:
     with pytest.raises(EvidencePackError, match="exactly"):
-        build_comparison_report(
-            comparison_id="comparison-1",
-            paired_records=_pairs(),
-            policy=policy,
-            policy_digest=_digest(),
-        )
+        _comparison_report(_pairs(), policy)
 
 
 def test_comparison_report_rejects_bad_identifier_and_digest() -> None:
     policy = {"resolved_policy": {"metrics": {"exact_match": {"delta_min_pp": 0}}}}
     with pytest.raises(EvidencePackError, match="comparison_id"):
-        build_comparison_report(
-            comparison_id="contains spaces",
-            paired_records=_pairs(),
-            policy=policy,
-            policy_digest=_digest(),
-        )
+        _comparison_report(_pairs(), policy, comparison_id="contains spaces")
     with pytest.raises(EvidencePackError, match="policy digest"):
-        build_comparison_report(
-            comparison_id="comparison-1",
-            paired_records=_pairs(),
-            policy=policy,
-            policy_digest="invalid",
-        )
+        _comparison_report(_pairs(), policy, policy_digest="invalid")
 
 
 def _output_record(text: str, *, digest: str | None = None) -> RuntimeScoringRecord:
