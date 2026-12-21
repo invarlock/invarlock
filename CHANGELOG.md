@@ -141,6 +141,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The TensorRT-LLM runner rejects boolean rank counts in engine mappings,
+  matching the checks performed during inspection.
 - Maintained Inspect and Evidently qualification uses the same compatible
   dependencies as the boundary checks. The Python evaluators run in isolated
   environments so packages in the calling environment cannot mask missing

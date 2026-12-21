@@ -508,7 +508,9 @@ readiness check and evidence run.
 
 The TensorRT-LLM runner reads one canonical JSON evaluation request from
 standard input and returns one canonical JSON response on standard output.
-A nonzero exit or an unknown response field fails the call.
+A nonzero exit or an unknown response field fails the call. Single-rank engines
+require `world_size`, `tp_size` and `pp_size` to equal 1. The optional `cp_size`
+defaults to 1. Inspection and execution both reject booleans in these fields.
 
 | Runner operation | Limits |
 | --- | --- |
