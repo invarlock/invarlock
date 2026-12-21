@@ -984,13 +984,19 @@ def _resolved_metric_policy(
         raise EvidencePackError("policy resolved_policy.metrics must be an object")
     if scorer_binding is not None:
         metric_name = "scorer_extension"
-        threshold_name = "delta_min_pp"
+        expected_fields = {
+            "delta_min_pp",
+            "scorer_id",
+            "scorer_version",
+            "descriptor_sha256",
+            "configuration_sha256",
+        }
     elif metric == "exact_match":
         metric_name = "exact_match"
-        threshold_name = "delta_min_pp"
+        expected_fields = {"delta_min_pp"}
     else:
         metric_name = "normalized_nll_per_utf8_byte"
-        threshold_name = "ratio_max"
+        expected_fields = {"ratio_max"}
     if set(metrics) != {metric_name}:
         raise EvidencePackError(
             f"policy metrics must contain exactly metrics.{metric_name}"
@@ -998,16 +1004,6 @@ def _resolved_metric_policy(
     selected = metrics.get(metric_name)
     if not isinstance(selected, Mapping):
         raise EvidencePackError(f"policy metrics.{metric_name} must be an object")
-    expected_fields = {threshold_name}
-    if scorer_binding is not None:
-        expected_fields.update(
-            {
-                "scorer_id",
-                "scorer_version",
-                "descriptor_sha256",
-                "configuration_sha256",
-            }
-        )
     interval_width_field = _interval_width_field(metric, scorer_binding)
     sample_fields = {"minimum_record_count", interval_width_field}
     selected_fields = set(selected)
@@ -1019,8 +1015,9 @@ def _resolved_metric_policy(
                 f"{interval_width_field} must be provided together"
             )
         expected_fields.update(sample_fields)
-    if "minimum_side_accuracy" in selected_fields:
-        if metric != "exact_match" or scorer_binding is not None:
+    has_side_accuracy = "minimum_side_accuracy" in selected_fields
+    if has_side_accuracy:
+        if metric_name != "exact_match":
             raise EvidencePackError(
                 f"policy metrics.{metric_name}.minimum_side_accuracy is only "
                 "supported for exact_match"
@@ -1030,17 +1027,15 @@ def _resolved_metric_policy(
         raise EvidencePackError(
             f"policy metrics.{metric_name} must contain exactly the authorized fields"
         )
-    if scorer_binding is not None:
-        expected_pin = {
-            "scorer_id": scorer_binding.scorer_id,
-            "scorer_version": scorer_binding.scorer_version,
-            "descriptor_sha256": scorer_binding.descriptor_sha256,
-            "configuration_sha256": scorer_binding.configuration_sha256,
-        }
-        if any(selected.get(key) != value for key, value in expected_pin.items()):
-            raise EvidencePackError(
-                "policy scorer_extension pin does not match the request binding"
-            )
+    if scorer_binding is not None and (
+        selected.get("scorer_id") != scorer_binding.scorer_id
+        or selected.get("scorer_version") != scorer_binding.scorer_version
+        or selected.get("descriptor_sha256") != scorer_binding.descriptor_sha256
+        or selected.get("configuration_sha256") != scorer_binding.configuration_sha256
+    ):
+        raise EvidencePackError(
+            "policy scorer_extension pin does not match the request binding"
+        )
     if has_sample:
         minimum_record_count = selected.get("minimum_record_count")
         if (
@@ -1056,18 +1051,16 @@ def _resolved_metric_policy(
             selected.get(interval_width_field),
             label=f"policy metrics.{metric_name}.{interval_width_field}",
         )
-        maximum_width = (
-            200.0 if interval_width_field == "maximum_interval_width_pp" else None
-        )
+        percentage_points = interval_width_field == "maximum_interval_width_pp"
         if maximum_interval_width <= 0.0 or (
-            maximum_width is not None and maximum_interval_width > maximum_width
+            percentage_points and maximum_interval_width > 200.0
         ):
-            suffix = " and at most 200" if maximum_width is not None else ""
+            suffix = " and at most 200" if percentage_points else ""
             raise EvidencePackError(
                 f"policy metrics.{metric_name}.{interval_width_field} must be "
                 f"positive{suffix}"
             )
-    if "minimum_side_accuracy" in selected:
+    if has_side_accuracy:
         minimum_side_accuracy = _finite_number(
             selected["minimum_side_accuracy"],
             label=f"policy metrics.{metric_name}.minimum_side_accuracy",
