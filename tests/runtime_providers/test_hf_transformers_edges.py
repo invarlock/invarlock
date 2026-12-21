@@ -4,6 +4,7 @@ import hashlib
 import math
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -14,6 +15,8 @@ from invarlock.core.runtime_provider import (
     RuntimeExecutionSettings,
     evaluation_input_parts_sha256,
 )
+from invarlock.runtime_providers import _hf_qwen3_5_tensors as qwen
+from invarlock.runtime_providers import _hf_tensor_binding as binding
 from invarlock.runtime_providers import _hf_transformers_scoring as scoring
 from invarlock.runtime_providers import hf_transformers as provider
 from tests._support_prompt import text_parts
@@ -66,12 +69,12 @@ def test_native_conversion_metadata_fails_closed(
 ) -> None:
     model = _native_model()
     monkeypatch.setattr(
-        provider.importlib,
+        binding.importlib,
         "import_module",
         lambda _name: (_ for _ in ()).throw(ImportError("missing")),
     )
     with pytest.raises(RuntimeError, match="conversion metadata is unavailable"):
-        provider._authoritative_checkpoint_key_targets(
+        binding._authoritative_checkpoint_key_targets(
             {"weight"}, live_state={}, model=model
         )
 
@@ -82,12 +85,12 @@ def test_native_conversion_metadata_fails_closed(
         WeightConverter=type("Converter", (), {}),
     )
     monkeypatch.setattr(
-        provider.importlib,
+        binding.importlib,
         "import_module",
         lambda name: conversion if name.endswith("conversion_mapping") else loading,
     )
     with pytest.raises(RuntimeError, match="conversion metadata is unavailable"):
-        provider._authoritative_checkpoint_key_targets(
+        binding._authoritative_checkpoint_key_targets(
             {"weight"}, live_state={}, model=model
         )
 
@@ -104,25 +107,25 @@ def test_native_conversion_metadata_fails_closed(
         WeightConverter=Converter,
     )
     monkeypatch.setattr(
-        provider.importlib,
+        binding.importlib,
         "import_module",
         lambda name: conversion if name.endswith("conversion_mapping") else loading,
     )
     with pytest.raises(RuntimeError, match="conversion metadata is invalid"):
-        provider._authoritative_checkpoint_key_targets(
+        binding._authoritative_checkpoint_key_targets(
             {"weight"}, live_state={}, model=model
         )
 
     conversion.get_model_conversion_mapping = lambda _model: [Renaming()]
     loading.rename_source_key = lambda *_args: (_ for _ in ()).throw(ValueError())
     with pytest.raises(RuntimeError, match="key conversion failed"):
-        provider._authoritative_checkpoint_key_targets(
+        binding._authoritative_checkpoint_key_targets(
             {"weight"}, live_state={}, model=model
         )
 
     loading.rename_source_key = lambda *_args: ("", None)
     with pytest.raises(RuntimeError, match="conversion metadata is invalid"):
-        provider._authoritative_checkpoint_key_targets(
+        binding._authoritative_checkpoint_key_targets(
             {"weight"}, live_state={}, model=model
         )
 
@@ -151,7 +154,7 @@ def test_strict_loader_rejects_unexpected_gpt2_masks(tmp_path: Path, key: str) -
 
 
 def test_tensor_storage_identity_and_alias_helpers_fail_closed() -> None:
-    assert provider._tensor_storage_identity(object()) is None
+    assert binding._tensor_storage_identity(object()) is None
 
     class EmptyStorage:
         def data_ptr(self) -> int:
@@ -165,14 +168,14 @@ def test_tensor_storage_identity_and_alias_helpers_fail_closed() -> None:
             return EmptyStorage()
 
     empty = EmptyTensor()
-    assert provider._tensor_storage_identity(empty) is None
-    assert provider._tensors_share_exact_storage(empty, empty)
+    assert binding._tensor_storage_identity(empty) is None
+    assert binding._tensors_share_exact_storage(empty, empty)
 
     class BrokenTensor(EmptyTensor):
         def untyped_storage(self) -> EmptyStorage:
             raise RuntimeError("unavailable")
 
-    assert provider._tensor_storage_identity(BrokenTensor()) is None
+    assert binding._tensor_storage_identity(BrokenTensor()) is None
 
 
 def test_strict_loader_requires_complete_loading_information(tmp_path: Path) -> None:
@@ -437,10 +440,22 @@ def _install_fake_qwen_module(monkeypatch: pytest.MonkeyPatch) -> None:
         Qwen3_5ForCausalLM=_FakeQwenCausalModel,
         Qwen3_5ForConditionalGeneration=_FakeQwenNativeModel,
     )
-    monkeypatch.setattr(provider.importlib, "import_module", lambda _name: module)
+    monkeypatch.setattr(qwen.importlib, "import_module", lambda _name: module)
 
 
-@pytest.mark.parametrize("native_api", ["missing", "malformed"])
+def test_qwen_tensor_binding_requires_native_profile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        qwen.importlib, "import_module", lambda _name: SimpleNamespace()
+    )
+    with pytest.raises(RuntimeError, match="compatibility profile is unavailable"):
+        qwen._qwen3_5_non_executing_checkpoint_keys(
+            {"mtp.fc.weight"}, live_state={}, model=_FakeQwenCausalModel()
+        )
+
+
+@pytest.mark.parametrize("native_api", ["missing", "malformed", "unreadable"])
 def test_qwen_nonexecuting_profile_requires_introspectable_native_state(
     monkeypatch: pytest.MonkeyPatch,
     native_api: str,
@@ -449,11 +464,15 @@ def test_qwen_nonexecuting_profile_requires_introspectable_native_state(
     model = _FakeQwenCausalModel()
     if native_api == "missing":
         model.named_parameters = None
+    elif native_api == "unreadable":
+        model.named_parameters = Mock(
+            side_effect=RuntimeError("cannot read parameters")
+        )
     else:
         model.named_parameters = lambda: (("valid", object()), ("malformed",))
 
     with pytest.raises(RuntimeError, match="native model state is unavailable"):
-        provider._qwen3_5_non_executing_checkpoint_keys(
+        qwen._qwen3_5_non_executing_checkpoint_keys(
             {
                 "mtp.fc.weight",
                 "mtp.layers.0.input_layernorm.weight",
@@ -484,17 +503,17 @@ def test_qwen_native_bfloat16_profile_rejects_unbound_runtime_shapes(
     authenticated = _FakeQwenConfig()
 
     with pytest.raises(ValueError, match="model class is unsupported"):
-        provider._qwen3_5_native_float32_to_bfloat16_keys(
+        qwen._qwen3_5_native_float32_to_bfloat16_keys(
             SimpleNamespace(config=model.config),
             authenticated_config=authenticated,
         )
     with pytest.raises(RuntimeError, match="configuration is unavailable"):
-        provider._qwen3_5_native_float32_to_bfloat16_keys(
+        qwen._qwen3_5_native_float32_to_bfloat16_keys(
             model,
             authenticated_config=None,
         )
     with pytest.raises(ValueError, match="configuration is unsupported"):
-        provider._qwen3_5_native_float32_to_bfloat16_keys(
+        qwen._qwen3_5_native_float32_to_bfloat16_keys(
             model,
             authenticated_config=SimpleNamespace(
                 model_type="qwen3_5",
@@ -504,29 +523,51 @@ def test_qwen_native_bfloat16_profile_rejects_unbound_runtime_shapes(
 
     model.config.dtype = "float32"
     with pytest.raises(ValueError, match="materialization was not preserved"):
-        provider._qwen3_5_native_float32_to_bfloat16_keys(
+        qwen._qwen3_5_native_float32_to_bfloat16_keys(
             model,
             authenticated_config=authenticated,
         )
     model.config.dtype = "bfloat16"
     model._get_dtype_plan = None
     with pytest.raises(RuntimeError, match="dtype plan is unavailable"):
-        provider._qwen3_5_native_float32_to_bfloat16_keys(
+        qwen._qwen3_5_native_float32_to_bfloat16_keys(
+            model,
+            authenticated_config=authenticated,
+        )
+    model._get_dtype_plan = Mock(side_effect=ValueError("invalid dtype plan"))
+    with pytest.raises(RuntimeError, match="dtype plan is unavailable"):
+        qwen._qwen3_5_native_float32_to_bfloat16_keys(
             model,
             authenticated_config=authenticated,
         )
     model._get_dtype_plan = lambda _dtype: {}
     authenticated.text_config.layer_types = ["unsupported"]
     with pytest.raises(ValueError, match="conversion profile is invalid"):
-        provider._qwen3_5_native_float32_to_bfloat16_keys(
+        qwen._qwen3_5_native_float32_to_bfloat16_keys(
             model,
             authenticated_config=authenticated,
         )
 
 
+def test_tensor_binding_rejects_missing_layout_and_unreadable_buffers(
+    tmp_path: Path,
+) -> None:
+    pytest.importorskip("safetensors")
+    model = SimpleNamespace(
+        state_dict=dict, get_buffer=Mock(side_effect=RuntimeError("unavailable"))
+    )
+    with pytest.raises(RuntimeError, match="canonical safetensors layout"):
+        binding._require_safetensors_match(tmp_path, model=model)
+    model.get_buffer.assert_not_called()
+
+    _save_safetensors(tmp_path / "model.safetensors", "weight")
+    with pytest.raises(RuntimeError, match="buffer state is unavailable"):
+        binding._require_safetensors_match(tmp_path, model=model)
+
+
 def test_live_tensor_binding_rejects_many_checkpoint_keys_for_one_live_name() -> None:
     with pytest.raises(ValueError, match="conversion is not one-to-one"):
-        provider._bind_authenticated_live_tensors(
+        binding._bind_authenticated_live_tensors(
             {"first", "second"},
             live_state={"shared": object()},
             model=object(),

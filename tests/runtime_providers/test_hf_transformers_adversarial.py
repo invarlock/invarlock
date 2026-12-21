@@ -17,6 +17,8 @@ from invarlock.core.runtime_provider import (
     RuntimeArtifactResources,
     RuntimeExecutionContext,
 )
+from invarlock.runtime_providers import _hf_qwen3_5_tensors as qwen
+from invarlock.runtime_providers import _hf_tensor_binding as binding
 
 _BARE_DIGEST = "a" * 64
 _IMAGE_DIGEST = "sha256:" + "b" * 64
@@ -380,7 +382,7 @@ def test_safetensors_binding_detects_inventory_change_during_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     torch = pytest.importorskip("torch")
-    monkeypatch.setattr(hf, "safetensors_storage_keys", lambda _path: {"weight"})
+    monkeypatch.setattr(binding, "safetensors_storage_keys", lambda _path: {"weight"})
 
     with pytest.raises(RuntimeError, match="inventory changed"):
         hf._require_safetensors_match(
@@ -459,12 +461,12 @@ def test_safetensors_binding_uses_authoritative_pure_renames(
         tmp_path / "model.safetensors",
     )
 
-    targets = hf._authoritative_checkpoint_key_targets(
+    targets = binding._authoritative_checkpoint_key_targets(
         {"model.legacy.weight"},
         live_state=live_state,
         model=model,
     )
-    bindings = hf._bind_authenticated_live_tensors(
+    bindings = binding._bind_authenticated_live_tensors(
         {"model.legacy.weight"},
         live_state=live_state,
         model=model,
@@ -526,7 +528,7 @@ def test_safetensors_binding_rejects_conversion_and_rename_collision(
         weight_converter=Converter,
     )
     with pytest.raises(ValueError, match="unsupported tensor conversion"):
-        hf._authoritative_checkpoint_key_targets(
+        binding._authoritative_checkpoint_key_targets(
             {"a.weight"}, live_state={"a.weight": object()}, model=model
         )
 
@@ -538,7 +540,7 @@ def test_safetensors_binding_rejects_conversion_and_rename_collision(
         weight_converter=Converter,
     )
     with pytest.raises(ValueError, match="not one-to-one"):
-        hf._authoritative_checkpoint_key_targets(
+        binding._authoritative_checkpoint_key_targets(
             {"a.weight", "b.weight"},
             live_state={"model.weight": object()},
             model=model,
@@ -702,7 +704,7 @@ def test_qwen_text_checkpoint_cannot_hide_visual_tensor_inventory() -> None:
     model = _qwen3_5_test_model()
 
     with pytest.raises(ValueError, match="unsupported non-executing"):
-        hf._qwen3_5_non_executing_checkpoint_keys(
+        qwen._qwen3_5_non_executing_checkpoint_keys(
             {"model.visual.forged.weight", "model.weight"},
             live_state={"model.weight": object()},
             model=model,
@@ -713,7 +715,7 @@ def test_qwen_text_checkpoint_cannot_hide_visual_tensor_inventory() -> None:
 def test_qwen3_5_exact_mtp_inventory_is_explicitly_non_executing() -> None:
     model = _qwen3_5_test_model()
 
-    assert hf._qwen3_5_non_executing_checkpoint_keys(
+    assert qwen._qwen3_5_non_executing_checkpoint_keys(
         set(_EXPECTED_QWEN3_5_MTP_KEYS) | {"model.weight"},
         live_state={"model.weight": object()},
         model=model,
@@ -724,7 +726,7 @@ def test_qwen3_5_exact_mtp_inventory_is_explicitly_non_executing() -> None:
 def test_qwen3_5_multimodal_exact_mtp_inventory_is_explicitly_non_executing() -> None:
     model = _qwen3_5_multimodal_test_model()
 
-    assert hf._qwen3_5_non_executing_checkpoint_keys(
+    assert qwen._qwen3_5_non_executing_checkpoint_keys(
         set(_EXPECTED_QWEN3_5_MTP_KEYS) | {"model.weight"},
         live_state={"model.weight": object()},
         model=model,
@@ -748,7 +750,7 @@ def test_qwen3_5_mtp_exception_rejects_forged_partial_or_live_state(
 
     message = "overlap live" if mutation == "live" else "unsupported non-executing"
     with pytest.raises(ValueError, match=message):
-        hf._qwen3_5_non_executing_checkpoint_keys(
+        qwen._qwen3_5_non_executing_checkpoint_keys(
             keys,
             live_state=live_state,
             model=model,
@@ -1156,7 +1158,7 @@ def test_qwen_native_bfloat16_cast_rejects_loader_plan(
     authenticated_config = copy.deepcopy(model.config)
     monkeypatch.setattr(model, "_get_dtype_plan", lambda _dtype: {"weight": "float32"})
     with pytest.raises(ValueError, match="conversion plan is unsupported"):
-        hf._qwen3_5_native_float32_to_bfloat16_keys(
+        qwen._qwen3_5_native_float32_to_bfloat16_keys(
             model,
             authenticated_config=authenticated_config,
         )
@@ -1175,7 +1177,7 @@ def test_qwen_native_bfloat16_cast_rejects_quantization(marker: str) -> None:
     else:
         model.hf_quantizer = object()
     with pytest.raises(ValueError, match="requires an unquantized checkpoint"):
-        hf._qwen3_5_native_float32_to_bfloat16_keys(
+        qwen._qwen3_5_native_float32_to_bfloat16_keys(
             model,
             authenticated_config=authenticated_config,
         )

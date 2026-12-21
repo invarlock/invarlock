@@ -290,6 +290,70 @@ def test_hf_strict_open_rejects_remote_identity_without_local_materialization(
         )
 
 
+def test_binding_requires_a_readable_matching_tree_before_loading(
+    tmp_path: Path,
+) -> None:
+    def bind(spec: ModelRuntimeSpec) -> None:
+        hf_transformers.require_loaded_hf_checkpoint_binding(
+            spec=spec,
+            identity=HFTransformersProvider().identify_artifact(spec),
+            model=object(),
+            tokenizer=object(),
+            checkpoint=tmp_path,
+        )
+
+    with pytest.raises(RuntimeError, match="requires checkpoint_tree_sha256"):
+        bind(_spec(checkpoint_tree_sha256=None))
+    with pytest.raises(RuntimeError, match="could not be authenticated"):
+        bind(_spec())
+    (tmp_path / "model.safetensors").write_bytes(b"different")
+    with pytest.raises(ValueError, match="does not match the authenticated identity"):
+        bind(_spec())
+
+
+@pytest.mark.parametrize("unreadable", [False, True])
+def test_binding_rechecks_checkpoint_after_reading_live_tensors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unreadable: bool
+) -> None:
+    torch = pytest.importorskip("torch")
+    weights = tmp_path / "model.safetensors"
+    _save_safetensors(weights, "weight")
+    tokenizer = _BindingTokenizer()
+    spec = _spec(
+        checkpoint_tree_sha256=checkpoint_tree_sha256(tmp_path),
+        tokenizer_metadata_sha256=hf_tokenizer_contract_sha256(tokenizer),
+    )
+
+    def state_dict() -> dict[str, object]:
+        config = tmp_path / "config.json"
+        if unreadable:
+            config.symlink_to(weights)
+        else:
+            config.write_text("{}")
+        return {"weight": torch.tensor([1.0])}
+
+    model = SimpleNamespace(
+        modules=lambda: (SimpleNamespace(training=False),),
+        state_dict=state_dict,
+    )
+    monkeypatch.setattr(
+        hf_transformers,
+        "_require_model_config_match",
+        lambda *_args, **_kwargs: object(),
+    )
+    error = (
+        "could not be reauthenticated" if unreadable else "changed during model binding"
+    )
+    with pytest.raises(RuntimeError, match=error):
+        hf_transformers.require_loaded_hf_checkpoint_binding(
+            spec=spec,
+            identity=HFTransformersProvider().identify_artifact(spec),
+            model=model,
+            tokenizer=tokenizer,
+            checkpoint=tmp_path,
+        )
+
+
 def test_hf_strict_open_rejects_live_tokenizer_identity_mismatch(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
