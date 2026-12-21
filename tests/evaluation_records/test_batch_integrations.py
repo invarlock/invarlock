@@ -213,6 +213,17 @@ def test_pydantic_report_keeps_task_failures_evaluator_failures_and_native_value
     assert rows[1]["output"] is None and rows[1]["error"] == "timeout"
 
 
+def test_pydantic_failure_rejects_boolean_error_message():
+    report = {
+        "cases": [],
+        "failures": [{"name": "a", "inputs": "q", "error_message": False}],
+    }
+    with pytest.raises(
+        EvaluationRecordsError, match="native error requires a nonempty message"
+    ):
+        export_records("pydantic-evals", report)
+
+
 def test_pydantic_evaluator_failure_preserves_model_output():
     rows = export_records(
         "pydantic-evals",
@@ -407,6 +418,22 @@ def test_openai_evals_joins_events_by_sample_and_keeps_cond_logp_unpromoted():
     assert "likelihood" not in rows["a"]
     assert rows["b"]["error"] == "timeout" and rows["b"]["output"] is None
     assert len(rows["a"]["context"]["upstream_record"]["events"]) == 3
+
+
+def test_openai_evals_rejects_duplicate_metrics_before_conflicting_metadata():
+    events = [
+        event("sampling", {"sampled": "a", "metadata": {"slice": "a"}}),
+        event("match", {"correct": True, "metadata": {"slice": "b"}}),
+        event("metrics", {"match": 1}),
+    ]
+    with pytest.raises(
+        EvaluationRecordsError, match="OpenAI Evals duplicate metric name"
+    ):
+        export_records("openai-evals", events)
+    with pytest.raises(
+        EvaluationRecordsError, match="OpenAI Evals conflicting capture metadata"
+    ):
+        export_records("openai-evals", events[:2])
 
 
 @pytest.mark.parametrize(
