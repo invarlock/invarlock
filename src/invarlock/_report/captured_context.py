@@ -549,30 +549,27 @@ def _captured_context(
 
 def _captured_identities(
     inputs: dict[str, dict[str, Any]],
+    *,
+    checked_digests: tuple[str, str] | None = None,
 ) -> tuple[tuple[str, str], ...]:
-    """Expose mandatory run identities with the same labels in every report path."""
+    """Use snapshot digests only for validated runs in baseline, subject order."""
     identities: list[tuple[str, str]] = []
-    for role in ("baseline", "subject"):
+    for index, role in enumerate(("baseline", "subject")):
         run = inputs[role]
         label = role.title()
         source = run["source"]
-        identities.extend(
-            (
-                (label + " run", run["run_id"]),
-                (label + " run digest", digest(run)),
-                (
-                    label + " service identity"
-                    if "service_identity" in run
-                    else label + " attributed artifact",
-                    digest(run["service_identity"])
-                    if "service_identity" in run
-                    else run["artifact_digest"],
-                ),
-                (label + " evaluator", f"{source['name']} {source['version']}"),
-            )
-        )
+        identities.append((label + " run", run["run_id"]))
+        run_digest = digest(run) if checked_digests is None else checked_digests[index]
+        identities.append((label + " run digest", run_digest))
         if "service_identity" in run:
             service = run["service_identity"]
+            identities.append((label + " service identity", digest(service)))
+        else:
+            identities.append((label + " attributed artifact", run["artifact_digest"]))
+        identities.append(
+            (label + " evaluator", f"{source['name']} {source['version']}")
+        )
+        if "service_identity" in run:
             identities.extend(
                 (
                     (label + " service configuration", service["configuration_digest"]),

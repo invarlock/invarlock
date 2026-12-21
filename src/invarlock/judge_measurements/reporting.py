@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, cast
 from xml.etree.ElementTree import Element, SubElement, tostring
 
-from invarlock.engine import run_digest
+from invarlock.evaluation_records.io import run_digest
 from invarlock.evidence_pack_json import parse_json_bytes
 from invarlock.evidence_reporting import EvidenceReportError, EvidenceReportV2
 from invarlock.judge_measurements.contracts import canonical_payload
@@ -58,12 +58,6 @@ class JudgeEvidenceReport(EvidenceReportV2):
                 **self.facts,
             }
         ).decode()
-
-
-def is_judge_evidence(path: Path) -> bool:
-    """Recognize the additive envelope filename without falling back on errors."""
-    candidate = Path(path) / "envelope.json"
-    return candidate.exists() or candidate.is_symlink()
 
 
 def _snapshot(path: Path) -> tuple[Any, dict[str, dict[str, Any]]]:

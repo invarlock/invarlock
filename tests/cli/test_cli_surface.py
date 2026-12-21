@@ -81,6 +81,16 @@ def test_keygen_and_native_setup_skip_captured_examples(tmp_path: Path) -> None:
         assert "invarlock.evaluation_records.cases" not in imported
 
 
+def test_captured_report_skips_engine_and_judge_collection() -> None:
+    evidence = (
+        Path(__file__).resolve().parents[2]
+        / "examples/captured-results/references/harness-likelihood/evidence"
+    )
+    imported = _command_imports("report", str(evidence))
+    assert "invarlock.engine" not in imported
+    assert "invarlock.judge_measurements" not in imported
+
+
 def test_bootstrap_defaults_match_the_comparison_budget() -> None:
     from invarlock.evaluation_comparison.capacity import DEFAULT_MAX_BOOTSTRAP_DRAWS
 

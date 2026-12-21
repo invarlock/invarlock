@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from invarlock.engine import run_digest
 from invarlock.evaluation_record_contracts.contracts import digest as record_digest
+from invarlock.evaluation_records.io import run_digest
 from invarlock.judge_measurements.contracts import canonical_payload
 from invarlock.record_reporting import (
     _captured_context,

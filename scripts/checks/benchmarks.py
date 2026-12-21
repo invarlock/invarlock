@@ -2,9 +2,10 @@
 
 Run in the development environment from the repository root.
 
-    python scripts/checks/benchmarks.py help version
+    python scripts/checks/benchmarks.py help version report
     python scripts/checks/benchmarks.py constant varied judge
 
+Report opens a signed 400-pair likelihood regression with the default CLI.
 The constant workload replays signed evidence for 50,000 pairs with a fixed
 score difference. The varied workload computes an interval over 12,000 pairs
 with varying score differences. Judge runs the policy boundary matrix.
@@ -29,7 +30,16 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
-STARTUP = {"help": "--help", "version": "--version"}
+STARTUP = {
+    "help": ("--help",),
+    "version": ("--version",),
+    "report": (
+        "report",
+        str(
+            ROOT / "examples/captured-results/references/mistral-7b-likelihood/evidence"
+        ),
+    ),
+}
 TESTS = {
     "constant": "tests/evaluation_comparison/test_default_resource_budget.py"
     "::test_default_supports_one_scalar_over_the_complete_50000_case_schedule",
@@ -80,7 +90,7 @@ def count_cases(path: Path) -> dict[str, int]:
 
 def run_workload(name: str) -> dict[str, object]:
     if name in STARTUP:
-        return measure(name, "invarlock", STARTUP[name])
+        return measure(name, "invarlock", *STARTUP[name])
     with TemporaryDirectory() as directory:
         report = Path(directory) / "results.xml"
         run = measure(

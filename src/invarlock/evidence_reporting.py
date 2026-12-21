@@ -133,7 +133,7 @@ def render_evidence(
     evidence = Path(evidence_path)
     if not evidence.is_dir() or evidence.is_symlink():
         raise EvidenceReportError("evidence must be a real directory")
-    from invarlock.evidence_sets.contracts import is_evidence_set
+    from invarlock.evidence_sets.contracts import is_evidence_set, is_judge_evidence
 
     previous = Path(compare_with) if compare_with is not None else None
     if previous is not None and (not previous.is_dir() or previous.is_symlink()):
@@ -153,12 +153,9 @@ def render_evidence(
             case_ids=case_ids,
         )
 
-    from invarlock.judge_measurements.reporting import (
-        is_judge_evidence,
-        render_judge_evidence,
-    )
-
     if is_judge_evidence(evidence):
+        from invarlock.judge_measurements.reporting import render_judge_evidence
+
         if previous is not None:
             raise EvidenceReportError("--compare-with does not accept judge packs.")
         return render_judge_evidence(

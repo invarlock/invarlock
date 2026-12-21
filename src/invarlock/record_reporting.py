@@ -418,26 +418,23 @@ def _metric_views(
 
 def _view(comparison: dict[str, Any], evidence: CapturedSnapshot | None) -> ReportView:
     validate(comparison, "comparison")
-    manifest = None
-    signer = None
-    inputs = None
-    if evidence is not None:
-        try:
-            check_sizes(evidence.files)
-            manifest = json_object(evidence.manifest_bytes, "captured manifest")
-            validate_contract(manifest)
-            expected = {"manifest.json", "checksums.sha256", *PAYLOADS.values()}
-            if manifest["authentication"] == "signed":
-                expected.add("manifest.signature.json")
-            if set(evidence.files) != expected:
-                raise CapturedContractError("captured file inventory is invalid")
-            manifest, inputs, signer = load_payloads(evidence)
-        except CapturedContractError as exc:
-            raise EvaluationRecordsError(str(exc)) from exc
-        if canonical_json_bytes(inputs["report"]) != canonical_json_bytes(comparison):
-            raise EvaluationRecordsError(
-                "report comparison differs from supplied evidence"
-            )
+    if evidence is None:
+        return _assemble_view(comparison)
+    try:
+        check_sizes(evidence.files)
+        manifest = json_object(evidence.manifest_bytes, "captured manifest")
+        validate_contract(manifest)
+        expected = {"manifest.json", "checksums.sha256", *PAYLOADS.values()}
+        if manifest["authentication"] == "signed":
+            expected.add("manifest.signature.json")
+        if set(evidence.files) != expected:
+            raise CapturedContractError("captured file inventory is invalid")
+        manifest, inputs, signer = load_payloads(evidence)
+    except CapturedContractError as exc:
+        raise EvaluationRecordsError(str(exc)) from exc
+    # load_payloads already checked that the immutable report bytes are canonical.
+    if evidence.files[PAYLOADS["report"]] != canonical_json_bytes(comparison):
+        raise EvaluationRecordsError("report comparison differs from supplied evidence")
     return _assemble_view(comparison, inputs, manifest, signer)
 
 
@@ -639,18 +636,21 @@ def _assemble_view(
         {m["name"]: m for m in inputs["policy"]["metrics"]} if inputs else {}
     )
     identity: list[tuple[str, str]] = []
+    captured_runs = None
+    unsigned = bool(manifest and manifest["authentication"] == "unsigned_local")
     if inputs is not None and manifest is not None:
-        identity.extend(
-            (
-                ("Manifest", digest(manifest)),
-                ("Comparison", str(manifest.get("comparison_id"))),
-                ("Evidence signer", str(signer)),
-                *_captured_identities(inputs),
-            )
-        )
+        # load_payloads checked the digests against these exact canonical runs.
+        files = manifest["files"]
+        captured_runs = (files["baseline"]["digest"], files["subject"]["digest"])
+        identity = [
+            ("Manifest", digest(manifest)),
+            ("Comparison", str(manifest.get("comparison_id"))),
+            ("Evidence signer", str(signer)),
+            *_captured_identities(inputs, checked_digests=captured_runs),
+        ]
         signing = (
             "Unsigned local evidence; no signer authentication."
-            if manifest["authentication"] == "unsigned_local"
+            if unsigned
             else "Signed manifest verified. This rendering has not authenticated it against a recipient-owned key."
         )
     else:
@@ -674,36 +674,38 @@ def _assemble_view(
             for m in comparison["metrics"]
         ],
     }
-    subjects, context, changes, context_details = (
-        _captured_context(inputs) if inputs else ((), (), (), ())
-    )
-    from invarlock.report_cases import captured_case_readings, captured_insights
+    limitations = tuple(comparison["limitations"])
+    if inputs:
+        from invarlock.report_cases import captured_case_readings, captured_insights
 
-    unsigned = bool(manifest and manifest["authentication"] == "unsigned_local")
+        input_checks = "Evidence structure and comparison bindings checked."
+        subjects, context, changes, details = _captured_context(inputs)
+        explanations = captured_case_readings(inputs, comparison)
+        limitations += (
+            "Model and prompt context is evaluator-recorded provenance, not independent execution or model-identity attestation.",
+        )
+        details += (
+            ("Bound policy (configuration preview)", _policy_preview(inputs["policy"])),
+        )
+    else:
+        input_checks = (
+            "Comparison structure checked; evidence inputs were not supplied."
+        )
+        subjects = context = changes = details = explanations = ()
     view = ReportView(
         unsigned=unsigned,
-        explanations=captured_case_readings(inputs, comparison) if inputs else (),
-        captured_runs=(
-            manifest["files"]["baseline"]["digest"],
-            manifest["files"]["subject"]["digest"],
-        )
-        if inputs and manifest
-        else None,
+        explanations=explanations,
+        captured_runs=captured_runs,
         title="InvarLock captured comparison",
         family="Captured evaluation evidence",
         decision=comparison["decision"],
         summary=summary,
         context=context,
         changes=changes,
-        metrics=tuple(metrics),
+        metrics=metrics,
         assurance=(
             *((("Pack format", CAPTURED_PACK_FORMAT),) if manifest is not None else ()),
-            (
-                "Input checks",
-                "Evidence structure and comparison bindings checked."
-                if inputs
-                else "Comparison structure checked; evidence inputs were not supplied.",
-            ),
+            ("Input checks", input_checks),
             ("Signing", signing),
             ("Replay and scoring", "Scoring and replay were not performed by report."),
             (
@@ -722,23 +724,8 @@ def _assemble_view(
             else "For a signed handoff, run invarlock verify with independent signer, policy, request and complete-run anchors and an external signed receipt.",
             "Use the comparison JSON and JUnit outputs in CI; preserve missing results and the original policy.",
         ),
-        limitations=tuple(comparison["limitations"])
-        + (
-            (
-                "Model and prompt context is evaluator-recorded provenance, not independent execution or model-identity attestation.",
-            )
-            if inputs
-            else ()
-        ),
-        details=context_details
-        + (
-            (
-                "Bound policy (configuration preview)",
-                _policy_preview(inputs["policy"]),
-            ),
-        )
-        if inputs
-        else (),
+        limitations=limitations,
+        details=details,
         technical=technical,
     )
     return captured_insights(view, inputs) if inputs else view

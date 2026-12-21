@@ -66,6 +66,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Captured reports reuse run identifiers checked against the evidence files.
+  Opening a captured report also skips loading the judge collection modules.
+  Pairing compares simple text metadata without encoding each field as JSON.
+
 - `evaluate --init` creates the same 80-pair review with or without `--json`.
   Use `--example classification` for 40 matching pairs. Validators of setup
   JSON must accept `review` in `details.example` for the default starter.
