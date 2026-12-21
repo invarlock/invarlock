@@ -5,7 +5,8 @@ from __future__ import annotations
 import hashlib
 import math
 import struct
-from collections.abc import Callable, Mapping
+import sys
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from functools import cache, partial
 from typing import Any, cast
@@ -39,6 +40,7 @@ from invarlock.paired_exact_match import paired_exact_match_statistics
 
 _Pair = tuple[dict[str, Any], dict[str, Any]]
 BOOTSTRAP_REPLICATES = 2048
+_NATIVE_LITTLE_ENDIAN_UINT64 = sys.byteorder == "little" and struct.calcsize("Q") == 8
 _BINARY_METRICS = frozenset(
     ("exact_match", "normalized_match", "numeric_tolerance", "json_exact")
 )
@@ -165,6 +167,13 @@ def _bootstrap_seed(pairs: list[_Pair]) -> str:
     )
 
 
+def _bootstrap_words(stream: bytes) -> Iterable[int]:
+    """Read unsigned little-endian words directly when the native layout matches."""
+    if _NATIVE_LITTLE_ENDIAN_UINT64:
+        return memoryview(stream).cast("Q")
+    return (word for (word,) in struct.iter_unpack("<Q", stream))
+
+
 def _bootstrap_mean(
     differences: list[float], seed: str, replicate: int, ceiling: int
 ) -> float:
@@ -177,7 +186,7 @@ def _bootstrap_mean(
         )
         accepted = [
             differences[word % count]
-            for (word,) in struct.iter_unpack("<Q", stream)
+            for word in _bootstrap_words(stream)
             if word < ceiling
         ]
         if sample:

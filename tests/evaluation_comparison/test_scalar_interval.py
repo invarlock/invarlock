@@ -23,9 +23,13 @@ def test_paired_scalar_interval_replays_interpolated_endpoints() -> None:
     }
 
 
+@pytest.mark.parametrize("force_portable", [False, True])
 def test_rejected_words_refill_only_the_missing_draws(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, force_portable: bool
 ) -> None:
+    if force_portable:
+        monkeypatch.setattr(comparison, "_NATIVE_LITTLE_ENDIAN_UINT64", False)
+
     # For six scores the last four uint64 values must be rejected.
     ceiling = 2**64 - 4
     blocks = [
