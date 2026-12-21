@@ -11,6 +11,7 @@ import stat
 import tempfile
 import zipfile
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -91,10 +92,7 @@ def review_case_ids(selection: dict) -> list[str]:
     return ids
 
 
-def select(
-    inventory: list[dict], workflow: str, sizes: dict[str, int] = SIZES
-) -> dict[str, list[str]]:
-    """Selection reads only IDs, strata and clusters, never outputs or scores."""
+def _check_inventory(inventory: list[dict], workflow: str) -> None:
     if workflow not in WORKFLOWS or len(inventory) > 4000:
         raise ValueError("unsupported workflow or oversized inventory")
     seen: set[str] = set()
@@ -126,6 +124,13 @@ def select(
             raise ValueError("case ID must be bounded")
         if workflow == "grounded_qa" and metadata["language"] != "en":
             raise ValueError("only English QA belongs to this reference")
+
+
+def select(
+    inventory: list[dict], workflow: str, sizes: dict[str, int] = SIZES
+) -> dict[str, list[str]]:
+    """Selection reads only IDs, strata and clusters, never outputs or scores."""
+    _check_inventory(inventory, workflow)
     used: set[str] = set()
     result: dict[str, list[str]] = {}
     for split in ("pilot", "final"):
@@ -230,6 +235,73 @@ def protocol_snapshot(value: dict) -> dict:
     }
 
 
+def _capture_endpoint(
+    source: Callable[[str], Any], workflow: str, role: str, snapshots: dict
+) -> tuple[dict, dict, dict]:
+    """Reconcile one endpoint with its complete raw blocks in source order."""
+    rows, mapping = {}, {}
+    for block in range(1, 17):
+        job = f"k2-32b-{role.lower()}-{workflow.replace('_', '-')}-250-{block:02}"
+        source_name = f"{ASSESSMENT}/blocks/{job}/records.json"
+        records = source(source_name)
+        if not isinstance(records, list) or len(records) != 250:
+            raise ValueError("source block must retain all 250 records")
+        protocol_name = f"{PREPARATION}/{job}/protocol.json"
+        snapshots[protocol_name] = protocol_snapshot(source(protocol_name))
+        for index, row in enumerate(records):
+            if row["id"] in rows:
+                raise ValueError("duplicate source record ID")
+            if (
+                row["metadata"]["workflow"] != workflow
+                or row["context"]["job_id"] != job
+            ):
+                raise ValueError("source block provenance mismatch")
+            rows[row["id"]] = row
+            mapping[row["id"]] = {
+                "path": source_name,
+                "row_index": index,
+                "row_sha256": sha(canonical_payload(row)),
+                "protocol_path": protocol_name,
+            }
+    endpoint_name = (
+        f"{ASSESSMENT}/endpoints/k2-32b-{role}-{workflow}-snapshot-01/run.json"
+    )
+    endpoint = source(endpoint_name)
+    retained = {r["id"]: r for r in endpoint["records"]}
+    if len(endpoint["records"]) != 4000 or retained != rows:
+        raise ValueError("endpoint records do not exactly reproduce raw source blocks")
+    return (
+        rows,
+        mapping,
+        {
+            "path": endpoint_name,
+            "header": {
+                k: v for k, v in endpoint.items() if k not in {"records", "format"}
+            },
+        },
+    )
+
+
+def _eligible_inventory(workflow: str, sides: dict, planned: dict) -> list[dict]:
+    if sides["A"].keys() != sides["B"].keys():
+        raise ValueError("A/B membership differs")
+    eligible = []
+    for case_id, a in sides["A"].items():
+        b = sides["B"][case_id]
+        case = {k: a[k] for k in ("id", "input", "expected", "metadata")}
+        if case != {k: b[k] for k in case}:
+            raise ValueError("A/B planned input, reference or metadata differs")
+        if workflow == "grounded_qa" and planned.get(case_id) != case:
+            raise ValueError("raw QA differs from planned source case")
+        if (
+            complete(a)
+            and complete(b)
+            and (workflow != "grounded_qa" or a["metadata"]["language"] == "en")
+        ):
+            eligible.append({"id": case_id, "metadata": a["metadata"]})
+    return sorted(eligible, key=lambda row: row["id"])
+
+
 def capture_campaign(root: Path) -> dict:
     """Cross-check complete raw blocks, frozen planned QA and assessed endpoints."""
     sources: dict[str, dict] = {}
@@ -247,65 +319,10 @@ def capture_campaign(root: Path) -> dict:
     for workflow in WORKFLOWS:
         sides, endpoints, mappings, snapshots = {}, {}, {}, {}
         for role in ("A", "B"):
-            rows, mapping = {}, {}
-            for block in range(1, 17):
-                job = (
-                    f"k2-32b-{role.lower()}-{workflow.replace('_', '-')}-250-{block:02}"
-                )
-                source_name = f"{ASSESSMENT}/blocks/{job}/records.json"
-                records = source(source_name)
-                if not isinstance(records, list) or len(records) != 250:
-                    raise ValueError("source block must retain all 250 records")
-                protocol_name = f"{PREPARATION}/{job}/protocol.json"
-                snapshots[protocol_name] = protocol_snapshot(source(protocol_name))
-                for index, row in enumerate(records):
-                    if row["id"] in rows:
-                        raise ValueError("duplicate source record ID")
-                    if (
-                        row["metadata"]["workflow"] != workflow
-                        or row["context"]["job_id"] != job
-                    ):
-                        raise ValueError("source block provenance mismatch")
-                    rows[row["id"]] = row
-                    mapping[row["id"]] = {
-                        "path": source_name,
-                        "row_index": index,
-                        "row_sha256": sha(canonical_payload(row)),
-                        "protocol_path": protocol_name,
-                    }
-            endpoint_name = (
-                f"{ASSESSMENT}/endpoints/k2-32b-{role}-{workflow}-snapshot-01/run.json"
+            sides[role], mappings[role], endpoints[role] = _capture_endpoint(
+                source, workflow, role, snapshots
             )
-            endpoint = source(endpoint_name)
-            retained = {r["id"]: r for r in endpoint["records"]}
-            if len(endpoint["records"]) != 4000 or retained != rows:
-                raise ValueError(
-                    "endpoint records do not exactly reproduce raw source blocks"
-                )
-            sides[role], mappings[role] = rows, mapping
-            endpoints[role] = {
-                "path": endpoint_name,
-                "header": {
-                    k: v for k, v in endpoint.items() if k not in {"records", "format"}
-                },
-            }
-        if sides["A"].keys() != sides["B"].keys():
-            raise ValueError("A/B membership differs")
-        eligible = []
-        for case_id, a in sides["A"].items():
-            b = sides["B"][case_id]
-            case = {k: a[k] for k in ("id", "input", "expected", "metadata")}
-            if case != {k: b[k] for k in case}:
-                raise ValueError("A/B planned input, reference or metadata differs")
-            if workflow == "grounded_qa" and planned.get(case_id) != case:
-                raise ValueError("raw QA differs from planned source case")
-            if (
-                complete(a)
-                and complete(b)
-                and (workflow != "grounded_qa" or a["metadata"]["language"] == "en")
-            ):
-                eligible.append({"id": case_id, "metadata": a["metadata"]})
-        inventory = sorted(eligible, key=lambda row: row["id"])
+        inventory = _eligible_inventory(workflow, sides, planned)
         selection = select(inventory, workflow)
         selected = sorted(selection["pilot"] + selection["final"])
         workflows[workflow] = {
