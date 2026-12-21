@@ -33,6 +33,8 @@ REFERENCES = {
 
 def module(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load replay helper {name}")
     result = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(result)
     return result
@@ -121,7 +123,6 @@ def prepare(output, reference):
     from invarlock.judge_measurements.acceptance import (
         replay_signed_judge_verification_receipt,
     )
-    from invarlock.judge_measurements.evidence import DECISION_SCOPE, object_sha256
 
     raw, documents = retained(reference)
     policy = recipe(documents)
@@ -175,37 +176,15 @@ def prepare(output, reference):
         },
         "output": {"evidence": "evidence"},
     }
-    plan = documents["plan"]
-    trust = {
-        "format": "invarlock/judge-measurement-recipient-policy-v1",
-        "decision_scope": DECISION_SCOPE,
-        "intended_subject": documents["subject_run"]["artifact_digest"],
-        "required_metric_name": documents["analysis_policy"]["metric_name"],
-        "trusted_signer": {
-            "identity": "retained-judge-replay",
-            "public_key_sha256": fingerprint,
-        },
-        "bindings": {
-            **{
-                name: plan[name]
-                for name in (
-                    "baseline_run_sha256",
-                    "subject_run_sha256",
-                    "case_set_sha256",
-                )
-            },
-            **{
-                f"{name}_sha256": object_sha256(documents[name])
-                for name in (
-                    "plan",
-                    "measurements",
-                    "analysis_policy",
-                    "analysis_result",
-                )
-            },
-        },
-        "required_decision": "pass",
-    }
+    trust = PARITY.judge_trust(
+        "retained-judge-replay",
+        fingerprint,
+        documents["subject_run"],
+        documents["plan"],
+        documents["measurements"],
+        documents["analysis_policy"],
+        documents["analysis_result"],
+    )
     origin = {
         "archive_sha256": REFERENCES[reference]["sha256"],
         "reference": reference,
