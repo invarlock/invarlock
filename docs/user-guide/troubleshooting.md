@@ -244,12 +244,19 @@ The helper has a 30-second deadline, 128 MiB of memory, and limits of 4,096
 entries and 64 nested directory levels. It does not follow symbolic links or
 change regular-file permissions.
 
-If cleanup still fails, the diagnostic names the retained private temporary
-directory. An existing evaluation error remains the primary error; cleanup
-failure is also reported. Check the local engine and exact image availability,
-then have the machine operator inspect and remove only the reported temporary
-directory using its file ownership. A cleanup failure does not publish a
-completed evidence bundle.
+If cleanup fails, InvarLock keeps the temporary directory and reports its
+path. Any evaluation error remains the primary error. InvarLock does not
+publish a completed evidence bundle.
+
+If the diagnostic says `worker output root changed before cleanup`, the
+directory at that path changed during cleanup. InvarLock leaves the
+replacement's permissions alone and stops before launching the helper for
+that worker. Leave the replacement in place until the machine operator can
+identify its owner.
+
+For other cleanup errors, check the local engine and the exact image named
+in the evaluation. Before removing any files, have the machine operator
+confirm that the retained directory belongs to this run.
 
 ## Verification and receipts
 
