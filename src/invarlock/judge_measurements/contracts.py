@@ -1591,10 +1591,6 @@ def _check_runtime_provider_sources(
             _fail(errors[0])
 
 
-def _compatible_credential_field(value: Any) -> bool:
-    return has_credential_field(value)
-
-
 def _openai_compatible_source_errors(
     source: dict[str, Any], plan: dict[str, Any]
 ) -> list[str]:
@@ -1669,7 +1665,6 @@ def _openai_compatible_source_errors(
         return errors
     attempt = attempts[0]
     request_blob = attempt.get("request")
-    response_body = http.get("response_body")
     if not isinstance(request_blob, dict) or not isinstance(
         request_blob.get("text"), str
     ):
@@ -1699,11 +1694,29 @@ def _openai_compatible_source_errors(
         )
     except (TypeError, ValueError):
         wire_matches = False
-    if not wire_matches or _compatible_credential_field(http["request"]):
+    if not wire_matches or has_credential_field(http["request"]):
         errors.append(
             "retained compatible wire request differs from the approved request"
         )
 
+    errors.extend(
+        _compatible_response_errors(
+            http, attempt=attempt, identity=identity, judge=judge
+        )
+    )
+    return errors
+
+
+def _compatible_response_errors(
+    http: dict[str, Any],
+    *,
+    attempt: dict[str, Any],
+    identity: dict[str, Any],
+    judge: dict[str, Any],
+) -> list[str]:
+    """Check the retained HTTP response against its attempt and service identity."""
+
+    errors: list[str] = []
     headers = http.get("response_headers")
     if not isinstance(headers, dict) or any(
         name not in {"content-type", "server", "x-request-id"}
@@ -1736,8 +1749,8 @@ def _openai_compatible_source_errors(
         errors.append("retained compatible HTTP status is invalid")
         return errors
 
-    raw_response: bytes | None = None
-    decoded_response: Any = None
+    response_body = http.get("response_body")
+    decoded_response: object = None
     if response_body is not None:
         try:
             raw_response = decode_http_blob(response_body)
@@ -1753,11 +1766,11 @@ def _openai_compatible_source_errors(
             )
         except StrictJsonError:
             decoded_response = None
-        if _compatible_credential_field(decoded_response):
+        if has_credential_field(decoded_response):
             errors.append("retained compatible response contains credential material")
 
     if outcome == "success":
-        if status != 200 or raw_response is None:
+        if status != 200 or response_body is None:
             errors.append("retained compatible success response is incomplete")
             return errors
         try:
@@ -1785,37 +1798,35 @@ def _openai_compatible_source_errors(
             or identity["system_fingerprint"] != facts["system_fingerprint"]
         ):
             errors.append("retained compatible completion identity is invalid")
-    else:
-        if outcome == "http_error" and (
-            status == 200
-            or (response_body is None and not 300 <= cast(int, status) <= 399)
-        ):
-            errors.append("retained compatible HTTP error outcome is invalid")
-        if outcome in {"transport_error", "response_too_large", "credential_echo"} and (
-            response_body is not None
-        ):
-            errors.append("retained compatible unsafe failure retained a response body")
-        if outcome in {"transport_error", "credential_echo"} and headers:
-            errors.append(
-                "retained compatible unsafe failure retained response headers"
-            )
-        expected_code, expected_message = failure_details(outcome, status)
-        error = attempt.get("error")
-        if (
-            attempt.get("status") != "cancelled"
-            or attempt.get("response") is not None
-            or not isinstance(error, dict)
-            or error.get("code") != expected_code
-            or error.get("message") != expected_message
-            or attempt.get("resolved_model") is not None
-            or attempt.get("request_id") is not None
-            or attempt.get("finish_reason") is not None
-            or attempt.get("usage") is not None
-            or identity["response_model"] is not None
-            or identity["request_id"] is not None
-            or identity["system_fingerprint"] is not None
-        ):
-            errors.append("retained compatible failed outcome is invalid")
+        return errors
+
+    if outcome == "http_error" and (
+        status == 200 or (response_body is None and not 300 <= cast(int, status) <= 399)
+    ):
+        errors.append("retained compatible HTTP error outcome is invalid")
+    if outcome in {"transport_error", "response_too_large", "credential_echo"} and (
+        response_body is not None
+    ):
+        errors.append("retained compatible unsafe failure retained a response body")
+    if outcome in {"transport_error", "credential_echo"} and headers:
+        errors.append("retained compatible unsafe failure retained response headers")
+    expected_code, expected_message = failure_details(outcome, status)
+    error = attempt.get("error")
+    if (
+        attempt.get("status") != "cancelled"
+        or attempt.get("response") is not None
+        or not isinstance(error, dict)
+        or error.get("code") != expected_code
+        or error.get("message") != expected_message
+        or attempt.get("resolved_model") is not None
+        or attempt.get("request_id") is not None
+        or attempt.get("finish_reason") is not None
+        or attempt.get("usage") is not None
+        or identity["response_model"] is not None
+        or identity["request_id"] is not None
+        or identity["system_fingerprint"] is not None
+    ):
+        errors.append("retained compatible failed outcome is invalid")
     return errors
 
 
