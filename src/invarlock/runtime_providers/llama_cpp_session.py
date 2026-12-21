@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import re
 import shutil
-import stat
 import subprocess
 import tempfile
 import threading
@@ -34,7 +33,7 @@ from invarlock.core.runtime_provider.scoring_digests import (
     scoring_observation_sha256,
     scoring_records_sha256,
 )
-from invarlock.runtime_providers._pinned_file import PinnedFile, directory_identity
+from invarlock.runtime_providers._pinned_file import PinnedFile, PinnedRunDirectory
 from invarlock.runtime_providers._text_scoring import (
     matches_batch,
     require_text_prompts,
@@ -101,52 +100,13 @@ class _PinnedFile(PinnedFile):
         raise LlamaCppExecutionError("descriptor-backed execution path is unavailable")
 
 
-@dataclass
-class _RunDirectory:
-    path: Path = field(repr=False)
-    descriptor: int = field(repr=False)
-    initial_stat: os.stat_result = field(repr=False)
-    _closed: bool = field(default=False, init=False, repr=False)
+class _RunDirectory(PinnedRunDirectory):
+    error_type = LlamaCppExecutionError
 
     @classmethod
     def create(cls) -> _RunDirectory:
         path = Path(tempfile.mkdtemp(prefix="invarlock-llama-cpp-"))
-        path.chmod(0o700)
-        try:
-            descriptor = os.open(
-                path,
-                os.O_RDONLY
-                | getattr(os, "O_CLOEXEC", 0)
-                | os.O_DIRECTORY
-                | os.O_NOFOLLOW,
-            )
-        except OSError:
-            shutil.rmtree(path, ignore_errors=True)
-            raise
-        try:
-            initial_stat = os.fstat(descriptor)
-        except OSError:
-            os.close(descriptor)
-            shutil.rmtree(path, ignore_errors=True)
-            raise
-        return cls(path=path, descriptor=descriptor, initial_stat=initial_stat)
-
-    def recheck(self) -> None:
-        if self._closed:
-            raise LlamaCppExecutionError("isolated runtime directory is closed")
-        try:
-            opened = os.fstat(self.descriptor)
-            named = self.path.lstat()
-        except OSError as exc:
-            raise LlamaCppExecutionError(
-                "isolated runtime directory became unavailable"
-            ) from exc
-        if (
-            not stat.S_ISDIR(opened.st_mode)
-            or directory_identity(opened) != directory_identity(self.initial_stat)
-            or directory_identity(named) != directory_identity(self.initial_stat)
-        ):
-            raise LlamaCppExecutionError("isolated runtime directory changed")
+        return cls._open(path)
 
     def environment(self) -> dict[str, str]:
         self.recheck()
