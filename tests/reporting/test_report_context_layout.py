@@ -226,6 +226,25 @@ def test_only_passed_checks_are_folded_and_all_values_remain_available(appendix)
         assert visible.index("1 unavailable") < visible.index('href="#decision-checks"')
 
 
+def test_appendix_without_checks_omits_the_count_and_jump():
+    from tests.reporting._support_review import metric
+
+    view = ReportView(
+        "Comparison",
+        "Captured",
+        "pass",
+        "Recorded result",
+        (metric(),),
+        (),
+        handoff_links=(("Brief", "brief.html"),),
+    )
+    html = render_html(view)
+    assert 'class="check-overview"' not in html
+    assert 'href="#decision-checks"' not in html
+    for output in (html, render_markdown(view)):
+        assert "Decision check details were not supplied" in output
+
+
 def test_only_a_fully_explained_change_failure_can_fold_its_score_narrative():
     from dataclasses import replace
 
