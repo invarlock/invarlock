@@ -81,6 +81,13 @@ def validate_configuration(
             require_scoring_environment(kind, configuration)
     if "casefold" in configuration and not isinstance(configuration["casefold"], bool):
         raise MetricError("casefold must be a boolean")
+    if kind == "numeric_tolerance":
+        _validate_tolerances(configuration)
+    if kind == "json_fields":
+        _validate_json_fields(configuration.get("fields"))
+
+
+def _validate_tolerances(configuration: dict[str, Any]) -> None:
     for key in ("absolute", "relative"):
         if key in configuration:
             value = configuration[key]
@@ -92,21 +99,22 @@ def validate_configuration(
                 raise MetricError(
                     f"{key} tolerance must be a finite nonnegative number"
                 )
-    if kind == "json_fields":
-        fields = configuration.get("fields")
-        if (
-            not isinstance(fields, list)
-            or not fields
-            or len(fields) > 100
-            or any(not isinstance(p, str) or not p.startswith("/") for p in fields)
-        ):
-            raise MetricError("json_fields requires 1–100 JSON pointer fields")
-        if len(set(fields)) != len(fields):
-            raise MetricError("JSON pointer fields must be unique")
-        for pointer in fields:
-            for component in pointer.split("/")[1:]:
-                if "~" in component.replace("~0", "").replace("~1", ""):
-                    raise MetricError("invalid JSON pointer escape")
+
+
+def _validate_json_fields(fields: object) -> None:
+    if (
+        not isinstance(fields, list)
+        or not fields
+        or len(fields) > 100
+        or any(not isinstance(p, str) or not p.startswith("/") for p in fields)
+    ):
+        raise MetricError("json_fields requires 1–100 JSON pointer fields")
+    if len(set(fields)) != len(fields):
+        raise MetricError("JSON pointer fields must be unique")
+    for pointer in fields:
+        for component in pointer.split("/")[1:]:
+            if "~" in component.replace("~0", "").replace("~1", ""):
+                raise MetricError("invalid JSON pointer escape")
 
 
 def _text(value: Any) -> str:
@@ -179,64 +187,11 @@ def agreement(
     """
     validate_configuration(kind, configuration)
     if kind == "numeric_tolerance":
-        try:
-            numeric_target = _number(expected)
-        except (ValueError, OverflowError) as exc:
-            raise InvalidScoringReference("numeric reference must be finite") from exc
-        try:
-            numeric_output = _number(output)
-        except (ValueError, OverflowError):
-            return 0.0
-        with localcontext(Context(prec=4096)):
-            return float(
-                abs(numeric_output - numeric_target)
-                <= max(
-                    _number(configuration.get("absolute", 0)),
-                    _number(configuration.get("relative", 0)) * abs(numeric_target),
-                )
-            )
+        return _numeric_agreement(expected, output, configuration)
     if kind == "json_exact":
-        try:
-            reference_bytes = canonical_json_bytes(_json(expected))
-        except (ValueError, TypeError, OverflowError, RecursionError) as exc:
-            raise InvalidScoringReference(
-                "JSON reference must be a valid finite JSON value"
-            ) from exc
-        try:
-            return float(canonical_json_bytes(_json(output)) == reference_bytes)
-        except (ValueError, TypeError, OverflowError, RecursionError):
-            return 0.0
+        return _json_agreement(expected, output)
     if kind == "json_fields":
-        try:
-            reference = _json(expected)
-            targets = [_pointer(reference, p) for p in configuration["fields"]]
-        except (ValueError, KeyError, IndexError, TypeError) as exc:
-            raise InvalidScoringReference(
-                "reference must contain every configured JSON field"
-            ) from exc
-        try:
-            structured_output = _json(output)
-        except (ValueError, TypeError):
-            return 0.0
-        matches = 0
-        for pointer, field_target in zip(configuration["fields"], targets, strict=True):
-            try:
-                answer = _pointer(structured_output, pointer)
-            except (KeyError, IndexError, TypeError):
-                continue
-            # A JSON escape can parse into a lone surrogate. Keep failures of
-            # the reference separate from an unencodable answer field.
-            try:
-                target_bytes = canonical_json_bytes(field_target)
-            except (ValueError, TypeError, OverflowError, RecursionError) as exc:
-                raise InvalidScoringReference(
-                    "JSON reference field must be a valid finite JSON value"
-                ) from exc
-            try:
-                matches += canonical_json_bytes(answer) == target_bytes
-            except (ValueError, TypeError, OverflowError, RecursionError):
-                continue
-        return matches / len(targets)
+        return _field_agreement(expected, output, configuration["fields"])
     target = _text(expected)
     if not isinstance(output, str):
         return 0.0
@@ -251,6 +206,73 @@ def agreement(
     wanted, observed = Counter(target.split()), Counter(output.split())
     denominator = sum(wanted.values()) + sum(observed.values())
     return 2 * sum((wanted & observed).values()) / denominator if denominator else 1.0
+
+
+def _numeric_agreement(
+    expected: Any, output: Any, configuration: dict[str, Any]
+) -> float:
+    try:
+        numeric_target = _number(expected)
+    except (ValueError, OverflowError) as exc:
+        raise InvalidScoringReference("numeric reference must be finite") from exc
+    try:
+        numeric_output = _number(output)
+    except (ValueError, OverflowError):
+        return 0.0
+    with localcontext(Context(prec=4096)):
+        return float(
+            abs(numeric_output - numeric_target)
+            <= max(
+                _number(configuration.get("absolute", 0)),
+                _number(configuration.get("relative", 0)) * abs(numeric_target),
+            )
+        )
+
+
+def _json_agreement(expected: Any, output: Any) -> float:
+    try:
+        reference_bytes = canonical_json_bytes(_json(expected))
+    except (ValueError, TypeError, OverflowError, RecursionError) as exc:
+        raise InvalidScoringReference(
+            "JSON reference must be a valid finite JSON value"
+        ) from exc
+    try:
+        return float(canonical_json_bytes(_json(output)) == reference_bytes)
+    except (ValueError, TypeError, OverflowError, RecursionError):
+        return 0.0
+
+
+def _field_agreement(expected: Any, output: Any, fields: list[str]) -> float:
+    try:
+        reference = _json(expected)
+        targets = [_pointer(reference, p) for p in fields]
+    except (ValueError, KeyError, IndexError, TypeError) as exc:
+        raise InvalidScoringReference(
+            "reference must contain every configured JSON field"
+        ) from exc
+    try:
+        structured_output = _json(output)
+    except (ValueError, TypeError):
+        return 0.0
+    matches = 0
+    for pointer, field_target in zip(fields, targets, strict=True):
+        try:
+            answer = _pointer(structured_output, pointer)
+        except (KeyError, IndexError, TypeError):
+            continue
+        # A JSON escape can parse into a lone surrogate. Keep failures of
+        # the reference separate from an unencodable answer field.
+        try:
+            target_bytes = canonical_json_bytes(field_target)
+        except (ValueError, TypeError, OverflowError, RecursionError) as exc:
+            raise InvalidScoringReference(
+                "JSON reference field must be a valid finite JSON value"
+            ) from exc
+        try:
+            matches += canonical_json_bytes(answer) == target_bytes
+        except (ValueError, TypeError, OverflowError, RecursionError):
+            continue
+    return matches / len(targets)
 
 
 def captured_output_available(kind: str, output: Any) -> bool:
