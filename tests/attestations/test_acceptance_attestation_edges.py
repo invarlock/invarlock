@@ -275,6 +275,49 @@ def test_writer_rejects_receipt_bound_to_a_different_manifest(tmp_path: Path) ->
 
 
 @pytest.mark.parametrize(
+    ("anchors", "message"),
+    [
+        (None, "receipt anchors are invalid"),
+        ({"artifact_digests": None}, "receipt artifact anchors are invalid"),
+        (
+            {"schedule_digest": "sha256:" + "0" * 64},
+            "schedule does not match receipt anchor",
+        ),
+        (
+            {"policy_digest": "sha256:" + "0" * 64},
+            "report policy disagrees with receipt",
+        ),
+    ],
+)
+def test_writer_rejects_resigned_receipt_with_conflicting_anchors(
+    tmp_path: Path, anchors: dict[str, Any] | None, message: str
+) -> None:
+    receipt = _object(GOLDEN / "verification.receipt.json")
+    if anchors is None:
+        receipt["statement"]["anchors"] = None
+    else:
+        receipt["statement"]["anchors"].update(anchors)
+    _resign_receipt(receipt, _private_key())
+    path = tmp_path / "receipt.json"
+    path.write_bytes(_canonical(receipt))
+    output = tmp_path / "acceptance.json"
+    private = tmp_path / "envelope-signer.pem"
+    _write_private_key(private, _private_key(7))
+
+    with pytest.raises(AcceptanceAttestationError, match=message):
+        target.write_acceptance_attestation(
+            path,
+            EVIDENCE,
+            output,
+            signing_key_path=private,
+            signer_identity="recipient-tests/envelope",
+            policy_identity="recipient-tests/policy",
+            issued_at=ISSUED_AT,
+        )
+    assert not output.exists()
+
+
+@pytest.mark.parametrize(
     ("mutation", "message"),
     [
         (lambda receipt: receipt.update(extra=True), "receipt fields"),
