@@ -826,9 +826,8 @@ def verify(
         VerificationOptions,
         execute_verification,
     )
-    from invarlock.evidence_sets.contracts import is_evidence_set
+    from invarlock.evidence_sets.contracts import is_evidence_set, is_judge_evidence
     from invarlock.evidence_verification import EvidenceVerificationError
-    from invarlock.judge_measurements.reporting import is_judge_evidence
 
     captured = False
     try:

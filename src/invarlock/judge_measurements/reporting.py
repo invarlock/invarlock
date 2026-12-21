@@ -60,12 +60,6 @@ class JudgeEvidenceReport(EvidenceReportV2):
         ).decode()
 
 
-def is_judge_evidence(path: Path) -> bool:
-    """Recognize the additive envelope filename without falling back on errors."""
-    candidate = Path(path) / "envelope.json"
-    return candidate.exists() or candidate.is_symlink()
-
-
 def _snapshot(path: Path) -> tuple[Any, dict[str, dict[str, Any]]]:
     from invarlock.judge_measurements.evidence import (
         object_sha256,

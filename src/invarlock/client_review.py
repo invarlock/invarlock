@@ -152,10 +152,10 @@ def _view(
     from invarlock.captured_reporting import _view as captured_view
     from invarlock.evidence_pack_contract import canonical_json_bytes
     from invarlock.evidence_reporting import _render_native_evidence
-    from invarlock.evidence_sets.contracts import is_evidence_set
+    from invarlock.evidence_sets.contracts import is_evidence_set, is_judge_evidence
     from invarlock.evidence_sets.reporting import build_evidence_set_view
     from invarlock.judge_measurements.evidence import object_sha256
-    from invarlock.judge_measurements.reporting import _snapshot, is_judge_evidence
+    from invarlock.judge_measurements.reporting import _snapshot
     from invarlock.judge_measurements.reporting import _view as judge_view
 
     if is_evidence_set(evidence):
