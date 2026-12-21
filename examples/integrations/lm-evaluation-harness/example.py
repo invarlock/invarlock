@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import importlib.metadata
 import json
@@ -55,6 +54,7 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 if not TYPE_CHECKING and Path(__file__).with_name("evaluator_transaction").is_dir():
     # The image installs the transaction package and helpers beside this script.
     from bounded_command import run_bounded_command
+    from evaluator_transaction import bridge_cli
     from evaluator_transaction.corpora import (
         CorpusProfile,
         corpus_profile,
@@ -78,6 +78,7 @@ else:
         sys.path.insert(0, str(REPOSITORY_ROOT))
 
     from examples.integrations.bounded_command import run_bounded_command
+    from examples.integrations.evaluator_transaction import bridge_cli
     from examples.integrations.evaluator_transaction.corpora import (
         CorpusProfile,
         corpus_profile,
@@ -1173,58 +1174,17 @@ def complete(
     return evidence, receipt, report
 
 
-def _absolute_path(path: Path) -> Path:
-    """Normalize CLI paths without resolving symlinks before validation."""
-    return Path(os.path.abspath(path.expanduser()))
-
-
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    subparsers = parser.add_subparsers(dest="command", required=True)
-    worker_parser = subparsers.add_parser("worker")
-    worker_parser.add_argument("--role", choices=_ROLES, required=True)
-    worker_parser.add_argument("--model", type=Path, required=True)
-    worker_parser.add_argument("--dataset", type=Path, required=True)
-    worker_parser.add_argument("--output", type=Path, required=True)
-    bridge_parser = subparsers.add_parser("complete")
-    bridge_parser.add_argument("--workspace", type=Path, required=True)
-    bridge_parser.add_argument("--prepared", type=Path, required=True)
-    bridge_parser.add_argument("--runtime-image", required=True)
-    bridge_parser.add_argument(
-        "--container-engine", choices=("docker", "podman"), default="docker"
-    )
-    bridge_parser.add_argument("--evidence-signing-key", type=Path, required=True)
-    bridge_parser.add_argument("--verifier-signing-key", type=Path, required=True)
-    bridge_parser.add_argument("--trust-root", type=Path, required=True)
-    bridge_parser.add_argument("--builder-public-key", type=Path, required=True)
-    bridge_parser.add_argument("--source-commit", required=True)
-    bridge_parser.add_argument("--base-image-id", required=True)
-    bridge_parser.add_argument("--build-attestation", type=Path, required=True)
-    bridge_parser.add_argument("--device")
-    bridge_parser.add_argument(
-        "--allow-policy-fail",
-        action="store_true",
-        help="retain a verified policy rejection as a completed evidence transaction",
-    )
-    args = parser.parse_args(argv)
+    args = bridge_cli.parse_args(argv, description=__doc__, roles=_ROLES)
     try:
         if args.command == "worker":
             worker(args.role, args.model, args.dataset, args.output)
         else:
             evidence, receipt, report = complete(
-                _absolute_path(args.workspace),
-                _absolute_path(args.prepared),
+                bridge_cli.absolute_path(args.workspace),
+                bridge_cli.absolute_path(args.prepared),
                 args.runtime_image,
-                container_engine=args.container_engine,
-                evidence_signing_key=_absolute_path(args.evidence_signing_key),
-                verifier_signing_key=_absolute_path(args.verifier_signing_key),
-                trust_root=_absolute_path(args.trust_root),
-                source_commit=args.source_commit,
-                base_image_id=args.base_image_id,
-                builder_public_key=_absolute_path(args.builder_public_key),
-                build_attestation=_absolute_path(args.build_attestation),
-                device=args.device,
-                allow_policy_fail=args.allow_policy_fail,
+                **bridge_cli.completion_options(args),
             )
             print(f"Evidence: {evidence}\nReceipt: {receipt}\nReport: {report}")
     except (BridgeError, OSError, RuntimeError, TypeError, ValueError) as exc:

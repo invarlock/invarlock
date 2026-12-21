@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import importlib.metadata
 import json
@@ -75,7 +74,7 @@ from invarlock.runtime_import_authoring import (
 )
 from invarlock.runtime_providers.hf_transformers import HFTransformersProvider
 
-from . import adapters
+from . import adapters, bridge_cli
 from .config import (
     EVALUATORS,
     MAX_GENERATION_TOKENS,
@@ -1146,64 +1145,20 @@ def complete(
     return evidence, receipt, report
 
 
-def _absolute_path(path: Path) -> Path:
-    """Keep symlinks visible for the subsequent file and workspace checks."""
-    return Path(os.path.abspath(path.expanduser()))
-
-
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    subparsers = parser.add_subparsers(dest="command", required=True)
-    worker_parser = subparsers.add_parser("worker")
-    worker_parser.add_argument("--role", choices=("baseline", "subject"), required=True)
-    worker_parser.add_argument("--model", type=Path, required=True)
-    worker_parser.add_argument("--dataset", type=Path, required=True)
-    worker_parser.add_argument("--output", type=Path, required=True)
-    bridge_parser = subparsers.add_parser("complete")
-    bridge_parser.add_argument("--workspace", type=Path, required=True)
-    bridge_parser.add_argument("--prepared", type=Path, required=True)
-    bridge_parser.add_argument("--runtime-image", required=True)
-    bridge_parser.add_argument("--evaluator", choices=tuple(EVALUATORS), required=True)
-    bridge_parser.add_argument(
-        "--container-engine", choices=("docker", "podman"), default="docker"
+    args = bridge_cli.parse_args(
+        argv, description=__doc__, roles=_ROLES, evaluators=tuple(EVALUATORS)
     )
-    bridge_parser.add_argument("--evidence-signing-key", type=Path, required=True)
-    bridge_parser.add_argument("--verifier-signing-key", type=Path, required=True)
-    bridge_parser.add_argument("--trust-root", type=Path, required=True)
-    bridge_parser.add_argument("--builder-public-key", type=Path, required=True)
-    bridge_parser.add_argument("--source-commit", required=True)
-    bridge_parser.add_argument("--base-image-id", required=True)
-    bridge_parser.add_argument("--build-attestation", type=Path, required=True)
-    bridge_parser.add_argument("--device")
-    bridge_parser.add_argument(
-        "--allow-policy-fail",
-        action="store_true",
-        help="retain a verified policy rejection as a completed evidence transaction",
-    )
-    args = parser.parse_args(argv)
     try:
         if args.command == "worker":
             worker(args.role, args.model, args.dataset, args.output)
         else:
             evidence, receipt, report = complete(
-                _absolute_path(args.workspace),
-                _absolute_path(args.prepared),
+                bridge_cli.absolute_path(args.workspace),
+                bridge_cli.absolute_path(args.prepared),
                 args.runtime_image,
                 args.evaluator,
-                container_engine=args.container_engine,
-                evidence_signing_key=_absolute_path(args.evidence_signing_key),
-                verifier_signing_key=_absolute_path(args.verifier_signing_key),
-                trust_root=_absolute_path(args.trust_root),
-                source_commit=args.source_commit,
-                base_image_id=args.base_image_id,
-                builder_public_key=_absolute_path(args.builder_public_key),
-                build_attestation=(
-                    _absolute_path(args.build_attestation)
-                    if args.build_attestation is not None
-                    else None
-                ),
-                device=args.device,
-                allow_policy_fail=args.allow_policy_fail,
+                **bridge_cli.completion_options(args),
             )
             print(f"Evidence: {evidence}\nReceipt: {receipt}\nReport: {report}")
     except (BridgeError, OSError, RuntimeError, TypeError, ValueError) as exc:
