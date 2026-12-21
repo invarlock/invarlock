@@ -225,6 +225,34 @@ def test_spdx_subset_rejects_bounded_structural_mutations(
         example.load_spdx_document(encoded)
 
 
+@pytest.mark.parametrize(
+    ("element", "field"),
+    [("SoftwareAgent", "type"), ("Relationship", "relationshipType")],
+)
+@pytest.mark.parametrize("value", [[], {}], ids=["array", "object"])
+def test_spdx_rejects_structured_type_values(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    element: str,
+    field: str,
+    value: object,
+) -> None:
+    document = _spdx_document()
+    _graph_item(document, element)[field] = value
+    encoded = example.spdx_canonical_json_bytes(document)
+    message = f"SPDX {field} cannot be an array or object"
+
+    with pytest.raises(example.SpdxObservationError, match=message):
+        example.load_spdx_document(encoded)
+
+    source = tmp_path / "model.spdx.json"
+    source.write_bytes(encoded)
+    assert example.main(["--source", str(source)]) == 2
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert output.err == f"SPDX AI observation example: FAIL: {message}\n"
+
+
 def test_mapper_wraps_strict_json_and_identity_errors() -> None:
     source, identity = _fixture_bytes()
     document, _checks = example.load_spdx_document(source)

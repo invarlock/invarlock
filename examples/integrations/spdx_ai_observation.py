@@ -130,6 +130,14 @@ def _element_id(element: Mapping[str, object], *, label: str) -> str:
     return value
 
 
+def _type_term(element: Mapping[str, object], field: str) -> object:
+    """Reject structured JSON before matching agent and relationship types."""
+    value = element.get(field)
+    if isinstance(value, (dict, list)):
+        raise SpdxObservationError(f"SPDX {field} cannot be an array or object")
+    return value
+
+
 def _validate_ai_package(
     graph: Sequence[Mapping[str, object]], creation_id: str
 ) -> str:
@@ -165,7 +173,8 @@ def _validate_ai_package(
     supplier_count = sum(
         1
         for item in graph
-        if item.get("type") in {"Agent", "Organization", "Person", "SoftwareAgent"}
+        if _type_term(item, "type")
+        in {"Agent", "Organization", "Person", "SoftwareAgent"}
         and item.get("spdxId") == supplier_id
     )
     if supplier_count != 1:
@@ -203,7 +212,7 @@ def _validate_license_relationships(
             or relationship.get("from") != package_id
         ):
             continue
-        relationship_type = relationship.get("relationshipType")
+        relationship_type = _type_term(relationship, "relationshipType")
         if relationship_type not in counts:
             continue
         if relationship.get("to") != [NO_ASSERTION_LICENSE]:

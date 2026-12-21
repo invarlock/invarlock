@@ -152,6 +152,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   status or acceptance flag disagrees with the process exit status.
 - The prepared TensorRT-LLM example can import its shared helpers when run
   with `make example-tensorrt-llm-prepared`.
+- The SPDX example rejects arrays and objects in type fields with a clear
+  validation message.
 - Verification checks each local run record against the declared input
   mapping. It rejects missing or extra content, mismatched roles and
   reordered input parts.
