@@ -1056,27 +1056,21 @@ def test_source_count_and_single_record_caps_fail_closed(data, monkeypatch):
         ingest(data)
 
 
-def test_reference_capacity_7728_completed_trials_shards_and_replays(data):
+def _expand_paired_cases(plan, runs, case_ids):
+    """Replicate the first pair and bind both expanded runs to the new case set."""
     from invarlock.evaluation_records.cases import case_set_digest
     from invarlock.evaluation_records.io import run_digest
-    from invarlock.judge_measurements.contracts import (
-        expected_trial_id,
-        measurement_plan_digest,
-    )
 
-    plan, original, _, options = copy.deepcopy(data)
-    runs = frozen_runs(data)
-    cases = [f"case-{index:04d}" for index in range(3864)]
     plan["sampling"]["case_units"] = [
-        {"case_id": case_id, "unit_id": case_id} for case_id in cases
+        {"case_id": case_id, "unit_id": case_id} for case_id in case_ids
     ]
     plan["answer_bindings"] = [
-        dict(plan["answer_bindings"][0], case_id=case_id) for case_id in cases
+        dict(plan["answer_bindings"][0], case_id=case_id) for case_id in case_ids
     ]
-    plan["schedule"]["expected_trials"] = 7728
+    plan["schedule"]["expected_trials"] = 2 * len(case_ids)
     for side in ("baseline", "subject"):
         run = runs[f"{side}_run"]
-        run["records"] = [dict(run["records"][0], id=case_id) for case_id in cases]
+        run["records"] = [dict(run["records"][0], id=case_id) for case_id in case_ids]
         plan[f"{side}_run_sha256"] = run_digest(run)
     plan["case_set_sha256"] = case_set_digest(
         {
@@ -1087,6 +1081,18 @@ def test_reference_capacity_7728_completed_trials_shards_and_replays(data):
             ],
         }
     )
+
+
+def test_reference_capacity_7728_completed_trials_shards_and_replays(data):
+    from invarlock.judge_measurements.contracts import (
+        expected_trial_id,
+        measurement_plan_digest,
+    )
+
+    plan, original, _, options = copy.deepcopy(data)
+    runs = frozen_runs(data)
+    cases = [f"case-{index:04d}" for index in range(3864)]
+    _expand_paired_cases(plan, runs, cases)
     digest = measurement_plan_digest(plan)
     exported = dict(original, samples=[])
     for case_id in cases:
@@ -1123,32 +1129,11 @@ def test_live_collection_replays_only_at_boundaries_for_thousands_of_slots(
     data, monkeypatch, tmp_path
 ):
     import invarlock.judge_measurements.runner as live
-    from invarlock.evaluation_records.cases import case_set_digest
-    from invarlock.evaluation_records.io import run_digest
 
     plan = copy.deepcopy(data[0])
     runs = frozen_runs(data)
     case_ids = [f"case-{index:04d}" for index in range(600)]
-    plan["sampling"]["case_units"] = [
-        {"case_id": case_id, "unit_id": case_id} for case_id in case_ids
-    ]
-    plan["answer_bindings"] = [
-        dict(plan["answer_bindings"][0], case_id=case_id) for case_id in case_ids
-    ]
-    plan["schedule"]["expected_trials"] = 1200
-    for side in ("baseline", "subject"):
-        run = runs[f"{side}_run"]
-        run["records"] = [dict(run["records"][0], id=case_id) for case_id in case_ids]
-        plan[f"{side}_run_sha256"] = run_digest(run)
-    plan["case_set_sha256"] = case_set_digest(
-        {
-            "format": "invarlock/evaluation-case-set-v1",
-            "cases": [
-                {key: record[key] for key in ("id", "input", "expected", "metadata")}
-                for record in runs["baseline_run"]["records"]
-            ],
-        }
-    )
+    _expand_paired_cases(plan, runs, case_ids)
     options = replace(
         data[3],
         concurrency=8,
@@ -1208,6 +1193,20 @@ def test_live_collection_replays_only_at_boundaries_for_thousands_of_slots(
     assert counts == {"calls": 1200, "imports": 4, "exports": 4}
 
 
+def _resume_checkpoint(data):
+    from invarlock.judge_measurements.collector import _LiveCheckpoint
+
+    checkpoint = ingest(data)
+    state = _LiveCheckpoint(
+        plan=data[0],
+        options=data[3],
+        exported=copy.deepcopy(data[1]),
+        checkpoint=checkpoint,
+        frozen_inputs=data[2],
+    )
+    return state, checkpoint
+
+
 @pytest.mark.parametrize(
     "mutate, message",
     [
@@ -1224,16 +1223,7 @@ def test_live_collection_replays_only_at_boundaries_for_thousands_of_slots(
     ],
 )
 def test_live_incremental_validation_rejects_before_persistence(data, mutate, message):
-    from invarlock.judge_measurements.collector import _LiveCheckpoint
-
-    checkpoint = ingest(data)
-    state = _LiveCheckpoint(
-        plan=data[0],
-        options=data[3],
-        exported=copy.deepcopy(data[1]),
-        checkpoint=checkpoint,
-        frozen_inputs=data[2],
-    )
+    state, checkpoint = _resume_checkpoint(data)
     sample = copy.deepcopy(data[1]["samples"][0])
     event = sample["events"][0]
     mutate(event)
@@ -1245,15 +1235,7 @@ def test_live_incremental_validation_rejects_before_persistence(data, mutate, me
 
 
 def test_live_incremental_validation_rejects_duplicate_event(data):
-    from invarlock.judge_measurements.collector import _LiveCheckpoint
-
-    state = _LiveCheckpoint(
-        plan=data[0],
-        options=data[3],
-        exported=copy.deepcopy(data[1]),
-        checkpoint=ingest(data),
-        frozen_inputs=data[2],
-    )
+    state, _ = _resume_checkpoint(data)
     event = copy.deepcopy(data[1]["samples"][0]["events"][0])
     event["uuid"] = data[1]["samples"][1]["events"][0]["uuid"]
     with pytest.raises(InspectJudgeError, match="duplicate model event"):
@@ -1263,14 +1245,7 @@ def test_live_incremental_validation_rejects_duplicate_event(data):
 def test_live_incremental_storage_reservation_bounds_replayed_bytes(data, monkeypatch):
     import invarlock.judge_measurements.collector as collector
 
-    checkpoint = ingest(data)
-    state = collector._LiveCheckpoint(
-        plan=data[0],
-        options=data[3],
-        exported=copy.deepcopy(data[1]),
-        checkpoint=checkpoint,
-        frozen_inputs=data[2],
-    )
+    state, _ = _resume_checkpoint(data)
     # Storage must reserve the maximum next event before dispatch even when
     # resource budgets still allow calls. Large quoted text exercises both
     # source-string escaping and the duplicated normalized trial.
@@ -1343,16 +1318,7 @@ def test_import_rejects_duplicate_provider_response_ids(data, monkeypatch, shard
 
 
 def test_live_checkpoint_preserves_response_ownership_across_resume(data):
-    from invarlock.judge_measurements.collector import _LiveCheckpoint
-
-    checkpoint = ingest(data)
-    state = _LiveCheckpoint(
-        plan=data[0],
-        options=data[3],
-        exported=copy.deepcopy(data[1]),
-        checkpoint=checkpoint,
-        frozen_inputs=data[2],
-    )
+    state, checkpoint = _resume_checkpoint(data)
     first, second = copy.deepcopy(data[1]["samples"])
     # Replay of this call retains its ownership; a new event UUID cannot borrow
     # a different call's provider response identity after checkpoint resume.
@@ -1378,15 +1344,7 @@ def test_retry_cannot_reuse_a_prior_attempt_provider_response_id(data):
 
 
 def test_live_checkpoint_allows_unavailable_response_ids(data):
-    from invarlock.judge_measurements.collector import _LiveCheckpoint
-
-    state = _LiveCheckpoint(
-        plan=data[0],
-        options=data[3],
-        exported=copy.deepcopy(data[1]),
-        checkpoint=ingest(data),
-        frozen_inputs=data[2],
-    )
+    state, _ = _resume_checkpoint(data)
     for sample in copy.deepcopy(data[1]["samples"]):
         event = sample["events"][0]
         event["output"]["request_id"] = None
@@ -1399,14 +1357,7 @@ def test_admission_explanations_match_integer_resource_feasibility(data, monkeyp
 
     import invarlock.judge_measurements.collector as collector
 
-    checkpoint = ingest(data)
-    state = collector._LiveCheckpoint(
-        plan=data[0],
-        options=data[3],
-        exported=copy.deepcopy(data[1]),
-        checkpoint=checkpoint,
-        frozen_inputs=data[2],
-    )
+    state, _ = _resume_checkpoint(data)
     retained, sources = state._storage_bounds()
     rng = random.Random(907)
     original = data[3]
