@@ -193,6 +193,18 @@ process under the identical frozen protocol and cap. The baseline's completed
 results were reused. [Failure details](initial-load-failure.json) preserve their
 identities and log hashes; no measured result was rerun or excluded.
 
+### Plan a new run with the maintained script
+
+To reuse this 400-case design with the [maintained capture script](../../harness_model_comparison.py),
+first review that script. In a separate copy of the protocol, set
+`capture_script_sha256` to its approved SHA-256 digest with the `sha256:`
+prefix. Keep both model inventories, the ordered cases and the policy intact.
+
+Review the new file and record its digest independently before preflight.
+Use the maintained script, the new `--protocol` and its `--protocol-sha256`
+for both roles. The original protocol still identifies the archived script.
+Keep the new capture and its verification receipt in a separate directory.
+
 ## Evidence scope
 
 The installed-wheel journey used a core-only environment outside the checkout.
