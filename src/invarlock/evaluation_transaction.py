@@ -68,6 +68,7 @@ from invarlock.evidence_pack import (
     EVIDENCE_PATHS,
     EvidenceObservation,
     EvidencePackError,
+    EvidencePublication,
     InputIdentity,
     RuntimeSideEvidence,
     derive_paired_records,
@@ -662,6 +663,22 @@ class _ValidatedSide:
     artifact_digest: str
     runtime_digest: str
 
+    def artifact_input(
+        self, side: ComparisonSideRequest, role: RuntimeSideRole
+    ) -> InputIdentity:
+        return InputIdentity(
+            digest=self.artifact_digest,
+            locator=_stable_locator(
+                side.artifact.locator, label=f"{role} artifact locator"
+            ),
+            media_type="application/json",
+        )
+
+    def runtime_input(self) -> InputIdentity:
+        return InputIdentity(
+            digest=self.runtime_digest, locator=f"runtime:{self.runtime_digest}"
+        )
+
 
 def _validated_sides(
     prepared: _PreparedEvaluation, executed: EvaluationRunResult | None
@@ -815,26 +832,23 @@ def _normalized_request(
             "subject": imported("subject"),
         }
         dataset = EVIDENCE_PATHS["schedule"]
+    comparison: dict[str, object] = {
+        "baseline": _normalized_side(request.comparison.baseline),
+        "subject": _normalized_side(request.comparison.subject),
+        "dataset": dataset,
+        "policy": "inputs/policy.json",
+        "task": request.comparison.task,
+    }
     normalized: dict[str, object] = {
         "format_version": request.format_version,
-        "comparison": {
-            "baseline": _normalized_side(request.comparison.baseline),
-            "subject": _normalized_side(request.comparison.subject),
-            "dataset": dataset,
-            "policy": "inputs/policy.json",
-            "task": request.comparison.task,
-        },
+        "comparison": comparison,
         "execution": execution,
         "output": {"evidence": "evidence"},
     }
     if request.comparison.scorer_extension is None:
-        normalized_comparison = normalized["comparison"]
-        assert isinstance(normalized_comparison, dict)
-        normalized_comparison["metric"] = request.comparison.metric
+        comparison["metric"] = request.comparison.metric
     else:
-        normalized_comparison = normalized["comparison"]
-        assert isinstance(normalized_comparison, dict)
-        normalized_comparison["scorer_extension"] = scorer_binding_payload(
+        comparison["scorer_extension"] = scorer_binding_payload(
             request.comparison.scorer_extension
         )
     if observations:
@@ -848,9 +862,7 @@ def _normalized_request(
             for observation in observations
         ]
     if request.comparison.judge is not None:
-        normalized_comparison = normalized["comparison"]
-        assert isinstance(normalized_comparison, dict)
-        normalized_comparison["judge"] = {
+        comparison["judge"] = {
             "workspace": "judge-workspace",
             "signer_identity": request.comparison.judge.signer_identity,
             **(
@@ -913,6 +925,59 @@ def _comparison_id(
         digest.update(len(payload).to_bytes(8, "big"))
         digest.update(payload)
     return f"comparison-{digest.hexdigest()[:32]}"
+
+
+def _publish_comparison(
+    prepared: _PreparedEvaluation,
+    normalized: dict[str, object],
+    baseline: _ValidatedSide,
+    subject: _ValidatedSide,
+    derived: dict[str, object],
+    *,
+    scorer_registry: ScorerExtensionRegistry | None,
+) -> tuple[str, EvidencePublication]:
+    """Bind publication to the same validated sides and independently derived pairs."""
+
+    request = prepared.request
+    comparison_id = _comparison_id(
+        normalized,
+        baseline_identity=baseline.evidence.artifact_identity,
+        subject_identity=subject.evidence.artifact_identity,
+        schedule_payload=prepared.canonical_schedule,
+        policy_payload=prepared.policy.payload,
+        baseline_runtime_digest=baseline.runtime_digest,
+        subject_runtime_digest=subject.runtime_digest,
+        paired_records=derived,
+    )
+    with _publishing_output(request):
+        publication = publish_comparison_evidence(
+            request.output.evidence,
+            comparison_id=comparison_id,
+            baseline=baseline.artifact_input(request.comparison.baseline, "baseline"),
+            subject=subject.artifact_input(request.comparison.subject, "subject"),
+            dataset=InputIdentity(
+                digest=f"sha256:{prepared.schedule.schedule_sha256}",
+                locator=EVIDENCE_PATHS["schedule"],
+                media_type="application/json",
+            ),
+            baseline_runtime=baseline.runtime_input(),
+            subject_runtime=subject.runtime_input(),
+            policy=InputIdentity(
+                digest=prepared.policy.digest,
+                locator="inputs/policy.json",
+                media_type="application/json",
+            ),
+            normalized_request=normalized,
+            schedule=prepared.schedule,
+            policy_bytes=prepared.policy.payload,
+            baseline_evidence=baseline.evidence,
+            subject_evidence=subject.evidence,
+            signing_key_path=prepared.signing_key,
+            observations=prepared.observations,
+            scorer_registry=scorer_registry,
+            expected_paired_records=derived,
+        )
+    return comparison_id, publication
 
 
 def _preflight_policy(
@@ -1634,15 +1699,7 @@ def evaluate_request_file(
             scorer_registry=scorer_registry,
             registry=registry,
         )
-        signing_key = prepared.signing_key
-        registry = prepared.registry
         request = prepared.request
-        schedule = prepared.schedule
-        canonical_schedule = prepared.canonical_schedule
-        policy_bytes = prepared.policy.payload
-        policy_digest = prepared.policy.digest
-        selected_metric = prepared.policy.metric
-        observations = prepared.observations
         execution_resolver = resource_resolver
         preflight_resolver = resource_resolver
         if request.execution.mode == "run":
@@ -1667,7 +1724,7 @@ def evaluate_request_file(
             scorer_registry=scorer_registry,
             runtime_image_digests=runtime_image_digests,
             resource_resolver=preflight_resolver,
-            registry=registry,
+            registry=prepared.registry,
         )
         output_probe = _prepare_output_parent(request.root, request.output.evidence)
         try:
@@ -1678,7 +1735,9 @@ def evaluate_request_file(
             )
         finally:
             os.close(output_probe.descriptor)
-        normalized = _normalized_request(request, schedule, observations)
+        normalized = _normalized_request(
+            request, prepared.schedule, prepared.observations
+        )
 
         def capture() -> tuple[_ValidatedSide, _ValidatedSide, dict[str, object]]:
             executed = None
@@ -1686,18 +1745,18 @@ def evaluate_request_file(
                 if runtime_executor is not None:
                     executed = runtime_executor.execute(
                         request,
-                        registry=registry,
-                        schedule_bytes=canonical_schedule,
-                        policy_digest=policy_digest,
+                        registry=prepared.registry,
+                        schedule_bytes=prepared.canonical_schedule,
+                        policy_digest=prepared.policy.digest,
                     )
                 else:
                     assert execution_resolver is not None
                     executed = execute_runtime_comparison(
                         request,
-                        registry=registry,
+                        registry=prepared.registry,
                         resource_resolver=execution_resolver,
-                        schedule_bytes=canonical_schedule,
-                        policy_digest=policy_digest,
+                        schedule_bytes=prepared.canonical_schedule,
+                        policy_digest=prepared.policy.digest,
                     )
             baseline, subject = _validated_sides(prepared, executed)
             if executed is not None:
@@ -1709,7 +1768,7 @@ def evaluate_request_file(
                 _check_imported_pairs(_read_imported_pairs(request), derived)
             return baseline, subject, derived
 
-        if selected_metric == "judge":
+        if prepared.policy.metric == "judge":
             from invarlock.judge_measurements.native_workflow import (
                 evaluate_native_judge,
             )
@@ -1722,74 +1781,24 @@ def evaluate_request_file(
                 return evaluate_native_judge(
                     request,
                     normalized_request=normalized,
-                    schedule=schedule.to_payload(),
-                    policy_bytes=policy_bytes,
-                    signing_key=signing_key,
+                    schedule=prepared.schedule.to_payload(),
+                    policy_bytes=prepared.policy.payload,
+                    signing_key=prepared.signing_key,
                     capture=capture_judge,
-                    observations=observations,
+                    observations=prepared.observations,
                     expected_artifact_digests=preflight_result.artifact_digests,
                     expected_runtime_digests=preflight_result.runtime_image_digests,
                 )
 
         baseline, subject, derived = capture()
-        comparison_id = _comparison_id(
+        comparison_id, publication = _publish_comparison(
+            prepared,
             normalized,
-            baseline_identity=baseline.evidence.artifact_identity,
-            subject_identity=subject.evidence.artifact_identity,
-            schedule_payload=canonical_schedule,
-            policy_payload=policy_bytes,
-            baseline_runtime_digest=baseline.runtime_digest,
-            subject_runtime_digest=subject.runtime_digest,
-            paired_records=derived,
+            baseline,
+            subject,
+            derived,
+            scorer_registry=scorer_registry,
         )
-        with _publishing_output(request):
-            publication = publish_comparison_evidence(
-                request.output.evidence,
-                comparison_id=comparison_id,
-                baseline=InputIdentity(
-                    digest=baseline.artifact_digest,
-                    locator=_stable_locator(
-                        request.comparison.baseline.artifact.locator,
-                        label="baseline artifact locator",
-                    ),
-                    media_type="application/json",
-                ),
-                subject=InputIdentity(
-                    digest=subject.artifact_digest,
-                    locator=_stable_locator(
-                        request.comparison.subject.artifact.locator,
-                        label="subject artifact locator",
-                    ),
-                    media_type="application/json",
-                ),
-                dataset=InputIdentity(
-                    digest=f"sha256:{schedule.schedule_sha256}",
-                    locator=EVIDENCE_PATHS["schedule"],
-                    media_type="application/json",
-                ),
-                baseline_runtime=InputIdentity(
-                    digest=baseline.runtime_digest,
-                    locator=f"runtime:{baseline.runtime_digest}",
-                ),
-                subject_runtime=InputIdentity(
-                    digest=subject.runtime_digest,
-                    locator=f"runtime:{subject.runtime_digest}",
-                ),
-                policy=InputIdentity(
-                    digest=policy_digest,
-                    locator="inputs/policy.json",
-                    media_type="application/json",
-                ),
-                normalized_request=normalized,
-                schedule=schedule,
-                policy_bytes=policy_bytes,
-                baseline_evidence=baseline.evidence,
-                subject_evidence=subject.evidence,
-                signing_key_path=signing_key,
-                observations=observations,
-                scorer_registry=scorer_registry,
-                expected_paired_records=derived,
-            )
     except CapturedEvaluationError as exc:
         error = EvaluationTransactionError(str(exc))
         error.captured = True
