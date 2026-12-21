@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
+import os
 import shlex
 import subprocess
 import sys
@@ -29,6 +30,19 @@ def _launcher_module() -> ModuleType:
     )
 
 
+def test_worker_module_resolves_siblings_without_the_checkout_on_pythonpath() -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "evaluator_transaction.cli", "worker", "--help"],
+        cwd=ROOT / "examples/integrations",
+        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "--role" in result.stdout
+
+
 @pytest.mark.parametrize("evaluator", ["inspect-ai", "openai-evals"])
 def test_evaluator_transaction_worker_images_include_flat_script_dependencies(
     evaluator: str,
@@ -38,6 +52,7 @@ def test_evaluator_transaction_worker_images_include_flat_script_dependencies(
     )
 
     for helper in (
+        "bounded_command.py",
         "trust_material.py",
         "local_registry.py",
         "launch.py",

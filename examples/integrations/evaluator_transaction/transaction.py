@@ -13,39 +13,12 @@ import sys
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import yaml
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
-try:
-    from examples.integrations.trust_material import (
-        load_external_public_key,
-        read_external_file,
-        require_distinct_signers,
-    )
-except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibility
-    if not exc.name or not exc.name.startswith("examples"):
-        raise
-    from trust_material import (  # type: ignore[no-redef]
-        load_external_public_key,
-        read_external_file,
-        require_distinct_signers,
-    )
-try:
-    from examples.integrations.launch import inspect_evaluator_image
-except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibility
-    if not exc.name or not exc.name.startswith("examples"):
-        raise
-    from launch import inspect_evaluator_image  # type: ignore[no-redef]
-
-try:
-    from examples.integrations.bounded_command import run_bounded_command
-except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibility
-    if not exc.name or not exc.name.startswith("examples"):
-        raise
-    from bounded_command import run_bounded_command  # type: ignore[no-redef]
 from invarlock import __version__ as INVARLOCK_VERSION
 from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
 from invarlock.core.runtime_provider import (
@@ -88,6 +61,24 @@ from .corpora import (
 from .import_request import imported as imported
 from .model_profiles import ModelProfile, model_profile
 from .worker import run_evaluator_worker
+
+if not TYPE_CHECKING and __package__ == "evaluator_transaction":
+    # The worker imports its helpers beside the flat transaction package.
+    from bounded_command import run_bounded_command
+    from launch import inspect_evaluator_image
+    from trust_material import (
+        load_external_public_key,
+        read_external_file,
+        require_distinct_signers,
+    )
+else:
+    from ..bounded_command import run_bounded_command
+    from ..launch import inspect_evaluator_image
+    from ..trust_material import (
+        load_external_public_key,
+        read_external_file,
+        require_distinct_signers,
+    )
 
 IMAGE_ID = re.compile(r"^sha256:[0-9a-f]{64}$")
 SOURCE_COMMIT = re.compile(r"^[0-9a-f]{40}$")
