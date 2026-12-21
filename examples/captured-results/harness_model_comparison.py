@@ -144,6 +144,68 @@ def exact(value, fields, label):
         raise ValueError(f"{label} must contain exactly the declared fields")
 
 
+def _validate_models(models):
+    """Check each pinned model and its ordered file and tokenizer inventories."""
+    exact(models, MODELS, "models")
+    allowed_names = TOKENIZER_FILES | {
+        "config.json",
+        "generation_config.json",
+        "model.safetensors.index.json",
+    }
+    for role, model in models.items():
+        exact(
+            model,
+            {"id", "revision", "files", "artifact_digest", "tokenizer_digest"},
+            "model",
+        )
+        if (model["id"], model["revision"]) != MODELS[role]:
+            raise ValueError(
+                "model identity differs from the fixed distinct checkpoints"
+            )
+        files = model["files"]
+        if not isinstance(files, list) or not files:
+            raise ValueError("model requires a complete file inventory")
+        names = []
+        tokenizer_files = []
+        for fact in files:
+            exact(fact, {"path", "byte_size", "sha256"}, "file fact")
+            name = fact["path"]
+            if not isinstance(name, str) or (
+                name not in allowed_names
+                and not re.fullmatch(
+                    r"model(?:-[0-9]{5}-of-[0-9]{5})?\.safetensors", name
+                )
+            ):
+                raise ValueError(
+                    "only pinned model configuration, tokenizer and safetensors files are allowed"
+                )
+            if type(fact["byte_size"]) is not int or fact["byte_size"] <= 0:
+                raise ValueError("model file byte count must be a positive integer")
+            if not isinstance(fact["sha256"], str) or not re.fullmatch(
+                r"sha256:[0-9a-f]{64}", fact["sha256"]
+            ):
+                raise ValueError("model file requires a SHA-256 byte pin")
+            names.append(name)
+            if name in TOKENIZER_FILES:
+                tokenizer_files.append(fact)
+        if (
+            names != sorted(set(names))
+            or "config.json" not in names
+            or not any(name.endswith(".safetensors") for name in names)
+        ):
+            raise ValueError(
+                "model inventory must be sorted, unique and contain config and safetensors"
+            )
+        if (
+            not tokenizer_files
+            or model["artifact_digest"] != digest(files)
+            or model["tokenizer_digest"] != digest(tokenizer_files)
+        ):
+            raise ValueError("model or tokenizer inventory digest mismatch")
+    if models["baseline"]["artifact_digest"] == models["subject"]["artifact_digest"]:
+        raise ValueError("comparison requires distinct model artifacts")
+
+
 def validate_protocol(protocol, raw, expected_hash):
     if bytes_digest(raw) != expected_hash:
         raise ValueError("protocol differs from its independent byte pin")
@@ -176,64 +238,7 @@ def validate_protocol(protocol, raw, expected_hash):
     for name in ("policy", "dataset"):
         if not isinstance(protocol[name], dict) or not protocol[name]:
             raise ValueError(f"protocol requires explicit {name}")
-    exact(protocol["models"], MODELS, "models")
-    for role, model in protocol["models"].items():
-        exact(
-            model,
-            {"id", "revision", "files", "artifact_digest", "tokenizer_digest"},
-            "model",
-        )
-        if (model["id"], model["revision"]) != MODELS[role]:
-            raise ValueError(
-                "model identity differs from the fixed distinct checkpoints"
-            )
-        files = model["files"]
-        if not isinstance(files, list) or not files:
-            raise ValueError("model requires a complete file inventory")
-        names = []
-        for fact in files:
-            exact(fact, {"path", "byte_size", "sha256"}, "file fact")
-            name = fact["path"]
-            if not isinstance(name, str) or not (
-                name
-                in TOKENIZER_FILES
-                | {
-                    "config.json",
-                    "generation_config.json",
-                    "model.safetensors.index.json",
-                }
-                or re.fullmatch(r"model(?:-[0-9]{5}-of-[0-9]{5})?\.safetensors", name)
-            ):
-                raise ValueError(
-                    "only pinned model configuration, tokenizer and safetensors files are allowed"
-                )
-            if type(fact["byte_size"]) is not int or fact["byte_size"] <= 0:
-                raise ValueError("model file byte count must be a positive integer")
-            if not isinstance(fact["sha256"], str) or not re.fullmatch(
-                r"sha256:[0-9a-f]{64}", fact["sha256"]
-            ):
-                raise ValueError("model file requires a SHA-256 byte pin")
-            names.append(name)
-        if (
-            names != sorted(set(names))
-            or "config.json" not in names
-            or not any(name.endswith(".safetensors") for name in names)
-        ):
-            raise ValueError(
-                "model inventory must be sorted, unique and contain config and safetensors"
-            )
-        tokenizer_files = [fact for fact in files if fact["path"] in TOKENIZER_FILES]
-        if (
-            not tokenizer_files
-            or model["artifact_digest"] != digest(files)
-            or model["tokenizer_digest"] != digest(tokenizer_files)
-        ):
-            raise ValueError("model or tokenizer inventory digest mismatch")
-    if (
-        protocol["models"]["baseline"]["artifact_digest"]
-        == protocol["models"]["subject"]["artifact_digest"]
-    ):
-        raise ValueError("comparison requires distinct model artifacts")
+    _validate_models(protocol["models"])
     cases = protocol["cases"]
     if not isinstance(cases, list) or len(cases) != 400:
         raise ValueError("comparison requires the complete 400-case protocol")
