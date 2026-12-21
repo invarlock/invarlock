@@ -33,8 +33,10 @@ from invarlock.evidence_pack_json import (
     read_regular_file_bytes,
 )
 from invarlock.judge_measurement_types import (
+    JudgeAttempt,
     JudgeMeasurementPlan,
     JudgeMeasurements,
+    JudgeParseResult,
 )
 from invarlock.judge_measurements.openai_compatible_contract import (
     OpenAICompatibleContractError,
@@ -580,75 +582,18 @@ def _check_blob(blob: dict[str, Any], label: str) -> None:
         _fail(f"{label} digest does not match its UTF-8 text")
 
 
-def _check_attempts(
-    trial: dict[str, Any],
-    *,
-    plan: dict[str, Any],
-    source_ids: set[str],
-    expected_request_sha256: str,
+def _check_trial_result(
+    trial: dict[str, Any], plan: dict[str, Any], *, expected_selected: int | None
 ) -> None:
-    attempts = trial["attempts"]
-    expected_numbers = list(range(1, len(attempts) + 1))
-    if [attempt["attempt"] for attempt in attempts] != expected_numbers:
-        _fail(f"trial {trial['trial_id']!r} attempts must be contiguous from one")
-    if len(attempts) > plan["schedule"]["max_attempts"]:
-        _fail(f"trial {trial['trial_id']!r} exceeds its approved attempt limit")
-
-    expected_selected: int | None = None
-    terminal = False
-    for index, attempt in enumerate(attempts):
-        if terminal:
-            _fail(
-                f"trial {trial['trial_id']!r} retained an attempt after a terminal result"
-            )
-        _check_blob(attempt["request"], "judge request")
-        if attempt["request"]["sha256"] != expected_request_sha256:
-            _fail(f"trial {trial['trial_id']!r} request was not approved by the plan")
-        if attempt["response"] is not None:
-            _check_blob(attempt["response"], "judge response")
-        if attempt["source"]["source_id"] not in source_ids:
-            _fail(f"trial {trial['trial_id']!r} references an unknown source")
-        if attempt["source"]["attempt_index"] != index:
-            _fail(f"trial {trial['trial_id']!r} source attempt index is inconsistent")
-        if attempt["cache"] != "none":
-            _fail("the fixed-answer judge profile forbids reused cached responses")
-
-        status = attempt["status"]
-        if status == "completed":
-            expected_selected = attempt["attempt"]
-            if attempt["response"] is None or attempt["error"] is not None:
-                _fail("completed judge attempts require a response and no error")
-            if (
-                attempt["resolved_model"]
-                not in plan["judge"]["approved_resolved_models"]
-            ):
-                _fail("completed judge attempt used an unapproved resolved model")
-            terminal = True
-        elif status == "transport_error":
-            if attempt["error"] is None:
-                _fail("transport errors require retained error information")
-            if attempt["response"] is not None:
-                _fail("transport errors must not retain a completed response")
-            if (
-                index + 1 < len(attempts)
-                and "transport_error" not in plan["schedule"]["retry_on"]
-            ):
-                _fail("transport retry was not approved by the plan")
-        else:
-            if attempt["error"] is None and status in {
-                "timeout_ambiguous",
-                "cancelled",
-            }:
-                _fail(f"{status} attempts require retained error information")
-            terminal = True
-
     selected = trial["selected_attempt"]
     if selected != expected_selected:
         _fail(
             f"trial {trial['trial_id']!r} did not select the first completed response"
         )
 
+    attempts: list[JudgeAttempt] = trial["attempts"]
     parsed = trial["parse"]
+    expected_parse: JudgeParseResult
     scale = {item["label"]: item["value"] for item in plan["scale"]["ratings"]}
     if selected is not None:
         response = attempts[selected - 1]["response"]
@@ -677,6 +622,64 @@ def _check_attempts(
         _fail("parsed judge result does not match deterministic response replay")
     if (trial["status"] == "complete") != (parsed["status"] == "ok"):
         _fail("trial completeness must agree with its parse outcome")
+
+
+def _check_attempts(
+    trial: dict[str, Any],
+    *,
+    plan: dict[str, Any],
+    source_ids: set[str],
+    expected_request_sha256: str,
+) -> None:
+    attempts = trial["attempts"]
+    expected_numbers = list(range(1, len(attempts) + 1))
+    if [attempt["attempt"] for attempt in attempts] != expected_numbers:
+        _fail(f"trial {trial['trial_id']!r} attempts must be contiguous from one")
+    if len(attempts) > plan["schedule"]["max_attempts"]:
+        _fail(f"trial {trial['trial_id']!r} exceeds its approved attempt limit")
+
+    expected_selected: int | None = None
+    for index, attempt in enumerate(attempts):
+        _check_blob(attempt["request"], "judge request")
+        if attempt["request"]["sha256"] != expected_request_sha256:
+            _fail(f"trial {trial['trial_id']!r} request was not approved by the plan")
+        if attempt["response"] is not None:
+            _check_blob(attempt["response"], "judge response")
+        if attempt["source"]["source_id"] not in source_ids:
+            _fail(f"trial {trial['trial_id']!r} references an unknown source")
+        if attempt["source"]["attempt_index"] != index:
+            _fail(f"trial {trial['trial_id']!r} source attempt index is inconsistent")
+        if attempt["cache"] != "none":
+            _fail("the fixed-answer judge profile forbids reused cached responses")
+
+        status = attempt["status"]
+        has_next = index + 1 < len(attempts)
+        if status == "transport_error":
+            if attempt["error"] is None:
+                _fail("transport errors require retained error information")
+            if attempt["response"] is not None:
+                _fail("transport errors must not retain a completed response")
+            if has_next and "transport_error" not in plan["schedule"]["retry_on"]:
+                _fail("transport retry was not approved by the plan")
+            continue
+
+        if status == "completed":
+            expected_selected = attempt["attempt"]
+            if attempt["response"] is None or attempt["error"] is not None:
+                _fail("completed judge attempts require a response and no error")
+            if (
+                attempt["resolved_model"]
+                not in plan["judge"]["approved_resolved_models"]
+            ):
+                _fail("completed judge attempt used an unapproved resolved model")
+        elif attempt["error"] is None and status in {"timeout_ambiguous", "cancelled"}:
+            _fail(f"{status} attempts require retained error information")
+        if has_next:
+            _fail(
+                f"trial {trial['trial_id']!r} retained an attempt after a terminal result"
+            )
+
+    _check_trial_result(trial, plan, expected_selected=expected_selected)
 
 
 def _check_retained_inspect_usage(
