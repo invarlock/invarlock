@@ -475,7 +475,7 @@ example-tensorrt-llm-prepared:  ## Compare caller-prepared TensorRT-LLM engines
 		echo 'set EXAMPLE_ARGS to the immutable image, prepared inputs, and locators' >&2; \
 		exit 2; \
 	}
-	PYTHONPATH=src uv run --isolated --locked --with . python \
+	PYTHONPATH=src:. uv run --isolated --locked --with . python \
 		examples/integrations/tensorrt-llm/run.py $(EXAMPLE_ARGS)
 
 ##@ Static analysis
