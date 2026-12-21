@@ -49,6 +49,30 @@ def add_ephemeral_trust_option(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def uses_external_trust(
+    evidence_signing_key: Path | None,
+    verifier_signing_key: Path | None,
+    trust_root: Path | None,
+    *,
+    ephemeral_trust_root: bool,
+) -> bool:
+    """Require a complete set of caller paths or explicit disposable trust."""
+
+    paths = (evidence_signing_key, verifier_signing_key, trust_root)
+    supplied = sum(path is not None for path in paths)
+    if 0 < supplied < len(paths):
+        raise ValueError(
+            "evidence key, verifier key, and trust root must be supplied together"
+        )
+    if supplied and ephemeral_trust_root:
+        raise ValueError("external trust material cannot use ephemeral mode")
+    if not supplied and not ephemeral_trust_root:
+        raise ValueError(
+            "caller-owned evidence/verifier keys and trust root are required"
+        )
+    return supplied == len(paths)
+
+
 def _absolute(path: Path) -> Path:
     return Path(os.path.abspath(os.fspath(path)))
 
@@ -387,6 +411,7 @@ __all__ = [
     "load_external_public_key",
     "read_external_file",
     "require_distinct_signers",
+    "uses_external_trust",
     "validate_new_trust_root",
     "write_ephemeral_key",
 ]

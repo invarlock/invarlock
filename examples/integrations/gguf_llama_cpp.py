@@ -30,6 +30,7 @@ from examples.integrations.trust_material import (
     add_external_trust_options,
     create_trust_material,
     load_external_key,
+    uses_external_trust,
     validate_new_trust_root,
 )
 from invarlock.core.runtime_provider import artifact_identity_sha256
@@ -483,23 +484,12 @@ def _prepare_transaction(
     trust_root: Path | None = None,
     ephemeral_trust_root: bool = True,
 ) -> tuple[ExamplePaths, PendingTrust]:
-    external_trust = any(
-        value is not None
-        for value in (evidence_signing_key, verifier_signing_key, trust_root)
+    external_trust = uses_external_trust(
+        evidence_signing_key,
+        verifier_signing_key,
+        trust_root,
+        ephemeral_trust_root=ephemeral_trust_root,
     )
-    if external_trust and not all(
-        value is not None
-        for value in (evidence_signing_key, verifier_signing_key, trust_root)
-    ):
-        raise ValueError(
-            "evidence key, verifier key, and trust root must be supplied together"
-        )
-    if external_trust and ephemeral_trust_root:
-        raise ValueError("external trust material cannot use ephemeral mode")
-    if not external_trust and not ephemeral_trust_root:
-        raise ValueError(
-            "caller-owned evidence/verifier keys and trust root are required"
-        )
     paths = _paths(
         root,
         evidence_key=(
