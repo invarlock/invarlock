@@ -206,6 +206,27 @@ def _evaluations(value: Any, *, collect_scores: bool = True) -> dict[str, float]
     return scores
 
 
+def _validate_hosted_item(item: dict[str, Any]) -> str:
+    """Return the required native ID after checking the hosted dataset fields."""
+    item_id = _text(item.get("id"), "hosted native ID")
+    if "status" in item and item["status"] not in ("ACTIVE", "ARCHIVED"):
+        raise EvaluationRecordsError("Langfuse dataset item status is unsupported")
+    for field in _HOSTED_TEXT_FIELDS:
+        _optional_text(item.get(field), field)
+    if "media_references" in item:
+        # Media descriptions remain opaque provenance. Import never resolves them.
+        media = item["media_references"]
+        if (
+            not isinstance(media, list)
+            or len(media) > MAX_RECORDS
+            or any(not isinstance(entry, dict) for entry in media)
+        ):
+            raise EvaluationRecordsError(
+                "Langfuse media references require a bounded object array"
+            )
+    return item_id
+
+
 def parse_langfuse_export(
     value: Any, *, source: Mapping[str, str] | None, run_id: str | None
 ) -> list[dict[str, Any]]:
@@ -244,27 +265,8 @@ def parse_langfuse_export(
     for row in rows:
         native = _object(row, "item result")
         item = _object(native["item"], "item")
-        item_id = item.get("id")
         hosted = not _HOSTED_FIELDS.isdisjoint(item)
-        if hosted:
-            _text(item_id, "hosted native ID")
-            if "status" in item and item["status"] not in ("ACTIVE", "ARCHIVED"):
-                raise EvaluationRecordsError(
-                    "Langfuse dataset item status is unsupported"
-                )
-            for field in _HOSTED_TEXT_FIELDS:
-                _optional_text(item.get(field), field)
-            if "media_references" in item:
-                media = item["media_references"]
-                if (
-                    not isinstance(media, list)
-                    or len(media) > MAX_RECORDS
-                    or any(not isinstance(entry, dict) for entry in media)
-                ):
-                    raise EvaluationRecordsError(
-                        "Langfuse media references require a bounded object array"
-                    )
-                # Media descriptions remain opaque provenance. Import never resolves them.
+        item_id = _validate_hosted_item(item) if hosted else item.get("id")
         metadata = optional_native_object(
             item.get("metadata"), "Langfuse item metadata"
         )

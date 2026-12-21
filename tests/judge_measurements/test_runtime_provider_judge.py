@@ -361,6 +361,10 @@ def test_cached_schema_and_resources_are_replayed_before_pending_inference(
         ("source-shape", "unsupported shape"),
         ("evidence", "artifact identity differs"),
         ("trials", "coverage is incomplete"),
+        ("null-trials", "coverage is incomplete"),
+        ("null-trial", "trial must be an object"),
+        ("null-attempt", "must contain one attempt"),
+        ("null-source", "record does not match its trial"),
         ("planned", "planned shard"),
         ("request", "digest does not match its UTF-8 text"),
         ("mapping", "source mapping is invalid"),
@@ -381,6 +385,14 @@ def test_cached_source_semantics_are_checked_before_pending_inference(
         decoded["artifact_identity"]["tokenizer_metadata_sha256"] = "0" * 64
     elif tamper == "trials":
         decoded["trials"] = []
+    elif tamper == "null-trials":
+        decoded["trials"] = None
+    elif tamper == "null-trial":
+        decoded["trials"][0] = None
+    elif tamper == "null-attempt":
+        decoded["trials"][0]["attempts"][0] = None
+    elif tamper == "null-source":
+        decoded["trials"][0]["attempts"][0]["source"] = None
     elif tamper == "planned":
         decoded["trials"][0]["case_id"] = "other-case"
     elif tamper == "request":

@@ -4,19 +4,6 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-from typing import Any
-
-
-def _object(path: Path, *, maximum: int) -> dict[str, Any]:
-    from invarlock.evidence_pack_json import parse_json_bytes, read_regular_file_bytes
-
-    value = parse_json_bytes(
-        read_regular_file_bytes(path, label=str(path), max_bytes=maximum),
-        label=str(path),
-    )
-    if not isinstance(value, dict):
-        raise ValueError(f"{path} must contain a JSON object")
-    return value
 
 
 def main() -> None:
@@ -56,6 +43,7 @@ def main() -> None:
         with pinned_directory(output.parent):
             pass
         from invarlock.judge_measurements import CollectionOptions, import_export
+        from invarlock.judge_measurements.collector import read_collection_input
 
         measurements = import_export(
             read_regular_file_bytes(
@@ -65,10 +53,14 @@ def main() -> None:
             ),
             plan=load_measurement_plan(root / args.plan),
             options=CollectionOptions.from_mapping(
-                _object(root / args.collection, maximum=1024 * 1024)
+                read_collection_input(root / args.collection, maximum=1024 * 1024)
             ),
-            baseline_run=_object(root / args.baseline_run, maximum=MAX_INPUT_BYTES),
-            subject_run=_object(root / args.subject_run, maximum=MAX_INPUT_BYTES),
+            baseline_run=read_collection_input(
+                root / args.baseline_run, maximum=MAX_INPUT_BYTES
+            ),
+            subject_run=read_collection_input(
+                root / args.subject_run, maximum=MAX_INPUT_BYTES
+            ),
         )
         write_file_no_replace(
             output, canonical_payload(measurements), create_parents=False

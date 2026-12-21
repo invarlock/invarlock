@@ -141,6 +141,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Judge collection rejects malformed runtime and OpenAI-compatible
+  checkpoints before making any further calls.
+- Retained Inspect requests with oversized integer sampling values now produce
+  a validation error for `temperature` or `top_p` instead of an overflow.
 - Subprocess output stops before a chunk would exceed the configured byte
   limit, including when output is streamed to a file.
 - The evaluator qualification example requires positive integer record

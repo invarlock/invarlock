@@ -487,6 +487,60 @@ def reference_review(
     }
 
 
+def _verified_selection(
+    workflow: str, value: dict, sources: dict
+) -> dict[str, list[str]]:
+    """Select from inventory alone, then verify both roles against that selection."""
+    selection = select(value["inventory"], workflow)
+    inventory_by_id = {row["id"]: row for row in value["inventory"]}
+    selected = set(selection["pilot"] + selection["final"])
+    for role in ("A", "B"):
+        raw = value["raw"][role]
+        if set(value["mappings"][role]) != selected:
+            raise ValueError("raw mapping membership differs from selection")
+        if len(raw) != len(selected) or {r["id"] for r in raw} != selected:
+            raise ValueError("retained raw selection differs from frozen inventory")
+        for row in raw:
+            mapping = value["mappings"][role][row["id"]]
+            if (
+                set(mapping) != {"path", "row_index", "row_sha256", "protocol_path"}
+                or type(mapping["row_index"]) is not int
+                or not 0 <= mapping["row_index"] < 250
+            ):
+                raise ValueError("invalid raw row mapping")
+            job = row["context"]["job_id"]
+            if (
+                mapping["path"] != f"{ASSESSMENT}/blocks/{job}/records.json"
+                or mapping["protocol_path"] != f"{PREPARATION}/{job}/protocol.json"
+            ):
+                raise ValueError("raw block provenance differs from mapping")
+            if not job.startswith(
+                f"k2-32b-{role.lower()}-{workflow.replace('_', '-')}-250-"
+            ):
+                raise ValueError("raw block role differs from mapping")
+            if sha(canonical_payload(row)) != mapping["row_sha256"]:
+                raise ValueError("raw row mapping digest mismatch")
+            if (
+                mapping["path"] not in sources
+                or mapping["protocol_path"] not in value["protocols"]
+            ):
+                raise ValueError("raw row source or protocol missing")
+            snapshot = value["protocols"][mapping["protocol_path"]]
+            if (
+                snapshot["model"]["repo"] != "IFM/K2-Horizon-32B"
+                or snapshot["model"]["revision"] != MODEL_REVISION
+                or snapshot["generation"]["workload_sha256"]
+                != row["context"]["effective_workload_sha256"]
+            ):
+                raise ValueError(
+                    "selected raw workload or checkpoint differs from protocol"
+                )
+            match = inventory_by_id[row["id"]]
+            if row["metadata"] != match["metadata"]:
+                raise ValueError("selected metadata differs from eligible inventory")
+    return selection
+
+
 def derive(campaign: dict, templates: dict | None) -> dict[str, bytes]:
     if templates is not None and set(templates) != set(WORKFLOWS):
         raise ValueError("judge templates must explicitly cover both workflows")
@@ -509,55 +563,7 @@ def derive(campaign: dict, templates: dict | None) -> dict[str, bytes]:
         ),
     }
     for workflow, value in campaign["workflows"].items():
-        selection = select(value["inventory"], workflow)
-        inventory_by_id = {row["id"]: row for row in value["inventory"]}
-        selected = set(selection["pilot"] + selection["final"])
-        for role in ("A", "B"):
-            raw = value["raw"][role]
-            if set(value["mappings"][role]) != selected:
-                raise ValueError("raw mapping membership differs from selection")
-            if len(raw) != len(selected) or {r["id"] for r in raw} != selected:
-                raise ValueError("retained raw selection differs from frozen inventory")
-            for row in raw:
-                mapping = value["mappings"][role][row["id"]]
-                if (
-                    set(mapping) != {"path", "row_index", "row_sha256", "protocol_path"}
-                    or type(mapping["row_index"]) is not int
-                    or not 0 <= mapping["row_index"] < 250
-                ):
-                    raise ValueError("invalid raw row mapping")
-                job = row["context"]["job_id"]
-                if (
-                    mapping["path"] != f"{ASSESSMENT}/blocks/{job}/records.json"
-                    or mapping["protocol_path"] != f"{PREPARATION}/{job}/protocol.json"
-                ):
-                    raise ValueError("raw block provenance differs from mapping")
-                if not job.startswith(
-                    f"k2-32b-{role.lower()}-{workflow.replace('_', '-')}-250-"
-                ):
-                    raise ValueError("raw block role differs from mapping")
-                if sha(canonical_payload(row)) != mapping["row_sha256"]:
-                    raise ValueError("raw row mapping digest mismatch")
-                if (
-                    mapping["path"] not in campaign["sources"]
-                    or mapping["protocol_path"] not in value["protocols"]
-                ):
-                    raise ValueError("raw row source or protocol missing")
-                snapshot = value["protocols"][mapping["protocol_path"]]
-                if (
-                    snapshot["model"]["repo"] != "IFM/K2-Horizon-32B"
-                    or snapshot["model"]["revision"] != MODEL_REVISION
-                    or snapshot["generation"]["workload_sha256"]
-                    != row["context"]["effective_workload_sha256"]
-                ):
-                    raise ValueError(
-                        "selected raw workload or checkpoint differs from protocol"
-                    )
-                match = inventory_by_id[row["id"]]
-                if row["metadata"] != match["metadata"]:
-                    raise ValueError(
-                        "selected metadata differs from eligible inventory"
-                    )
+        selection = _verified_selection(workflow, value, campaign["sources"])
         for name, content in value.items():
             output[f"{workflow}/{name}.json"] = canonical_payload(content)
         output[f"{workflow}/selection.json"] = canonical_payload(selection)
@@ -579,23 +585,19 @@ def derive(campaign: dict, templates: dict | None) -> dict[str, bytes]:
             for side, run in runs.items():
                 name = side if side == "case_set" else side + "_run"
                 output[f"{workflow}/{split}/{name}.json"] = canonical_payload(run)
-            if templates is not None:
-                contracts = bind_contracts(templates[workflow], runs, split)
-                if split == "final":
-                    output[f"{workflow}/{split}/candidate_plan.json"] = (
-                        canonical_payload(
-                            {
-                                "format": "invarlock/judge-candidate-plan-v1",
-                                "status": "candidate_pending_pilot_review",
-                                **contracts,
-                            }
-                        )
-                    )
-                else:
-                    for name, value_ in contracts.items():
-                        output[f"{workflow}/{split}/{name}.json"] = canonical_payload(
-                            value_
-                        )
+            if templates is None:
+                continue
+            contracts = bind_contracts(templates[workflow], runs, split)
+            if split == "final":
+                contracts = {
+                    "candidate_plan": {
+                        "format": "invarlock/judge-candidate-plan-v1",
+                        "status": "candidate_pending_pilot_review",
+                        **contracts,
+                    }
+                }
+            for name, contract in contracts.items():
+                output[f"{workflow}/{split}/{name}.json"] = canonical_payload(contract)
     if templates is not None:
         output["judge_templates.json"] = canonical_payload(templates)
     return output
@@ -606,6 +608,11 @@ NOTICE_FILES = {
     "attribution/SGD-README.md": "source-supplement-v2/sources/sgd/README.md",
     "attribution/SQuAD-SOFTWARE-LICENSE.txt": "source-supplement-v2/sources/squad/LICENSE",
     "attribution/SQuAD-README.md": "source-supplement-v2/sources/squad/README.md",
+}
+_NOTICE_NAMES = frozenset(NOTICE_FILES) | {
+    "attribution/ATTRIBUTION.md",
+    "attribution/source-attribution.json",
+    "README.md",
 }
 ATTRIBUTION = """# Source attribution and changes
 
@@ -782,6 +789,22 @@ def require_manifest_pin(value: str) -> None:
         raise ValueError("an independent reference manifest SHA-256 pin is required")
 
 
+def _retained_campaign(retained: dict[str, bytes]) -> dict:
+    def retained_json(name: str) -> Any:
+        return parse_json_bytes(retained[name], label=name)
+
+    return {
+        "sources": retained_json("sources.json"),
+        "workflows": {
+            workflow: {
+                name: retained_json(f"{workflow}/{name}.json")
+                for name in ("inventory", "raw", "mappings", "endpoints", "protocols")
+            }
+            for workflow in WORKFLOWS
+        },
+    }
+
+
 def rebind_bundle(
     bundle: Path,
     output: Path,
@@ -792,39 +815,16 @@ def rebind_bundle(
     if output.exists() or output.is_symlink():
         raise ValueError("reference output must be new")
     retained = authenticated_bundle_files(bundle, expected_sha256)
-
-    def retained_json(name: str) -> Any:
-        return parse_json_bytes(retained[name], label=name)
-
-    campaign = {
-        "sources": retained_json("sources.json"),
-        "workflows": {
-            workflow: {
-                name: retained_json(f"{workflow}/{name}.json")
-                for name in ("inventory", "raw", "mappings", "endpoints", "protocols")
-            }
-            for workflow in WORKFLOWS
-        },
-    }
-    notice_names = set(NOTICE_FILES) | {
-        "attribution/ATTRIBUTION.md",
-        "attribution/source-attribution.json",
-        "README.md",
-    }
+    campaign = _retained_campaign(retained)
     files = {
         **derive(campaign, templates),
-        **{name: retained[name] for name in notice_names},
+        **{name: retained[name] for name in _NOTICE_NAMES},
     }
     return _write_bundle(output, files)
 
 
-def validate_bundle(
-    bundle: Path, campaign_root: Path | None = None, expected_sha256: str | None = None
-) -> dict:
-    manifest_bytes = read(bundle / "reference.json", 1024 * 1024)
-    if expected_sha256 is not None and sha(manifest_bytes) != expected_sha256:
-        raise ValueError("independent reference manifest pin mismatch")
-    manifest = parse_json_bytes(manifest_bytes, label="reference manifest")
+def _read_bundle_files(bundle: Path, manifest: dict) -> dict[str, bytes]:
+    """Check the closed inventory and retain the exact bytes verified by its pins."""
     if (
         set(manifest)
         != {"format", "seed", "selection", "files", "new_model_calls", "assurance"}
@@ -862,32 +862,27 @@ def validate_bundle(
             actual.add(path.relative_to(bundle).as_posix())
     if actual != set(files) | {"reference.json"}:
         raise ValueError("reference contains unlisted or missing files")
+    return files
 
-    def json_file(name: str) -> Any:
-        return parse_json_bytes(files[name], label=name)
 
-    campaign = {
-        "sources": json_file("sources.json"),
-        "workflows": {
-            workflow: {
-                name: json_file(f"{workflow}/{name}.json")
-                for name in ("inventory", "raw", "mappings", "endpoints", "protocols")
-            }
-            for workflow in WORKFLOWS
-        },
-    }
+def validate_bundle(
+    bundle: Path, campaign_root: Path | None = None, expected_sha256: str | None = None
+) -> dict:
+    manifest_bytes = read(bundle / "reference.json", 1024 * 1024)
+    if expected_sha256 is not None and sha(manifest_bytes) != expected_sha256:
+        raise ValueError("independent reference manifest pin mismatch")
+    manifest = parse_json_bytes(manifest_bytes, label="reference manifest")
+    files = _read_bundle_files(bundle, manifest)
+    campaign = _retained_campaign(files)
     templates = (
-        json_file("judge_templates.json") if "judge_templates.json" in files else None
+        parse_json_bytes(files["judge_templates.json"], label="judge_templates.json")
+        if "judge_templates.json" in files
+        else None
     )
     reproduced = derive(campaign, templates)
     if any(files.get(name) != value for name, value in reproduced.items()):
         raise ValueError("reference derivation does not reproduce retained artifacts")
-    notice_names = set(NOTICE_FILES) | {
-        "attribution/ATTRIBUTION.md",
-        "attribution/source-attribution.json",
-        "README.md",
-    }
-    if set(files) != set(reproduced) | notice_names:
+    if set(files) != set(reproduced) | _NOTICE_NAMES:
         raise ValueError("unexpected derived artifact inventory")
     if (
         files["README.md"] != README.encode()

@@ -278,6 +278,54 @@ def test_configured_provider_binds_optional_prompt_shapes(
     )
 
 
+def _intercept_model_events(monkeypatch, provider, outcome):
+    """Inject wire faults after SDK conversion and before independent projection."""
+    from invarlock.judge_measurements import runner as live_runner
+
+    original_project = live_runner._project_event
+
+    def project(event, **kwargs):
+        if outcome == "success":
+            assert event.error is None
+        elif outcome.startswith("response_"):
+            assert event.error is None
+            _corrupt_wire_response(event.call.response, provider, outcome)
+        elif outcome == "request_normalized":
+            assert event.error is None
+            event.call.request = copy.deepcopy(kwargs["expected_request"])
+        elif outcome.startswith("request_"):
+            assert event.error is None
+            _corrupt_wire_request(event.call.request, provider, outcome)
+        return original_project(event, **kwargs)
+
+    monkeypatch.setattr(live_runner, "_project_event", project)
+
+
+def _assert_provider_requests(requests, provider, model_name, reasoning_effort):
+    from invarlock.judge_measurements import configured
+
+    for request in requests:
+        assert str(request.url).startswith(
+            configured._PROVIDERS[provider].base_url + "/"
+        )
+        wire = json.loads(request.content)
+        assert wire.get("tools") in (None, [])
+        if provider == "google":
+            assert wire["generationConfig"]["maxOutputTokens"] == (
+                20000 if reasoning_effort == "high" else 128
+            )
+            continue
+        assert wire["model"] == model_name
+        if provider != "anthropic":
+            continue
+        assert "top_p" not in wire
+        if reasoning_effort == "high":
+            assert wire["thinking"]["budget_tokens"] == 16000
+            assert "temperature" not in wire
+        else:
+            assert wire["temperature"] == 0
+
+
 def _exercise_configured_provider(
     tmp_path,
     monkeypatch,
@@ -370,25 +418,7 @@ def _exercise_configured_provider(
 
     original_get_model = inspect_ai.model.get_model
     original_clients = []
-    from invarlock.judge_measurements import runner as live_runner
-
-    original_project = live_runner._project_event
-
-    def project(event, **kwargs):
-        if outcome == "success":
-            assert event.error is None
-        if outcome.startswith("response_"):
-            assert event.error is None
-            _corrupt_wire_response(event.call.response, provider, outcome)
-        if outcome == "request_normalized":
-            assert event.error is None
-            event.call.request = copy.deepcopy(kwargs["expected_request"])
-        elif outcome.startswith("request_"):
-            assert event.error is None
-            _corrupt_wire_request(event.call.request, provider, outcome)
-        return original_project(event, **kwargs)
-
-    monkeypatch.setattr(live_runner, "_project_event", project)
+    _intercept_model_events(monkeypatch, provider, outcome)
 
     def get_model(*args, **kwargs):
         model = original_get_model(*args, **kwargs)
@@ -454,25 +484,7 @@ def _exercise_configured_provider(
     measurements = asyncio.run(run())
     assert len(requests) == 2
     assert b"offline-test-key" not in canonical_payload(measurements)
-    for request in requests:
-        assert str(request.url).startswith(
-            configured._PROVIDERS[provider].base_url + "/"
-        )
-        wire = json.loads(request.content)
-        assert wire.get("tools") in (None, [])
-        if provider == "google":
-            assert wire["generationConfig"]["maxOutputTokens"] == (
-                20000 if reasoning_effort == "high" else 128
-            )
-        else:
-            assert wire["model"] == model_name
-            if provider == "anthropic":
-                assert "top_p" not in wire
-                if reasoning_effort == "high":
-                    assert wire["thinking"]["budget_tokens"] == 16000
-                    assert "temperature" not in wire
-                else:
-                    assert wire["temperature"] == 0
+    _assert_provider_requests(requests, provider, model_name, reasoning_effort)
     successful = outcome != "rate_limit" and not (
         provider in {"google", "anthropic"} and outcome == "malformed_function"
     )
@@ -573,6 +585,77 @@ def test_live_inspect_graceful_stop_retains_checkpoint_and_resumes_offline(
     )
 
 
+def _assert_chat_requests(requests, runs, *, judge_model, reference_mode, service_tier):
+    for request in requests:
+        if service_tier is None:
+            assert "service_tier" not in request
+        else:
+            assert request["service_tier"] == "default"
+        content = json.loads(request["messages"][-1]["content"])
+        assert content["input"] == runs["baseline_run"]["records"][0]["input"]
+        if reference_mode == "per_case":
+            assert (
+                content["reference"] == runs["baseline_run"]["records"][0]["expected"]
+            )
+        else:
+            assert "reference" not in content
+        if judge_model in {"gpt-5.6-sol", "gpt-5.6-luna"}:
+            assert request["messages"][0]["role"] == "developer"
+            assert "temperature" not in request
+            assert request["max_completion_tokens"] == (
+                25000 if judge_model == "gpt-5.6-luna" else 128
+            )
+            assert "max_tokens" not in request
+            assert request["reasoning_effort"] == (
+                "xhigh" if judge_model == "gpt-5.6-luna" else "none"
+            )
+        else:
+            assert request["messages"][0]["role"] == "system"
+            assert request["temperature"] == 0
+            assert request["max_tokens"] == 128
+
+
+def _chat_replay_samples(measurements, finish_reason, parse_status):
+    """Check retained events and reconstruct the sample bindings for offline import."""
+    source = json.loads(measurements["sources"][0]["content"])
+    samples = []
+    for record in source["records"]:
+        trial = record["trial"]
+        event = record["events"][0]
+        assert event["call"]["request"]["format"] == "invarlock/judge-request-v1"
+        assert event["call"]["request"]["tools"] == []
+        assert event["call"]["response"]["format"] == (
+            "invarlock/judge-provider-response-v1"
+        )
+        assert trial["attempts"][0]["finish_reason"] == (
+            "max_tokens" if finish_reason == "length" else "stop"
+        )
+        assert (
+            event["call"]["response"]["finish_reason"]
+            == trial["attempts"][0]["finish_reason"]
+        )
+        assert trial["parse"]["status"] == parse_status
+        samples.append(
+            {
+                "id": trial["trial_id"],
+                "epoch": 1,
+                "metadata": {
+                    key: trial[key]
+                    for key in (
+                        "case_id",
+                        "side",
+                        "repetition",
+                        "plan_sha256",
+                        "answer_sha256",
+                    )
+                }
+                | {"scorer_id": "correctness"},
+                "events": record["events"],
+            }
+        )
+    return samples
+
+
 def _exercise_live_chat_completion(
     tmp_path,
     monkeypatch,
@@ -665,16 +748,10 @@ def _exercise_live_chat_completion(
             stop_after_batches=stop_after_batches,
         )
         try:
+            args = {"plan": plan, "options": options, "model": model, **runs}
             if stop_after_batches is not None:
                 stops: list[str] = []
-                first = await collect(
-                    plan=plan,
-                    options=options,
-                    runner=runner,
-                    model=model,
-                    on_stop=stops.append,
-                    **runs,
-                )
+                first = await collect(runner=runner, on_stop=stops.append, **args)
                 assert stops == ["requested"]
                 assert len(requests) == 1
                 assert sum(bool(trial["attempts"]) for trial in first["trials"]) == 1
@@ -688,18 +765,14 @@ def _exercise_live_chat_completion(
                     for path in runner.checkpoint_directory.glob("*.json")
                 }
                 runner = replace(runner, stop_after_batches=None)
-            measurements = await collect(
-                plan=plan, options=options, runner=runner, model=model, **runs
-            )
+            measurements = await collect(runner=runner, **args)
             assert len(requests) == 2
             if stop_after_batches is not None:
                 assert all(
                     (runner.checkpoint_directory / name).read_bytes() == raw
                     for name, raw in original.items()
                 )
-            resumed = await collect(
-                plan=plan, options=options, runner=runner, model=model, **runs
-            )
+            resumed = await collect(runner=runner, **args)
             assert resumed == measurements
             assert len(requests) == 2
             return measurements
@@ -708,69 +781,14 @@ def _exercise_live_chat_completion(
             await original_client.close()
 
     measurements = asyncio.run(run())
-    for request in requests:
-        if service_tier is None:
-            assert "service_tier" not in request
-        else:
-            assert request["service_tier"] == "default"
-        content = json.loads(request["messages"][-1]["content"])
-        assert content["input"] == runs["baseline_run"]["records"][0]["input"]
-        if reference_mode == "per_case":
-            assert (
-                content["reference"] == runs["baseline_run"]["records"][0]["expected"]
-            )
-        else:
-            assert "reference" not in content
-        if judge_model in {"gpt-5.6-sol", "gpt-5.6-luna"}:
-            assert request["messages"][0]["role"] == "developer"
-            assert "temperature" not in request
-            assert request["max_completion_tokens"] == (
-                25000 if judge_model == "gpt-5.6-luna" else 128
-            )
-            assert "max_tokens" not in request
-            assert request["reasoning_effort"] == (
-                "xhigh" if judge_model == "gpt-5.6-luna" else "none"
-            )
-        else:
-            assert request["messages"][0]["role"] == "system"
-            assert request["temperature"] == 0
-            assert request["max_tokens"] == 128
-    source = json.loads(measurements["sources"][0]["content"])
-    samples = []
-    for record in source["records"]:
-        trial = record["trial"]
-        event = record["events"][0]
-        assert event["call"]["request"]["format"] == "invarlock/judge-request-v1"
-        assert event["call"]["request"]["tools"] == []
-        assert event["call"]["response"]["format"] == (
-            "invarlock/judge-provider-response-v1"
-        )
-        assert trial["attempts"][0]["finish_reason"] == (
-            "max_tokens" if finish_reason == "length" else "stop"
-        )
-        assert (
-            event["call"]["response"]["finish_reason"]
-            == trial["attempts"][0]["finish_reason"]
-        )
-        assert trial["parse"]["status"] == parse_status
-        samples.append(
-            {
-                "id": trial["trial_id"],
-                "epoch": 1,
-                "metadata": {
-                    key: trial[key]
-                    for key in (
-                        "case_id",
-                        "side",
-                        "repetition",
-                        "plan_sha256",
-                        "answer_sha256",
-                    )
-                }
-                | {"scorer_id": "correctness"},
-                "events": record["events"],
-            }
-        )
+    _assert_chat_requests(
+        requests,
+        runs,
+        judge_model=judge_model,
+        reference_mode=reference_mode,
+        service_tier=service_tier,
+    )
+    samples = _chat_replay_samples(measurements, finish_reason, parse_status)
 
     def replay(samples):
         return import_export(

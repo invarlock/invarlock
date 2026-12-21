@@ -274,6 +274,32 @@ def test_retained_normalized_config_cannot_hide_invalid_numbers(
         c._check_retained_inspect_event(attempt, event, collection)
 
 
+@pytest.mark.parametrize("field", ["temperature", "top_p"])
+@pytest.mark.parametrize(
+    "value,message",
+    [
+        pytest.param(10**399, "normalized config is invalid", id="overflow"),
+        pytest.param(10**300, "generation config differs", id="finite-mismatch"),
+        pytest.param("invalid", "normalized config is invalid", id="invalid-text"),
+    ],
+)
+def test_inspect_replay_rejects_invalid_sampling_controls(
+    retained, field, value, message
+):
+    measurements, source = retained
+    # Change the retained request independently of the published trial.
+    source = copy.deepcopy(source)
+    attempt, _, _ = event_parts((measurements, source))
+    request = json.loads(attempt["request"]["text"])
+    request["config"][field] = value
+    payload = c.canonical_payload(request)
+    attempt["request"].update(
+        text=payload.decode(), sha256=hashlib.sha256(payload).hexdigest()
+    )
+    with pytest.raises(c.JudgeMeasurementContractError, match=message):
+        replay((measurements, source))
+
+
 @pytest.mark.parametrize("attempt,event", [(None, {}), ({}, None)])
 def test_retained_event_requires_object_inputs(attempt, event):
     with pytest.raises(c.JudgeMeasurementContractError, match="must be objects"):

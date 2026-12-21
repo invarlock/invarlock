@@ -1338,6 +1338,24 @@ async def _retain_batch_results(
     return stopped("deadline")
 
 
+def _require_single_attempt_model(
+    plan: JudgeMeasurementPlan, options: CollectionOptions, model: Any
+) -> None:
+    """Check the caller's Inspect model before initializing a checkpoint."""
+    if plan["schedule"]["max_attempts"] != 1:
+        raise InspectJudgeError(
+            "live Inspect collection currently requires max_attempts=1"
+        )
+    if importlib.metadata.version("inspect-ai") != INSPECT_VERSION:
+        raise InspectJudgeError("unsupported installed Inspect version")
+    if str(model) != options.grader:
+        raise InspectJudgeError(
+            "Inspect model identity differs from the approved grader"
+        )
+    _require_provider_retries_disabled(model)
+    _require_clean_model_configuration(model)
+
+
 async def _collect_pinned(
     *,
     plan: JudgeMeasurementPlan,
@@ -1359,18 +1377,7 @@ async def _collect_pinned(
     _check_options(plan, options)
     _require_qualified_live_provider_model(options.grader)
     runner.validate()
-    if plan["schedule"]["max_attempts"] != 1:
-        raise InspectJudgeError(
-            "live Inspect collection currently requires max_attempts=1"
-        )
-    if importlib.metadata.version("inspect-ai") != INSPECT_VERSION:
-        raise InspectJudgeError("unsupported installed Inspect version")
-    if str(model) != options.grader:
-        raise InspectJudgeError(
-            "Inspect model identity differs from the approved grader"
-        )
-    _require_provider_retries_disabled(model)
-    _require_clean_model_configuration(model)
+    _require_single_attempt_model(plan, options, model)
 
     def check_directory() -> None:
         for path, identity in directory_bindings:
@@ -1461,14 +1468,11 @@ async def _collect_pinned(
             check_directory()
             admitted = min(len(pending), options.concurrency, state.capacity())
             remaining = runner.invocation_timeout_seconds - (time.monotonic() - started)
-            if not admitted or remaining <= 0:
-                return stopped(
-                    "complete"
-                    if not pending
-                    else "capacity_exhausted"
-                    if not admitted
-                    else "deadline"
-                )
+            # Report a terminal schedule before any invocation-specific stop.
+            if not admitted:
+                return stopped("capacity_exhausted" if pending else "complete")
+            if remaining <= 0:
+                return stopped("deadline")
             if (
                 runner.stop_after_batches is not None
                 and completed_batches >= runner.stop_after_batches
