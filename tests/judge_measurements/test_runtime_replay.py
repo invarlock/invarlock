@@ -92,6 +92,27 @@ def test_offline_replay_rejects_runtime_identity_tampering(
         _replay(measurements)
 
 
+@pytest.mark.parametrize("receipt", [None, False, 1, "invalid", ["invalid"], []])
+@pytest.mark.parametrize(
+    ("shard", "message"),
+    [
+        (0, "runtime provider receipt must be a JSON object"),
+        (1, "shards have inconsistent runtime identity"),
+    ],
+)
+def test_runtime_shard_receipt_must_be_an_object(
+    tmp_path: Path, shard: int, message: str, receipt: object
+) -> None:
+    measurements = _collect(tmp_path, _Provider())
+    _replay(measurements)
+    retained = measurements["sources"][shard]
+    source = json.loads(retained["content"])
+    source["provider_receipt"] = receipt
+    _write_source(retained, source)
+    with pytest.raises(JudgeMeasurementContractError, match=message):
+        _replay(measurements)
+
+
 @pytest.mark.parametrize(
     ("field", "message"),
     [

@@ -418,6 +418,8 @@ def test_failure_projection_cannot_discard_or_relabel_an_error(
     [
         ("extra", True, "unsupported shape"),
         ("inspect_version", "future", "unsupported profile"),
+        ("inspect_version", [], "unsupported profile"),
+        ("inspect_version", {}, "unsupported profile"),
         ("collection", {}, "options must be an object"),
         ("collection.grader", "https://grader", "configuration is unsupported"),
         ("collection.epochs", True, "configuration is unsupported"),

@@ -220,11 +220,16 @@ def _runtime_trial_errors(
     return errors
 
 
-def _runtime_receipt_identity(source: dict[str, Any]) -> dict[str, Any]:
+def _runtime_receipt_identity(source: dict[str, Any]) -> dict[str, Any] | None:
     """Only the scoring observation digest may vary between shard receipts."""
-    receipt = dict(source["provider_receipt"])
-    receipt.pop("scoring_observation_sha256", None)
-    return receipt
+    receipt = source["provider_receipt"]
+    if not isinstance(receipt, dict):
+        # The receipt decoder rejects malformed first shards. Later shards
+        # must match the identity of that first validated receipt.
+        return None
+    identity = receipt.copy()
+    identity.pop("scoring_observation_sha256", None)
+    return identity
 
 
 def _check_runtime_provider_sources(

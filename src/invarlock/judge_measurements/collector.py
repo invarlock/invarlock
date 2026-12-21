@@ -169,7 +169,8 @@ class CollectionOptions:
         except JudgeMeasurementContractError as exc:
             raise InspectJudgeError(str(exc)) from exc
         _require(
-            self.inspect_version in REPLAY_INSPECT_VERSIONS,
+            isinstance(self.inspect_version, str)
+            and self.inspect_version in REPLAY_INSPECT_VERSIONS,
             "unsupported Inspect version",
         )
         _require(self.profile == EXPORT_PROFILE, "unsupported Inspect profile")

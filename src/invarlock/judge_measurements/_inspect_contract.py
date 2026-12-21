@@ -318,6 +318,7 @@ def _inspect_source_trials(decoded: dict[str, Any]) -> list[dict[str, Any]]:
         _fail("retained Inspect source has an unsupported shape")
     if (
         decoded["format"] != INSPECT_SOURCE_FORMAT
+        or not isinstance(decoded["inspect_version"], str)
         or decoded["inspect_version"] not in {"0.3.254", "0.3.263"}
         or not isinstance(decoded["records"], list)
     ):
