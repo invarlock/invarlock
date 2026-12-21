@@ -51,84 +51,113 @@ def test_release_coverage_installs_the_same_pinned_uv_before_tests():
     assert steps.index(setup) < steps.index(collect)
 
 
+def _install_commands(step, tmp_path, shard=""):
+    # Exercise the workflow in a clean checkout with only recording executables.
+    work = tmp_path / f"runner {shard or 'default'}"
+    work.mkdir()
+    (work / "scripts").symlink_to(ROOT / "scripts")
+    (work / "bash").symlink_to("/bin/bash")
+    for name in ("python", "uv"):
+        stub = work / name
+        stub.write_text(
+            '#!/bin/bash\nprintf \'%q \' "${0##*/}" "$@" >&2\n'
+            "echo >&2\necho tool-lock\n"
+        )
+        stub.chmod(0o755)
+    result = _run(
+        ["/bin/bash", "-ec", step["run"]],
+        env={"PATH": str(work), "RUNNER_TEMP": str(work), "SHARD": shard},
+        cwd=work,
+    )
+    return work, [shlex.split(line) for line in result.stderr.splitlines()]
+
+
 @pytest.mark.parametrize("name", JOBS)
-def test_standard_setup_preserves_pins_bytecode_and_selected_python(name):
-    steps = _jobs()[name]["steps"]
+def test_standard_setup_preserves_pins_bytecode_and_selected_python(name, tmp_path):
+    from scripts.ci.coverage_runner import CORE_PARTITIONS, EXAMPLE_PARTITIONS
+
+    job = _jobs()[name]
+    steps = job["steps"]
     setup = next(step for step in steps if step["name"] == "Set up uv")
     assert (
         setup["uses"] == "astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951"
     )
     assert setup["with"] == {"version": "0.13.4", "enable-cache": False}
-    installs = [step for step in steps if "uv pip install" in step.get("run", "")]
-    assert installs
-    for install in installs:
-        assert steps.index(setup) < steps.index(install)
-        for line in install["run"].splitlines():
+    install = next(step for step in steps if step["name"] == "Install dependencies")
+    assert steps.index(setup) < steps.index(install)
+    for step in steps:
+        for line in step.get("run", "").splitlines():
             if "uv pip install" in line:
+                assert steps.index(setup) < steps.index(step)
                 assert line.lstrip().startswith(
                     'uv pip install --python "$(command -v python)" '
-                    "--compile-bytecode --require-hashes "
+                    "--compile-bytecode --require-hashes --no-config -r requirements/workflows/"
                 )
-                assert " -r requirements/workflows/" in line
-    install = next(step for step in steps if step["name"] == "Install dependencies")
-    if name in {"evaluator-parity", "minimum-python-parity"}:
-        tag = "312" if name.startswith("minimum") else "313"
-        assert f"--tools requirements/workflows/ci-hf-py{tag}.txt" in install["run"]
-        assert (
-            f"-r requirements/workflows/release-install-py{tag}.txt" in install["run"]
-        )
-        assert '-r "$RUNNER_TEMP/parity-tools.txt"' in install["run"]
-        assert "python -m pip check" in install["run"]
-    elif name in {"quick-feedback", "coverage"}:
-        assert (
-            "--no-config -r requirements/workflows/coverage-report-py313.txt"
-            in install["run"]
-        )
-        assert "ci-hf-" not in install["run"]
-        assert "python -m pip check" in install["run"]
-    elif name in {"coverage-tests", "minimum-python-tests"}:
-        from scripts.ci.coverage_runner import CORE_PARTITIONS, EXAMPLE_PARTITIONS
-
-        tag = "313" if name == "coverage-tests" else "312"
-        assert install["env"] == {"SHARD": "${{ matrix.shard }}"}
-        command = install["run"]
-        assert 'case "$SHARD" in' in command
-        pattern = command.splitlines()[1].strip().removesuffix(")")
-        expected = (
-            CORE_PARTITIONS.keys()
-            | EXAMPLE_PARTITIONS.keys()
-            | {"core", "support", "judge-offline"}
-        )
-        if name == "coverage-tests":
-            expected.add("evidence-replay")
-        assert set(pattern.split("|")) == expected
-        offline, full = command.split("*)")
-        assert f"--suite-tools requirements/workflows/ci-hf-py{tag}.txt" in offline
-        assert (
-            f'-r requirements/workflows/release-install-py{tag}.txt -r "$RUNNER_TEMP/suite-tools.txt"'
-            in offline
-        )
-        assert (
-            "python scripts/security/build_hardened_accelerate_wheel.py bootstrap"
-            in full
-        )
-        assert "--find-links runtime/wheels" in full
-        assert f"-r requirements/workflows/ci-hf-py{tag}.txt" in full
-        assert command.strip().endswith("python -m pip check")
-    else:
-        assert install["run"].splitlines()[0] == (
-            "python scripts/security/build_hardened_accelerate_wheel.py bootstrap"
-        )
-        assert "--find-links runtime/wheels" in install["run"]
-    assert "python -m build --wheel --no-isolation" in install["run"]
-    assert (
-        "python -m pip install --no-deps --force-reinstall dist/*.whl" in install["run"]
+    offline = (
+        CORE_PARTITIONS.keys()
+        | EXAMPLE_PARTITIONS.keys()
+        | {"core", "support", "judge-offline"}
     )
+    if name == "coverage-tests":
+        offline.add("evidence-replay")
+    shards = {""}
+    if name in {"coverage-tests", "minimum-python-tests"}:
+        assert install["env"] == {"SHARD": "${{ matrix.shard }}"}
+        shards = (
+            set(job["strategy"]["matrix"]["shard"])
+            | offline
+            | {"evidence-replay", "unknown"}
+        )
+
+    for shard in sorted(shards):
+        work, commands = _install_commands(install, tmp_path, shard)
+        assert commands == list(
+            _expected_commands(name, work, shard, shard in offline)
+        ), shard
 
 
-def _run(command, *, env, check=True):
+def _expected_commands(name, work, shard, offline):
+    tag = "312" if name.startswith("minimum") else "313"
+    locks = "requirements/workflows"
+    ci_lock = f"{locks}/ci-hf-py{tag}.txt"
+    if name in {"quick-feedback", "coverage"}:
+        requirements = ["-r", f"{locks}/coverage-report-py313.txt"]
+    elif name.endswith("-parity") or offline:
+        flag = "--suite-tools" if shard else "--tools"
+        tools = work / ("suite-tools.txt" if shard else "parity-tools.txt")
+        yield ["python", "scripts/ci/parity.py", flag, ci_lock]
+        assert tools.read_text() == "tool-lock\n"
+        requirements = ["-r", f"{locks}/release-install-py{tag}.txt", "-r", str(tools)]
+    else:
+        yield "python scripts/security/build_hardened_accelerate_wheel.py bootstrap".split()
+        requirements = ["--find-links", "runtime/wheels", "-r", ci_lock]
+
+    yield [
+        "uv",
+        "pip",
+        "install",
+        "--python",
+        str(work / "python"),
+        "--compile-bytecode",
+        "--require-hashes",
+        "--no-config",
+        *requirements,
+    ]
+    yield "python -m build --wheel --no-isolation".split()
+    yield "python -m pip install --no-deps --force-reinstall dist/*.whl".split()
+    if name not in {"verify-checks", "verify-packages", "minimum-python-packages"}:
+        yield "python -m pip check".split()
+
+
+def _run(command, *, env, check=True, cwd=None):
     result = subprocess.run(
-        command, env=env, check=False, capture_output=True, text=True, timeout=60
+        command,
+        env=env,
+        cwd=cwd,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
     )
     if check:
         assert result.returncode == 0, result.stdout + result.stderr
@@ -195,12 +224,8 @@ def _candidate_command(python, wheels, lock):
         for s in _jobs()["coverage-tests"]["steps"]
         if s["name"] == "Install dependencies"
     )
-    line = next(
-        line
-        for line in step["run"].splitlines()
-        if "uv pip install" in line and "--find-links" in line
-    )
-    command = shlex.split(line)
+    _, commands = _install_commands(step, lock.parent, "runtime")
+    (command,) = [entry for entry in commands if entry[:3] == ["uv", "pip", "install"]]
     executable = shutil.which("uv")
     assert executable is not None, "the pinned uv installer is required"
     command[0] = executable

@@ -146,6 +146,7 @@ def test_standard_tools_own_general_repository_gates() -> None:
         "markdownlint",
         "cspell",
         "actionlint",
+        "shellcheck",
         "python -m build",
         "python -m twine",
     ):

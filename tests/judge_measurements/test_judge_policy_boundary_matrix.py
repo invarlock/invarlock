@@ -2,10 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
 from dataclasses import replace
 from decimal import Decimal as D
-from typing import TypedDict
+from typing import Any
 
 import pytest
 
@@ -16,13 +15,6 @@ from invarlock.judge_measurements.analysis import (
 from invarlock.judge_measurements.statistics import Direction
 from tests._policy_boundary_support import check_boundaries
 from tests.judge_measurements.support import _analyze, _bundle, _retain
-
-
-class _Thresholds(TypedDict, total=False):
-    allowed_degradation: D
-    maximum_interval_width: D
-    minimum_units: int
-    subject_bound: D
 
 
 @pytest.mark.parametrize("direction", ["higher", "lower"])
@@ -52,7 +44,7 @@ def test_complete_judge_analysis_boundaries_and_pairwise_conjunction(
     assert result.decision == "pass"
     effect, subject = result.effect_interval, result.subject_interval
     assert effect is not None and subject is not None
-    limits = {
+    limits: dict[str, D | int] = {
         "allowed_degradation": -effect.lower if direction == "higher" else effect.upper,
         "maximum_interval_width": max(
             effect.upper - effect.lower, subject.upper - subject.lower
@@ -62,7 +54,7 @@ def test_complete_judge_analysis_boundaries_and_pairwise_conjunction(
     }
     # Replay each inclusive boundary and a joint failure through the public path.
     # The other neighbors change only thresholds on the same two intervals.
-    replay: list[Mapping[str, object]] = [{key: value} for key, value in limits.items()]
+    replay = [{key: value} for key, value in limits.items()]
     replay.append(
         {
             "minimum_units": 65,
@@ -70,7 +62,7 @@ def test_complete_judge_analysis_boundaries_and_pairwise_conjunction(
         }
     )
 
-    def accepts(changes: _Thresholds) -> bool:
+    def accepts(changes: dict[str, Any]) -> bool:
         policy = replace(defaults, **changes)
         gates, decision, reasons = _interval_decision(effect, subject, policy)
         if changes in replay:

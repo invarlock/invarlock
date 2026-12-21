@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import socket
 import threading
+from contextlib import contextmanager
 from types import SimpleNamespace
 
+from tests.evaluation_records._support_loopback import LoopbackServer
 from tests.evaluation_records._support_recipient import COMMON, HERE, fixture
 
 HTTP = COMMON.module("http_service")
@@ -21,12 +22,6 @@ def capability_file(path):
     return path
 
 
-def unused_port():
-    with socket.socket() as channel:
-        channel.bind(("127.0.0.1", 0))
-        return channel.getsockname()[1]
-
-
 def setup(tmp_path, evaluator="inspect-ai", *, metadata=None):
     original = tmp_path / "original"
     original.mkdir()
@@ -35,7 +30,9 @@ def setup(tmp_path, evaluator="inspect-ai", *, metadata=None):
     protocol["versions"] = {evaluator: COMMON.versions()[evaluator]}
     protocol["limits"] = {"max_requests": 2, "max_seconds": 30}
     protocol["http_services"] = {}
-    for role in ("baseline", "subject"):
+    # Tests that only inspect the protocol need no sockets. Live tests replace
+    # these example URLs with listener addresses before deriving any task digest.
+    for role, port in (("baseline", 9001), ("subject", 9002)):
         protocol["models"][role].update(
             id=f"synthetic-{role}", revision=role + "-revision"
         )
@@ -43,7 +40,7 @@ def setup(tmp_path, evaluator="inspect-ai", *, metadata=None):
             "provider": "local-test",
             "service": "synthetic-http",
             "deployment": role,
-            "endpoint": f"http://127.0.0.1:{unused_port()}/v1/tasks",
+            "endpoint": f"http://127.0.0.1:{port}/v1/tasks",
             "requested_model": "same-requested-alias",
             "helper_sha256": HTTP.sha((HERE / "http_service.py").read_bytes()),
         }
@@ -133,6 +130,20 @@ def native(evaluator, cases, task, workdir):
     return rows
 
 
+@contextmanager
+def running_gateway(listener, protocol, role, output):
+    server, clients = listener.make_server(
+        HTTP, protocol, role, "unused", output, capability=CAPABILITY
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server, clients
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+
+
 def captured(tmp_path, monkeypatch, evaluator="inspect-ai", *, metadata=None):
     protocol, original = setup(tmp_path, evaluator, metadata=metadata)
     monkeypatch.setattr(CAPTURE, "local_environment", lambda *a, **k: None)
@@ -150,44 +161,37 @@ def captured(tmp_path, monkeypatch, evaluator="inspect-ai", *, metadata=None):
         lambda name: SimpleNamespace(run=native) if name == "harness" else load(name),
     )
     manifests = {}
-    for role in ("baseline", "subject"):
-        monkeypatch.setattr(
-            COMMON.TaskClient,
-            "exchange",
-            lambda self, request, role=role: COMMON.encoded(
-                observation(protocol, original, role, request)
-            ),
-        )
-        server, clients = HTTP.make_server(
-            protocol,
-            role,
-            "unused",
-            tmp_path / (role + "-server"),
-            capability=CAPABILITY,
-        )
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        try:
-            # Earlier in-process CLI checks install the core's default deny policy.
-            # Real captures use SDK-only processes; permit this test's loopback phase.
-            from invarlock.security import temporarily_allow_network
+    with LoopbackServer() as baseline, LoopbackServer() as subject:
+        listeners = {"baseline": baseline, "subject": subject}
+        for role, listener in listeners.items():
+            protocol["http_services"][role]["endpoint"] = listener.endpoint
+        for role, listener in listeners.items():
+            monkeypatch.setattr(
+                COMMON.TaskClient,
+                "exchange",
+                lambda self, request, role=role: COMMON.encoded(
+                    observation(protocol, original, role, request)
+                ),
+            )
+            with running_gateway(
+                listener, protocol, role, tmp_path / (role + "-server")
+            ) as (_, clients):
+                # Earlier in-process CLI checks install the core's default deny policy.
+                # Real captures use SDK-only processes; permit this test's loopback phase.
+                from invarlock.security import temporarily_allow_network
 
-            with temporarily_allow_network():
-                manifests[role] = CAPTURE.capture(
-                    protocol,
-                    role,
-                    evaluator,
-                    None,
-                    tmp_path / role,
-                    http_capability_file=capability_file(
-                        tmp_path / (role + "-capability")
-                    ),
-                )
-            assert len(clients[evaluator].complete()) == 2
-        finally:
-            server.shutdown()
-            server.server_close()
-            thread.join(timeout=5)
+                with temporarily_allow_network():
+                    manifests[role] = CAPTURE.capture(
+                        protocol,
+                        role,
+                        evaluator,
+                        None,
+                        tmp_path / role,
+                        http_capability_file=capability_file(
+                            tmp_path / (role + "-capability")
+                        ),
+                    )
+                assert len(clients[evaluator].complete()) == 2
     protocol_path = tmp_path / "protocol.json"
     COMMON.write(protocol_path, protocol)
     return (

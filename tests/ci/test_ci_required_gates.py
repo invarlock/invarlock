@@ -21,9 +21,16 @@ def _step(job: dict[str, Any], name: str) -> dict[str, Any]:
 
 def _assert_core_wheel_install(job: dict[str, Any]) -> None:
     install = _step(job, "Install dependencies")["run"]
-    assert "--require-hashes" in install
-    assert "python -m build --wheel --no-isolation" in install
-    assert "--no-deps --force-reinstall dist/*.whl" in install
+    if install.startswith("bash scripts/ci/install_dependencies.sh "):
+        assert (
+            "--require-hashes" in Path("scripts/ci/install_dependencies.sh").read_text()
+        )
+    else:
+        assert "--require-hashes" in install
+    assert "bash scripts/ci/install_local_wheel.sh" in install.splitlines()
+    wheel = Path("scripts/ci/install_local_wheel.sh").read_text()
+    assert "python -m build --wheel --no-isolation" in wheel
+    assert "--no-deps --force-reinstall dist/*.whl" in wheel
 
 
 def test_tool_specific_checks_run_with_their_pinned_executables() -> None:
@@ -127,7 +134,10 @@ def test_ci_runs_the_repository_gates() -> None:
     assert _step(smoke, "Exercise installed captured evaluation workflows")["run"] == (
         "python -I examples/captured-results/wheel_smoke.py"
     )
-    assert "coverage-report-py313.txt" in _step(smoke, "Install dependencies")["run"]
+    assert (
+        "bash scripts/ci/install_dependencies.sh report py313"
+        in _step(smoke, "Install dependencies")["run"]
+    )
     _assert_core_wheel_install(fast)
     assert _step(fast, "Set up uv")["with"]["version"] == "0.13.4"
     assert _step(fast, "Run repository, Accelerate and capacity checks")["run"] == (

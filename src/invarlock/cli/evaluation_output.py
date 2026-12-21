@@ -15,6 +15,39 @@ if TYPE_CHECKING:
     from invarlock.judge_measurements.workflow import JudgeWorkflowResult
 
 
+def print_setup_result(console: Console, result: dict[str, Any]) -> None:
+    """Show the validated setup details and next steps for a new starter."""
+    if not result["ok"]:
+        for error in result["errors"]:
+            console.print(f"FAIL {terminal_value(error)}")
+            if "exist" in error:
+                console.print("Choose a new destination and keep the existing files.")
+        return
+
+    details = result["details"]
+    assert details is not None
+    for key, value in details.items():
+        console.print(f"{terminal_value(key)}: {terminal_value(value)}")
+    if result["action"] != "init":
+        return
+    if details["example"] == "native-judge":
+        console.print(
+            "Read README.md in the new directory before configuring the models and judge."
+        )
+        return
+
+    console.print("Run these commands here to review the synthetic results offline.")
+    show_command(console, "evaluate", Path(details["request"]), "--unsigned")
+    artifacts = Path(details["directory"]) / "artifacts"
+    show_command(
+        console,
+        "report",
+        artifacts / "evidence",
+        "--html",
+        str(artifacts / "report.html"),
+    )
+
+
 def _print_judge_schedule(
     console: Console, plan: dict[str, Any], matching_input_cases: int | None = None
 ) -> None:

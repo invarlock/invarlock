@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from scripts import authenticated_runtime_build
+from tests.scripts._support_qualification import create_source_repository
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD_SCRIPT = ROOT / "scripts" / "authenticated_runtime_build.py"
@@ -21,38 +22,16 @@ SOURCE_SCRIPT = ROOT / "scripts" / "qualification_source.py"
 
 
 def _repository(tmp_path: Path) -> tuple[Path, str]:
-    repository = tmp_path / "repository"
-    repository.joinpath("runtime").mkdir(parents=True)
-    subprocess.run(["git", "init", "-q", str(repository)], check=True)
-    subprocess.run(
-        ["git", "-C", str(repository), "config", "user.email", "test@example.invalid"],
-        check=True,
+    return create_source_repository(
+        tmp_path,
+        dockerfile=(
+            "FROM scratch\nARG INVARLOCK_SOURCE_COMMIT\n"
+            "ARG INVARLOCK_SOURCE_BUNDLE_SHA256\n"
+            "COPY source.txt /source.txt\n"
+            'LABEL org.opencontainers.image.revision="${INVARLOCK_SOURCE_COMMIT}" \\\n'
+            '  dev.invarlock.source-bundle-sha256="${INVARLOCK_SOURCE_BUNDLE_SHA256}"\n'
+        ),
     )
-    subprocess.run(
-        ["git", "-C", str(repository), "config", "user.name", "Test"],
-        check=True,
-    )
-    repository.joinpath("source.txt").write_text("authenticated\n", encoding="utf-8")
-    repository.joinpath("runtime", "Dockerfile").write_text(
-        "FROM scratch\nARG INVARLOCK_SOURCE_COMMIT\n"
-        "ARG INVARLOCK_SOURCE_BUNDLE_SHA256\n"
-        "COPY source.txt /source.txt\n"
-        'LABEL org.opencontainers.image.revision="${INVARLOCK_SOURCE_COMMIT}" \\\n'
-        '  dev.invarlock.source-bundle-sha256="${INVARLOCK_SOURCE_BUNDLE_SHA256}"\n',
-        encoding="utf-8",
-    )
-    subprocess.run(["git", "-C", str(repository), "add", "."], check=True)
-    subprocess.run(
-        ["git", "-C", str(repository), "commit", "-q", "-m", "fixture"],
-        check=True,
-    )
-    commit = subprocess.run(
-        ["git", "-C", str(repository), "rev-parse", "HEAD"],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
-    return repository, commit
 
 
 def _bundle(
@@ -302,6 +281,11 @@ def test_build_consumes_the_authenticated_archive_not_the_dirty_checkout(
 
     assert completed.returncode == 0, completed.stderr
     with tarfile.open(harness.root / "context.tar", mode="r:") as archive:
+        assert set(archive.getnames()) == {
+            "runtime",
+            "runtime/Dockerfile",
+            "source.txt",
+        }
         source = archive.extractfile("source.txt")
         assert source is not None
         assert source.read() == b"authenticated\n"

@@ -45,9 +45,8 @@ jobs:
           enable-cache: false
       - name: Install dependencies
         run: |
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/coverage-report-py313.txt
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_dependencies.sh report py313
+          bash scripts/ci/install_local_wheel.sh
           python -m pip check
       - name: Exercise installed captured evaluation workflows
         run: python -I examples/captured-results/wheel_smoke.py
@@ -124,10 +123,8 @@ jobs:
           enable-cache: false
       - name: Install dependencies
         run: |
-          python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_dependencies.sh full py313
+          bash scripts/ci/install_local_wheel.sh
       - name: Install actionlint
         run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
       - name: Verify real ModelKit package handoff
@@ -178,10 +175,8 @@ jobs:
           enable-cache: false
       - name: Install dependencies
         run: |
-          python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_dependencies.sh full py313
+          bash scripts/ci/install_local_wheel.sh
       - name: Build, install, and validate distributions
         run: make -j 3 install-smoke inspect-judge-sdk-test langfuse-sdk-test
 
@@ -218,10 +213,8 @@ jobs:
           enable-cache: false
       - name: Install dependencies
         run: |
-          python scripts/ci/parity.py --tools requirements/workflows/ci-hf-py313.txt > "$RUNNER_TEMP/parity-tools.txt"
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/release-install-py313.txt -r "$RUNNER_TEMP/parity-tools.txt"
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_dependencies.sh parity py313
+          bash scripts/ci/install_local_wheel.sh
           python -m pip check
       - name: Check all dedicated evaluator profiles with an installed recipient
         run: >-
@@ -272,10 +265,8 @@ jobs:
           enable-cache: false
       - name: Install dependencies
         run: |
-          python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py312.txt
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_dependencies.sh full py312
+          bash scripts/ci/install_local_wheel.sh
       - name: Check command surface
         run: make cli-smoke-core
       - name: Build, install, and validate distributions
@@ -312,10 +303,8 @@ jobs:
           enable-cache: false
       - name: Install dependencies
         run: |
-          python scripts/ci/parity.py --tools requirements/workflows/ci-hf-py312.txt > "$RUNNER_TEMP/parity-tools.txt"
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/release-install-py312.txt -r "$RUNNER_TEMP/parity-tools.txt"
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_dependencies.sh parity py312
+          bash scripts/ci/install_local_wheel.sh
           python -m pip check
       - name: Check all dedicated evaluator profiles with an installed recipient
         run: >-
@@ -356,18 +345,8 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          case "$SHARD" in
-            core|core-capacity|core-reporting|core-evidence|judge-offline|examples-comparisons|examples-parity|examples-journeys|examples-judge|examples-judge-review|examples-judge-priority|support)
-              python scripts/ci/parity.py --suite-tools requirements/workflows/ci-hf-py312.txt > "$RUNNER_TEMP/suite-tools.txt"
-              uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/release-install-py312.txt -r "$RUNNER_TEMP/suite-tools.txt"
-              ;;
-            *)
-              python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-              uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py312.txt
-              ;;
-          esac
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_dependencies.sh shard py312
+          bash scripts/ci/install_local_wheel.sh
           python -m pip check
       - name: Run disjoint minimum-Python tests
         env:
@@ -422,18 +401,8 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          case "$SHARD" in
-            core|core-capacity|core-reporting|core-evidence|judge-offline|examples-comparisons|examples-parity|examples-journeys|examples-judge|examples-judge-review|examples-judge-priority|support|evidence-replay)
-              python scripts/ci/parity.py --suite-tools requirements/workflows/ci-hf-py313.txt > "$RUNNER_TEMP/suite-tools.txt"
-              uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/release-install-py313.txt -r "$RUNNER_TEMP/suite-tools.txt"
-              ;;
-            *)
-              python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-              uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
-              ;;
-          esac
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_dependencies.sh shard py313
+          bash scripts/ci/install_local_wheel.sh
           python -m pip check
       - name: Install runtime and judge review SDK dependencies
         if: ${{ matrix.shard == 'runtime' || matrix.shard == 'examples-judge-review' }}
@@ -492,9 +461,8 @@ jobs:
           enable-cache: false
       - name: Install dependencies
         run: |
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/coverage-report-py313.txt
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_dependencies.sh report py313
+          bash scripts/ci/install_local_wheel.sh
           python -m pip check
       - name: Download coverage measurements
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -545,8 +513,7 @@ jobs:
           python scripts/security/build_hardened_accelerate_wheel.py bootstrap
           python -m pip install --require-hashes --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
           python -m pip install --require-hashes -r requirements/workflows/docs-ci-py313.txt
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_local_wheel.sh
       - name: Check installed hardened Accelerate APIs
         run: python -I tests/scripts/hardened_accelerate_checks.py
       - name: Install documentation linters

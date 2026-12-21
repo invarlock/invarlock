@@ -7,7 +7,7 @@ import importlib
 import json
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 import yaml
@@ -16,8 +16,10 @@ from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
 from invarlock.core.runtime_provider import (
     HFSnapshotArtifactIdentity,
     RuntimeBackendIdentity,
+    RuntimeBehavioralSchedule,
     RuntimeDeviceFacts,
     RuntimeExecutionSettings,
+    RuntimeMetric,
     RuntimeProviderPluginIdentity,
     RuntimeScoringRecord,
     build_runtime_behavioral_schedule_from_material,
@@ -76,13 +78,13 @@ def _settings() -> dict[str, object]:
 def _side_evidence(
     root: Path,
     *,
-    role: str,
+    role: Literal["baseline", "subject"],
     model_id: str,
-    schedule,
+    schedule: RuntimeBehavioralSchedule,
     records: tuple[RuntimeScoringRecord, ...],
     runtime_digest: str,
     policy_digest: str,
-    capability_metrics: tuple[str, ...] | None = None,
+    capability_metrics: tuple[RuntimeMetric, ...] | None = None,
     checkpoint_digest: str = "a" * 64,
 ) -> RuntimeImportSideEvidence:
     identity = HFSnapshotArtifactIdentity(
@@ -93,13 +95,10 @@ def _side_evidence(
     )
     capabilities = HFTransformersProvider().capabilities()
     if capability_metrics is not None:
-        capabilities = replace(
-            capabilities,
-            metrics=capability_metrics,  # type: ignore[arg-type]
-        )
+        capabilities = replace(capabilities, metrics=capability_metrics)
     return write_runtime_import_side(
         root,
-        role=role,  # type: ignore[arg-type]
+        role=role,
         schedule=schedule,
         policy_digest=policy_digest,
         artifact_identity=identity,
@@ -135,7 +134,7 @@ def _side_evidence(
 def _materialize_request(
     tmp_path: Path,
     *,
-    capability_metrics: tuple[str, ...] | None = None,
+    capability_metrics: tuple[RuntimeMetric, ...] | None = None,
     scorer_binding: ScorerExtensionBinding | None = None,
     scorer_registry: ScorerExtensionRegistry | None = None,
     policy_document: dict[str, Any] | None = None,
@@ -212,7 +211,9 @@ def _materialize_request(
         "subject": "sha256:" + "2" * 64,
     }
 
-    def import_side(role: str, outputs: tuple[str, str]) -> RuntimeImportSideEvidence:
+    def import_side(
+        role: Literal["baseline", "subject"], outputs: tuple[str, str]
+    ) -> RuntimeImportSideEvidence:
         records = tuple(
             RuntimeScoringRecord(
                 record_id=scheduled.record_id,

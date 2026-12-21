@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+from functools import cache
 from pathlib import Path
 
 import coverage
@@ -92,6 +93,22 @@ def _combine_at(root: Path, data_file: Path) -> None:
         coverage_runner.combine(artifacts, root / ".coverage")
 
 
+@cache
+def _report_recipe(target: str) -> str:
+    # Ask Make to expand each target's scope and the shared report commands.
+    return subprocess.check_output(
+        [
+            "make",
+            "--dry-run",
+            "--no-print-directory",
+            f"PYTHON={sys.executable}",
+            target,
+        ],
+        cwd=ROOT,
+        text=True,
+    )
+
+
 def _arguments(
     domain: str, kind: str = "report", *, per_file: bool = False
 ) -> list[str]:
@@ -102,8 +119,8 @@ def _arguments(
         target = (
             "coverage-examples-thresholds" if per_file else "coverage-examples-summary"
         )
-    block = MAKE.target(target).text.replace("\\\n", " ")
     if per_file:
+        block = MAKE.target(target).text.replace("\\\n", " ")
         # Keep the actual recipe's config and threshold. Select the fixture file only.
         command = block.split("scripts/ci/coverage_files.py ", 1)[1].splitlines()[0]
         options = [
@@ -117,7 +134,7 @@ def _arguments(
             *options,
             SOURCES[domain],
         ]
-    command = re.findall(rf"-m coverage {kind} ([^\n]+)", block)[0]
+    (command,) = re.findall(rf"-m coverage {kind} ([^\n]+)", _report_recipe(target))
     return [sys.executable, "-m", "coverage", kind, *shlex.split(command)]
 
 

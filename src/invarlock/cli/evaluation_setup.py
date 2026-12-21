@@ -5,9 +5,6 @@ from __future__ import annotations
 from copy import deepcopy
 from importlib import resources
 
-from invarlock.evaluation_records.templates import example_project
-from invarlock.evidence_pack_contract import canonical_json_bytes
-
 NATIVE_STARTER_FILES = ("request.yaml", "judge-policy.json", "cases.jsonl", "README.md")
 
 
@@ -22,6 +19,9 @@ def starter_artifacts(example: str) -> dict[str, bytes]:
         raise ValueError(
             "example must be classification, extraction, judge (recorded ratings), review or native-judge"
         )
+    from invarlock.evaluation_records.templates import example_project
+    from invarlock.evidence_pack_contract import canonical_json_bytes
+
     baseline, subject, policy = example_project(
         "classification" if example == "review" else example
     )

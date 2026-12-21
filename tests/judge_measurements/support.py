@@ -6,8 +6,9 @@ import base64
 import copy
 import hashlib
 import json
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, NamedTuple, cast
+from typing import Any, Literal, NamedTuple, cast
 
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -22,22 +23,29 @@ from invarlock.judge_measurements.acceptance import (
     verify_judge_evidence_with_policy,
     write_signed_judge_verification_receipt,
 )
-from invarlock.judge_measurements.analysis import analyze_measurements
+from invarlock.judge_measurements.analysis import (
+    JudgeAnalysisPolicy,
+    JudgeAnalysisResult,
+    analyze_measurements,
+)
 from invarlock.judge_measurements.contracts import (
     canonical_payload,
     expected_trial_id,
     measurement_plan_digest,
 )
 from invarlock.judge_measurements.evidence import (
+    JudgeEvidencePublication,
     publish_judge_evidence,
     signed_envelope_bytes,
 )
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "judge_measurements"
+_DEFAULT_GROUPS = tuple(f"u{i}" for i in range(16))
 
 
 def _fixture(name: str) -> dict[str, Any]:
-    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+    document: dict[str, Any] = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+    return document
 
 
 def _plan() -> JudgeMeasurementPlan:
@@ -92,7 +100,7 @@ def _assert_measurement_error(
         )
 
 
-def _runs(plan):
+def _runs(plan: JudgeMeasurementPlan) -> list[dict[str, Any]]:
     runs = []
     for side in ("baseline", "subject"):
         run = _run(side)
@@ -105,7 +113,11 @@ def _runs(plan):
     return runs
 
 
-def _analyze(plan, data, policy):
+def _analyze(
+    plan: JudgeMeasurementPlan,
+    data: JudgeMeasurements,
+    policy: JudgeAnalysisPolicy,
+) -> JudgeAnalysisResult:
     baseline, subject = _runs(plan)
     return analyze_measurements(
         plan, data, policy, baseline_run=baseline, subject_run=subject
@@ -116,17 +128,16 @@ def _retain(data: JudgeMeasurements) -> None:
     """Refresh a generated trial set and its derived completeness counts."""
     _retain_trials(data)
     count = sum(trial["status"] == "complete" for trial in data["trials"])
-    data["completeness"].update(
-        completed_trials=count,
-        status="complete"
-        if count == data["completeness"]["expected_trials"]
-        else "incomplete",
+    completeness = data["completeness"]
+    completeness["completed_trials"] = count
+    completeness["status"] = (
+        "complete" if count == completeness["expected_trials"] else "incomplete"
     )
 
 
 def _bundle(
     *,
-    groups: tuple[str, ...] = tuple(f"u{i}" for i in range(16)),
+    groups: tuple[str, ...] = _DEFAULT_GROUPS,
     repetitions: int = 1,
     baseline: int = 0,
     subject: int = 1,
@@ -142,7 +153,8 @@ def _bundle(
         for case in plan["sampling"]["case_units"]
     ]
     expected = len(groups) * repetitions * 2
-    plan["schedule"].update(repetitions=repetitions, expected_trials=expected)
+    plan["schedule"]["repetitions"] = repetitions
+    plan["schedule"]["expected_trials"] = expected
     baseline_run, subject_run = _runs(plan)
     plan["baseline_run_sha256"] = run_digest(baseline_run)
     plan["subject_run_sha256"] = run_digest(subject_run)
@@ -162,30 +174,30 @@ def _bundle(
         for template, value in zip(templates, (baseline, subject), strict=True):
             for rep in range(1, repetitions + 1):
                 trial = copy.deepcopy(template)
-                trial.update(
-                    case_id=case["case_id"],
-                    repetition=rep,
-                    plan_sha256=digest,
-                    trial_id=expected_trial_id(
-                        digest, case["case_id"], trial["side"], rep
-                    ),
+                trial["case_id"] = case["case_id"]
+                trial["repetition"] = rep
+                trial["plan_sha256"] = digest
+                trial["trial_id"] = expected_trial_id(
+                    digest, case["case_id"], trial["side"], rep
                 )
-                trial["attempts"][0]["source"]["record_index"] = len(data["trials"])
-                trial["attempts"][0]["source"]["model_event_id"] = (
-                    f"event-{len(data['trials'])}"
-                )
-                trial["attempts"][0]["request_id"] = f"request-{len(data['trials'])}"
+                attempt = trial["attempts"][0]
+                index = len(data["trials"])
+                attempt["source"]["record_index"] = index
+                attempt["source"]["model_event_id"] = f"event-{index}"
+                attempt["request_id"] = f"request-{index}"
                 rating = "correct" if value else "incorrect"
                 response = canonical_payload({"rating": rating})
-                trial["attempts"][0]["response"] = {
+                attempt["response"] = {
                     "media_type": "application/json",
                     "text": response.decode(),
                     "sha256": hashlib.sha256(response).hexdigest(),
                 }
-                trial["parse"].update(rating=rating, value=str(value))
+                trial["parse"]["rating"] = rating
+                trial["parse"]["value"] = str(value)
                 data["trials"].append(trial)
     data["plan_sha256"] = digest
-    data["completeness"].update(expected_trials=expected, recorded_trials=expected)
+    data["completeness"]["expected_trials"] = expected
+    data["completeness"]["recorded_trials"] = expected
     _retain(data)
     return plan, data
 
@@ -197,15 +209,16 @@ KEY = Ed25519PrivateKey.from_private_bytes(bytes(range(32)))
 VERIFIER_KEY = Ed25519PrivateKey.from_private_bytes(bytes(reversed(range(32))))
 
 
-def _json(path):
+def _json(path: Path) -> Any:
+    """Read raw JSON for mutation, including deliberately malformed documents."""
     return json.loads(path.read_text())
 
 
-def _write(path, value):
+def _write(path: Path, value: object) -> None:
     path.write_bytes(canonical_payload(value) + b"\n")
 
 
-def _verifier_key_path(tmp_path):
+def _verifier_key_path(tmp_path: Path) -> Path:
     path = tmp_path / "verifier.pem"
     path.write_bytes(
         VERIFIER_KEY.private_bytes(
@@ -219,15 +232,15 @@ def _verifier_key_path(tmp_path):
 
 
 def _publish(
-    tmp_path,
+    tmp_path: Path,
     *,
-    role="required",
-    baseline=0,
-    subject=1,
-    incomplete=False,
-    signed=True,
-    policy_changes=None,
-):
+    role: Literal["required", "advisory"] = "required",
+    baseline: int = 0,
+    subject: int = 1,
+    incomplete: bool = False,
+    signed: bool = True,
+    policy_changes: Mapping[str, object] | None = None,
+) -> tuple[JudgeEvidencePublication, Path]:
     plan, data = _bundle(baseline=baseline, subject=subject)
     runs = _runs(plan)
     if incomplete:
@@ -235,9 +248,10 @@ def _publish(
         trial["status"] = "incomplete"
         trial["parse"] = {"status": "invalid", "rating": None, "value": None}
         response = b'{"rating":"invalid"}'
-        trial["attempts"][0]["response"].update(
-            text=response.decode(), sha256=hashlib.sha256(response).hexdigest()
-        )
+        blob = trial["attempts"][0]["response"]
+        assert blob is not None
+        blob["text"] = response.decode()
+        blob["sha256"] = hashlib.sha256(response).hexdigest()
         _retain(data)
     analysis_policy = _json(FIXTURES / "analysis_policy.json")
     analysis_policy.update(
@@ -300,7 +314,7 @@ def _issue_judge_receipt(tmp_path: Path) -> _IssuedJudgeReceipt:
     return _IssuedJudgeReceipt(receipt_path, publication.path, policy_path, fingerprint)
 
 
-def _resign(path):
+def _resign(path: Path) -> None:
     envelope = _json(path / "envelope.json")
     envelope["signature"] = base64.b64encode(
         KEY.sign(signed_envelope_bytes(envelope))

@@ -176,8 +176,7 @@ jobs:
           python -m pip install --require-hashes --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
           python -m pip install --require-hashes -r requirements/workflows/docs-ci-py313.txt
           python -m pip install --require-hashes -r requirements/workflows/release-security-py313.txt
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_local_wheel.sh
           python -m pip install --require-hashes -r requirements/workflows/inspect-judge-tests-py313.txt
           python -m pip install --require-hashes -r requirements/workflows/langfuse-sdk-tests-py313.txt
           python -m pip check
@@ -218,8 +217,7 @@ jobs:
         run: |
           python scripts/security/build_hardened_accelerate_wheel.py bootstrap
           python -m pip install --require-hashes --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_local_wheel.sh
       - name: Download release coverage measurements
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -272,8 +270,7 @@ jobs:
           python -m pip install --require-hashes --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
           python -m pip install --require-hashes -r requirements/workflows/docs-ci-py313.txt
           python -m pip install --require-hashes -r requirements/workflows/release-security-py313.txt
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_local_wheel.sh
           npm ci
           npm audit --audit-level=high
       - name: Install actionlint
@@ -481,37 +478,7 @@ jobs:
         env:
           INVARLOCK_LIGHT_IMPORT: "1"
           INVARLOCK_RELEASE_TAG: ${{ needs.resolve_release_ref.outputs.release_tag }}
-        run: |
-          python -m venv .venv
-          . .venv/bin/activate
-          export PYTHONNOUSERSITE=1
-          export PYTHONSAFEPATH=1
-          unset PYTHONPATH
-          python -m pip install --upgrade --require-hashes -r requirements/workflows/pip-bootstrap.txt
-          python -m pip install --require-hashes -r requirements/workflows/release-install-py313.txt
-          python -m pip install --no-deps --force-reinstall dist/*.whl
-          python -m pip check
-          python scripts/release/core_wheel_consumers.py --cli "$(command -v invarlock)"
-          python - <<'PYCODE'
-          import os
-          from importlib.metadata import version
-
-          installed_version = version("invarlock")
-          release_version = os.environ["INVARLOCK_RELEASE_TAG"].removeprefix("v")
-          if installed_version != release_version:
-              raise SystemExit(
-                  f"release tag/version mismatch: tag={release_version}, installed={installed_version}"
-              )
-          PYCODE
-          deactivate
-          python -m venv .optional-venv
-          . .optional-venv/bin/activate
-          python -m pip install --upgrade --require-hashes -r requirements/workflows/pip-bootstrap.txt
-          python -m pip install --require-hashes -r requirements/workflows/release-install-py313.txt
-          python -m pip install --require-hashes -r requirements/workflows/release-options-py313.txt
-          python -m pip install --no-deps --force-reinstall dist/*.whl
-          python -m pip check
-          python scripts/release/core_wheel_consumers.py --mode optional --cli "$(command -v invarlock)"
+        run: bash scripts/ci/smoke_release_wheel.sh dist/*.whl
       - name: Resolve and qualify the optional judge SDK extra
         run: PYTHON=python bash scripts/inspect_judge_sdk_gate.sh
       - name: Create release install-surface venv
@@ -974,37 +941,7 @@ jobs:
         env:
           INVARLOCK_LIGHT_IMPORT: "1"
           INVARLOCK_RELEASE_TAG: ${{ needs.resolve_release_ref.outputs.release_tag }}
-        run: |
-          python -m venv .venv
-          . .venv/bin/activate
-          export PYTHONNOUSERSITE=1
-          export PYTHONSAFEPATH=1
-          unset PYTHONPATH
-          python -m pip install --upgrade --require-hashes -r requirements/workflows/pip-bootstrap.txt
-          python -m pip install --require-hashes -r requirements/workflows/release-install-py313.txt
-          python -m pip install --no-deps --force-reinstall wheelhouse/invarlock-*.whl
-          python -m pip check
-          python scripts/release/core_wheel_consumers.py --cli "$(command -v invarlock)"
-          python - <<'PYCODE'
-          import os
-          from importlib.metadata import version
-
-          installed_version = version("invarlock")
-          release_version = os.environ["INVARLOCK_RELEASE_TAG"].removeprefix("v")
-          if installed_version != release_version:
-              raise SystemExit(
-                  f"release tag/version mismatch: tag={release_version}, installed={installed_version}"
-              )
-          PYCODE
-          deactivate
-          python -m venv .optional-venv
-          . .optional-venv/bin/activate
-          python -m pip install --upgrade --require-hashes -r requirements/workflows/pip-bootstrap.txt
-          python -m pip install --require-hashes -r requirements/workflows/release-install-py313.txt
-          python -m pip install --require-hashes -r requirements/workflows/release-options-py313.txt
-          python -m pip install --no-deps --force-reinstall wheelhouse/invarlock-*.whl
-          python -m pip check
-          python scripts/release/core_wheel_consumers.py --mode optional --cli "$(command -v invarlock)"
+        run: bash scripts/ci/smoke_release_wheel.sh wheelhouse/invarlock-*.whl
 
   publish_documentation:
     name: Publish tagged documentation

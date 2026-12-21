@@ -167,8 +167,10 @@ Provider tests should cover:
 ## Tests and quality
 
 Use pytest for behavior and adversarial tests, Ruff for lint and formatting,
-mypy for the typed public surface, MkDocs plus markdownlint/cspell for docs, and
-actionlint for workflows. Avoid repository-specific meta-frameworks when an
+mypy for the Python package, MkDocs plus markdownlint/cspell for docs, and
+actionlint for workflows. Annotate function parameters and return types
+throughout `src/invarlock`, including private helpers. Run `make typecheck` to
+check the package. Avoid repository-specific meta-frameworks when an
 established tool expresses the same check.
 
 Useful targets:
@@ -182,6 +184,13 @@ make workflow-lint
 make coverage-enforce
 make dist-check
 ```
+
+To compare local changes, run
+`python scripts/checks/benchmarks.py help version constant varied judge`
+on Linux or macOS. The command measures CLI startup, two large comparisons
+and the judge policy tests in fresh processes. Compare repeated runs on the
+same host and interpreter. Check that every case passed before using the
+reported wall time and peak memory.
 
 Choose additional gates from the change, rather than treating `verify-fast`
 as the complete pull-request check:

@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import base64
 import copy
+import errno
 import json
 import socket
 import sys
-import threading
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
@@ -20,10 +21,34 @@ from tests.evaluation_records._support_http import (
     capability_file,
     captured,
     observation,
+    running_gateway,
     setup,
 )
+from tests.evaluation_records._support_loopback import LoopbackServer
 from tests.evaluation_records._support_recipient import COMMON, HERE
 from tests.evaluation_records._support_recipient import LIVE as RECIPIENT
+
+
+def test_capture_reserves_both_declared_endpoints_before_server_setup(
+    tmp_path, monkeypatch
+):
+    make_server = HTTP.make_server
+
+    def check_listeners(protocol, role, *args, **kwargs):
+        if role == "baseline":
+            endpoints = {
+                HTTP.endpoint(service["endpoint"])
+                for service in protocol["http_services"].values()
+            }
+            assert len(endpoints) == 2
+            for endpoint in endpoints:
+                with socket.socket() as competitor, pytest.raises(OSError) as error:
+                    competitor.bind(endpoint)
+                assert error.value.errno == errno.EADDRINUSE
+        return make_server(protocol, role, *args, **kwargs)
+
+    monkeypatch.setattr(HTTP, "make_server", check_listeners)
+    captured(tmp_path, monkeypatch)
 
 
 @pytest.mark.parametrize("evaluator", sorted(HTTP.PRIORITY))
@@ -256,11 +281,8 @@ def test_derived_binding_cannot_be_injected_by_sdk():
         HTTP.bind_native({"metadata": {"invarlock_http_binding": {}}}, {})
 
 
-def test_gateway_rejects_prompt_changes_and_duplicate_tasks_before_worker(
-    tmp_path, monkeypatch
-):
-    from invarlock.security import temporarily_allow_network
-
+@contextmanager
+def _gateway(tmp_path, monkeypatch):
     protocol, original = setup(tmp_path)
     calls = []
 
@@ -269,18 +291,26 @@ def test_gateway_rejects_prompt_changes_and_duplicate_tasks_before_worker(
         return COMMON.encoded(observation(protocol, original, "baseline", request))
 
     monkeypatch.setattr(COMMON.TaskClient, "exchange", exchange)
-    server, clients = HTTP.make_server(
-        protocol, "baseline", "unused", tmp_path / "server", capability=CAPABILITY
-    )
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    request = {
-        "evaluator": "inspect-ai",
-        "case_id": "0",
-        "protocol_digest": COMMON.digest({**protocol, "role": "baseline"}),
-    }
-    original_body = HTTP.body(protocol, "baseline", request)
-    try:
+    with LoopbackServer() as listener:
+        protocol["http_services"]["baseline"]["endpoint"] = listener.endpoint
+        request = {
+            "evaluator": "inspect-ai",
+            "case_id": "0",
+            "protocol_digest": COMMON.digest({**protocol, "role": "baseline"}),
+        }
+        with running_gateway(listener, protocol, "baseline", tmp_path / "server") as (
+            server,
+            clients,
+        ):
+            yield server, clients, calls, HTTP.body(protocol, "baseline", request)
+
+
+def test_gateway_rejects_prompt_changes_and_duplicate_tasks_before_worker(
+    tmp_path, monkeypatch
+):
+    from invarlock.security import temporarily_allow_network
+
+    with _gateway(tmp_path, monkeypatch) as (server, clients, calls, original_body):
         for fault in (
             "input",
             "reference",
@@ -312,35 +342,13 @@ def test_gateway_rejects_prompt_changes_and_duplicate_tasks_before_worker(
             finally:
                 connection.close()
         assert len(calls) == 1 and len(clients["inspect-ai"].results) == 1
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
 
 
 def test_gateway_requires_private_capability_before_worker(tmp_path, monkeypatch):
     from invarlock.security import temporarily_allow_network
 
-    protocol, original = setup(tmp_path)
-    calls = []
-
-    def exchange(self, request):
-        calls.append(request)
-        return COMMON.encoded(observation(protocol, original, "baseline", request))
-
-    monkeypatch.setattr(COMMON.TaskClient, "exchange", exchange)
-    server, clients = HTTP.make_server(
-        protocol, "baseline", "unused", tmp_path / "server", capability=CAPABILITY
-    )
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    request = {
-        "evaluator": "inspect-ai",
-        "case_id": "0",
-        "protocol_digest": COMMON.digest({**protocol, "role": "baseline"}),
-    }
-    body = COMMON.encoded(HTTP.body(protocol, "baseline", request))
-    try:
+    with _gateway(tmp_path, monkeypatch) as (server, clients, calls, original_body):
+        body = COMMON.encoded(original_body)
         for authorization, expected in (
             (None, 403),
             ("Bearer " + "b" * HTTP.CAPABILITY_HEX_LENGTH, 403),
@@ -361,10 +369,6 @@ def test_gateway_requires_private_capability_before_worker(tmp_path, monkeypatch
                 connection.close()
             assert len(calls) == (1 if expected == 200 else 0)
         assert len(clients["inspect-ai"].results) == 1
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
 
 
 def test_http_capture_keeps_capability_out_of_retained_records(tmp_path, monkeypatch):
@@ -590,9 +594,14 @@ def test_absolute_deployment_deadline_interrupts_partial_http_body(tmp_path):
     protocol, _ = setup(tmp_path)
     protocol["limits"]["max_seconds"] = 1
     source, output = tmp_path / "protocol.json", tmp_path / "server"
-    COMMON.write(source, protocol)
-    process = subprocess.Popen(
-        [
+    # This test launches the unmodified script, which must bind its own socket.
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        protocol["http_services"]["baseline"]["endpoint"] = (
+            f"http://127.0.0.1:{probe.getsockname()[1]}/v1/tasks"
+        )
+        COMMON.write(source, protocol)
+        command = [
             sys.executable,
             str(HERE / "http_service.py"),
             "--protocol",
@@ -607,7 +616,9 @@ def test_absolute_deployment_deadline_interrupts_partial_http_body(tmp_path):
             str(output),
             "--capability-file",
             str(capability_file(tmp_path / "capability")),
-        ],
+        ]
+    process = subprocess.Popen(
+        command,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
