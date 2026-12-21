@@ -137,13 +137,15 @@ def test_coverage_checks_untracked_runtime_files_without_requiring_staging(
     ]
 
 
-def test_batch_semantics_selects_the_compatible_evidently_environment(
-    tmp_path, monkeypatch
+@pytest.mark.parametrize("kind", ["inspect", "batch", "scalar"])
+def test_semantics_checks_use_the_current_qualification_environments(
+    kind, tmp_path, monkeypatch
 ):
     import os
-    import shlex
 
     root = Path(__file__).resolve().parents[2]
+    example = root / "examples/evaluator-qualification"
+    maintained = example / "maintained"
     launcher = tmp_path / "uv"
     launcher.write_text(
         f"#!{sys.executable}\nimport json, sys\nprint(json.dumps(sys.argv[1:]))\n"
@@ -151,7 +153,7 @@ def test_batch_semantics_selects_the_compatible_evidently_environment(
     launcher.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
     result = subprocess.run(
-        ["make", "--silent", "evaluator-batch-semantics", "PYTHON=true"],
+        ["make", "--silent", f"evaluator-{kind}-semantics", "PYTHON=true"],
         cwd=root,
         check=True,
         capture_output=True,
@@ -160,23 +162,33 @@ def test_batch_semantics_selects_the_compatible_evidently_environment(
     calls = [
         json.loads(line) for line in result.stdout.splitlines() if line.startswith("[")
     ]
-    by_provider = {args[args.index("--provider") + 1]: args for args in calls}
-    assert set(by_provider) == {
-        "evidently",
-        "langfuse",
-        "azure-ai-evaluation",
-        "pydantic-evals",
+    if kind == "inspect":
+        definitions = [json.loads((maintained / "inspect-profile.json").read_bytes())]
+    else:
+        definitions = json.loads((maintained / f"{kind}-profiles.json").read_bytes())[
+            "profiles"
+        ]
+    expected = {
+        item["historical_profile"]: example / item["lock"]
+        for item in definitions
+        if item["upstream"]["ecosystem"] == "pypi"
     }
-    for provider, args in by_provider.items():
-        lock = root / args[args.index("--with-requirements") + 1]
-        if provider == "evidently":
-            constraints = [shlex.split(line) for line in lock.read_text().splitlines()]
-            assert ["pandas==3.0.6"] in constraints
-            include = next(fields[1] for fields in constraints if fields[:1] == ["-r"])
-            assert (
-                lock.parent / include
-            ).resolve() == root / "examples/evaluator-qualification/locks/evidently.txt"
-        else:
-            assert (
-                lock == root / f"examples/evaluator-qualification/locks/{provider}.txt"
-            )
+    observed = {}
+    for args in calls:
+        provider = (
+            "inspect-ai" if kind == "inspect" else args[args.index("--provider") + 1]
+        )
+        assert provider not in observed
+        assert "--isolated" in args
+        observed[provider] = root / args[args.index("--with-requirements") + 1]
+    assert observed == expected
+    for name, pin in {
+        "inspect-ai": "agent-client-protocol==0.12.1",
+        "evidently": "pandas==3.0.6",
+    }.items():
+        if name in observed:
+            original = example / "locks" / f"{name}.txt"
+            assert observed[name].read_text().splitlines() == [
+                original.read_text().strip(),
+                pin,
+            ]

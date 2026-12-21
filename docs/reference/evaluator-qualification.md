@@ -216,10 +216,11 @@ candidate package installation cannot reuse this profile identity. The runner
 also freezes its inputs before scoring and publication.
 
 Run the pinned 28-case differential corpus and a fresh qualification of the
-retained 102 model outputs.
+retained 102 model outputs. The maintained Inspect environment pins
+`agent-client-protocol==0.12.1` because this release imports `acp.helpers`.
 
 ```bash
-uv run --no-project --with-requirements examples/evaluator-qualification/locks/inspect-ai.txt python examples/evaluator-qualification/maintained/inspect_differential.py --output /tmp/inspect-boundaries.json
+uv run --isolated --no-project --with-requirements examples/evaluator-qualification/maintained/locks/inspect-ai.txt python examples/evaluator-qualification/maintained/inspect_differential.py --output /tmp/inspect-boundaries.json
 PYTHONPATH=src python examples/evaluator-qualification/maintained/qualify_inspect.py --output /tmp/inspect-literal-qualification
 ```
 
@@ -278,11 +279,12 @@ final newline. Output or reference text containing template opening delimiters,
 and internal whitespace remain supported. Multiple targets and non-string
 outputs are outside all five profiles.
 
-For example, run the pinned Evidently boundary audit and separately qualify
-the retained model outputs.
+Run the Evidently boundary audit and separately qualify the retained model
+outputs. Both use the maintained environment with pandas 3.0.6, which
+provides the dtype helper this version of Evidently imports.
 
 ```bash
-uv run --no-project --with-requirements examples/evaluator-qualification/locks/evidently.txt python examples/evaluator-qualification/maintained/batch_differential.py --provider evidently --output /tmp/evidently-boundaries.json
+uv run --isolated --no-project --with-requirements examples/evaluator-qualification/maintained/locks/evidently.txt python examples/evaluator-qualification/maintained/batch_differential.py --provider evidently --output /tmp/evidently-boundaries.json
 PYTHONPATH=src python examples/evaluator-qualification/maintained/qualify_batch.py --provider evidently --output /tmp/evidently-batch-qualification
 ```
 
@@ -355,7 +357,7 @@ new outputs or the retained 102-record corpus.
 repo_root="$PWD"
 audit_dir="$(mktemp -d)"
 cd "$audit_dir"
-uv run --no-project --python python3.12 --with-requirements "$repo_root/examples/evaluator-qualification/locks/lm-evaluation-harness.txt" python "$repo_root/examples/evaluator-qualification/maintained/scalar_differential.py" --provider lm-evaluation-harness --output "$audit_dir/observation.json"
+uv run --isolated --no-project --python python3.12 --with-requirements "$repo_root/examples/evaluator-qualification/locks/lm-evaluation-harness.txt" python "$repo_root/examples/evaluator-qualification/maintained/scalar_differential.py" --provider lm-evaluation-harness --output "$audit_dir/observation.json"
 cd "$repo_root"
 PYTHONPATH=src python examples/evaluator-qualification/maintained/qualify_scalar.py --provider lm-evaluation-harness --output /tmp/lm-literal-qualification
 ```

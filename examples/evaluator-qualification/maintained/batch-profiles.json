@@ -48,7 +48,7 @@
         "version": "0.7.21"
       },
       "project_url": "https://github.com/evidentlyai/evidently",
-      "lock": "locks/evidently.txt",
+      "lock": "maintained/locks/evidently.txt",
       "runner": "maintained/batch_runner.py",
       "runner_assets": [
         "maintained/batch_native.py",
