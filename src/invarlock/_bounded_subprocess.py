@@ -67,6 +67,46 @@ def _read_output(selector: selectors.BaseSelector, stream: BinaryIO) -> bytes | 
     return chunk
 
 
+def _register_pipes(
+    selector: selectors.BaseSelector,
+    process: subprocess.Popen[bytes],
+    input_bytes: bytes,
+) -> None:
+    """Configure the nonblocking pipes after checking the required endpoints."""
+    assert process.stdout is not None
+    assert process.stderr is not None
+    if not input_bytes and process.stdin is not None:
+        process.stdin.close()
+    streams = tuple(
+        stream
+        for stream in (process.stdin, process.stdout, process.stderr)
+        if stream is not None and not stream.closed
+    )
+    for stream in streams:
+        os.set_blocking(stream.fileno(), False)
+    if input_bytes:
+        assert process.stdin is not None
+        selector.register(process.stdin, selectors.EVENT_WRITE, "stdin")
+    selector.register(process.stdout, selectors.EVENT_READ, "stdout")
+    selector.register(process.stderr, selectors.EVENT_READ, "stderr")
+
+
+def _close_pipes(
+    selector: selectors.BaseSelector | None,
+    process: subprocess.Popen[bytes],
+    terminate: Callable[[subprocess.Popen[bytes]], None] | None,
+) -> None:
+    """Attempt every close, even if termination or another close fails."""
+    with ExitStack() as cleanup:
+        for final_stream in (process.stderr, process.stdout, process.stdin):
+            if final_stream is not None and not final_stream.closed:
+                cleanup.callback(final_stream.close)
+        if selector is not None:
+            cleanup.callback(selector.close)
+        if terminate is not None:
+            terminate(process)
+
+
 def communicate_bounded(
     process: subprocess.Popen[bytes],
     *,
@@ -99,20 +139,7 @@ def communicate_bounded(
         stdout_size = 0
         stderr = bytearray()
         input_offset = 0
-        if not input_bytes and process.stdin is not None:
-            process.stdin.close()
-        streams = tuple(
-            stream
-            for stream in (process.stdin, process.stdout, process.stderr)
-            if stream is not None and not stream.closed
-        )
-        for stream in streams:
-            os.set_blocking(stream.fileno(), False)
-        if input_bytes:
-            assert process.stdin is not None
-            selector.register(process.stdin, selectors.EVENT_WRITE, "stdin")
-        selector.register(process.stdout, selectors.EVENT_READ, "stdout")
-        selector.register(process.stderr, selectors.EVENT_READ, "stderr")
+        _register_pipes(selector, process, input_bytes)
         deadline = time.monotonic() + timeout_seconds
 
         while selector.get_map():
@@ -155,11 +182,6 @@ def communicate_bounded(
         failed = False
         return status, bytes(stdout), bytes(stderr)
     finally:
-        with ExitStack() as cleanup:
-            for final_stream in (process.stderr, process.stdout, process.stdin):
-                if final_stream is not None and not final_stream.closed:
-                    cleanup.callback(final_stream.close)
-            if selector is not None:
-                cleanup.callback(selector.close)
-            if failed or terminate_after:
-                terminate(process)
+        _close_pipes(
+            selector, process, terminate if failed or terminate_after else None
+        )
