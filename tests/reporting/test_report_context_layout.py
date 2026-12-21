@@ -73,6 +73,24 @@ def test_untrusted_context_is_escaped_in_both_formats():
     assert "[click](https://example.org)" not in render_markdown(view)
 
 
+@pytest.mark.parametrize("target", ["../brief.html", "https://example.org/brief.html"])
+def test_handoff_links_must_stay_in_the_local_package(target):
+    view = ReportView(
+        "Comparison",
+        "Captured",
+        "pass",
+        "Result",
+        (),
+        (),
+        handoff_links=(("Review", "review.html"), ("Brief", target)),
+    )
+    for render in (render_html, render_markdown):
+        with pytest.raises(
+            ValueError, match="handoff links must name local package files"
+        ):
+            render(view)
+
+
 @pytest.mark.parametrize("control", ["\x1b[2J\x1b[H", "\x9b2J", "\x00", "\x07", "\r"])
 def test_context_cannot_emit_terminal_controls(control):
     from io import StringIO
