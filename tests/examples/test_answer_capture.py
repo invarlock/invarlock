@@ -165,6 +165,83 @@ def test_ambiguous_attempt_blocks_resume_without_retry(tmp_path, inputs):
     assert not adapter.calls
 
 
+@pytest.mark.parametrize("cancel_side", ["baseline", "subject"])
+def test_cancelled_adapter_leaves_no_partial_runs(tmp_path, inputs, cancel_side):
+    inputs["config"]["limits"]["concurrency"] = 1
+
+    class Cancelled(Adapter):
+        async def generate(self, request):
+            if request["side"] == cancel_side:
+                raise asyncio.CancelledError
+            return await super().generate(request)
+
+    with pytest.raises(ValueError, match="unresolved"):
+        run(tmp_path, inputs, Cancelled())
+    directory = tmp_path / "capture"
+    assert not list(directory.glob("*_run.json"))
+    assert len(list(directory.glob("*.attempt.json"))) == (
+        1 if cancel_side == "baseline" else 3
+    )
+    adapter = Adapter()
+    with pytest.raises(ValueError, match="ambiguous"):
+        run(tmp_path, inputs, adapter)
+    assert not adapter.calls
+
+
+def test_capture_only_schedules_available_capacity(tmp_path, inputs, monkeypatch):
+    tasks = []
+    create = asyncio.TaskGroup.create_task
+    limit = inputs["config"]["limits"]["concurrency"]
+
+    def track(self, coroutine, **kwargs):
+        task = create(self, coroutine, **kwargs)
+        tasks.append(task)
+        assert sum(not item.done() for item in tasks) <= limit
+        return task
+
+    monkeypatch.setattr(asyncio.TaskGroup, "create_task", track)
+    adapter = Adapter()
+    initial = run(tmp_path, inputs, adapter)
+    assert len(tasks) == len(adapter.calls) == 4
+    assert adapter.peak == limit
+    assert run(tmp_path, inputs, adapter) == initial
+    assert len(tasks) == len(adapter.calls) == 4
+
+
+def test_failure_stops_queued_calls_and_preserves_in_flight_completion(
+    tmp_path, inputs
+):
+    both_started = asyncio.Event()
+
+    class Failed(Adapter):
+        async def generate(self, request):
+            self.calls.append(request)
+            if len(self.calls) == 1:
+                await both_started.wait()
+                raise RuntimeError("connection lost after dispatch")
+            both_started.set()
+            try:
+                await asyncio.sleep(3)
+            except asyncio.CancelledError:
+                # The sibling completed as the task group was stopping.
+                return {"output": "retained", "input_tokens": 2, "output_tokens": 3}
+
+    failed = Failed()
+    with pytest.raises(ExceptionGroup) as caught:
+        run(tmp_path, inputs, failed)
+    assert isinstance(caught.value.exceptions[0], RuntimeError)
+    assert len(failed.calls) == 2
+    directory = tmp_path / "capture"
+    assert len(list(directory.glob("*.attempt.json"))) == 2
+    assert not (directory / "000000.result.json").exists()
+    assert (directory / "000001.result.json").exists()
+    assert not list(directory.glob("*_run.json"))
+    adapter = Adapter()
+    with pytest.raises(ValueError, match="ambiguous"):
+        run(tmp_path, inputs, adapter)
+    assert not adapter.calls
+
+
 def test_partial_completed_results_resume_only_unattempted_jobs(tmp_path, inputs):
     directory = tmp_path / "capture"
     directory.mkdir()
