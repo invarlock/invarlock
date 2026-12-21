@@ -81,9 +81,11 @@ Workflow YAML is linted with `make workflow-lint`.
   import routes without model or service calls. Its jobs run for capture and
   recipe changes and for shared scorer, report, contract or recipient-dependency
   changes that can affect these journeys, or by explicit dispatch.
-- The Python 3.12 and 3.13 parity jobs in [CI](workflows/ci.yml) check all 114
+- The Python 3.12 and 3.13 parity jobs in [CI](workflows/ci.yml) check 114
   combinations of evaluator, scorer and import route against installed wheels.
-  Each interpreter uses four disjoint groups with fresh recipients. The gate
+  Six additional cases use supplied Langfuse fixtures to check that the recipient
+  preserves the original files. Each interpreter runs four disjoint groups of
+  30 cases with a fresh recipient for each group. The gate
   matches each group's JUnit output against the expected cases and rejects
   skips, duplicates and missing results. Full verification and release
   validation run the entire grid and replay the retained campaigns.
