@@ -178,21 +178,24 @@ def assess(directory, *, baseline, subject, policy, signer, verifier):
     }
 
 
-def rehearse(output):
+def _start_rehearsal(output):
     output = Path(output).absolute()
     output.mkdir(parents=True, exist_ok=False)
     keys = output / "keys"
     keys.mkdir(mode=0o700)
     signer, verifier = keypair(keys, "evidence-signer"), keypair(keys, "verifier")
-    baseline = captured_run("approved-frozen-baseline", 20, "yes")
-    policy = example_policy()
+    return output, {
+        "baseline": captured_run("approved-frozen-baseline", 20, "yes"),
+        "policy": example_policy(),
+        "signer": signer,
+        "verifier": verifier,
+    }
+
+
+def rehearse(output):
+    output, inputs = _start_rehearsal(output)
     first = assess(
-        output / "a",
-        baseline=baseline,
-        subject=captured_run("assessment-a", 21, "yes"),
-        policy=policy,
-        signer=signer,
-        verifier=verifier,
+        output / "a", subject=captured_run("assessment-a", 21, "yes"), **inputs
     )
     historical = snapshot(output / "a")
     trigger = {
@@ -202,12 +205,7 @@ def rehearse(output):
     }
     write(output / "trigger.json", trigger)
     later = assess(
-        output / "b",
-        baseline=baseline,
-        subject=captured_run("assessment-b", 23, "no"),
-        policy=policy,
-        signer=signer,
-        verifier=verifier,
+        output / "b", subject=captured_run("assessment-b", 23, "no"), **inputs
     )
     if snapshot(output / "a") != historical:
         raise ValueError("historical assessment changed")
@@ -218,7 +216,7 @@ def rehearse(output):
         "trigger": trigger,
         "assessments": {"a": first, "b": later},
         "historical_files_sha256": historical,
-        "verifier_fingerprint": verifier[1],
+        "verifier_fingerprint": inputs["verifier"][1],
         "relationship": "B reassesses later observations; A is not corrected or rewritten.",
     }
     write(output / "scenario.json", result)
@@ -274,24 +272,13 @@ def correction_impact(graph, corrected):
 
 def rehearse_correction(output):
     """Correct a synthetic source-mapping error for the same observed window."""
-    output = Path(output).absolute()
-    output.mkdir(parents=True, exist_ok=False)
-    keys = output / "keys"
-    keys.mkdir(mode=0o700)
-    signer, verifier = keypair(keys, "evidence-signer"), keypair(keys, "verifier")
-    baseline = captured_run("approved-frozen-baseline", 20, "yes")
-    policy = example_policy()
+    output, inputs = _start_rehearsal(output)
     # The retained source says no. A deliberately erroneous first import says
     # yes; signatures cannot establish that an importer copied the source well.
     source = [{"id": f"case-{i}", "output": "no"} for i in range(32)]
     write(output / "source-export.json", source)
     first = assess(
-        output / "a",
-        baseline=baseline,
-        subject=captured_run("erroneous-import", 21, "yes"),
-        policy=policy,
-        signer=signer,
-        verifier=verifier,
+        output / "a", subject=captured_run("erroneous-import", 21, "yes"), **inputs
     )
     historical = snapshot(output / "a")
     corrected_subject = captured_run("corrected-import", 21, "no")
@@ -299,14 +286,7 @@ def rehearse_correction(output):
         (r["id"], r["output"]) for r in source
     ]:
         raise ValueError("replacement does not match retained source")
-    replacement = assess(
-        output / "replacement",
-        baseline=baseline,
-        subject=corrected_subject,
-        policy=policy,
-        signer=signer,
-        verifier=verifier,
-    )
+    replacement = assess(output / "replacement", subject=corrected_subject, **inputs)
     if snapshot(output / "a") != historical:
         raise ValueError("historical assessment changed")
     if (first["decision"], replacement["decision"]) != ("pass", "regression"):
@@ -334,7 +314,7 @@ def rehearse_correction(output):
         "qualification": "synthetic_correction_fixture",
         "assessments": {"a": first, "replacement": replacement},
         "historical_files_sha256": historical,
-        "verifier_fingerprint": verifier[1],
+        "verifier_fingerprint": inputs["verifier"][1],
         "dependency_graph": graph,
         "correction": correction,
     }
