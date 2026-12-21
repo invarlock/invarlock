@@ -2,6 +2,7 @@
 
 import copy
 import json
+from operator import setitem
 
 import pytest
 
@@ -277,104 +278,112 @@ def test_raw_declarations_cannot_drift_even_with_reapproved_raw_hash(
         project(material)
 
 
+def _record_fault(name, match, mutate):
+    return pytest.param(
+        "raw-results", lambda raw: mutate(raw["records"][0]), match, id=name
+    )
+
+
+def _harness_fault(name, match, **changes):
+    return _record_fault(
+        name, match, lambda row: row["context"]["harness"].update(changes)
+    )
+
+
+def _likelihood_fault(name, match="typed likelihood", **changes):
+    return _record_fault(name, match, lambda row: row["likelihood"].update(changes))
+
+
+def _token_fault(name, match, field, value):
+    def mutate(tokens):
+        tokens[0][field] = value
+
+    return pytest.param("tokenizations", mutate, match, id=name)
+
+
 @pytest.mark.parametrize(
-    "fault",
+    "document,mutate,match",
     [
-        "missing",
-        "extra",
-        "order",
-        "input",
-        "reference",
-        "metadata",
-        "model",
-        "generated-output",
-        "logprob",
-        "positive-logprob",
-        "huge-logprob",
-        "greedy-bool",
-        "greedy-value",
-        "token-count",
-        "byte-count",
-        "config",
-        "tokenizer",
-        "index-bool",
-        "input-bytes",
-        "token-row-drift",
-        "decode-context",
-        "decode-joined",
-        "decode-continuation",
-        "token-prefix",
-        "truncation",
-        "token-bool",
+        pytest.param(
+            "raw-results",
+            lambda raw: raw["records"].pop(),
+            "missing or extra",
+            id="missing",
+        ),
+        pytest.param(
+            "raw-results",
+            lambda raw: raw["records"].append(copy.deepcopy(raw["records"][0])),
+            "missing or extra",
+            id="extra",
+        ),
+        pytest.param(
+            "raw-results",
+            lambda raw: raw["records"].reverse(),
+            "record order",
+            id="order",
+        ),
+        _record_fault(
+            "input",
+            "record order",
+            lambda row: row.update(input=row["input"] + "other"),
+        ),
+        _record_fault(
+            "reference",
+            "record order",
+            lambda row: row.update(expected=row["expected"] + "other"),
+        ),
+        _record_fault(
+            "metadata",
+            "record order",
+            lambda row: row["metadata"].update(source_id="other"),
+        ),
+        _record_fault(
+            "model",
+            "record model context",
+            lambda row: row["context"].update(model_id="other"),
+        ),
+        _record_fault(
+            "generated-output",
+            "generated answer",
+            lambda row: row.update(output="answer"),
+        ),
+        _likelihood_fault("logprob", logprob_sum=-3),
+        _record_fault(
+            "positive-logprob",
+            "invalid native",
+            lambda row: setitem(row["context"]["harness"]["result"], 0, 1),
+        ),
+        _record_fault(
+            "huge-logprob",
+            "invalid native",
+            lambda row: setitem(row["context"]["harness"]["result"], 0, -(10**400)),
+        ),
+        _harness_fault("greedy-bool", "invalid native", is_greedy=1),
+        _harness_fault("greedy-value", "invalid native", is_greedy=False),
+        _likelihood_fault("token-count", token_count=2),
+        _likelihood_fault("byte-count", "utf8_byte_count", utf8_byte_count=2),
+        _likelihood_fault("config", configuration_digest="sha256:" + "f" * 64),
+        _likelihood_fault("tokenizer", tokenizer_digest="sha256:" + "f" * 64),
+        _harness_fault("index-bool", "request index", request_index=False),
+        _harness_fault("input-bytes", "context byte count", input_utf8_byte_count=1),
+        _harness_fault(
+            "token-row-drift", "retained tokenization", joined_token_ids=[3, 4]
+        ),
+        _token_fault("decode-context", "round trip", "decoded_context", "changed"),
+        _token_fault("decode-joined", "round trip", "decoded_joined", "changed"),
+        _token_fault(
+            "decode-continuation", "round trip", "decoded_continuation", "changed"
+        ),
+        _token_fault("token-prefix", "token boundary", "joined_token_ids", [7]),
+        _token_fault("truncation", "token sequence", "joined_token_ids", [1] * 514),
+        _token_fault("token-bool", "token sequence", "context_token_ids", [True]),
     ],
 )
-def test_record_likelihood_and_contextual_token_boundaries_fail_closed(material, fault):
-    def mutate(raw):
-        rows = raw["records"]
-        row = rows[0]
-        harness = row["context"]["harness"]
-        if fault == "missing":
-            rows.pop()
-        elif fault == "extra":
-            rows.append(copy.deepcopy(row))
-        elif fault == "order":
-            rows.reverse()
-        elif fault == "input":
-            row["input"] += "other"
-        elif fault == "reference":
-            row["expected"] += "other"
-        elif fault == "metadata":
-            row["metadata"]["source_id"] = "other"
-        elif fault == "model":
-            row["context"]["model_id"] = "other"
-        elif fault == "generated-output":
-            row["output"] = "answer"
-        elif fault == "logprob":
-            row["likelihood"]["logprob_sum"] = -3
-        elif fault == "positive-logprob":
-            harness["result"][0] = 1
-        elif fault == "huge-logprob":
-            harness["result"][0] = -(10**400)
-        elif fault == "greedy-bool":
-            harness["is_greedy"] = 1
-        elif fault == "greedy-value":
-            harness["is_greedy"] = False
-        elif fault == "token-count":
-            row["likelihood"]["token_count"] = 2
-        elif fault == "byte-count":
-            row["likelihood"]["utf8_byte_count"] = 2
-        elif fault == "config":
-            row["likelihood"]["configuration_digest"] = "sha256:" + "f" * 64
-        elif fault == "tokenizer":
-            row["likelihood"]["tokenizer_digest"] = "sha256:" + "f" * 64
-        elif fault == "index-bool":
-            harness["request_index"] = False
-        elif fault == "input-bytes":
-            harness["input_utf8_byte_count"] = 1
-        else:
-            harness["joined_token_ids"] = [3, 4]
-
-    if fault.startswith("decode-") or fault in {
-        "token-prefix",
-        "truncation",
-        "token-bool",
-    }:
-
-        def tokens_change(tokens):
-            first = tokens[0]
-            if fault.startswith("decode-"):
-                first["decoded_" + fault.split("-")[1]] = "changed"
-            elif fault == "token-prefix":
-                first["joined_token_ids"] = [7]
-            elif fault == "truncation":
-                first["joined_token_ids"] = [1] * 514
-            else:
-                first["context_token_ids"] = [True]
-
-        change(material, "tokenizations", tokens_change)
-    else:
-        change(material, "raw-results", mutate)
-    with pytest.raises((ValueError, TypeError)):
+def test_record_likelihood_and_contextual_token_boundaries_fail_closed(
+    material, document, mutate, match
+):
+    change(material, document, mutate)
+    with pytest.raises((ValueError, TypeError), match=match):
         project(material)
     assert not material[2].exists()
 
