@@ -578,6 +578,96 @@ def _write_candidate_member(destination: Path, payload: bytes) -> None:
             os.close(descriptor)
 
 
+def _candidate_payloads(
+    members: list[zipfile.ZipInfo], *, package_archive_prefix: str, dist_info: str
+) -> Iterator[zipfile.ZipInfo]:
+    """Check each member before extraction, counting directories toward the limit."""
+    total_size = 0
+    for member in members:
+        if (
+            not _safe_wheel_member(member.filename)
+            or stat.S_ISLNK(member.external_attr >> 16)
+            or member.flag_bits & 0x1
+        ):
+            raise QualificationError(
+                "candidate_bootstrap",
+                "candidate wheel contains an unsafe member",
+            )
+        if member.file_size > _MAX_CANDIDATE_WHEEL_MEMBER_BYTES:
+            raise QualificationError(
+                "candidate_bootstrap", "candidate wheel member is too large"
+            )
+        total_size += member.file_size
+        if total_size > _MAX_CANDIDATE_WHEEL_BYTES:
+            raise QualificationError(
+                "candidate_bootstrap",
+                "candidate wheel expands beyond its limit",
+            )
+        if member.is_dir():
+            continue
+        if member.filename.endswith(".pth"):
+            raise QualificationError(
+                "candidate_bootstrap",
+                "candidate wheel contains an import hook",
+            )
+        if not (
+            member.filename.startswith(package_archive_prefix)
+            or member.filename.startswith(dist_info + "/")
+        ):
+            raise QualificationError(
+                "candidate_bootstrap",
+                "candidate wheel contains an unbound payload",
+            )
+        yield member
+
+
+def _extract_candidate_wheel(
+    archive: zipfile.ZipFile,
+    *,
+    archived: dict[str, bytes],
+    candidate_site: Path,
+) -> tuple[str, str]:
+    """Require the entire extracted package to match the authenticated source."""
+    members = archive.infolist()
+    if not members or len(members) > _MAX_CANDIDATE_WHEEL_MEMBERS:
+        raise QualificationError(
+            "candidate_bootstrap",
+            "candidate wheel member inventory is invalid",
+        )
+    names = [member.filename for member in members]
+    if len(names) != len(set(names)):
+        raise QualificationError(
+            "candidate_bootstrap",
+            "candidate wheel repeats an archive member",
+        )
+    distribution, version, dist_info = _wheel_distribution(archive)
+    source_prefix, package_prefix = _CANDIDATE_DISTRIBUTION_SOURCES[distribution]
+    expected_sources = {
+        relative.removeprefix(source_prefix + "/"): payload
+        for relative, payload in archived.items()
+        if relative.startswith(source_prefix + "/")
+    }
+    observed_sources: dict[str, bytes] = {}
+    package_archive_prefix = package_prefix + "/"
+    for member in _candidate_payloads(
+        members, package_archive_prefix=package_archive_prefix, dist_info=dist_info
+    ):
+        payload = archive.read(member)
+        if member.filename.startswith(package_archive_prefix):
+            relative = member.filename.removeprefix(package_archive_prefix)
+            observed_sources[relative] = payload
+        _write_candidate_member(
+            candidate_site.joinpath(*PurePosixPath(member.filename).parts),
+            payload,
+        )
+    if observed_sources != expected_sources:
+        raise QualificationError(
+            "candidate_bootstrap",
+            "candidate wheel sources do not match authenticated source",
+        )
+    return distribution, version
+
+
 def _capture_candidate_wheel(
     spec: CandidateWheelSpec,
     *,
@@ -616,78 +706,11 @@ def _capture_candidate_wheel(
                     "candidate_bootstrap", "candidate wheel is not a readable archive"
                 ) from exc
             with archive:
-                members = archive.infolist()
-                if not members or len(members) > _MAX_CANDIDATE_WHEEL_MEMBERS:
-                    raise QualificationError(
-                        "candidate_bootstrap",
-                        "candidate wheel member inventory is invalid",
-                    )
-                names = [member.filename for member in members]
-                if len(names) != len(set(names)):
-                    raise QualificationError(
-                        "candidate_bootstrap",
-                        "candidate wheel repeats an archive member",
-                    )
-                distribution, version, dist_info = _wheel_distribution(archive)
-                source_prefix, package_prefix = _CANDIDATE_DISTRIBUTION_SOURCES[
-                    distribution
-                ]
-                expected_sources = {
-                    relative.removeprefix(source_prefix + "/"): payload
-                    for relative, payload in archived.items()
-                    if relative.startswith(source_prefix + "/")
-                }
-                observed_sources: dict[str, bytes] = {}
-                package_archive_prefix = package_prefix + "/"
-                total_size = 0
-                for member in members:
-                    if (
-                        not _safe_wheel_member(member.filename)
-                        or stat.S_ISLNK(member.external_attr >> 16)
-                        or member.flag_bits & 0x1
-                    ):
-                        raise QualificationError(
-                            "candidate_bootstrap",
-                            "candidate wheel contains an unsafe member",
-                        )
-                    if member.file_size > _MAX_CANDIDATE_WHEEL_MEMBER_BYTES:
-                        raise QualificationError(
-                            "candidate_bootstrap", "candidate wheel member is too large"
-                        )
-                    total_size += member.file_size
-                    if total_size > _MAX_CANDIDATE_WHEEL_BYTES:
-                        raise QualificationError(
-                            "candidate_bootstrap",
-                            "candidate wheel expands beyond its limit",
-                        )
-                    if member.is_dir():
-                        continue
-                    if member.filename.endswith(".pth"):
-                        raise QualificationError(
-                            "candidate_bootstrap",
-                            "candidate wheel contains an import hook",
-                        )
-                    if not (
-                        member.filename.startswith(package_archive_prefix)
-                        or member.filename.startswith(dist_info + "/")
-                    ):
-                        raise QualificationError(
-                            "candidate_bootstrap",
-                            "candidate wheel contains an unbound payload",
-                        )
-                    payload = archive.read(member)
-                    if member.filename.startswith(package_archive_prefix):
-                        relative = member.filename.removeprefix(package_archive_prefix)
-                        observed_sources[relative] = payload
-                    _write_candidate_member(
-                        candidate_site.joinpath(*PurePosixPath(member.filename).parts),
-                        payload,
-                    )
-                if observed_sources != expected_sources:
-                    raise QualificationError(
-                        "candidate_bootstrap",
-                        "candidate wheel sources do not match authenticated source",
-                    )
+                distribution, version = _extract_candidate_wheel(
+                    archive,
+                    archived=archived,
+                    candidate_site=candidate_site,
+                )
         after = os.fstat(descriptor)
     except OSError as exc:
         raise QualificationError(
