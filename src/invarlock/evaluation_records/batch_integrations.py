@@ -603,15 +603,9 @@ def _openai(value: Any) -> list[dict[str, Any]]:
     ]
 
 
-def _trulens(value: Any) -> list[dict[str, Any]]:
-    report = _obj(value, "TruLens record export")
-    rows = _table(report.get("records"))
-    feedback_names = _json(report.get("feedback_columns", []))
-    _array(feedback_names, "TruLens feedback_columns", empty=True)
-    if any(not isinstance(name, str) or not name for name in feedback_names) or len(
-        set(feedback_names)
-    ) != len(feedback_names):
-        raise EvaluationRecordsError("TruLens feedback columns require unique names")
+def _supplied_feedback(
+    report: dict[str, Any], rows: list[dict[str, Any]]
+) -> dict[str, list[dict[str, Any]]]:
     external_feedback: dict[str, list[dict[str, Any]]] = {}
     if "feedback_results" in report:
         for raw in _array(
@@ -625,6 +619,47 @@ def _trulens(value: Any) -> list[dict[str, Any]]:
             raise EvaluationRecordsError(
                 "TruLens supplied feedback has unknown record IDs"
             )
+    return external_feedback
+
+
+def _trulens_feedback(row: dict[str, Any]) -> list[Any]:
+    results = row.get("feedback_results")
+    return _array(
+        results if results is not None else [], "TruLens feedback results", empty=True
+    )
+
+
+def _trulens_scores(row: dict[str, Any], feedback_names: list[str]) -> dict[str, float]:
+    scores = {}
+    for name in feedback_names:
+        if name not in row:
+            raise EvaluationRecordsError(f"TruLens feedback column missing: {name}")
+        if row[name] is not None:
+            scores[name] = _number(row[name], name)
+    for raw in _trulens_feedback(row):
+        feedback = _obj(raw, "TruLens feedback result")
+        if feedback.get("record_id", row.get("record_id")) != row.get("record_id"):
+            raise EvaluationRecordsError("TruLens feedback belongs to another record")
+        name = _id(feedback.get("name"))
+        if name in scores:
+            raise EvaluationRecordsError("TruLens duplicate feedback name")
+        if feedback.get("result") is not None:
+            scores[name] = _number(feedback["result"], name)
+        if feedback.get("error") is not None:
+            _error(feedback["error"])
+    return scores
+
+
+def _trulens(value: Any) -> list[dict[str, Any]]:
+    report = _obj(value, "TruLens record export")
+    rows = _table(report.get("records"))
+    feedback_names = _json(report.get("feedback_columns", []))
+    _array(feedback_names, "TruLens feedback_columns", empty=True)
+    if any(not isinstance(name, str) or not name for name in feedback_names) or len(
+        set(feedback_names)
+    ) != len(feedback_names):
+        raise EvaluationRecordsError("TruLens feedback columns require unique names")
+    external_feedback = _supplied_feedback(report, rows)
     records = []
     for row in rows:
         row = dict(row)
@@ -635,14 +670,8 @@ def _trulens(value: Any) -> list[dict[str, Any]]:
                 )
             row["metadata"] = row["meta"]
         if row.get("record_id") in external_feedback:
-            existing = row.get("feedback_results")
             row["feedback_results"] = (
-                _array(
-                    existing if existing is not None else [],
-                    "TruLens feedback results",
-                    empty=True,
-                )
-                + external_feedback[row["record_id"]]
+                _trulens_feedback(row) + external_feedback[row["record_id"]]
             )
         _alias(row, ("main_input", "input"), "TruLens input")
         _alias(row, ("main_output", "output"), "TruLens output")
@@ -653,30 +682,7 @@ def _trulens(value: Any) -> list[dict[str, Any]]:
         error = _alias(row, ("main_error", "error"), "TruLens error")
         if input_key not in row or (output_key not in row and error is None):
             raise EvaluationRecordsError("TruLens record lacks captured input/output")
-        scores = {}
-        for name in feedback_names:
-            if name not in row:
-                raise EvaluationRecordsError(f"TruLens feedback column missing: {name}")
-            if row[name] is not None:
-                scores[name] = _number(row[name], name)
-        feedbacks = _array(
-            row["feedback_results"] if row.get("feedback_results") is not None else [],
-            "TruLens feedback results",
-            empty=True,
-        )
-        for raw in feedbacks:
-            feedback = _obj(raw, "TruLens feedback result")
-            if feedback.get("record_id", row.get("record_id")) != row.get("record_id"):
-                raise EvaluationRecordsError(
-                    "TruLens feedback belongs to another record"
-                )
-            name = _id(feedback.get("name"))
-            if name in scores:
-                raise EvaluationRecordsError("TruLens duplicate feedback name")
-            if feedback.get("result") is not None:
-                scores[name] = _number(feedback["result"], name)
-            if feedback.get("error") is not None:
-                _error(feedback["error"])
+        scores = _trulens_scores(row, feedback_names)
         records.append(
             _record(
                 row,
