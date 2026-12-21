@@ -1196,9 +1196,16 @@ def test_launch_helpers_require_committed_source(
         launch._require_committed_checkout(tmp_path)
 
 
-def test_runtime_image_builds_from_authenticated_source(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _stub_runtime_build(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    image_prefix: str = "invarlock-example-runtime",
+    base_image: str | None = None,
+    runtime_image_id: str = "sha256:" + "d" * 64,
+    inspected_commit: str = "c" * 40,
+) -> tuple[Path, Path, list[list[str]]]:
+    """Keep the builder statement independent from the inspected image labels."""
     repository = tmp_path / "repo"
     repository.mkdir()
     build = tmp_path / "build"
@@ -1207,26 +1214,6 @@ def test_runtime_image_builds_from_authenticated_source(
     monkeypatch.setattr(launch, "_require_committed_checkout", lambda _repo: "c" * 40)
     monkeypatch.setattr(launch, "_git", lambda *args: "1234567890")
 
-    def write_statement(command: list[str]) -> None:
-        statement = Path(command[command.index("--statement") + 1])
-        statement.write_text(
-            json.dumps(
-                {
-                    "base_image": None,
-                    "build_arguments": {},
-                    "dockerfile": {"path": "runtime/Dockerfile", "sha256": ZERO_DIGEST},
-                    "format_version": "invarlock/runtime-image-build-v1",
-                    "image": "custom-example:" + "c" * 12,
-                    "ok": True,
-                    "platform": None,
-                    "runtime_image_id": "sha256:" + "d" * 64,
-                    "source_bundle_sha256": ZERO_DIGEST,
-                    "source_commit": "c" * 40,
-                }
-            ),
-            encoding="utf-8",
-        )
-
     def fake_run(
         command: list[str], *, cwd: Path, capture_output: bool = False
     ) -> subprocess.CompletedProcess[str]:
@@ -1234,15 +1221,45 @@ def test_runtime_image_builds_from_authenticated_source(
         if "qualification_source.py" in " ".join(command):
             output = json.dumps({"source_bundle_sha256": ZERO_DIGEST})
         elif "authenticated_runtime_build.py" in " ".join(command):
-            write_statement(command)
+            statement = Path(command[command.index("--statement") + 1])
+            statement.write_text(
+                json.dumps(
+                    {
+                        "base_image": base_image,
+                        "build_arguments": {},
+                        "dockerfile": {
+                            "path": "runtime/Dockerfile",
+                            "sha256": ZERO_DIGEST,
+                        },
+                        "format_version": "invarlock/runtime-image-build-v1",
+                        "image": f"{image_prefix}:" + "c" * 12,
+                        "ok": True,
+                        "platform": None,
+                        "runtime_image_id": runtime_image_id,
+                        "source_bundle_sha256": ZERO_DIGEST,
+                        "source_commit": "c" * 40,
+                    }
+                ),
+                encoding="utf-8",
+            )
             output = ""
         elif command[1:4] == ["image", "inspect", "--format"]:
-            output = "sha256:" + ("d" * 64) + "\t" + ("c" * 40) + "\t" + ZERO_DIGEST
+            assert command[-1] == runtime_image_id
+            output = f"{runtime_image_id}\t{inspected_commit}\t{ZERO_DIGEST}"
         else:
-            output = ""
+            pytest.fail(f"Unexpected runtime build command {command!r}")
         return subprocess.CompletedProcess(command, 0, stdout=output, stderr="")
 
     monkeypatch.setattr(launch, "_run", fake_run)
+    return repository, build, commands
+
+
+def test_runtime_image_builds_from_authenticated_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, build, commands = _stub_runtime_build(
+        tmp_path, monkeypatch, image_prefix="custom-example"
+    )
     image, digest = launch._runtime_image(
         repository=repository,
         build_root=build,
@@ -1271,53 +1288,9 @@ def test_runtime_image_builds_from_authenticated_source(
 def test_runtime_image_rejects_source_label_drift(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    repository = tmp_path / "repo"
-    repository.mkdir()
-    build = tmp_path / "build"
-    build.mkdir()
-    monkeypatch.setattr(launch, "_require_committed_checkout", lambda _repo: "c" * 40)
-    monkeypatch.setattr(launch, "_git", lambda *args: "1234567890")
-
-    def fake_run(
-        command: list[str], *, cwd: Path, capture_output: bool = False
-    ) -> subprocess.CompletedProcess[str]:
-        if "qualification_source.py" in " ".join(command):
-            return subprocess.CompletedProcess(
-                command,
-                0,
-                stdout=json.dumps({"source_bundle_sha256": ZERO_DIGEST}),
-                stderr="",
-            )
-        if "authenticated_runtime_build.py" in " ".join(command):
-            Path(command[command.index("--statement") + 1]).write_text(
-                json.dumps(
-                    {
-                        "base_image": None,
-                        "build_arguments": {},
-                        "dockerfile": {
-                            "path": "runtime/Dockerfile",
-                            "sha256": ZERO_DIGEST,
-                        },
-                        "format_version": "invarlock/runtime-image-build-v1",
-                        "image": "invarlock-example-runtime:" + "c" * 12,
-                        "ok": True,
-                        "platform": None,
-                        "runtime_image_id": "sha256:" + "d" * 64,
-                        "source_bundle_sha256": ZERO_DIGEST,
-                        "source_commit": "c" * 40,
-                    }
-                ),
-                encoding="utf-8",
-            )
-            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
-        return subprocess.CompletedProcess(
-            command,
-            0,
-            stdout="sha256:" + "d" * 64 + "\t" + "e" * 40 + "\t" + ZERO_DIGEST,
-            stderr="",
-        )
-
-    monkeypatch.setattr(launch, "_run", fake_run)
+    repository, build, _ = _stub_runtime_build(
+        tmp_path, monkeypatch, inspected_commit="e" * 40
+    )
     with pytest.raises(RuntimeError, match="not bound to the source"):
         launch._runtime_image(
             repository=repository,
@@ -1329,51 +1302,10 @@ def test_runtime_image_rejects_source_label_drift(
 def test_runtime_image_authenticates_a_layered_base(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    repository = tmp_path / "repo"
-    repository.mkdir()
-    build = tmp_path / "build"
-    build.mkdir()
-    commands: list[list[str]] = []
     base = "registry.example/runtime@sha256:" + ("a" * 64)
-    monkeypatch.setattr(launch, "_require_committed_checkout", lambda _repo: "c" * 40)
-    monkeypatch.setattr(launch, "_git", lambda *args: "1234567890")
-
-    def write_statement(command: list[str]) -> None:
-        statement = Path(command[command.index("--statement") + 1])
-        statement.write_text(
-            json.dumps(
-                {
-                    "base_image": base,
-                    "build_arguments": {},
-                    "dockerfile": {"path": "runtime/Dockerfile", "sha256": ZERO_DIGEST},
-                    "format_version": "invarlock/runtime-image-build-v1",
-                    "image": "invarlock-example-runtime:" + "c" * 12,
-                    "ok": True,
-                    "platform": None,
-                    "runtime_image_id": "sha256:" + "d" * 64,
-                    "source_bundle_sha256": ZERO_DIGEST,
-                    "source_commit": "c" * 40,
-                }
-            ),
-            encoding="utf-8",
-        )
-
-    def fake_run(
-        command: list[str], *, cwd: Path, capture_output: bool = False
-    ) -> subprocess.CompletedProcess[str]:
-        commands.append(command)
-        if "qualification_source.py" in " ".join(command):
-            output = json.dumps({"source_bundle_sha256": ZERO_DIGEST})
-        elif "authenticated_runtime_build.py" in " ".join(command):
-            write_statement(command)
-            output = ""
-        elif command[1:4] == ["image", "inspect", "--format"]:
-            output = "sha256:" + ("d" * 64) + "\t" + ("c" * 40) + "\t" + ZERO_DIGEST
-        else:
-            output = ""
-        return subprocess.CompletedProcess(command, 0, stdout=output, stderr="")
-
-    monkeypatch.setattr(launch, "_run", fake_run)
+    repository, build, commands = _stub_runtime_build(
+        tmp_path, monkeypatch, base_image=base
+    )
     launch._runtime_image(
         repository=repository,
         build_root=build,
@@ -1629,54 +1561,16 @@ def test_local_image_publication_rejects_invalid_input_digest(tmp_path: Path) ->
 def test_runtime_image_rejects_non_digest_engine_identity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    repository = tmp_path / "repo"
-    repository.mkdir()
-    build = tmp_path / "build"
-    build.mkdir()
-    monkeypatch.setattr(launch, "_require_committed_checkout", lambda _repo: "c" * 40)
-    monkeypatch.setattr(launch, "_git", lambda *args: "1234567890")
-
-    def invalid_inspect(
-        command: list[str], *, cwd: Path, capture_output: bool = False
-    ) -> subprocess.CompletedProcess[str]:
-        if "qualification_source.py" in " ".join(command):
-            output = json.dumps({"source_bundle_sha256": ZERO_DIGEST})
-        elif "authenticated_runtime_build.py" in " ".join(command):
-            statement = Path(command[command.index("--statement") + 1])
-            statement.write_text(
-                json.dumps(
-                    {
-                        "base_image": None,
-                        "build_arguments": {},
-                        "dockerfile": {
-                            "path": "runtime/Dockerfile",
-                            "sha256": ZERO_DIGEST,
-                        },
-                        "format_version": "invarlock/runtime-image-build-v1",
-                        "image": "invarlock-example-runtime:" + "c" * 12,
-                        "ok": True,
-                        "platform": None,
-                        "runtime_image_id": "not-a-digest",
-                        "source_bundle_sha256": ZERO_DIGEST,
-                        "source_commit": "c" * 40,
-                    }
-                ),
-                encoding="utf-8",
-            )
-            output = ""
-        elif command[1:4] == ["image", "inspect", "--format"]:
-            output = "not-a-digest"
-        else:
-            output = ""
-        return subprocess.CompletedProcess(command, 0, stdout=output, stderr="")
-
-    monkeypatch.setattr(launch, "_run", invalid_inspect)
+    repository, build, commands = _stub_runtime_build(
+        tmp_path, monkeypatch, runtime_image_id="not-a-digest"
+    )
     with pytest.raises(RuntimeError, match="runtime build statement does not bind"):
         launch._runtime_image(
             repository=repository,
             build_root=build,
             container_engine="docker",
         )
+    assert not any(command[1:3] == ["image", "inspect"] for command in commands)
 
 
 def test_launch_main_dispatches_prepare_and_full_runs(
