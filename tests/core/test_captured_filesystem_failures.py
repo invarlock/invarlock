@@ -663,19 +663,27 @@ def test_publication_child_open_failure_reacquires_directories_for_cleanup(
     destination = tmp_path / "evidence"
     original_open = os.open
     failed = False
+    recovered = []
 
     def fail_first_records_open(path, flags, *args, **kwargs):
         nonlocal failed
         if path == "records" and flags & os.O_DIRECTORY and not failed:
             failed = True
             raise OSError(errno.EIO, "injected child open failure")
-        return original_open(path, flags, *args, **kwargs)
+        descriptor = original_open(path, flags, *args, **kwargs)
+        if path == "records" and flags & os.O_DIRECTORY:
+            recovered.append(descriptor)
+        return descriptor
 
     monkeypatch.setattr(publication.os, "open", fail_first_records_open)
     with pytest.raises(publication.CapturedEvidenceError, match="could not publish"):
         publication.publish_captured_evidence(destination, **publication_args)
 
     assert failed
+    (retry,) = recovered
+    with pytest.raises(OSError) as closed:
+        os.fstat(retry)
+    assert closed.value.errno == errno.EBADF
     assert not destination.exists()
     assert not list(tmp_path.glob(".captured-evidence-*"))
 

@@ -5,9 +5,10 @@ from __future__ import annotations
 import hashlib
 import os
 import secrets
-from contextlib import ExitStack, suppress
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
@@ -48,23 +49,6 @@ def _own(opened: ExitStack, descriptor: int) -> int:
     return descriptor
 
 
-def _open_child(opened: ExitStack, stage: int, name: str) -> int:
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-    return _own(opened, os.open(name, flags, dir_fd=stage))
-
-
-def _create_child(opened: ExitStack, stage: int, name: str) -> int:
-    os.mkdir(name, mode=0o700, dir_fd=stage)
-    try:
-        return _open_child(opened, stage, name)
-    except OSError:
-        # A transient open failure can leave just this empty child unclaimed.
-        with suppress(OSError):
-            child = _open_child(opened, stage, name)
-            _remove_empty_bound_directory(stage, name, child)
-        raise
-
-
 class CapturedEvidenceError(ValueError):
     """Raised when captured evidence cannot be safely published."""
 
@@ -94,10 +78,50 @@ def _file_parent(stage: int, directories: dict[str, int], path: Path) -> int:
     return stage if path.parent == Path(".") else directories[str(path.parent)]
 
 
-def _cleanup_staging(
-    parent: int,
-    name: str,
-    stage: int,
+class _Stage(NamedTuple):
+    parent: int
+    name: str
+    descriptor: int
+
+    def bound(self) -> bool:
+        """A moved stage may already be published after a failed rename check."""
+        named = os.stat(self.name, dir_fd=self.parent, follow_symlinks=False)
+        retained = os.fstat(self.descriptor)
+        return (named.st_dev, named.st_ino) == (retained.st_dev, retained.st_ino)
+
+    @contextmanager
+    def child(self, name: str) -> Iterator[int]:
+        """Own one new child through the write and any rollback."""
+        os.mkdir(name, mode=0o700, dir_fd=self.descriptor)
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+        try:
+            child = os.open(name, flags, dir_fd=self.descriptor)
+        except OSError:
+            # Reacquire an empty directory only to clean up a failed first open.
+            with suppress(OSError):
+                retry = os.open(name, flags, dir_fd=self.descriptor)
+                try:
+                    self.remove_child(name, retry)
+                finally:
+                    os.close(retry)
+            raise
+        try:
+            yield child
+        except BaseException:
+            self.remove_child(name, child)
+            raise
+        finally:
+            with suppress(OSError):
+                os.close(child)
+
+    def remove_child(self, name: str, child: int) -> None:
+        with suppress(OSError):
+            if self.bound():
+                _remove_empty_bound_directory(self.descriptor, name, child)
+
+
+def _discard_payloads(
+    stage: _Stage,
     directories: dict[str, int],
     created: dict[str, int],
 ) -> None:
@@ -106,24 +130,15 @@ def _cleanup_staging(
     Never recursively traverse a staged pathname: it may now name another tree.
     Same-user mutation within the retained directories remains a trust boundary.
     """
-    # A moved stage may already be published when a post-rename check fails.
-    # Leave such trees intact; cleanup only uses the retained descriptors below.
-    named = os.stat(name, dir_fd=parent, follow_symlinks=False)
-    opened = os.fstat(stage)
-    if (named.st_dev, named.st_ino) != (opened.st_dev, opened.st_ino):
+    if not stage.bound():
         return
     for filename, payload_fd in created.items():
         path = Path(filename)
-        descriptor = _file_parent(stage, directories, path)
+        descriptor = _file_parent(stage.descriptor, directories, path)
         with suppress(OSError):
             current = os.stat(path.name, dir_fd=descriptor, follow_symlinks=False)
             if entry_identity(current) == entry_identity(os.fstat(payload_fd)):
                 os.unlink(path.name, dir_fd=descriptor)
-    for directory, descriptor in directories.items():
-        with suppress(OSError):
-            _remove_empty_bound_directory(stage, directory, descriptor)
-    with suppress(OSError):
-        _remove_empty_bound_directory(parent, name, stage)
 
 
 def publish_captured_evidence(
@@ -233,41 +248,54 @@ def _write_staged_files(
             raise CapturedEvidenceError("captured staging directory identity changed")
 
 
+def _populate_and_publish(
+    stage: _Stage, destination: Path, files: dict[str, bytes], opened: ExitStack
+) -> None:
+    created: dict[str, int] = {}
+    with (
+        stage.child("inputs") as inputs,
+        stage.child("records") as records,
+        stage.child("reports") as reports,
+    ):
+        directories = {"inputs": inputs, "records": records, "reports": reports}
+        try:
+            _write_staged_files(stage.descriptor, directories, files, created, opened)
+            publish_directory_no_replace(
+                destination.parent / stage.name,
+                destination,
+                expected_source_fd=stage.descriptor,
+                expected_source_parent_fd=stage.parent,
+            )
+        except BaseException:
+            with suppress(OSError):
+                _discard_payloads(stage, directories, created)
+            raise
+
+
 def _publish_files(
     destination: Path, files: dict[str, bytes], opened: ExitStack
 ) -> None:
-    """Retain each binding until publication or rollback has finished."""
-    staging = destination.parent / (".captured-evidence-" + secrets.token_hex(16))
-    retained_stage: int | None = None
-    directories: dict[str, int] = {}
-    created: dict[str, int] = {}
+    """Verify both original names before renaming through retained descriptors."""
+    name = ".captured-evidence-" + secrets.token_hex(16)
+    stage: _Stage | None = None
     try:
         with secure_directory(destination.parent, create=True) as parent:
             retained_parent = _own(opened, os.dup(parent))
-            os.mkdir(staging.name, mode=0o700, dir_fd=parent)
-            with secure_directory(staging) as stage:
+            os.mkdir(name, mode=0o700, dir_fd=parent)
+            with secure_directory(destination.parent / name) as directory:
                 try:
-                    retained_stage = _own(opened, os.dup(stage))
+                    stage = _Stage(
+                        retained_parent, name, _own(opened, os.dup(directory))
+                    )
                 except OSError:
                     with suppress(OSError):
-                        _remove_empty_bound_directory(parent, staging.name, stage)
+                        _remove_empty_bound_directory(parent, name, directory)
                     raise
-                for name in ("inputs", "records", "reports"):
-                    directories[name] = _create_child(opened, stage, name)
-        # Both secure contexts must verify their original names before rename.
-        _write_staged_files(retained_stage, directories, files, created, opened)
-        publish_directory_no_replace(
-            staging,
-            destination,
-            expected_source_fd=retained_stage,
-            expected_source_parent_fd=retained_parent,
-        )
+        _populate_and_publish(stage, destination, files, opened)
     except BaseException:
-        if retained_stage is not None:
+        if stage is not None:
             with suppress(OSError):
-                _cleanup_staging(
-                    retained_parent, staging.name, retained_stage, directories, created
-                )
+                _remove_empty_bound_directory(stage.parent, name, stage.descriptor)
         raise
 
 
