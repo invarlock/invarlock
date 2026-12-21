@@ -14,7 +14,9 @@ from pathlib import Path
 from typing import Any
 
 from jsonschema import Draft202012Validator
+from jsonschema.protocols import Validator
 
+from invarlock.evaluation_record_contracts.record_items import RecordValidator
 from invarlock.evaluation_record_contracts.validation_limits import (
     check_record_counts,
     format_validation_error,
@@ -182,7 +184,7 @@ def digest(value: Any) -> str:
 
 
 @lru_cache(maxsize=6)
-def _validator(name: str) -> Draft202012Validator:
+def _validator(name: str) -> Validator:
     schema = parse_json_bytes(
         importlib.resources.files("invarlock")
         .joinpath(
@@ -199,6 +201,8 @@ def _validator(name: str) -> Draft202012Validator:
         .read_bytes(),
         label="evaluation record schema",
     )
+    if name in {"run", "case_set"}:
+        return RecordValidator(schema)
     return Draft202012Validator(schema)
 
 
