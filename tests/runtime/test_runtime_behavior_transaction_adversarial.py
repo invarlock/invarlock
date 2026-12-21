@@ -11,6 +11,7 @@ import invarlock.runtime_behavior.transaction as transaction
 from invarlock.core.runtime_provider import (
     ModelRuntimeSpec,
     RuntimeExecutionContext,
+    RuntimeMetric,
     RuntimeProvider,
 )
 from invarlock.runtime_behavior.transaction import RuntimeEvidenceError
@@ -24,13 +25,16 @@ def _context(
     strict: bool = True,
     allow_network: bool = False,
     digest: str | None = _DIGEST,
+    artifact_identity_sha256: str = "b" * 64,
+    close_callback: Callable[[], None] | None = None,
 ) -> RuntimeExecutionContext:
     return RuntimeExecutionContext(
         strict=strict,
         allow_network=allow_network,
         container_image_digest=digest,
         device_kind="cpu",
-        artifact_identity_sha256="b" * 64,
+        artifact_identity_sha256=artifact_identity_sha256,
+        close_callback=close_callback,
     )
 
 
@@ -327,6 +331,29 @@ def _execution_prerequisites(monkeypatch: pytest.MonkeyPatch) -> object:
     return schedule
 
 
+def _run_side(
+    tmp_path: Path,
+    provider: _Provider,
+    *,
+    role: transaction.RuntimeSideRole = "baseline",
+    spec: ModelRuntimeSpec | None = None,
+    context: RuntimeExecutionContext | None = None,
+    metric: RuntimeMetric = "exact_match",
+) -> None:
+    if spec is None:
+        spec = ModelRuntimeSpec("fixture", "model", {"batch_size": 1})
+    transaction.run_evidence_side(
+        role=role,
+        provider=cast(RuntimeProvider, provider),
+        spec=spec,
+        context=_context() if context is None else context,
+        schedule_path=tmp_path / "schedule.json",
+        policy_digest="sha256:" + "1" * 64,
+        output_directory=tmp_path / "evidence",
+        metric=metric,
+    )
+
+
 def test_run_side_rejects_provider_spec_batch_capability_and_artifact_mismatches(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -356,27 +383,13 @@ def test_run_side_rejects_provider_spec_batch_capability_and_artifact_mismatches
         (
             _Provider(),
             ModelRuntimeSpec("fixture", "model", {"batch_size": 1}),
-            RuntimeExecutionContext(
-                strict=True,
-                allow_network=False,
-                container_image_digest=_DIGEST,
-                device_kind="cpu",
-                artifact_identity_sha256="c" * 64,
-            ),
+            _context(artifact_identity_sha256="c" * 64),
             "artifact identity",
         ),
     )
     for provider, spec, runtime_context, message in cases:
         with pytest.raises(RuntimeEvidenceError, match=message):
-            transaction.run_evidence_side(
-                role="baseline",
-                provider=cast(RuntimeProvider, provider),
-                spec=spec,
-                context=runtime_context,
-                schedule_path=tmp_path / "schedule.json",
-                policy_digest="sha256:" + "1" * 64,
-                output_directory=tmp_path / "evidence",
-            )
+            _run_side(tmp_path, provider, spec=spec, context=runtime_context)
 
 
 def test_run_side_rejects_metric_outside_provider_capabilities(
@@ -386,16 +399,7 @@ def test_run_side_rejects_metric_outside_provider_capabilities(
     _execution_prerequisites(monkeypatch)
 
     with pytest.raises(RuntimeEvidenceError, match="does not support metric"):
-        transaction.run_evidence_side(
-            role="baseline",
-            provider=cast(RuntimeProvider, _Provider()),
-            spec=ModelRuntimeSpec("fixture", "model", {"batch_size": 1}),
-            context=_context(),
-            schedule_path=tmp_path / "schedule.json",
-            policy_digest="sha256:" + "1" * 64,
-            output_directory=tmp_path / "evidence",
-            metric="normalized_nll_per_utf8_byte",
-        )
+        _run_side(tmp_path, _Provider(), metric="normalized_nll_per_utf8_byte")
 
 
 def _session_and_provider(
@@ -468,14 +472,11 @@ def test_run_side_closes_session_before_rejecting_receipt_contract_mismatch(
     session, provider = provider_factory()
 
     with pytest.raises(RuntimeEvidenceError, match=message):
-        transaction.run_evidence_side(
+        _run_side(
+            tmp_path,
+            provider,
             role="subject",
-            provider=cast(RuntimeProvider, provider),
             spec=ModelRuntimeSpec("fixture", "model", settings),
-            context=_context(),
-            schedule_path=tmp_path / "schedule.json",
-            policy_digest="sha256:" + "1" * 64,
-            output_directory=tmp_path / "evidence",
         )
     assert session.closed is True
 
@@ -486,25 +487,10 @@ def test_run_side_closes_prepared_context_when_provider_open_fails(
 ) -> None:
     _execution_prerequisites(monkeypatch)
     closed: list[bool] = []
-    context = RuntimeExecutionContext(
-        strict=True,
-        allow_network=False,
-        container_image_digest=_DIGEST,
-        device_kind="cpu",
-        artifact_identity_sha256="b" * 64,
-        close_callback=lambda: closed.append(True),
-    )
+    context = _context(close_callback=lambda: closed.append(True))
 
     with pytest.raises(RuntimeError, match="refused to open"):
-        transaction.run_evidence_side(
-            role="baseline",
-            provider=cast(RuntimeProvider, _Provider(fail_open=True)),
-            spec=ModelRuntimeSpec("fixture", "model", {"batch_size": 1}),
-            context=context,
-            schedule_path=tmp_path / "schedule.json",
-            policy_digest="sha256:" + "1" * 64,
-            output_directory=tmp_path / "evidence",
-        )
+        _run_side(tmp_path, _Provider(fail_open=True), context=context)
     assert closed == [True]
 
 
@@ -538,15 +524,7 @@ def test_run_side_preserves_primary_failure_when_session_cleanup_also_fails(
     with pytest.raises(
         RuntimeError, match=f"primary {failure_phase} failure"
     ) as caught:
-        transaction.run_evidence_side(
-            role="baseline",
-            provider=cast(RuntimeProvider, provider),
-            spec=ModelRuntimeSpec("fixture", "model", {"batch_size": 1}),
-            context=_context(),
-            schedule_path=tmp_path / "schedule.json",
-            policy_digest="sha256:" + "1" * 64,
-            output_directory=tmp_path / "evidence",
-        )
+        _run_side(tmp_path, provider)
 
     assert session.closed is True
     assert caught.value is primary
@@ -574,25 +552,10 @@ def test_run_side_preserves_open_failure_when_context_cleanup_also_fails(
         cleanup_calls.append(True)
         raise OSError("private context cleanup /must/not/escape")
 
-    context = RuntimeExecutionContext(
-        strict=True,
-        allow_network=False,
-        container_image_digest=_DIGEST,
-        device_kind="cpu",
-        artifact_identity_sha256="b" * 64,
-        close_callback=fail_cleanup,
-    )
+    context = _context(close_callback=fail_cleanup)
 
     with pytest.raises(RuntimeError, match="primary open failure") as caught:
-        transaction.run_evidence_side(
-            role="baseline",
-            provider=cast(RuntimeProvider, FailingProvider()),
-            spec=ModelRuntimeSpec("fixture", "model", {"batch_size": 1}),
-            context=context,
-            schedule_path=tmp_path / "schedule.json",
-            policy_digest="sha256:" + "1" * 64,
-            output_directory=tmp_path / "evidence",
-        )
+        _run_side(tmp_path, FailingProvider(), context=context)
 
     assert caught.value is primary
     assert cleanup_calls == [True]
@@ -616,15 +579,7 @@ def test_run_side_raises_cleanup_failure_when_execution_succeeded(
     session = CleanupFailingSession(object(), object())
 
     with pytest.raises(OSError, match="cleanup-only failure") as caught:
-        transaction.run_evidence_side(
-            role="baseline",
-            provider=cast(RuntimeProvider, _Provider(session=session)),
-            spec=ModelRuntimeSpec("fixture", "model", {"batch_size": 1}),
-            context=_context(),
-            schedule_path=tmp_path / "schedule.json",
-            policy_digest="sha256:" + "1" * 64,
-            output_directory=tmp_path / "evidence",
-        )
+        _run_side(tmp_path, _Provider(session=session))
 
     assert caught.value is cleanup
     assert session.closed is True
