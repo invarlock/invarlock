@@ -228,17 +228,52 @@ def _interval_reading_html(view: IntervalView) -> str:
     return result
 
 
+def _interval_axis(values: list[float]) -> tuple[float, float, float, list[float]]:
+    """Choose normalized limits and ticks, keeping a finite fallback for extremes."""
+    # Normalize before subtraction so extreme finite bounds remain drawable.
+    scale = max(1.0, *(abs(value) for value in values))
+    first, last = min(values) / scale, max(values) / scale
+    padding = (last - first) * 0.12 or max(abs(first) * 0.1, 0.01)
+    low, high = first - padding, last + padding
+
+    ticks = [first] if first == last else [first, first / 2 + last / 2, last]
+    fallback = scale, low, high, ticks
+    desired_step = (last - first) * (scale / 4)
+    if not desired_step > 0:
+        return fallback
+    magnitude = 10.0 ** math.floor(math.log10(desired_step))
+    if magnitude == 0:
+        return fallback
+    # A subnormal power of ten may round down enough to put
+    # the factor slightly above ten. Keep the largest tick size.
+    factor = desired_step / magnitude
+    step = (
+        next((value for value in (1, 2, 5) if value >= factor), 10) * magnitude / scale
+    )
+    first_tick, last_tick = math.floor(low / step), math.ceil(high / step)
+    axis_low, axis_high = first_tick * step, last_tick * step
+    if (
+        math.isfinite(axis_low * scale)
+        and math.isfinite(axis_high * scale)
+        and axis_low < axis_high
+        and axis_low <= first <= last <= axis_high
+    ):
+        return (
+            scale,
+            axis_low,
+            axis_high,
+            [index * step for index in range(first_tick, last_tick + 1)],
+        )
+    return fallback
+
+
 def _interval(view: IntervalView) -> str:
     values = [view.lower, view.upper, view.estimate]
     if view.threshold is not None:
         values.append(view.threshold)
     if view.neutral is not None:
         values.append(view.neutral)
-    # Normalize before subtraction so extreme finite bounds remain drawable.
-    scale = max(1.0, *(abs(value) for value in values))
-    first, last = min(values) / scale, max(values) / scale
-    padding = (last - first) * 0.12 or max(abs(first) * 0.1, 0.01)
-    low, high = first - padding, last + padding
+    scale, low, high, ticks = _interval_axis(values)
 
     def project(normalized: float) -> float:
         return 30 + (normalized - low) / (high - low) * 580
@@ -246,29 +281,6 @@ def _interval(view: IntervalView) -> str:
     def x(value: float) -> float:
         return project(value / scale)
 
-    ticks = [first] if first == last else [first, first / 2 + last / 2, last]
-    desired_step = (last - first) * (scale / 4)
-    if desired_step > 0:
-        magnitude = 10.0 ** math.floor(math.log10(desired_step))
-        if magnitude > 0:
-            # A subnormal power of ten may round down enough to put
-            # the factor slightly above ten. Keep the largest tick size.
-            factor = desired_step / magnitude
-            step = (
-                next((value for value in (1, 2, 5) if value >= factor), 10)
-                * magnitude
-                / scale
-            )
-            first_tick, last_tick = math.floor(low / step), math.ceil(high / step)
-            axis_low, axis_high = first_tick * step, last_tick * step
-            if (
-                math.isfinite(axis_low * scale)
-                and math.isfinite(axis_high * scale)
-                and axis_low < axis_high
-                and axis_low <= first <= last <= axis_high
-            ):
-                low, high = axis_low, axis_high
-                ticks = [index * step for index in range(first_tick, last_tick + 1)]
     description = f"{_interval_summary(view)}. Estimate {view.display(view.estimate, signed=view.neutral == 0)} {view.unit}."
     graphics = []
     legend = ""
