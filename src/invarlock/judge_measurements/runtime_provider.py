@@ -42,6 +42,7 @@ from invarlock.runtime_security_helpers import (
     third_party_plugins_allowed,
 )
 
+from ._plan_contract import _validate_frozen_answer_bindings
 from ._retained import RetainedTrials, parse_rating, planned_trial
 from .contracts import (
     JUDGE_REQUEST_MAX_BYTES,
@@ -49,7 +50,6 @@ from .contracts import (
     RUNTIME_PROVIDER_SOURCE_FORMAT,
     _check_attempts,
     _runtime_provider_source_errors,
-    _validate_frozen_answer_bindings,
     _validate_measurement_trial_shape,
     canonical_payload,
     measurement_plan_digest,

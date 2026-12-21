@@ -7,6 +7,7 @@ import hashlib
 
 import pytest
 
+from invarlock.judge_measurements import _plan_contract
 from invarlock.judge_measurements import contracts as c
 from invarlock.judge_measurements._contract_support import _bounded_canonical_payload
 from tests.judge_measurements.support import (
@@ -58,7 +59,7 @@ def test_plan_count_limits_precede_serialization(monkeypatch, field):
     else:
         plan["sampling"][field] = [{}] * 10001
     monkeypatch.setattr(
-        c,
+        _plan_contract,
         "_bounded_canonical",
         lambda *args: pytest.fail("oversized plan was serialized"),
     )
