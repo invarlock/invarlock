@@ -748,7 +748,7 @@ def _check_retained_inspect_request(
     try:
         temperature = float(temperature_value)
         top_p = float(top_p_value)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise JudgeMeasurementContractError(
             "retained Inspect normalized config is invalid"
         ) from exc
