@@ -402,8 +402,17 @@ def test_record_likelihood_and_contextual_token_boundaries_fail_closed(material,
     ],
 )
 def test_manifest_completeness_and_timing_failures(material, fault):
-    if fault in {"tokenizations-count", "tokenizations-type"}:
-        change(material, "tokenizations", lambda value: value.clear())
+    match = None
+    if fault == "tokenizations-count":
+        change(material, "tokenizations", list.clear)
+    elif fault == "tokenizations-type":
+        handoff, capture, _, _, _ = material
+        path = capture / "baseline" / "tokenizations.json"
+        # Keep all 400 rows so a length check alone cannot reject the object.
+        rows = json.loads(path.read_bytes())
+        by_index = {str(index): row for index, row in enumerate(rows)}
+        path.write_bytes(handoff.canonical_json_bytes(by_index))
+        match = "missing or extra likelihood records"
     elif fault in {"status", "count-bool", "calls", "wall", "start", "finish"}:
 
         def modify(raw):
@@ -445,7 +454,7 @@ def test_manifest_completeness_and_timing_failures(material, fault):
                 value["packages"]["torch"] = "other"
 
         change(material, "manifest", modify)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=match):
         project(material)
     assert not material[2].exists()
 
