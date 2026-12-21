@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -10,13 +11,14 @@ from invarlock.core.runtime_provider import (
     ModelRuntimeSpec,
     RuntimeBackendIdentity,
     RuntimeDeviceFacts,
+    RuntimeExecutionContext,
     RuntimeExecutionSettings,
     RuntimeScoringRecord,
     ScoringObservation,
     artifact_identity_sha256,
     evaluation_input_parts_sha256,
 )
-from invarlock.core.runtime_provider.types import JSONScalar
+from invarlock.core.runtime_provider.types import JSONScalar, RuntimeScorer
 from invarlock.runtime_providers import hf_transformers
 from invarlock.runtime_providers.hf_transformers import HFTransformersProvider
 from tests._support_prompt import text_parts
@@ -25,6 +27,25 @@ _IMAGE_DIGEST = "sha256:" + "2" * 64
 _REAL_BACKEND_IDENTITY = hf_transformers._installed_backend_identity
 _REAL_DEVICE_FACTS = hf_transformers._observed_device_facts
 _REAL_STRICT_EXECUTION_BINDING = hf_transformers._require_strict_execution_binding
+
+
+def _strict_cpu_context(
+    identity: str,
+    *,
+    provider_state: object,
+    scorer: RuntimeScorer,
+    close_callback: Callable[[], None] | None = None,
+) -> RuntimeExecutionContext:
+    return RuntimeExecutionContext(
+        strict=True,
+        allow_network=False,
+        container_image_digest=_IMAGE_DIGEST,
+        device_kind="cpu",
+        artifact_identity_sha256=identity,
+        provider_state=provider_state,
+        scorer=scorer,
+        close_callback=close_callback,
+    )
 
 
 def _save_safetensors(path: Path, *keys: str) -> None:
