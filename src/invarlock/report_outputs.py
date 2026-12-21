@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterator
+from itertools import islice, zip_longest
 from typing import Any, NamedTuple
 
 from invarlock.evidence_pack_contract import canonical_json_bytes
 from invarlock.report_distributions import percentages
 
+_Edit = tuple[str, str, str]
+_ABSENT = object()
+
 
 class OutputDiff(NamedTuple):
     before: str
     after: str
-    edits: tuple[tuple[str, str, str], ...]
+    edits: tuple[_Edit, ...]
 
 
 def _kind(value: Any) -> str:
@@ -31,7 +36,7 @@ def _kind(value: Any) -> str:
     return "null" if value is None else "number"
 
 
-def _text_edit(a: str, b: str) -> tuple[str, str, str]:
+def _text_edit(a: str, b: str) -> _Edit:
     """Trim the common prefix and suffix, keeping insertions distinguishable."""
     start = 0
     end = min(len(a), len(b))
@@ -52,6 +57,42 @@ def _text_edit(a: str, b: str) -> tuple[str, str, str]:
     return "Changed span", span(a), span(b)
 
 
+def _edits(
+    left: Any,
+    right: Any,
+    fields: dict[str, str],
+    path: str = "",
+    depth: int = 0,
+) -> Iterator[_Edit]:
+    """Walk paired containers in display order, sharing field aliases across cases."""
+    prefix = path + " / " if path else ""
+    if left is _ABSENT:
+        yield path + " added", "Absent", _kind(right)
+    elif right is _ABSENT:
+        yield path + " removed", _kind(left), "Absent"
+    elif canonical_json_bytes(left) == canonical_json_bytes(right):
+        return
+    elif depth < 4 and isinstance(left, dict) and isinstance(right, dict):
+        for key in sorted(left.keys() | right.keys()):
+            field = fields.setdefault(key, f"Field {len(fields) + 1}")
+            yield from _edits(
+                left.get(key, _ABSENT),
+                right.get(key, _ABSENT),
+                fields,
+                prefix + field,
+                depth + 1,
+            )
+    elif depth < 4 and isinstance(left, list) and isinstance(right, list):
+        pairs = zip_longest(left, right, fillvalue=_ABSENT)
+        for i, (a, b) in enumerate(pairs, 1):
+            yield from _edits(a, b, fields, f"{prefix}Item {i}", depth + 1)
+    elif isinstance(left, str) and isinstance(right, str):
+        label, a, b = _text_edit(left, right)
+        yield f"{path} · {label}" if path else label, a, b
+    else:
+        yield (path or "Value") + " changed", _kind(left), _kind(right)
+
+
 def compare_outputs(
     outputs: dict[str, tuple[Any, Any]],
 ) -> dict[str, OutputDiff]:
@@ -59,56 +100,19 @@ def compare_outputs(
     answers: dict[bytes, str] = {}
     fields: dict[str, str] = {}
     changes = {}
-    absent = object()
 
     def alias(value: Any) -> str:
         return answers.setdefault(
             canonical_json_bytes(value), f"Answer {len(answers) + 1}"
         )
 
-    def edits(left: Any, right: Any, path: str, depth: int) -> None:
-        if len(rows) > 4:
-            return
-        if left is absent:
-            rows.append((path + " added", "Absent", _kind(right)))
-        elif right is absent:
-            rows.append((path + " removed", _kind(left), "Absent"))
-        elif canonical_json_bytes(left) == canonical_json_bytes(right):
-            return
-        elif depth < 4 and isinstance(left, dict) and isinstance(right, dict):
-            for key in sorted(left.keys() | right.keys()):
-                field = fields.setdefault(key, f"Field {len(fields) + 1}")
-                edits(
-                    left.get(key, absent),
-                    right.get(key, absent),
-                    f"{path} / {field}" if path else field,
-                    depth + 1,
-                )
-                if len(rows) > 4:
-                    break
-        elif depth < 4 and isinstance(left, list) and isinstance(right, list):
-            for i in range(max(len(left), len(right))):
-                edits(
-                    left[i] if i < len(left) else absent,
-                    right[i] if i < len(right) else absent,
-                    f"{path} / Item {i + 1}" if path else f"Item {i + 1}",
-                    depth + 1,
-                )
-                if len(rows) > 4:
-                    break
-        elif isinstance(left, str) and isinstance(right, str):
-            label, a, b = _text_edit(left, right)
-            rows.append((f"{path} · {label}" if path else label, a, b))
-        else:
-            rows.append(((path or "Value") + " changed", _kind(left), _kind(right)))
-
     for key in sorted(outputs):
         a, b = outputs[key]
         before, after = alias(a), alias(b)
         if before == after:
             continue
-        rows: list[tuple[str, str, str]] = []
-        edits(a, b, "", 0)
+        # Stop at the first omitted edit so hidden fields consume no more aliases.
+        rows = list(islice(_edits(a, b, fields), 5))
         if len(rows) > 4:
             rows[4] = ("More changes", "…", "…")
         changes[key] = OutputDiff(before, after, tuple(rows))
