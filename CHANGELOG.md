@@ -142,8 +142,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Podman runtime builds read the Dockerfile from the authenticated archive
-  even when a different file exists in the working directory. They use the
-  archive timestamp for reproducible image metadata.
+  even when a different file exists in the working directory.
 - Live judge collection discards responses that arrive after the request
   deadline, including when the provider suppresses cancellation.
 - The answer capture example stops scheduling work after a failed call,

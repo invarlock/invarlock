@@ -259,12 +259,10 @@ def _built_image_identity(path: Path) -> str:
 
 
 def _deterministic_build_options(
-    engine: str, *, source_timestamp: int, uncompressed_export: bool = False
+    engine: str, *, uncompressed_export: bool = False
 ) -> tuple[str, ...]:
-    """Avoid wall-clock timestamps in engine-generated image metadata."""
+    """Disable BuildKit metadata whose timestamp changes the image identity."""
 
-    if Path(engine).name == "podman":
-        return (f"--timestamp={source_timestamp}",)
     if Path(engine).name != "docker":
         return ()
     options = ["--provenance=false"]
@@ -410,9 +408,7 @@ def build(argv: list[str] | None = None) -> int:
             engine,
             "build",
             *_deterministic_build_options(
-                engine,
-                source_timestamp=int(dockerfile_member.mtime),
-                uncompressed_export=arguments.uncompressed_docker_export,
+                engine, uncompressed_export=arguments.uncompressed_docker_export
             ),
             "--iidfile",
             str(image_identity),

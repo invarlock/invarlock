@@ -363,11 +363,11 @@ def test_authenticated_build_uses_only_the_selected_engine_options(
         .read_text()
         .splitlines()
     ]
-    if engine == "podman":
-        with tarfile.open(harness.bundle) as archive:
-            timestamp = int(archive.getmember("runtime/Dockerfile").mtime)
-        options = [f"--timestamp={timestamp}"]
-    else:
+    # The build already provides a single reproducible source date. Podman
+    # refuses to combine this argument with a separate timestamp option.
+    assert arguments.count("SOURCE_DATE_EPOCH=1") == 1
+    assert not any(arg.startswith("--timestamp") for arg in arguments)
+    if engine == "docker":
         assert arguments[arguments.index("--file") + 1] == "runtime/Dockerfile"
     assert arguments[: arguments.index("--iidfile")] == ["build", *options]
     assert arguments[arguments.index("--platform") + 1] == "linux/amd64"
@@ -996,11 +996,11 @@ def test_built_image_identity_requires_a_small_ascii_digest(
         authenticated_runtime_build._built_image_identity(tmp_path / "missing")
 
 
-def test_deterministic_build_options_use_the_selected_engine() -> None:
-    options = authenticated_runtime_build._deterministic_build_options
-    assert options("/bin/docker", source_timestamp=123) == ("--provenance=false",)
-    assert options("/bin/podman", source_timestamp=123) == ("--timestamp=123",)
-    assert options("/bin/other", source_timestamp=123) == ()
+def test_deterministic_build_options_apply_only_to_docker() -> None:
+    assert authenticated_runtime_build._deterministic_build_options("/bin/docker") == (
+        "--provenance=false",
+    )
+    assert authenticated_runtime_build._deterministic_build_options("/bin/podman") == ()
 
 
 @pytest.mark.integration
