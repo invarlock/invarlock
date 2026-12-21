@@ -11,10 +11,9 @@ from functools import lru_cache
 from itertools import repeat
 from operator import is_
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from jsonschema import Draft202012Validator
-from jsonschema.protocols import Validator
 
 from invarlock.evaluation_record_contracts.record_items import RecordValidator
 from invarlock.evaluation_record_contracts.validation_limits import (
@@ -22,6 +21,9 @@ from invarlock.evaluation_record_contracts.validation_limits import (
     format_validation_error,
 )
 from invarlock.evidence_pack_json import parse_json_bytes, read_regular_file_bytes
+
+if TYPE_CHECKING:
+    from jsonschema.protocols import Validator
 
 MAX_INPUT_BYTES = 128 * 1024 * 1024
 MAX_RECORDS = 50000

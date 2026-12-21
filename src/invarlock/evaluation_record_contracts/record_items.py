@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterator
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
-from jsonschema.protocols import Validator
 from jsonschema.validators import extend
+
+if TYPE_CHECKING:
+    from jsonschema.protocols import Validator
 
 _Check = Callable[[Any], bool]
 
@@ -25,8 +28,13 @@ def _scalar_check(rule: Any) -> _Check | None:
         maximum = rule["maxLength"]
         return lambda x: type(x) is str and len(x) <= maximum
     if rule.keys() == {"type", "minLength", "maxLength", "pattern"}:
-        valid = Draft202012Validator(rule).is_valid
-        return lambda x: type(x) is str and valid(x)
+        minimum, maximum = rule["minLength"], rule["maxLength"]
+        pattern = re.compile(rule["pattern"])
+        return lambda x: (
+            type(x) is str
+            and minimum <= len(x) <= maximum
+            and pattern.search(x) is not None
+        )
     return None
 
 
@@ -94,12 +102,11 @@ def _items(
     schema: dict[str, Any],
 ) -> Iterator[ValidationError]:
     """Check each row afresh. Draft owns all diagnostics and unsupported shapes."""
-    if type(rows) is list and schema.keys() == {
-        "type",
-        "items",
-        "minItems",
-        "maxItems",
-    }:
+    if (
+        type(rows) is list
+        and schema.get("type") == "array"
+        and schema.keys() == {"type", "items", "minItems", "maxItems"}
+    ):
         check = _row_check(items)
         if check is not None:
             for index in range(len(rows)):

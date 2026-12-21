@@ -142,9 +142,39 @@ def test_score_and_metadata_values_match_draft_after_mutation() -> None:
     _compare(run, "run")
 
 
+def test_identifier_and_nullable_error_match_draft_string_rules() -> None:
+    run = example_project("judge")[0]
+    row = run["records"][0]
+    run["records"] = [row]
+    identifiers: list[object] = [
+        None,
+        False,
+        [],
+        1.0,
+        "",
+        " ",
+        "case\n",
+        "\x1f",
+        "ab\x7fcd",
+        "a\u2028b",
+        "e\u0301" * 64,
+        "🔍" * 128,
+        "🔍" * 129,
+    ]
+    for value in identifiers:
+        row["id"] = value
+        _compare(run, "run")
+    row["id"] = "restored"
+    errors: list[object] = [None, False, [], {}, "failed\n", "x" * 4096, "x" * 4097]
+    for error in errors:
+        row["error"] = error
+        _compare(run, "run")
+
+
 def test_changed_row_constraints_have_no_implicit_exemptions() -> None:
     run = example_project("judge")[0]
     run["records"] = run["records"][:2]
+    run["records"][0]["error"] = "failed"
     validator = contracts._validator("run")
     for path, changed in [
         ((), {"prefixItems": [False]}),
@@ -153,6 +183,8 @@ def test_changed_row_constraints_have_no_implicit_exemptions() -> None:
         (("items", "properties"), {"input": False}),
         (("items", "properties", "input"), {"type": "null"}),
         (("items", "properties", "id"), {"enum": ["different"]}),
+        (("items", "properties", "id"), {"minLength": 100}),
+        (("items", "properties", "id"), {"pattern": "changed"}),
         (("items", "properties", "metadata"), {"minProperties": 2}),
         (("items", "properties", "metadata"), {"additionalProperties": False}),
         (
@@ -161,6 +193,10 @@ def test_changed_row_constraints_have_no_implicit_exemptions() -> None:
         ),
         (("items", "properties", "scores", "additionalProperties"), {"minimum": 100}),
         (("items", "properties", "error"), {"anyOf": [{"type": "string"}]}),
+        (
+            ("items", "properties", "error"),
+            {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+        ),
     ]:
         schema = deepcopy(validator.schema)
         assert isinstance(schema, dict)
