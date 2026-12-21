@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+import invarlock.runtime_providers._hf_transformers_config as model_config
 import invarlock.runtime_providers._hf_transformers_loading as loading
 import invarlock.runtime_providers.hf_transformers as hf
 from invarlock.core.runtime_provider import (
@@ -666,10 +667,20 @@ def _authenticated_qwen_config(checkpoint: Path) -> object:
 
 def test_qwen_causal_projection_requires_authenticated_configuration() -> None:
     with pytest.raises(RuntimeError, match="configuration is unavailable"):
-        hf._authenticated_behavior_config(
+        model_config._authenticated_behavior_config(
             None,
             model=object(),
             live_config=SimpleNamespace(model_type="qwen3_5_text"),
+        )
+
+
+def test_qwen_causal_projection_requires_native_profile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(importlib, "import_module", lambda _name: SimpleNamespace())
+    with pytest.raises(RuntimeError, match="compatibility profile is unavailable"):
+        model_config._authenticated_behavior_config(
+            SimpleNamespace(model_type="qwen3_5"), model=object(), live_config=object()
         )
 
 
@@ -680,7 +691,7 @@ def test_qwen_causal_projection_rejects_unrecognized_config_classes() -> None:
     live_type = type("UnsupportedLiveConfig", (), {"model_type": "unsupported"})
 
     with pytest.raises(ValueError, match="config class does not match"):
-        hf._authenticated_behavior_config(
+        model_config._authenticated_behavior_config(
             authenticated_type(),
             model=object(),
             live_config=live_type(),
@@ -1227,6 +1238,24 @@ def test_model_config_binding_requires_loader_and_mapping_payloads(
         )
 
 
+def test_model_config_binding_rejects_unreadable_live_payload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unreadable() -> object:
+        raise ValueError("broken live configuration")
+
+    loader = SimpleNamespace(
+        from_pretrained=lambda *_args, **_kwargs: SimpleNamespace(to_dict=dict)
+    )
+    monkeypatch.setattr(
+        importlib, "import_module", lambda _name: SimpleNamespace(AutoConfig=loader)
+    )
+    with pytest.raises(RuntimeError, match="could not be authenticated"):
+        hf._require_model_config_match(
+            tmp_path, model=SimpleNamespace(config=SimpleNamespace(to_dict=unreadable))
+        )
+
+
 def test_model_config_binding_rejects_class_and_payload_drift(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1367,20 +1396,36 @@ def _install_model_config_loader(
     )
 
 
+def test_model_config_binding_preserves_non_fp8_fields(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    quantization: dict[str, object] = {"quant_method": "other", "fmt": "e4m3"}
+    _install_model_config_loader(monkeypatch, quantization)
+    live: dict[str, object] = {"layers": 40, "quantization_config": dict(quantization)}
+    model = SimpleNamespace(config=_TestModelConfig(live))
+    hf._require_model_config_match(tmp_path, model=model)
+
+    live["quantization_config"] = {"quant_method": "other"}
+    with pytest.raises(ValueError, match="does not match"):
+        hf._require_model_config_match(tmp_path, model=model)
+
+
 def test_model_config_binding_accepts_runtime_canonical_fp8_config(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _install_model_config_loader(monkeypatch, _AUTHENTICATED_FP8_CONFIG)
+    authored = copy.deepcopy(_AUTHENTICATED_FP8_CONFIG)
+    live = copy.deepcopy(_LIVE_FP8_CONFIG)
+    _install_model_config_loader(monkeypatch, authored)
 
     hf._require_model_config_match(
         tmp_path,
         model=SimpleNamespace(
-            config=_TestModelConfig(
-                {"layers": 40, "quantization_config": _LIVE_FP8_CONFIG}
-            )
+            config=_TestModelConfig({"layers": 40, "quantization_config": live})
         ),
     )
+    assert authored == _AUTHENTICATED_FP8_CONFIG
+    assert live == _LIVE_FP8_CONFIG
 
 
 @pytest.mark.parametrize(
