@@ -788,12 +788,9 @@ def _authenticated_statement(
     return statement, keyid
 
 
-def _receipt_consistency_errors(
-    predicate: dict[str, Any],
-) -> tuple[bool, list[str]]:
+def _receipt_bytes_errors(receipt_block: dict[str, Any]) -> list[str]:
+    """Check the original bytes independently of the signature over the statement."""
     errors: list[str] = []
-    receipt_block = predicate["receipt"]
-    raw_matches_content = False
     try:
         receipt_raw = base64.b64decode(
             receipt_block["raw_base64"],
@@ -808,15 +805,60 @@ def _receipt_consistency_errors(
         )
         if parsed_receipt != receipt_block["content"]:
             errors.append("embedded receipt raw bytes disagree with content")
-        else:
-            raw_matches_content = digest_matches
     except (StrictJsonError, TypeError, ValueError):
         errors.append("embedded receipt raw bytes are invalid")
+    return errors
+
+
+def _transported_artifact_errors(
+    predicate: dict[str, Any], artifact_anchors: object
+) -> list[str]:
+    if not isinstance(artifact_anchors, dict):
+        return ["embedded receipt artifact anchors are invalid"]
+    errors: list[str] = []
+    for role in ("baseline", "subject"):
+        transported = predicate[role]
+        try:
+            identity_raw = base64.b64decode(
+                transported["artifact_identity_payload"],
+                validate=True,
+            )
+            parsed_identity = parse_json_bytes(
+                identity_raw,
+                label=f"{role} transported artifact identity",
+            )
+            if parsed_identity != transported["artifact_identity"]:
+                raise AcceptanceAttestationError(
+                    f"{role} artifact identity payload disagrees with its object"
+                )
+            reconstructed = _artifact(
+                identity_raw,
+                transported["artifact_identity"],
+                anchor=artifact_anchors.get(role),
+            )
+        except (
+            AcceptanceAttestationError,
+            StrictJsonError,
+            ValueError,
+        ) as exc:
+            errors.append(str(exc))
+            continue
+        if transported != reconstructed:
+            errors.append(f"{role} artifact disagrees with embedded identity")
+    return errors
+
+
+def _receipt_consistency_errors(
+    predicate: dict[str, Any],
+) -> tuple[bool, list[str]]:
+    receipt_block = predicate["receipt"]
+    errors = _receipt_bytes_errors(receipt_block)
     try:
         receipt_statement, receipt_identity, receipt_fingerprint = (
             _authenticate_receipt(receipt_block["content"])
         )
-        authenticated = raw_matches_content
+        # Projection errors below do not invalidate an authentic receipt.
+        authenticated = not errors
     except AcceptanceAttestationError as exc:
         errors.append(str(exc).replace("embedded ", "", 1))
         receipt_statement = {}
@@ -839,39 +881,9 @@ def _receipt_consistency_errors(
     receipt_anchors = receipt_statement.get("anchors")
     if not isinstance(receipt_anchors, dict):
         return authenticated, errors
-    artifact_anchors = receipt_anchors.get("artifact_digests")
-    if not isinstance(artifact_anchors, dict):
-        errors.append("embedded receipt artifact anchors are invalid")
-    else:
-        for role in ("baseline", "subject"):
-            transported = predicate[role]
-            try:
-                identity_raw = base64.b64decode(
-                    transported["artifact_identity_payload"],
-                    validate=True,
-                )
-                parsed_identity = parse_json_bytes(
-                    identity_raw,
-                    label=f"{role} transported artifact identity",
-                )
-                if parsed_identity != transported["artifact_identity"]:
-                    raise AcceptanceAttestationError(
-                        f"{role} artifact identity payload disagrees with its object"
-                    )
-                reconstructed = _artifact(
-                    identity_raw,
-                    transported["artifact_identity"],
-                    anchor=artifact_anchors.get(role),
-                )
-            except (
-                AcceptanceAttestationError,
-                StrictJsonError,
-                ValueError,
-            ) as exc:
-                errors.append(str(exc))
-            else:
-                if transported != reconstructed:
-                    errors.append(f"{role} artifact disagrees with embedded identity")
+    errors.extend(
+        _transported_artifact_errors(predicate, receipt_anchors.get("artifact_digests"))
+    )
     source = predicate["evaluation_source"]
     if source["identity_digest"] != _digest(_canonical_json_bytes(source["identity"])):
         errors.append("evaluation source identity digest does not match its identity")
