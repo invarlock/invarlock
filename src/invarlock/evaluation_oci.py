@@ -892,6 +892,95 @@ def _worker_directory(
 
 
 @dataclass(frozen=True)
+class _WorkerJob:
+    command: list[str]
+    output: Path
+    timeout_seconds: int
+
+
+def _worker_failure(
+    role: RuntimeSideRole, result: subprocess.CompletedProcess[str]
+) -> str:
+    diagnostic = result.stderr.strip() or "no diagnostic"
+    return f"{role} worker exited with status {result.returncode}: {diagnostic}"
+
+
+def _run_workers(jobs: Mapping[RuntimeSideRole, _WorkerJob], *, parallel: bool) -> None:
+    if not parallel:
+        for role in _ROLES:
+            job = jobs[role]
+            result = run_side_worker(job.command, timeout_seconds=job.timeout_seconds)
+            if result.returncode != 0:
+                raise OciEvaluationError(_worker_failure(role, result))
+        return
+
+    # Cancel on first failure, but collect both sides before cleaning their files.
+    completed: dict[RuntimeSideRole, subprocess.CompletedProcess[str]] = {}
+    cancellation_event = threading.Event()
+    primary_error: Exception | None = None
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="invarlock-side") as pool:
+        futures = {
+            pool.submit(
+                run_side_worker,
+                job.command,
+                timeout_seconds=job.timeout_seconds,
+                cancellation_event=cancellation_event,
+            ): role
+            for role, job in jobs.items()
+        }
+        try:
+            for future in as_completed(futures):
+                role = futures[future]
+                try:
+                    result = future.result()
+                except Exception as exc:
+                    if primary_error is None:
+                        primary_error = exc
+                    cancellation_event.set()
+                    continue
+                completed[role] = result
+                if result.returncode != 0:
+                    cancellation_event.set()
+        except (KeyboardInterrupt, SystemExit):
+            cancellation_event.set()
+            raise
+    if primary_error is not None:
+        raise primary_error
+    failures = [
+        _worker_failure(role, completed[role])
+        for role in _ROLES
+        if completed[role].returncode != 0
+    ]
+    if failures:
+        raise OciEvaluationError("; ".join(failures))
+
+
+def _load_worker_result(
+    jobs: Mapping[RuntimeSideRole, _WorkerJob], launch: OciEvaluationLaunch
+) -> EvaluationRunResult:
+    """Bind both receipts to the selected images before returning either side."""
+    evidence = {role: load_runtime_side_evidence(jobs[role].output) for role in _ROLES}
+    digests = {
+        role: decode_runtime_provider_receipt(
+            evidence[role].provider_receipt
+        ).outer_image_digest
+        for role in _ROLES
+    }
+    for role in _ROLES:
+        expected = getattr(launch, role).image_digest
+        if digests[role] != expected:
+            raise OciEvaluationError(
+                f"{role} worker receipt does not bind its selected runtime image"
+            )
+    return EvaluationRunResult(
+        baseline=evidence["baseline"],
+        subject=evidence["subject"],
+        baseline_runtime_digest=cast(str, digests["baseline"]),
+        subject_runtime_digest=cast(str, digests["subject"]),
+    )
+
+
+@dataclass(frozen=True)
 class OciRuntimeExecutor:
     """Host-side coordinator for two isolated model workers."""
 
@@ -955,25 +1044,22 @@ class OciRuntimeExecutor:
                 "canonical schedule is invalid before OCI launch"
             ) from exc
         record_count = len(schedule.records)
-        sides = {
+        sides: dict[RuntimeSideRole, tuple[ComparisonSideRequest, OciSideLaunch]] = {
             "baseline": (request.comparison.baseline, self.launch.baseline),
             "subject": (request.comparison.subject, self.launch.subject),
         }
         providers: dict[RuntimeSideRole, str] = {
-            cast(RuntimeSideRole, role): side.runtime.provider
-            for role, (side, _side_launch) in sides.items()
+            role: side.runtime.provider for role, (side, _side_launch) in sides.items()
         }
         with _worker_directory(self.launch, providers) as root:
-            commands: dict[RuntimeSideRole, list[str]] = {}
-            outputs: dict[RuntimeSideRole, Path] = {}
-            timeouts: dict[RuntimeSideRole, int] = {}
+            jobs: dict[RuntimeSideRole, _WorkerJob] = {}
             for role, (side, side_launch) in sides.items():
                 provider: RuntimeProvider = registry.get_runtime_provider(
                     side.runtime.provider
                 )
                 resources: RuntimeArtifactResources = self.resolve(
                     request_root=request.root,
-                    role=cast(RuntimeSideRole, role),
+                    role=role,
                     side=side,
                     provider=provider,
                 )
@@ -1009,7 +1095,7 @@ class OciRuntimeExecutor:
                     "output": "/invarlock/output-root/side",
                 }
                 job_root.joinpath("job.json").write_bytes(canonical_json_bytes(job))
-                commands[cast(RuntimeSideRole, role)] = compose_side_worker_command(
+                command = compose_side_worker_command(
                     launch=self.launch,
                     side_launch=side_launch,
                     provider_name=provider.name,
@@ -1018,87 +1104,14 @@ class OciRuntimeExecutor:
                     job_root=job_root,
                     output_root=output_parent,
                 )
-                outputs[cast(RuntimeSideRole, role)] = output
-                timeouts[cast(RuntimeSideRole, role)] = _worker_outer_timeout_seconds(
+                timeout = _worker_outer_timeout_seconds(
                     cast(Mapping[str, object], side.runtime.settings),
                     record_count=record_count,
                 )
+                jobs[role] = _WorkerJob(command, output, timeout)
 
-            completed: dict[RuntimeSideRole, subprocess.CompletedProcess[str]] = {}
-            if _workers_may_run_parallel(self.launch):
-                cancellation_event = threading.Event()
-                primary_error: Exception | None = None
-                with ThreadPoolExecutor(
-                    max_workers=2, thread_name_prefix="invarlock-side"
-                ) as pool:
-                    futures = {
-                        pool.submit(
-                            run_side_worker,
-                            command,
-                            timeout_seconds=timeouts[role],
-                            cancellation_event=cancellation_event,
-                        ): role
-                        for role, command in commands.items()
-                    }
-                    try:
-                        for future in as_completed(futures):
-                            role = futures[future]
-                            try:
-                                result = future.result()
-                            except Exception as exc:
-                                if primary_error is None:
-                                    primary_error = exc
-                                cancellation_event.set()
-                                continue
-                            completed[role] = result
-                            if result.returncode != 0:
-                                cancellation_event.set()
-                    except (KeyboardInterrupt, SystemExit):
-                        cancellation_event.set()
-                        raise
-                if primary_error is not None:
-                    raise primary_error
-            else:
-                for role in _ROLES:
-                    result = run_side_worker(
-                        commands[role], timeout_seconds=timeouts[role]
-                    )
-                    completed[role] = result
-                    if result.returncode != 0:
-                        diagnostic = result.stderr.strip() or "no diagnostic"
-                        raise OciEvaluationError(
-                            f"{role} worker exited with status {result.returncode}: "
-                            f"{diagnostic}"
-                        )
-            failures = [
-                f"{role} worker exited with status {completed[role].returncode}: "
-                + (completed[role].stderr.strip() or "no diagnostic")
-                for role in _ROLES
-                if completed[role].returncode != 0
-            ]
-            if failures:
-                raise OciEvaluationError("; ".join(failures))
-            evidence = {
-                role: load_runtime_side_evidence(outputs[role]) for role in _ROLES
-            }
-            digests = {
-                role: decode_runtime_provider_receipt(
-                    evidence[role].provider_receipt
-                ).outer_image_digest
-                for role in _ROLES
-            }
-            for role in _ROLES:
-                expected = getattr(self.launch, role).image_digest
-                if digests[role] != expected:
-                    raise OciEvaluationError(
-                        f"{role} worker receipt does not bind its selected runtime image"
-                    )
-            return EvaluationRunResult(
-                baseline=evidence["baseline"],
-                subject=evidence["subject"],
-                baseline_runtime_digest=cast(str, digests["baseline"]),
-                subject_runtime_digest=cast(str, digests["subject"]),
-            )
+            _run_workers(jobs, parallel=_workers_may_run_parallel(self.launch))
+            return _load_worker_result(jobs, self.launch)
 
 
 __all__ = [
