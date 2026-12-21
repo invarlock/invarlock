@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
+from collections.abc import Iterator
 
 from invarlock.report_analysis import LOSS
 from invarlock.report_insights import CaseReview
@@ -22,6 +23,29 @@ SLOWER = "Slower regressions"
 LOSSES = "Regressions"
 MISSING = "Missing results"
 OUTLIERS = "Extreme changes"
+
+
+def _recurring_outputs(
+    cases: CaseReview, affected: tuple[int, ...]
+) -> Iterator[tuple[str, tuple[int, ...]]]:
+    """Resolve ties in the same population order as the repeated-change summary."""
+    rows = cases.population
+    leading = Counter(o.after for i in affected if (o := rows[i].output)).most_common(1)
+    if not leading:
+        return
+    answer, _ = leading[0]
+    yield (
+        REPEATED,
+        tuple(i for i in affected if (o := rows[i].output) and o.after == answer),
+    )
+    if len(cases.transitions) > 1:
+        pair, _ = Counter(o[:2] for i in affected if (o := rows[i].output)).most_common(
+            1
+        )[0]
+        yield (
+            TRANSITION,
+            tuple(i for i in affected if (o := rows[i].output) and o[:2] == pair),
+        )
 
 
 def filters(cases: CaseReview, view: ReportView) -> dict[str, tuple[int, ...]]:
@@ -66,19 +90,7 @@ def filters(cases: CaseReview, view: ReportView) -> dict[str, tuple[int, ...]]:
     if lost:
         groups[LOSSES] = lost
     if cases.transitions:
-        # Break ties in the same population order as the concentration summary.
-        affected = lost or changed
-        outputs = [output for i in affected if (output := rows[i].output)]
-        if outputs:
-            answer = Counter(o.after for o in outputs).most_common(1)[0][0]
-            groups[REPEATED] = tuple(
-                i for i in affected if (o := rows[i].output) and o.after == answer
-            )
-            if len(cases.transitions) > 1:
-                pair = Counter(o[:2] for o in outputs).most_common(1)[0][0]
-                groups[TRANSITION] = tuple(
-                    i for i in affected if (o := rows[i].output) and o[:2] == pair
-                )
+        groups.update(_recurring_outputs(cases, lost or changed))
     timing = next(
         (r.latency_changes for r in view.resources if r.latency_changes), None
     )

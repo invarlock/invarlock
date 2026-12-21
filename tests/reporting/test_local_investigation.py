@@ -267,3 +267,30 @@ def test_group_links_are_limited_to_losses_present_in_the_index():
         assert "category=short · losses" not in filters(
             replace(cases, groups=preview), view
         )
+
+
+def test_repeated_output_links_follow_the_full_population_in_a_tie():
+    from invarlock.report_insights import review_cases, scored_case
+    from invarlock.report_links import filters
+    from invarlock.report_outputs import OutputDiff
+    from invarlock.report_presentation import ReportView
+
+    rows = [scored_case(key, 1, 0, True) for key in reversed("abcdefg")]
+    # The first destination wins the tie, but another transition repeats twice.
+    changes = {
+        key: OutputDiff(before, after, ())
+        for key, before, after in (
+            ("g", "C", "Y"),
+            ("f", "C", "Y"),
+            ("e", "D", "Y"),
+            ("d", "C", "X"),
+            ("c", "B", "X"),
+            ("b", "A", "X"),
+        )
+    }
+    cases = review_cases(rows, outputs=changes, limit=1)
+    groups = filters(cases, ReportView("T", "F", "pass", "", (), ()))
+    assert cases.transitions[0].endswith("same answer · X.")
+    assert "C → Y" in cases.transitions[1]
+    assert groups["Recurring answer"] == (1, 2, 3)
+    assert groups["Frequent transition"] == (5, 6)
