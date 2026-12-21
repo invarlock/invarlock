@@ -468,83 +468,114 @@ def test_manifest_completeness_and_timing_failures(material, fault):
     assert not material[2].exists()
 
 
+def _reuse_baseline_inventory(protocol):
+    models = protocol["models"]
+    for field in ("files", "artifact_digest", "tokenizer_digest"):
+        models["subject"][field] = models["baseline"][field]
+
+
+def _model_file_fault(name, match, **changes):
+    def mutate(protocol):
+        protocol["models"]["baseline"]["files"][0].update(changes)
+
+    return pytest.param(mutate, match, id=name)
+
+
 @pytest.mark.parametrize(
-    "fault",
+    "mutate,match",
     [
-        "shape",
-        "source",
-        "models",
-        "model-name",
-        "model-path",
-        "model-count",
-        "model-hash",
-        "model-inventory",
-        "model-digest",
-        "same-models",
-        "implementations",
-        "dataset",
-        "configuration",
-        "case-count",
-        "case-reference",
-        "case-context",
-        "case-size",
-        "case-metadata",
-        "schedule-pin",
-        "metric",
-        "metric-configuration",
+        pytest.param(lambda p: p.update(extra=1), "protocol fields", id="shape"),
+        pytest.param(
+            lambda p: p["source"].update(version="different"),
+            "unsupported protocol",
+            id="source",
+        ),
+        pytest.param(
+            lambda p: p["models"].pop("subject"), "models fields", id="models"
+        ),
+        pytest.param(
+            lambda p: p["models"]["baseline"].update(id="other"),
+            "model identity",
+            id="model-name",
+        ),
+        _model_file_fault("model-path", "inventory path", path="../config.json"),
+        _model_file_fault("model-count", "byte count", byte_size=False),
+        _model_file_fault("model-hash", "SHA-256", sha256="bad"),
+        pytest.param(
+            lambda p: p["models"]["baseline"]["files"].reverse(),
+            "unordered model inventory",
+            id="model-inventory",
+        ),
+        pytest.param(
+            lambda p: p["models"]["baseline"].update(
+                artifact_digest="sha256:" + "f" * 64
+            ),
+            "inventory digest",
+            id="model-digest",
+        ),
+        pytest.param(
+            _reuse_baseline_inventory, "artifacts must differ", id="same-models"
+        ),
+        pytest.param(
+            lambda p: p["source_implementations"].update({"lm_eval.api.model": 2}),
+            "SHA-256",
+            id="implementations",
+        ),
+        pytest.param(
+            lambda p: p.update(dataset={}), "dataset provenance", id="dataset"
+        ),
+        pytest.param(
+            lambda p: p["configuration"].update(truncation=True),
+            "context or cache",
+            id="configuration",
+        ),
+        pytest.param(lambda p: p["cases"].pop(), "400-case", id="case-count"),
+        pytest.param(
+            lambda p: p["cases"][0].update(expected=""),
+            "context or reference",
+            id="case-reference",
+        ),
+        pytest.param(
+            lambda p: p["cases"][0].update(input=p["cases"][0]["input"] + " "),
+            "context or reference",
+            id="case-context",
+        ),
+        pytest.param(
+            lambda p: p["cases"][0].update(input="x" * 65536),
+            "text exceeds",
+            id="case-size",
+        ),
+        pytest.param(
+            lambda p: p["cases"][0]["metadata"].update(source_id="changed"),
+            "frozen schedule",
+            id="case-metadata",
+        ),
+        pytest.param(
+            lambda p: p["policy"].update(expected_case_set_digest="sha256:" + "f" * 64),
+            "frozen schedule",
+            id="schedule-pin",
+        ),
+        pytest.param(
+            lambda p: p["policy"]["metrics"][0].update(minimum_count=399),
+            "likelihood bindings",
+            id="metric",
+        ),
+        pytest.param(
+            lambda p: p["policy"]["metrics"][0]["configuration"].update(
+                configuration_digest="sha256:" + "f" * 64
+            ),
+            "likelihood bindings",
+            id="metric-configuration",
+        ),
     ],
 )
 def test_protocol_requires_fixed_models_and_complete_frozen_case_policy(
-    material, fault
+    material, mutate, match
 ):
     handoff, capture, _, _, _ = material
     value = json.loads((capture / "baseline" / "protocol.json").read_bytes())
-    if fault == "shape":
-        value["extra"] = 1
-    elif fault == "source":
-        value["source"]["version"] = "different"
-    elif fault == "models":
-        del value["models"]["subject"]
-    elif fault == "model-name":
-        value["models"]["baseline"]["id"] = "other"
-    elif fault == "model-path":
-        value["models"]["baseline"]["files"][0]["path"] = "../config.json"
-    elif fault == "model-count":
-        value["models"]["baseline"]["files"][0]["byte_size"] = False
-    elif fault == "model-hash":
-        value["models"]["baseline"]["files"][0]["sha256"] = "bad"
-    elif fault == "model-inventory":
-        value["models"]["baseline"]["files"].reverse()
-    elif fault == "model-digest":
-        value["models"]["baseline"]["artifact_digest"] = "sha256:" + "f" * 64
-    elif fault == "same-models":
-        for field in ("files", "artifact_digest", "tokenizer_digest"):
-            value["models"]["subject"][field] = value["models"]["baseline"][field]
-    elif fault == "implementations":
-        value["source_implementations"]["lm_eval.api.model"] = 2
-    elif fault == "dataset":
-        value["dataset"] = {}
-    elif fault == "configuration":
-        value["configuration"]["truncation"] = True
-    elif fault == "case-count":
-        value["cases"].pop()
-    elif fault == "case-reference":
-        value["cases"][0]["expected"] = ""
-    elif fault == "case-context":
-        value["cases"][0]["input"] += " "
-    elif fault == "case-size":
-        value["cases"][0]["input"] = "x" * 65536
-    elif fault == "case-metadata":
-        value["cases"][0]["metadata"]["source_id"] = "changed"
-    elif fault == "schedule-pin":
-        value["policy"]["expected_case_set_digest"] = "sha256:" + "f" * 64
-    elif fault == "metric":
-        value["policy"]["metrics"][0]["minimum_count"] = 399
-    else:
-        value["policy"]["metrics"][0]["configuration"]["configuration_digest"] = (
-            "sha256:" + "f" * 64
-        )
-    with pytest.raises(ValueError):
+    mutate(value)
+    with pytest.raises(ValueError, match=match):
         handoff.validate_protocol(value)
 
 
