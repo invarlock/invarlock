@@ -141,6 +141,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Judge replay reports validation errors for malformed Inspect versions
+  and runtime provider receipts. Collection also checks that the Inspect
+  version is a string.
 - Native reports now return a validation error before writing output when an
   array or object replaces the comparison kind, verdict or reason for
   unavailable perplexity.

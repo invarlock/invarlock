@@ -185,6 +185,8 @@ def test_offline_replay_rejects_changed_collection_contract(data, mutate, messag
         ("grader", None),
         ("grader", "https://token@example.com/judge"),
         ("inspect_version", "0.3.255"),
+        ("inspect_version", []),
+        ("inspect_version", {}),
         ("profile", "pairwise"),
         ("epochs", 2),
         ("epochs", True),

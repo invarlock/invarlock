@@ -15,9 +15,9 @@ from invarlock.judge_measurement_types import (
     JudgeAnalysisPolicyDocument,
     JudgeMeasurementPlan,
 )
+from invarlock.judge_measurements._plan_contract import _validate_frozen_answer_bindings
 from invarlock.judge_measurements.analysis import decode_analysis_policy
 from invarlock.judge_measurements.contracts import (
-    _validate_frozen_answer_bindings,
     canonical_payload,
     measurement_plan_digest,
     render_judge_request,

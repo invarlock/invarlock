@@ -18,9 +18,11 @@ from invarlock.core.runtime_provider import (
 from invarlock.evaluation_records.cases import case_set_digest
 from invarlock.evaluation_records.io import run_digest
 from invarlock.judge_measurement_types import JudgeMeasurementPlan
+from invarlock.judge_measurements._runtime_contract import (
+    _runtime_provider_source_errors,
+)
 from invarlock.judge_measurements.contracts import (
     JudgeMeasurementContractError,
-    _runtime_provider_source_errors,
     canonical_payload,
     render_judge_request,
     render_runtime_prompt,
@@ -38,6 +40,7 @@ from invarlock.judge_measurements.runtime_provider import (
     validate_runtime_provider_collection,
 )
 from tests.judge_measurements._support_provider import (
+    _collect,
     _identity,
     _load,
     _plan,
@@ -98,18 +101,6 @@ def _campaign(
             binding[f"{side}_request_sha256"] = _sha256(request)
         plan["answer_bindings"].append(binding)
     return plan, baseline, subject
-
-
-def _collect(tmp_path: Path, provider: _Provider, checkpoint: Path | None = None):
-    return collect_runtime_provider(
-        _plan(),
-        provider=provider,
-        spec=_spec(),
-        resources=_resources(tmp_path),
-        baseline_run=_load("baseline_run.json"),
-        subject_run=_load("subject_run.json"),
-        options=RuntimeProviderJudgeOptions(checkpoint_directory=checkpoint),
-    )
 
 
 def test_collects_replayable_runtime_sources_and_resumes_without_model_load(
@@ -494,122 +485,6 @@ def test_local_plan_constraints_bind_provider_model_artifact_and_determinism() -
     )
     with pytest.raises(RuntimeProviderJudgeError, match="must be hf_transformers"):
         _local_plan_constraints(plan, spec=unsupported, artifact_digest=digest)
-
-
-def test_offline_replay_rejects_runtime_identity_tampering(tmp_path: Path) -> None:
-    measurements = _collect(tmp_path, _Provider())
-    tampered = copy.deepcopy(measurements)
-    source = tampered["sources"][0]
-    decoded = json.loads(source["content"])
-    decoded["runtime_spec"]["model_id"] = "different-local-judge"
-    encoded = canonical_payload(decoded)
-    source["content"] = encoded.decode()
-    source["byte_size"] = len(encoded)
-    source["sha256"] = _sha256(encoded)
-
-    with pytest.raises(JudgeMeasurementContractError, match="model differs"):
-        validate_measurements(
-            tampered,
-            _plan(),
-            baseline_run=_load("baseline_run.json"),
-            subject_run=_load("subject_run.json"),
-        )
-
-
-@pytest.mark.parametrize(
-    ("name", "value"),
-    [("batch_size", 2), ("context_length", 1_048_577), ("timeout_seconds", 604_801)],
-)
-def test_offline_replay_enforces_collector_execution_bounds(
-    tmp_path: Path, name: str, value: int
-) -> None:
-    measurements = _collect(tmp_path, _Provider())
-    tampered = copy.deepcopy(measurements)
-    for retained in tampered["sources"]:
-        decoded = json.loads(retained["content"])
-        decoded["runtime_spec"]["settings"][name] = value
-        decoded["provider_receipt"]["execution_settings"][name] = value
-        encoded = canonical_payload(decoded)
-        retained["content"] = encoded.decode()
-        retained["byte_size"] = len(encoded)
-        retained["sha256"] = _sha256(encoded)
-
-    with pytest.raises(JudgeMeasurementContractError, match="strict execution bounds"):
-        validate_measurements(
-            tampered,
-            _plan(),
-            baseline_run=_load("baseline_run.json"),
-            subject_run=_load("subject_run.json"),
-        )
-
-
-def test_offline_replay_rejects_boolean_integer_aliases(tmp_path: Path) -> None:
-    measurements = _collect(tmp_path, _Provider())
-    tampered = copy.deepcopy(measurements)
-    for retained in tampered["sources"]:
-        decoded = json.loads(retained["content"])
-        decoded["runtime_spec"]["settings"]["batch_size"] = True
-        encoded = canonical_payload(decoded)
-        retained["content"] = encoded.decode()
-        retained["byte_size"] = len(encoded)
-        retained["sha256"] = _sha256(encoded)
-    with pytest.raises(JudgeMeasurementContractError, match="strict execution bounds"):
-        validate_measurements(
-            tampered,
-            _plan(),
-            baseline_run=_load("baseline_run.json"),
-            subject_run=_load("subject_run.json"),
-        )
-
-
-def test_offline_runtime_source_replay_rejects_malformed_evidence_and_records(
-    tmp_path: Path,
-) -> None:
-    measurements = _collect(tmp_path, _Provider())
-    source = json.loads(measurements["sources"][0]["content"])
-    plan = cast(dict[str, Any], _plan())
-
-    malformed = copy.deepcopy(source)
-    malformed["runtime_spec"] = {}
-    assert "unsupported shape" in _runtime_provider_source_errors(malformed, plan)[0]
-
-    malformed = copy.deepcopy(source)
-    malformed["artifact_identity"] = {}
-    assert "evidence is invalid" in _runtime_provider_source_errors(malformed, plan)[0]
-
-    malformed = copy.deepcopy(source)
-    malformed["runtime_spec"]["provider_name"] = "custom_runtime"
-    errors = _runtime_provider_source_errors(malformed, plan)
-    assert "retained runtime judge provider is unsupported" in errors
-    assert "retained runtime judge provider differs from the plan" in errors
-
-    malformed = copy.deepcopy(source)
-    malformed["provider_receipt"]["capabilities"]["metrics"] = [
-        "normalized_nll_per_utf8_byte"
-    ]
-    errors = _runtime_provider_source_errors(malformed, plan)
-    assert any("lacks required text capabilities" in error for error in errors)
-
-    malformed = copy.deepcopy(source)
-    malformed["trials"][0]["attempts"] = []
-    assert any(
-        "must contain one attempt" in error
-        for error in _runtime_provider_source_errors(malformed, plan)
-    )
-
-    malformed = copy.deepcopy(source)
-    malformed["trials"][0]["attempts"][0]["request"] = None
-    assert any(
-        "request is invalid" in error
-        for error in _runtime_provider_source_errors(malformed, plan)
-    )
-
-    malformed = copy.deepcopy(source)
-    malformed["trials"][0]["attempts"][0]["response"]["text"] = "different"
-    assert any(
-        "output differs" in error
-        for error in _runtime_provider_source_errors(malformed, plan)
-    )
 
 
 def test_large_collection_budget_is_allowed_for_incremental_admission() -> None:

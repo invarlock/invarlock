@@ -103,3 +103,13 @@ def sdk_event(inputs):
             usage=SimpleNamespace(**output["usage"]),
         ),
     )
+
+
+def _set_attribute(value, path, replacement):
+    for key in path[:-1]:
+        value = value[key] if isinstance(key, int) else getattr(value, key)
+    key = path[-1]
+    if isinstance(key, int):
+        value[key] = replacement
+    else:
+        setattr(value, key, replacement)

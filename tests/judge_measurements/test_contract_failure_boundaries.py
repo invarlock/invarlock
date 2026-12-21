@@ -7,7 +7,12 @@ import hashlib
 
 import pytest
 
+from invarlock.judge_measurements import _plan_contract, _trial_contract
 from invarlock.judge_measurements import contracts as c
+from invarlock.judge_measurements._contract_support import (
+    _bounded_canonical_payload,
+    _validate_schema,
+)
 from tests.judge_measurements.support import (
     _measurements,
     _plan,
@@ -26,19 +31,30 @@ def validate(value, plan=None):
     )
 
 
+def test_unknown_validator_kind_cannot_fall_back_to_a_supported_schema():
+    plan = _plan()
+    measurements = _measurements()
+    _validate_schema(plan, "plan")
+    _validate_schema(measurements, "measurements")
+
+    for value in (plan, measurements):
+        with pytest.raises(AssertionError, match="unknown validator kind"):
+            _validate_schema(value, "measurement")
+
+
 @pytest.mark.parametrize(
     "value", [{"value": object()}, {"value": float("nan")}, {"value": "\ud800"}]
 )
 def test_bounded_serializer_refuses_noncanonical_values(value):
     with pytest.raises(c.JudgeMeasurementContractError, match="not canonical JSON"):
-        c._bounded_canonical_payload(value, 1024, "input")
+        _bounded_canonical_payload(value, 1024, "input")
 
 
 def test_bounded_serializer_refuses_growth_at_exact_utf8_boundary():
     payload = c.canonical_payload({"text": "é"})
-    assert c._bounded_canonical_payload({"text": "é"}, len(payload), "input") == payload
+    assert _bounded_canonical_payload({"text": "é"}, len(payload), "input") == payload
     with pytest.raises(c.JudgeMeasurementContractError, match="exceeds"):
-        c._bounded_canonical_payload({"text": "é"}, len(payload) - 1, "input")
+        _bounded_canonical_payload({"text": "é"}, len(payload) - 1, "input")
 
 
 @pytest.mark.parametrize("input_text,answer_text", [(None, "answer"), ("input", {})])
@@ -57,7 +73,7 @@ def test_plan_count_limits_precede_serialization(monkeypatch, field):
     else:
         plan["sampling"][field] = [{}] * 10001
     monkeypatch.setattr(
-        c,
+        _plan_contract,
         "_bounded_canonical",
         lambda *args: pytest.fail("oversized plan was serialized"),
     )
@@ -74,15 +90,11 @@ def test_measurement_count_limits_precede_serialization(monkeypatch, kind):
         value["trials"] = [{}] * 200001
     else:
         value["trials"][0]["attempts"] = [{}] * 4
-    original = c._bounded_canonical
-
-    def guard(value, maximum, label):
-        assert label == "judge measurement plan", (
-            "oversized measurements were serialized"
-        )
-        return original(value, maximum, label)
-
-    monkeypatch.setattr(c, "_bounded_canonical", guard)
+    monkeypatch.setattr(
+        _trial_contract,
+        "_bounded_canonical",
+        lambda *args: pytest.fail("oversized measurements were serialized"),
+    )
     with pytest.raises(c.JudgeMeasurementContractError, match="limit"):
         validate(value)
 
@@ -100,11 +112,11 @@ def test_retained_trial_integer_precheck_rejects_malformed_containers(change, me
     trial = _measurements()["trials"][0]
     change(trial)
     with pytest.raises(c.JudgeMeasurementContractError, match=message):
-        c._check_trial_integer_types(trial)
+        _trial_contract._check_trial_integer_types(trial)
 
 
 def check_attempts(trial, plan=None):
-    c._check_attempts(
+    _trial_contract._check_attempts(
         trial,
         plan=plan or _plan(),
         source_ids={"source-1"},
@@ -247,5 +259,35 @@ def test_trial_source_position_must_match_retained_record_index():
     _retain_trials(value)
     with pytest.raises(
         c.JudgeMeasurementContractError, match="position mapping is inconsistent"
+    ):
+        validate(value)
+
+
+def test_two_trials_cannot_claim_the_same_source_record() -> None:
+    value = _measurements()
+    validate(value)
+    first, second = value["trials"]
+    second["attempts"][0]["source"]["record_index"] = first["attempts"][0]["source"][
+        "record_index"
+    ]
+    with pytest.raises(
+        c.JudgeMeasurementContractError, match="source record positions must be unique"
+    ):
+        validate(value)
+
+
+def test_retained_source_cannot_append_an_unreported_trial() -> None:
+    value = _measurements()
+    validate(value)
+    extra = copy.deepcopy(value["trials"][0])
+    extra["trial_id"] = "trial-" + "0" * 64
+    extra["attempts"][0]["source"].update(
+        record_index=len(value["trials"]), model_event_id="extra-event"
+    )
+    _replace_source(
+        value, {"format": c.SOURCE_FORMAT, "trials": [*value["trials"], extra]}
+    )
+    with pytest.raises(
+        c.JudgeMeasurementContractError, match="omitted or extra trials"
     ):
         validate(value)

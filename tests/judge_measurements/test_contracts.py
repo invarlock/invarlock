@@ -12,6 +12,7 @@ from invarlock.evaluation_records.cases import case_set_digest
 from invarlock.evaluation_records.io import run_digest
 from invarlock.judge_measurement_types import JudgeMeasurementPlan
 from invarlock.judge_measurements import contracts
+from invarlock.judge_measurements._plan_contract import _validate_frozen_answer_bindings
 from invarlock.judge_measurements.contracts import JudgeMeasurementContractError
 from tests.judge_measurements.support import (
     FIXTURES,
@@ -462,9 +463,7 @@ def test_frozen_binding_validation_streams_expanded_requests() -> None:
 
     tracemalloc.start()
     try:
-        assert (
-            contracts._validate_frozen_answer_bindings(plan, baseline, subject) is None
-        )
+        assert _validate_frozen_answer_bindings(plan, baseline, subject) is None
         _, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
