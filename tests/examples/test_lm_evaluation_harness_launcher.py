@@ -51,11 +51,14 @@ def _launcher_args(tmp_path: Path) -> list[str]:
     return values
 
 
-@pytest.mark.parametrize("inspection_prefix", ["sha256:", ""])
-def test_launcher_runs_workers_in_restricted_inspected_image(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inspection_prefix: str
-) -> None:
-    module = _launcher_module()
+def _stub_images(
+    module: ModuleType,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    inspection_prefix: str = "sha256:",
+    failure: str | None = None,
+) -> list[list[str]]:
     from examples.integrations import launch as shared_launch
 
     base_id = "sha256:" + ("a" * 64)
@@ -120,23 +123,12 @@ def test_launcher_runs_workers_in_restricted_inspected_image(
             output.write_bytes(b"test-source")
         if command[:3] == ["docker", "image", "inspect"]:
             if "RootFS.Layers" in command[4]:
-                return json.dumps(
-                    ["sha256:" + "1" * 64]
-                    if command[-1] == base_id
-                    else [
-                        "sha256:" + "1" * 64,
-                        "sha256:" + "2" * 64,
-                        "sha256:" + "3" * 64,
-                        "sha256:" + "4" * 64,
-                        "sha256:" + "5" * 64,
-                        "sha256:" + "6" * 64,
-                        "sha256:" + "7" * 64,
-                        "sha256:" + "8" * 64,
-                        "sha256:" + "9" * 64,
-                        "sha256:" + "a" * 64,
-                        "sha256:" + "b" * 64,
-                    ]
-                )
+                layers = ["sha256:" + digit * 64 for digit in "123456789ab"]
+                if command[-1] == base_id or failure == "no-child-layer":
+                    return json.dumps(layers[:1])
+                if failure == "wrong-base-layers":
+                    layers[0] = "sha256:" + "d" * 64
+                return json.dumps(layers)
             if command[4] == "{{json .Config}}":
                 return json.dumps(
                     base_config if command[-1] == base_id else child_config
@@ -146,7 +138,9 @@ def test_launcher_runs_workers_in_restricted_inspected_image(
                     base_id if "example-runtime" in command[-1] else final_id
                 ).removeprefix("sha256:")
             if "org.invarlock.example.base-image-id" in " ".join(command):
-                return base_id
+                return (
+                    "sha256:" + "d" * 64 if failure == "wrong-base-label" else base_id
+                )
             return inspection_prefix + final_id.removeprefix("sha256:")
         if "model_inputs.py" in " ".join(command):
             prepared = tmp_path / "journey/prepared"
@@ -160,11 +154,25 @@ def test_launcher_runs_workers_in_restricted_inspected_image(
             assert stdin_path == tmp_path / "journey/build/harness-source.tar"
             assert command[-1] == "-"
             Path(command[command.index("--iidfile") + 1]).write_text(
-                final_id + "\n", encoding="ascii"
+                "mutable-tag" if failure == "mutable-image" else final_id + "\n",
+                encoding="ascii",
             )
         return ""
 
     monkeypatch.setattr(module, "run", fake_run)
+    return commands
+
+
+@pytest.mark.parametrize("inspection_prefix", ["sha256:", ""])
+def test_launcher_runs_workers_in_restricted_inspected_image(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inspection_prefix: str
+) -> None:
+    module = _launcher_module()
+    commands = _stub_images(
+        module, tmp_path, monkeypatch, inspection_prefix=inspection_prefix
+    )
+    base_id = "sha256:" + "a" * 64
+    final_id = "sha256:" + "b" * 64
     assert (
         module.main(
             [
@@ -183,6 +191,9 @@ def test_launcher_runs_workers_in_restricted_inspected_image(
     completion = next(
         command for command in commands if "example.py" in " ".join(command)
     )
+    assert completion[completion.index("--runtime-image") + 1] == final_id
+    assert "--evaluator" not in completion
+    assert "--builder-signing-key" not in completion
     assert "--source-commit" in completion
     assert "--base-image-id" in completion
     assert "--allow-policy-fail" in completion
@@ -298,7 +309,7 @@ def test_launcher_canonicalizes_default_workspace_before_source_build(
 @pytest.mark.parametrize(
     ("failure", "message"),
     [
-        ("mutable-image", "did not return an immutable ID"),
+        ("mutable-image", "did not publish an immutable image ID"),
         ("wrong-base-label", "does not bind the inspected base image ID"),
         ("wrong-base-layers", "does not derive from the authenticated base"),
         ("no-child-layer", "does not derive from the authenticated base"),
@@ -309,56 +320,15 @@ def test_launcher_rejects_image_identity_drift(
     monkeypatch: pytest.MonkeyPatch,
     failure: str,
     message: str,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     module = _launcher_module()
-    from examples.integrations import launch as shared_launch
-
-    base_id = "sha256:" + "a" * 64
-    final_id = "sha256:" + "b" * 64
-    monkeypatch.setattr(
-        shared_launch, "_require_committed_checkout", lambda _root: "c" * 40
-    )
-    monkeypatch.setattr(
-        shared_launch, "_runtime_image", lambda **_kwargs: (base_id, base_id)
-    )
-
-    def run(command: list[str], *, cwd: Path, stdin_path: Path | None = None) -> str:
-        if command[:3] != ["docker", "image", "inspect"]:
-            return ""
-        if "RootFS.Layers" in command[4]:
-            if failure == "wrong-base-layers" and command[-1] != base_id:
-                return json.dumps(["sha256:" + "d" * 64])
-            if failure == "no-child-layer" and command[-1] != base_id:
-                return json.dumps(["sha256:" + "a" * 64])
-            return json.dumps(
-                ["sha256:" + "a" * 64]
-                if command[-1] == base_id
-                else [
-                    "sha256:" + "a" * 64,
-                    "sha256:" + "b" * 64,
-                    "sha256:" + "c" * 64,
-                    "sha256:" + "d" * 64,
-                    "sha256:" + "e" * 64,
-                    "sha256:" + "f" * 64,
-                ]
-            )
-        if "org.invarlock.example.base-image-id" in " ".join(command):
-            return "sha256:" + "d" * 64 if failure == "wrong-base-label" else base_id
-        if failure == "mutable-image":
-            return "mutable-tag"
-        return final_id
-
-    monkeypatch.setattr(module, "run", run)
-    assert (
-        module.main(
-            [
-                "--workspace",
-                str(tmp_path / failure),
-                *_launcher_args(tmp_path),
-            ]
-        )
-        == 2
-    )
+    commands = _stub_images(module, tmp_path, monkeypatch, failure=failure)
+    workspace = tmp_path / "journey"
+    assert module.main(["--workspace", str(workspace), *_launcher_args(tmp_path)]) == 2
+    assert message in capsys.readouterr().err
+    assert not (workspace / "build/evaluator-build-attestation.json").exists()
+    assert not any(command[0] == sys.executable for command in commands)
 
 
 def test_container_recipe_pins_the_harness_and_real_worker() -> None:
