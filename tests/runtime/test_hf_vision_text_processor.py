@@ -14,11 +14,40 @@ _SETTINGS = RuntimeExecutionSettings(
 
 
 def test_empty_template_rejects_prompt_before_encoding() -> None:
+    image = Mock()
     encode = Mock()
     processor = VisionTextProcessor(encode, Mock(return_value=""), Mock())
     with pytest.raises(RuntimeError, match="chat template returned no text"):
-        processor.encode("question", object(), device="cpu", settings=_SETTINGS)
+        processor.encode("question", image, device="cpu", settings=_SETTINGS)
     encode.assert_not_called()
+    image.close.assert_called_once_with()
+
+
+def test_template_error_survives_image_cleanup_failure() -> None:
+    image = Mock()
+    image.close.side_effect = OSError("failed to close image")
+    failure = ValueError("invalid template")
+    encode = Mock()
+    processor = VisionTextProcessor(encode, Mock(side_effect=failure), Mock())
+    with pytest.raises(ValueError, match="invalid template") as raised:
+        processor.encode("question", image, device="cpu", settings=_SETTINGS)
+    assert raised.value is failure
+    encode.assert_not_called()
+    image.close.assert_called_once_with()
+
+
+def test_cleanup_errors_still_propagate_after_rendering() -> None:
+    image = Mock()
+    image.close.side_effect = OSError("failed to close image")
+    processor = VisionTextProcessor(
+        Mock(side_effect=ValueError("invalid encoding")),
+        Mock(return_value="prompt"),
+        Mock(),
+    )
+    with pytest.raises(OSError, match="failed to close image") as raised:
+        processor.encode("question", image, device="cpu", settings=_SETTINGS)
+    assert isinstance(raised.value.__context__, ValueError)
+    image.close.assert_called_once_with()
 
 
 @pytest.mark.parametrize(

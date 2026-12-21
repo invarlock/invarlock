@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from types import ModuleType
 from typing import Any
@@ -76,6 +77,12 @@ def processor_contract_bytes(processor: object) -> bytes:
     ).encode("utf-8")
 
 
+def _close_image(image: object) -> None:
+    close = getattr(image, "close", None)
+    if callable(close):
+        close()
+
+
 @dataclass(frozen=True, repr=False)
 class VisionTextProcessor:
     """Bind processor APIs once before the batch enters inference mode."""
@@ -97,14 +104,7 @@ class VisionTextProcessor:
             raise RuntimeError("vision-text processor APIs are unavailable")
         return cls(processor_call, apply_template, decoder)
 
-    def encode(
-        self,
-        prompt: str,
-        image: object,
-        *,
-        device: object,
-        settings: RuntimeExecutionSettings,
-    ) -> dict[str, Any]:
+    def _render_prompt(self, prompt: str) -> str:
         messages = [
             {
                 "role": "user",
@@ -122,6 +122,23 @@ class VisionTextProcessor:
         )
         if not isinstance(rendered, str) or not rendered:
             raise RuntimeError("vision-text chat template returned no text")
+        return rendered
+
+    def encode(
+        self,
+        prompt: str,
+        image: object,
+        *,
+        device: object,
+        settings: RuntimeExecutionSettings,
+    ) -> dict[str, Any]:
+        try:
+            rendered = self._render_prompt(prompt)
+        except BaseException:
+            # Keep the template error primary if closing the image also fails.
+            with suppress(Exception):
+                _close_image(image)
+            raise
         try:
             encoded = self.processor_call(
                 text=rendered,
@@ -131,9 +148,7 @@ class VisionTextProcessor:
                 max_length=settings.context_length,
             )
         finally:
-            close_image = getattr(image, "close", None)
-            if callable(close_image):
-                close_image()
+            _close_image(image)
         if not isinstance(encoded, Mapping) or "input_ids" not in encoded:
             raise RuntimeError("vision-text processor returned invalid inputs")
         model_inputs = {
