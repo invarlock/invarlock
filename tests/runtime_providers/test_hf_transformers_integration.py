@@ -12,9 +12,7 @@ from invarlock.core.runtime_provider import (
     EvaluationBatch,
     EvaluationRecord,
     HFSnapshotArtifactIdentity,
-    ModelRuntimeSpec,
     RuntimeArtifactResources,
-    RuntimeExecutionContext,
     artifact_identity_sha256,
     evaluation_input_parts_sha256,
 )
@@ -33,10 +31,12 @@ from tests.runtime_providers._hf_transformers_helpers import (
     _IMAGE_DIGEST,
     _REAL_BACKEND_IDENTITY,
     _REAL_DEVICE_FACTS,
-    _REAL_STRICT_EXECUTION_BINDING,
     _artifact_sha256,
     _authenticated_test_runtime,  # noqa: F401
     _BindingTokenizer,
+    _local_spec,
+    _restore_strict_execution_binding,
+    _strict_cpu_context,
 )
 
 
@@ -45,11 +45,7 @@ def _restore_real_backend(monkeypatch: pytest.MonkeyPatch) -> None:
         hf_transformers, "_installed_backend_identity", _REAL_BACKEND_IDENTITY
     )
     monkeypatch.setattr(hf_transformers, "_observed_device_facts", _REAL_DEVICE_FACTS)
-    monkeypatch.setattr(
-        hf_transformers,
-        "_require_strict_execution_binding",
-        _REAL_STRICT_EXECUTION_BINDING,
-    )
+    _restore_strict_execution_binding(monkeypatch)
 
 
 def _save_tokenizer(
@@ -70,25 +66,6 @@ def _save_tokenizer(
     )
     tokenizer.save_pretrained(checkpoint)
     return tokenizer
-
-
-def _local_spec(
-    checkpoint: Path, tree_sha256: str, tokenizer_sha256: str, *, seed: int
-) -> ModelRuntimeSpec:
-    return ModelRuntimeSpec(
-        provider_name="hf_transformers",
-        model_id=str(checkpoint),
-        settings={
-            "batch_size": 1,
-            "checkpoint_tree_sha256": tree_sha256,
-            "context_length": 8,
-            "max_output_tokens": 1,
-            "offline": True,
-            "seed": seed,
-            "timeout_seconds": 30,
-            "tokenizer_metadata_sha256": tokenizer_sha256,
-        },
-    )
 
 
 def _cpu_resources(checkpoint: Path) -> RuntimeArtifactResources:
@@ -330,11 +307,7 @@ def test_hf_strict_open_rejects_loaded_weights_from_another_checkpoint(
 ) -> None:
     torch = pytest.importorskip("torch")
     safetensors_torch = pytest.importorskip("safetensors.torch")
-    monkeypatch.setattr(
-        hf_transformers,
-        "_require_strict_execution_binding",
-        _REAL_STRICT_EXECUTION_BINDING,
-    )
+    _restore_strict_execution_binding(monkeypatch)
     monkeypatch.setattr(
         hf_transformers,
         "_require_model_config_match",
@@ -372,14 +345,8 @@ def test_hf_strict_open_rejects_loaded_weights_from_another_checkpoint(
     with pytest.raises(ValueError, match="tensors do not match"):
         HFTransformersProvider().open(
             spec,
-            RuntimeExecutionContext(
-                strict=True,
-                allow_network=False,
-                container_image_digest=_IMAGE_DIGEST,
-                device_kind="cpu",
-                artifact_identity_sha256=identity_sha256,
-                provider_state=unrelated_model,
-                scorer=scorer,
+            _strict_cpu_context(
+                identity_sha256, provider_state=unrelated_model, scorer=scorer
             ),
         )
 

@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 from pathlib import Path
+from typing import TypedDict
 
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -23,6 +24,12 @@ from tests.scripts._support_qualification_receipt import (
 )
 
 
+def _verifier_key(path: Path) -> ed25519.Ed25519PrivateKey:
+    key = serialization.load_pem_private_key(path.read_bytes(), password=None)
+    assert isinstance(key, ed25519.Ed25519PrivateKey)
+    return key
+
+
 def test_qualification_receipt_check_binds_captured_signed_bytes(
     tmp_path: Path,
 ) -> None:
@@ -40,10 +47,7 @@ def test_qualification_receipt_check_binds_captured_signed_bytes(
         "pack_manifest_digest": manifest_digest,
         "receipt_sha256": "sha256:" + hashlib.sha256(receipt.read_bytes()).hexdigest(),
         "verifier_fingerprint": public_key_fingerprint(
-            serialization.load_pem_private_key(
-                profile.parent.joinpath("verifier.pem").read_bytes(),
-                password=None,
-            ).public_key()
+            _verifier_key(profile.parent / "verifier.pem").public_key()
         ),
     }
 
@@ -53,10 +57,7 @@ def test_qualification_receipt_check_replays_after_private_key_destruction(
 ) -> None:
     receipt, evidence, profile, manifest_digest = _case(tmp_path)
     verifier_key_path = profile.parent / "verifier.pem"
-    private_key = serialization.load_pem_private_key(
-        verifier_key_path.read_bytes(), password=None
-    )
-    assert isinstance(private_key, ed25519.Ed25519PrivateKey)
+    private_key = _verifier_key(verifier_key_path)
     public_key_path = profile.parent / "verifier-public.pem"
     public_key_path.write_bytes(
         private_key.public_key().public_bytes(
@@ -119,15 +120,35 @@ def test_qualification_receipt_check_rejects_changed_report(tmp_path: Path) -> N
         validate(receipt=receipt, evidence=evidence, trust_profile=profile)
 
 
+def _same_image_canary(tmp_path: Path, runtime: str) -> tuple[Path, Path, Path, str]:
+    return _case(tmp_path, baseline_runtime=runtime, subject_runtime=runtime)
+
+
+def _validate_compatibility(
+    receipt: Path,
+    evidence: Path,
+    profile: Path,
+    *,
+    runtime: str,
+    request: Path = ROOT / "examples/request.yaml",
+    device: str = "cpu",
+) -> dict[str, object]:
+    return validate(
+        receipt=receipt,
+        evidence=evidence,
+        trust_profile=profile,
+        expected_runtime_image_digest=runtime,
+        expected_request=request,
+        expected_request_root=ROOT / "examples",
+        expected_runtime_device=device,
+    )
+
+
 def test_qualification_receipt_check_rejects_substituted_canary_evidence(
     tmp_path: Path,
 ) -> None:
     runtime = _digest("d")
-    receipt, evidence, profile, _manifest_digest = _case(
-        tmp_path,
-        baseline_runtime=runtime,
-        subject_runtime=runtime,
-    )
+    receipt, evidence, profile, _manifest_digest = _same_image_canary(tmp_path, runtime)
     manifest = evidence / "manifest.json"
     changed = json.loads(manifest.read_bytes())
     changed["checksums_sha256_digest"] = "0" * 64
@@ -148,15 +169,11 @@ def test_qualification_receipt_check_rejects_wrong_canary_trust_profile(
     runtime = _digest("d")
     tmp_path.joinpath("canary").mkdir()
     tmp_path.joinpath("other").mkdir()
-    receipt, evidence, _profile, _manifest_digest = _case(
-        tmp_path / "canary",
-        baseline_runtime=runtime,
-        subject_runtime=runtime,
+    receipt, evidence, _profile, _manifest_digest = _same_image_canary(
+        tmp_path / "canary", runtime
     )
-    _other_receipt, _other_evidence, other_profile, _other_manifest = _case(
-        tmp_path / "other",
-        baseline_runtime=runtime,
-        subject_runtime=runtime,
+    _other_receipt, _other_evidence, other_profile, _other_manifest = (
+        _same_image_canary(tmp_path / "other", runtime)
     )
 
     with pytest.raises(ValueError, match="verifier key|trust profile"):
@@ -172,11 +189,7 @@ def test_qualification_receipt_check_binds_both_sides_to_exact_canary_image(
     tmp_path: Path,
 ) -> None:
     runtime = _digest("d")
-    receipt, evidence, profile, _manifest_digest = _case(
-        tmp_path,
-        baseline_runtime=runtime,
-        subject_runtime=runtime,
-    )
+    receipt, evidence, profile, _manifest_digest = _same_image_canary(tmp_path, runtime)
 
     result = validate(
         receipt=receipt,
@@ -192,21 +205,9 @@ def test_qualification_receipt_check_binds_canary_provider_and_task_identity(
     tmp_path: Path,
 ) -> None:
     runtime = _digest("d")
-    receipt, evidence, profile, _manifest_digest = _case(
-        tmp_path,
-        baseline_runtime=runtime,
-        subject_runtime=runtime,
-    )
+    receipt, evidence, profile, _manifest_digest = _same_image_canary(tmp_path, runtime)
 
-    result = validate(
-        receipt=receipt,
-        evidence=evidence,
-        trust_profile=profile,
-        expected_runtime_image_digest=runtime,
-        expected_request=ROOT / "examples/request.yaml",
-        expected_request_root=ROOT / "examples",
-        expected_runtime_device="cpu",
-    )
+    result = _validate_compatibility(receipt, evidence, profile, runtime=runtime)
 
     assert result["compatibility"] == {
         "acceptance": {"kind": "builtin_metric", "metric": "exact_match"},
@@ -241,14 +242,8 @@ def test_qualification_receipt_check_rejects_builtin_acceptance_mismatch(
     target = _target_request(tmp_path, metric=target_metric)
 
     with pytest.raises(ValueError, match="acceptance/device compatibility"):
-        validate(
-            receipt=receipt,
-            evidence=evidence,
-            trust_profile=profile,
-            expected_runtime_image_digest=runtime,
-            expected_request=target,
-            expected_request_root=ROOT / "examples",
-            expected_runtime_device="cpu",
+        _validate_compatibility(
+            receipt, evidence, profile, runtime=runtime, request=target
         )
 
 
@@ -280,14 +275,8 @@ def test_qualification_receipt_check_rejects_scorer_acceptance_mismatch(
     )
 
     with pytest.raises(ValueError, match="acceptance/device compatibility"):
-        validate(
-            receipt=receipt,
-            evidence=evidence,
-            trust_profile=profile,
-            expected_runtime_image_digest=runtime,
-            expected_request=target,
-            expected_request_root=ROOT / "examples",
-            expected_runtime_device="cpu",
+        _validate_compatibility(
+            receipt, evidence, profile, runtime=runtime, request=target
         )
 
 
@@ -311,14 +300,8 @@ def test_qualification_receipt_check_binds_matching_scorer_and_cuda_class(
         scorer_extension=binding,
     )
 
-    result = validate(
-        receipt=receipt,
-        evidence=evidence,
-        trust_profile=profile,
-        expected_runtime_image_digest=runtime,
-        expected_request=target,
-        expected_request_root=ROOT / "examples",
-        expected_runtime_device="cuda:3",
+    result = _validate_compatibility(
+        receipt, evidence, profile, runtime=runtime, request=target, device="cuda:3"
     )
 
     assert result["compatibility"] == {
@@ -362,14 +345,8 @@ def test_qualification_receipt_check_rejects_runtime_device_class_mismatch(
     )
 
     with pytest.raises(ValueError, match="acceptance/device compatibility"):
-        validate(
-            receipt=receipt,
-            evidence=evidence,
-            trust_profile=profile,
-            expected_runtime_image_digest=runtime,
-            expected_request=ROOT / "examples/request.yaml",
-            expected_request_root=ROOT / "examples",
-            expected_runtime_device=expected_runtime_device,
+        _validate_compatibility(
+            receipt, evidence, profile, runtime=runtime, device=expected_runtime_device
         )
 
 
@@ -385,15 +362,13 @@ def test_qualification_receipt_check_rejects_provider_receipt_request_mismatch(
     )
 
     with pytest.raises(ValueError, match="provider receipt does not match request"):
-        validate(
-            receipt=receipt,
-            evidence=evidence,
-            trust_profile=profile,
-            expected_runtime_image_digest=runtime,
-            expected_request=ROOT / "examples/request.yaml",
-            expected_request_root=ROOT / "examples",
-            expected_runtime_device="cpu",
-        )
+        _validate_compatibility(receipt, evidence, profile, runtime=runtime)
+
+
+class _IdentityOverrides(TypedDict, total=False):
+    baseline_provider: str
+    subject_provider: str
+    task: str
 
 
 @pytest.mark.parametrize(
@@ -406,7 +381,7 @@ def test_qualification_receipt_check_rejects_provider_receipt_request_mismatch(
 )
 def test_qualification_receipt_check_rejects_incompatible_canary_identity(
     tmp_path: Path,
-    overrides: dict[str, str],
+    overrides: _IdentityOverrides,
 ) -> None:
     runtime = _digest("d")
     receipt, evidence, profile, _manifest_digest = _case(
@@ -417,67 +392,35 @@ def test_qualification_receipt_check_rejects_incompatible_canary_identity(
     )
 
     with pytest.raises(ValueError, match="provider/task/acceptance/device"):
-        validate(
-            receipt=receipt,
-            evidence=evidence,
-            trust_profile=profile,
-            expected_runtime_image_digest=runtime,
-            expected_request=ROOT / "examples/request.yaml",
-            expected_request_root=ROOT / "examples",
-            expected_runtime_device="cpu",
-        )
+        _validate_compatibility(receipt, evidence, profile, runtime=runtime)
 
 
 def test_qualification_receipt_check_rejects_unbound_canary_request_substitution(
     tmp_path: Path,
 ) -> None:
     runtime = _digest("d")
-    receipt, evidence, profile, _manifest_digest = _case(
-        tmp_path,
-        baseline_runtime=runtime,
-        subject_runtime=runtime,
-    )
+    receipt, evidence, profile, _manifest_digest = _same_image_canary(tmp_path, runtime)
     evidence.joinpath("request.json").write_text(
         '{"comparison":{"baseline":{"runtime":{"provider":"llama_cpp"}}}}\n',
         encoding="utf-8",
     )
 
     with pytest.raises(ValueError, match="pack request digest does not match manifest"):
-        validate(
-            receipt=receipt,
-            evidence=evidence,
-            trust_profile=profile,
-            expected_runtime_image_digest=runtime,
-            expected_request=ROOT / "examples/request.yaml",
-            expected_request_root=ROOT / "examples",
-            expected_runtime_device="cpu",
-        )
+        _validate_compatibility(receipt, evidence, profile, runtime=runtime)
 
 
 def test_qualification_receipt_check_rejects_tampered_provider_receipt(
     tmp_path: Path,
 ) -> None:
     runtime = _digest("d")
-    receipt, evidence, profile, _manifest_digest = _case(
-        tmp_path,
-        baseline_runtime=runtime,
-        subject_runtime=runtime,
-    )
+    receipt, evidence, profile, _manifest_digest = _same_image_canary(tmp_path, runtime)
     provider_receipt = evidence / "providers/baseline/runtime-provider.receipt.json"
     payload = json.loads(provider_receipt.read_text(encoding="utf-8"))
     payload["device"]["device_kind"] = "cuda"
     provider_receipt.write_text(json.dumps(payload) + "\n", encoding="utf-8")
 
     with pytest.raises(ValueError, match="checksum|integrity"):
-        validate(
-            receipt=receipt,
-            evidence=evidence,
-            trust_profile=profile,
-            expected_runtime_image_digest=runtime,
-            expected_request=ROOT / "examples/request.yaml",
-            expected_request_root=ROOT / "examples",
-            expected_runtime_device="cpu",
-        )
+        _validate_compatibility(receipt, evidence, profile, runtime=runtime)
 
 
 def test_qualification_receipt_check_rejects_provider_receipt_toctou(
@@ -485,11 +428,7 @@ def test_qualification_receipt_check_rejects_provider_receipt_toctou(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     runtime = _digest("d")
-    receipt, evidence, profile, _manifest_digest = _case(
-        tmp_path,
-        baseline_runtime=runtime,
-        subject_runtime=runtime,
-    )
+    receipt, evidence, profile, _manifest_digest = _same_image_canary(tmp_path, runtime)
     provider_receipt = evidence / "providers/baseline/runtime-provider.receipt.json"
     original_verify_checksums = qualification_receipt_check.verify_checksums
     mutated = False
@@ -511,26 +450,14 @@ def test_qualification_receipt_check_rejects_provider_receipt_toctou(
     )
 
     with pytest.raises(ValueError, match="changed after capture"):
-        validate(
-            receipt=receipt,
-            evidence=evidence,
-            trust_profile=profile,
-            expected_runtime_image_digest=runtime,
-            expected_request=ROOT / "examples/request.yaml",
-            expected_request_root=ROOT / "examples",
-            expected_runtime_device="cpu",
-        )
+        _validate_compatibility(receipt, evidence, profile, runtime=runtime)
 
 
 def test_qualification_receipt_check_accepts_read_only_canary_inputs(
     tmp_path: Path,
 ) -> None:
     runtime = _digest("d")
-    receipt, evidence, profile, _manifest_digest = _case(
-        tmp_path,
-        baseline_runtime=runtime,
-        subject_runtime=runtime,
-    )
+    receipt, evidence, profile, _manifest_digest = _same_image_canary(tmp_path, runtime)
     receipt.chmod(0o400)
     profile.chmod(0o400)
     receipt.parent.chmod(0o500)
@@ -591,14 +518,9 @@ def test_qualification_receipt_check_rejects_signed_nonpassing_canary(
     message: str,
 ) -> None:
     runtime = _digest("d")
-    receipt, evidence, profile, _manifest_digest = _case(
-        tmp_path, baseline_runtime=runtime, subject_runtime=runtime
-    )
+    receipt, evidence, profile, _manifest_digest = _same_image_canary(tmp_path, runtime)
     # Sign the test verdict directly so the local writer cannot reject it first.
-    key = serialization.load_pem_private_key(
-        (profile.parent / "verifier.pem").read_bytes(), password=None
-    )
-    assert isinstance(key, ed25519.Ed25519PrivateKey)
+    key = _verifier_key(profile.parent / "verifier.pem")
     payload = json.loads(receipt.read_bytes())
     payload["statement"]["verdict"].update(changes)
     signature = key.sign(canonical_json_bytes(payload["statement"]))
@@ -643,11 +565,7 @@ def test_qualification_receipt_check_main_emits_exact_canary_image_binding(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     runtime = _digest("d")
-    receipt, evidence, profile, _manifest_digest = _case(
-        tmp_path,
-        baseline_runtime=runtime,
-        subject_runtime=runtime,
-    )
+    receipt, evidence, profile, _manifest_digest = _same_image_canary(tmp_path, runtime)
 
     assert (
         qualification_receipt_check.main(

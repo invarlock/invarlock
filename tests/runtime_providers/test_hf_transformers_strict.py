@@ -27,15 +27,16 @@ from invarlock.runtime_providers.hf_transformers import (
 )
 from tests._support_prompt import text_parts
 from tests.runtime_providers._hf_transformers_helpers import (
-    _IMAGE_DIGEST,
-    _REAL_STRICT_EXECUTION_BINDING,
     _artifact_sha256,
     _authenticated_test_runtime,  # noqa: F401
     _batch,
     _BindingTokenizer,
+    _local_spec,
     _observation,
+    _restore_strict_execution_binding,
     _save_safetensors,
     _spec,
+    _strict_cpu_context,
 )
 
 
@@ -206,24 +207,14 @@ def test_hf_strict_loader_requires_and_returns_complete_loading_info(
 def test_hf_strict_open_rejects_arbitrary_scorer_callback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        hf_transformers,
-        "_require_strict_execution_binding",
-        _REAL_STRICT_EXECUTION_BINDING,
-    )
+    _restore_strict_execution_binding(monkeypatch)
     spec = _spec()
 
     with pytest.raises(RuntimeError, match="provider-owned.*arbitrary scorer"):
         HFTransformersProvider().open(
             spec,
-            RuntimeExecutionContext(
-                strict=True,
-                allow_network=False,
-                container_image_digest=_IMAGE_DIGEST,
-                device_kind="cpu",
-                artifact_identity_sha256=_artifact_sha256(spec),
-                provider_state=object(),
-                scorer=_observation,
+            _strict_cpu_context(
+                _artifact_sha256(spec), provider_state=object(), scorer=_observation
             ),
         )
 
@@ -231,11 +222,7 @@ def test_hf_strict_open_rejects_arbitrary_scorer_callback(
 def test_hf_strict_open_rejects_scorer_bound_to_different_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        hf_transformers,
-        "_require_strict_execution_binding",
-        _REAL_STRICT_EXECUTION_BINDING,
-    )
+    _restore_strict_execution_binding(monkeypatch)
     spec = _spec()
     provider_state = object()
     scorer = HFTransformersCausalScorer(
@@ -247,14 +234,8 @@ def test_hf_strict_open_rejects_scorer_bound_to_different_model(
     with pytest.raises(ValueError, match="exact native model"):
         HFTransformersProvider().open(
             spec,
-            RuntimeExecutionContext(
-                strict=True,
-                allow_network=False,
-                container_image_digest=_IMAGE_DIGEST,
-                device_kind="cpu",
-                artifact_identity_sha256=_artifact_sha256(spec),
-                provider_state=provider_state,
-                scorer=scorer,
+            _strict_cpu_context(
+                _artifact_sha256(spec), provider_state=provider_state, scorer=scorer
             ),
         )
 
@@ -262,11 +243,7 @@ def test_hf_strict_open_rejects_scorer_bound_to_different_model(
 def test_hf_strict_open_rejects_remote_identity_without_local_materialization(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        hf_transformers,
-        "_require_strict_execution_binding",
-        _REAL_STRICT_EXECUTION_BINDING,
-    )
+    _restore_strict_execution_binding(monkeypatch)
     spec = _spec()
     model = object()
     scorer = HFTransformersCausalScorer(
@@ -278,14 +255,8 @@ def test_hf_strict_open_rejects_remote_identity_without_local_materialization(
     with pytest.raises(RuntimeError, match="materialized local checkpoint"):
         HFTransformersProvider().open(
             spec,
-            RuntimeExecutionContext(
-                strict=True,
-                allow_network=False,
-                container_image_digest=_IMAGE_DIGEST,
-                device_kind="cpu",
-                artifact_identity_sha256=_artifact_sha256(spec),
-                provider_state=model,
-                scorer=scorer,
+            _strict_cpu_context(
+                _artifact_sha256(spec), provider_state=model, scorer=scorer
             ),
         )
 
@@ -357,28 +328,16 @@ def test_binding_rechecks_checkpoint_after_reading_live_tensors(
 def test_hf_strict_open_rejects_live_tokenizer_identity_mismatch(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(
-        hf_transformers,
-        "_require_strict_execution_binding",
-        _REAL_STRICT_EXECUTION_BINDING,
-    )
+    _restore_strict_execution_binding(monkeypatch)
     checkpoint = tmp_path / "authenticated-hf"
     checkpoint.mkdir()
     checkpoint.joinpath("model.safetensors").write_bytes(b"not-read-before-tokenizer")
     model = object()
-    spec = ModelRuntimeSpec(
-        provider_name="hf_transformers",
-        model_id=str(checkpoint),
-        settings={
-            "batch_size": 1,
-            "checkpoint_tree_sha256": checkpoint_tree_sha256(checkpoint),
-            "context_length": 8,
-            "max_output_tokens": 1,
-            "offline": True,
-            "seed": 17,
-            "timeout_seconds": 30,
-            "tokenizer_metadata_sha256": "9" * 64,
-        },
+    spec = _local_spec(
+        checkpoint,
+        tree_sha256=checkpoint_tree_sha256(checkpoint),
+        tokenizer_sha256="9" * 64,
+        seed=17,
     )
     identity_sha256 = _artifact_sha256(spec)
     scorer = HFTransformersCausalScorer(
@@ -390,15 +349,7 @@ def test_hf_strict_open_rejects_live_tokenizer_identity_mismatch(
     with pytest.raises(ValueError, match="live tokenizer"):
         HFTransformersProvider().open(
             spec,
-            RuntimeExecutionContext(
-                strict=True,
-                allow_network=False,
-                container_image_digest=_IMAGE_DIGEST,
-                device_kind="cpu",
-                artifact_identity_sha256=identity_sha256,
-                provider_state=model,
-                scorer=scorer,
-            ),
+            _strict_cpu_context(identity_sha256, provider_state=model, scorer=scorer),
         )
 
 
@@ -406,11 +357,7 @@ def test_hf_strict_open_rejects_training_mode_submodule(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     torch = pytest.importorskip("torch")
-    monkeypatch.setattr(
-        hf_transformers,
-        "_require_strict_execution_binding",
-        _REAL_STRICT_EXECUTION_BINDING,
-    )
+    _restore_strict_execution_binding(monkeypatch)
     checkpoint = tmp_path / "authenticated-hf"
     checkpoint.mkdir()
     checkpoint.joinpath("model.safetensors").write_bytes(b"not-read-before-eval")
@@ -418,19 +365,11 @@ def test_hf_strict_open_rejects_training_mode_submodule(
     model.eval()
     model[1].train()
     tokenizer = _BindingTokenizer()
-    spec = ModelRuntimeSpec(
-        provider_name="hf_transformers",
-        model_id=str(checkpoint),
-        settings={
-            "batch_size": 1,
-            "checkpoint_tree_sha256": checkpoint_tree_sha256(checkpoint),
-            "context_length": 8,
-            "max_output_tokens": 1,
-            "offline": True,
-            "seed": 17,
-            "timeout_seconds": 30,
-            "tokenizer_metadata_sha256": hf_tokenizer_contract_sha256(tokenizer),
-        },
+    spec = _local_spec(
+        checkpoint,
+        tree_sha256=checkpoint_tree_sha256(checkpoint),
+        tokenizer_sha256=hf_tokenizer_contract_sha256(tokenizer),
+        seed=17,
     )
     identity_sha256 = _artifact_sha256(spec)
     scorer = HFTransformersCausalScorer(
@@ -442,15 +381,7 @@ def test_hf_strict_open_rejects_training_mode_submodule(
     with pytest.raises(RuntimeError, match=r"model\.eval\(\).*every submodule"):
         HFTransformersProvider().open(
             spec,
-            RuntimeExecutionContext(
-                strict=True,
-                allow_network=False,
-                container_image_digest=_IMAGE_DIGEST,
-                device_kind="cpu",
-                artifact_identity_sha256=identity_sha256,
-                provider_state=model,
-                scorer=scorer,
-            ),
+            _strict_cpu_context(identity_sha256, provider_state=model, scorer=scorer),
         )
 
 
@@ -782,14 +713,8 @@ def test_hf_strict_receipt_requires_exact_offline_execution_settings(
     settings: dict[str, JSONScalar], message: str
 ) -> None:
     spec = _spec(**settings)
-    context = RuntimeExecutionContext(
-        strict=True,
-        allow_network=False,
-        container_image_digest=_IMAGE_DIGEST,
-        device_kind="cpu",
-        artifact_identity_sha256=_artifact_sha256(spec),
-        provider_state=object(),
-        scorer=_observation,
+    context = _strict_cpu_context(
+        _artifact_sha256(spec), provider_state=object(), scorer=_observation
     )
 
     with pytest.raises(ValueError, match=message):
@@ -804,14 +729,8 @@ def test_hf_strict_receipt_rejects_missing_execution_setting() -> None:
         model_id="TinyLlama/TinyLlama-1.1B-Chat-v1.0",
         settings=settings,
     )
-    context = RuntimeExecutionContext(
-        strict=True,
-        allow_network=False,
-        container_image_digest=_IMAGE_DIGEST,
-        device_kind="cpu",
-        artifact_identity_sha256=_artifact_sha256(spec),
-        provider_state=object(),
-        scorer=_observation,
+    context = _strict_cpu_context(
+        _artifact_sha256(spec), provider_state=object(), scorer=_observation
     )
 
     with pytest.raises(ValueError, match="timeout_seconds"):
@@ -835,14 +754,8 @@ def test_hf_strict_receipt_rejects_untrusted_runtime_allowances(
 ) -> None:
     monkeypatch.setattr(hf_transformers, attribute, lambda: value)
     spec = _spec()
-    context = RuntimeExecutionContext(
-        strict=True,
-        allow_network=False,
-        container_image_digest=_IMAGE_DIGEST,
-        device_kind="cpu",
-        artifact_identity_sha256=_artifact_sha256(spec),
-        provider_state=object(),
-        scorer=_observation,
+    context = _strict_cpu_context(
+        _artifact_sha256(spec), provider_state=object(), scorer=_observation
     )
 
     with pytest.raises(ValueError, match=message):
@@ -868,14 +781,8 @@ def test_hf_strict_receipt_rejects_runtime_image_drift(
         )
         message = "image reference"
     spec = _spec()
-    context = RuntimeExecutionContext(
-        strict=True,
-        allow_network=False,
-        container_image_digest=_IMAGE_DIGEST,
-        device_kind="cpu",
-        artifact_identity_sha256=_artifact_sha256(spec),
-        provider_state=object(),
-        scorer=_observation,
+    context = _strict_cpu_context(
+        _artifact_sha256(spec), provider_state=object(), scorer=_observation
     )
 
     with pytest.raises(ValueError, match=message):
@@ -936,14 +843,8 @@ def test_hf_strict_rescore_reuses_authenticated_checkpoint(
     )
     session = HFTransformersProvider().open(
         spec,
-        RuntimeExecutionContext(
-            strict=True,
-            allow_network=False,
-            container_image_digest=_IMAGE_DIGEST,
-            device_kind="cpu",
-            artifact_identity_sha256=_artifact_sha256(spec),
-            provider_state=model,
-            scorer=scorer,
+        _strict_cpu_context(
+            _artifact_sha256(spec), provider_state=model, scorer=scorer
         ),
     )
 

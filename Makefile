@@ -1,6 +1,8 @@
 # InvarLock developer and release gates
 
-PYTHON ?= $(shell bash scripts/select_workspace_python.sh)
+ifeq ($(origin PYTHON),undefined)
+PYTHON := $(shell bash scripts/select_workspace_python.sh)
+endif
 QUALIFICATION_DRIVER_PYTHON ?= $(PYTHON)
 PIP := $(PYTHON) -m pip
 PYTEST := $(PYTHON) -m pytest
@@ -501,24 +503,17 @@ example-tensorrt-llm-prepared:  ## Compare caller-prepared TensorRT-LLM engines
 ##@ Static analysis
 lint: verify-ruff typecheck  ## Run Ruff and mypy
 
-verify-ruff:  ## Check Python lint and formatting
-	$(MAKE) ensure-ruff
+verify-ruff: ensure-ruff  ## Check Python lint and formatting
 	$(RUFF) check src tests scripts examples
 	$(RUFF) format --check src tests scripts examples
 
-typecheck:  ## Type-check the core package
-	$(MAKE) ensure-mypy
+typecheck: ensure-mypy  ## Type-check the core package
 	$(MYPY) src/invarlock
-	PYTHONPATH=src $(MYPY) -p invarlock.diagnostics
-	PYTHONPATH=src $(MYPY) -p invarlock.runtime_providers
-	PYTHONPATH=src $(MYPY) -p invarlock.judge_measurements
 
-mypy-typed-surface:  ## Type-check the public transaction and evidence surface
-	$(MAKE) ensure-mypy
+mypy-typed-surface: ensure-mypy  ## Type-check the public transaction and evidence surface
 	PYTHONPATH=src $(MYPY) $(MYPY_TYPED_SURFACE)
 
-format:  ## Format Python sources and tests
-	$(MAKE) ensure-ruff
+format: ensure-ruff  ## Format Python sources and tests
 	$(RUFF) format src tests scripts examples
 	$(RUFF) check --fix src tests scripts examples
 
@@ -555,78 +550,44 @@ qualification-source-bundle:  ## Create the exact Git archive used by runtime qu
 		--commit "$(RUNTIME_SOURCE_COMMIT)" \
 		--output "$(SOURCE_BUNDLE_OUTPUT)"
 
+# Check mode-specific inputs before source bindings, in command order.
+override require_qualification_inputs = $(foreach variable,\
+	REQUEST SIGNING_KEY IMAGE IMAGE_DIGEST EVIDENCE TRUST_PROFILE RECEIPT $(1) \
+	SOURCE_COMMIT SOURCE_BUNDLE SOURCE_BUNDLE_SHA256 CANDIDATE_WHEEL_MANIFEST QUALIFICATION_DEVICE,\
+	$(if $(strip $($(variable))),,$(error $(variable) is required)))
+
+override qualification_driver = "$(QUALIFICATION_DRIVER_PYTHON)" -I -S scripts/runtime_qualification.py
+override qualification_inputs = --python "$(PYTHON)" \
+	--request "$(REQUEST)" --signing-key "$(SIGNING_KEY)" \
+	--runtime-image "$(IMAGE)" --runtime-image-digest "$(IMAGE_DIGEST)" \
+	--evidence "$(EVIDENCE)" --trust-profile "$(TRUST_PROFILE)" --receipt "$(RECEIPT)"
+override qualification_canary = --canary-evidence "$(CANARY_EVIDENCE)" \
+	--canary-receipt "$(CANARY_RECEIPT)" --canary-trust-profile "$(CANARY_TRUST_PROFILE)"
+override qualification_runtime = --source-commit "$(SOURCE_COMMIT)" \
+	--source-bundle "$(SOURCE_BUNDLE)" --source-bundle-sha256 "$(SOURCE_BUNDLE_SHA256)" \
+	--candidate-wheel-manifest "$(CANDIDATE_WHEEL_MANIFEST)" \
+	--container-engine "$(CONTAINER_ENGINE)" --runtime-device "$(QUALIFICATION_DEVICE)" \
+	$(if $(strip $(QUALIFICATION_CPUS)),--runtime-cpus "$(QUALIFICATION_CPUS)") \
+	$(if $(strip $(QUALIFICATION_MEMORY_MIB)),--runtime-memory-mib "$(QUALIFICATION_MEMORY_MIB)") \
+	$(if $(strip $(QUALIFICATION_USER)),--runtime-user "$(QUALIFICATION_USER)")
+override qualification_report = $(if $(strip $(REPORT)),--report "$(REPORT)")
+unexport require_qualification_inputs qualification_driver qualification_inputs
+unexport qualification_canary qualification_runtime qualification_report
+
 runtime-qualification-canary:  ## Bootstrap one signed exact-image canary qualification
-	$(foreach variable,REQUEST SIGNING_KEY IMAGE IMAGE_DIGEST EVIDENCE TRUST_PROFILE RECEIPT SUMMARY SOURCE_COMMIT SOURCE_BUNDLE SOURCE_BUNDLE_SHA256 CANDIDATE_WHEEL_MANIFEST QUALIFICATION_DEVICE,$(if $(strip $($(variable))),,$(error $(variable) is required)))
-	"$(QUALIFICATION_DRIVER_PYTHON)" -I -S scripts/runtime_qualification.py canary \
-		--python "$(PYTHON)" \
-		--request "$(REQUEST)" \
-		--signing-key "$(SIGNING_KEY)" \
-		--runtime-image "$(IMAGE)" \
-		--runtime-image-digest "$(IMAGE_DIGEST)" \
-		--evidence "$(EVIDENCE)" \
-		--trust-profile "$(TRUST_PROFILE)" \
-		--receipt "$(RECEIPT)" \
-		--summary "$(SUMMARY)" \
-		--source-commit "$(SOURCE_COMMIT)" \
-		--source-bundle "$(SOURCE_BUNDLE)" \
-		--source-bundle-sha256 "$(SOURCE_BUNDLE_SHA256)" \
-		--candidate-wheel-manifest "$(CANDIDATE_WHEEL_MANIFEST)" \
-		--container-engine "$(CONTAINER_ENGINE)" \
-		--runtime-device "$(QUALIFICATION_DEVICE)" \
-		$(if $(strip $(QUALIFICATION_CPUS)),--runtime-cpus "$(QUALIFICATION_CPUS)") \
-		$(if $(strip $(QUALIFICATION_MEMORY_MIB)),--runtime-memory-mib "$(QUALIFICATION_MEMORY_MIB)") \
-		$(if $(strip $(QUALIFICATION_USER)),--runtime-user "$(QUALIFICATION_USER)") \
-		$(if $(strip $(REPORT)),--report "$(REPORT)")
+	$(call require_qualification_inputs,SUMMARY)
+	$(qualification_driver) canary $(qualification_inputs) --summary "$(SUMMARY)" \
+		$(qualification_runtime) $(qualification_report)
 
 runtime-qualification-readiness:  ## Validate one frozen runtime qualification without execution
-	$(foreach variable,REQUEST SIGNING_KEY IMAGE IMAGE_DIGEST EVIDENCE TRUST_PROFILE RECEIPT CANARY_EVIDENCE CANARY_RECEIPT CANARY_TRUST_PROFILE SOURCE_COMMIT SOURCE_BUNDLE SOURCE_BUNDLE_SHA256 CANDIDATE_WHEEL_MANIFEST QUALIFICATION_DEVICE,$(if $(strip $($(variable))),,$(error $(variable) is required)))
-	"$(QUALIFICATION_DRIVER_PYTHON)" -I -S scripts/runtime_qualification.py readiness \
-		--python "$(PYTHON)" \
-		--request "$(REQUEST)" \
-		--signing-key "$(SIGNING_KEY)" \
-		--runtime-image "$(IMAGE)" \
-		--runtime-image-digest "$(IMAGE_DIGEST)" \
-		--evidence "$(EVIDENCE)" \
-		--trust-profile "$(TRUST_PROFILE)" \
-		--receipt "$(RECEIPT)" \
-		--canary-evidence "$(CANARY_EVIDENCE)" \
-		--canary-receipt "$(CANARY_RECEIPT)" \
-		--canary-trust-profile "$(CANARY_TRUST_PROFILE)" \
-		--source-commit "$(SOURCE_COMMIT)" \
-		--source-bundle "$(SOURCE_BUNDLE)" \
-		--source-bundle-sha256 "$(SOURCE_BUNDLE_SHA256)" \
-		--candidate-wheel-manifest "$(CANDIDATE_WHEEL_MANIFEST)" \
-		--container-engine "$(CONTAINER_ENGINE)" \
-		--runtime-device "$(QUALIFICATION_DEVICE)" \
-		$(if $(strip $(QUALIFICATION_CPUS)),--runtime-cpus "$(QUALIFICATION_CPUS)") \
-		$(if $(strip $(QUALIFICATION_MEMORY_MIB)),--runtime-memory-mib "$(QUALIFICATION_MEMORY_MIB)") \
-		$(if $(strip $(QUALIFICATION_USER)),--runtime-user "$(QUALIFICATION_USER)")
+	$(call require_qualification_inputs,CANARY_EVIDENCE CANARY_RECEIPT CANARY_TRUST_PROFILE)
+	$(qualification_driver) readiness $(qualification_inputs) $(qualification_canary) \
+		$(qualification_runtime)
 
 runtime-qualification-evidence:  ## Evaluate, verify, report, and summarize one frozen runtime qualification
-	$(foreach variable,REQUEST SIGNING_KEY IMAGE IMAGE_DIGEST EVIDENCE TRUST_PROFILE RECEIPT CANARY_EVIDENCE CANARY_RECEIPT CANARY_TRUST_PROFILE SUMMARY SOURCE_COMMIT SOURCE_BUNDLE SOURCE_BUNDLE_SHA256 CANDIDATE_WHEEL_MANIFEST QUALIFICATION_DEVICE,$(if $(strip $($(variable))),,$(error $(variable) is required)))
-	"$(QUALIFICATION_DRIVER_PYTHON)" -I -S scripts/runtime_qualification.py run \
-		--python "$(PYTHON)" \
-		--request "$(REQUEST)" \
-		--signing-key "$(SIGNING_KEY)" \
-		--runtime-image "$(IMAGE)" \
-		--runtime-image-digest "$(IMAGE_DIGEST)" \
-		--evidence "$(EVIDENCE)" \
-		--trust-profile "$(TRUST_PROFILE)" \
-		--receipt "$(RECEIPT)" \
-		--canary-evidence "$(CANARY_EVIDENCE)" \
-		--canary-receipt "$(CANARY_RECEIPT)" \
-		--canary-trust-profile "$(CANARY_TRUST_PROFILE)" \
-		--summary "$(SUMMARY)" \
-		--source-commit "$(SOURCE_COMMIT)" \
-		--source-bundle "$(SOURCE_BUNDLE)" \
-		--source-bundle-sha256 "$(SOURCE_BUNDLE_SHA256)" \
-		--candidate-wheel-manifest "$(CANDIDATE_WHEEL_MANIFEST)" \
-		--container-engine "$(CONTAINER_ENGINE)" \
-		--runtime-device "$(QUALIFICATION_DEVICE)" \
-		$(if $(strip $(QUALIFICATION_CPUS)),--runtime-cpus "$(QUALIFICATION_CPUS)") \
-		$(if $(strip $(QUALIFICATION_MEMORY_MIB)),--runtime-memory-mib "$(QUALIFICATION_MEMORY_MIB)") \
-		$(if $(strip $(QUALIFICATION_USER)),--runtime-user "$(QUALIFICATION_USER)") \
-		$(if $(strip $(REPORT)),--report "$(REPORT)")
+	$(call require_qualification_inputs,CANARY_EVIDENCE CANARY_RECEIPT CANARY_TRUST_PROFILE SUMMARY)
+	$(qualification_driver) run $(qualification_inputs) $(qualification_canary) \
+		--summary "$(SUMMARY)" $(qualification_runtime) $(qualification_report)
 
 ##@ Verification
 verify: PYTEST_WORKERS = 2

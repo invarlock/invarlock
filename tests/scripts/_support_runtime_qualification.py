@@ -30,6 +30,7 @@ class _Candidate(NamedTuple):
     source: Path
     wheel: Path
     manifest: Path
+    source_digest: str
 
 
 def build_candidate(tmp_path_factory: pytest.TempPathFactory) -> _Candidate:
@@ -44,7 +45,9 @@ def build_candidate(tmp_path_factory: pytest.TempPathFactory) -> _Candidate:
     wheel, manifest = _candidate_wheel(root, source)
     for path in (source, wheel, manifest):
         path.chmod(0o444)
-    return _Candidate(source, wheel, manifest)
+    with source.open("rb") as handle:
+        digest = "sha256:" + hashlib.file_digest(handle, "sha256").hexdigest()
+    return _Candidate(source, wheel, manifest, digest)
 
 
 def _fake_python(tmp_path: Path) -> tuple[Path, Path]:
@@ -146,6 +149,7 @@ def _write_control(
     tmp_path: Path,
     paths: dict[str, Path],
     *,
+    source_bundle_digest: str,
     failure_stage: str | None = None,
     verified_trust: str | None = None,
     binding_mutation: str | None = None,
@@ -164,8 +168,7 @@ def _write_control(
                 "receipt": str(paths["receipt"]),
                 "summary": str(paths["summary"]),
                 "runtime_source_commit": runtime_source_commit,
-                "source_bundle_digest": "sha256:"
-                + hashlib.sha256(paths["source_bundle"].read_bytes()).hexdigest(),
+                "source_bundle_digest": source_bundle_digest,
                 "verified_trust": verified_trust,
             }
         ),
@@ -173,18 +176,15 @@ def _write_control(
     )
 
 
-def _command(
+def _run_driver(
     tmp_path: Path,
-    *,
-    mode: str,
     python: Path,
     paths: dict[str, Path],
+    *,
+    mode: str,
+    source_bundle_digest: str,
     report: bool = False,
-    source_bundle_digest: str | None = None,
-) -> list[str]:
-    bundle_digest = source_bundle_digest or (
-        "sha256:" + hashlib.sha256(paths["source_bundle"].read_bytes()).hexdigest()
-    )
+) -> subprocess.CompletedProcess[str]:
     command = [
         sys.executable,
         str(DRIVER),
@@ -210,7 +210,7 @@ def _command(
         "--source-bundle",
         str(paths["source_bundle"]),
         "--source-bundle-sha256",
-        bundle_digest,
+        source_bundle_digest,
         "--candidate-wheel-manifest",
         str(paths["candidate_manifest"]),
         "--runtime-device",
@@ -237,7 +237,14 @@ def _command(
         command.extend(("--summary", str(paths["summary"])))
     if report:
         command.extend(("--report", str(paths["report"])))
-    return command
+    return subprocess.run(
+        command,
+        cwd=ROOT,
+        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
 
 
 def _execute(
@@ -266,6 +273,7 @@ def _execute(
     _write_control(
         tmp_path,
         paths,
+        source_bundle_digest=candidate.source_digest,
         failure_stage=failure_stage,
         verified_trust=verified_trust,
         binding_mutation=binding_mutation,
@@ -273,12 +281,12 @@ def _execute(
         preflight_output=controlled_preflight_output,
         canary_runtime_digest=canary_runtime_digest,
     )
-    completed = subprocess.run(
-        _command(tmp_path, mode=mode, python=python, paths=paths, report=report),
-        cwd=ROOT,
-        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
-        capture_output=True,
-        text=True,
-        check=False,
+    completed = _run_driver(
+        tmp_path,
+        python,
+        paths,
+        mode=mode,
+        source_bundle_digest=candidate.source_digest,
+        report=report,
     )
     return completed, paths, log

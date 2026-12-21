@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import stat
 import subprocess
 from pathlib import Path
+from typing import TypedDict
 
 import pytest
 
@@ -17,10 +17,10 @@ from tests.scripts._support_runtime_qualification import (
     RUNTIME_DIGEST,
     SOURCE_COMMIT,
     _Candidate,
-    _command,
     _execute,
     _fake_python,
     _inputs,
+    _run_driver,
     _write_control,
     build_candidate,
 )
@@ -36,8 +36,18 @@ def candidate(tmp_path_factory: pytest.TempPathFactory) -> _Candidate:
     return build_candidate(tmp_path_factory)
 
 
-def _qualified_invocations(log: Path) -> list[dict[str, object]]:
-    entries = [json.loads(line) for line in log.read_text().splitlines()]
+class _Invocation(TypedDict):
+    arguments: list[str]
+    cwd: str
+    pythonpath: str | None
+    request_mode: int | None
+    source_mode: int
+
+
+def _qualified_invocations(log: Path) -> list[_Invocation]:
+    entries: list[_Invocation] = [
+        json.loads(line) for line in log.read_text().splitlines()
+    ]
     probe, *invocations = entries
     assert probe["arguments"][0] == "-c"
     return invocations
@@ -59,30 +69,23 @@ def test_readiness_runs_preflight_and_repository_precheck_only(
     )
     invocations = _qualified_invocations(log)
     assert len(invocations) == 3
-    assert invocations[0]["arguments"][0].endswith("qualification_receipt_check.py")
-    assert invocations[0]["arguments"][
-        invocations[0]["arguments"].index(
-            "--expected-runtime-image-digest"
-        ) : invocations[0]["arguments"].index("--expected-runtime-image-digest") + 2
-    ] == ["--expected-runtime-image-digest", RUNTIME_DIGEST]
-    captured_request = Path(
-        invocations[0]["arguments"][
-            invocations[0]["arguments"].index("--expected-request") + 1
-        ]
-    )
-    captured_root = Path(
-        invocations[0]["arguments"][
-            invocations[0]["arguments"].index("--expected-request-root") + 1
-        ]
-    )
+    receipt, evaluation, precheck = (entry["arguments"] for entry in invocations)
+    assert receipt[0].endswith("qualification_receipt_check.py")
+    image = receipt.index("--expected-runtime-image-digest")
+    assert receipt[image : image + 2] == [
+        "--expected-runtime-image-digest",
+        RUNTIME_DIGEST,
+    ]
+    captured_request = Path(receipt[receipt.index("--expected-request") + 1])
+    captured_root = Path(receipt[receipt.index("--expected-request-root") + 1])
     assert captured_request.name == paths["request"].name
     assert captured_root.resolve() == paths["request"].parent.resolve()
     assert captured_request.parent != captured_root
     assert invocations[1]["request_mode"] == stat.S_IRUSR
     assert not captured_request.parent.exists()
-    assert invocations[1]["arguments"][:3] == ["-m", "invarlock", "evaluate"]
-    assert "--preflight" in invocations[1]["arguments"]
-    assert invocations[2]["arguments"][0].endswith("qualification_precheck.py")
+    assert evaluation[:3] == ["-m", "invarlock", "evaluate"]
+    assert "--preflight" in evaluation
+    assert precheck[0].endswith("qualification_precheck.py")
     child_directories = {entry["cwd"] for entry in invocations}
     assert len(child_directories) == 1
     child_directory = Path(child_directories.pop())
@@ -92,14 +95,8 @@ def test_readiness_runs_preflight_and_repository_precheck_only(
     assert not child_directory.parent.exists()
     assert all(entry["pythonpath"] is None for entry in invocations)
     authenticated_helpers = child_directory.parent / "source" / "scripts"
-    assert (
-        Path(invocations[0]["arguments"][0]).parent.resolve()
-        == authenticated_helpers.resolve()
-    )
-    assert (
-        Path(invocations[2]["arguments"][0]).parent.resolve()
-        == authenticated_helpers.resolve()
-    )
+    assert Path(receipt[0]).parent.resolve() == authenticated_helpers.resolve()
+    assert Path(precheck[0]).parent.resolve() == authenticated_helpers.resolve()
 
 
 def test_canary_bootstrap_runs_without_a_prior_canary(
@@ -215,14 +212,13 @@ def test_readiness_accepts_a_request_in_a_read_only_directory(
     paths["request"] = request
     request_root.chmod(0o500)
     try:
-        _write_control(tmp_path, paths)
-        completed = subprocess.run(
-            _command(tmp_path, mode="readiness", python=python, paths=paths),
-            cwd=ROOT,
-            env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
-            capture_output=True,
-            text=True,
-            check=False,
+        _write_control(tmp_path, paths, source_bundle_digest=candidate.source_digest)
+        completed = _run_driver(
+            tmp_path,
+            python,
+            paths,
+            mode="readiness",
+            source_bundle_digest=candidate.source_digest,
         )
     finally:
         request_root.chmod(0o700)
@@ -284,15 +280,13 @@ def test_existing_summary_fails_before_any_qualification_command(
     python, log = _fake_python(tmp_path)
     paths = _inputs(tmp_path, candidate)
     paths["summary"].write_text("existing\n", encoding="utf-8")
-    _write_control(tmp_path, paths)
-
-    completed = subprocess.run(
-        _command(tmp_path, mode="run", python=python, paths=paths),
-        cwd=ROOT,
-        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
-        capture_output=True,
-        text=True,
-        check=False,
+    _write_control(tmp_path, paths, source_bundle_digest=candidate.source_digest)
+    completed = _run_driver(
+        tmp_path,
+        python,
+        paths,
+        mode="run",
+        source_bundle_digest=candidate.source_digest,
     )
 
     assert completed.returncode == 2

@@ -115,23 +115,31 @@ def _install_transport(
     return calls
 
 
+def _checkpoint_options(directory: Path) -> OpenAICompatibleJudgeOptions:
+    return OpenAICompatibleJudgeOptions(checkpoint_directory=directory)
+
+
+def _collect_runs(plan, collection, baseline, subject, **kwargs):
+    return collect_openai_compatible(
+        plan,
+        configuration=collection,
+        baseline_run=baseline,
+        subject_run=subject,
+        **kwargs,
+    )
+
+
 def _collect(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     **transport: Any,
 ) -> tuple[dict[str, Any], tuple[dict[str, Any], ...], list[bytes]]:
-    plan, collection, baseline, subject = _inputs(tmp_path)
+    inputs = _inputs(tmp_path)
     calls = _install_transport(monkeypatch, **transport)
-    result = collect_openai_compatible(
-        plan,
-        configuration=collection,
-        baseline_run=baseline,
-        subject_run=subject,
-        options=OpenAICompatibleJudgeOptions(
-            checkpoint_directory=tmp_path / "checkpoint"
-        ),
+    result = _collect_runs(
+        *inputs, options=_checkpoint_options(tmp_path / "checkpoint")
     )
-    return result, (plan, collection, baseline, subject), calls
+    return result, inputs, calls
 
 
 class _LoopbackHandler(BaseHTTPRequestHandler):

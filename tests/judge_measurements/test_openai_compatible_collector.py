@@ -9,12 +9,12 @@ import pytest
 from invarlock.judge_measurements.contracts import JudgeMeasurementContractError
 from invarlock.judge_measurements.openai_compatible import (
     OpenAICompatibleJudgeError,
-    OpenAICompatibleJudgeOptions,
-    collect_openai_compatible,
     preflight_openai_compatible,
     validate_openai_compatible_collection,
 )
 from tests.judge_measurements._support_openai_compatible import (
+    _checkpoint_options,
+    _collect_runs,
     _inputs,
     _install_transport,
 )
@@ -70,12 +70,7 @@ def test_endpoint_plan_rejects_source_count_before_rendering(tmp_path, monkeypat
         lambda *_args, **_kwargs: pytest.fail("oversized plan rendered a request"),
     )
     with pytest.raises(OpenAICompatibleJudgeError, match="source-count limit"):
-        collect_openai_compatible(
-            plan,
-            configuration=collection,
-            baseline_run=baseline,
-            subject_run=subject,
-        )
+        _collect_runs(plan, collection, baseline, subject)
 
 
 def test_endpoint_input_budget_stops_at_first_exceeding_request(tmp_path, monkeypatch):
@@ -101,12 +96,7 @@ def test_endpoint_input_budget_stops_at_first_exceeding_request(tmp_path, monkey
         lambda *_args, **_kwargs: pytest.fail("input budget admitted a network call"),
     )
     with pytest.raises(OpenAICompatibleJudgeError, match="input-byte reservation"):
-        collect_openai_compatible(
-            plan,
-            configuration=collection,
-            baseline_run=baseline,
-            subject_run=subject,
-        )
+        _collect_runs(plan, collection, baseline, subject)
     assert rendered == 1
 
 
@@ -142,12 +132,7 @@ def test_preflight_rejects_missing_wrong_dependency_and_credential(
 def test_small_collection_can_run_without_checkpoint(tmp_path, monkeypatch):
     plan, collection, baseline, subject = _inputs(tmp_path)
     calls = _install_transport(monkeypatch)
-    measurements = collect_openai_compatible(
-        plan,
-        configuration=collection,
-        baseline_run=baseline,
-        subject_run=subject,
-    )
+    measurements = _collect_runs(plan, collection, baseline, subject)
     assert measurements["completeness"]["completed_trials"] == 4
     assert len(calls) == 4
 
@@ -161,23 +146,13 @@ def test_collection_rejects_network_input_and_client_before_admission(
     monkeypatch.delenv("INVARLOCK_ALLOW_JUDGE_NETWORK", raising=False)
     monkeypatch.setattr(openai_compatible, "network_policy_allows", lambda: False)
     with pytest.raises(OpenAICompatibleJudgeError, match="allowed network policy"):
-        collect_openai_compatible(
-            plan,
-            configuration=collection,
-            baseline_run=baseline,
-            subject_run=subject,
-        )
+        _collect_runs(plan, collection, baseline, subject)
 
     monkeypatch.setenv("INVARLOCK_ALLOW_JUDGE_NETWORK", "1")
     too_small = dict(collection)
     too_small["max_input_bytes"] = 1
     with pytest.raises(OpenAICompatibleJudgeError, match="input-byte reservation"):
-        collect_openai_compatible(
-            plan,
-            configuration=too_small,
-            baseline_run=baseline,
-            subject_run=subject,
-        )
+        _collect_runs(plan, too_small, baseline, subject)
 
     monkeypatch.setattr(
         openai_compatible,
@@ -186,12 +161,8 @@ def test_collection_rejects_network_input_and_client_before_admission(
     )
     checkpoint = tmp_path / "client-checkpoint"
     with pytest.raises(OpenAICompatibleJudgeError, match="could not be initialized"):
-        collect_openai_compatible(
-            plan,
-            configuration=collection,
-            baseline_run=baseline,
-            subject_run=subject,
-            options=OpenAICompatibleJudgeOptions(checkpoint_directory=checkpoint),
+        _collect_runs(
+            plan, collection, baseline, subject, options=_checkpoint_options(checkpoint)
         )
     assert not list(checkpoint.glob("admission-*.json"))
 
@@ -209,21 +180,14 @@ def test_collection_capacity_and_credential_defenses_run_before_calls(
         openai_compatible.MEASUREMENTS_MAX_BYTES,
     )
     with pytest.raises(OpenAICompatibleJudgeError, match="durable checkpoint"):
-        collect_openai_compatible(
-            plan,
-            configuration=collection,
-            baseline_run=baseline,
-            subject_run=subject,
-        )
+        _collect_runs(plan, collection, baseline, subject)
     with pytest.raises(OpenAICompatibleJudgeError, match="capacity was exhausted"):
-        collect_openai_compatible(
+        _collect_runs(
             plan,
-            configuration=collection,
-            baseline_run=baseline,
-            subject_run=subject,
-            options=OpenAICompatibleJudgeOptions(
-                checkpoint_directory=tmp_path / "capacity-checkpoint"
-            ),
+            collection,
+            baseline,
+            subject,
+            options=_checkpoint_options(tmp_path / "capacity-checkpoint"),
         )
 
     monkeypatch.setattr(openai_compatible, "preflight_openai_compatible", lambda *_: {})
@@ -231,12 +195,7 @@ def test_collection_capacity_and_credential_defenses_run_before_calls(
     monkeypatch.delenv("INVARLOCK_OPENAI_COMPATIBLE_API_KEY", raising=False)
     monkeypatch.setattr(openai_compatible, "_NEXT_SOURCE_RESERVATION_BYTES", 1)
     with pytest.raises(OpenAICompatibleJudgeError, match="must be set"):
-        collect_openai_compatible(
-            plan,
-            configuration=collection,
-            baseline_run=baseline,
-            subject_run=subject,
-        )
+        _collect_runs(plan, collection, baseline, subject)
 
 
 def test_active_event_loop_rejects_before_checkpoint(tmp_path):
@@ -245,12 +204,12 @@ def test_active_event_loop_rejects_before_checkpoint(tmp_path):
 
     async def invoke():
         with pytest.raises(OpenAICompatibleJudgeError, match="active event loop"):
-            collect_openai_compatible(
+            _collect_runs(
                 plan,
-                configuration=collection,
-                baseline_run=baseline,
-                subject_run=subject,
-                options=OpenAICompatibleJudgeOptions(checkpoint_directory=checkpoint),
+                collection,
+                baseline,
+                subject,
+                options=_checkpoint_options(checkpoint),
             )
 
     asyncio.run(invoke())

@@ -173,6 +173,27 @@ def test_path_free_preparation_descriptor_binds_mapping_and_selection(
     )
 
 
+def _content_source(
+    path: Path,
+    payload: bytes,
+    *,
+    name: str,
+    content_role: str,
+    id_field: str | None = None,
+) -> LocalDatasetRequest:
+    return _source(
+        path,
+        payload,
+        name=name,
+        id_field=id_field,
+        content_role=content_role,
+        content_id_field="content_id",
+        content_sha256_field="content_sha256",
+        content_byte_length_field="content_bytes",
+        content_media_type_field="content_media_type",
+    )
+
+
 def test_vision_schedule_preparation_emits_path_free_authenticated_parts(
     tmp_path: Path,
 ) -> None:
@@ -187,19 +208,12 @@ def test_vision_schedule_preparation_emits_path_free_authenticated_parts(
             "content_media_type": "image/png",
         }
     )
-    source = LocalDatasetRequest(
-        path=tmp_path / "records.jsonl",
-        sha256=hashlib.sha256(payload).hexdigest(),
+    source = _content_source(
+        tmp_path / "records.jsonl",
+        payload,
         name="vision-evaluation",
-        split="validation",
-        input_field="prompt",
-        expected_output_field="continuation",
-        id_field="example_id",
         content_role="image",
-        content_id_field="content_id",
-        content_sha256_field="content_sha256",
-        content_byte_length_field="content_bytes",
-        content_media_type_field="content_media_type",
+        id_field="example_id",
     )
 
     schedule = prepare_local_evaluation_schedule_bytes(
@@ -231,18 +245,11 @@ def test_text_tasks_reject_content_field_mappings(tmp_path: Path, task: str) -> 
             "content_media_type": "image/png",
         }
     )
-    source = LocalDatasetRequest(
-        path=tmp_path / "records.jsonl",
-        sha256=hashlib.sha256(payload).hexdigest(),
+    source = _content_source(
+        tmp_path / "records.jsonl",
+        payload,
         name="invalid-text-content",
-        split="validation",
-        input_field="prompt",
-        expected_output_field="continuation",
         content_role="image",
-        content_id_field="content_id",
-        content_sha256_field="content_sha256",
-        content_byte_length_field="content_bytes",
-        content_media_type_field="content_media_type",
     )
     with pytest.raises(ValueError, match="does not accept dataset content"):
         prepare_local_evaluation_schedule_bytes(source, payload, task=task)
@@ -294,15 +301,12 @@ def _audio_dataset(tmp_path: Path, count: int) -> tuple[LocalDatasetRequest, byt
             for i in range(1, count + 1)
         )
     )
-    source = _source(
+    source = _content_source(
         tmp_path / "records.jsonl",
         payload,
         name="audio-evaluation",
         content_role="audio",
-        content_id_field="content_id",
-        content_sha256_field="content_sha256",
-        content_byte_length_field="content_bytes",
-        content_media_type_field="content_media_type",
+        id_field="example_id",
     )
     return source, payload
 
@@ -364,19 +368,12 @@ def test_vision_content_material_fails_closed_before_schedule_publication(
     }
     record[field] = value
     payload = _jsonl(record)
-    source = LocalDatasetRequest(
-        path=tmp_path / "records.jsonl",
-        sha256=hashlib.sha256(payload).hexdigest(),
+    source = _content_source(
+        tmp_path / "records.jsonl",
+        payload,
         name="vision-evaluation",
-        split="validation",
-        input_field="prompt",
-        expected_output_field="continuation",
-        id_field="example_id",
         content_role="image",
-        content_id_field="content_id",
-        content_sha256_field="content_sha256",
-        content_byte_length_field="content_bytes",
-        content_media_type_field="content_media_type",
+        id_field="example_id",
     )
 
     with pytest.raises(ValueError, match=message):
@@ -435,18 +432,11 @@ def test_vision_task_requires_image_content_role(tmp_path: Path) -> None:
             "content_media_type": "image/png",
         }
     )
-    source = LocalDatasetRequest(
-        path=tmp_path / "records.jsonl",
-        sha256=hashlib.sha256(payload).hexdigest(),
+    source = _content_source(
+        tmp_path / "records.jsonl",
+        payload,
         name="vision-evaluation",
-        split="validation",
-        input_field="prompt",
-        expected_output_field="continuation",
         content_role="audio",
-        content_id_field="content_id",
-        content_sha256_field="content_sha256",
-        content_byte_length_field="content_bytes",
-        content_media_type_field="content_media_type",
     )
 
     with pytest.raises(ValueError, match="requires content_role 'image'"):
@@ -468,18 +458,11 @@ def test_vision_preparation_descriptor_rejects_role_drift(tmp_path: Path) -> Non
             "content_media_type": "image/png",
         }
     )
-    source = LocalDatasetRequest(
-        path=tmp_path / "records.jsonl",
-        sha256=hashlib.sha256(payload).hexdigest(),
+    source = _content_source(
+        tmp_path / "records.jsonl",
+        payload,
         name="vision-evaluation",
-        split="validation",
-        input_field="prompt",
-        expected_output_field="continuation",
         content_role="image",
-        content_id_field="content_id",
-        content_sha256_field="content_sha256",
-        content_byte_length_field="content_bytes",
-        content_media_type_field="content_media_type",
     )
     schedule = prepare_local_evaluation_schedule_bytes(
         source,
@@ -648,18 +631,11 @@ def test_preparation_descriptor_enforces_task_specific_content_semantics(
             "content_media_type": "audio/wav",
         }
     )
-    content_source = LocalDatasetRequest(
-        path=tmp_path / "content.jsonl",
-        sha256=hashlib.sha256(content_payload).hexdigest(),
+    content_source = _content_source(
+        tmp_path / "content.jsonl",
+        content_payload,
         name="content-evaluation",
-        split="validation",
-        input_field="prompt",
-        expected_output_field="continuation",
         content_role="audio",
-        content_id_field="content_id",
-        content_sha256_field="content_sha256",
-        content_byte_length_field="content_bytes",
-        content_media_type_field="content_media_type",
     )
     future_schedule = prepare_local_evaluation_schedule_bytes(
         content_source,

@@ -391,6 +391,36 @@ def isolated_env() -> dict[str, str]:
     }
 
 
+def _collect_inventory(
+    directory: Path, name: str, arguments: list[str], *, disable_plugin_autoload: bool
+) -> list[str]:
+    path = directory / f"{name}.json"
+    env = isolated_env()
+    env["PYTHONPATH"] = str(runner.ROOT / "scripts/ci")
+    env["INVARLOCK_COVERAGE_INVENTORY"] = str(path)
+    if disable_plugin_autoload:
+        env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "--collect-only",
+            "-q",
+            "-p",
+            "coverage_runner",
+            *arguments,
+        ],
+        cwd=directory,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    inventory: list[str] = json.loads(path.read_text())
+    return inventory
+
+
 def test_real_collection_is_disjoint_and_preserves_marker_exceptions(
     tmp_path, monkeypatch
 ):
@@ -439,28 +469,10 @@ def test_real_collection_is_disjoint_and_preserves_marker_exceptions(
     (tmp_path / "pytest.ini").write_text("[pytest]\nmarkers =\n slow\n integration\n")
     inventories = []
     for shard in runner.SHARDS:
-        path = tmp_path / f"{shard}.json"
-        env = isolated_env()
-        env["PYTHONPATH"] = str(runner.ROOT / "scripts/ci")
-        env["INVARLOCK_COVERAGE_INVENTORY"] = str(path)
-        subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "pytest",
-                "--collect-only",
-                "-q",
-                "-p",
-                "coverage_runner",
-                *runner.selection(shard),
-            ],
-            cwd=tmp_path,
-            env=env,
-            check=True,
-            capture_output=True,
-            text=True,
+        inventory = _collect_inventory(
+            tmp_path, shard, runner.selection(shard), disable_plugin_autoload=False
         )
-        inventories.append(set(json.loads(path.read_text())))
+        inventories.append(set(inventory))
     union = set().union(*inventories)
     assert sum(map(len, inventories)) == len(union) == len(files) - 1
     examples = set().union(
@@ -660,36 +672,15 @@ def test_real_capacity_collection_retains_slow_release_cases(tmp_path):
         "core-evidence",
         "supplement",
     ):
-        path = tmp_path / f"{shard}.json"
-        env = isolated_env()
-        env.update(
-            PYTHONPATH=str(runner.ROOT / "scripts/ci"),
-            PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
-            INVARLOCK_COVERAGE_INVENTORY=str(path),
-        )
         arguments = (
             runner.test_selection(shard)
             if shard == "supplement"
             else runner.selection(shard)
         )
-        subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "pytest",
-                "--collect-only",
-                "-q",
-                "-p",
-                "coverage_runner",
-                *arguments,
-            ],
-            cwd=tmp_path,
-            env=env,
-            check=True,
-            capture_output=True,
-            text=True,
+        inventory = _collect_inventory(
+            tmp_path, shard, arguments, disable_plugin_autoload=True
         )
-        inventories[shard] = set(json.loads(path.read_text()))
+        inventories[shard] = set(inventory)
     assert inventories == {
         "core": {"tests/test_other.py::test_other"},
         "core-capacity": {
@@ -771,36 +762,14 @@ def test_real_minimum_comparison_groups_retain_integration_marker_policy(tmp_pat
         }
     ]
     for name in [*groups, "coverage-parity"]:
-        path = tmp_path / f"{name}.json"
-        env = isolated_env()
-        env.update(
-            PYTHONPATH=str(runner.ROOT / "scripts/ci"),
-            PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
-            INVARLOCK_COVERAGE_INVENTORY=str(path),
-        )
         arguments = (
             runner.selection("examples-parity")
             if name == "coverage-parity"
             else runner.test_selection(name)
         )
-        subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "pytest",
-                "--collect-only",
-                "-q",
-                "-p",
-                "coverage_runner",
-                *arguments,
-            ],
-            cwd=tmp_path,
-            env=env,
-            check=True,
-            capture_output=True,
-            text=True,
+        inventory = _collect_inventory(
+            tmp_path, name, arguments, disable_plugin_autoload=True
         )
-        inventory = json.loads(path.read_text())
         if name == "coverage-parity":
             assert inventory == [
                 "tests/integration/test_evaluator_parity.py::test_parity"

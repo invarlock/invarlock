@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import subprocess
 import tomllib
 from datetime import date
 from pathlib import Path
@@ -144,7 +145,15 @@ def test_core_collector_keeps_sdk_optional_in_installed_smokes() -> None:
     project = _project(REPO_ROOT)
     assert project["optional-dependencies"]["judge"] == JUDGE_DEPENDENCIES
     makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
-    assert "-p invarlock.judge_measurements" in makefile
+    commands = subprocess.check_output(
+        ["make", "--dry-run", "typecheck", "PYTHON=true", "MYPY=mypy"],
+        cwd=REPO_ROOT,
+        text=True,
+    ).splitlines()
+    assert [line for line in commands if line.startswith("mypy ")] == [
+        "mypy src/invarlock"
+    ]
+    assert (REPO_ROOT / "src/invarlock/judge_measurements/__init__.py").is_file()
     assert "scripts/release/core_wheel_consumers.py" in makefile
     consumers = (REPO_ROOT / "scripts/release/core_wheel_consumers.py").read_text()
     assert "import invarlock.judge_measurements as judge" in consumers

@@ -17,19 +17,19 @@ from invarlock.judge_measurements.contracts import (
 )
 from invarlock.judge_measurements.openai_compatible import (
     OpenAICompatibleJudgeError,
-    OpenAICompatibleJudgeOptions,
     _bounded_exchange,
     _client,
     _exchange_once,
     _request_body,
     _safe_headers,
-    collect_openai_compatible,
     openai_compatible_service_identity,
     validate_openai_compatible_collection,
 )
 from invarlock.security import temporarily_allow_network
 from tests.judge_measurements._support_openai_compatible import (
+    _checkpoint_options,
     _collect,
+    _collect_runs,
     _inputs,
     _install_transport,
     _success_payload,
@@ -40,20 +40,15 @@ from tests.judge_measurements._support_openai_compatible import (
 def test_explicit_json_schema_transport_is_plan_bound_and_replayed(
     tmp_path, monkeypatch
 ):
-    plan, collection, baseline, subject = _inputs(tmp_path)
+    inputs = _inputs(tmp_path)
+    plan, collection, *_ = inputs
     collection.update(service="lm_studio", response_format="json_schema")
     identity = openai_compatible_service_identity(collection)
     assert identity["response_format"] == "json_schema"
     plan["judge"]["service_identity"] = identity
     calls = _install_transport(monkeypatch)
-    measurements = collect_openai_compatible(
-        plan,
-        configuration=collection,
-        baseline_run=baseline,
-        subject_run=subject,
-        options=OpenAICompatibleJudgeOptions(
-            checkpoint_directory=tmp_path / "checkpoint"
-        ),
+    measurements = _collect_runs(
+        *inputs, options=_checkpoint_options(tmp_path / "checkpoint")
     )
     expected_schema = {
         "type": "object",
@@ -178,7 +173,8 @@ def test_failures_are_durable_redacted_and_replayable(
 @pytest.mark.parametrize("location", ["body", "header", "json_escaped", "json_error"])
 def test_bearer_echo_is_never_retained(tmp_path, monkeypatch, location):
     secret = "sk-test"
-    plan, collection, baseline, subject = _inputs(tmp_path)
+    inputs = _inputs(tmp_path)
+    _, collection, *_ = inputs
     collection["authentication"] = "bearer_env"
     monkeypatch.setenv("INVARLOCK_OPENAI_COMPATIBLE_API_KEY", secret)
     if location == "header":
@@ -196,14 +192,8 @@ def test_bearer_echo_is_never_retained(tmp_path, monkeypatch, location):
     else:
         transport = {"body": _success_payload(extra=secret)}
     _install_transport(monkeypatch, **transport)
-    measurements = collect_openai_compatible(
-        plan,
-        configuration=collection,
-        baseline_run=baseline,
-        subject_run=subject,
-        options=OpenAICompatibleJudgeOptions(
-            checkpoint_directory=tmp_path / "checkpoint"
-        ),
+    measurements = _collect_runs(
+        *inputs, options=_checkpoint_options(tmp_path / "checkpoint")
     )
     encoded = canonical_payload(measurements)
     assert secret.encode() not in encoded
@@ -221,18 +211,13 @@ def test_bearer_malformed_bodies_are_redacted_without_overclaiming_echo(
     tmp_path, monkeypatch, body
 ):
     secret = "sk-test"
-    plan, collection, baseline, subject = _inputs(tmp_path)
+    inputs = _inputs(tmp_path)
+    _, collection, *_ = inputs
     collection["authentication"] = "bearer_env"
     monkeypatch.setenv("INVARLOCK_OPENAI_COMPATIBLE_API_KEY", secret)
     _install_transport(monkeypatch, status=400, body=body)
-    measurements = collect_openai_compatible(
-        plan,
-        configuration=collection,
-        baseline_run=baseline,
-        subject_run=subject,
-        options=OpenAICompatibleJudgeOptions(
-            checkpoint_directory=tmp_path / "checkpoint"
-        ),
+    measurements = _collect_runs(
+        *inputs, options=_checkpoint_options(tmp_path / "checkpoint")
     )
     assert secret.encode() not in canonical_payload(measurements)
     for retained in measurements["sources"]:
