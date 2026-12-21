@@ -5,33 +5,12 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from ._inspect_inputs import (
+    CollectionOptions,
+    InspectJudgeError,
+    _expected_event_config,
+)
 from ._inspect_wire import _check_provider_wire_call, _check_wire_response, _token_count
-from .collector import CollectionOptions, InspectJudgeError
-
-
-def _expected_event_config(
-    config: dict[str, Any], options: CollectionOptions
-) -> dict[str, Any]:
-    """Translate approved request settings into Inspect event fields."""
-    return {
-        "temperature": float(config["temperature"]),
-        "top_p": float(config["top_p"]),
-        "max_tokens": config["max_output_tokens"],
-        "seed": config["seed"],
-        "reasoning_effort": config["reasoning_effort"],
-        "max_retries": 0,
-        "timeout": options.request_timeout_seconds,
-        "attempt_timeout": options.request_timeout_seconds,
-        "max_connections": options.concurrency,
-        "adaptive_connections": False,
-        "num_choices": 1,
-        "internal_tools": False,
-        "parallel_tool_calls": False,
-        "reasoning_summary": "none",
-        "reasoning_history": "none",
-        "cache": False,
-        "batch": False,
-    }
 
 
 def _admission_event(
