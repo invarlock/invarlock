@@ -143,6 +143,70 @@ def retained_tokenization(execution, case, configuration):
     return len(tokens["continuation_token_ids"])
 
 
+def _task_result(entries, request):
+    """Require both ledger entries to identify the same admitted task."""
+    response = entries["response"]
+    if (
+        not same(entries["request"], request)
+        or not isinstance(response, dict)
+        or set(response) != {"request", "result"}
+        or not same(response["request"], request)
+    ):
+        raise ValueError("task ledger differs from its admitted request")
+    result = response["result"]
+    if (
+        not isinstance(result, dict)
+        or not {"output", "metadata"} <= result.keys()
+        or result.keys() - {"output", "metadata", "error"}
+        or not isinstance(result["metadata"], dict)
+        or (result["output"] is not None and not isinstance(result["output"], str))
+        or (
+            "error" in result
+            and (not isinstance(result["error"], str) or not result["error"])
+        )
+    ):
+        raise ValueError("invalid task observations")
+    return result
+
+
+def _check_execution(result, request, case, protocol, role):
+    """Compare worker observations with the admitted model and retained text."""
+    execution = result["metadata"].get("invarlock_model_execution", {})
+    required = {
+        "request": request,
+        "protocol_digest": request["protocol_digest"],
+        "model": protocol["models"][role],
+        "configuration": protocol["configuration"],
+        "source": {"name": "lm-eval", "version": "0.4.12"},
+    }
+    if not isinstance(execution, dict) or any(
+        not same(execution.get(key), value) for key, value in required.items()
+    ):
+        raise ValueError(
+            "model execution differs from admitted model, configuration or request"
+        )
+    token_count = retained_tokenization(execution, case, protocol["configuration"])
+    if result["output"] is not None and not same(
+        execution.get("generation_result"), [result["output"]]
+    ):
+        raise ValueError("generation observation differs from retained output")
+    facts = result["metadata"].get("invarlock_likelihood")
+    if facts is not None:
+        observed = execution.get("likelihood_result")
+        if (
+            not isinstance(facts, dict)
+            or type(facts.get("token_count")) is not int
+            or facts["token_count"] != token_count
+            or not isinstance(observed, list)
+            or len(observed) != 2
+            or type(observed[1]) is not bool
+            or not same(observed[0], facts.get("logprob_sum"))
+        ):
+            raise ValueError("likelihood observation differs from retained measurement")
+    elif result["output"] is None and not result.get("error"):
+        raise ValueError("task has neither an observation nor a failure")
+
+
 def capture(directory, protocol, role, evaluator):
     """Check every admitted request and response before normalizing native data."""
     from invarlock.evaluation_record_contracts.contracts import MAX_INPUT_BYTES
@@ -198,63 +262,8 @@ def capture(directory, protocol, role, evaluator):
             ledger_bytes += len(originals["tasks/" + name])
             if ledger_bytes > MAX_INPUT_BYTES:
                 raise ValueError("task ledger exceeds the bounded capture size")
-        response = entries["response"]
-        if (
-            not same(entries["request"], request)
-            or not isinstance(response, dict)
-            or set(response) != {"request", "result"}
-            or not same(response["request"], request)
-        ):
-            raise ValueError("task ledger differs from its admitted request")
-        result = response["result"]
-        if (
-            not isinstance(result, dict)
-            or not {"output", "metadata"} <= result.keys()
-            or result.keys() - {"output", "metadata", "error"}
-            or not isinstance(result["metadata"], dict)
-            or (result["output"] is not None and not isinstance(result["output"], str))
-            or (
-                "error" in result
-                and (not isinstance(result["error"], str) or not result["error"])
-            )
-        ):
-            raise ValueError("invalid task observations")
-        execution = result["metadata"].get("invarlock_model_execution", {})
-        required = {
-            "request": request,
-            "protocol_digest": request["protocol_digest"],
-            "model": protocol["models"][role],
-            "configuration": protocol["configuration"],
-            "source": {"name": "lm-eval", "version": "0.4.12"},
-        }
-        if not isinstance(execution, dict) or any(
-            not same(execution.get(key), value) for key, value in required.items()
-        ):
-            raise ValueError(
-                "model execution differs from admitted model, configuration or request"
-            )
-        token_count = retained_tokenization(execution, case, protocol["configuration"])
-        if result["output"] is not None and not same(
-            execution.get("generation_result"), [result["output"]]
-        ):
-            raise ValueError("generation observation differs from retained output")
-        facts = result["metadata"].get("invarlock_likelihood")
-        if facts is not None:
-            observed = execution.get("likelihood_result")
-            if (
-                not isinstance(facts, dict)
-                or type(facts.get("token_count")) is not int
-                or facts["token_count"] != token_count
-                or not isinstance(observed, list)
-                or len(observed) != 2
-                or type(observed[1]) is not bool
-                or not same(observed[0], facts.get("logprob_sum"))
-            ):
-                raise ValueError(
-                    "likelihood observation differs from retained measurement"
-                )
-        elif result["output"] is None and not result.get("error"):
-            raise ValueError("task has neither an observation nor a failure")
+        result = _task_result(entries, request)
+        _check_execution(result, request, case, protocol, role)
         bindings.bind_result(result, case, evaluator, version)
         results[case["id"]] = result
     if {path.name for path in taskdir.iterdir()} != expected_files:
