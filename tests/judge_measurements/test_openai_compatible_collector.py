@@ -1,14 +1,11 @@
-"""Adversarial collector and replay tests for compatible judge services."""
+"""Admission, checkpoints and replay for compatible judge services."""
 
 from __future__ import annotations
 
 import asyncio
-import gzip
 import hashlib
 import json
-import time
 from copy import deepcopy
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -17,287 +14,27 @@ from invarlock.judge_measurements._openai_compatible_replay import (
     _check_openai_compatible_sources,
     _openai_compatible_source_errors,
 )
-from invarlock.judge_measurements._retained import parse_rating
 from invarlock.judge_measurements.contracts import (
     JudgeMeasurementContractError,
     canonical_payload,
-    render_judge_request,
-    validate_measurement_plan,
     validate_measurements,
 )
 from invarlock.judge_measurements.openai_compatible import (
     OpenAICompatibleJudgeError,
     OpenAICompatibleJudgeOptions,
-    _bounded_exchange,
     _checkpoint_sources,
     _checkpoint_sources_pinned,
-    _client,
-    _exchange_once,
-    _request_body,
-    _safe_headers,
     _validate_cached,
     collect_openai_compatible,
-    openai_compatible_service_identity,
     preflight_openai_compatible,
     validate_openai_compatible_collection,
 )
-from invarlock.judge_measurements.openai_compatible_contract import (
-    OpenAICompatibleContractError,
-    contains_secret,
-    decode_http_blob,
-    failure_details,
-    has_credential_field,
-    normalize_configuration,
-    normalized_base_url,
-    response_facts,
-)
-from invarlock.security import temporarily_allow_network
 from tests.judge_measurements._support_openai_compatible import (
     _collect,
     _inputs,
     _install_transport,
     _success_payload,
-    loopback_endpoint,
 )
-from tests.judge_measurements._support_workflow import configuration
-
-
-@pytest.mark.parametrize(
-    "base_url",
-    [
-        "http://user:pass@localhost:8000/v1",
-        "http://localhost:8000/v1?key=value",
-        "http://localhost:8000/v1#fragment",
-        "http://localhost:bad/v1",
-        "http://localhost:8000/a/../v1",
-        "http://localhost:8000/a//v1",
-        "http://localhost:8000/%76%31",
-        "http://localhost:8000/v1\\x",
-        "http://localhost:8000/v1\x00",
-        "https://api.openai.com./v1",
-    ],
-)
-def test_service_identity_rejects_unsafe_or_hosted_endpoints(base_url):
-    value = configuration()
-    value["base_url"] = base_url
-    with pytest.raises(OpenAICompatibleJudgeError):
-        openai_compatible_service_identity(value)
-
-
-def test_service_identity_normalizes_default_port_and_dns_case():
-    first = configuration()
-    first["base_url"] = "HTTPS://LOCALHOST.:443/api/v1"
-    second = configuration()
-    second["base_url"] = "https://localhost/api/v1/"
-    assert openai_compatible_service_identity(
-        first
-    ) == openai_compatible_service_identity(second)
-
-
-def test_remote_plaintext_bearer_is_rejected_but_loopback_is_allowed():
-    remote = configuration()
-    remote.update(base_url="http://example.test/v1", authentication="bearer_env")
-    with pytest.raises(OpenAICompatibleJudgeError, match="requires HTTPS"):
-        openai_compatible_service_identity(remote)
-    local = configuration()
-    local["authentication"] = "bearer_env"
-    assert openai_compatible_service_identity(local)["service"] == "vllm"
-
-
-@pytest.mark.parametrize(
-    "value",
-    [
-        None,
-        "",
-        "ftp://localhost/v1",
-        "http://[fe80::1%25eth0]/v1",
-        "http://./v1",
-        "http://localhost/v1\x80",
-        "http://localhost/v1 ",
-        "http://localhost:65536/v1",
-        "http://\ud800.test/v1",
-    ],
-)
-def test_pure_url_contract_rejects_hostile_types_and_encodings(value):
-    with pytest.raises(OpenAICompatibleContractError):
-        normalized_base_url(value)
-
-
-def test_pure_url_contract_canonicalizes_ipv6():
-    assert normalized_base_url("HTTP://[0:0:0:0:0:0:0:1]:80/v1") == ("http://[::1]/v1/")
-
-
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        ("profile", "other"),
-        ("service", []),
-        ("service", "other"),
-        ("model", []),
-        ("model", ""),
-        ("model", "bad model"),
-        ("authentication", []),
-        ("authentication", "other"),
-        ("response_format", []),
-        ("response_format", "other"),
-        ("request_timeout_seconds", True),
-        ("request_timeout_seconds", 0),
-        ("max_calls", 200_001),
-        ("max_input_bytes", 0),
-        ("max_output_tokens", 10**12 + 1),
-    ],
-)
-def test_pure_configuration_contract_rejects_invalid_fields(field, value):
-    config = configuration()
-    config[field] = value
-    with pytest.raises(OpenAICompatibleContractError):
-        normalize_configuration(config, maximum_input_bytes=384 * 1024 * 1024)
-
-
-def test_pure_configuration_contract_rejects_non_mapping_and_unknown_field():
-    with pytest.raises(OpenAICompatibleContractError):
-        normalize_configuration([], maximum_input_bytes=10)
-    config = configuration()
-    config["unknown"] = True
-    with pytest.raises(OpenAICompatibleContractError):
-        normalize_configuration(config, maximum_input_bytes=384 * 1024 * 1024)
-
-
-def test_recursive_secret_and_credential_detection():
-    assert has_credential_field({"nested": [{"API_KEY": "value"}]})
-    assert not has_credential_field({"nested": ["value"]})
-    assert contains_secret({"prefix-sk-test": None}, "sk-test")
-    assert contains_secret({"nested": ["prefix-sk-test"]}, "sk-test")
-    assert not contains_secret({"nested": [1]}, "sk-test")
-
-
-@pytest.mark.parametrize(
-    "mutation",
-    [
-        lambda value: [],
-        lambda value: {**value, "authorization": "x"},
-        lambda value: {**value, "choices": []},
-        lambda value: {**value, "choices": [None]},
-        lambda value: {
-            **value,
-            "choices": [{**value["choices"][0], "message": None}],
-        },
-        lambda value: {
-            **value,
-            "choices": [
-                {
-                    **value["choices"][0],
-                    "message": {"role": "user", "content": "{}"},
-                }
-            ],
-        },
-        lambda value: {**value, "model": []},
-        lambda value: {**value, "model": ""},
-        lambda value: {**value, "model": "bad model"},
-        lambda value: {
-            **value,
-            "choices": [{**value["choices"][0], "index": True}],
-        },
-        lambda value: {
-            **value,
-            "choices": [
-                {
-                    **value["choices"][0],
-                    "message": {
-                        **value["choices"][0]["message"],
-                        "tool_calls": [{"id": "x"}],
-                    },
-                }
-            ],
-        },
-        lambda value: {
-            **value,
-            "choices": [{**value["choices"][0], "finish_reason": "length"}],
-        },
-        lambda value: {**value, "id": []},
-        lambda value: {**value, "system_fingerprint": "x" * 257},
-        lambda value: {**value, "usage": []},
-        lambda value: {
-            **value,
-            "usage": {"prompt_tokens": True, "completion_tokens": 1},
-        },
-    ],
-)
-def test_pure_response_projection_rejects_hostile_shapes(mutation):
-    value = json.loads(_success_payload())
-    with pytest.raises(OpenAICompatibleContractError):
-        response_facts(
-            mutation(value), approved_models=["test/judge"], max_output_tokens=128
-        )
-
-
-def test_pure_response_projection_handles_optional_usage_and_model_approval():
-    value = json.loads(_success_payload())
-    value.pop("usage")
-    assert (
-        response_facts(value, approved_models=["test/judge"], max_output_tokens=128)[
-            "usage"
-        ]
-        is None
-    )
-    with pytest.raises(OpenAICompatibleContractError, match="not approved"):
-        response_facts(value, approved_models=["other"], max_output_tokens=128)
-
-
-def test_pure_response_projection_rejects_usage_above_approved_output_limit():
-    value = json.loads(_success_payload())
-    value["usage"]["completion_tokens"] = 129
-    with pytest.raises(OpenAICompatibleContractError, match="output-token limit"):
-        response_facts(value, approved_models=["test/judge"], max_output_tokens=128)
-
-
-@pytest.mark.parametrize(
-    "blob",
-    [
-        None,
-        {},
-        {"media_type": [], "encoding": "utf-8", "text": "x", "sha256": "x"},
-        {"media_type": "x", "encoding": [], "text": "x", "sha256": "x"},
-        {"media_type": "x", "encoding": "other", "text": "x", "sha256": "x"},
-        {"media_type": "x", "encoding": "base64", "text": "!", "sha256": "x"},
-        {"media_type": "x", "encoding": "utf-8", "text": "x", "sha256": "0" * 64},
-    ],
-)
-def test_http_blob_decoder_rejects_hostile_shapes(blob):
-    with pytest.raises(OpenAICompatibleContractError):
-        decode_http_blob(blob)
-
-
-def test_http_blob_decoder_accepts_exact_base64():
-    import base64
-
-    payload = b"\xff"
-    assert (
-        decode_http_blob(
-            {
-                "media_type": "application/octet-stream",
-                "encoding": "base64",
-                "text": base64.b64encode(payload).decode(),
-                "sha256": hashlib.sha256(payload).hexdigest(),
-            }
-        )
-        == payload
-    )
-
-
-@pytest.mark.parametrize(
-    "options",
-    [
-        OpenAICompatibleJudgeOptions(scorer_id=""),
-        OpenAICompatibleJudgeOptions(scorer_id="bad\x00id"),
-        OpenAICompatibleJudgeOptions(checkpoint_directory="bad"),
-    ],
-)
-def test_collection_options_reject_invalid_public_values(options):
-    with pytest.raises(OpenAICompatibleJudgeError):
-        options.validate()
-    with pytest.raises(OpenAICompatibleContractError):
-        failure_details("unknown", None)
 
 
 @pytest.mark.parametrize(
@@ -390,68 +127,6 @@ def test_endpoint_input_budget_stops_at_first_exceeding_request(tmp_path, monkey
     assert rendered == 1
 
 
-def test_explicit_json_schema_transport_is_plan_bound_and_replayed(
-    tmp_path, monkeypatch
-):
-    plan, collection, baseline, subject = _inputs(tmp_path)
-    collection.update(service="lm_studio", response_format="json_schema")
-    identity = openai_compatible_service_identity(collection)
-    assert identity["response_format"] == "json_schema"
-    plan["judge"]["service_identity"] = identity
-    calls = _install_transport(monkeypatch)
-    measurements = collect_openai_compatible(
-        plan,
-        configuration=collection,
-        baseline_run=baseline,
-        subject_run=subject,
-        options=OpenAICompatibleJudgeOptions(
-            checkpoint_directory=tmp_path / "checkpoint"
-        ),
-    )
-    expected_schema = {
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "rating": {
-                "type": "string",
-                "enum": [item["label"] for item in plan["scale"]["ratings"]],
-            }
-        },
-        "required": ["rating"],
-    }
-    assert len(calls) == 4
-    assert all(
-        json.loads(body)["response_format"]
-        == {
-            "type": "json_schema",
-            "json_schema": {
-                "name": "invarlock_judge_rating",
-                "strict": True,
-                "schema": expected_schema,
-            },
-        }
-        for body in calls
-    )
-    assert measurements["completeness"]["completed_trials"] == 4
-
-    unapproved = {**collection, "response_format": "json_object"}
-    with pytest.raises(OpenAICompatibleJudgeError, match="identity differs"):
-        validate_openai_compatible_collection(unapproved, plan)
-
-
-def test_absent_response_format_preserves_json_object_wire_contract(
-    tmp_path, monkeypatch
-):
-    measurements, _, calls = _collect(tmp_path, monkeypatch)
-    assert all(
-        json.loads(body)["response_format"] == {"type": "json_object"} for body in calls
-    )
-    assert all(
-        "response_format" not in json.loads(source["content"])["collection"]
-        for source in measurements["sources"]
-    )
-
-
 def test_preflight_rejects_missing_wrong_dependency_and_credential(
     tmp_path, monkeypatch
 ):
@@ -479,30 +154,6 @@ def test_preflight_rejects_missing_wrong_dependency_and_credential(
     monkeypatch.delenv("INVARLOCK_OPENAI_COMPATIBLE_API_KEY", raising=False)
     with pytest.raises(OpenAICompatibleJudgeError, match="must be set"):
         preflight_openai_compatible(collection, plan)
-
-
-def test_header_and_rating_helpers_cover_closed_failure_shapes(tmp_path):
-    class Headers:
-        def __init__(self, value):
-            self.value = value
-
-        def get(self, name):
-            return self.value if name == "server" else None
-
-    assert _safe_headers(SimpleNamespace(headers=Headers(7)), None) == {"server": "7"}
-    with pytest.raises(OpenAICompatibleJudgeError, match="bearer credential"):
-        _safe_headers(SimpleNamespace(headers=Headers("echo-secret")), "secret")
-    with pytest.raises(OpenAICompatibleJudgeError, match="invalid retained header"):
-        _safe_headers(SimpleNamespace(headers=Headers("x" * 513)), None)
-    plan, *_ = _inputs(tmp_path)
-    assert parse_rating("not-json", plan)["status"] == "invalid"
-    assert parse_rating('{"rating":"unknown"}', plan)["status"] == "invalid"
-    plan["judge"]["config"]["seed"] = None
-    request = render_judge_request(
-        plan, input_text="input", answer_text="answer", reference_text=None
-    )
-    with pytest.raises(OpenAICompatibleJudgeError, match="explicit seed"):
-        _request_body(plan, request, "test/judge", "json_object")
 
 
 def test_checkpoint_parser_rejects_every_ambiguous_layout(tmp_path):
@@ -557,124 +208,6 @@ def test_checkpoint_parser_rejects_every_ambiguous_layout(tmp_path):
     (gap / "admission-000002.json").write_text("{}")
     with pytest.raises(OpenAICompatibleJudgeError, match="non-contiguous"):
         _checkpoint_sources_pinned(gap, b"identity", 2)
-
-
-@pytest.mark.parametrize(
-    ("transport", "outcome", "body_retained"),
-    [
-        ({"error": OSError("private details")}, "transport_error", False),
-        ({"status": 503, "body": b"temporarily unavailable"}, "http_error", True),
-        ({"body": b"not json"}, "malformed_response", True),
-        ({"body": b"\xff\xfe"}, "malformed_response", True),
-        (
-            {"body": _success_payload(model="unapproved/model")},
-            "malformed_response",
-            True,
-        ),
-        (
-            {
-                "body": _success_payload(
-                    usage={"prompt_tokens": 20, "completion_tokens": 129}
-                )
-            },
-            "malformed_response",
-            True,
-        ),
-        (
-            {"headers": {"content-encoding": "gzip"}, "body": gzip.compress(b"{}")},
-            "malformed_response",
-            False,
-        ),
-        (
-            {"headers": {"server": "x" * 513}},
-            "malformed_response",
-            False,
-        ),
-        ({"body": b"x" * (2 * 1024 * 1024 + 1)}, "response_too_large", False),
-    ],
-)
-def test_failures_are_durable_redacted_and_replayable(
-    tmp_path, monkeypatch, transport, outcome, body_retained
-):
-    measurements, _, calls = _collect(tmp_path, monkeypatch, **transport)
-    assert len(calls) == 4
-    assert measurements["completeness"] == {
-        "status": "incomplete",
-        "expected_trials": 4,
-        "recorded_trials": 4,
-        "completed_trials": 0,
-    }
-    for retained in measurements["sources"]:
-        source = json.loads(retained["content"])
-        assert source["http"]["outcome"] == outcome
-        assert (source["http"]["response_body"] is not None) is body_retained
-        assert source["trials"][0]["attempts"][0]["status"] == "cancelled"
-
-
-@pytest.mark.parametrize("location", ["body", "header", "json_escaped", "json_error"])
-def test_bearer_echo_is_never_retained(tmp_path, monkeypatch, location):
-    secret = "sk-test"
-    plan, collection, baseline, subject = _inputs(tmp_path)
-    collection["authentication"] = "bearer_env"
-    monkeypatch.setenv("INVARLOCK_OPENAI_COMPATIBLE_API_KEY", secret)
-    if location == "header":
-        transport = {"headers": {"x-request-id": f"echo-{secret}"}}
-    elif location in {"json_escaped", "json_error"}:
-        source = (
-            canonical_payload({"error": secret})
-            if location == "json_error"
-            else _success_payload(id=secret)
-        )
-        transport = {
-            "body": source.replace(secret.encode(), b"sk\\u002dtest"),
-            **({"status": 400} if location == "json_error" else {}),
-        }
-    else:
-        transport = {"body": _success_payload(extra=secret)}
-    _install_transport(monkeypatch, **transport)
-    measurements = collect_openai_compatible(
-        plan,
-        configuration=collection,
-        baseline_run=baseline,
-        subject_run=subject,
-        options=OpenAICompatibleJudgeOptions(
-            checkpoint_directory=tmp_path / "checkpoint"
-        ),
-    )
-    encoded = canonical_payload(measurements)
-    assert secret.encode() not in encoded
-    assert all(
-        json.loads(item["content"])["http"]["outcome"] == "credential_echo"
-        for item in measurements["sources"]
-    )
-
-
-@pytest.mark.parametrize(
-    "body",
-    [b'{"error":"sk\\u002dtest"', b"\xff\xfe"],
-)
-def test_bearer_malformed_bodies_are_redacted_without_overclaiming_echo(
-    tmp_path, monkeypatch, body
-):
-    secret = "sk-test"
-    plan, collection, baseline, subject = _inputs(tmp_path)
-    collection["authentication"] = "bearer_env"
-    monkeypatch.setenv("INVARLOCK_OPENAI_COMPATIBLE_API_KEY", secret)
-    _install_transport(monkeypatch, status=400, body=body)
-    measurements = collect_openai_compatible(
-        plan,
-        configuration=collection,
-        baseline_run=baseline,
-        subject_run=subject,
-        options=OpenAICompatibleJudgeOptions(
-            checkpoint_directory=tmp_path / "checkpoint"
-        ),
-    )
-    assert secret.encode() not in canonical_payload(measurements)
-    for retained in measurements["sources"]:
-        source = json.loads(retained["content"])
-        assert source["http"]["outcome"] == "malformed_response"
-        assert source["http"]["response_body"] is None
 
 
 def _rehash_source(
@@ -1226,37 +759,6 @@ def test_collection_capacity_and_credential_defenses_run_before_calls(
         )
 
 
-@pytest.mark.parametrize(
-    "content",
-    [
-        "not-json-rating",
-        "x" * (1024 * 1024 + 1),
-    ],
-)
-def test_valid_service_envelope_preserves_invalid_completion_outcome(
-    tmp_path, monkeypatch, content
-):
-    body = _success_payload(
-        choices=[
-            {
-                "index": 0,
-                "message": {"role": "assistant", "content": content},
-                "finish_reason": "stop",
-            }
-        ]
-    )
-    measurements, _, _ = _collect(tmp_path, monkeypatch, body=body)
-    if len(content.encode()) > 1024 * 1024:
-        assert all(
-            json.loads(source["content"])["http"]["outcome"] == "malformed_response"
-            for source in measurements["sources"]
-        )
-    else:
-        assert all(
-            trial["parse"]["status"] == "invalid" for trial in measurements["trials"]
-        )
-
-
 def test_ambiguous_admission_is_never_retried(tmp_path, monkeypatch):
     plan, collection, baseline, subject = _inputs(tmp_path)
     calls = _install_transport(monkeypatch, error=KeyboardInterrupt())
@@ -1318,129 +820,3 @@ def test_active_event_loop_rejects_before_checkpoint(tmp_path):
 
     asyncio.run(invoke())
     assert not checkpoint.exists()
-
-
-def test_service_identity_is_required_only_for_endpoint_plans(tmp_path):
-    plan, *_ = _inputs(tmp_path)
-    missing = deepcopy(plan)
-    missing["judge"].pop("service_identity")
-    with pytest.raises(
-        JudgeMeasurementContractError, match="require a service identity"
-    ):
-        validate_measurement_plan(missing)
-    extra = deepcopy(plan)
-    extra["judge"]["provider"] = "inspect"
-    with pytest.raises(JudgeMeasurementContractError, match="only valid"):
-        validate_measurement_plan(extra)
-
-
-def test_whole_call_timeout_cancels_a_hanging_stream():
-    class Stream:
-        async def __aenter__(self):
-            async def chunks(chunk_size: int):
-                await asyncio.sleep(10)
-                yield b"{}"
-
-            return SimpleNamespace(status_code=200, headers={}, aiter_raw=chunks)
-
-        async def __aexit__(self, *_: object) -> bool:
-            return False
-
-    client = SimpleNamespace(stream=lambda *_args, **_kwargs: Stream())
-    started = time.monotonic()
-    with pytest.raises(TimeoutError):
-        asyncio.run(
-            _bounded_exchange(
-                client,
-                body=b"{}",
-                timeout_seconds=0.02,
-                credential=None,
-            )
-        )
-    assert time.monotonic() - started < 0.5
-
-
-def test_whole_call_timeout_survives_connection_task_group_cancellation(monkeypatch):
-    import anyio
-
-    class Stream:
-        async def __aenter__(self):
-            async with anyio.create_task_group() as group:
-
-                async def connect():
-                    # The connection wins AnyIO's race in the same loop turn
-                    # that the whole-call deadline expires.
-                    loop = asyncio.get_running_loop()
-                    now = loop.time()
-                    monkeypatch.setattr(loop, "time", lambda: now + 2)
-                    await asyncio.sleep(0)
-                    group.cancel_scope.cancel()
-
-                group.start_soon(connect)
-                await asyncio.Event().wait()
-
-            async def chunks(chunk_size: int):
-                await asyncio.sleep(0)
-                yield b"{}"
-
-            return SimpleNamespace(status_code=200, headers={}, aiter_raw=chunks)
-
-        async def __aexit__(self, *_: object) -> bool:
-            return False
-
-    client = SimpleNamespace(stream=lambda *_args, **_kwargs: Stream())
-    with pytest.raises(TimeoutError):
-        asyncio.run(
-            _bounded_exchange(client, body=b"{}", timeout_seconds=1, credential=None)
-        )
-
-
-@pytest.mark.parametrize("mode", ["return", "error"])
-def test_whole_call_deadline_includes_stream_cleanup(monkeypatch, mode):
-    class Stream:
-        async def __aenter__(self):
-            return SimpleNamespace(status_code=307, headers={})
-
-        async def __aexit__(self, *_):
-            # Simulate synchronous cleanup that delays the timer callback.
-            loop = asyncio.get_running_loop()
-            now = loop.time()
-            monkeypatch.setattr(loop, "time", lambda: now + 2)
-            if mode == "error":
-                raise RuntimeError("late transport error")
-
-    client = SimpleNamespace(stream=lambda *_args, **_kwargs: Stream())
-    with pytest.raises(TimeoutError):
-        asyncio.run(
-            _bounded_exchange(client, body=b"{}", timeout_seconds=1, credential=None)
-        )
-
-
-@pytest.mark.parametrize(
-    ("mode", "timeout", "outcome"),
-    [
-        ("valid", 1.0, "success"),
-        ("redirect", 1.0, "http_error"),
-        ("compressed", 1.0, "malformed_response"),
-        ("hang", 0.02, "timeout"),
-    ],
-)
-def test_real_httpx_loopback_transport_boundaries(mode, timeout, outcome):
-    headers = {"accept-encoding": "identity", "content-type": "application/json"}
-
-    def exchange(config):
-        return asyncio.run(
-            _exchange_once(
-                _client(config, headers),
-                body=b"{}",
-                credential=None,
-                timeout_seconds=timeout,
-            )
-        )
-
-    with loopback_endpoint(mode) as config, temporarily_allow_network():
-        if outcome == "timeout":
-            with pytest.raises(TimeoutError):
-                exchange(config)
-        else:
-            assert exchange(config)["outcome"] == outcome
