@@ -123,6 +123,22 @@ def _check_trial_result(
         _fail("trial completeness must agree with its parse outcome")
 
 
+def _check_attempt_outcome(attempt: JudgeAttempt, plan: dict[str, Any]) -> None:
+    status = attempt["status"]
+    if status == "transport_error":
+        if attempt["error"] is None:
+            _fail("transport errors require retained error information")
+        if attempt["response"] is not None:
+            _fail("transport errors must not retain a completed response")
+    elif status == "completed":
+        if attempt["response"] is None or attempt["error"] is not None:
+            _fail("completed judge attempts require a response and no error")
+        if attempt["resolved_model"] not in plan["judge"]["approved_resolved_models"]:
+            _fail("completed judge attempt used an unapproved resolved model")
+    elif attempt["error"] is None and status in {"timeout_ambiguous", "cancelled"}:
+        _fail(f"{status} attempts require retained error information")
+
+
 def _check_attempts(
     trial: dict[str, Any],
     *,
@@ -151,32 +167,18 @@ def _check_attempts(
         if attempt["cache"] != "none":
             _fail("the fixed-answer judge profile forbids reused cached responses")
 
+        _check_attempt_outcome(attempt, plan)
         status = attempt["status"]
-        has_next = index + 1 < len(attempts)
-        if status == "transport_error":
-            if attempt["error"] is None:
-                _fail("transport errors require retained error information")
-            if attempt["response"] is not None:
-                _fail("transport errors must not retain a completed response")
-            if has_next and "transport_error" not in plan["schedule"]["retry_on"]:
-                _fail("transport retry was not approved by the plan")
-            continue
-
         if status == "completed":
             expected_selected = attempt["attempt"]
-            if attempt["response"] is None or attempt["error"] is not None:
-                _fail("completed judge attempts require a response and no error")
-            if (
-                attempt["resolved_model"]
-                not in plan["judge"]["approved_resolved_models"]
-            ):
-                _fail("completed judge attempt used an unapproved resolved model")
-        elif attempt["error"] is None and status in {"timeout_ambiguous", "cancelled"}:
-            _fail(f"{status} attempts require retained error information")
-        if has_next:
+        if index + 1 == len(attempts):
+            continue
+        if status != "transport_error":
             _fail(
                 f"trial {trial['trial_id']!r} retained an attempt after a terminal result"
             )
+        if "transport_error" not in plan["schedule"]["retry_on"]:
+            _fail("transport retry was not approved by the plan")
 
     _check_trial_result(trial, plan, expected_selected=expected_selected)
 
