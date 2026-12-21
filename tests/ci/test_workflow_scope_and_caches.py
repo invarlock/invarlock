@@ -56,7 +56,10 @@ def test_pip_cache_tracks_each_jobs_installed_locks(path: Path) -> None:
             tag = options["python-version"].replace(".", "")
             # These gates install additional locked environments through Make
             # and a shell helper; their downloads share the job's pip cache.
-            if "install-smoke" in commands:
+            if (
+                "install-smoke" in commands
+                or "scripts/ci/smoke_release_wheel.sh" in commands
+            ):
                 installed.update(
                     (
                         f"requirements/workflows/release-install-py{tag}.txt",

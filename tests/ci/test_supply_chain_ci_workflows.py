@@ -553,33 +553,11 @@ def test_release_builds_from_the_resolved_tag_and_uses_trusted_publishing() -> N
     assert '--release-sha "${INVARLOCK_RELEASE_SHA}"' in preflight
     assert '--hash-manifest "${hash_manifest}"' in preflight
 
-    install_smoke = _step(build["steps"], "Install smoke from wheel")["run"]
-    core_install = "--no-deps --force-reinstall dist/*.whl"
-    assert install_smoke.index("release-install-py313.txt") < install_smoke.index(
-        core_install
+    install_smoke = _step(build["steps"], "Install smoke from wheel")
+    assert install_smoke["run"] == "bash scripts/ci/smoke_release_wheel.sh dist/*.whl"
+    assert install_smoke["env"]["INVARLOCK_RELEASE_TAG"] == (
+        "${{ needs.resolve_release_ref.outputs.release_tag }}"
     )
-    for isolation_command in (
-        "export PYTHONNOUSERSITE=1",
-        "export PYTHONSAFEPATH=1",
-        "unset PYTHONPATH",
-    ):
-        assert install_smoke.index(isolation_command) < install_smoke.index(
-            core_install
-        )
-    assert "python -m pip check" in install_smoke
-    assert "release tag/version mismatch" in install_smoke
-    consumers = "scripts/release/core_wheel_consumers.py"
-    assert install_smoke.index(core_install) < install_smoke.index(consumers)
-    assert "--mode optional" in install_smoke
-    assert "CoreRegistry" not in install_smoke
-
-    assert (
-        _step(build["steps"], "Install smoke from wheel")["env"][
-            "INVARLOCK_RELEASE_TAG"
-        ]
-        == "${{ needs.resolve_release_ref.outputs.release_tag }}"
-    )
-    assert "invarlock" in install_smoke
 
     install_surface = _step(build["steps"], "Create release install-surface venv")[
         "run"
@@ -950,27 +928,12 @@ def test_release_builds_from_the_resolved_tag_and_uses_trusted_publishing() -> N
     assert "--wheelhouse wheelhouse" in hosted_download["run"]
     assert "urllib.request" not in hosted_download["run"]
     smoke = _step(published_smoke["steps"], "Install published wheels and smoke test")
-    assert "requirements/workflows/pip-bootstrap.txt" in smoke["run"]
-    core_install = "--no-deps --force-reinstall wheelhouse/invarlock-*.whl"
-    assert smoke["run"].index("release-install-py313.txt") < smoke["run"].index(
-        core_install
+    assert smoke["run"] == (
+        "bash scripts/ci/smoke_release_wheel.sh wheelhouse/invarlock-*.whl"
     )
-    for isolation_command in (
-        "export PYTHONNOUSERSITE=1",
-        "export PYTHONSAFEPATH=1",
-        "unset PYTHONPATH",
-    ):
-        assert smoke["run"].index(isolation_command) < smoke["run"].index(core_install)
-    assert "python -m pip check" in smoke["run"]
-    consumers = "scripts/release/core_wheel_consumers.py"
-    assert smoke["run"].index(core_install) < smoke["run"].index(consumers)
-
-    assert "release tag/version mismatch" in smoke["run"]
     assert smoke["env"]["INVARLOCK_RELEASE_TAG"] == (
         "${{ needs.resolve_release_ref.outputs.release_tag }}"
     )
-    assert "--mode optional" in smoke["run"]
-    assert "CoreRegistry" not in smoke["run"]
 
     assert "record_testpypi_promotion" not in jobs
 

@@ -1,7 +1,8 @@
 # GitHub workflows
 
 GitHub Actions validates the same maintained surfaces exposed by the Makefile.
-Workflow YAML is linted with `make workflow-lint`.
+Run `make workflow-lint` to check workflow YAML with actionlint and the shell
+helpers in `scripts/ci` with ShellCheck.
 
 ## Continuous integration
 
@@ -199,7 +200,11 @@ runtime providers are in core; optional dependencies are installed through the
 dependencies come from the source-only `hf` dependency group and maintained
 runtime environments. Provider-specific native runtime dependencies stay
 outside the base wheel.
-Candidate and published core wheels use `scripts/release/core_wheel_consumers.py`,
+
+The candidate and hosted release steps pass their selected wheels to
+`scripts/ci/smoke_release_wheel.sh`. It checks the installed version against
+the resolved release tag and runs the core and optional consumers in separate
+environments. Both steps use `scripts/release/core_wheel_consumers.py`,
 the same consumer suite as local installed-wheel validation. It stages quickstart,
 captured, judge, three-scorer and retained approval journeys outside the checkout
 and checks signing, independent verification, reports and rejection exit codes

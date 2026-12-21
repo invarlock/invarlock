@@ -693,7 +693,9 @@ docs-lint-public-text:  ## Reject private operational details and process-only w
 ##@ Packaging and security
 workflow-lint:  ## Lint GitHub Actions workflows
 	@command -v actionlint >/dev/null 2>&1 || { echo "actionlint is required" >&2; exit 1; }
+	@command -v shellcheck >/dev/null 2>&1 || { echo "shellcheck is required" >&2; exit 1; }
 	actionlint .github/workflows/*.yml
+	shellcheck scripts/ci/*.sh
 
 security: supply-chain-security cve-audit  ## Run supply-chain security gates
 
