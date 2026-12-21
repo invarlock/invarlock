@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from scripts.release import distribution_metadata as metadata
 from scripts.release import release_distribution_validation as validation
 from tests.scripts._support_release_archives import (
     _minimal_sdist_entries,
@@ -129,7 +130,7 @@ def test_package_metadata_rejects_tampering(
     message: str,
 ) -> None:
     with pytest.raises(validation.ReleasePreflightError, match=message):
-        validation._parse_package_metadata(raw, label="wheel", expected=expected)
+        metadata.validate_package_metadata(raw, label="wheel", expected=expected)
 
 
 def test_package_metadata_rejects_parser_defects(
@@ -137,9 +138,9 @@ def test_package_metadata_rejects_parser_defects(
 ) -> None:
     malformed = SimpleNamespace(defects=[ValueError("bad header")])
     parser = SimpleNamespace(parsebytes=lambda _raw: malformed)
-    monkeypatch.setattr(validation, "BytesParser", lambda **_kwargs: parser)
+    monkeypatch.setattr(metadata, "BytesParser", lambda **_kwargs: parser)
     with pytest.raises(validation.ReleasePreflightError, match="malformed"):
-        validation._parse_package_metadata(
+        metadata.validate_package_metadata(
             b"ignored", label="wheel", expected=_metadata()
         )
 
@@ -161,6 +162,11 @@ def test_package_metadata_rejects_parser_defects(
         ("text/markdown", "", "README body"),
         ("text/markdown", "# Café — 验证\n\nRead more.\n", "README body"),
         ("text/markdown", b"invalid UTF-8: \xff\n", "README body is malformed"),
+        (
+            "text/markdown\nContent-Type: multipart/mixed; boundary=part",
+            b"--part\n\n# README\n--part--\n",
+            "README body is malformed",
+        ),
     ],
 )
 def test_archives_validate_readme_metadata(
@@ -181,7 +187,7 @@ def test_archives_validate_readme_metadata(
     )
     # A root README must not substitute for the declared package description.
     (tmp_path / "README.md").write_text("# Repository README\n", encoding="utf-8")
-    expected = validation._expected_package_metadata(tmp_path)
+    expected = metadata.expected_package_metadata(tmp_path)
     headers = "Metadata-Version: 2.1\nName: example\nVersion: 1.0\n"
     if content_type is not None:
         headers += f"Description-Content-Type: {content_type}\n"
@@ -241,10 +247,10 @@ def test_readme_metadata_is_derived_from_pyproject(
     )
     for filename in ("README.MD", "README.rst", "README.txt"):
         (tmp_path / filename).write_text("Café", encoding="utf-8")
-    expected = validation._expected_package_metadata(tmp_path)
+    expected = metadata.expected_package_metadata(tmp_path)
     assert expected.description_content_type == expected_type
     assert expected.description_body == "Café"
-    validation._parse_package_metadata(
+    metadata.validate_package_metadata(
         f"Name: example\nVersion: 1.0\nDescription-Content-Type: {expected_type}\n\nCafé\n".encode(),
         label="wheel",
         expected=expected,
@@ -270,7 +276,22 @@ def test_readme_metadata_rejects_invalid_declarations(
         encoding="utf-8",
     )
     with pytest.raises(validation.ReleasePreflightError, match="readme"):
-        validation._expected_package_metadata(tmp_path)
+        metadata.expected_package_metadata(tmp_path)
+
+
+def test_readme_metadata_rejects_a_directory_link_outside_the_project(
+    tmp_path: Path,
+) -> None:
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    (checkout / "pyproject.toml").write_text(
+        '[project]\nname="example"\nversion="1.0"\nreadme="docs/README.md"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "README.md").write_text("Unbound content", encoding="utf-8")
+    (checkout / "docs").symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(validation.ReleasePreflightError, match="outside the project"):
+        metadata.expected_package_metadata(checkout)
 
 
 def test_readme_metadata_rejects_invalid_utf8(tmp_path: Path) -> None:
@@ -280,15 +301,15 @@ def test_readme_metadata_rejects_invalid_utf8(tmp_path: Path) -> None:
     )
     (tmp_path / "README.md").write_bytes(b"\xff")
     with pytest.raises(validation.ReleasePreflightError, match="readme is unreadable"):
-        validation._expected_package_metadata(tmp_path)
+        metadata.expected_package_metadata(tmp_path)
 
 
 @pytest.mark.parametrize(
     ("function", "value"),
     [
-        (validation._canonical_specifier, "not-a-specifier"),
-        (validation._canonical_extra, " spaced "),
-        (validation._requirement_identity, "not a valid requirement !!!"),
+        (metadata._canonical_specifier, "not-a-specifier"),
+        (metadata._canonical_extra, " spaced "),
+        (metadata._requirement_identity, "not a valid requirement !!!"),
     ],
 )
 def test_invalid_checkout_metadata_tokens_are_rejected(
@@ -299,15 +320,15 @@ def test_invalid_checkout_metadata_tokens_are_rejected(
 
 
 def test_empty_canonical_extra_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(validation, "canonicalize_name", lambda _value: "")
+    monkeypatch.setattr(metadata, "canonicalize_name", lambda _value: "")
     with pytest.raises(validation.ReleasePreflightError, match="invalid"):
-        validation._canonical_extra("feature", label="checkout extra")
+        metadata._canonical_extra("feature", label="checkout extra")
 
 
 def test_project_table_rejects_invalid_toml(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text("[project\n", encoding="utf-8")
     with pytest.raises(validation.ReleasePreflightError, match="unreadable"):
-        validation._project_table(tmp_path)
+        metadata._project_table(tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -354,10 +375,10 @@ def test_expected_metadata_rejects_invalid_project_shapes(
     project: object,
     message: str,
 ) -> None:
-    monkeypatch.setattr(validation, "_project_table", lambda _root: project)
+    monkeypatch.setattr(metadata, "_project_table", lambda _root: project)
 
     with pytest.raises(validation.ReleasePreflightError, match=message):
-        validation._expected_package_metadata(tmp_path)
+        metadata.expected_package_metadata(tmp_path)
 
 
 def test_project_table_rejects_a_nonmapping_project(tmp_path: Path) -> None:
@@ -366,14 +387,14 @@ def test_project_table_rejects_a_nonmapping_project(tmp_path: Path) -> None:
     with pytest.raises(
         validation.ReleasePreflightError, match="metadata is unreadable"
     ):
-        validation._project_table(tmp_path)
+        metadata._project_table(tmp_path)
 
 
 def test_optional_dependency_name_must_be_text(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(
-        validation,
+        metadata,
         "_project_table",
         lambda _root: {
             "name": "example",
@@ -382,7 +403,7 @@ def test_optional_dependency_name_must_be_text(
         },
     )
     with pytest.raises(validation.ReleasePreflightError, match="name is invalid"):
-        validation._expected_package_metadata(tmp_path)
+        metadata.expected_package_metadata(tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -408,13 +429,13 @@ def test_checkout_entry_points_reject_invalid_tables(
 ) -> None:
     (tmp_path / "pyproject.toml").write_text(payload, encoding="utf-8")
     with pytest.raises(validation.ReleasePreflightError, match=message):
-        validation._expected_entry_points(tmp_path)
+        metadata.expected_entry_points(tmp_path)
 
 
 def test_checkout_entry_points_reject_invalid_toml(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text("[project\n", encoding="utf-8")
     with pytest.raises(validation.ReleasePreflightError, match="unreadable"):
-        validation._expected_entry_points(tmp_path)
+        metadata.expected_entry_points(tmp_path)
 
 
 def test_checkout_entry_points_require_project_and_ignore_empty_groups(
@@ -423,7 +444,7 @@ def test_checkout_entry_points_require_project_and_ignore_empty_groups(
     pyproject = tmp_path / "pyproject.toml"
     pyproject.write_text('name = "not-a-project"\n', encoding="utf-8")
     with pytest.raises(validation.ReleasePreflightError, match="no project table"):
-        validation._expected_entry_points(tmp_path)
+        metadata.expected_entry_points(tmp_path)
 
     pyproject.write_text(
         '[project]\nname="example"\nversion="1.0"\n'
@@ -431,7 +452,7 @@ def test_checkout_entry_points_require_project_and_ignore_empty_groups(
         "[project.entry-points.empty]\n",
         encoding="utf-8",
     )
-    assert validation._expected_entry_points(tmp_path) == {}
+    assert metadata.expected_entry_points(tmp_path) == {}
 
 
 @pytest.mark.parametrize(
@@ -445,7 +466,7 @@ def test_checkout_entry_points_require_project_and_ignore_empty_groups(
 )
 def test_entry_point_metadata_rejects_invalid_content(raw: bytes, message: str) -> None:
     with pytest.raises(validation.ReleasePreflightError, match=message):
-        validation._parse_entry_points(raw, label="wheel")
+        metadata._parse_entry_points(raw, label="wheel")
 
 
 def test_wheel_record_rejects_malformed_rows(tmp_path: Path) -> None:
@@ -646,6 +667,14 @@ def test_archive_metadata_readers_enforce_bounds() -> None:
         ({"other/payload.txt": b"bad"}, (), "unexpected top-level"),
         ({"example-1.0.dist-info/payload.py": b"bad"}, (), "executable payload"),
         ({}, ("example/unused",), "unexpected runtime package directory"),
+        (
+            {
+                "example-1.0.dist-info/METADATA": b"x"
+                * (validation.MAX_METADATA_BYTES + 1)
+            },
+            (),
+            "dist-info member is too large",
+        ),
     ],
 )
 def test_wheel_validation_rejects_structural_payloads(
@@ -722,6 +751,15 @@ def test_wheel_validation_rejects_member_count_and_duplicate_names(
         (_tar_info("outside/file", b"bad"), "unexpected top-level"),
         (_tar_info("example-1.0/src/other.py", b"bad"), "unexpected source package"),
         (_tar_info("example-1.0/docs"), "unexpected supplemental directory"),
+        (
+            _tar_info("example-1.0/src/example.egg-info", b"bad"),
+            "egg-info root must be a directory",
+        ),
+        (_tar_info("example-1.0/PKG-INFO"), "expected source-root metadata"),
+        (
+            _tar_info("example-1.0/pyproject.toml", b"bad"),
+            "supplemental source does not match",
+        ),
     ],
 )
 def test_sdist_validation_rejects_structural_payloads(
@@ -789,7 +827,7 @@ def test_distribution_pair_rejects_checkout_identity(
     wheel.touch()
     sdist.touch()
     monkeypatch.setattr(
-        validation, "_expected_package_metadata", lambda _root: _metadata()
+        metadata, "expected_package_metadata", lambda _root: _metadata()
     )
     spec = validation.DistributionValidationSpec(
         project_root=tmp_path,
