@@ -25,18 +25,37 @@ def file_bytes(path):
     return raw
 
 
-def inspect(source, worker_ledger, protocol, role, evaluator):
-    source, worker_ledger = Path(source), Path(worker_ledger)
-    if any(path.is_symlink() or not path.is_dir() for path in (source, worker_ledger)):
-        raise ValueError("recovery requires original capture and worker directories")
+def _capture_files(source):
+    """Inventory the failed attempt before interpreting any retained tasks."""
     files = {}
+    total_bytes = 0
     for path in sorted(source.rglob("*")):
         if path.is_symlink():
             raise ValueError("recovery cannot traverse symbolic links")
         if path.is_file():
-            files[str(path.relative_to(source))] = file_bytes(path)
-        if len(files) > 1000 or sum(map(len, files.values())) > 32 * 1024 * 1024:
+            raw = file_bytes(path)
+            files[str(path.relative_to(source))] = raw
+            total_bytes += len(raw)
+        if len(files) > 1000 or total_bytes > 32 * 1024 * 1024:
             raise ValueError("original capture exceeds recovery inventory limits")
+    return files
+
+
+def _verify_retained_response(original, request):
+    value = common.decode(original)
+    if set(value) != {"request", "result"} or common.encoded(
+        value["request"]
+    ) != common.encoded(request):
+        raise ValueError("retained response differs from its admitted request")
+    if "invarlock_transport_replay" in value["result"]["metadata"]:
+        raise ValueError("nested recovery is outside this bounded transport repair")
+
+
+def inspect(source, worker_ledger, protocol, role, evaluator):
+    source, worker_ledger = Path(source), Path(worker_ledger)
+    if any(path.is_symlink() or not path.is_dir() for path in (source, worker_ledger)):
+        raise ValueError("recovery requires original capture and worker directories")
+    files = _capture_files(source)
     expected_protocol = {**protocol, "role": role}
     if (
         common.encoded(common.decode(files["protocol.json"]))
@@ -81,15 +100,7 @@ def inspect(source, worker_ledger, protocol, role, evaluator):
                     raise ValueError(
                         "retained task differs from durable worker evidence"
                     )
-            value = common.decode(original)
-            if set(value) != {"request", "result"} or common.encoded(
-                value["request"]
-            ) != common.encoded(request):
-                raise ValueError("retained response differs from its admitted request")
-            if "invarlock_transport_replay" in value["result"]["metadata"]:
-                raise ValueError(
-                    "nested recovery is outside this bounded transport repair"
-                )
+            _verify_retained_response(original, request)
             responses[case["id"]] = original
     if (
         {name for name in files if name.startswith("tasks/")} != expected_tasks
