@@ -183,6 +183,13 @@ make coverage-enforce
 make dist-check
 ```
 
+To compare local changes, run
+`python scripts/checks/benchmarks.py help version constant varied judge`
+on Linux or macOS. The command measures CLI startup, two large comparisons
+and the judge policy tests in fresh processes. Compare repeated runs on the
+same host and interpreter. Check that every case passed before using the
+reported wall time and peak memory.
+
 Choose additional gates from the change, rather than treating `verify-fast`
 as the complete pull-request check:
 

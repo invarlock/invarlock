@@ -188,6 +188,7 @@ SUPPORT_TESTS = (
     "tests/judge_measurements/test_statistics_calibration.py",
     "tests/scripts/test_authenticated_runtime_build.py",
     "tests/scripts/test_accelerate_checkpoint_files.py",
+    "tests/scripts/test_benchmarks.py",
     "tests/scripts/test_build_cache_free_lm_eval_wheel.py",
     "tests/scripts/test_build_hardened_accelerate_wheel.py",
     "tests/scripts/test_hardened_accelerate_audit.py",
