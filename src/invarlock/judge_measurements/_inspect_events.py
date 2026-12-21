@@ -70,11 +70,12 @@ def _admission_event(
 
 
 def _request_id(response: Any, output: Any) -> str | None:
+    native = response if isinstance(response, dict) else {}
     for value in (
-        response.get("id") if isinstance(response, dict) else None,
-        response.get("request_id") if isinstance(response, dict) else None,
-        response.get("response_id") if isinstance(response, dict) else None,
-        response.get("responseId") if isinstance(response, dict) else None,
+        native.get("id"),
+        native.get("request_id"),
+        native.get("response_id"),
+        native.get("responseId"),
         getattr(output, "metadata", None),
     ):
         if isinstance(value, str) and 0 < len(value) <= 256:
@@ -114,29 +115,10 @@ def _project_event_config(
     event: Any, config: dict[str, Any], options: CollectionOptions
 ) -> dict[str, Any]:
     event_config = getattr(event, "config", None)
-    projected_config = {
-        name: getattr(event_config, name, None)
-        for name in (
-            "temperature",
-            "top_p",
-            "max_tokens",
-            "seed",
-            "reasoning_effort",
-            "max_retries",
-            "timeout",
-            "attempt_timeout",
-            "max_connections",
-            "adaptive_connections",
-            "num_choices",
-            "internal_tools",
-            "parallel_tool_calls",
-            "reasoning_summary",
-            "reasoning_history",
-            "cache",
-            "batch",
-        )
-    }
     expected_config = _expected_event_config(config, options)
+    projected_config = {
+        name: getattr(event_config, name, None) for name in expected_config
+    }
     if projected_config != expected_config:
         raise InspectJudgeError("Inspect model event has changed generation settings")
     dump_config = getattr(event_config, "model_dump", None)
@@ -230,28 +212,28 @@ def _project_event(
         completion = ""
     config = expected_request["config"]
     projected_config = _project_event_config(event, config, options)
+    projected_output = {
+        "model": resolved_model,
+        "request_id": _request_id(call_response, output) if error is None else None,
+        "finish_reason": stop_reason,
+        "usage": projected_usage,
+        "completion": completion,
+    }
     retained_response = None
     if call_response is not None:
         _check_wire_response(
-            call_response,
-            {
-                "completion": completion,
-                "model": resolved_model,
-                "request_id": _request_id(call_response, output),
-                "finish_reason": stop_reason,
-                "usage": projected_usage,
-            },
-            call_request,
-            options.grader,
+            call_response, projected_output, call_request, options.grader
         )
         retained_response = {
             "format": "invarlock/judge-provider-response-v1",
-            "content": completion if isinstance(completion, str) else str(completion),
+            "content": completion,
             "model": resolved_model,
-            "id": _request_id(call_response, output),
+            "id": projected_output["request_id"],
             "finish_reason": stop_reason,
             "usage": projected_usage,
         }
+    elif not isinstance(completion, str):
+        projected_output["completion"] = str(completion)
     return {
         "event": "model",
         "uuid": str(getattr(event, "uuid", None) or "missing-event-id"),
@@ -272,14 +254,6 @@ def _project_event(
             "response": retained_response,
             "error": True if error is not None else call_error,
         },
-        "output": {
-            "model": resolved_model,
-            "request_id": _request_id(call_response, output) if error is None else None,
-            "finish_reason": stop_reason,
-            "usage": projected_usage,
-            "completion": completion
-            if isinstance(completion, str)
-            else str(completion),
-        },
+        "output": projected_output,
         "error": error,
     }

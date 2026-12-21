@@ -258,6 +258,21 @@ def test_sdk_projection_counts_cached_input_tokens_in_the_reservation(
     assert projected["error"] is None
 
 
+def test_provider_request_id_wins_over_conflicting_sdk_metadata(inputs, sdk_event):
+    response = _provider_wire(inputs, sdk_event, "openai")
+    sdk_event.output.metadata["request_id"] = "other-request"
+    projected = _project(inputs, sdk_event)
+    assert projected["call"]["response"]["id"] == response["id"]
+    assert projected["output"]["request_id"] == response["id"]
+
+
+def test_native_response_requires_text_before_output_conversion(inputs, sdk_event):
+    _provider_wire(inputs, sdk_event, "google")
+    sdk_event.output.completion = {"rating": "correct"}
+    with pytest.raises(InspectJudgeError, match="output completion must be text"):
+        _project(inputs, sdk_event)
+
+
 @pytest.mark.parametrize("failure", ["provider_refusal", "event_error"])
 def test_failed_sdk_projection_drops_private_error_details(inputs, sdk_event, failure):
     secret = "private-provider-error"
