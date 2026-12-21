@@ -10,6 +10,7 @@ import pytest
 
 from invarlock import captured_contracts
 from invarlock import evidence_reporting as reporting
+from invarlock._native_report import checks
 from invarlock.evidence_pack_contract import build_comparison_report
 from invarlock.evidence_reporting import EvidenceReportError, render_evidence
 from invarlock.filesystem import atomic_file
@@ -839,7 +840,7 @@ def test_side_accuracy_replay_rejects_every_untrusted_surface(
     mutation(value)
 
     with pytest.raises(EvidenceReportError, match=message):
-        reporting._validate_side_accuracy(
+        checks.validate_side_accuracy(
             value,
             metric="exact_match",
             side_means={"baseline": 1.0, "subject": 1.0},
