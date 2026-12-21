@@ -101,6 +101,7 @@ _WORKER_DRAIN_JOIN_SECONDS = 0.5
 _WORKER_DRAIN_POLL_SECONDS = 0.01
 _WORKER_CANCELLATION_POLL_SECONDS = 0.1
 _WORKER_CANCELLED_STATUS = 125
+_WORKER_CANCELLED_MESSAGE = "worker cancelled after paired side failure"
 _DEFAULT_WORKER_TMPFS_GIB = 4
 _MAX_WORKER_TMPFS_GIB = 64
 _TENSORRT_ENGINE_COPY_FACTOR = 2
@@ -1040,6 +1041,34 @@ def _terminate_worker(
         _container_control(command[0], "kill", late_container_handle)
 
 
+def _wait_for_worker(
+    process: subprocess.Popen[bytes],
+    command: Sequence[str],
+    timeout_seconds: int,
+    cancellation_event: threading.Event | None,
+) -> int | None:
+    """Return a real exit status, or None if a running worker needs cancellation."""
+    if cancellation_event is None:
+        return process.wait(timeout=timeout_seconds)
+
+    deadline = time.monotonic() + timeout_seconds
+    while True:
+        observed = process.poll()
+        if observed is not None:
+            return observed
+        if cancellation_event.is_set():
+            return None
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(command, timeout_seconds)
+        try:
+            return process.wait(
+                timeout=min(_WORKER_CANCELLATION_POLL_SECONDS, remaining)
+            )
+        except subprocess.TimeoutExpired:
+            continue
+
+
 def run_side_worker(
     command: Sequence[str],
     *,
@@ -1061,7 +1090,7 @@ def run_side_worker(
             list(command),
             _WORKER_CANCELLED_STATUS,
             "",
-            "worker cancelled after paired side failure",
+            _WORKER_CANCELLED_MESSAGE,
         )
 
     cidfile = _worker_cidfile(command)
@@ -1096,41 +1125,23 @@ def run_side_worker(
         ),
     )
     started_drains: list[threading.Thread] = []
-    timed_out = False
-    cancelled = False
+    diagnostic: str | None = None
     try:
         for drain in drains:
             drain.start()
             started_drains.append(drain)
         try:
-            if cancellation_event is None:
-                returncode = process.wait(timeout=timeout_seconds)
-            else:
-                deadline = time.monotonic() + timeout_seconds
-                while True:
-                    observed = process.poll()
-                    if observed is not None:
-                        returncode = observed
-                        break
-                    if cancellation_event.is_set():
-                        cancelled = True
-                        _terminate_worker(process, command, cidfile)
-                        returncode = _WORKER_CANCELLED_STATUS
-                        break
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        raise subprocess.TimeoutExpired(command, timeout_seconds)
-                    try:
-                        returncode = process.wait(
-                            timeout=min(_WORKER_CANCELLATION_POLL_SECONDS, remaining)
-                        )
-                        break
-                    except subprocess.TimeoutExpired:
-                        continue
+            returncode = _wait_for_worker(
+                process, command, timeout_seconds, cancellation_event
+            )
+            if returncode is None:
+                _terminate_worker(process, command, cidfile)
+                returncode = _WORKER_CANCELLED_STATUS
+                diagnostic = _WORKER_CANCELLED_MESSAGE
         except subprocess.TimeoutExpired:
-            timed_out = True
             _terminate_worker(process, command, cidfile)
             returncode = 124
+            diagnostic = f"worker exceeded its {timeout_seconds}-second outer deadline"
         _join_worker_drains(drains)
     except BaseException:
         _terminate_worker(process, command, cidfile)
@@ -1143,15 +1154,10 @@ def run_side_worker(
             cleanup.callback(_join_worker_drains, started_drains)
             cleanup.callback(process.stderr.close)
             cleanup.callback(process.stdout.close)
-    if timed_out:
-        diagnostic = f"worker exceeded its {timeout_seconds}-second outer deadline"
+    if diagnostic is not None:
         if stderr:
             stderr.extend(b"\n")
         stderr.extend(diagnostic.encode("utf-8"))
-    elif cancelled:
-        if stderr:
-            stderr.extend(b"\n")
-        stderr.extend(b"worker cancelled after paired side failure")
     return subprocess.CompletedProcess(
         list(command),
         returncode,
