@@ -215,6 +215,69 @@ def test_timeout_retains_ambiguous_dispatch(tmp_path, inputs):
         run(tmp_path, inputs)
 
 
+def test_late_answer_leaves_only_expired_dispatch_unresolved(tmp_path, inputs):
+    inputs["cases"]["cases"] = inputs["cases"]["cases"][:1]
+    inputs["config"]["limits"]["call_timeout_seconds"] = 1
+
+    class Late(Adapter):
+        async def generate(self, request):
+            if request["side"] == "baseline":
+                try:
+                    await asyncio.sleep(2)
+                except asyncio.CancelledError:
+                    pass
+            return await super().generate(request)
+
+    with pytest.raises(ExceptionGroup) as caught:
+        run(tmp_path, inputs, Late())
+    assert any(isinstance(exc, TimeoutError) for exc in caught.value.exceptions)
+    directory = tmp_path / "capture"
+    assert len(list(directory.glob("*.attempt.json"))) == 2
+    assert not (directory / "000000.result.json").exists()
+    assert (directory / "000001.result.json").exists()
+    assert not list(directory.glob("*_run.json"))
+    adapter = Adapter()
+    with pytest.raises(ValueError, match="ambiguous"):
+        run(tmp_path, inputs, adapter)
+    assert not adapter.calls
+
+
+@pytest.mark.parametrize("expire_during", ["checkpoint", "generation"])
+def test_capture_rechecks_campaign_deadline(
+    tmp_path, inputs, monkeypatch, expire_during
+):
+    inputs["config"]["limits"]["concurrency"] = 1
+    deadline = inputs["config"]["limits"]["deadline_unix_seconds"]
+    now = deadline - 30
+    monkeypatch.setattr(capture.time, "time", lambda: now)
+    write = capture.write_file_no_replace
+
+    def retain(path, *args, **kwargs):
+        nonlocal now
+        write(path, *args, **kwargs)
+        if expire_during == "checkpoint" and path.name.endswith(".attempt.json"):
+            now = deadline
+
+    monkeypatch.setattr(capture, "write_file_no_replace", retain)
+
+    class Slow(Adapter):
+        async def generate(self, request):
+            nonlocal now
+            now = deadline
+            return await super().generate(request)
+
+    adapter = Slow()
+    with pytest.raises(ExceptionGroup) as caught:
+        run(tmp_path, inputs, adapter)
+    assert any(isinstance(exc, TimeoutError) for exc in caught.value.exceptions)
+    assert len(adapter.calls) == (1 if expire_during == "generation" else 0)
+    directory = tmp_path / "capture"
+    assert (directory / "000000.attempt.json").exists()
+    assert not list(directory.glob("*.result.json"))
+    with pytest.raises(ValueError, match="ambiguous"):
+        run(tmp_path, inputs)
+
+
 def test_expired_deadline_does_not_call(tmp_path, inputs):
     inputs["config"]["limits"]["deadline_unix_seconds"] = int(time.time()) - 1
     adapter = Adapter()

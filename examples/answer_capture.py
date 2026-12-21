@@ -288,8 +288,8 @@ async def _capture_locked(
         if index in completed:
             return
         async with semaphore:
-            remaining = limits["deadline_unix_seconds"] - time.time()
-            if remaining <= 0:
+            campaign_deadline = limits["deadline_unix_seconds"]
+            if time.time() >= campaign_deadline:
                 raise ValueError("fixed campaign deadline has elapsed")
             write_file_no_replace(
                 directory / f"{index:06}.attempt.json",
@@ -298,8 +298,21 @@ async def _capture_locked(
                 ),
                 create_parents=False,
             )
-            async with asyncio.timeout(min(remaining, limits["call_timeout_seconds"])):
+            remaining = campaign_deadline - time.time()
+            if remaining <= 0:
+                raise TimeoutError
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + min(remaining, limits["call_timeout_seconds"])
+            async with asyncio.timeout_at(deadline) as timeout:
                 result = await adapter.generate(copy.deepcopy(job["request"]))
+            # A late return must leave the dispatch unresolved, even if the
+            # adapter suppressed cancellation or blocked the event loop.
+            if (
+                timeout.expired()
+                or loop.time() >= deadline
+                or time.time() >= campaign_deadline
+            ):
+                raise TimeoutError
             check_result(result, job, limits)
             write_file_no_replace(
                 directory / f"{index:06}.result.json",
