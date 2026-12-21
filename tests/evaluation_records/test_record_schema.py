@@ -82,6 +82,66 @@ def test_row_extensions_and_invalid_containers_use_draft_diagnostics() -> None:
         _compare(run, "run")
 
 
+def test_score_and_metadata_values_match_draft_after_mutation() -> None:
+    class Score(int):
+        pass
+
+    class Measurement(float):
+        pass
+
+    class Text(str):
+        pass
+
+    class Attributes(dict[str, Any]):
+        pass
+
+    class Rows(list[Any]):
+        pass
+
+    run = example_project("judge")[0]
+    row = run["records"][0]
+    run["records"] = [row]
+    values: list[object] = [
+        0,
+        -1,
+        0.0,
+        1.5,
+        -1e300,
+        True,
+        False,
+        None,
+        {},
+        [],
+        "",
+        "2",
+        "π" * 4096,
+        "π" * 4097,
+        Score(1),
+        Measurement(2.5),
+        Text("text"),
+    ]
+    for field in ("scores", "metadata"):
+        original = row[field]
+        row[field] = {}
+        for value in values:
+            row[field]["value"] = value
+            _compare(run, "run")
+        member = 42 if field == "scores" else "value"
+        row[field] = {str(i): member for i in range(100)}
+        _compare(run, "run")
+        row[field]["extra"] = member
+        _compare(run, "run")
+        row[field] = Attributes(value=False)
+        _compare(run, "run")
+        row[field] = {Text("name"): member}
+        _compare(run, "run")
+        row[field] = original
+    run["records"] = [Attributes(row)]
+    _compare(run, "run")
+    run["records"] = Rows([dict(row, scores={"value": True})])
+    _compare(run, "run")
+
+
 def test_changed_row_constraints_have_no_implicit_exemptions() -> None:
     run = example_project("judge")[0]
     run["records"] = run["records"][:2]
@@ -95,6 +155,11 @@ def test_changed_row_constraints_have_no_implicit_exemptions() -> None:
         (("items", "properties", "id"), {"enum": ["different"]}),
         (("items", "properties", "metadata"), {"minProperties": 2}),
         (("items", "properties", "metadata"), {"additionalProperties": False}),
+        (
+            ("items", "properties", "metadata", "additionalProperties"),
+            {"enum": ["changed"]},
+        ),
+        (("items", "properties", "scores", "additionalProperties"), {"minimum": 100}),
         (("items", "properties", "error"), {"anyOf": [{"type": "string"}]}),
     ]:
         schema = deepcopy(validator.schema)

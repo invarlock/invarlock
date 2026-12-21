@@ -17,14 +17,14 @@ def _scalar_check(rule: Any) -> _Check | None:
     if not isinstance(rule, dict):
         return None
     if rule == {"type": "number"}:
-        valid = Draft202012Validator(rule).is_valid
-        return lambda x: (type(x) is int or type(x) is float) and valid(x)
-    if rule.get("type") == "string" and rule.keys() <= {
-        "type",
-        "minLength",
-        "maxLength",
-        "pattern",
-    }:
+        # Booleans and numeric subclasses need Draft's type checker.
+        return lambda x: type(x) is int or type(x) is float
+    if rule.get("type") != "string":
+        return None
+    if rule.keys() == {"type", "maxLength"}:
+        maximum = rule["maxLength"]
+        return lambda x: type(x) is str and len(x) <= maximum
+    if rule.keys() == {"type", "minLength", "maxLength", "pattern"}:
         valid = Draft202012Validator(rule).is_valid
         return lambda x: type(x) is str and valid(x)
     return None
