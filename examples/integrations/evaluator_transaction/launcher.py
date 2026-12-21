@@ -37,18 +37,22 @@ _COMMAND_STDERR_LIMIT = 256 * 1024
 HARNESS = "lm-evaluation-harness"
 REPOSITORY = Path(__file__).resolve().parents[3]
 DOCKERFILES = {
+    HARNESS: "examples/integrations/lm-evaluation-harness/Dockerfile",
     "inspect-ai": "examples/integrations/inspect-ai/Dockerfile",
     "openai-evals": "examples/integrations/openai-evals/Dockerfile",
 }
 LOCKS = {
+    HARNESS: "requirements/workflows/lm-evaluation-harness-py312.txt",
     "inspect-ai": "requirements/workflows/inspect-ai-runtime-py312.txt",
     "openai-evals": "requirements/workflows/openai-evals-runtime-py312.txt",
 }
 CUDA_LOCKS = {
+    HARNESS: "requirements/workflows/lm-evaluation-harness-py312-cu129.txt",
     "inspect-ai": "requirements/workflows/inspect-ai-runtime-py312-cu129.txt",
     "openai-evals": "requirements/workflows/openai-evals-runtime-py312-cu129.txt",
 }
 EVALUATOR_VERSIONS = {
+    HARNESS: "0.4.12+invarlock.exactmatch.1",
     "inspect-ai": "0.3.263",
     "openai-evals": "3.0.1.post1+invarlock.match.3",
 }
@@ -79,12 +83,81 @@ def status(message: str) -> None:
     print(message, flush=True)
 
 
-def _image_layers(engine: str, image: str, repository: Path) -> tuple[str, ...]:
-    return inspect_image_layers(run, engine, image, repository)
+def _require_image_identity(
+    runner: CommandRunner,
+    engine: str,
+    repository: Path,
+    image_id: str,
+    *,
+    evaluator: str,
+    base_id: str,
+    lock_digest: str,
+) -> None:
+    def inspect(template: str) -> str:
+        return runner(
+            [engine, "image", "inspect", "--format", template, image_id], cwd=repository
+        )
+
+    kind = "Harness" if evaluator == HARNESS else "evaluator"
+    if normalize_image_id(inspect("{{.Id}}")) != image_id:
+        raise RuntimeError(f"{kind} image identity file disagrees with inspection")
+    embedded_base = inspect(
+        '{{index .Config.Labels "org.invarlock.example.base-image-id"}}'
+    )
+    if embedded_base != base_id:
+        raise RuntimeError(f"{kind} image does not bind the inspected base image ID")
+    if evaluator != HARNESS:
+        embedded_evaluator = inspect(
+            '{{index .Config.Labels "org.invarlock.example.evaluator"}}'
+        )
+        embedded_lock = inspect(
+            '{{index .Config.Labels "org.invarlock.example.evaluator-lock-sha256"}}'
+        )
+        if embedded_evaluator != evaluator or embedded_lock != lock_digest:
+            raise RuntimeError("evaluator image does not bind its evaluator lock")
 
 
-def _image_config(engine: str, image: str, repository: Path) -> dict[str, object]:
-    return inspect_image_config(run, engine, image, repository)
+def _build_base(
+    repository: Path,
+    build: Path,
+    engine: str,
+    *,
+    commit: str,
+    runtime_profile: str,
+    harness: bool,
+) -> tuple[str, str]:
+    from examples.integrations.launch import _runtime_image
+
+    if runtime_profile not in {"cpu", "cu129"}:
+        raise ValueError("evaluator runtime profile is invalid")
+    if harness:
+        build.mkdir()
+        base_tag = temporary_image_tag("invarlock-example-runtime", commit)
+        status("Building the source-bound InvarLock runtime image...")
+    else:
+        base_tag = temporary_image_tag(
+            f"invarlock-example-runtime-{runtime_profile}", commit
+        )
+        build = build / "base"
+        build.mkdir(parents=True, exist_ok=True)
+    base_id, _ = _runtime_image(
+        repository=repository,
+        build_root=build,
+        container_engine=engine,
+        image_tag=base_tag,
+        dockerfile=(
+            "runtime/Dockerfile.cuda"
+            if runtime_profile == "cu129"
+            else "runtime/Dockerfile"
+        ),
+        build_arguments=(("CUDA_PROFILE=cu129",) if runtime_profile == "cu129" else ()),
+    )
+    return base_tag, base_id
+
+
+def _sha256(path: Path) -> str:
+    with path.open("rb") as source:
+        return "sha256:" + hashlib.file_digest(source, "sha256").hexdigest()
 
 
 def _build_image(
@@ -96,57 +169,52 @@ def _build_image(
     builder_signing_key: ed25519.Ed25519PrivateKey,
     cleanup_tags: list[OwnedImageTag],
     runtime_profile: str = "cpu",
+    runner: CommandRunner | None = None,
 ) -> tuple[str, str, str]:
     from examples.integrations.launch import (
         _load_image_id_file,
         _require_child_image_config,
         _require_child_image_layers,
         _require_committed_checkout,
-        _runtime_image,
         write_evaluator_attestation,
     )
 
+    if runner is None:
+        runner = run
+    harness = evaluator == HARNESS
     commit = _require_committed_checkout(repository)
-    if runtime_profile not in {"cpu", "cu129"}:
-        raise ValueError("evaluator runtime profile is invalid")
-    base_tag = temporary_image_tag(
-        f"invarlock-example-runtime-{runtime_profile}", commit
-    )
-    base_build = build / "base"
-    base_build.mkdir(parents=True, exist_ok=True)
-    base_id, _ = _runtime_image(
-        repository=repository,
-        build_root=base_build,
-        container_engine=engine,
-        image_tag=base_tag,
-        dockerfile=(
-            "runtime/Dockerfile.cuda"
-            if runtime_profile == "cu129"
-            else "runtime/Dockerfile"
-        ),
-        build_arguments=(("CUDA_PROFILE=cu129",) if runtime_profile == "cu129" else ()),
+    base_tag, base_id = _build_base(
+        repository,
+        build,
+        engine,
+        commit=commit,
+        runtime_profile=runtime_profile,
+        harness=harness,
     )
     cleanup_tags.append(
-        record_owned_image_tag(run, engine, base_tag, base_id, repository)
+        record_owned_image_tag(runner, engine, base_tag, base_id, repository)
     )
-    base_layers = _image_layers(engine, base_id, repository)
-    base_config = _image_config(engine, base_id, repository)
-    source = build / "evaluator-source.tar"
-    run(
+    base_layers = inspect_image_layers(runner, engine, base_id, repository)
+    base_config = inspect_image_config(runner, engine, base_id, repository)
+    kind = "Harness" if harness else "evaluator"
+    source = build / f"{kind.lower()}-source.tar"
+    runner(
         ["git", "archive", "--format=tar", f"--output={source}", commit], cwd=repository
     )
-    source_bundle_sha256 = "sha256:" + hashlib.sha256(source.read_bytes()).hexdigest()
-    image_tag = temporary_image_tag(f"invarlock-{evaluator}-evaluator", commit)
-    lock_path = (CUDA_LOCKS if runtime_profile == "cu129" else LOCKS)[evaluator]
-    lock_digest = (
-        "sha256:" + hashlib.sha256((repository / lock_path).read_bytes()).hexdigest()
+    source_bundle_sha256 = _sha256(source)
+    image_tag = temporary_image_tag(
+        "invarlock-lm-eval-example" if harness else f"invarlock-{evaluator}-evaluator",
+        commit,
     )
-    image_id_file = build / "evaluator-image-id"
+    lock_path = (CUDA_LOCKS if runtime_profile == "cu129" else LOCKS)[evaluator]
+    lock_digest = _sha256(repository / lock_path)
+    image_id_file = build / f"{kind.lower()}-image-id"
     if image_id_file.exists() or image_id_file.is_symlink():
-        raise RuntimeError("evaluator image identity file already exists")
+        raise RuntimeError(f"{kind} image identity file already exists")
     pull_policy = "--pull=never" if engine == "podman" else "--pull=false"
-    status(f"Building the pinned {evaluator} evaluator image...")
-    run(
+    name = "LM Evaluation Harness" if harness else f"{evaluator} evaluator"
+    status(f"Building the pinned {name} image...")
+    runner(
         [
             engine,
             "build",
@@ -176,15 +244,22 @@ def _build_image(
     )
     image_id = _load_image_id_file(image_id_file)
     cleanup_tags.append(
-        record_owned_image_tag(run, engine, image_tag, image_id, repository)
+        record_owned_image_tag(runner, engine, image_tag, image_id, repository)
     )
-    evaluator_layers = _image_layers(engine, image_id, repository)
-    evaluator_config = _image_config(engine, image_id, repository)
+    evaluator_layers = inspect_image_layers(runner, engine, image_id, repository)
+    evaluator_config = inspect_image_config(runner, engine, image_id, repository)
     _require_child_image_layers(base_layers, evaluator_layers)
+    entrypoint = (
+        ["python", "/opt/invarlock/examples/lm-evaluation-harness-example.py", "worker"]
+        if harness
+        else ["python", "-m", "evaluator_transaction.cli", "worker"]
+    )
     _require_child_image_config(
         base_config,
         evaluator_config,
-        allowed_environment={
+        allowed_environment=set()
+        if harness
+        else {
             "INVARLOCK_EVALUATOR": evaluator,
             "INVARLOCK_EVALUATOR_LOCK_SHA256": lock_digest,
         },
@@ -197,56 +272,18 @@ def _build_image(
             "org.invarlock.example.source-commit": commit,
             "org.invarlock.example.source-bundle-sha256": source_bundle_sha256,
         },
-        expected_entrypoint=[
-            "python",
-            "-m",
-            "evaluator_transaction.cli",
-            "worker",
-        ],
-        expected_working_directory="/opt/invarlock/examples",
+        expected_entrypoint=entrypoint,
+        expected_working_directory=None if harness else "/opt/invarlock/examples",
     )
-    inspected_id = run(
-        [engine, "image", "inspect", "--format", "{{.Id}}", image_id], cwd=repository
+    _require_image_identity(
+        runner,
+        engine,
+        repository,
+        image_id,
+        evaluator=evaluator,
+        base_id=base_id,
+        lock_digest=lock_digest,
     )
-    if normalize_image_id(inspected_id) != image_id:
-        raise RuntimeError("evaluator image identity file disagrees with inspection")
-    embedded_base = run(
-        [
-            engine,
-            "image",
-            "inspect",
-            "--format",
-            '{{index .Config.Labels "org.invarlock.example.base-image-id"}}',
-            image_id,
-        ],
-        cwd=repository,
-    )
-    if embedded_base != base_id:
-        raise RuntimeError("evaluator image does not bind the inspected base image ID")
-    embedded_evaluator = run(
-        [
-            engine,
-            "image",
-            "inspect",
-            "--format",
-            '{{index .Config.Labels "org.invarlock.example.evaluator"}}',
-            image_id,
-        ],
-        cwd=repository,
-    )
-    embedded_lock = run(
-        [
-            engine,
-            "image",
-            "inspect",
-            "--format",
-            '{{index .Config.Labels "org.invarlock.example.evaluator-lock-sha256"}}',
-            image_id,
-        ],
-        cwd=repository,
-    )
-    if embedded_evaluator != evaluator or embedded_lock != lock_digest:
-        raise RuntimeError("evaluator image does not bind its evaluator lock")
     write_evaluator_attestation(
         path=build / "evaluator-build-attestation.json",
         evaluator=evaluator,
@@ -256,12 +293,7 @@ def _build_image(
         source_commit=commit,
         source_bundle_sha256=source_bundle_sha256,
         lock_sha256=lock_digest,
-        entrypoint=[
-            "python",
-            "-m",
-            "evaluator_transaction.cli",
-            "worker",
-        ],
+        entrypoint=entrypoint,
         base_layers=base_layers,
         image_layers=evaluator_layers,
         config=evaluator_config,

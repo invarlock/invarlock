@@ -729,7 +729,7 @@ def test_evaluator_transaction_launcher_command_and_inspection_helpers_fail_clos
 
     monkeypatch.setattr(launcher, "run", lambda *_args, **_kwargs: "not-json")
     with pytest.raises(RuntimeError, match="not JSON"):
-        launcher._image_layers("docker", "image", tmp_path)
+        launcher.inspect_image_layers(launcher.run, "docker", "image", tmp_path)
     monkeypatch.setattr(launcher, "run", lambda *_args, **_kwargs: "{}")
     with pytest.raises(RuntimeError, match="inspection is invalid"):
-        launcher._image_layers("docker", "image", tmp_path)
+        launcher.inspect_image_layers(launcher.run, "docker", "image", tmp_path)

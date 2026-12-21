@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import subprocess
 import sys
 import tempfile
@@ -20,10 +19,7 @@ from examples.integrations.bounded_command import run_bounded_command  # noqa: E
 from examples.integrations.evaluator_transaction import launcher  # noqa: E402
 from examples.integrations.evaluator_transaction.image_cleanup import (  # noqa: E402
     OwnedImageTag,
-    normalize_image_id,
-    record_owned_image_tag,
     remove_owned_image_tags,
-    temporary_image_tag,
 )
 
 
@@ -54,28 +50,7 @@ def status(message: str) -> None:
     print(message, flush=True)
 
 
-def _image_layers(engine: str, image: str, repository: Path) -> tuple[str, ...]:
-    from examples.integrations.launch import inspect_image_layers
-
-    return inspect_image_layers(run, engine, image, repository)
-
-
-def _image_config(engine: str, image: str, repository: Path) -> dict[str, object]:
-    from examples.integrations.launch import inspect_image_config
-
-    return inspect_image_config(run, engine, image, repository)
-
-
 def main(argv: list[str] | None = None) -> int:
-    from examples.integrations.launch import (
-        _load_image_id_file,
-        _require_child_image_config,
-        _require_child_image_layers,
-        _require_committed_checkout,
-        _runtime_image,
-        write_evaluator_attestation,
-    )
-
     args = launcher.parse_args(launcher.HARNESS, argv, description=__doc__)
     builder_signing_key = launcher.builder_key(args)
     repository = REPOSITORY
@@ -95,171 +70,16 @@ def main(argv: list[str] | None = None) -> int:
     result = 2
     try:
         runtime_profile, device = launcher.runtime_and_device(args)
-        commit = _require_committed_checkout(repository)
-        build = workspace / "build"
-        build.mkdir()
-        base_tag = temporary_image_tag("invarlock-example-runtime", commit)
-        status("Building the source-bound InvarLock runtime image...")
-        base_id, _ = _runtime_image(
-            repository=repository,
-            build_root=build,
-            container_engine=args.container_engine,
-            image_tag=base_tag,
-            dockerfile=(
-                "runtime/Dockerfile.cuda"
-                if runtime_profile == "cu129"
-                else "runtime/Dockerfile"
-            ),
-            build_arguments=(
-                ("CUDA_PROFILE=cu129",) if runtime_profile == "cu129" else ()
-            ),
-        )
-        cleanup_tags.append(
-            record_owned_image_tag(
-                run, args.container_engine, base_tag, base_id, repository
-            )
-        )
-        base_layers = _image_layers(args.container_engine, base_id, repository)
-        base_config = _image_config(args.container_engine, base_id, repository)
-        source = build / "harness-source.tar"
-        run(
-            [
-                "git",
-                "-C",
-                str(repository),
-                "archive",
-                "--format=tar",
-                f"--output={source}",
-                commit,
-            ],
-            cwd=repository,
-        )
-        source_bundle_sha256 = (
-            "sha256:" + hashlib.sha256(source.read_bytes()).hexdigest()
-        )
-        lock_name = (
-            "lm-evaluation-harness-py312-cu129.txt"
-            if runtime_profile == "cu129"
-            else "lm-evaluation-harness-py312.txt"
-        )
-        lock_sha256 = (
-            "sha256:"
-            + hashlib.sha256(
-                (repository / "requirements/workflows" / lock_name).read_bytes()
-            ).hexdigest()
-        )
-        image_tag = temporary_image_tag("invarlock-lm-eval-example", commit)
-        image_id_file = build / "harness-image-id"
-        if image_id_file.exists() or image_id_file.is_symlink():
-            raise RuntimeError("Harness image identity file already exists")
-        pull_policy = (
-            "--pull=never" if args.container_engine == "podman" else "--pull=false"
-        )
-        status("Building the pinned LM Evaluation Harness image...")
-        run(
-            [
-                args.container_engine,
-                "build",
-                pull_policy,
-                "--iidfile",
-                str(image_id_file),
-                "--file",
-                "examples/integrations/lm-evaluation-harness/Dockerfile",
-                "--build-arg",
-                f"BASE_IMAGE={base_tag}",
-                "--build-arg",
-                f"BASE_IMAGE_ID={base_id}",
-                "--build-arg",
-                f"SOURCE_COMMIT={commit}",
-                "--build-arg",
-                f"SOURCE_BUNDLE_SHA256={source_bundle_sha256}",
-                "--build-arg",
-                f"EVALUATOR_LOCK_SHA256={lock_sha256.removeprefix('sha256:')}",
-                "--build-arg",
-                f"EVALUATOR_RUNTIME={runtime_profile}",
-                "--tag",
-                image_tag,
-                "-",
-            ],
-            cwd=repository,
-            stdin_path=source,
-        )
-        image_id = _load_image_id_file(image_id_file)
-        cleanup_tags.append(
-            record_owned_image_tag(
-                run, args.container_engine, image_tag, image_id, repository
-            )
-        )
-        harness_layers = _image_layers(args.container_engine, image_id, repository)
-        harness_config = _image_config(args.container_engine, image_id, repository)
-        _require_child_image_layers(base_layers, harness_layers)
-        _require_child_image_config(
-            base_config,
-            harness_config,
-            allowed_environment=set(),
-            allowed_labels={
-                "org.invarlock.example.base-image-id": base_id,
-                "org.invarlock.example.source-commit": commit,
-                "org.invarlock.example.source-bundle-sha256": source_bundle_sha256,
-                "org.invarlock.example.evaluator": "lm-evaluation-harness",
-                "org.invarlock.example.evaluator-version": "0.4.12+invarlock.exactmatch.1",
-                "org.invarlock.example.evaluator-lock-sha256": lock_sha256,
-                "org.invarlock.example.evaluator-runtime": runtime_profile,
-            },
-            expected_entrypoint=[
-                "python",
-                "/opt/invarlock/examples/lm-evaluation-harness-example.py",
-                "worker",
-            ],
-        )
-        inspected_id = run(
-            [
-                args.container_engine,
-                "image",
-                "inspect",
-                "--format",
-                "{{.Id}}",
-                image_id,
-            ],
-            cwd=repository,
-        )
-        if normalize_image_id(inspected_id) != image_id:
-            raise RuntimeError("Harness image identity file disagrees with inspection")
-        embedded_base_id = run(
-            [
-                args.container_engine,
-                "image",
-                "inspect",
-                "--format",
-                '{{index .Config.Labels "org.invarlock.example.base-image-id"}}',
-                image_id,
-            ],
-            cwd=repository,
-        )
-        if embedded_base_id != base_id:
-            raise RuntimeError(
-                "Harness image does not bind the inspected base image ID"
-            )
-        write_evaluator_attestation(
-            path=build / "evaluator-build-attestation.json",
-            evaluator="lm-evaluation-harness",
-            evaluator_version="0.4.12+invarlock.exactmatch.1",
-            runtime_image_id=image_id,
-            base_image_id=base_id,
-            source_commit=commit,
-            source_bundle_sha256=source_bundle_sha256,
-            lock_sha256=lock_sha256,
-            entrypoint=[
-                "python",
-                "/opt/invarlock/examples/lm-evaluation-harness-example.py",
-                "worker",
-            ],
-            base_layers=base_layers,
-            image_layers=harness_layers,
-            config=harness_config,
+        image_id, commit, base_id = launcher._build_image(
+            launcher.HARNESS,
+            repository,
+            workspace / "build",
+            args.container_engine,
             builder_signing_key=builder_signing_key,
+            cleanup_tags=cleanup_tags,
+            runtime_profile=runtime_profile,
+            runner=run,
         )
-
         output = launcher.prepare_and_complete(
             launcher.HARNESS,
             args,

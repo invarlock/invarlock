@@ -99,6 +99,19 @@ def _stub_images(
             "org.invarlock.example.evaluator-runtime": "cpu",
         },
     }
+    changes = {
+        "wrong-entrypoint": {
+            "Entrypoint": ["python", "-m", "evaluator_transaction.cli", "worker"]
+        },
+        "extra-environment": {
+            "Env": [
+                "BASE_SETTING=preserved",
+                "INVARLOCK_EVALUATOR=lm-evaluation-harness",
+            ]
+        },
+        "changed-working-directory": {"WorkingDir": "/opt/invarlock/examples"},
+    }
+    child_config.update(changes.get(failure or "", {}))
     commands: list[list[str]] = []
     monkeypatch.setattr(
         shared_launch, "_require_committed_checkout", lambda _root: "c" * 40
@@ -141,6 +154,8 @@ def _stub_images(
                 return (
                     "sha256:" + "d" * 64 if failure == "wrong-base-label" else base_id
                 )
+            if failure == "wrong-inspected-id":
+                return base_id
             return inspection_prefix + final_id.removeprefix("sha256:")
         if "model_inputs.py" in " ".join(command):
             prepared = tmp_path / "journey/prepared"
@@ -329,6 +344,10 @@ def test_launcher_canonicalizes_default_workspace_before_source_build(
         ("wrong-base-label", "does not bind the inspected base image ID"),
         ("wrong-base-layers", "does not derive from the authenticated base"),
         ("no-child-layer", "does not derive from the authenticated base"),
+        ("wrong-entrypoint", "entrypoint does not match its contract"),
+        ("extra-environment", "environment does not preserve the authenticated base"),
+        ("changed-working-directory", "field 'WorkingDir' does not match"),
+        ("wrong-inspected-id", "identity file disagrees with inspection"),
     ],
 )
 def test_launcher_rejects_image_identity_drift(
