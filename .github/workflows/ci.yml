@@ -69,7 +69,9 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install core dependencies
-        run: python -m pip install --require-hashes -r requirements/workflows/core-py312.txt
+        run: |
+          python scripts/ci/parity.py --tools requirements/workflows/ci-hf-py312.txt > "$RUNNER_TEMP/test-tools.txt"
+          python -m pip install --require-hashes -r requirements/workflows/core-py312.txt -r "$RUNNER_TEMP/test-tools.txt"
       - name: Install pinned policy engines
         run: |
           install_pinned_engine() {
@@ -93,6 +95,9 @@ jobs:
         run: |
           gopath="$(go env GOPATH)"
           make acceptance-policy-interop OPA="${gopath}/bin/opa" CUE="${gopath}/bin/cue"
+          PATH="$gopath/bin:$PATH" python -m pytest -q \
+            tests/examples/test_policy_engine_interop.py::test_recipient_cannot_expand_native_contract_support \
+            tests/examples/test_policy_engine_interop.py::test_pinned_opa_and_cue_conformance_when_available
 
   verify-checks:
     name: "verify-checks"
