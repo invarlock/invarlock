@@ -5,33 +5,12 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from ._inspect_inputs import (
+    CollectionOptions,
+    InspectJudgeError,
+    _expected_event_config,
+)
 from ._inspect_wire import _check_provider_wire_call, _check_wire_response, _token_count
-from .collector import CollectionOptions, InspectJudgeError
-
-
-def _expected_event_config(
-    config: dict[str, Any], options: CollectionOptions
-) -> dict[str, Any]:
-    """Translate approved request settings into Inspect event fields."""
-    return {
-        "temperature": float(config["temperature"]),
-        "top_p": float(config["top_p"]),
-        "max_tokens": config["max_output_tokens"],
-        "seed": config["seed"],
-        "reasoning_effort": config["reasoning_effort"],
-        "max_retries": 0,
-        "timeout": options.request_timeout_seconds,
-        "attempt_timeout": options.request_timeout_seconds,
-        "max_connections": options.concurrency,
-        "adaptive_connections": False,
-        "num_choices": 1,
-        "internal_tools": False,
-        "parallel_tool_calls": False,
-        "reasoning_summary": "none",
-        "reasoning_history": "none",
-        "cache": False,
-        "batch": False,
-    }
 
 
 def _admission_event(
@@ -132,6 +111,36 @@ def _project_event_config(
     return projected_config
 
 
+def _project_event_input(
+    event: Any, expected_request: dict[str, Any]
+) -> list[dict[str, str]]:
+    event_input = getattr(event, "input", None)
+    if not isinstance(event_input, list):
+        raise InspectJudgeError("Inspect model event is missing its input")
+    messages = []
+    for message in event_input:
+        role = getattr(message, "role", None)
+        content = getattr(message, "content", None)
+        if role not in {"system", "user", "assistant"} or not isinstance(content, str):
+            raise InspectJudgeError("Inspect model input must use plain text messages")
+        messages.append({"role": role, "content": content})
+    if messages != expected_request["messages"]:
+        raise InspectJudgeError("Inspect model input differs from the approved request")
+    return messages
+
+
+def _project_stop_reason(output: Any) -> object:
+    choices = getattr(output, "choices", None)
+    if not choices:
+        return None
+    if len(choices) != 1:
+        raise InspectJudgeError("Inspect model output must contain one completion")
+    message = getattr(choices[0], "message", None)
+    if getattr(message, "tool_calls", None):
+        raise InspectJudgeError("Inspect model output contains tool calls")
+    return getattr(choices[0], "stop_reason", None)
+
+
 def _project_event(
     event: Any,
     *,
@@ -140,19 +149,7 @@ def _project_event(
     failure_status: str | None,
     failure_error: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    def public_message(message: Any) -> dict[str, str]:
-        role = getattr(message, "role", None)
-        content = getattr(message, "content", None)
-        if role not in {"system", "user", "assistant"} or not isinstance(content, str):
-            raise InspectJudgeError("Inspect model input must use plain text messages")
-        return {"role": role, "content": content}
-
-    event_input = getattr(event, "input", None)
-    if not isinstance(event_input, list):
-        raise InspectJudgeError("Inspect model event is missing its input")
-    projected_input = [public_message(message) for message in event_input]
-    if projected_input != expected_request["messages"]:
-        raise InspectJudgeError("Inspect model input differs from the approved request")
+    projected_input = _project_event_input(event, expected_request)
     event_model = getattr(event, "model", None)
     if event_model != options.grader:
         raise InspectJudgeError("Inspect model event differs from the approved grader")
@@ -179,15 +176,7 @@ def _project_event(
     projected_usage = _project_usage(getattr(output, "usage", None), options)
     resolved_model = getattr(output, "model", None)
     completion = getattr(output, "completion", "")
-    stop_reason = None
-    choices = getattr(output, "choices", None)
-    if choices:
-        if len(choices) != 1:
-            raise InspectJudgeError("Inspect model output must contain one completion")
-        message = getattr(choices[0], "message", None)
-        if getattr(message, "tool_calls", None):
-            raise InspectJudgeError("Inspect model output contains tool calls")
-        stop_reason = getattr(choices[0], "stop_reason", None)
+    stop_reason = _project_stop_reason(output)
     event_error = getattr(event, "error", None)
     if failure_status is None and (
         event_error is not None or getattr(output, "error", None)

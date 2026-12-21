@@ -6,8 +6,9 @@ Every profile must replay the same trial schedule and completeness rules.
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, NamedTuple, cast
+from typing import Any, cast
 
 from invarlock.evidence_pack_json import (
     StrictJsonError,
@@ -15,6 +16,7 @@ from invarlock.evidence_pack_json import (
     read_regular_file_bytes,
 )
 from invarlock.judge_measurement_types import (
+    JudgeAttempt,
     JudgeMeasurementPlan,
     JudgeMeasurements,
 )
@@ -178,11 +180,38 @@ def _source_trials(
     return trials
 
 
-class _ReplayedSources(NamedTuple):
+@dataclass(frozen=True)
+class _ReplayedSources:
+    """Track which source records, events and responses each trial consumes."""
+
     source_ids: set[str]
     remaining_trials: dict[str, dict[str, Any]]
     shared_event_scope: str | None
     require_unique_response_ids: bool
+    _positions: set[tuple[str, int, int]] = field(default_factory=set, init=False)
+    _events: set[tuple[str, str]] = field(default_factory=set, init=False)
+    _response_ids: set[str] = field(default_factory=set, init=False)
+
+    def claim_attempt(self, attempt: JudgeAttempt) -> None:
+        source = attempt["source"]
+        source_id = source["source_id"]
+        position = (source_id, source["record_index"], source["attempt_index"])
+        if position in self._positions:
+            _fail("source record positions must be unique across trials")
+        self._positions.add(position)
+
+        event = (self.shared_event_scope or source_id, source["model_event_id"])
+        if event in self._events:
+            _fail("retained model events must belong to exactly one attempt")
+        self._events.add(event)
+
+        # Inspect and compatible services retain provider response IDs across
+        # shards. Generic retained JSON makes no such identity guarantee.
+        response_id = attempt["request_id"]
+        if self.require_unique_response_ids and response_id is not None:
+            if response_id in self._response_ids:
+                _fail("retained provider response IDs must be unique")
+            self._response_ids.add(response_id)
 
 
 def _replay_measurement_sources(
@@ -232,6 +261,20 @@ def _replay_measurement_sources(
     )
 
 
+def _check_completeness(
+    completeness: dict[str, Any], *, expected: int, recorded: int, completed: int
+) -> None:
+    if completeness["expected_trials"] != expected:
+        _fail("measurement expected-trial count is inconsistent")
+    if completeness["recorded_trials"] != recorded:
+        _fail("measurement recorded-trial count is inconsistent")
+    if completeness["completed_trials"] != completed:
+        _fail("measurement completed-trial count is inconsistent")
+    expected_status = "complete" if completed == expected else "incomplete"
+    if completeness["status"] != expected_status:
+        _fail("measurement completeness status is inconsistent")
+
+
 def validate_measurements(
     value: JudgeMeasurements,
     plan: JudgeMeasurementPlan,
@@ -265,10 +308,6 @@ def validate_measurements(
     expected_count = len(remaining_slots)
     seen_ids: set[str] = set()
     completed = 0
-    source_positions: set[tuple[str, int, int]] = set()
-    source_events: set[tuple[str, str]] = set()
-    provider_response_ids: set[str] = set()
-
     trials = cast(list[dict[str, Any]], raw["trials"])
     for trial in trials:
         case_id, side = trial["case_id"], trial["side"]
@@ -292,24 +331,7 @@ def validate_measurements(
             expected_request_sha256=binding[f"{side}_request_sha256"],
         )
         for attempt in trial["attempts"]:
-            source = attempt["source"]
-            source_id = source["source_id"]
-            position = (source_id, source["record_index"], source["attempt_index"])
-            if position in source_positions:
-                _fail("source record positions must be unique across trials")
-            source_positions.add(position)
-            event = (replay.shared_event_scope or source_id, source["model_event_id"])
-            if event in source_events:
-                _fail("retained model events must belong to exactly one attempt")
-            source_events.add(event)
-            # The pinned Inspect projection records the provider response ID.
-            # It cannot represent independent calls in separate retained shards.
-            # Generic retained JSON does not promise this identity semantics.
-            response_id = attempt["request_id"]
-            if replay.require_unique_response_ids and response_id is not None:
-                if response_id in provider_response_ids:
-                    _fail("retained provider response IDs must be unique")
-                provider_response_ids.add(response_id)
+            replay.claim_attempt(attempt)
         if trial["status"] == "complete":
             completed += 1
         # Release each replayed trial after matching it. Any leftovers are extra.
@@ -321,16 +343,12 @@ def validate_measurements(
     if remaining_slots:
         _fail("measurements omit one or more planned trial slots")
 
-    completeness = raw["completeness"]
-    if completeness["expected_trials"] != expected_count:
-        _fail("measurement expected-trial count is inconsistent")
-    if completeness["recorded_trials"] != len(trials):
-        _fail("measurement recorded-trial count is inconsistent")
-    if completeness["completed_trials"] != completed:
-        _fail("measurement completed-trial count is inconsistent")
-    expected_status = "complete" if completed == expected_count else "incomplete"
-    if completeness["status"] != expected_status:
-        _fail("measurement completeness status is inconsistent")
+    _check_completeness(
+        raw["completeness"],
+        expected=expected_count,
+        recorded=len(trials),
+        completed=completed,
+    )
 
 
 def load_measurements(

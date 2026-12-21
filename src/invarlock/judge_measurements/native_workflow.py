@@ -31,6 +31,9 @@ from invarlock.judge_measurements.native_recipe import (
 from invarlock.judge_measurements.workflow import (
     JudgeWorkflowError,
     JudgeWorkflowResult,
+    _collection_integration,
+    _local_collection,
+    _service_collection,
 )
 from invarlock.security import network_policy_allows
 
@@ -46,14 +49,6 @@ def collection_api() -> Any:
     from invarlock import judge_measurements
 
     return judge_measurements
-
-
-def _local_collection(configuration: dict[str, Any]) -> bool:
-    return configuration.get("profile") == "runtime-provider-text-frozen-answer-v1"
-
-
-def _service_collection(configuration: dict[str, Any]) -> bool:
-    return configuration.get("profile") == "openai-compatible-text-frozen-answer-v1"
 
 
 def _judge_network_authorized() -> bool:
@@ -117,17 +112,8 @@ def collection_preflight(
     plan: Any | None = None,
 ) -> dict[str, Any]:
     api = collection_api()
-    if integration is not None and integration != (
-        "runtime-provider-judge"
-        if _local_collection(configuration)
-        else "openai-compatible-judge"
-        if _service_collection(configuration)
-        else "inspect-judge"
-    ):
-        raise JudgeWorkflowError(
-            "judge integration differs from its collection profile"
-        )
-    if _service_collection(configuration):
+    integration = _collection_integration(configuration, expected=integration)
+    if integration == "openai-compatible-judge":
         if model is not None or plan is None:
             raise JudgeWorkflowError(
                 "endpoint judge preflight requires a plan and no local artifact model"
@@ -138,12 +124,7 @@ def collection_preflight(
             "network_authorization_variable", "INVARLOCK_ALLOW_JUDGE_NETWORK"
         )
         return result
-    if not _local_collection(configuration) and model is not None:
-        raise JudgeWorkflowError(
-            "service judge collection cannot use a local artifact model"
-        )
-    local = _local_collection(configuration)
-    if local:
+    if integration == "runtime-provider-judge":
         if model is None or request_root is None or plan is None:
             raise JudgeWorkflowError(
                 "runtime judge preflight requires its model, request root, and plan"
@@ -159,6 +140,10 @@ def collection_preflight(
         )
         result["budgets"] = budgets
         return result
+    if model is not None:
+        raise JudgeWorkflowError(
+            "service judge collection cannot use a local artifact model"
+        )
     options = api.CollectionOptions(**configuration)
     from invarlock.judge_measurements.runner import (
         _require_qualified_live_provider_model,
@@ -271,17 +256,8 @@ def collect_frozen(
 ) -> Any:
     """Resume only unadmitted calls against the same immutable frozen answers."""
     api = collection_api()
-    if integration is not None and integration != (
-        "runtime-provider-judge"
-        if _local_collection(collection)
-        else "openai-compatible-judge"
-        if _service_collection(collection)
-        else "inspect-judge"
-    ):
-        raise JudgeWorkflowError(
-            "judge integration differs from its collection profile"
-        )
-    if _service_collection(collection):
+    integration = _collection_integration(collection, expected=integration)
+    if integration == "openai-compatible-judge":
         if model is not None or set(runner) != {"scorer_id"}:
             raise JudgeWorkflowError(
                 "endpoint judge collection requires only scorer_id and no local artifact model"
@@ -301,12 +277,7 @@ def collect_frozen(
         if status is not None:
             status["stop_reason"] = "complete"
         return result
-    if not _local_collection(collection) and model is not None:
-        raise JudgeWorkflowError(
-            "service judge collection cannot use a local artifact model"
-        )
-    local = _local_collection(collection)
-    if local:
+    if integration == "runtime-provider-judge":
         if model is None or request_root is None:
             raise JudgeWorkflowError(
                 "runtime judge collection requires its model and request root"
@@ -338,6 +309,34 @@ def collect_frozen(
         if status is not None:
             status["stop_reason"] = "complete"
         return result
+    if model is not None:
+        raise JudgeWorkflowError(
+            "service judge collection cannot use a local artifact model"
+        )
+    return _collect_inspect(
+        api,
+        plan,
+        collection=collection,
+        runner=runner,
+        workspace=workspace,
+        baseline_run=baseline_run,
+        subject_run=subject_run,
+        status=status,
+    )
+
+
+def _collect_inspect(
+    api: Any,
+    plan: Any,
+    *,
+    collection: dict[str, Any],
+    runner: dict[str, Any],
+    workspace: Path,
+    baseline_run: dict[str, Any],
+    subject_run: dict[str, Any],
+    status: dict[str, Any] | None,
+) -> Any:
+    """Run the asynchronous collector and propagate its stop reason."""
     options = api.CollectionOptions(**collection)
     run_options = api.RunnerOptions(
         checkpoint_directory=workspace / "collection", **runner

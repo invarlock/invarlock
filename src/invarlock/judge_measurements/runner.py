@@ -25,7 +25,11 @@ from invarlock.filesystem.paths import (
     entry_identity,
     pinned_directory,
 )
-from invarlock.judge_measurement_types import JudgeMeasurementPlan, JudgeMeasurements
+from invarlock.judge_measurement_types import (
+    JudgeMeasurementPlan,
+    JudgeMeasurements,
+    JudgeTrial,
+)
 from invarlock.judge_measurements.contracts import (
     canonical_payload,
     expected_trial_id,
@@ -53,6 +57,7 @@ _HEADER = "collection.json"
 _ADMISSION_PREFIX = "admission-"
 _RESULT_PREFIX = "result-"
 _LOCK = ".collection.lock"
+_LIVE_ATTEMPT = 1  # Live collection admits one attempt per trial.
 
 
 @dataclass(frozen=True)
@@ -519,6 +524,56 @@ def _require_single_attempt_model(
     _require_clean_model_configuration(model)
 
 
+@dataclass(frozen=True)
+class _CheckpointWriter:
+    """Keep the validated state and durable single-attempt shards in sync."""
+
+    state: _LiveCheckpoint
+    runner: RunnerOptions
+    check_directory: Callable[[], None]
+
+    def _write_event(self, prefix: str, trial_id: str, event: dict[str, Any]) -> None:
+        self.state.replace_event(trial_id, event)
+        record = {"trial_id": trial_id, "attempt": _LIVE_ATTEMPT, "event": event}
+        write_file_no_replace(
+            _checkpoint_path(self.runner, prefix, trial_id, _LIVE_ATTEMPT),
+            canonical_payload(record),
+        )
+        self.check_directory()
+
+    def write_result(self, trial_id: str, event: dict[str, Any]) -> None:
+        self.check_directory()
+        self._write_event(_RESULT_PREFIX, trial_id, event)
+
+    def admit_batch(
+        self, pending: deque[JudgeTrial], admitted: int
+    ) -> list[tuple[str, dict[str, Any]]]:
+        """Persist every admission before the first model call in this batch."""
+        scheduled: list[tuple[str, dict[str, Any]]] = []
+        for _ in range(admitted):
+            trial = pending.popleft()
+            self.check_directory()
+            trial_id = trial["trial_id"]
+            row = self.state.frozen_inputs[trial["case_id"]]
+            request = _render_request(
+                self.state.plan,
+                input_text=row["input"],
+                answer=row[trial["side"]],
+                reference_text=row.get("expected"),
+            )
+            admission = _admission_event(
+                trial_id=trial_id,
+                attempt=_LIVE_ATTEMPT,
+                request=request,
+                options=self.state.options,
+            )
+            if len(canonical_payload(admission)) > MAX_RETAINED_EVENT_BYTES:
+                raise InspectJudgeError("admission event exceeds byte allowance")
+            self._write_event(_ADMISSION_PREFIX, trial_id, admission)
+            scheduled.append((trial_id, request))
+        return scheduled
+
+
 async def _collect_pinned(
     *,
     plan: JudgeMeasurementPlan,
@@ -597,20 +652,7 @@ async def _collect_pinned(
         # State holds the validated samples and trials. Release the initial source
         # text before dispatch and the independent replay at the end.
         del exported, checkpoint
-        attempt = 1  # Live collection admits one attempt per trial.
-
-        def write_event(prefix: str, trial_id: str, event: dict[str, Any]) -> None:
-            state.replace_event(trial_id, event)
-            record = {"trial_id": trial_id, "attempt": attempt, "event": event}
-            write_file_no_replace(
-                _checkpoint_path(runner, prefix, trial_id, attempt),
-                canonical_payload(record),
-            )
-            check_directory()
-
-        def write_result(trial_id: str, event: dict[str, Any]) -> None:
-            check_directory()
-            write_event(_RESULT_PREFIX, trial_id, event)
+        writer = _CheckpointWriter(state, runner, check_directory)
 
         async def run_item(
             trial_id: str, request: dict[str, Any]
@@ -642,36 +684,14 @@ async def _collect_pinned(
             ):
                 return stopped("requested")
 
-            scheduled: list[tuple[str, dict[str, Any]]] = []
-            for _ in range(admitted):
-                trial = pending.popleft()
-                check_directory()
-                trial_id = trial["trial_id"]
-                row = rows[trial["case_id"]]
-                request = _render_request(
-                    plan,
-                    input_text=row["input"],
-                    answer=row[trial["side"]],
-                    reference_text=row.get("expected"),
-                )
-                admission = _admission_event(
-                    trial_id=trial_id,
-                    attempt=attempt,
-                    request=request,
-                    options=options,
-                )
-                if len(canonical_payload(admission)) > MAX_RETAINED_EVENT_BYTES:
-                    raise InspectJudgeError("admission event exceeds byte allowance")
-                write_event(_ADMISSION_PREFIX, trial_id, admission)
-                scheduled.append((trial_id, request))
-
+            scheduled = writer.admit_batch(pending, admitted)
             result = await _retain_batch_results(
                 [
                     asyncio.create_task(run_item(trial_id, request))
                     for trial_id, request in scheduled
                 ],
                 remaining=remaining,
-                write_result=write_result,
+                write_result=writer.write_result,
                 stopped=stopped,
             )
             if result is not None:

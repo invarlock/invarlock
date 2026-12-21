@@ -10,7 +10,10 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from invarlock.core.runtime_provider import build_runtime_behavioral_schedule
+from invarlock.core.runtime_provider import (
+    RuntimeBehavioralSchedule,
+    build_runtime_behavioral_schedule,
+)
 from invarlock.evaluation_records.io import run_digest
 from invarlock.evidence_pack_contract import (
     MAX_EVIDENCE_BYTES,
@@ -160,6 +163,107 @@ def _observation_binding(value: object) -> dict[str, str]:
     }
 
 
+def _replay_side(
+    role: str,
+    encoded: object,
+    comparison: dict[str, Any],
+    *,
+    stage: Path,
+    schedule_sha256: str,
+    policy_digest: str,
+) -> _ReplaySide:
+    """Bind the six retained side files to the requested model and runtime."""
+    if not isinstance(encoded, dict) or encoded.keys() != _SIDE_FIELDS:
+        raise ValueError(f"native capture {role} must retain all six original files")
+    side = RuntimeSideEvidence(
+        **{
+            name: _decode(
+                encoded[name],
+                maximum=MAX_EVIDENCE_BYTES,
+                label=f"{role} {name}",
+            )
+            for name in _SIDE_FIELDS
+        }
+    )
+    identity = decode_artifact_identity(side.artifact_identity)
+    receipt = decode_runtime_provider_receipt(side.provider_receipt)
+    runtime = receipt.outer_image_digest
+    if runtime is None:
+        raise ValueError(f"native capture {role} lacks strict runtime identity")
+    artifact_digest = sha256_digest(side.artifact_identity)
+    requested = comparison[role]
+    model_id = next(
+        (
+            getattr(identity, name)
+            for name in ("model_id", "artifact_name", "bundle_name")
+            if hasattr(identity, name)
+        ),
+        None,
+    )
+    requested_id = requested["artifact"]["model_id"]
+    if requested_id != model_id:
+        raise ValueError(f"native capture {role} model identity differs from request")
+    binding_errors = runtime_request_binding_errors(
+        provider_name=requested["runtime"]["provider"],
+        settings=requested["runtime"]["settings"],
+        artifact_identity=identity,
+        receipt=receipt,
+    )
+    if binding_errors:
+        raise ValueError(f"native capture {role}: {binding_errors[0]}")
+    for relative, payload in _side_payloads(role, side).items():
+        path = stage / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(payload)
+    _preflight_runtime_side(
+        stage,
+        side=role,
+        runtime_digest=runtime,
+        provider_name=receipt.plugin.name,
+        schedule_sha256=schedule_sha256,
+        policy_digest=policy_digest,
+    )
+    return _ReplaySide(side, requested_id, artifact_digest, runtime)
+
+
+def _frozen_run(
+    role: str, bound: _ReplaySide, schedule: RuntimeBehavioralSchedule, digest: str
+) -> dict[str, Any]:
+    """Project a verified pair member into a frozen evaluation run."""
+    scoring = decode_scoring_observation(bound.evidence.scoring_observation)
+    records = [
+        {
+            "id": scheduled.record_id,
+            "input": scheduled.input_text,
+            "expected": scheduled.expected_output,
+            "output": observed.output_text,
+            "scores": {},
+            "metadata": {},
+            "error": None,
+            "context": {
+                "model_id": bound.model_id,
+                "provider": scoring.provider_name,
+                "runtime_digest": bound.runtime_digest,
+                "schedule_sha256": schedule.schedule_sha256,
+                "input_sha256": scheduled.input_sha256,
+                "output_sha256": observed.output_sha256,
+            },
+        }
+        for scheduled, observed in zip(schedule.records, scoring.records, strict=True)
+    ]
+    run = {
+        "format": "invarlock/evaluation-run-v1",
+        "source": {"name": NATIVE_RUN_SOURCE, "version": "1"},
+        "run_id": f"{role}-{digest.removeprefix('sha256:')}",
+        "artifact_digest": bound.artifact_digest,
+        "source_digest": digest,
+        "score_provenance": {},
+        "records": records,
+    }
+    run_digest(run)
+    return run
+
+
 def validate_native_capture(
     capture: dict[str, Any],
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -209,62 +313,14 @@ def validate_native_capture(
     with tempfile.TemporaryDirectory(prefix="invarlock-native-judge-") as temporary:
         stage = Path(temporary)
         for role in ("baseline", "subject"):
-            encoded = capture[role]
-            if not isinstance(encoded, dict) or encoded.keys() != _SIDE_FIELDS:
-                raise ValueError(
-                    f"native capture {role} must retain all six original files"
-                )
-            side = RuntimeSideEvidence(
-                **{
-                    name: _decode(
-                        encoded[name],
-                        maximum=MAX_EVIDENCE_BYTES,
-                        label=f"{role} {name}",
-                    )
-                    for name in _SIDE_FIELDS
-                }
-            )
-            identity = decode_artifact_identity(side.artifact_identity)
-            receipt = decode_runtime_provider_receipt(side.provider_receipt)
-            runtime = receipt.outer_image_digest
-            if runtime is None:
-                raise ValueError(f"native capture {role} lacks strict runtime identity")
-            artifact_digest = sha256_digest(side.artifact_identity)
-            requested = comparison[role]
-            model_id = next(
-                (
-                    getattr(identity, name)
-                    for name in ("model_id", "artifact_name", "bundle_name")
-                    if hasattr(identity, name)
-                ),
-                None,
-            )
-            requested_id = requested["artifact"]["model_id"]
-            if requested_id != model_id:
-                raise ValueError(
-                    f"native capture {role} model identity differs from request"
-                )
-            binding_errors = runtime_request_binding_errors(
-                provider_name=requested["runtime"]["provider"],
-                settings=requested["runtime"]["settings"],
-                artifact_identity=identity,
-                receipt=receipt,
-            )
-            if binding_errors:
-                raise ValueError(f"native capture {role}: {binding_errors[0]}")
-            for relative, payload in _side_payloads(role, side).items():
-                path = stage / relative
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(payload)
-            _preflight_runtime_side(
-                stage,
-                side=role,
-                runtime_digest=runtime,
-                provider_name=receipt.plugin.name,
+            sides[role] = _replay_side(
+                role,
+                capture[role],
+                comparison,
+                stage=stage,
                 schedule_sha256=schedule.schedule_sha256,
                 policy_digest=policy_digest,
             )
-            sides[role] = _ReplaySide(side, requested_id, artifact_digest, runtime)
         derive_paired_records(
             schedule=schedule,
             metric="exact_match",
@@ -275,40 +331,7 @@ def validate_native_capture(
             baseline_runtime_digest=sides["baseline"].runtime_digest,
             subject_runtime_digest=sides["subject"].runtime_digest,
         )
-    runs = []
-    for role, bound in sides.items():
-        scoring = decode_scoring_observation(bound.evidence.scoring_observation)
-        records = [
-            {
-                "id": scheduled.record_id,
-                "input": scheduled.input_text,
-                "expected": scheduled.expected_output,
-                "output": observed.output_text,
-                "scores": {},
-                "metadata": {},
-                "error": None,
-                "context": {
-                    "model_id": bound.model_id,
-                    "provider": scoring.provider_name,
-                    "runtime_digest": bound.runtime_digest,
-                    "schedule_sha256": schedule.schedule_sha256,
-                    "input_sha256": scheduled.input_sha256,
-                    "output_sha256": observed.output_sha256,
-                },
-            }
-            for scheduled, observed in zip(
-                schedule.records, scoring.records, strict=True
-            )
-        ]
-        run = {
-            "format": "invarlock/evaluation-run-v1",
-            "source": {"name": NATIVE_RUN_SOURCE, "version": "1"},
-            "run_id": f"{role}-{digest.removeprefix('sha256:')}",
-            "artifact_digest": bound.artifact_digest,
-            "source_digest": digest,
-            "score_provenance": {},
-            "records": records,
-        }
-        run_digest(run)
-        runs.append(run)
-    return runs[0], runs[1]
+    return (
+        _frozen_run("baseline", sides["baseline"], schedule, digest),
+        _frozen_run("subject", sides["subject"], schedule, digest),
+    )

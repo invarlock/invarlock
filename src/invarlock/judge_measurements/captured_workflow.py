@@ -40,7 +40,7 @@ from invarlock.judge_measurements.workflow import (
     MAX_WORKFLOW_BYTES,
     JudgeWorkflowError,
     JudgeWorkflowResult,
-    _collection_budgets,
+    _collection_capacity,
     _frozen_preflight,
 )
 
@@ -60,6 +60,27 @@ def prepare_evaluator_judge(
                 "Native judge answers require their runtime capture and native request"
             )
     return finalize_native_plan(recipe, baseline, subject)
+
+
+def _check_workspace(workspace: Path) -> None:
+    if workspace.exists() and not workspace.is_dir():
+        raise JudgeWorkflowError("Judge workspace must be a private directory")
+    if workspace.exists():
+        metadata = workspace.stat()
+        if metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) & 0o077:
+            raise JudgeWorkflowError(
+                "Judge workspace must be caller-owned and private (0700)"
+            )
+    # Walk the existing workspace ancestry before even a collection preflight.
+    for part in (workspace, *workspace.parents):
+        if part.is_symlink():
+            raise JudgeWorkflowError(
+                "Judge workspace ancestry must not contain symlinks"
+            )
+        if part.exists() and not part.is_dir():
+            raise JudgeWorkflowError(
+                "Judge workspace ancestry must contain real directories"
+            )
 
 
 def _locations(request: CapturedEvaluationRequest, signing_key: Path | None) -> None:
@@ -109,24 +130,7 @@ def _locations(request: CapturedEvaluationRequest, signing_key: Path | None) -> 
             raise JudgeWorkflowError(
                 "Judge workspace and evidence must remain separate from input files and signing keys"
             )
-    if workspace.exists() and not workspace.is_dir():
-        raise JudgeWorkflowError("Judge workspace must be a private directory")
-    if workspace.exists():
-        metadata = workspace.stat()
-        if metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) & 0o077:
-            raise JudgeWorkflowError(
-                "Judge workspace must be caller-owned and private (0700)"
-            )
-    # Walk the existing workspace ancestry before even a collection preflight.
-    for part in (workspace, *workspace.parents):
-        if part.is_symlink():
-            raise JudgeWorkflowError(
-                "Judge workspace ancestry must not contain symlinks"
-            )
-        if part.exists() and not part.is_dir():
-            raise JudgeWorkflowError(
-                "Judge workspace ancestry must contain real directories"
-            )
+    _check_workspace(workspace)
 
 
 def _prepare(
@@ -212,41 +216,7 @@ def _prepare(
         metadata["collection_available"] = False
         metadata["measurements"] = measurements["completeness"]
     else:
-        local = (
-            recipe["collection"].get("profile")
-            == "runtime-provider-text-frozen-answer-v1"
-        )
-        if local:
-            from invarlock.judge_measurements.runtime_provider import (
-                validate_runtime_provider_collection,
-            )
-
-            budgets = validate_runtime_provider_collection(recipe["collection"], plan)
-            capacity = min(
-                budgets["max_calls"],
-                budgets["max_output_tokens"]
-                // plan["judge"]["config"]["max_output_tokens"],
-            )
-        elif native_workflow._service_collection(recipe["collection"]):
-            from invarlock.judge_measurements.openai_compatible import (
-                validate_openai_compatible_collection,
-            )
-
-            budgets = validate_openai_compatible_collection(recipe["collection"], plan)
-            capacity = min(
-                budgets["max_calls"],
-                budgets["max_output_tokens"]
-                // plan["judge"]["config"]["max_output_tokens"],
-            )
-        else:
-            budgets = _collection_budgets(recipe["collection"], plan)
-            capacity = min(
-                budgets["max_calls"],
-                budgets["max_input_tokens"] // budgets["input_tokens_per_call"],
-                budgets["max_output_tokens"]
-                // plan["judge"]["config"]["max_output_tokens"],
-                budgets["max_cost_microusd"] // budgets["cost_microusd_per_call"],
-            )
+        budgets, capacity = _collection_capacity(recipe["collection"], plan)
         if capacity < plan["schedule"]["expected_trials"]:
             raise JudgeWorkflowError(
                 "Judge collection budgets must reserve every planned call"
