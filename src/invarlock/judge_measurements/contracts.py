@@ -458,29 +458,24 @@ def _validate_measurement_trial_shape(trial: dict[str, Any]) -> None:
     _check_trial_integer_types(trial)
 
 
-def validate_measurement_plan(value: JudgeMeasurementPlan) -> None:
-    """Validate the closed plan and all cross-field scheduling invariants."""
-
-    raw = cast(dict[str, Any], value)
-    _precheck_plan_counts(raw)
-    _bounded_canonical(raw, PLAN_MAX_BYTES, "judge measurement plan")
-    _validate_schema(raw, "plan")
-
-    rubric = raw["rubric"]
+def _validate_plan_prompt(plan: JudgeMeasurementPlan) -> None:
+    rubric = plan["rubric"]
     if _text_sha256(rubric["text"]) != rubric["sha256"]:
         _fail("rubric digest does not match its UTF-8 text")
 
+    prompt = plan["prompt"]
     reference_ids: set[str] = set()
-    for reference in raw["prompt"]["references"]:
-        if reference["id"] in reference_ids:
+    for reference in prompt["references"]:
+        reference_id = reference["id"]
+        if reference_id in reference_ids:
             _fail("prompt reference IDs must be unique")
-        reference_ids.add(reference["id"])
+        reference_ids.add(reference_id)
         if _text_sha256(reference["text"]) != reference["sha256"]:
-            _fail(f"prompt reference {reference['id']!r} digest does not match")
+            _fail(f"prompt reference {reference_id!r} digest does not match")
 
     rating_labels: set[str] = set()
     rating_values: set[Decimal] = set()
-    for rating in raw["scale"]["ratings"]:
+    for rating in plan["scale"]["ratings"]:
         label = rating["label"]
         numeric_value = Decimal(str(rating["value"]))
         if label in rating_labels:
@@ -489,9 +484,20 @@ def validate_measurement_plan(value: JudgeMeasurementPlan) -> None:
             _fail("rating numeric values must be unique")
         rating_labels.add(label)
         rating_values.add(numeric_value)
-    for demonstration in raw["prompt"]["demonstrations"]:
+    for demonstration in prompt["demonstrations"]:
         if demonstration["rating"] not in rating_labels:
             _fail("every demonstration rating must exist in the declared scale")
+
+
+def validate_measurement_plan(value: JudgeMeasurementPlan) -> None:
+    """Validate the closed plan and all cross-field scheduling invariants."""
+
+    raw = cast(dict[str, Any], value)
+    _precheck_plan_counts(raw)
+    _bounded_canonical(raw, PLAN_MAX_BYTES, "judge measurement plan")
+    _validate_schema(raw, "plan")
+
+    _validate_plan_prompt(value)
 
     judge = raw["judge"]
     identity = judge["model_identity"]
@@ -512,8 +518,9 @@ def validate_measurement_plan(value: JudgeMeasurementPlan) -> None:
     }:
         _fail("runtime prompt format is only valid for direct runtime judge plans")
 
-    case_ids = {item["case_id"] for item in raw["sampling"]["case_units"]}
-    if len(case_ids) != len(raw["sampling"]["case_units"]):
+    cases = raw["sampling"]["case_units"]
+    case_ids = {item["case_id"] for item in cases}
+    if len(case_ids) != len(cases):
         _fail("sampling case IDs must be unique")
     binding_ids = {item["case_id"] for item in raw["answer_bindings"]}
     if len(binding_ids) != len(raw["answer_bindings"]):
@@ -523,9 +530,8 @@ def validate_measurement_plan(value: JudgeMeasurementPlan) -> None:
 
     schedule = raw["schedule"]
     for field in ("repetitions", "max_attempts", "expected_trials"):
-        if type(schedule[field]) is not int:
-            _fail(f"schedule {field} must be an integer")
-    config = raw["judge"]["config"]
+        _require_integer(schedule[field], f"schedule {field}")
+    config = judge["config"]
     _require_integer(config["max_output_tokens"], "judge max_output_tokens")
     if config["seed"] is not None:
         _require_integer(config["seed"], "judge seed")
