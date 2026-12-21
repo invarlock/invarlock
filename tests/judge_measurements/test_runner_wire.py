@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from invarlock.judge_measurements import InspectJudgeError, render_request
-from invarlock.judge_measurements import runner as live
+from invarlock.judge_measurements._inspect_events import _project_event, _request_id
 from invarlock.judge_measurements.contracts import canonical_payload
 from tests.judge_measurements._support_runner import _set_attribute
 from tests.judge_measurements._support_runner import inputs as inputs
@@ -20,7 +20,7 @@ def _project(inputs, event):
     request = render_request(
         inputs["plan"], input_text=record["input"], answer=record["output"]
     )
-    return live._project_event(
+    return _project_event(
         event,
         expected_request=request,
         options=inputs["options"],
@@ -293,7 +293,7 @@ def test_failed_sdk_projection_drops_private_error_details(inputs, sdk_event, fa
     ],
 )
 def test_request_id_uses_only_bounded_available_metadata(response, metadata, expected):
-    assert live._request_id(response, SimpleNamespace(metadata=metadata)) == expected
+    assert _request_id(response, SimpleNamespace(metadata=metadata)) == expected
 
 
 def test_unparseable_provider_cost_is_rejected_before_retention(inputs, sdk_event):
