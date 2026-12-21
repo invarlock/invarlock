@@ -485,56 +485,16 @@ def _receipt_public_key(
         return None, [f"signed receipt public key is invalid: {exc}"]
 
 
-def _expected_receipt_anchors(
-    *,
-    policy_path: Path,
-    expected_artifact_digests: dict[str, str],
-    expected_schedule_digest: str,
-    expected_runtime_digests: dict[str, str],
-    expected_pack_signer_fingerprint: str,
-    expected_request_digest: str | None,
-) -> dict[str, object]:
-    policy_digest = _digest(
-        read_regular_file_bytes(
-            policy_path,
-            label="independent policy anchor",
-            max_bytes=4 * 1024 * 1024,
-        )
-    )
-    artifact_digests = {
-        side: _normalized_digest(value, label=f"{side} artifact anchor")
-        for side, value in sorted(expected_artifact_digests.items())
+def _expected_anchor_pair(values: dict[str, str], *, kind: str) -> dict[str, str]:
+    digests = {
+        side: _normalized_digest(value, label=f"{side} {kind} anchor")
+        for side, value in sorted(values.items())
     }
-    if set(artifact_digests) != {"baseline", "subject"}:
+    if set(digests) != {"baseline", "subject"}:
         raise EvidenceReceiptError(
-            "artifact anchors must contain exactly baseline and subject"
+            f"{kind} anchors must contain exactly baseline and subject"
         )
-    schedule_digest = _normalized_digest(
-        expected_schedule_digest, label="schedule anchor"
-    )
-    runtime_digests = {
-        side: _normalized_digest(value, label=f"{side} runtime anchor")
-        for side, value in sorted(expected_runtime_digests.items())
-    }
-    if set(runtime_digests) != {"baseline", "subject"}:
-        raise EvidenceReceiptError(
-            "runtime anchors must contain exactly baseline and subject"
-        )
-    pack_signer = normalize_expected_fingerprint(expected_pack_signer_fingerprint)
-    if pack_signer is None:
-        raise EvidenceReceiptError("pack signer anchor is invalid")
-    anchors: dict[str, object] = {
-        "policy_digest": policy_digest,
-        "artifact_digests": artifact_digests,
-        "schedule_digest": schedule_digest,
-        "runtime_digests": runtime_digests,
-        "pack_signer_fingerprint": pack_signer,
-    }
-    if expected_request_digest is not None:
-        anchors["request_digest"] = _normalized_digest(
-            expected_request_digest, label="request anchor"
-        )
-    return anchors
+    return digests
 
 
 def _native_pack_context(pack_dir: Path) -> tuple[str, str, bool]:
@@ -586,6 +546,68 @@ def _native_pack_context(pack_dir: Path) -> tuple[str, str, bool]:
             f"comparison report format is invalid, expected {COMPARISON_REPORT_FORMAT}"
         )
     return _digest(manifest_raw), request_digest, "llama_cpp" in providers
+
+
+def _native_pack_binding_errors(
+    pack_dir: Path,
+    statement: dict[str, Any],
+    *,
+    policy_path: Path,
+    expected_artifact_digests: dict[str, str],
+    expected_schedule_digest: str,
+    expected_runtime_digests: dict[str, str],
+    expected_pack_signer_fingerprint: str,
+    expected_request_digest: str | None,
+) -> list[str]:
+    """Check the pack request and signed anchors against the same recipient inputs."""
+    errors: list[str] = []
+    try:
+        manifest_digest, pack_request_digest, gguf_request = _native_pack_context(
+            pack_dir
+        )
+        has_request_anchor = expected_request_digest is not None
+        if gguf_request and not has_request_anchor:
+            errors.append(
+                "independent request anchor is required for llama_cpp evidence"
+            )
+        receipt_format = statement.get("format")
+        v1_receipt = receipt_format == SIGNED_RECEIPT_FORMAT_V1
+        if v1_receipt and has_request_anchor:
+            errors.append("request anchors require signed receipt format v2")
+        elif receipt_format == SIGNED_RECEIPT_FORMAT_V2 and not has_request_anchor:
+            errors.append("signed receipt v2 requires an independent request anchor")
+        normalized_request = _normalized_optional_digest(
+            expected_request_digest, label="expected request anchor"
+        )
+        if normalized_request is not None and pack_request_digest != normalized_request:
+            errors.append("request anchor does not match the supplied pack request")
+
+        expected_anchors: dict[str, object] = {
+            "policy_digest": _digest(_load_policy_bytes(policy_path, captured=None)),
+            "artifact_digests": _expected_anchor_pair(
+                expected_artifact_digests, kind="artifact"
+            ),
+            "schedule_digest": _normalized_digest(
+                expected_schedule_digest, label="schedule anchor"
+            ),
+            "runtime_digests": _expected_anchor_pair(
+                expected_runtime_digests, kind="runtime"
+            ),
+        }
+        pack_signer = normalize_expected_fingerprint(expected_pack_signer_fingerprint)
+        if pack_signer is None:
+            raise EvidenceReceiptError("pack signer anchor is invalid")
+        expected_anchors["pack_signer_fingerprint"] = pack_signer
+        if not v1_receipt and normalized_request is not None:
+            expected_anchors["request_digest"] = normalized_request
+
+        if statement.get("pack_manifest_digest") != manifest_digest:
+            errors.append("receipt does not bind the supplied pack manifest")
+        if statement.get("anchors") != expected_anchors:
+            errors.append("receipt anchors do not match caller-supplied anchors")
+    except (EvidenceReceiptError, StrictJsonError) as exc:
+        errors.append(str(exc))
+    return errors
 
 
 class _Omitted:
@@ -741,39 +763,18 @@ def verify_signed_verification_receipt(
         except (InvalidSignature, TypeError, ValueError):
             errors.append("signed receipt signature verification failed")
 
-    try:
-        manifest_digest, pack_request_digest, gguf_request = _native_pack_context(
-            pack_dir
-        )
-        has_request_anchor = expected_request_digest is not None
-        if gguf_request and not has_request_anchor:
-            errors.append(
-                "independent request anchor is required for llama_cpp evidence"
-            )
-        v1_receipt = receipt_format == SIGNED_RECEIPT_FORMAT_V1
-        if v1_receipt and has_request_anchor:
-            errors.append("request anchors require signed receipt format v2")
-        elif receipt_format == SIGNED_RECEIPT_FORMAT_V2 and not has_request_anchor:
-            errors.append("signed receipt v2 requires an independent request anchor")
-        normalized_request = _normalized_optional_digest(
-            expected_request_digest, label="expected request anchor"
-        )
-        if normalized_request is not None and pack_request_digest != normalized_request:
-            errors.append("request anchor does not match the supplied pack request")
-        expected_anchors = _expected_receipt_anchors(
+    errors.extend(
+        _native_pack_binding_errors(
+            pack_dir,
+            statement,
             policy_path=policy_path,
             expected_artifact_digests=expected_artifact_digests,
             expected_schedule_digest=expected_schedule_digest,
             expected_runtime_digests=expected_runtime_digests,
             expected_pack_signer_fingerprint=expected_pack_signer_fingerprint,
-            expected_request_digest=None if v1_receipt else expected_request_digest,
+            expected_request_digest=expected_request_digest,
         )
-        if statement.get("pack_manifest_digest") != manifest_digest:
-            errors.append("receipt does not bind the supplied pack manifest")
-        if statement.get("anchors") != expected_anchors:
-            errors.append("receipt anchors do not match caller-supplied anchors")
-    except (EvidenceReceiptError, StrictJsonError) as exc:
-        errors.append(str(exc))
+    )
 
     return ReceiptVerification(
         ok=not errors,

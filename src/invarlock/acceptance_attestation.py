@@ -919,6 +919,49 @@ def _subject_binding_errors(
     return bound, errors
 
 
+def _recipient_freshness_errors(
+    timestamps: dict[str, Any], policy: dict[str, Any], *, now: datetime | None
+) -> list[str]:
+    """Apply the same clock and skew to the envelope and optional evidence age limits."""
+    errors: list[str] = []
+    envelope_issued_at = _parse_timestamp(
+        timestamps["attestation_issued_at"], label="attestation issuance timestamp"
+    )
+    current = now or datetime.now(tz=UTC)
+    if current.tzinfo is None or current.utcoffset() is None:
+        raise AcceptanceAttestationError(
+            "recipient current time must include a timezone"
+        )
+    current = current.astimezone(UTC)
+    freshness = policy["freshness"]
+    skew = freshness["clock_skew_seconds"]
+    envelope_age = (current - envelope_issued_at).total_seconds()
+    if envelope_age < -skew:
+        errors.append("attestation issuance timestamp is in the future")
+    if envelope_age > freshness["max_envelope_age_seconds"] + skew:
+        errors.append("attestation envelope is stale under recipient policy")
+
+    max_evidence_age = freshness["max_evidence_age_seconds"]
+    if max_evidence_age is None:
+        return errors
+    receipt_issued_at = timestamps["receipt_issued_at"]
+    if receipt_issued_at is None:
+        errors.append(
+            "authoritative evidence timestamp is unavailable under recipient policy"
+        )
+        return errors
+
+    evidence_issued_at = _parse_timestamp(
+        receipt_issued_at, label="authoritative evidence timestamp"
+    )
+    evidence_age = (current - evidence_issued_at).total_seconds()
+    if evidence_age < -skew:
+        errors.append("authoritative evidence timestamp is in the future")
+    if evidence_age > max_evidence_age + skew:
+        errors.append("technical evidence is stale under recipient policy")
+    return errors
+
+
 def _recipient_policy_errors(
     statement: dict[str, Any],
     predicate: dict[str, Any],
@@ -998,39 +1041,8 @@ def _recipient_policy_errors(
         errors.append("declared signer relationship is inconsistent")
     if relationship == "countersigned" and not policy["allow_countersigned_receipts"]:
         errors.append("countersigned receipts are not allowed by recipient policy")
-    envelope_issued_at = _parse_timestamp(
-        predicate["timestamps"]["attestation_issued_at"],
-        label="attestation issuance timestamp",
-    )
-    current = now or datetime.now(tz=UTC)
-    if current.tzinfo is None or current.utcoffset() is None:
-        raise AcceptanceAttestationError(
-            "recipient current time must include a timezone"
-        )
-    current = current.astimezone(UTC)
-    skew = policy["freshness"]["clock_skew_seconds"]
-    envelope_age = (current - envelope_issued_at).total_seconds()
-    if envelope_age < -skew:
-        errors.append("attestation issuance timestamp is in the future")
-    if envelope_age > policy["freshness"]["max_envelope_age_seconds"] + skew:
-        errors.append("attestation envelope is stale under recipient policy")
-    max_evidence_age = policy["freshness"]["max_evidence_age_seconds"]
-    if max_evidence_age is not None:
-        receipt_issued_at = predicate["timestamps"]["receipt_issued_at"]
-        if receipt_issued_at is None:
-            errors.append(
-                "authoritative evidence timestamp is unavailable under recipient policy"
-            )
-        else:
-            evidence_issued_at = _parse_timestamp(
-                receipt_issued_at,
-                label="authoritative evidence timestamp",
-            )
-            evidence_age = (current - evidence_issued_at).total_seconds()
-            if evidence_age < -skew:
-                errors.append("authoritative evidence timestamp is in the future")
-            if evidence_age > max_evidence_age + skew:
-                errors.append("technical evidence is stale under recipient policy")
+
+    errors.extend(_recipient_freshness_errors(predicate["timestamps"], policy, now=now))
     return errors
 
 

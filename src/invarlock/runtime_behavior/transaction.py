@@ -22,6 +22,7 @@ from invarlock.core.runtime_provider import (
     RuntimeExecutionContext,
     RuntimeMetric,
     RuntimeProvider,
+    RuntimeProviderReceipt,
     RuntimeSession,
     ScoringObservation,
     artifact_identity_sha256,
@@ -192,6 +193,34 @@ def _validate_observation_bindings(
         )
 
 
+def _score_and_close(
+    *,
+    provider: RuntimeProvider,
+    spec: ModelRuntimeSpec,
+    context: RuntimeExecutionContext,
+    schedule: RuntimeBehavioralSchedule,
+    metric: RuntimeMetric,
+) -> tuple[ScoringObservation, RuntimeProviderReceipt]:
+    """Close the provider session before its results are validated or published."""
+    session: RuntimeSession | None = None
+    try:
+        session = provider.open(spec, context)
+        observation = session.score(schedule.evaluation_batch(metric))
+        receipt = session.runtime_receipt()
+    except BaseException as primary_error:
+        try:
+            if session is not None:
+                session.close()
+            elif context.close_callback is not None:
+                context.close_callback()
+        except Exception:
+            primary_error.add_note(_RUNTIME_CLEANUP_FAILURE_NOTE)
+        raise
+
+    session.close()
+    return observation, receipt
+
+
 def run_evidence_side(
     *,
     role: RuntimeSideRole,
@@ -247,25 +276,9 @@ def run_evidence_side(
     image_digest = context.container_image_digest
     assert image_digest is not None
 
-    session: RuntimeSession | None = None
-    primary_error: BaseException | None = None
-    try:
-        session = provider.open(spec, context)
-        observation = session.score(schedule.evaluation_batch(metric))
-        receipt = session.runtime_receipt()
-    except BaseException as exc:
-        primary_error = exc
-        raise
-    finally:
-        try:
-            if session is not None:
-                session.close()
-            elif context.close_callback is not None:
-                context.close_callback()
-        except Exception:
-            if primary_error is None:
-                raise
-            primary_error.add_note(_RUNTIME_CLEANUP_FAILURE_NOTE)
+    observation, receipt = _score_and_close(
+        provider=provider, spec=spec, context=context, schedule=schedule, metric=metric
+    )
     _validate_observation_bindings(
         schedule=schedule,
         provider_name=provider.name,

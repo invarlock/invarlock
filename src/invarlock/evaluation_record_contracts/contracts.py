@@ -42,16 +42,13 @@ def _fits_canonical_buffer(value: Any, remaining: int) -> bool:
                 # Control characters require six bytes; other Unicode uses at most
                 # four UTF-8 bytes. Quotes add two bytes.
                 remaining -= 6 * len(item) + 2
-            elif item is None:
-                remaining -= 4
-            elif kind is bool:
-                remaining -= 4 if item else 5
+            elif item is None or kind is bool:
+                # Only false needs five bytes. Both true and null need four.
+                remaining -= 5 if item is False else 4
             elif kind is int:
                 # 30103 / 100000 is an upper bound on log10(2).
                 remaining -= (item.bit_length() * 30103) // 100000 + 1 + (item < 0)
-            elif kind is float:
-                if not math.isfinite(item):
-                    return False
+            elif kind is float and math.isfinite(item):
                 remaining -= 32
             elif kind in (dict, list):
                 count = len(item)
@@ -82,13 +79,12 @@ def _fits_canonical_buffer(value: Any, remaining: int) -> bool:
                         return False
                     bits = max(min(item).bit_length(), max(item).bit_length())
                     remaining -= count * ((bits * 30103) // 100000 + 2)
-                    if remaining < 0:
-                        return False
-                    continue
-                # Resume the parent iterator after the child is exhausted.
-                ancestors.add(identity)
-                stack.append((iter(item.values() if kind is dict else item), identity))
-                break
+                else:
+                    # Resume the parent iterator after the child is exhausted.
+                    ancestors.add(identity)
+                    children = item.values() if kind is dict else item
+                    stack.append((iter(children), identity))
+                    break
             else:
                 return False
             if remaining < 0:

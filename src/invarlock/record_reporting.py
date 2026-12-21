@@ -155,53 +155,53 @@ def _context_summary(
     return "Multiple recorded values: " + visible
 
 
+def _model_from_record(record: dict[str, Any]) -> dict[str, str] | None:
+    """Reconcile the upstream and Langfuse identities within one record."""
+    context = record.get("context")
+    if not isinstance(context, dict):
+        return None
+    langfuse = context.get("langfuse")
+    result = langfuse.get("item_result") if isinstance(langfuse, dict) else None
+    item = result.get("item") if isinstance(result, dict) else None
+    found = None
+    for source in (context.get("upstream_record"), item):
+        metadata = source.get("metadata") if isinstance(source, dict) else None
+        if not isinstance(metadata, dict):
+            continue
+        execution = metadata.get("invarlock_model_execution")
+        if execution is None:
+            continue
+        model = execution.get("model") if isinstance(execution, dict) else None
+        if not isinstance(model, dict):
+            return None
+        selected = {}
+        for key in ("id", "revision", "artifact_digest"):
+            value = model.get(key)
+            if not isinstance(value, str) or not value.strip():
+                return None
+            selected[key] = value
+        if found is not None and selected != found:
+            raise ValueError(
+                "recorded model execution identities contradict each other"
+            )
+        found = selected
+    return found
+
+
 def _recorded_model_identity(
     run: dict[str, Any], records: list[dict[str, Any]]
 ) -> dict[str, str] | None:
     """Read the model identity bound by maintained capture adapters.
 
-    The supported adapters retain the original worker identity either in the
-    normalized upstream record or in Langfuse's retained item metadata. Every
-    record must expose the same complete identity, and it must agree with the
-    run's attributed artifact and any older shallow display fields.
+    Require a complete, consistent identity across the run. Check the artifact
+    and any shallow display fields even if some records omit the identity.
     """
-
-    def model_from_record(record: dict[str, Any]) -> dict[str, str] | None:
-        context = record.get("context")
-        if not isinstance(context, dict):
-            return None
-        langfuse = context.get("langfuse")
-        result = langfuse.get("item_result") if isinstance(langfuse, dict) else None
-        item = result.get("item") if isinstance(result, dict) else None
-        found = None
-        for source in (context.get("upstream_record"), item):
-            metadata = source.get("metadata") if isinstance(source, dict) else None
-            if not isinstance(metadata, dict):
-                continue
-            execution = metadata.get("invarlock_model_execution")
-            if execution is None:
-                continue
-            model = execution.get("model") if isinstance(execution, dict) else None
-            if not isinstance(model, dict):
-                return None
-            selected = {}
-            for key in ("id", "revision", "artifact_digest"):
-                value = model.get(key)
-                if not isinstance(value, str) or not value.strip():
-                    return None
-                selected[key] = value
-            if found is not None and selected != found:
-                raise ValueError(
-                    "recorded model execution identities contradict each other"
-                )
-            found = selected
-        return found
 
     identity = None
     complete = True
     mixed = False
     for record in records:
-        candidate = model_from_record(record)
+        candidate = _model_from_record(record)
         if candidate is None:
             complete = False
         elif identity is None:

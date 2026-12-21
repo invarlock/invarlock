@@ -632,6 +632,84 @@ def _authenticated_scorer_records(
     return tuple(records)
 
 
+@dataclass(frozen=True)
+class _BoundObservations:
+    records: tuple[RuntimeScoringRecord, ...]
+    tokenizer_sha256: str
+
+
+def _bind_provider_observations(
+    evidence: RuntimeSideEvidence,
+    *,
+    side: str,
+    schedule: RuntimeBehavioralSchedule,
+    collection_metric: str,
+    artifact_digest: str,
+    runtime_digest: str,
+) -> _BoundObservations:
+    """Authenticate one provider's records and tokenizer before pairing the sides."""
+    try:
+        artifact = decode_artifact_identity(evidence.artifact_identity)
+        observation = decode_scoring_observation(evidence.scoring_observation)
+        receipt = decode_runtime_provider_receipt(evidence.provider_receipt)
+        provider_errors = runtime_provider_evidence_errors(
+            artifact_identity=artifact,
+            scoring_observation=observation,
+            receipt=receipt,
+            scoring_observation_bytes=evidence.scoring_observation,
+            expected_outer_image_digest=runtime_digest,
+        )
+    except RuntimeProviderEvidenceError as exc:
+        raise EvidencePackError(
+            f"{side} runtime provider evidence is invalid: {exc}"
+        ) from exc
+    if provider_errors:
+        raise EvidencePackError(
+            f"{side} runtime provider evidence is invalid: "
+            + "; ".join(provider_errors)
+        )
+    if collection_metric not in receipt.capabilities.metrics:
+        raise EvidencePackError(
+            f"{side} runtime provider evidence does not declare metric "
+            f"{collection_metric!r}"
+        )
+    if schedule.task not in receipt.capabilities.tasks:
+        raise EvidencePackError(
+            f"{side} runtime provider evidence does not declare task {schedule.task!r}"
+        )
+    if sha256_digest(evidence.artifact_identity) != artifact_digest:
+        raise EvidencePackError(
+            f"{side} input identity does not match provider artifact identity"
+        )
+    if observation.schedule_sha256 != schedule.schedule_sha256:
+        raise EvidencePackError(
+            f"{side} observation does not bind the canonical schedule"
+        )
+    _validate_observation_records(observation.records, side=side)
+    aggregate = scoring_records_sha256(observation.records)
+    if observation.aggregate_source_sha256 != aggregate:
+        raise EvidencePackError(
+            f"{side} observation aggregate_source_sha256 is invalid"
+        )
+    run_report = parse_json_object(
+        evidence.run_report, label=f"{side} runtime side report"
+    )
+    expected_run_report = {
+        "format": RUNTIME_SIDE_REPORT_FORMAT,
+        "provider": observation.provider_name,
+        "artifact_identity_sha256": observation.artifact_identity_sha256,
+        # Provider validation already bound this digest to the observation bytes.
+        "scoring_observation_sha256": receipt.scoring_observation_sha256,
+        "schedule_sha256": schedule.schedule_sha256,
+        "record_count": len(observation.records),
+    }
+    if run_report != expected_run_report:
+        raise EvidencePackError(
+            f"{side} runtime side report does not bind its provider observation"
+        )
+    return _BoundObservations(observation.records, artifact.tokenizer_metadata_sha256)
+
+
 def derive_paired_records(
     *,
     schedule: RuntimeBehavioralSchedule,
@@ -666,76 +744,24 @@ def derive_paired_records(
         ),
     }
     collection_metric = "exact_match" if scorer_binding is not None else metric
-    records_by_side: dict[str, tuple[RuntimeScoringRecord, ...]] = {}
-    tokenizer_digests: dict[str, str] = {}
-    for side, values in (("baseline", baseline), ("subject", subject)):
-        try:
-            artifact = decode_artifact_identity(values.artifact_identity)
-            observation = decode_scoring_observation(values.scoring_observation)
-            receipt = decode_runtime_provider_receipt(values.provider_receipt)
-            provider_errors = runtime_provider_evidence_errors(
-                artifact_identity=artifact,
-                scoring_observation=observation,
-                receipt=receipt,
-                scoring_observation_bytes=values.scoring_observation,
-                expected_outer_image_digest=expected_runtimes[side],
-            )
-        except RuntimeProviderEvidenceError as exc:
-            raise EvidencePackError(
-                f"{side} runtime provider evidence is invalid: {exc}"
-            ) from exc
-        if provider_errors:
-            raise EvidencePackError(
-                f"{side} runtime provider evidence is invalid: "
-                + "; ".join(provider_errors)
-            )
-        if collection_metric not in receipt.capabilities.metrics:
-            raise EvidencePackError(
-                f"{side} runtime provider evidence does not declare metric "
-                f"{collection_metric!r}"
-            )
-        if schedule.task not in receipt.capabilities.tasks:
-            raise EvidencePackError(
-                f"{side} runtime provider evidence does not declare task "
-                f"{schedule.task!r}"
-            )
-        if sha256_digest(values.artifact_identity) != expected_artifacts[side]:
-            raise EvidencePackError(
-                f"{side} input identity does not match provider artifact identity"
-            )
-        if observation.schedule_sha256 != schedule.schedule_sha256:
-            raise EvidencePackError(
-                f"{side} observation does not bind the canonical schedule"
-            )
-        _validate_observation_records(observation.records, side=side)
-        aggregate = scoring_records_sha256(observation.records)
-        if observation.aggregate_source_sha256 != aggregate:
-            raise EvidencePackError(
-                f"{side} observation aggregate_source_sha256 is invalid"
-            )
-        run_report = parse_json_object(
-            values.run_report, label=f"{side} runtime side report"
+    observations = {
+        side: _bind_provider_observations(
+            evidence,
+            side=side,
+            schedule=schedule,
+            collection_metric=collection_metric,
+            artifact_digest=expected_artifacts[side],
+            runtime_digest=expected_runtimes[side],
         )
-        expected_run_report = {
-            "format": RUNTIME_SIDE_REPORT_FORMAT,
-            "provider": observation.provider_name,
-            "artifact_identity_sha256": observation.artifact_identity_sha256,
-            # Provider validation already bound this digest to the observation bytes.
-            "scoring_observation_sha256": receipt.scoring_observation_sha256,
-            "schedule_sha256": schedule.schedule_sha256,
-            "record_count": len(observation.records),
-        }
-        if run_report != expected_run_report:
-            raise EvidencePackError(
-                f"{side} runtime side report does not bind its provider observation"
+        for side, evidence in (("baseline", baseline), ("subject", subject))
+    }
+    for side, observed in observations.items():
+        if len(observed.records) != len(schedule.records) or any(
+            record.record_id != scheduled.record_id
+            for record, scheduled in zip(
+                observed.records, schedule.records, strict=True
             )
-        records_by_side[side] = observation.records
-        tokenizer_digests[side] = artifact.tokenizer_metadata_sha256
-
-    schedule_ids = [record.record_id for record in schedule.records]
-    for side, observed_records in records_by_side.items():
-        observed_ids = [record.record_id for record in observed_records]
-        if observed_ids != schedule_ids:
+        ):
             raise EvidencePackError(
                 f"{side} observation record order does not match the schedule"
             )
@@ -759,9 +785,9 @@ def derive_paired_records(
                 or {"text"}
             )
         )
-        for side, observed_records in records_by_side.items():
+        for side, observed in observations.items():
             records = _authenticated_scorer_records(
-                schedule, observed_records, side=side
+                schedule, observed.records, side=side
             )
             try:
                 replay = scorer_registry.replay(
@@ -782,8 +808,8 @@ def derive_paired_records(
     paired: list[dict[str, object]] = []
     for index, scheduled in enumerate(schedule.records):
         side_records = (
-            ("baseline", records_by_side["baseline"][index]),
-            ("subject", records_by_side["subject"][index]),
+            ("baseline", observations["baseline"].records[index]),
+            ("subject", observations["subject"].records[index]),
         )
         for side, record in side_records:
             if record.input_sha256 != scheduled.input_sha256:
@@ -824,10 +850,10 @@ def derive_paired_records(
     if metric == "normalized_nll_per_utf8_byte":
         result["derived_measurements"] = {
             "perplexity_ratio": _derived_perplexity_measurement(
-                baseline_records=records_by_side["baseline"],
-                subject_records=records_by_side["subject"],
-                baseline_tokenizer_sha256=tokenizer_digests["baseline"],
-                subject_tokenizer_sha256=tokenizer_digests["subject"],
+                baseline_records=observations["baseline"].records,
+                subject_records=observations["subject"].records,
+                baseline_tokenizer_sha256=observations["baseline"].tokenizer_sha256,
+                subject_tokenizer_sha256=observations["subject"].tokenizer_sha256,
             )
         }
     if scorer_binding is not None:
@@ -958,13 +984,19 @@ def _resolved_metric_policy(
         raise EvidencePackError("policy resolved_policy.metrics must be an object")
     if scorer_binding is not None:
         metric_name = "scorer_extension"
-        threshold_name = "delta_min_pp"
+        expected_fields = {
+            "delta_min_pp",
+            "scorer_id",
+            "scorer_version",
+            "descriptor_sha256",
+            "configuration_sha256",
+        }
     elif metric == "exact_match":
         metric_name = "exact_match"
-        threshold_name = "delta_min_pp"
+        expected_fields = {"delta_min_pp"}
     else:
         metric_name = "normalized_nll_per_utf8_byte"
-        threshold_name = "ratio_max"
+        expected_fields = {"ratio_max"}
     if set(metrics) != {metric_name}:
         raise EvidencePackError(
             f"policy metrics must contain exactly metrics.{metric_name}"
@@ -972,16 +1004,6 @@ def _resolved_metric_policy(
     selected = metrics.get(metric_name)
     if not isinstance(selected, Mapping):
         raise EvidencePackError(f"policy metrics.{metric_name} must be an object")
-    expected_fields = {threshold_name}
-    if scorer_binding is not None:
-        expected_fields.update(
-            {
-                "scorer_id",
-                "scorer_version",
-                "descriptor_sha256",
-                "configuration_sha256",
-            }
-        )
     interval_width_field = _interval_width_field(metric, scorer_binding)
     sample_fields = {"minimum_record_count", interval_width_field}
     selected_fields = set(selected)
@@ -993,8 +1015,9 @@ def _resolved_metric_policy(
                 f"{interval_width_field} must be provided together"
             )
         expected_fields.update(sample_fields)
-    if "minimum_side_accuracy" in selected_fields:
-        if metric != "exact_match" or scorer_binding is not None:
+    has_side_accuracy = "minimum_side_accuracy" in selected_fields
+    if has_side_accuracy:
+        if metric_name != "exact_match":
             raise EvidencePackError(
                 f"policy metrics.{metric_name}.minimum_side_accuracy is only "
                 "supported for exact_match"
@@ -1004,17 +1027,15 @@ def _resolved_metric_policy(
         raise EvidencePackError(
             f"policy metrics.{metric_name} must contain exactly the authorized fields"
         )
-    if scorer_binding is not None:
-        expected_pin = {
-            "scorer_id": scorer_binding.scorer_id,
-            "scorer_version": scorer_binding.scorer_version,
-            "descriptor_sha256": scorer_binding.descriptor_sha256,
-            "configuration_sha256": scorer_binding.configuration_sha256,
-        }
-        if any(selected.get(key) != value for key, value in expected_pin.items()):
-            raise EvidencePackError(
-                "policy scorer_extension pin does not match the request binding"
-            )
+    if scorer_binding is not None and (
+        selected.get("scorer_id") != scorer_binding.scorer_id
+        or selected.get("scorer_version") != scorer_binding.scorer_version
+        or selected.get("descriptor_sha256") != scorer_binding.descriptor_sha256
+        or selected.get("configuration_sha256") != scorer_binding.configuration_sha256
+    ):
+        raise EvidencePackError(
+            "policy scorer_extension pin does not match the request binding"
+        )
     if has_sample:
         minimum_record_count = selected.get("minimum_record_count")
         if (
@@ -1030,18 +1051,16 @@ def _resolved_metric_policy(
             selected.get(interval_width_field),
             label=f"policy metrics.{metric_name}.{interval_width_field}",
         )
-        maximum_width = (
-            200.0 if interval_width_field == "maximum_interval_width_pp" else None
-        )
+        percentage_points = interval_width_field == "maximum_interval_width_pp"
         if maximum_interval_width <= 0.0 or (
-            maximum_width is not None and maximum_interval_width > maximum_width
+            percentage_points and maximum_interval_width > 200.0
         ):
-            suffix = " and at most 200" if maximum_width is not None else ""
+            suffix = " and at most 200" if percentage_points else ""
             raise EvidencePackError(
                 f"policy metrics.{metric_name}.{interval_width_field} must be "
                 f"positive{suffix}"
             )
-    if "minimum_side_accuracy" in selected:
+    if has_side_accuracy:
         minimum_side_accuracy = _finite_number(
             selected["minimum_side_accuracy"],
             label=f"policy metrics.{metric_name}.minimum_side_accuracy",
