@@ -144,8 +144,10 @@ Each set must cover exactly its retained directories. Update the reference
 definitions explicitly when changing that inventory. Each replay checks
 external policy, artifact, runtime, schedule, request and signer inputs.
 It generates a fresh verifier key and receipt, checks the signed result
-and requests HTML and Markdown twice. It checks the v2 reporting result
-with `kind: runtime` and requires byte-identical HTML. The summary records
+and requests HTML and Markdown twice. The pack contains a native
+`invarlock/comparison-report-v3`. The CLI returns a separate
+`invarlock/evidence-report-v2` result with `kind: runtime`. The two HTML
+files must be byte-identical. The summary records
 manifest, receipt and HTML digests. A successful replay of a rejection
 preserves the rejection.
 
