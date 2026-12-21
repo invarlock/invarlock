@@ -51,6 +51,23 @@ def _regular_member(name: str, payload: bytes) -> tuple[tarfile.TarInfo, bytes]:
     return member, payload
 
 
+def _change_mtime_on_second_fstat(monkeypatch: pytest.MonkeyPatch) -> None:
+    real_fstat = qualification.os.fstat
+    calls = 0
+
+    def changed(descriptor: int) -> os.stat_result:
+        nonlocal calls
+        calls += 1
+        facts = real_fstat(descriptor)
+        if calls == 2:
+            values = list(facts)
+            values[8] += 1
+            return os.stat_result(values)
+        return facts
+
+    monkeypatch.setattr(qualification.os, "fstat", changed)
+
+
 def test_regular_file_hashing_and_reads_reject_unsafe_inputs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -72,23 +89,12 @@ def test_regular_file_hashing_and_reads_reject_unsafe_inputs(
     with pytest.raises(qualification.QualificationError, match="size limit"):
         qualification._read_regular_bytes(payload, label="input", max_bytes=1)
 
-    real_fstat = qualification.os.fstat
-    calls = 0
+    with monkeypatch.context() as read_patch:
+        _change_mtime_on_second_fstat(read_patch)
+        with pytest.raises(qualification.QualificationError, match="changed"):
+            qualification._read_regular_bytes(payload, label="input")
 
-    def changed(descriptor: int) -> os.stat_result:
-        nonlocal calls
-        calls += 1
-        facts = real_fstat(descriptor)
-        if calls == 2:
-            values = list(facts)
-            values[8] += 1
-            return os.stat_result(values)
-        return facts
-
-    monkeypatch.setattr(qualification.os, "fstat", changed)
-    with pytest.raises(qualification.QualificationError, match="changed"):
-        qualification._read_regular_bytes(payload, label="input")
-    calls = 0
+    _change_mtime_on_second_fstat(monkeypatch)
     with pytest.raises(qualification.QualificationError, match="changed"):
         qualification._sha256_regular_file(
             payload, label="input", stage="configuration"
@@ -183,20 +189,7 @@ def test_file_identity_detects_mutation_during_read(
 ) -> None:
     payload = tmp_path / "candidate"
     payload.write_bytes(b"payload")
-    real_fstat = qualification.os.fstat
-    calls = 0
-
-    def changed(descriptor: int) -> os.stat_result:
-        nonlocal calls
-        calls += 1
-        facts = real_fstat(descriptor)
-        if calls == 2:
-            values = list(facts)
-            values[8] += 1
-            return os.stat_result(values)
-        return facts
-
-    monkeypatch.setattr(qualification.os, "fstat", changed)
+    _change_mtime_on_second_fstat(monkeypatch)
     with pytest.raises(qualification.QualificationError, match="changed while"):
         qualification._file_identity(payload, label="candidate")
 
