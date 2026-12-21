@@ -14,6 +14,7 @@ from invarlock.core.runtime_provider import (
     RuntimeExecutionSettings,
     evaluation_input_parts_sha256,
 )
+from invarlock.runtime_providers import _hf_transformers_scoring as scoring
 from invarlock.runtime_providers import hf_transformers as provider
 from tests._support_prompt import text_parts
 from tests.runtime_providers._hf_transformers_helpers import _save_safetensors
@@ -199,7 +200,7 @@ def test_model_input_authentication_and_tokenizer_shape_fail_closed() -> None:
     )
     object.__setattr__(mismatched, "input_sha256", "0" * 64)
     with pytest.raises(ValueError, match="does not match input_sha256"):
-        provider._hf_model_inputs(
+        scoring._hf_model_inputs(
             record=mismatched,
             tokenizer_call=lambda *_args, **_kwargs: {},
             settings=settings,
@@ -207,7 +208,7 @@ def test_model_input_authentication_and_tokenizer_shape_fail_closed() -> None:
         )
 
     with pytest.raises(RuntimeError, match="did not return input_ids"):
-        provider._hf_model_inputs(
+        scoring._hf_model_inputs(
             record=record,
             tokenizer_call=lambda *_args, **_kwargs: [],
             settings=settings,
@@ -215,7 +216,7 @@ def test_model_input_authentication_and_tokenizer_shape_fail_closed() -> None:
         )
 
     with pytest.raises(RuntimeError, match="returned invalid input_ids"):
-        provider._hf_model_inputs(
+        scoring._hf_model_inputs(
             record=record,
             tokenizer_call=lambda *_args, **_kwargs: {
                 "input_ids": _EncodedIds(ndim=1, shape=(1,))
@@ -225,7 +226,7 @@ def test_model_input_authentication_and_tokenizer_shape_fail_closed() -> None:
         )
 
     with pytest.raises(RuntimeError, match="returned empty input_ids"):
-        provider._hf_model_inputs(
+        scoring._hf_model_inputs(
             record=record,
             tokenizer_call=lambda *_args, **_kwargs: {
                 "input_ids": _EncodedIds(shape=(1, 0))
@@ -239,7 +240,7 @@ def test_model_input_authentication_and_tokenizer_shape_fail_closed() -> None:
         return {"input_ids": _EncodedIds(shape=(1, settings.context_length + 1))}
 
     with pytest.raises(ValueError, match="exceeds the authenticated context"):
-        provider._hf_model_inputs(
+        scoring._hf_model_inputs(
             record=record,
             tokenizer_call=overlong_tokenizer,
             settings=settings,
@@ -250,7 +251,7 @@ def test_model_input_authentication_and_tokenizer_shape_fail_closed() -> None:
 def test_causal_logits_reject_missing_model_output() -> None:
     torch = SimpleNamespace(ones_like=lambda window: window)
     with pytest.raises(RuntimeError, match="invalid causal logits"):
-        provider._hf_causal_logits(
+        scoring._hf_causal_logits(
             lambda **_kwargs: SimpleNamespace(),
             torch,
             _EncodedIds(shape=(1, 1)),
@@ -269,28 +270,28 @@ def test_normalized_nll_rejects_missing_and_malformed_targets() -> None:
         "deadline": math.inf,
     }
     with pytest.raises(ValueError, match="requires expected_output"):
-        provider._hf_normalized_nll(
+        scoring._hf_normalized_nll(
             record=_record(expected_output=None),
             tokenizer_call=lambda *_args, **_kwargs: {},
             **common,
         )
 
     with pytest.raises(RuntimeError, match="did not return target input_ids"):
-        provider._hf_normalized_nll(
+        scoring._hf_normalized_nll(
             record=_record(),
             tokenizer_call=lambda *_args, **_kwargs: [],
             **common,
         )
 
     with pytest.raises(RuntimeError, match="invalid target input_ids"):
-        provider._hf_normalized_nll(
+        scoring._hf_normalized_nll(
             record=_record(),
             tokenizer_call=lambda *_args, **_kwargs: {"input_ids": object()},
             **common,
         )
 
     with pytest.raises(ValueError, match="target exceeds max_output_tokens"):
-        provider._hf_normalized_nll(
+        scoring._hf_normalized_nll(
             record=_record(),
             tokenizer_call=lambda *_args, **_kwargs: {
                 "input_ids": _EncodedIds(shape=(1, 2))
@@ -327,7 +328,7 @@ def test_normalized_nll_scores_rolling_context_without_scalar_token_reads(
 
     with monkeypatch.context() as patch:
         patch.setattr(torch.Tensor, "item", checked_item)
-        logprob, tokens, byte_count = provider._hf_normalized_nll(
+        logprob, tokens, byte_count = scoring._hf_normalized_nll(
             record=_record(expected_output="é"),
             tokenizer_call=lambda *_args, **_kwargs: {
                 "input_ids": torch.tensor([target])
@@ -364,7 +365,7 @@ def test_normalized_nll_rejects_timeout_and_out_of_vocabulary_token() -> None:
         "settings": _settings(),
     }
     with pytest.raises(TimeoutError, match="scoring timed out"):
-        provider._hf_normalized_nll(
+        scoring._hf_normalized_nll(
             model=object(),
             deadline=-1.0,
             **common,
@@ -375,7 +376,7 @@ def test_normalized_nll_rejects_timeout_and_out_of_vocabulary_token() -> None:
         return SimpleNamespace(logits=torch.zeros((1, window.shape[1], 2)))
 
     with pytest.raises(RuntimeError, match="outside the model vocabulary"):
-        provider._hf_normalized_nll(
+        scoring._hf_normalized_nll(
             model=model,
             deadline=math.inf,
             **common,
@@ -550,7 +551,7 @@ def test_hf_model_inputs_reject_structured_non_prompt_text() -> None:
     )
 
     with pytest.raises(ValueError, match="one prompt text input part"):
-        provider._hf_model_inputs(
+        scoring._hf_model_inputs(
             record=record,
             tokenizer_call=lambda *_args, **_kwargs: {},
             settings=_settings(),
@@ -572,9 +573,9 @@ def test_hf_scoring_rejects_invalid_logprob_timeout_and_unknown_metric(
         window = kwargs["input_ids"]
         return SimpleNamespace(logits=torch.zeros((1, window.shape[1], 3)))
 
-    monkeypatch.setattr(provider, "_hf_target_logprob", lambda *_args: math.nan)
+    monkeypatch.setattr(scoring, "_hf_target_logprob", lambda *_args: math.nan)
     with pytest.raises(RuntimeError, match="invalid target logprob"):
-        provider._hf_normalized_nll(
+        scoring._hf_normalized_nll(
             record=_record(),
             tokenizer_call=lambda *_args, **_kwargs: {"input_ids": target_ids},
             decode=decode,
@@ -587,7 +588,7 @@ def test_hf_scoring_rejects_invalid_logprob_timeout_and_unknown_metric(
         )
 
     with pytest.raises(TimeoutError, match="causal scoring timed out"):
-        provider._hf_exact_match_output(
+        scoring._hf_exact_match_output(
             tokenizer=SimpleNamespace(eos_token_id=None),
             decode=lambda *_args, **_kwargs: "",
             model=model,
@@ -598,7 +599,7 @@ def test_hf_scoring_rejects_invalid_logprob_timeout_and_unknown_metric(
         )
 
     with pytest.raises(ValueError, match="unsupported built-in HF metric"):
-        provider._hf_score_record(
+        scoring._hf_score_record(
             record=_record(),
             metric="future_metric",
             tokenizer=object(),
@@ -608,6 +609,21 @@ def test_hf_scoring_rejects_invalid_logprob_timeout_and_unknown_metric(
             torch=torch,
             device="cpu",
             settings=_settings(),
+        )
+
+
+@pytest.mark.parametrize("decoded", [b"not text", "\ud800"])
+def test_exact_match_rejects_invalid_decoded_text(decoded: object) -> None:
+    torch = pytest.importorskip("torch")
+    with pytest.raises(RuntimeError, match="invalid user-visible text"):
+        scoring._hf_exact_match_output(
+            tokenizer=SimpleNamespace(eos_token_id=0),
+            decode=lambda *_args, **_kwargs: decoded,
+            model=lambda **_kwargs: SimpleNamespace(logits=torch.zeros((1, 1, 2))),
+            torch=torch,
+            input_ids=torch.tensor([[1]]),
+            settings=_settings(),
+            deadline=math.inf,
         )
 
 

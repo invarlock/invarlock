@@ -18,6 +18,7 @@ from invarlock.core.runtime_provider import (
     evaluation_input_parts_sha256,
 )
 from invarlock.core.runtime_provider.types import JSONScalar
+from invarlock.runtime_providers import _hf_transformers_scoring as scoring
 from invarlock.runtime_providers import hf_transformers
 from invarlock.runtime_providers.hf_transformers import (
     HFTransformersCausalScorer,
@@ -954,7 +955,7 @@ def test_target_logprob_preserves_small_losses(scores, target):
         ctx.prec = 100
         values = [Decimal(value) for value in logits[0, 0].tolist()]
         expected = -sum((value - values[target]).exp() for value in values).ln()
-    actual = hf_transformers._hf_target_logprob(logits, target, torch)
+    actual = scoring._hf_target_logprob(logits, target, torch)
     assert actual == pytest.approx(float(expected), rel=1e-12, abs=0)
     assert logits[0, 0].tolist() == scores
 
@@ -965,6 +966,6 @@ def test_target_logprob_on_mps():
         pytest.skip("requires Metal")
     logits = torch.tensor([[[10.0, 0.0, -1.0]]], device="mps", dtype=torch.float16)
     expected = -math.log1p(math.exp(-10) + math.exp(-11))
-    assert hf_transformers._hf_target_logprob(logits, 0, torch) == pytest.approx(
+    assert scoring._hf_target_logprob(logits, 0, torch) == pytest.approx(
         expected, rel=1e-12, abs=0
     )
