@@ -48,6 +48,7 @@ from invarlock.core.schedule_preparation import (
 )
 from invarlock.core.scorer_extension import (
     SCORER_REPLAY_OUTPUT_KIND,
+    ScorerExtensionBinding,
     ScorerExtensionError,
     ScorerExtensionRegistry,
     scorer_binding_payload,
@@ -281,20 +282,25 @@ class EvaluationPreflightResult:
 
 
 @dataclass(frozen=True)
+class _PreparedPolicy:
+    payload: bytes
+    digest: str
+    metric: str
+    sample_requirements: dict[str, int | float]
+    judge: dict[str, Any] | None
+
+
+@dataclass(frozen=True)
 class _PreparedEvaluation:
     signing_key: ed25519.Ed25519PrivateKey
     registry: CoreRegistry
     request: EvaluationRequest
     schedule: RuntimeBehavioralSchedule
     canonical_schedule: bytes
-    policy_bytes: bytes
-    policy_digest: str
+    policy: _PreparedPolicy
     artifact_digests: dict[str, str] | None
     evidence_signer_fingerprint: str
-    selected_metric: str
-    sample_requirements: dict[str, int | float]
     observations: tuple[EvidenceObservation, ...]
-    judge: dict[str, Any] | None = None
 
 
 @dataclass
@@ -673,7 +679,7 @@ def _validated_sides(
             task=request.comparison.task,
             metric=request.comparison.collection_metric,
             schedule=prepared.schedule,
-            policy_digest=prepared.policy_digest,
+            policy_digest=prepared.policy.digest,
         )
         return _ValidatedSide(
             evidence, sha256_digest(evidence.artifact_identity), runtime_digest
@@ -708,8 +714,8 @@ def _derive_pairs(
     return derive_paired_records(
         schedule=prepared.schedule,
         metric="exact_match"
-        if prepared.selected_metric == "judge"
-        else prepared.selected_metric,
+        if prepared.policy.metric == "judge"
+        else prepared.policy.metric,
         baseline=baseline.evidence,
         subject=subject.evidence,
         baseline_identity_digest=baseline.artifact_digest,
@@ -903,7 +909,7 @@ def _preflight_policy(
     *,
     metric: str,
     policy_digest: str,
-    scorer_binding=None,
+    scorer_binding: ScorerExtensionBinding | None = None,
 ) -> None:
     """Validate the selected metric policy before either runtime is launched."""
 
@@ -940,6 +946,77 @@ def _preflight_policy(
         paired_records=paired,
         policy=policy,
         policy_digest=policy_digest,
+    )
+
+
+def _prepare_policy(
+    request: EvaluationRequest,
+    schedule: RuntimeBehavioralSchedule,
+    scorer_registry: ScorerExtensionRegistry | None,
+) -> _PreparedPolicy:
+    """Validate one policy snapshot against the schedule and authorized scorers."""
+
+    policy_bytes = _read_request_file(
+        request.root,
+        request.comparison.policy,
+        label="policy input",
+        max_bytes=_MAX_POLICY_BYTES,
+    )
+    policy_payload = _parse_object(policy_bytes, label="policy input")
+    policy_digest = sha256_digest(policy_bytes)
+    scorer_binding = request.comparison.scorer_extension
+    selected_metric = (
+        scorer_binding.scorer_id
+        if scorer_binding is not None
+        else request.comparison.metric
+    )
+    assert selected_metric is not None
+    judge = None
+    sample_requirements: dict[str, int | float] = {}
+    if selected_metric == "judge":
+        from invarlock.judge_measurements.native_workflow import preflight_native_judge
+
+        judge = preflight_native_judge(request, schedule.to_payload(), policy_bytes)
+    else:
+        _preflight_policy(
+            policy_payload,
+            metric=selected_metric,
+            policy_digest=policy_digest,
+            scorer_binding=scorer_binding,
+        )
+        sample_requirements = policy_sample_requirements(
+            policy_payload,
+            metric=selected_metric,
+            scorer_binding=scorer_binding,
+        )
+    minimum_record_count = sample_requirements.get("minimum_record_count")
+    if (
+        isinstance(minimum_record_count, int)
+        and len(schedule.records) < minimum_record_count
+    ):
+        raise EvaluationTransactionError(
+            f"schedule has {len(schedule.records)} records but policy requires at "
+            f"least {minimum_record_count}"
+        )
+    if scorer_binding is not None:
+        if scorer_registry is None:
+            raise EvaluationTransactionError(
+                "request requires an explicitly authorized scorer registry"
+            )
+        try:
+            available_scorers = scorer_registry.list_scorers()
+        except ScorerExtensionError as exc:
+            raise EvaluationTransactionError(str(exc)) from exc
+        if scorer_binding.scorer_id not in available_scorers:
+            raise EvaluationTransactionError(
+                "required scorer extension is not installed or enabled"
+            )
+    return _PreparedPolicy(
+        payload=policy_bytes,
+        digest=policy_digest,
+        metric=selected_metric,
+        sample_requirements=sample_requirements,
+        judge=judge,
     )
 
 
@@ -1046,60 +1123,7 @@ def _prepare_evaluation_inputs(
         )
         canonical_schedule = schedule_bytes(schedule)
 
-    policy_bytes = _read_request_file(
-        request.root,
-        request.comparison.policy,
-        label="policy input",
-        max_bytes=_MAX_POLICY_BYTES,
-    )
-    policy_payload = _parse_object(policy_bytes, label="policy input")
-    policy_digest = sha256_digest(policy_bytes)
-    selected_metric = (
-        request.comparison.scorer_extension.scorer_id
-        if request.comparison.scorer_extension is not None
-        else request.comparison.metric
-    )
-    assert selected_metric is not None
-    judge = None
-    sample_requirements: dict[str, int | float] = {}
-    if selected_metric == "judge":
-        from invarlock.judge_measurements.native_workflow import preflight_native_judge
-
-        judge = preflight_native_judge(request, schedule.to_payload(), policy_bytes)
-    else:
-        _preflight_policy(
-            policy_payload,
-            metric=selected_metric,
-            policy_digest=policy_digest,
-            scorer_binding=request.comparison.scorer_extension,
-        )
-        sample_requirements = policy_sample_requirements(
-            policy_payload,
-            metric=selected_metric,
-            scorer_binding=request.comparison.scorer_extension,
-        )
-    minimum_record_count = sample_requirements.get("minimum_record_count")
-    if (
-        isinstance(minimum_record_count, int)
-        and len(schedule.records) < minimum_record_count
-    ):
-        raise EvaluationTransactionError(
-            f"schedule has {len(schedule.records)} records but policy requires at "
-            f"least {minimum_record_count}"
-        )
-    if request.comparison.scorer_extension is not None:
-        if scorer_registry is None:
-            raise EvaluationTransactionError(
-                "request requires an explicitly authorized scorer registry"
-            )
-        try:
-            available_scorers = scorer_registry.list_scorers()
-        except ScorerExtensionError as exc:
-            raise EvaluationTransactionError(str(exc)) from exc
-        if request.comparison.scorer_extension.scorer_id not in available_scorers:
-            raise EvaluationTransactionError(
-                "required scorer extension is not installed or enabled"
-            )
+    policy = _prepare_policy(request, schedule, scorer_registry)
     if authenticate_artifacts and request.execution.mode == "run":
         artifact_digests = {}
         for side_name, side in (
@@ -1134,14 +1158,10 @@ def _prepare_evaluation_inputs(
         request=request,
         schedule=schedule,
         canonical_schedule=canonical_schedule,
-        policy_bytes=policy_bytes,
-        policy_digest=policy_digest,
+        policy=policy,
         artifact_digests=artifact_digests,
         evidence_signer_fingerprint=public_key_fingerprint(signing_key.public_key()),
-        selected_metric=selected_metric,
-        sample_requirements=sample_requirements,
         observations=observations,
-        judge=judge,
     )
 
 
@@ -1295,13 +1315,12 @@ def _preflight_runtime(
 
 
 def _sample_qualification(prepared: _PreparedEvaluation) -> dict[str, object] | None:
-    if not prepared.sample_requirements:
+    requirements = prepared.policy.sample_requirements
+    if not requirements:
         return None
-    minimum = prepared.sample_requirements["minimum_record_count"]
+    minimum = requirements["minimum_record_count"]
     width_field = next(
-        field
-        for field in prepared.sample_requirements
-        if field != "minimum_record_count"
+        field for field in requirements if field != "minimum_record_count"
     )
     return {
         "record_count": {
@@ -1310,7 +1329,7 @@ def _sample_qualification(prepared: _PreparedEvaluation) -> dict[str, object] | 
             "status": "pass",
         },
         "interval_width": {
-            "maximum": prepared.sample_requirements[width_field],
+            "maximum": requirements[width_field],
             "unit": (
                 "ratio" if width_field.endswith("_ratio") else "percentage_points"
             ),
@@ -1439,9 +1458,9 @@ def preflight_evaluation_request(
             except ScorerExtensionError as exc:
                 raise EvaluationTransactionError(str(exc)) from exc
             checks.append("scorer_binding")
-        if prepared.sample_requirements:
+        if prepared.policy.sample_requirements:
             checks.append("sample_record_count")
-        if prepared.judge is not None:
+        if prepared.policy.judge is not None:
             checks.append("judge_measurements")
         normalized_runtime_digests: dict[str, str] | None = None
         artifact_digests = prepared.artifact_digests
@@ -1459,7 +1478,7 @@ def preflight_evaluation_request(
                 "subject": subject.artifact_digest,
             }
             records = _read_imported_pairs(request)
-            if prepared.selected_metric == "judge":
+            if prepared.policy.metric == "judge":
                 normalized_runtime_digests = {
                     "baseline": baseline.runtime_digest,
                     "subject": subject.runtime_digest,
@@ -1478,7 +1497,7 @@ def preflight_evaluation_request(
             execution_mode=request.execution.mode,
             output=request.output.evidence.relative_to(request.root).as_posix(),
             schedule_digest=f"sha256:{prepared.schedule.schedule_sha256}",
-            policy_digest=prepared.policy_digest,
+            policy_digest=prepared.policy.digest,
             artifact_digests=artifact_digests,
             evidence_signer_fingerprint=prepared.evidence_signer_fingerprint,
             request_digest=sha256_digest(canonical_json_bytes(normalized_request)),
@@ -1490,7 +1509,7 @@ def preflight_evaluation_request(
             checks=tuple(checks),
             runtime_image_digests=normalized_runtime_digests,
             sample_qualification=_sample_qualification(prepared),
-            judge=prepared.judge,
+            judge=prepared.policy.judge,
         )
     except CapturedEvaluationError as exc:
         error = EvaluationPreflightError(str(exc))
@@ -1615,9 +1634,9 @@ def evaluate_request_file(
         request = prepared.request
         schedule = prepared.schedule
         canonical_schedule = prepared.canonical_schedule
-        policy_bytes = prepared.policy_bytes
-        policy_digest = prepared.policy_digest
-        selected_metric = prepared.selected_metric
+        policy_bytes = prepared.policy.payload
+        policy_digest = prepared.policy.digest
+        selected_metric = prepared.policy.metric
         observations = prepared.observations
         execution_resolver = resource_resolver
         preflight_resolver = resource_resolver
