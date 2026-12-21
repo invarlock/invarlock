@@ -253,6 +253,54 @@ def _interval(
     }
 
 
+def _record_score(row: dict[str, Any], metric: dict[str, Any]) -> float:
+    try:
+        if metric["kind"] == "recorded":
+            value = float(row["scores"][metric["score_key"]])
+        elif metric["kind"] == LIKELIHOOD_METRIC:
+            value = likelihood_value(row)
+        else:
+            value = score(
+                metric["kind"], row["expected"], row["output"], metric["configuration"]
+            )
+    except (MetricError, ValueError, OverflowError) as exc:
+        raise EvaluationRecordsError(
+            f"metric {metric['name']}, record {row['id']}: {exc}"
+        ) from exc
+    if not math.isfinite(value):
+        raise EvaluationRecordsError("record score must be finite")
+    return value
+
+
+def _metric_decision(
+    metric: dict[str, Any], subject_mean: float, interval: dict[str, Any]
+) -> tuple[str, list[str]]:
+    likelihood = metric["kind"] == LIKELIHOOD_METRIC
+    reasons = []
+    if (
+        metric["direction"] == "higher"
+        and interval["lower"] < -metric["maximum_regression"]
+    ):
+        reasons.append("lower interval bound exceeds allowed regression")
+    if metric["direction"] == "lower" and interval["upper"] > (
+        metric["ratio_max"] if likelihood else metric["maximum_regression"]
+    ):
+        reasons.append(
+            "upper ratio interval bound exceeds ratio_max"
+            if likelihood
+            else "upper interval bound exceeds allowed regression"
+        )
+    if subject_mean < metric.get(
+        "subject_minimum", -math.inf
+    ) or subject_mean > metric.get("subject_maximum", math.inf):
+        reasons.append("subject mean fails absolute bounds")
+    if reasons:
+        return "regression", reasons
+    if interval["upper"] - interval["lower"] > metric["maximum_interval_width"]:
+        return "insufficient_evidence", ["interval is too wide"]
+    return "pass", []
+
+
 def _metric_result(
     baseline: dict[str, Any],
     candidate: dict[str, Any],
@@ -267,33 +315,15 @@ def _metric_result(
         validate_likelihood_bindings(pairs, metric)
     if recorded:
         validate_recorded_provenance(metric, baseline, candidate)
-    values: list[list[float]] = [[], []]
+    left_values: list[float] = []
+    right_values: list[float] = []
     missing = []
     for left, right in pairs:
         if missing_pair(left, right, metric):
             missing.append(left["id"])
             continue
-        for side, row in enumerate((left, right)):
-            try:
-                value = (
-                    float(row["scores"][metric["score_key"]])
-                    if recorded
-                    else likelihood_value(row)
-                    if likelihood
-                    else score(
-                        metric["kind"],
-                        row["expected"],
-                        row["output"],
-                        metric["configuration"],
-                    )
-                )
-            except (MetricError, ValueError, OverflowError) as exc:
-                raise EvaluationRecordsError(
-                    f"metric {metric['name']}, record {row['id']}: {exc}"
-                ) from exc
-            if not math.isfinite(value):
-                raise EvaluationRecordsError("record score must be finite")
-            values[side].append(value)
+        left_values.append(_record_score(left, metric))
+        right_values.append(_record_score(right, metric))
     result: dict[str, Any] = {
         "name": metric["name"],
         "slice": slice_name,
@@ -322,7 +352,6 @@ def _metric_result(
             else "minimum record count not met"
         ]
         return result
-    left_values, right_values = values
     try:
         b = math.fsum(left_values) / len(left_values)
         c = math.fsum(right_values) / len(right_values)
@@ -347,30 +376,7 @@ def _metric_result(
     ):
         raise EvaluationRecordsError("metric arithmetic exceeded finite numeric range")
     result.update(baseline_mean=b, subject_mean=c, delta=c - b, interval=interval)
-    reasons = []
-    if (
-        metric["direction"] == "higher"
-        and interval["lower"] < -metric["maximum_regression"]
-    ):
-        reasons.append("lower interval bound exceeds allowed regression")
-    if metric["direction"] == "lower" and interval["upper"] > (
-        metric["ratio_max"] if likelihood else metric["maximum_regression"]
-    ):
-        reasons.append(
-            "upper ratio interval bound exceeds ratio_max"
-            if likelihood
-            else "upper interval bound exceeds allowed regression"
-        )
-    if c < metric.get("subject_minimum", -math.inf) or c > metric.get(
-        "subject_maximum", math.inf
-    ):
-        reasons.append("subject mean fails absolute bounds")
-    if reasons:
-        result.update(decision="regression", reasons=reasons)
-    elif interval["upper"] - interval["lower"] > metric["maximum_interval_width"]:
-        result["reasons"] = ["interval is too wide"]
-    else:
-        result["decision"] = "pass"
+    result["decision"], result["reasons"] = _metric_decision(metric, c, interval)
     return result
 
 
