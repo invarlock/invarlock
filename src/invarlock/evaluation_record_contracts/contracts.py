@@ -34,85 +34,66 @@ class EvaluationRecordsError(ValueError):
     """Expected record validation, capacity, adapter, or safe I/O failure."""
 
 
-def _container_budget(
-    item: Any, remaining: int, ancestors: set[int]
-) -> tuple[int, int | None]:
-    """Return a negative budget on rejection and an ID only for pending children."""
-    kind = type(item)
-    if kind not in (dict, list):
-        return -1, None
-    count = len(item)
-    remaining -= 2 + count
-    # Every child needs at least one byte, even before dictionary keys.
-    if remaining < count:
-        return -1, None
-    if not count:
-        return remaining, None
-    identity = id(item)
-    if identity in ancestors:
-        return -1, None
-    if kind is list and count >= 16 and all(map(is_, map(type, item), repeat(int))):
-        # Token ID arrays have a common upper bound. Charge each position
-        # at the widest possible signed width.
-        if remaining < 2 * count:
-            return -1, None
-        bits = max(min(item).bit_length(), max(item).bit_length())
-        return remaining - count * ((bits * 30103) // 100000 + 2), None
-    return remaining, identity
+def _integer_vector_budget(items: list[Any], remaining: int) -> int | None:
+    """Bound a token ID array using the widest possible signed integer."""
+    if len(items) < 16 or not all(map(is_, map(type, items), repeat(int))):
+        return None
+    if remaining < 2 * len(items):
+        return -1
+    bits: int = max(min(items).bit_length(), max(items).bit_length())
+    return remaining - len(items) * ((bits * 30103) // 100000 + 2)
 
 
 def _fits_canonical_buffer(value: Any, remaining: int) -> bool:
     """Conservatively size a plain JSON subtree, stopping at the buffer bound."""
-    # A record can start directly on its entries. Count each key with its value.
-    ancestors: set[int] = set()
-    stack: list[tuple[Iterator[tuple[Any, Any]], bool, int]] = []
-    entries: Iterator[tuple[Any, Any]]
-    keyed = type(value) is dict
-    if keyed:
-        remaining -= 2 + len(value)
-        if remaining < len(value):
-            return False
-        ancestors.add(id(value))
-        entries = iter(value.items())
-    else:
-        entries = iter(((None, value),))
+    # Each active container owns the iterator to resume after its children.
+    # Popping the most recent entry also clears its cycle guard.
+    parents: dict[int, tuple[Iterator[tuple[Any, Any]], bool]] = {}
+    entries: Iterator[tuple[Any, Any]] = iter(((None, value),))
+    keyed = False
     while True:
         for key, item in entries:
             if keyed:
                 if type(key) is not str:
                     return False
                 remaining -= 6 * len(key) + 3
-                if remaining < 0:
-                    return False
             kind = type(item)
             if kind is str:
                 # Control characters require six bytes; other Unicode uses at most
                 # four UTF-8 bytes. Quotes add two bytes.
                 remaining -= 6 * len(item) + 2
             elif item is None or kind is bool:
-                # Only false needs five bytes. Both true and null need four.
                 remaining -= 5 if item is False else 4
             elif kind is int:
                 # 30103 / 100000 is an upper bound on log10(2).
                 remaining -= (item.bit_length() * 30103) // 100000 + 1 + (item < 0)
             elif kind is float and math.isfinite(item):
                 remaining -= 32
-            else:
-                remaining, identity = _container_budget(item, remaining, ancestors)
-                if identity is not None:
-                    # Resume this iterator after the child is exhausted.
-                    ancestors.add(identity)
-                    stack.append((entries, keyed, identity))
+            elif kind is dict or kind is list:
+                count = len(item)
+                remaining -= 2 + count
+                identity = id(item)
+                # Even before keys, each child needs at least one byte.
+                if remaining < count or identity in parents:
+                    return False
+                if (
+                    kind is list
+                    and (budget := _integer_vector_budget(item, remaining)) is not None
+                ):
+                    remaining = budget
+                elif count:
+                    parents[identity] = entries, keyed
                     keyed = kind is dict
                     entries = iter(item.items()) if keyed else enumerate(item)
                     break
+            else:
+                return False
             if remaining < 0:
                 return False
         else:
-            if not stack:
+            if not parents:
                 return True
-            entries, keyed, identity = stack.pop()
-            ancestors.remove(identity)
+            _, (entries, keyed) = parents.popitem()
 
 
 def _container_parts(
