@@ -25,6 +25,24 @@ _IO_CHUNK_BYTES = 64 * 1024
 _TOKENIZER_CONTRACT_FORMAT = "invarlock/tensorrt-llm-tokenizer-contract-v1"
 
 
+def _validate_json_budget(value: object, *, label: str, depth: int = 0) -> int:
+    if depth > _MAX_JSON_DEPTH:
+        raise TensorRTLLMExecutionError(f"{label} exceeds the maximum nesting depth")
+    if isinstance(value, dict):
+        count = len(value)
+        for child in value.values():
+            count += _validate_json_budget(child, label=label, depth=depth + 1)
+    elif isinstance(value, list):
+        count = len(value)
+        for child in value:
+            count += _validate_json_budget(child, label=label, depth=depth + 1)
+    else:
+        count = 1
+    if count > _MAX_JSON_ITEMS:
+        raise TensorRTLLMExecutionError(f"{label} exceeds the maximum item count")
+    return count
+
+
 def _strict_json_object(payload: bytes, *, label: str) -> dict[str, object]:
     try:
         text = payload.decode("utf-8", errors="strict")
@@ -52,25 +70,6 @@ def _strict_json_object(payload: bytes, *, label: str) -> dict[str, object]:
             )
         return parsed
 
-    def validate_budget(value: object, *, depth: int = 0) -> int:
-        if depth > _MAX_JSON_DEPTH:
-            raise TensorRTLLMExecutionError(
-                f"{label} exceeds the maximum nesting depth"
-            )
-        if isinstance(value, dict):
-            count = len(value)
-            for child in value.values():
-                count += validate_budget(child, depth=depth + 1)
-        elif isinstance(value, list):
-            count = len(value)
-            for child in value:
-                count += validate_budget(child, depth=depth + 1)
-        else:
-            count = 1
-        if count > _MAX_JSON_ITEMS:
-            raise TensorRTLLMExecutionError(f"{label} exceeds the maximum item count")
-        return count
-
     try:
         value = json.loads(
             text,
@@ -84,7 +83,7 @@ def _strict_json_object(payload: bytes, *, label: str) -> dict[str, object]:
         raise TensorRTLLMExecutionError(f"{label} is not strict JSON") from exc
     if not isinstance(value, dict):
         raise TensorRTLLMExecutionError(f"{label} must be a JSON object")
-    validate_budget(value)
+    _validate_json_budget(value, label=label)
     return value
 
 
