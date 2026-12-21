@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import gzip
+import hashlib
 import json
-import threading
 import time
 from copy import deepcopy
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -54,120 +52,14 @@ from invarlock.judge_measurements.openai_compatible_contract import (
     response_facts,
 )
 from invarlock.security import temporarily_allow_network
-from tests.judge_measurements._support_workflow import (
-    configuration,
-    stage,
+from tests.judge_measurements._support_openai_compatible import (
+    _collect,
+    _inputs,
+    _install_transport,
+    _success_payload,
+    loopback_endpoint,
 )
-
-
-def _inputs(tmp_path: Path) -> tuple[dict[str, Any], ...]:
-    request = stage(tmp_path, "v3")
-    return tuple(
-        json.loads(request.inputs[name].read_bytes())
-        for name in ("plan", "collection", "baseline_run", "subject_run")
-    )
-
-
-def _success_payload(**updates: Any) -> bytes:
-    value = {
-        "id": "response-1",
-        "model": "test/judge",
-        "system_fingerprint": "fp-1",
-        "choices": [
-            {
-                "index": 0,
-                "message": {
-                    "role": "assistant",
-                    "content": '{"rating":"correct"}',
-                },
-                "finish_reason": "stop",
-            }
-        ],
-        "usage": {"prompt_tokens": 20, "completion_tokens": 4},
-    }
-    value.update(updates)
-    return canonical_payload(value)
-
-
-def _install_transport(
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    status: int = 200,
-    body: bytes | None = None,
-    headers: dict[str, str] | None = None,
-    error: BaseException | None = None,
-) -> list[bytes]:
-    from invarlock.judge_measurements import openai_compatible
-
-    calls: list[bytes] = []
-    payload = _success_payload() if body is None else body
-    response_headers = {"content-type": "application/json", **(headers or {})}
-
-    class Stream:
-        async def __aenter__(self):
-            if error is not None:
-                raise error
-
-            async def chunks(chunk_size: int):
-                assert chunk_size == 64 * 1024
-                served = payload
-                try:
-                    decoded = json.loads(payload)
-                except (UnicodeError, ValueError):
-                    pass
-                else:
-                    if decoded.get("id") == "response-1":
-                        decoded["id"] = f"response-{len(calls)}"
-                        served = canonical_payload(decoded)
-                yield served
-
-            return SimpleNamespace(
-                status_code=status,
-                headers=response_headers,
-                aiter_raw=chunks,
-            )
-
-        async def __aexit__(self, *_: object) -> bool:
-            return False
-
-    class Client:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *_: object) -> bool:
-            return False
-
-        def stream(self, method: str, path: str, *, content: bytes):
-            assert (method, path) == ("POST", "chat/completions")
-            calls.append(content)
-            return Stream()
-
-    def client(config: dict[str, Any], request_headers: dict[str, str]):
-        assert request_headers["accept-encoding"] == "identity"
-        return Client()
-
-    monkeypatch.setattr(openai_compatible, "_client", client)
-    monkeypatch.setenv("INVARLOCK_ALLOW_JUDGE_NETWORK", "1")
-    return calls
-
-
-def _collect(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    **transport: Any,
-) -> tuple[dict[str, Any], tuple[dict[str, Any], ...], list[bytes]]:
-    plan, collection, baseline, subject = _inputs(tmp_path)
-    calls = _install_transport(monkeypatch, **transport)
-    result = collect_openai_compatible(
-        plan,
-        configuration=collection,
-        baseline_run=baseline,
-        subject_run=subject,
-        options=OpenAICompatibleJudgeOptions(
-            checkpoint_directory=tmp_path / "checkpoint"
-        ),
-    )
-    return result, (plan, collection, baseline, subject), calls
+from tests.judge_measurements._support_workflow import configuration
 
 
 @pytest.mark.parametrize(
@@ -378,7 +270,6 @@ def test_http_blob_decoder_rejects_hostile_shapes(blob):
 
 def test_http_blob_decoder_accepts_exact_base64():
     import base64
-    import hashlib
 
     payload = b"\xff"
     assert (
@@ -794,7 +685,7 @@ def _rehash_source(
     retained.update(
         content=payload.decode("utf-8"),
         byte_size=len(payload),
-        sha256=__import__("hashlib").sha256(payload).hexdigest(),
+        sha256=hashlib.sha256(payload).hexdigest(),
     )
 
 
@@ -803,8 +694,15 @@ def _response_blob(payload: bytes) -> dict[str, Any]:
         "media_type": "application/json",
         "encoding": "utf-8",
         "text": payload.decode(),
-        "sha256": __import__("hashlib").sha256(payload).hexdigest(),
+        "sha256": hashlib.sha256(payload).hexdigest(),
     }
+
+
+def _assert_http_replay_error(source, plan, expected, **changes):
+    changed = deepcopy(source)
+    changed["http"].update(changes)
+    errors = _openai_compatible_source_errors(changed, plan)
+    assert any(expected in error for error in errors), (expected, errors)
 
 
 def test_pure_replay_rejects_closed_endpoint_source_failure_shapes(
@@ -864,64 +762,44 @@ def test_pure_replay_rejects_closed_endpoint_source_failure_shapes(
         in _openai_compatible_source_errors(non_object_request, plan)[0]
     )
 
-    noncanonical_wire = deepcopy(success)
-    noncanonical_wire["http"]["request"] = {"nonfinite": float("nan")}
-    assert any(
-        "wire request differs" in error
-        for error in _openai_compatible_source_errors(noncanonical_wire, plan)
+    _assert_http_replay_error(
+        success, plan, "wire request differs", request={"nonfinite": float("nan")}
     )
-
-    invalid_headers = deepcopy(success)
-    invalid_headers["http"]["response_headers"] = []
-    assert any(
-        "response headers are invalid" in error
-        for error in _openai_compatible_source_errors(invalid_headers, plan)
+    _assert_http_replay_error(
+        success, plan, "response headers are invalid", response_headers=[]
     )
-
-    invalid_status = deepcopy(success)
-    invalid_status["http"]["response_status"] = None
-    assert any(
-        "HTTP status is invalid" in error
-        for error in _openai_compatible_source_errors(invalid_status, plan)
+    _assert_http_replay_error(
+        success, plan, "HTTP status is invalid", response_status=None
     )
-
-    oversized = deepcopy(success)
-    oversized["http"]["response_body"] = _response_blob(b"x" * (2 * 1024 * 1024 + 1))
-    assert any(
-        "exceeds its byte limit" in error
-        for error in _openai_compatible_source_errors(oversized, plan)
+    _assert_http_replay_error(
+        success,
+        plan,
+        "exceeds its byte limit",
+        response_body=_response_blob(b"x" * (2 * 1024 * 1024 + 1)),
     )
-
-    credential_body = deepcopy(success)
-    credential_body["http"]["response_body"] = _response_blob(
-        b'{"authorization":"secret"}'
+    _assert_http_replay_error(
+        success,
+        plan,
+        "contains credential material",
+        response_body=_response_blob(b'{"authorization":"secret"}'),
     )
-    assert any(
-        "contains credential material" in error
-        for error in _openai_compatible_source_errors(credential_body, plan)
+    _assert_http_replay_error(
+        success, plan, "success response is incomplete", response_body=None
     )
-
-    incomplete_success = deepcopy(success)
-    incomplete_success["http"]["response_body"] = None
-    assert any(
-        "success response is incomplete" in error
-        for error in _openai_compatible_source_errors(incomplete_success, plan)
+    _assert_http_replay_error(
+        success,
+        plan,
+        "success response is invalid",
+        response_body=_response_blob(b"{}"),
     )
-
-    invalid_success = deepcopy(success)
-    invalid_success["http"]["response_body"] = _response_blob(b"{}")
-    assert any(
-        "success response is invalid" in error
-        for error in _openai_compatible_source_errors(invalid_success, plan)
+    over_budget = _success_payload(
+        usage={"prompt_tokens": 20, "completion_tokens": 129}
     )
-
-    over_budget_success = deepcopy(success)
-    over_budget_success["http"]["response_body"] = _response_blob(
-        _success_payload(usage={"prompt_tokens": 20, "completion_tokens": 129})
-    )
-    assert any(
-        "success response is invalid" in error
-        for error in _openai_compatible_source_errors(over_budget_success, plan)
+    _assert_http_replay_error(
+        success,
+        plan,
+        "success response is invalid",
+        response_body=_response_blob(over_budget),
     )
 
     failure_root = tmp_path / "failure"
@@ -931,27 +809,22 @@ def test_pure_replay_rejects_closed_endpoint_source_failure_shapes(
     )
     failure = json.loads(failed_measurements["sources"][0]["content"])
 
-    invalid_http_error = deepcopy(failure)
-    invalid_http_error["http"]["response_status"] = 200
-    assert any(
-        "HTTP error outcome is invalid" in error
-        for error in _openai_compatible_source_errors(invalid_http_error, plan)
+    _assert_http_replay_error(
+        failure, plan, "HTTP error outcome is invalid", response_status=200
     )
-
-    unsafe_body = deepcopy(failure)
-    unsafe_body["http"]["outcome"] = "response_too_large"
-    assert any(
-        "unsafe failure retained a response body" in error
-        for error in _openai_compatible_source_errors(unsafe_body, plan)
+    _assert_http_replay_error(
+        failure,
+        plan,
+        "unsafe failure retained a response body",
+        outcome="response_too_large",
     )
-
-    unsafe_headers = deepcopy(failure)
-    unsafe_headers["http"].update(
-        outcome="transport_error", response_status=None, response_body=None
-    )
-    assert any(
-        "unsafe failure retained response headers" in error
-        for error in _openai_compatible_source_errors(unsafe_headers, plan)
+    _assert_http_replay_error(
+        failure,
+        plan,
+        "unsafe failure retained response headers",
+        outcome="transport_error",
+        response_status=None,
+        response_body=None,
     )
 
     invalid_failure = deepcopy(failure)
@@ -1033,8 +906,6 @@ def test_replay_rejects_forged_sources_after_hash_recomputation(
 def test_replay_rejects_repeated_non_null_compatible_response_ids(
     tmp_path, monkeypatch
 ):
-    import hashlib
-
     measurements, artifacts, _ = _collect(tmp_path, monkeypatch)
     plan, _, baseline, subject = artifacts
     forged = deepcopy(measurements)
@@ -1143,6 +1014,20 @@ def test_checkpoint_rejects_non_object_attempt_before_pending_request(
     assert not calls
 
 
+def _expected_trial_identity(trial):
+    return {
+        name: trial[name]
+        for name in (
+            "trial_id",
+            "case_id",
+            "side",
+            "repetition",
+            "answer_sha256",
+            "plan_sha256",
+        )
+    }
+
+
 @pytest.mark.parametrize(
     "fault", ["source_error", "configuration", "trials", "slot", "mapping"]
 )
@@ -1155,17 +1040,7 @@ def test_cached_source_validation_rejects_each_substitution(
     plan, collection, *_ = artifacts
     source = json.loads(measurements["sources"][0]["content"])
     trial = source["trials"][0]
-    expected = {
-        name: trial[name]
-        for name in (
-            "trial_id",
-            "case_id",
-            "side",
-            "repetition",
-            "answer_sha256",
-            "plan_sha256",
-        )
-    }
+    expected = _expected_trial_identity(trial)
     request = trial["attempts"][0]["request"]["text"].encode()
     pending = [(expected, request, source["http"]["request"])] * 4
     if fault == "source_error":
@@ -1236,17 +1111,7 @@ def test_cached_sources_reject_repeated_non_null_response_ids(tmp_path, monkeypa
                 }
             ],
         }
-        expected = {
-            name: trial[name]
-            for name in (
-                "trial_id",
-                "case_id",
-                "side",
-                "repetition",
-                "answer_sha256",
-                "plan_sha256",
-            )
-        }
+        expected = _expected_trial_identity(trial)
         pending.append((expected, b"{}", {}))
         sources.append({"collection": collection, "trials": [trial]})
     with pytest.raises(
@@ -1551,40 +1416,6 @@ def test_whole_call_deadline_includes_stream_cleanup(monkeypatch, mode):
         )
 
 
-class _LoopbackHandler(BaseHTTPRequestHandler):
-    mode = "valid"
-    release_response: threading.Event
-
-    def log_message(self, *_: object) -> None:
-        return None
-
-    def do_POST(self) -> None:  # noqa: N802 - stdlib callback name
-        if self.mode == "redirect":
-            self.send_response(307)
-            self.send_header("Location", "/v1/elsewhere")
-            self.end_headers()
-            return
-        if self.mode == "hang":
-            self.send_response(200)
-            self.end_headers()
-            self.wfile.flush()
-            # Keep the body pending until the client finishes. Closing on a
-            # timer can race a delayed event loop and produce a read error.
-            self.release_response.wait(timeout=5)
-            return
-        body = _success_payload()
-        if self.mode == "compressed":
-            body = gzip.compress(body)
-            self.send_response(200)
-            self.send_header("Content-Encoding", "gzip")
-        else:
-            self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-
 @pytest.mark.parametrize(
     ("mode", "timeout", "outcome"),
     [
@@ -1595,45 +1426,21 @@ class _LoopbackHandler(BaseHTTPRequestHandler):
     ],
 )
 def test_real_httpx_loopback_transport_boundaries(mode, timeout, outcome):
-    class Handler(_LoopbackHandler):
-        release_response = threading.Event()
-
-    Handler.mode = mode
-    try:
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    except PermissionError:
-        pytest.skip("the current sandbox forbids loopback socket binding")
-    thread = threading.Thread(
-        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
-    )
-    thread.start()
-    config = configuration()
-    config["base_url"] = f"http://127.0.0.1:{server.server_port}/v1/"
     headers = {"accept-encoding": "identity", "content-type": "application/json"}
-    try:
-        with temporarily_allow_network():
-            if outcome == "timeout":
-                with pytest.raises(TimeoutError):
-                    asyncio.run(
-                        _exchange_once(
-                            _client(config, headers),
-                            body=b"{}",
-                            credential=None,
-                            timeout_seconds=timeout,
-                        )
-                    )
-            else:
-                result = asyncio.run(
-                    _exchange_once(
-                        _client(config, headers),
-                        body=b"{}",
-                        credential=None,
-                        timeout_seconds=timeout,
-                    )
-                )
-                assert result["outcome"] == outcome
-    finally:
-        Handler.release_response.set()
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=1)
+
+    def exchange(config):
+        return asyncio.run(
+            _exchange_once(
+                _client(config, headers),
+                body=b"{}",
+                credential=None,
+                timeout_seconds=timeout,
+            )
+        )
+
+    with loopback_endpoint(mode) as config, temporarily_allow_network():
+        if outcome == "timeout":
+            with pytest.raises(TimeoutError):
+                exchange(config)
+        else:
+            assert exchange(config)["outcome"] == outcome

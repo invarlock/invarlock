@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import io
 import subprocess
 import sys
@@ -8,334 +7,48 @@ import tarfile
 from pathlib import Path
 
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519
 
 import examples.integrations.evaluator_transaction.worker as oci
-import examples.integrations.trust_material as trust_material
-from examples.integrations.evaluator_transaction.build_attestation import (
-    EvaluatorBuildAttestationError,
-    load_evaluator_build_attestation,
-    make_evaluator_build_attestation,
-    sign_evaluator_build_attestation,
-    validate_evaluator_build_attestation,
-    verify_evaluator_build_attestation,
-    write_evaluator_build_attestation,
-)
-from examples.integrations.trust_material import (
-    create_trust_material,
-    load_external_key,
-    read_external_file,
-    validate_new_trust_root,
-)
-from invarlock.evidence_pack_contract import canonical_json_bytes
 
 IMAGE = "sha256:" + "a" * 64
-BASE = "sha256:" + "b" * 64
-COMMIT = "c" * 40
-SOURCE = "sha256:" + "d" * 64
-LOCK = "sha256:" + "e" * 64
 ENTRYPOINT = ("python", "/opt/evaluator.py", "worker")
 
 
-def _attestation(**overrides: object) -> dict[str, object]:
-    values: dict[str, object] = {
-        "evaluator": "inspect-ai",
-        "evaluator_version": "0.3.263",
-        "runtime_image_id": IMAGE,
-        "base_image_id": BASE,
-        "source_commit": COMMIT,
-        "source_bundle_sha256": SOURCE,
-        "lock_sha256": LOCK,
-        "entrypoint": list(ENTRYPOINT),
-        "base_layers": [BASE],
-        "image_layers": [BASE, "sha256:" + "f" * 64],
-        "config": {"Entrypoint": list(ENTRYPOINT), "Labels": {}},
+def _worker_inputs(tmp_path: Path) -> dict:
+    """Run starts without an output directory or a container control file."""
+    model = tmp_path / "model"
+    model.mkdir()
+    dataset = tmp_path / "records.jsonl"
+    dataset.write_text("{}\n", encoding="utf-8")
+    return {
+        "image": IMAGE,
+        "entrypoint": ENTRYPOINT,
+        "worker_arguments": ("--output", "/outputs/result"),
+        "model_source": model,
+        "dataset_source": dataset,
+        "output": tmp_path / "transaction" / "result",
     }
-    values.update(overrides)
-    config = values.pop("config")
-    return make_evaluator_build_attestation(
-        **values,  # type: ignore[arg-type]
-        config=config,  # type: ignore[arg-type]
-    )
 
 
-def test_build_attestation_is_canonical_and_bounded(tmp_path: Path) -> None:
-    path = tmp_path / "build-attestation.json"
-    payload = _attestation()
-    signed = sign_evaluator_build_attestation(
-        payload, ed25519.Ed25519PrivateKey.generate()
-    )
-    write_evaluator_build_attestation(path, signed)
-
-    assert load_evaluator_build_attestation(path) == signed
-    assert path.read_bytes() == canonical_json_bytes(signed)
-
-    with pytest.raises(EvaluatorBuildAttestationError, match="destination exists"):
-        write_evaluator_build_attestation(path, signed)
-
-
-def test_retained_build_attestation_format_is_read_only_and_strict(
-    tmp_path: Path,
-) -> None:
-    key = ed25519.Ed25519PrivateKey.generate()
-    statement = {
-        **_attestation(),
-        "format_version": "invarlock/level3-build-attestation-v2",
-    }
-    current = sign_evaluator_build_attestation(_attestation(), key)
-    signature = {
-        **current["signature"],
-        "value": base64.b64encode(
-            key.sign(canonical_json_bytes(statement, newline=False))
-        ).decode("ascii"),
-    }
-    retained = {
-        "format_version": "invarlock/signed-level3-build-attestation-v1",
-        "signature": signature,
-        "statement": statement,
-    }
-    path = tmp_path / "retained.json"
-    path.write_bytes(canonical_json_bytes(retained))
-
-    loaded = load_evaluator_build_attestation(path)
-    assert (
-        verify_evaluator_build_attestation(
-            loaded,
-            builder_public_key=key.public_key(),
-            evaluator="inspect-ai",
-            evaluator_version="0.3.263",
-            runtime_image_id=IMAGE,
-            base_image_id=BASE,
-            source_commit=COMMIT,
-            source_bundle_sha256=SOURCE,
-            lock_sha256=LOCK,
-            entrypoint=ENTRYPOINT,
-        )
-        == statement
-    )
-    with pytest.raises(EvaluatorBuildAttestationError, match="only signed"):
-        write_evaluator_build_attestation(tmp_path / "copy.json", retained)
-
-    mismatched = {**retained, "format_version": current["format_version"]}
-    with pytest.raises(EvaluatorBuildAttestationError, match="format is invalid"):
-        verify_evaluator_build_attestation(
-            mismatched,
-            builder_public_key=key.public_key(),
-            evaluator="inspect-ai",
-            evaluator_version="0.3.263",
-            runtime_image_id=IMAGE,
-            base_image_id=BASE,
-            source_commit=COMMIT,
-            source_bundle_sha256=SOURCE,
-            lock_sha256=LOCK,
-            entrypoint=ENTRYPOINT,
-        )
-
-
-def test_builder_signature_binds_the_complete_build_statement() -> None:
-    key = ed25519.Ed25519PrivateKey.generate()
-    payload = _attestation()
-    signed = sign_evaluator_build_attestation(payload, key)
-
-    assert (
-        verify_evaluator_build_attestation(
-            signed,
-            builder_public_key=key.public_key(),
-            evaluator="inspect-ai",
-            evaluator_version="0.3.263",
-            runtime_image_id=IMAGE,
-            base_image_id=BASE,
-            source_commit=COMMIT,
-            source_bundle_sha256=SOURCE,
-            lock_sha256=LOCK,
-            entrypoint=ENTRYPOINT,
-        )
-        == payload
-    )
-
-    tampered = dict(signed)
-    tampered["statement"] = {**payload, "image_layers": [BASE]}
-    with pytest.raises(EvaluatorBuildAttestationError, match="does not verify"):
-        verify_evaluator_build_attestation(
-            tampered,
-            builder_public_key=key.public_key(),
-            evaluator="inspect-ai",
-            evaluator_version="0.3.263",
-            runtime_image_id=IMAGE,
-            base_image_id=BASE,
-            source_commit=COMMIT,
-            source_bundle_sha256=SOURCE,
-            lock_sha256=LOCK,
-            entrypoint=ENTRYPOINT,
-        )
-
-    with pytest.raises(EvaluatorBuildAttestationError, match="not trusted"):
-        verify_evaluator_build_attestation(
-            signed,
-            builder_public_key=ed25519.Ed25519PrivateKey.generate().public_key(),
-            evaluator="inspect-ai",
-            evaluator_version="0.3.263",
-            runtime_image_id=IMAGE,
-            base_image_id=BASE,
-            source_commit=COMMIT,
-            source_bundle_sha256=SOURCE,
-            lock_sha256=LOCK,
-            entrypoint=ENTRYPOINT,
-        )
-
-
-@pytest.mark.parametrize(
-    ("mutator", "message"),
-    [
-        (lambda value: "not-an-object", "must be an object"),
-        (lambda value: {**value, "extra": True}, "unexpected fields"),
-        (lambda value: {**value, "format_version": "wrong"}, "format is invalid"),
-        (lambda value: {**value, "evaluator": "other"}, "evaluator is invalid"),
-        (lambda value: {**value, "entrypoint": ["bad\x00"]}, "entrypoint must"),
-        (lambda value: {**value, "base_layers": ["bad"]}, "base layer chain"),
-        (lambda value: {**value, "config_sha256": "bad"}, "OCI config digest"),
-    ],
-)
-def test_build_attestation_rejects_malformed_contract_fields(
-    mutator: object, message: str
-) -> None:
-    payload = _attestation()
-    invalid = mutator(payload)  # type: ignore[operator]
-    with pytest.raises(EvaluatorBuildAttestationError, match=message):
-        validate_evaluator_build_attestation(
-            invalid,
-            evaluator="inspect-ai",
-            evaluator_version="0.3.263",
-            runtime_image_id=IMAGE,
-            base_image_id=BASE,
-            source_commit=COMMIT,
-            source_bundle_sha256=SOURCE,
-            lock_sha256=LOCK,
-            entrypoint=ENTRYPOINT,
-        )
-
-
-def test_signed_build_attestation_rejects_invalid_envelopes_and_files(
-    tmp_path: Path,
-) -> None:
-    key = ed25519.Ed25519PrivateKey.generate()
-    payload = _attestation()
-    signed = sign_evaluator_build_attestation(payload, key)
-    for invalid, message in (
-        ([], "envelope is invalid"),
-        ({**signed, "format_version": "wrong"}, "format is invalid"),
-        ({**signed, "signature": {}}, "signature is invalid"),
-        (
-            {**signed, "signature": {**signed["signature"], "algorithm": "rsa"}},
-            "algorithm is invalid",
-        ),
-        (
-            {**signed, "signature": {**signed["signature"], "value": "%%%"}},
-            "encoding is invalid",
-        ),
-    ):
-        with pytest.raises(EvaluatorBuildAttestationError, match=message):
-            verify_evaluator_build_attestation(
-                invalid,
-                builder_public_key=key.public_key(),
-                evaluator="inspect-ai",
-                evaluator_version="0.3.263",
-                runtime_image_id=IMAGE,
-                base_image_id=BASE,
-                source_commit=COMMIT,
-                source_bundle_sha256=SOURCE,
-                lock_sha256=LOCK,
-                entrypoint=ENTRYPOINT,
-            )
-    unsigned = tmp_path / "unsigned.json"
-    unsigned.write_text("{}\n", encoding="utf-8")
-    with pytest.raises(EvaluatorBuildAttestationError, match="unsigned"):
-        load_evaluator_build_attestation(unsigned)
-    with pytest.raises(EvaluatorBuildAttestationError, match="only signed"):
-        write_evaluator_build_attestation(tmp_path / "invalid.json", payload)
-
-
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        ("entrypoint", ["/bin/sh"]),
-        ("runtime_image_id", "sha256:" + "f" * 64),
-        ("image_layers", ["not-a-digest"]),
-    ],
-)
-def test_build_attestation_rejects_profile_or_identity_tampering(
-    field: str, value: object
-) -> None:
-    payload = _attestation()
-    payload[field] = value
-
-    with pytest.raises(EvaluatorBuildAttestationError):
-        validate_evaluator_build_attestation(
-            payload,
-            evaluator="inspect-ai",
-            evaluator_version="0.3.263",
-            runtime_image_id=IMAGE,
-            base_image_id=BASE,
-            source_commit=COMMIT,
-            source_bundle_sha256=SOURCE,
-            lock_sha256=LOCK,
-            entrypoint=ENTRYPOINT,
-        )
-
-
-def test_build_attestation_rejects_non_strings_and_version_mismatches() -> None:
-    payload = _attestation()
-    payload["config_sha256"] = None
-    with pytest.raises(EvaluatorBuildAttestationError, match="OCI config digest"):
-        validate_evaluator_build_attestation(
-            payload,
-            evaluator="inspect-ai",
-            evaluator_version="0.3.263",
-            runtime_image_id=IMAGE,
-            base_image_id=BASE,
-            source_commit=COMMIT,
-            source_bundle_sha256=SOURCE,
-            lock_sha256=LOCK,
-            entrypoint=ENTRYPOINT,
-        )
-    payload = _attestation()
-    payload["evaluator_version"] = "wrong"
-    with pytest.raises(EvaluatorBuildAttestationError, match="version is invalid"):
-        validate_evaluator_build_attestation(
-            payload,
-            evaluator="inspect-ai",
-            evaluator_version="0.3.263",
-            runtime_image_id=IMAGE,
-            base_image_id=BASE,
-            source_commit=COMMIT,
-            source_bundle_sha256=SOURCE,
-            lock_sha256=LOCK,
-            entrypoint=ENTRYPOINT,
-        )
+def _command_inputs(tmp_path: Path, *, control_mode: int = 0o777) -> dict:
+    """Command composition takes an existing workspace and control root."""
+    inputs = _worker_inputs(tmp_path)
+    inputs["output"].parent.mkdir()
+    control = tmp_path / "control"
+    control.mkdir(mode=control_mode)
+    return {**inputs, "control_root": control}
 
 
 def test_evaluator_transaction_command_keeps_control_file_private_and_output_bounded(
     tmp_path: Path,
 ) -> None:
-    model = tmp_path / "model"
-    model.mkdir()
-    dataset = tmp_path / "records.jsonl"
-    dataset.write_text("{}\n", encoding="utf-8")
-    output = tmp_path / "transaction" / "result"
-    output.parent.mkdir()
-    control = tmp_path / "control"
-    control.mkdir(mode=0o700)
+    inputs = _command_inputs(tmp_path, control_mode=0o700)
+    control = inputs["control_root"]
+    output = inputs["output"]
 
     command = oci.compose_evaluator_worker_command(
         engine="docker",
-        image=IMAGE,
-        entrypoint=ENTRYPOINT,
-        worker_arguments=("--output", "/outputs/result"),
-        model_source=model,
-        dataset_source=dataset,
-        output=output,
-        control_root=control,
+        **inputs,
         environment={"INVARLOCK_TEST": "1"},
         timeout_seconds=30,
         output_limit_bytes=1024 * 1024,
@@ -371,24 +84,11 @@ def test_evaluator_transaction_command_keeps_control_file_private_and_output_bou
 def test_evaluator_worker_routes_only_closed_cuda_selectors(
     tmp_path: Path, engine: str, device: str, expected: list[str]
 ) -> None:
-    model = tmp_path / "model"
-    model.mkdir()
-    dataset = tmp_path / "records.jsonl"
-    dataset.write_text("{}\n", encoding="utf-8")
-    output = tmp_path / "transaction" / "result"
-    output.parent.mkdir()
-    control = tmp_path / "control"
-    control.mkdir(mode=0o700)
+    inputs = _command_inputs(tmp_path, control_mode=0o700)
 
     command = oci.compose_evaluator_worker_command(
         engine=engine,
-        image=IMAGE,
-        entrypoint=ENTRYPOINT,
-        worker_arguments=("--output", "/outputs/result"),
-        model_source=model,
-        dataset_source=dataset,
-        output=output,
-        control_root=control,
+        **inputs,
         timeout_seconds=30,
         device=device,
     )
@@ -402,25 +102,12 @@ def test_evaluator_worker_routes_only_closed_cuda_selectors(
 def test_evaluator_worker_rejects_ambiguous_device_selectors(
     tmp_path: Path, device: str
 ) -> None:
-    model = tmp_path / "model"
-    model.mkdir()
-    dataset = tmp_path / "records.jsonl"
-    dataset.write_text("{}\n", encoding="utf-8")
-    output = tmp_path / "transaction" / "result"
-    output.parent.mkdir()
-    control = tmp_path / "control"
-    control.mkdir(mode=0o700)
+    inputs = _command_inputs(tmp_path, control_mode=0o700)
 
     with pytest.raises(oci.OciEvaluationError, match="device"):
         oci.compose_evaluator_worker_command(
             engine="docker",
-            image=IMAGE,
-            entrypoint=ENTRYPOINT,
-            worker_arguments=("--output", "/outputs/result"),
-            model_source=model,
-            dataset_source=dataset,
-            output=output,
-            control_root=control,
+            **inputs,
             timeout_seconds=30,
             device=device,
         )
@@ -429,11 +116,8 @@ def test_evaluator_worker_rejects_ambiguous_device_selectors(
 def test_evaluator_transaction_worker_transfers_then_removes_preserved_container(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    model = tmp_path / "model"
-    model.mkdir()
-    dataset = tmp_path / "records.jsonl"
-    dataset.write_text("{}\n", encoding="utf-8")
-    output = tmp_path / "transaction" / "result"
+    inputs = _worker_inputs(tmp_path)
+    output = inputs["output"]
     observed_handles: list[str] = []
     observed: list[list[str]] = []
 
@@ -474,12 +158,7 @@ def test_evaluator_transaction_worker_transfers_then_removes_preserved_container
 
     result = oci.run_evaluator_worker(
         engine="docker",
-        image=IMAGE,
-        entrypoint=ENTRYPOINT,
-        worker_arguments=("--output", "/outputs/result"),
-        model_source=model,
-        dataset_source=dataset,
-        output=output,
+        **inputs,
         timeout_seconds=30,
     )
 
@@ -496,11 +175,7 @@ def test_evaluator_transaction_worker_transfers_then_removes_preserved_container
 def test_evaluator_transaction_worker_returns_bounded_container_diagnostics_on_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    model = tmp_path / "model"
-    model.mkdir()
-    dataset = tmp_path / "records.jsonl"
-    dataset.write_text("{}\n", encoding="utf-8")
-    output = tmp_path / "transaction" / "result"
+    inputs = _worker_inputs(tmp_path)
     observed_handle: list[str] = []
 
     def fake_run_side_worker(
@@ -530,12 +205,7 @@ def test_evaluator_transaction_worker_returns_bounded_container_diagnostics_on_f
 
     result = oci.run_evaluator_worker(
         engine="docker",
-        image=IMAGE,
-        entrypoint=ENTRYPOINT,
-        worker_arguments=("--output", "/outputs/result"),
-        model_source=model,
-        dataset_source=dataset,
-        output=output,
+        **inputs,
         timeout_seconds=30,
     )
 
@@ -565,119 +235,6 @@ def test_evaluator_transaction_output_archive_rejects_links(tmp_path: Path) -> N
         )
 
 
-def test_trust_material_uses_new_private_root_and_external_key_snapshot(
-    tmp_path: Path,
-) -> None:
-    transaction = tmp_path / "transaction"
-    transaction.mkdir()
-    evidence_key = tmp_path / "evidence.pem"
-    key = ed25519.Ed25519PrivateKey.generate()
-    evidence_key.write_bytes(
-        key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
-    verifier_key = tmp_path / "verifier.pem"
-    verifier = ed25519.Ed25519PrivateKey.generate()
-    verifier_bytes = verifier.private_bytes(
-        serialization.Encoding.PEM,
-        serialization.PrivateFormat.PKCS8,
-        serialization.NoEncryption(),
-    )
-    verifier_key.write_bytes(verifier_bytes)
-
-    loaded_path, loaded_bytes, fingerprint = load_external_key(
-        evidence_key,
-        transaction_root=transaction,
-        label="evidence signing key",
-    )
-    assert loaded_path == evidence_key
-    assert loaded_bytes == evidence_key.read_bytes()
-    assert fingerprint
-    assert (
-        read_external_file(verifier_key, label="verifier signing key") == verifier_bytes
-    )
-
-    trust_root = validate_new_trust_root(
-        tmp_path / "trust-root", transaction_root=transaction
-    )
-    material = create_trust_material(
-        transaction_root=transaction,
-        evidence_key=evidence_key,
-        verifier_key_bytes=verifier_bytes,
-        evidence_fingerprint=fingerprint,
-        verifier_fingerprint="verifier-fingerprint",
-        trust_root=trust_root,
-        policy_bytes=b'{"resolved_policy":{}}\n',
-        verifier_identity="test-verifier",
-        anchors={"schedule": "sha256:" + "a" * 64},
-    )
-    assert material.trust_root == trust_root
-    assert material.verifier_key.read_bytes() == verifier_bytes
-    assert material.independent_policy.read_bytes() == b'{"resolved_policy":{}}\n'
-    assert material.trusted_inputs.read_text(encoding="utf-8").endswith("\n")
-
-
-def test_trust_material_rejects_symlinked_external_files_and_existing_roots(
-    tmp_path: Path,
-) -> None:
-    transaction = tmp_path / "transaction"
-    transaction.mkdir()
-    key = tmp_path / "key.pem"
-    key.write_bytes(b"not-a-key")
-    key_link = tmp_path / "key-link.pem"
-    key_link.symlink_to(key)
-    with pytest.raises(ValueError, match="without following links"):
-        read_external_file(key_link, label="key")
-    with pytest.raises(ValueError, match="must contain"):
-        load_external_key(key, transaction_root=transaction, label="key")
-    public_key = ed25519.Ed25519PrivateKey.generate().public_key()
-    public_path = tmp_path / "public.pem"
-    public_path.write_bytes(
-        public_key.public_bytes(
-            serialization.Encoding.PEM,
-            serialization.PublicFormat.SubjectPublicKeyInfo,
-        )
-    )
-    with pytest.raises(ValueError, match="must contain"):
-        load_external_key(public_path, transaction_root=transaction, label="public")
-
-    existing = tmp_path / "existing-root"
-    existing.mkdir()
-    with pytest.raises(ValueError, match="must be new"):
-        validate_new_trust_root(existing, transaction_root=transaction)
-
-    root_link = tmp_path / "root-link"
-    root_link.symlink_to(existing, target_is_directory=True)
-    with pytest.raises(ValueError, match="must be new"):
-        validate_new_trust_root(root_link, transaction_root=transaction)
-
-
-def test_trust_material_secure_directory_and_path_boundaries(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    transaction = tmp_path / "transaction"
-    transaction.mkdir()
-    with pytest.raises(ValueError, match="outside"):
-        trust_material._outside(transaction, transaction / "inside", label="key")
-    original_directory = trust_material.os.O_DIRECTORY
-    monkeypatch.setattr(trust_material.os, "O_DIRECTORY", None)
-    with pytest.raises(ValueError, match="directory access"):
-        trust_material._directory_flags()
-    monkeypatch.setattr(trust_material.os, "O_DIRECTORY", original_directory)
-
-    parent = trust_material.os.open(transaction, trust_material.os.O_RDONLY)
-    try:
-        with pytest.raises(ValueError, match="unsafe path"):
-            trust_material._read_file_at(parent, "../escape", label="key")
-        with pytest.raises(ValueError, match="file path is unsafe"):
-            trust_material._write_new_file_at(parent, "", b"x", mode=0o600)
-    finally:
-        trust_material.os.close(parent)
-
-
 @pytest.mark.parametrize(
     ("field", "value", "match"),
     [
@@ -693,23 +250,9 @@ def test_trust_material_secure_directory_and_path_boundaries(
 def test_compose_worker_rejects_untrusted_boundary_values(
     tmp_path: Path, field: str, value: object, match: str
 ) -> None:
-    model = tmp_path / "model"
-    model.mkdir()
-    dataset = tmp_path / "records.jsonl"
-    dataset.write_text("{}\n", encoding="utf-8")
-    output = tmp_path / "transaction" / "result"
-    output.parent.mkdir()
-    control = tmp_path / "control"
-    control.mkdir()
     values: dict[str, object] = {
+        **_command_inputs(tmp_path),
         "engine": "docker",
-        "image": IMAGE,
-        "entrypoint": ENTRYPOINT,
-        "worker_arguments": ("--output", "/outputs/result"),
-        "model_source": model,
-        "dataset_source": dataset,
-        "output": output,
-        "control_root": control,
         "timeout_seconds": 30,
         "output_limit_bytes": 1024,
     }
@@ -722,25 +265,13 @@ def test_compose_worker_rejects_untrusted_boundary_values(
 def test_compose_worker_rejects_symlink_and_existing_destinations(
     tmp_path: Path,
 ) -> None:
-    model = tmp_path / "model"
-    model.mkdir()
-    dataset = tmp_path / "records.jsonl"
-    dataset.write_text("{}\n", encoding="utf-8")
-    control = tmp_path / "control"
-    control.mkdir()
-    output = tmp_path / "transaction" / "result"
-    output.parent.mkdir()
     base = {
+        **_command_inputs(tmp_path),
         "engine": "docker",
-        "image": IMAGE,
-        "entrypoint": ENTRYPOINT,
-        "worker_arguments": ("--output", "/outputs/result"),
-        "model_source": model,
-        "dataset_source": dataset,
-        "output": output,
-        "control_root": control,
         "timeout_seconds": 30,
     }
+    model = base["model_source"]
+    control = base["control_root"]
 
     (tmp_path / "model-link").symlink_to(model, target_is_directory=True)
     with pytest.raises(oci.OciEvaluationError, match="not a symlink"):
@@ -748,7 +279,7 @@ def test_compose_worker_rejects_symlink_and_existing_destinations(
             **{**base, "model_source": tmp_path / "model-link"}
         )
 
-    existing_output = output
+    existing_output = base["output"]
     existing_output.mkdir()
     with pytest.raises(oci.OciEvaluationError, match="must be new"):
         oci.compose_evaluator_worker_command(**base)
@@ -1001,11 +532,8 @@ def test_worker_removal_command_propagates_cleanup_failures(
 def test_worker_discards_private_transfer_files_on_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
-    model = tmp_path / "model"
-    model.mkdir()
-    dataset = tmp_path / "records.jsonl"
-    dataset.write_text("{}\n", encoding="utf-8")
-    output = tmp_path / "transaction" / "result"
+    inputs = _worker_inputs(tmp_path)
+    output = inputs["output"]
     control_files: list[Path] = []
 
     def failed_launch(
@@ -1028,12 +556,7 @@ def test_worker_discards_private_transfer_files_on_failure(
     with pytest.raises(oci.OciEvaluationError, match=failure):
         oci.run_evaluator_worker(
             engine="docker",
-            image=IMAGE,
-            entrypoint=ENTRYPOINT,
-            worker_arguments=("--output", "/outputs/result"),
-            model_source=model,
-            dataset_source=dataset,
-            output=output,
+            **inputs,
             timeout_seconds=30 if failure == "cleanup failed" else 0,
         )
     assert all(not path.parent.exists() for path in control_files)
@@ -1043,11 +566,7 @@ def test_worker_discards_private_transfer_files_on_failure(
 def test_worker_returns_engine_failures_and_rejects_missing_handles(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    model = tmp_path / "model"
-    model.mkdir()
-    dataset = tmp_path / "records.jsonl"
-    dataset.write_text("{}\n", encoding="utf-8")
-    output = tmp_path / "transaction" / "result"
+    inputs = _worker_inputs(tmp_path)
 
     monkeypatch.setattr(
         oci,
@@ -1064,12 +583,7 @@ def test_worker_returns_engine_failures_and_rejects_missing_handles(
     )
     failed = oci.run_evaluator_worker(
         engine="docker",
-        image=IMAGE,
-        entrypoint=ENTRYPOINT,
-        worker_arguments=("--output", "/outputs/result"),
-        model_source=model,
-        dataset_source=dataset,
-        output=output,
+        **inputs,
         timeout_seconds=30,
     )
     assert failed.returncode == 9
@@ -1083,11 +597,6 @@ def test_worker_returns_engine_failures_and_rejects_missing_handles(
     with pytest.raises(oci.OciEvaluationError, match="container handle"):
         oci.run_evaluator_worker(
             engine="docker",
-            image=IMAGE,
-            entrypoint=ENTRYPOINT,
-            worker_arguments=("--output", "/outputs/result"),
-            model_source=model,
-            dataset_source=dataset,
-            output=output,
+            **inputs,
             timeout_seconds=30,
         )

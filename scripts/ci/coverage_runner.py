@@ -134,6 +134,9 @@ REPLAY_TESTS = (
 # these examples under its usual fast markers.
 COVERAGE_RUNTIME_EXAMPLES = (
     "tests/examples/test_lm_evaluation_harness_example.py",
+    "tests/examples/test_lm_evaluation_harness_completion.py",
+    "tests/examples/test_lm_evaluation_harness_launcher.py",
+    "tests/examples/test_lm_evaluation_harness_model_inputs.py",
     "tests/examples/test_integration_entrypoints.py",
 )
 # The runtime job already installs LinkChecker, NumPy, the Markdown renderer

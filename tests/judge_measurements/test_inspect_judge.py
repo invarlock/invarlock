@@ -6,7 +6,6 @@ import hashlib
 import importlib.metadata
 import json
 import sys
-from contextlib import contextmanager
 from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -30,10 +29,10 @@ from invarlock.judge_measurements.contracts import (
     validate_measurements,
 )
 from tests.judge_measurements._support_runner import (
-    Config,
     _failure,
     frozen_runs,
     ingest,
+    install_inspect_model,
 )
 from tests.judge_measurements._support_runner import data as data
 
@@ -559,114 +558,7 @@ def live_collection(data, monkeypatch, tmp_path):
         {"input": "Two plus two?", "answer": "Four.", "rating": "correct"}
     ]
     data = (bind_requests(plan, data[2]), data[1], data[2], data[3])
-    current_sink = None
-
-    @contextmanager
-    def use_model_event_sink(sink):
-        nonlocal current_sink
-        prior = current_sink
-        current_sink = sink
-        try:
-            yield
-        finally:
-            current_sink = prior
-
-    class Message:
-        role = "user"
-
-        def __init__(self, content):
-            self.content = content
-
-    class SystemMessage(Message):
-        role = "system"
-
-    class AssistantMessage(Message):
-        role = "assistant"
-
-    fake_module = SimpleNamespace(
-        ChatMessageSystem=SystemMessage,
-        ChatMessageUser=Message,
-        ChatMessageAssistant=AssistantMessage,
-        GenerateConfig=lambda **kwargs: Config(**kwargs),
-        use_model_event_sink=use_model_event_sink,
-    )
-    monkeypatch.setattr(importlib.metadata, "version", lambda _: "0.3.263")
-    monkeypatch.setitem(sys.modules, "inspect_ai.model", fake_module)
-    monkeypatch.setitem(sys.modules, "inspect_ai.model._model", fake_module)
-
-    class Model:
-        name = "example-judge"
-        calls = 0
-
-        def __init__(self):
-            self.config = Config()
-            self.api = SimpleNamespace(
-                client=SimpleNamespace(max_retries=0),
-                config=Config(),
-                model_args={},
-                responses_api=False,
-            )
-
-        def __str__(self):
-            return self.name
-
-        @property
-        def current_sink(self):
-            return current_sink
-
-        def event(self, input, tools, tool_choice, config):
-            output = SimpleNamespace(
-                model="example-judge-001",
-                completion='{"rating":"correct"}',
-                error=None,
-                metadata=None,
-                choices=[SimpleNamespace(stop_reason="stop")],
-                usage=SimpleNamespace(
-                    input_tokens=30,
-                    input_tokens_cache_read=None,
-                    input_tokens_cache_write=None,
-                    output_tokens=5,
-                    total_cost=0.00005,
-                ),
-            )
-            event = SimpleNamespace(
-                uuid=f"event-live-{self.calls}",
-                model=self.name,
-                input=input,
-                tools=tools,
-                tool_choice=tool_choice,
-                config=config,
-                retries=0,
-                cache=None,
-                call=SimpleNamespace(
-                    request={
-                        "model": self.name,
-                        "messages": [
-                            {"role": message.role, "content": message.content}
-                            for message in input
-                        ],
-                        "temperature": config.temperature,
-                        "top_p": config.top_p,
-                        "max_tokens": config.max_tokens,
-                        "seed": config.seed,
-                        "reasoning_effort": config.reasoning_effort,
-                    },
-                    response={"rating": "correct"},
-                    error=None,
-                ),
-                output=output,
-                error=None,
-            )
-            return output, event
-
-        async def generate(self, *, input, tools, tool_choice, config, cache):
-            self.calls += 1
-            output, event = self.event(input, tools, tool_choice, config)
-            assert current_sink is not None
-            current_sink.on_pending(event)
-            current_sink.on_complete(event)
-            return output
-
+    Model = install_inspect_model(monkeypatch)
     runner = RunnerOptions(
         checkpoint_directory=tmp_path / "checkpoint",
         scorer_id="correctness",
@@ -1164,27 +1056,21 @@ def test_source_count_and_single_record_caps_fail_closed(data, monkeypatch):
         ingest(data)
 
 
-def test_reference_capacity_7728_completed_trials_shards_and_replays(data):
+def _expand_paired_cases(plan, runs, case_ids):
+    """Replicate the first pair and bind both expanded runs to the new case set."""
     from invarlock.evaluation_records.cases import case_set_digest
     from invarlock.evaluation_records.io import run_digest
-    from invarlock.judge_measurements.contracts import (
-        expected_trial_id,
-        measurement_plan_digest,
-    )
 
-    plan, original, _, options = copy.deepcopy(data)
-    runs = frozen_runs(data)
-    cases = [f"case-{index:04d}" for index in range(3864)]
     plan["sampling"]["case_units"] = [
-        {"case_id": case_id, "unit_id": case_id} for case_id in cases
+        {"case_id": case_id, "unit_id": case_id} for case_id in case_ids
     ]
     plan["answer_bindings"] = [
-        dict(plan["answer_bindings"][0], case_id=case_id) for case_id in cases
+        dict(plan["answer_bindings"][0], case_id=case_id) for case_id in case_ids
     ]
-    plan["schedule"]["expected_trials"] = 7728
+    plan["schedule"]["expected_trials"] = 2 * len(case_ids)
     for side in ("baseline", "subject"):
         run = runs[f"{side}_run"]
-        run["records"] = [dict(run["records"][0], id=case_id) for case_id in cases]
+        run["records"] = [dict(run["records"][0], id=case_id) for case_id in case_ids]
         plan[f"{side}_run_sha256"] = run_digest(run)
     plan["case_set_sha256"] = case_set_digest(
         {
@@ -1195,6 +1081,18 @@ def test_reference_capacity_7728_completed_trials_shards_and_replays(data):
             ],
         }
     )
+
+
+def test_reference_capacity_7728_completed_trials_shards_and_replays(data):
+    from invarlock.judge_measurements.contracts import (
+        expected_trial_id,
+        measurement_plan_digest,
+    )
+
+    plan, original, _, options = copy.deepcopy(data)
+    runs = frozen_runs(data)
+    cases = [f"case-{index:04d}" for index in range(3864)]
+    _expand_paired_cases(plan, runs, cases)
     digest = measurement_plan_digest(plan)
     exported = dict(original, samples=[])
     for case_id in cases:
@@ -1231,32 +1129,11 @@ def test_live_collection_replays_only_at_boundaries_for_thousands_of_slots(
     data, monkeypatch, tmp_path
 ):
     import invarlock.judge_measurements.runner as live
-    from invarlock.evaluation_records.cases import case_set_digest
-    from invarlock.evaluation_records.io import run_digest
 
     plan = copy.deepcopy(data[0])
     runs = frozen_runs(data)
     case_ids = [f"case-{index:04d}" for index in range(600)]
-    plan["sampling"]["case_units"] = [
-        {"case_id": case_id, "unit_id": case_id} for case_id in case_ids
-    ]
-    plan["answer_bindings"] = [
-        dict(plan["answer_bindings"][0], case_id=case_id) for case_id in case_ids
-    ]
-    plan["schedule"]["expected_trials"] = 1200
-    for side in ("baseline", "subject"):
-        run = runs[f"{side}_run"]
-        run["records"] = [dict(run["records"][0], id=case_id) for case_id in case_ids]
-        plan[f"{side}_run_sha256"] = run_digest(run)
-    plan["case_set_sha256"] = case_set_digest(
-        {
-            "format": "invarlock/evaluation-case-set-v1",
-            "cases": [
-                {key: record[key] for key in ("id", "input", "expected", "metadata")}
-                for record in runs["baseline_run"]["records"]
-            ],
-        }
-    )
+    _expand_paired_cases(plan, runs, case_ids)
     options = replace(
         data[3],
         concurrency=8,
@@ -1316,6 +1193,20 @@ def test_live_collection_replays_only_at_boundaries_for_thousands_of_slots(
     assert counts == {"calls": 1200, "imports": 4, "exports": 4}
 
 
+def _resume_checkpoint(data):
+    from invarlock.judge_measurements.collector import _LiveCheckpoint
+
+    checkpoint = ingest(data)
+    state = _LiveCheckpoint(
+        plan=data[0],
+        options=data[3],
+        exported=copy.deepcopy(data[1]),
+        checkpoint=checkpoint,
+        frozen_inputs=data[2],
+    )
+    return state, checkpoint
+
+
 @pytest.mark.parametrize(
     "mutate, message",
     [
@@ -1332,16 +1223,7 @@ def test_live_collection_replays_only_at_boundaries_for_thousands_of_slots(
     ],
 )
 def test_live_incremental_validation_rejects_before_persistence(data, mutate, message):
-    from invarlock.judge_measurements.collector import _LiveCheckpoint
-
-    checkpoint = ingest(data)
-    state = _LiveCheckpoint(
-        plan=data[0],
-        options=data[3],
-        exported=copy.deepcopy(data[1]),
-        checkpoint=checkpoint,
-        frozen_inputs=data[2],
-    )
+    state, checkpoint = _resume_checkpoint(data)
     sample = copy.deepcopy(data[1]["samples"][0])
     event = sample["events"][0]
     mutate(event)
@@ -1353,15 +1235,7 @@ def test_live_incremental_validation_rejects_before_persistence(data, mutate, me
 
 
 def test_live_incremental_validation_rejects_duplicate_event(data):
-    from invarlock.judge_measurements.collector import _LiveCheckpoint
-
-    state = _LiveCheckpoint(
-        plan=data[0],
-        options=data[3],
-        exported=copy.deepcopy(data[1]),
-        checkpoint=ingest(data),
-        frozen_inputs=data[2],
-    )
+    state, _ = _resume_checkpoint(data)
     event = copy.deepcopy(data[1]["samples"][0]["events"][0])
     event["uuid"] = data[1]["samples"][1]["events"][0]["uuid"]
     with pytest.raises(InspectJudgeError, match="duplicate model event"):
@@ -1371,14 +1245,7 @@ def test_live_incremental_validation_rejects_duplicate_event(data):
 def test_live_incremental_storage_reservation_bounds_replayed_bytes(data, monkeypatch):
     import invarlock.judge_measurements.collector as collector
 
-    checkpoint = ingest(data)
-    state = collector._LiveCheckpoint(
-        plan=data[0],
-        options=data[3],
-        exported=copy.deepcopy(data[1]),
-        checkpoint=checkpoint,
-        frozen_inputs=data[2],
-    )
+    state, _ = _resume_checkpoint(data)
     # Storage must reserve the maximum next event before dispatch even when
     # resource budgets still allow calls. Large quoted text exercises both
     # source-string escaping and the duplicated normalized trial.
@@ -1451,16 +1318,7 @@ def test_import_rejects_duplicate_provider_response_ids(data, monkeypatch, shard
 
 
 def test_live_checkpoint_preserves_response_ownership_across_resume(data):
-    from invarlock.judge_measurements.collector import _LiveCheckpoint
-
-    checkpoint = ingest(data)
-    state = _LiveCheckpoint(
-        plan=data[0],
-        options=data[3],
-        exported=copy.deepcopy(data[1]),
-        checkpoint=checkpoint,
-        frozen_inputs=data[2],
-    )
+    state, checkpoint = _resume_checkpoint(data)
     first, second = copy.deepcopy(data[1]["samples"])
     # Replay of this call retains its ownership; a new event UUID cannot borrow
     # a different call's provider response identity after checkpoint resume.
@@ -1486,15 +1344,7 @@ def test_retry_cannot_reuse_a_prior_attempt_provider_response_id(data):
 
 
 def test_live_checkpoint_allows_unavailable_response_ids(data):
-    from invarlock.judge_measurements.collector import _LiveCheckpoint
-
-    state = _LiveCheckpoint(
-        plan=data[0],
-        options=data[3],
-        exported=copy.deepcopy(data[1]),
-        checkpoint=ingest(data),
-        frozen_inputs=data[2],
-    )
+    state, _ = _resume_checkpoint(data)
     for sample in copy.deepcopy(data[1]["samples"]):
         event = sample["events"][0]
         event["output"]["request_id"] = None
@@ -1507,14 +1357,7 @@ def test_admission_explanations_match_integer_resource_feasibility(data, monkeyp
 
     import invarlock.judge_measurements.collector as collector
 
-    checkpoint = ingest(data)
-    state = collector._LiveCheckpoint(
-        plan=data[0],
-        options=data[3],
-        exported=copy.deepcopy(data[1]),
-        checkpoint=checkpoint,
-        frozen_inputs=data[2],
-    )
+    state, _ = _resume_checkpoint(data)
     retained, sources = state._storage_bounds()
     rng = random.Random(907)
     original = data[3]

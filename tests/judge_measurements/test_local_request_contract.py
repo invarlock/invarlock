@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from invarlock.judge_measurements.workflow import JudgeWorkflowError, load_judge_request
+from invarlock.judge_measurements.workflow import (
+    JudgeWorkflowError,
+    load_judge_request,
+    preflight_judge_request,
+)
 from tests.core._support_requests import _write_request, collected
 
 
@@ -157,110 +162,88 @@ def test_v3_local_rejects_hosted_only_timeout_setting(tmp_path):
         load_judge_request(_write_request(tmp_path / "request.yaml", value))
 
 
+def _change_inputs(request, **updates):
+    return replace(request, inputs={**request.inputs, **updates})
+
+
 @pytest.mark.parametrize(
-    "mutation",
+    "mutate",
     [
-        "missing_model",
-        "hosted_model",
-        "import_model",
-        "ignored_timeout",
-        "runner_override",
-        "retained_measurements",
-        "escaped_input",
-        "escaped_workspace",
-        "artifact_overlap",
-        "invalid_runner_type",
-        "invalid_inputs_type",
-        "invalid_path_type",
-        "input_in_workspace",
-        "missing_workspace",
-        "missing_configuration",
-        "import_configuration",
-        "input_in_evidence",
+        pytest.param(lambda r: replace(r, model=None), id="missing_model"),
+        pytest.param(
+            lambda r: replace(r, integration="inspect-judge"), id="hosted_model"
+        ),
+        pytest.param(lambda r: replace(r, mode="judge_import"), id="import_model"),
+        pytest.param(
+            lambda r: replace(
+                r, runner={"scorer_id": "judge", "invocation_timeout_seconds": 60}
+            ),
+            id="ignored_timeout",
+        ),
+        pytest.param(
+            lambda r: replace(r, runner={"scorer_id": "judge", "model": "ignored"}),
+            id="runner_override",
+        ),
+        pytest.param(
+            lambda r: _change_inputs(r, measurements=r.root / "retained.json"),
+            id="retained_measurements",
+        ),
+        pytest.param(
+            lambda r: _change_inputs(r, baseline_run=r.root.parent / "outside.json"),
+            id="escaped_input",
+        ),
+        pytest.param(
+            lambda r: replace(r, workspace=r.root.parent / "work"),
+            id="escaped_workspace",
+        ),
+        pytest.param(
+            lambda r: replace(r, evidence=r.model.artifact.path / "evidence"),
+            id="artifact_overlap",
+        ),
+        pytest.param(lambda r: replace(r, runner=True), id="invalid_runner_type"),
+        pytest.param(lambda r: replace(r, inputs=True), id="invalid_inputs_type"),
+        pytest.param(
+            lambda r: _change_inputs(r, baseline_run="not-a-Path"),
+            id="invalid_path_type",
+        ),
+        pytest.param(
+            lambda r: _change_inputs(r, baseline_run=r.workspace / "baseline.json"),
+            id="input_in_workspace",
+        ),
+        pytest.param(lambda r: replace(r, workspace=None), id="missing_workspace"),
+        pytest.param(
+            lambda r: replace(
+                r,
+                inputs={
+                    key: value for key, value in r.inputs.items() if key != "collection"
+                },
+            ),
+            id="missing_configuration",
+        ),
+        pytest.param(
+            lambda r: replace(
+                r,
+                mode="judge_import",
+                model=None,
+                integration=None,
+                workspace=None,
+                runner=None,
+            ),
+            id="import_configuration",
+        ),
+        pytest.param(
+            lambda r: _change_inputs(r, baseline_run=r.evidence / "baseline.json"),
+            id="input_in_evidence",
+        ),
     ],
 )
-def test_programmatic_v3_cannot_bypass_closed_request_contract(tmp_path, mutation):
-    from dataclasses import replace
-
-    from invarlock.judge_measurements.workflow import preflight_judge_request
-
-    request = staged_local_collection(tmp_path)
-    if mutation == "missing_model":
-        request = replace(request, model=None)
-    elif mutation == "hosted_model":
-        request = replace(request, integration="inspect-judge")
-    elif mutation == "import_model":
-        request = replace(request, mode="judge_import")
-    elif mutation == "ignored_timeout":
-        request = replace(
-            request, runner={"scorer_id": "judge", "invocation_timeout_seconds": 60}
-        )
-    elif mutation == "runner_override":
-        request = replace(request, runner={"scorer_id": "judge", "model": "ignored"})
-    elif mutation == "retained_measurements":
-        request = replace(
-            request,
-            inputs=dict(request.inputs) | {"measurements": tmp_path / "retained.json"},
-        )
-    elif mutation == "escaped_input":
-        request = replace(
-            request,
-            inputs=dict(request.inputs)
-            | {"baseline_run": tmp_path.parent / "outside.json"},
-        )
-    elif mutation == "escaped_workspace":
-        request = replace(request, workspace=tmp_path.parent / "work")
-    elif mutation == "invalid_runner_type":
-        request = replace(request, runner=True)
-    elif mutation == "invalid_inputs_type":
-        request = replace(request, inputs=True)
-    elif mutation == "invalid_path_type":
-        request = replace(
-            request, inputs=dict(request.inputs) | {"baseline_run": "not-a-Path"}
-        )
-    elif mutation == "missing_workspace":
-        request = replace(request, workspace=None)
-    elif mutation == "missing_configuration":
-        request = replace(
-            request,
-            inputs={
-                key: value
-                for key, value in request.inputs.items()
-                if key != "collection"
-            },
-        )
-    elif mutation == "import_configuration":
-        request = replace(
-            request,
-            mode="judge_import",
-            model=None,
-            integration=None,
-            workspace=None,
-            runner=None,
-        )
-    elif mutation == "input_in_evidence":
-        request = replace(
-            request,
-            inputs=dict(request.inputs)
-            | {"baseline_run": request.evidence / "baseline.json"},
-        )
-    elif mutation == "input_in_workspace":
-        request = replace(
-            request,
-            inputs=dict(request.inputs)
-            | {"baseline_run": request.workspace / "baseline.json"},
-        )
-    else:
-        request = replace(request, evidence=request.model.artifact.path / "evidence")
+def test_programmatic_v3_cannot_bypass_closed_request_contract(tmp_path, mutate):
+    request = mutate(staged_local_collection(tmp_path))
     with pytest.raises(JudgeWorkflowError):
         preflight_judge_request(request)
 
 
 def test_programmatic_local_runner_requires_its_actual_scorer_binding(tmp_path):
-    from dataclasses import replace
-
-    from invarlock.judge_measurements.workflow import preflight_judge_request
-
     request = staged_local_collection(tmp_path)
     with pytest.raises(JudgeWorkflowError, match="ignored or misplaced"):
         preflight_judge_request(replace(request, runner={}))
