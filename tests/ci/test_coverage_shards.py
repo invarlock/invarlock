@@ -367,6 +367,9 @@ def test_documented_examples_with_optional_dependencies_use_full_example_job(sel
 def test_harness_examples_keep_the_minimum_python_marker_policy():
     for path in (
         "tests/examples/test_lm_evaluation_harness_example.py",
+        "tests/examples/test_lm_evaluation_harness_completion.py",
+        "tests/examples/test_lm_evaluation_harness_launcher.py",
+        "tests/examples/test_lm_evaluation_harness_model_inputs.py",
         "tests/examples/test_integration_entrypoints.py",
     ):
         assert runner.selection("runtime").count(path) == 1
