@@ -34,6 +34,33 @@ class EvaluationRecordsError(ValueError):
     """Expected record validation, capacity, adapter, or safe I/O failure."""
 
 
+def _container_budget(
+    item: Any, remaining: int, ancestors: set[int]
+) -> tuple[int, int | None]:
+    """Return a negative budget on rejection and an ID only for pending children."""
+    kind = type(item)
+    if kind not in (dict, list):
+        return -1, None
+    count = len(item)
+    remaining -= 2 + count
+    # Every child needs at least one byte, even before dictionary keys.
+    if remaining < count:
+        return -1, None
+    if not count:
+        return remaining, None
+    identity = id(item)
+    if identity in ancestors:
+        return -1, None
+    if kind is list and count >= 16 and all(map(is_, map(type, item), repeat(int))):
+        # Token ID arrays have a common upper bound. Charge each position
+        # at the widest possible signed width.
+        if remaining < 2 * count:
+            return -1, None
+        bits = max(min(item).bit_length(), max(item).bit_length())
+        return remaining - count * ((bits * 30103) // 100000 + 2), None
+    return remaining, identity
+
+
 def _fits_canonical_buffer(value: Any, remaining: int) -> bool:
     """Conservatively size a plain JSON subtree, stopping at the buffer bound."""
     # A record can start directly on its entries. Count each key with its value.
@@ -70,37 +97,15 @@ def _fits_canonical_buffer(value: Any, remaining: int) -> bool:
                 remaining -= (item.bit_length() * 30103) // 100000 + 1 + (item < 0)
             elif kind is float and math.isfinite(item):
                 remaining -= 32
-            elif kind in (dict, list):
-                count = len(item)
-                remaining -= 2 + count
-                # Every child needs at least one byte, even before dictionary keys.
-                if remaining < count:
-                    return False
-                if not count:
-                    continue
-                identity = id(item)
-                if identity in ancestors:
-                    return False
-                if (
-                    kind is list
-                    and count >= 16
-                    and all(map(is_, map(type, item), repeat(int)))
-                ):
-                    # Token ID arrays have a common upper bound. Account for
-                    # the widest possible signed element on every position.
-                    if remaining < 2 * count:
-                        return False
-                    bits = max(min(item).bit_length(), max(item).bit_length())
-                    remaining -= count * ((bits * 30103) // 100000 + 2)
-                else:
+            else:
+                remaining, identity = _container_budget(item, remaining, ancestors)
+                if identity is not None:
                     # Resume this iterator after the child is exhausted.
                     ancestors.add(identity)
                     stack.append((entries, keyed, identity))
                     keyed = kind is dict
                     entries = iter(item.items()) if keyed else enumerate(item)
                     break
-            else:
-                return False
             if remaining < 0:
                 return False
         else:
@@ -108,6 +113,27 @@ def _fits_canonical_buffer(value: Any, remaining: int) -> bool:
                 return True
             entries, keyed, identity = stack.pop()
             ancestors.remove(identity)
+
+
+def _container_parts(
+    item: Any, encoder: json.JSONEncoder
+) -> Iterator[tuple[bool, Any]]:
+    if type(item) is dict:
+        yield True, b"{"
+        for index, key in enumerate(sorted(item)):
+            if index:
+                yield True, b","
+            yield True, encoder.encode(key).encode("utf-8")
+            yield True, b":"
+            yield False, item[key]
+        yield True, b"}"
+    else:
+        yield True, b"["
+        for index, child in enumerate(item):
+            if index:
+                yield True, b","
+            yield False, child
+        yield True, b"]"
 
 
 def _canonical_chunks(value: Any) -> Iterator[bytes]:
@@ -119,24 +145,6 @@ def _canonical_chunks(value: Any) -> Iterator[bytes]:
     encoder = json.JSONEncoder(
         allow_nan=False, ensure_ascii=False, separators=(",", ":"), sort_keys=True
     )
-
-    def parts(item: Any) -> Iterator[tuple[bool, Any]]:
-        if type(item) is dict:
-            yield True, b"{"
-            for index, key in enumerate(sorted(item)):
-                if index:
-                    yield True, b","
-                yield True, encoder.encode(key).encode("utf-8")
-                yield True, b":"
-                yield False, item[key]
-            yield True, b"}"
-        else:
-            yield True, b"["
-            for index, child in enumerate(item):
-                if index:
-                    yield True, b","
-                yield False, child
-            yield True, b"]"
 
     active: set[int] = set()
     stack: list[tuple[Iterator[tuple[bool, Any]], int | None]] = [
@@ -182,7 +190,7 @@ def _canonical_chunks(value: Any) -> Iterator[bytes]:
             if identity in active:
                 raise ValueError("Circular reference detected")
             active.add(identity)
-            stack.append((parts(item), identity))
+            stack.append((_container_parts(item, encoder), identity))
         yield b"\n"
     except (ValueError, TypeError, OverflowError, RecursionError) as exc:
         raise EvaluationRecordsError(f"value is not canonical JSON: {exc}") from exc
