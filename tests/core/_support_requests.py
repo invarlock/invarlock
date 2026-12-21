@@ -112,6 +112,22 @@ def _request_payload(*, mode: str = "run") -> dict[str, object]:
     }
 
 
+def _run_comparison(tmp_path: Path) -> tuple[dict[str, object], dict[str, object]]:
+    _materialize_run_inputs(tmp_path)
+    payload = _request_payload()
+    comparison = payload["comparison"]
+    assert isinstance(comparison, dict)
+    return payload, comparison
+
+
+def _runtime(comparison: dict[str, object], side_name: str) -> dict[str, object]:
+    side = comparison[side_name]
+    assert isinstance(side, dict)
+    runtime = side["runtime"]
+    assert isinstance(runtime, dict)
+    return runtime
+
+
 def _materialize_import_inputs(root: Path) -> None:
     for relative in (
         "imports/paired-records.json",
