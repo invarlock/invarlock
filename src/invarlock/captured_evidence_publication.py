@@ -5,8 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import secrets
-from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager, suppress
+from contextlib import ExitStack, suppress
 from pathlib import Path
 from typing import Any
 
@@ -37,39 +36,31 @@ from invarlock.filesystem import (
 from invarlock.filesystem.paths import entry_identity
 
 
-@contextmanager
-def _opened_directory(parent: int, name: str) -> Iterator[int]:
-    """Own one descriptor for the complete surrounding publication scope."""
-    descriptor = os.open(
-        name,
-        os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
-        dir_fd=parent,
-    )
-    try:
-        yield descriptor
-    finally:
-        _close_descriptor(descriptor)
-
-
 def _close_descriptor(descriptor: int) -> None:
     # Never retry an uncertain close. The descriptor may already be reused.
     with suppress(OSError):
         os.close(descriptor)
 
 
-def _retain(opened: ExitStack, descriptor: int) -> int:
-    duplicate = os.dup(descriptor)
-    opened.callback(_close_descriptor, duplicate)
-    return duplicate
+def _own(opened: ExitStack, descriptor: int) -> int:
+    """Close each staging descriptor once, after publication or rollback."""
+    opened.callback(_close_descriptor, descriptor)
+    return descriptor
+
+
+def _open_child(opened: ExitStack, stage: int, name: str) -> int:
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    return _own(opened, os.open(name, flags, dir_fd=stage))
 
 
 def _create_child(opened: ExitStack, stage: int, name: str) -> int:
     os.mkdir(name, mode=0o700, dir_fd=stage)
     try:
-        return opened.enter_context(_opened_directory(stage, name))
+        return _open_child(opened, stage, name)
     except OSError:
         # A transient open failure can leave just this empty child unclaimed.
-        with suppress(OSError), _opened_directory(stage, name) as child:
+        with suppress(OSError):
+            child = _open_child(opened, stage, name)
             _remove_empty_bound_directory(stage, name, child)
         raise
 
@@ -229,8 +220,7 @@ def _write_staged_files(
             0o600,
             dir_fd=output_parent,
         )
-        resources.callback(_close_descriptor, descriptor)
-        created[name] = descriptor
+        created[name] = _own(resources, descriptor)
         with os.fdopen(descriptor, "wb", closefd=False) as handle:
             handle.write(payload)
             handle.flush()
@@ -253,11 +243,11 @@ def _publish_files(
     created: dict[str, int] = {}
     try:
         with secure_directory(destination.parent, create=True) as parent:
-            retained_parent = _retain(opened, parent)
+            retained_parent = _own(opened, os.dup(parent))
             os.mkdir(staging.name, mode=0o700, dir_fd=parent)
             with secure_directory(staging) as stage:
                 try:
-                    retained_stage = _retain(opened, stage)
+                    retained_stage = _own(opened, os.dup(stage))
                 except OSError:
                     with suppress(OSError):
                         _remove_empty_bound_directory(parent, staging.name, stage)

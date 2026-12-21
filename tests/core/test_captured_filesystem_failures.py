@@ -539,6 +539,7 @@ def test_publication_io_failure_cleans_staging_and_descriptors(
     destination = tmp_path / "output" / "evidence"
     error = OSError(errno.EIO, "injected publication failure")
     duplicates = []
+    opened = []
     original_dup, original_mkdir = os.dup, os.mkdir
     original_open, original_fsync = os.open, os.fsync
 
@@ -559,7 +560,10 @@ def test_publication_io_failure_cleans_staging_and_descriptors(
     def fail_open(name, flags, *args, **kwargs):
         if operation == "write-open" and flags & os.O_WRONLY:
             raise error
-        return original_open(name, flags, *args, **kwargs)
+        descriptor = original_open(name, flags, *args, **kwargs)
+        if name in {"inputs", "records", "reports"} or flags & os.O_WRONLY:
+            opened.append(descriptor)
+        return descriptor
 
     def fail_fsync(descriptor):
         directory = stat.S_ISDIR(os.fstat(descriptor).st_mode)
@@ -583,7 +587,9 @@ def test_publication_io_failure_cleans_staging_and_descriptors(
         publication.publish_captured_evidence(destination, **publication_args)
     assert not destination.exists()
     assert not list(destination.parent.iterdir())
-    for descriptor in duplicates:
+    if operation == "publish":
+        assert len(opened) > 3  # All three children and the payloads.
+    for descriptor in (*duplicates, *opened):
         with pytest.raises(OSError, match="Bad file descriptor"):
             os.fstat(descriptor)
 
