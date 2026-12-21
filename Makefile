@@ -509,9 +509,6 @@ verify-ruff:  ## Check Python lint and formatting
 typecheck:  ## Type-check the core package
 	$(MAKE) ensure-mypy
 	$(MYPY) src/invarlock
-	PYTHONPATH=src $(MYPY) -p invarlock.diagnostics
-	PYTHONPATH=src $(MYPY) -p invarlock.runtime_providers
-	PYTHONPATH=src $(MYPY) -p invarlock.judge_measurements
 
 mypy-typed-surface:  ## Type-check the public transaction and evidence surface
 	$(MAKE) ensure-mypy
