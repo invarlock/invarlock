@@ -79,19 +79,23 @@ def _inputs(tmp_path, monkeypatch):
     return wheel, expected
 
 
-def test_context_binds_exact_wheel_source_and_campaign_inputs(tmp_path, monkeypatch):
-    wheel, expected = _inputs(tmp_path, monkeypatch)
-    output = tmp_path / "context"
-    result = build.prepare(
+def _prepare(tmp_path, wheel, expected, output, *, pip_wheel=None):
+    return build.prepare(
         tmp_path / "archive",
         wheel,
         expected,
         output,
         expat_bundle=None,
-        pip_wheel=tmp_path / build.PIP_WHEEL,
+        pip_wheel=tmp_path / build.PIP_WHEEL if pip_wheel is None else pip_wheel,
         apt_bundle=None,
         expected_apt_manifest="fixture",
     )
+
+
+def test_context_binds_exact_wheel_source_and_campaign_inputs(tmp_path, monkeypatch):
+    wheel, expected = _inputs(tmp_path, monkeypatch)
+    output = tmp_path / "context"
+    result = _prepare(tmp_path, wheel, expected, output)
     assert result["status"] == "prepared_not_built"
     assert result["core_wheel_filename"] == wheel.name
     assert result["core_distribution_version"] == "0.15.1"
@@ -109,16 +113,7 @@ def test_context_binds_exact_wheel_source_and_campaign_inputs(tmp_path, monkeypa
     assert (output / "core" / wheel.name).read_bytes() == wheel.read_bytes()
     assert json.loads((output / "build-inputs.json").read_text()) == result
     with pytest.raises(FileExistsError):
-        build.prepare(
-            tmp_path / "archive",
-            wheel,
-            expected,
-            output,
-            expat_bundle=None,
-            pip_wheel=tmp_path / build.PIP_WHEEL,
-            apt_bundle=None,
-            expected_apt_manifest="fixture",
-        )
+        _prepare(tmp_path, wheel, expected, output)
 
 
 @pytest.mark.parametrize("expected", ["not-a-hash", "0" * 64])
@@ -127,16 +122,7 @@ def test_wrong_core_identity_cannot_create_build_context(
 ):
     wheel, _ = _inputs(tmp_path, monkeypatch)
     with pytest.raises(ValueError, match="wheel"):
-        build.prepare(
-            tmp_path / "archive",
-            wheel,
-            expected,
-            tmp_path / "output",
-            expat_bundle=None,
-            pip_wheel=tmp_path / build.PIP_WHEEL,
-            apt_bundle=None,
-            expected_apt_manifest="fixture",
-        )
+        _prepare(tmp_path, wheel, expected, tmp_path / "output")
     assert not (tmp_path / "output").exists()
 
 
@@ -157,16 +143,7 @@ def test_core_wheel_rejects_noncanonical_or_unsupported_filenames(
     wheel, expected = _inputs(tmp_path, monkeypatch)
     wheel = wheel.rename(tmp_path / name)
     with pytest.raises(ValueError, match="filename"):
-        build.prepare(
-            tmp_path / "archive",
-            wheel,
-            expected,
-            tmp_path / "output",
-            expat_bundle=None,
-            pip_wheel=tmp_path / build.PIP_WHEEL,
-            apt_bundle=None,
-            expected_apt_manifest="fixture",
-        )
+        _prepare(tmp_path, wheel, expected, tmp_path / "output")
     assert not (tmp_path / "output").exists()
 
 
@@ -216,16 +193,7 @@ def test_core_wheel_rejects_false_or_ambiguous_embedded_identity(
         data = b"not a wheel archive"
     wheel.write_bytes(data)
     with pytest.raises(ValueError, match="metadata|archive"):
-        build.prepare(
-            tmp_path / "archive",
-            wheel,
-            hashlib.sha256(data).hexdigest(),
-            tmp_path / "output",
-            expat_bundle=None,
-            pip_wheel=tmp_path / build.PIP_WHEEL,
-            apt_bundle=None,
-            expected_apt_manifest="fixture",
-        )
+        _prepare(tmp_path, wheel, hashlib.sha256(data).hexdigest(), tmp_path / "output")
     assert not (tmp_path / "output").exists()
 
 
@@ -239,16 +207,7 @@ def test_failed_derivation_removes_only_its_new_context(tmp_path, monkeypatch):
 
     monkeypatch.setattr(build.source, "prepare", reject)
     with pytest.raises(ValueError, match="archive"):
-        build.prepare(
-            tmp_path / "archive",
-            wheel,
-            expected,
-            tmp_path / "output",
-            expat_bundle=None,
-            pip_wheel=tmp_path / build.PIP_WHEEL,
-            apt_bundle=None,
-            expected_apt_manifest="fixture",
-        )
+        _prepare(tmp_path, wheel, expected, tmp_path / "output")
     assert not (tmp_path / "output").exists()
     assert unrelated.read_text() == "keep"
 
@@ -284,16 +243,7 @@ def test_bootstrap_rejects_substituted_or_unbounded_wheels_before_output(
         )
     output = tmp_path / "rejected"
     with pytest.raises((ValueError, OSError)):
-        build.prepare(
-            tmp_path / "archive",
-            wheel,
-            expected,
-            output,
-            expat_bundle=None,
-            pip_wheel=pip,
-            apt_bundle=None,
-            expected_apt_manifest="fixture",
-        )
+        _prepare(tmp_path, wheel, expected, output, pip_wheel=pip)
     assert not output.exists()
 
 
