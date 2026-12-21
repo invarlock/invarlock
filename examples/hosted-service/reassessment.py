@@ -251,6 +251,7 @@ def correction_impact(graph, corrected):
         dep not in graph for deps in graph.values() for dep in deps
     ):
         raise ValueError("dependency graph contains an unknown node")
+    affected = {corrected}
     visited, active = set(), set()
 
     def visit(node):
@@ -261,19 +262,14 @@ def correction_impact(graph, corrected):
         active.add(node)
         for dependency in graph[node]:
             visit(dependency)
+            if dependency in affected:
+                affected.add(node)
         active.remove(node)
         visited.add(node)
 
     for node in graph:
         visit(node)
-    affected = {corrected}
-    while True:
-        expanded = affected | {
-            node for node, deps in graph.items() if set(deps) & affected
-        }
-        if expanded == affected:
-            return sorted(affected - {corrected})
-        affected = expanded
+    return sorted(affected - {corrected})
 
 
 def rehearse_correction(output):

@@ -72,6 +72,32 @@ def test_dependency_impact_follows_transitive_edges_only():
         helper.correction_impact({"a": ["b"], "b": ["a"]}, "a")
 
 
+def test_impact_handles_out_of_order_shared_dependencies():
+    graph = {
+        "deploy": ["review", "audit"],
+        "review": ["source"],
+        "audit": ["source"],
+        "source": [],
+        "other": [],
+    }
+    impact = module().correction_impact
+    assert impact(graph, "source") == ["audit", "deploy", "review"]
+    assert impact(graph, "review") == ["deploy"]
+
+
+def test_impact_checks_all_dependencies_and_disconnected_components():
+    impact = module().correction_impact
+    graph = {"source": [], "review": ["source", "review"]}
+    with pytest.raises(ValueError, match="cycle"):
+        impact(graph, "source")
+    graph["review"] = ["review"]
+    with pytest.raises(ValueError, match="cycle"):
+        impact(graph, "source")
+    graph["other"] = ["missing"]
+    with pytest.raises(ValueError, match="unknown"):
+        impact(graph, "source")
+
+
 def test_correction_detects_historical_mutation(tmp_path, monkeypatch):
     helper = module()
     original = helper.assess
