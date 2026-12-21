@@ -14,10 +14,11 @@ from invarlock.judge_measurements.openai_compatible import (
     _checkpoint_sources,
     _checkpoint_sources_pinned,
     _validate_cached,
-    collect_openai_compatible,
 )
 from tests.judge_measurements._support_openai_compatible import (
+    _checkpoint_options,
     _collect,
+    _collect_runs,
     _inputs,
     _install_transport,
 )
@@ -84,9 +85,7 @@ def test_checkpoint_admission_reserves_exact_retained_bytes(
     from invarlock.judge_measurements import openai_compatible as collector
 
     transport = {"status": status, "headers": {"server": 'é"\\'}}
-    result, (plan, collection, baseline, subject), _ = _collect(
-        tmp_path, monkeypatch, **transport
-    )
+    result, inputs, _ = _collect(tmp_path, monkeypatch, **transport)
     prefix = deepcopy(result)
     prefix["trials"] = prefix["trials"][:2]
     prefix["sources"] = prefix["sources"][:2]
@@ -95,27 +94,20 @@ def test_checkpoint_admission_reserves_exact_retained_bytes(
     )
     size = len(canonical_payload(prefix))
     calls = _install_transport(monkeypatch, **transport)
-    options = OpenAICompatibleJudgeOptions(checkpoint_directory=tmp_path / "resume")
+    options = _checkpoint_options(tmp_path / "resume")
     capacity = collector.MEASUREMENTS_MAX_BYTES - collector._MEASUREMENTS_ENVELOPE_BYTES
     for available, admitted in ((0, 1), (size - 1, 2), (size, 3)):
         monkeypatch.setattr(
             collector, "_NEXT_SOURCE_RESERVATION_BYTES", capacity - available
         )
         with pytest.raises(OpenAICompatibleJudgeError, match="capacity was exhausted"):
-            collect_openai_compatible(
-                plan,
-                configuration=collection,
-                baseline_run=baseline,
-                subject_run=subject,
-                options=options,
-            )
+            _collect_runs(*inputs, options=options)
         assert len(calls) == admitted
 
 
 def test_checkpoint_resume_uses_zero_network_calls(tmp_path, monkeypatch):
-    measurements, artifacts, calls = _collect(tmp_path, monkeypatch)
+    measurements, inputs, calls = _collect(tmp_path, monkeypatch)
     assert len(calls) == 4
-    plan, collection, baseline, subject = artifacts
     from invarlock.judge_measurements import openai_compatible
 
     monkeypatch.setattr(
@@ -123,14 +115,8 @@ def test_checkpoint_resume_uses_zero_network_calls(tmp_path, monkeypatch):
         "_client",
         lambda *_args, **_kwargs: pytest.fail("resume contacted the service"),
     )
-    resumed = collect_openai_compatible(
-        plan,
-        configuration=collection,
-        baseline_run=baseline,
-        subject_run=subject,
-        options=OpenAICompatibleJudgeOptions(
-            checkpoint_directory=tmp_path / "checkpoint"
-        ),
+    resumed = _collect_runs(
+        *inputs, options=_checkpoint_options(tmp_path / "checkpoint")
     )
     assert resumed == measurements
 
@@ -138,7 +124,7 @@ def test_checkpoint_resume_uses_zero_network_calls(tmp_path, monkeypatch):
 def test_checkpoint_rejects_non_object_attempt_before_pending_request(
     tmp_path, monkeypatch
 ):
-    _, (plan, collection, baseline, subject), calls = _collect(tmp_path, monkeypatch)
+    _, inputs, calls = _collect(tmp_path, monkeypatch)
     checkpoint = tmp_path / "checkpoint"
     (checkpoint / "admission-000004.json").unlink()
     (checkpoint / "result-000004.json").unlink()
@@ -149,13 +135,7 @@ def test_checkpoint_rejects_non_object_attempt_before_pending_request(
 
     calls.clear()
     with pytest.raises(OpenAICompatibleJudgeError, match="must contain one attempt"):
-        collect_openai_compatible(
-            plan,
-            configuration=collection,
-            baseline_run=baseline,
-            subject_run=subject,
-            options=OpenAICompatibleJudgeOptions(checkpoint_directory=checkpoint),
-        )
+        _collect_runs(*inputs, options=_checkpoint_options(checkpoint))
     assert not calls
 
 
@@ -272,31 +252,19 @@ def test_cached_sources_reject_repeated_non_null_response_ids(tmp_path, monkeypa
 
 
 def test_ambiguous_admission_is_never_retried(tmp_path, monkeypatch):
-    plan, collection, baseline, subject = _inputs(tmp_path)
+    inputs = _inputs(tmp_path)
     calls = _install_transport(monkeypatch, error=KeyboardInterrupt())
-    options = OpenAICompatibleJudgeOptions(checkpoint_directory=tmp_path / "checkpoint")
+    options = _checkpoint_options(tmp_path / "checkpoint")
     with pytest.raises(KeyboardInterrupt):
-        collect_openai_compatible(
-            plan,
-            configuration=collection,
-            baseline_run=baseline,
-            subject_run=subject,
-            options=options,
-        )
+        _collect_runs(*inputs, options=options)
     assert len(calls) == 1
     with pytest.raises(OpenAICompatibleJudgeError, match="cannot be retried"):
-        collect_openai_compatible(
-            plan,
-            configuration=collection,
-            baseline_run=baseline,
-            subject_run=subject,
-            options=options,
-        )
+        _collect_runs(*inputs, options=options)
     assert len(calls) == 1
 
 
 def test_checkpoint_rejects_symlink_and_public_directory(tmp_path, monkeypatch):
-    plan, collection, baseline, subject = _inputs(tmp_path)
+    inputs = _inputs(tmp_path)
     _install_transport(monkeypatch)
     target = tmp_path / "target"
     target.mkdir(mode=0o700)
@@ -307,10 +275,4 @@ def test_checkpoint_rejects_symlink_and_public_directory(tmp_path, monkeypatch):
             checkpoint.mkdir(mode=0o755)
             checkpoint.chmod(0o755)
         with pytest.raises(OpenAICompatibleJudgeError, match="private|unsafe"):
-            collect_openai_compatible(
-                plan,
-                configuration=collection,
-                baseline_run=baseline,
-                subject_run=subject,
-                options=OpenAICompatibleJudgeOptions(checkpoint_directory=checkpoint),
-            )
+            _collect_runs(*inputs, options=_checkpoint_options(checkpoint))
