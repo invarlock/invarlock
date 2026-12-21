@@ -10,15 +10,16 @@ from pathlib import Path
 import pytest
 
 from invarlock import captured_contracts
-from invarlock import evidence_reporting as reporting
 from invarlock._native_report import bindings, checks
 from invarlock._native_report.validation import validate_comparison_report
+from invarlock._native_report.view import _report_view
 from invarlock.evidence_pack_contract import (
     build_comparison_report,
     canonical_json_bytes,
 )
 from invarlock.evidence_reporting import EvidenceReportError, render_evidence
 from invarlock.filesystem import atomic_file
+from invarlock.report_presentation import render_html, render_markdown
 from tests.evidence_packs._support_reports import _evidence, _report
 
 
@@ -64,17 +65,11 @@ def test_closed_report_renderer_covers_normalized_nll_and_html_escaping() -> Non
     report["comparison_id"] = "<comparison>"
 
     closed = validate_comparison_report(report)
-    markdown = reporting._render_markdown(
-        closed,
-        explain=False,
-        evidence_signer="sha256:" + "a" * 64,
-        observations=(),
+    markdown = render_markdown(
+        _report_view(closed, evidence_signer="sha256:" + "a" * 64, observations=[])
     )
-    html = reporting._render_html(
-        closed,
-        explain=True,
-        evidence_signer="<unsafe-signer>",
-        observations=(),
+    html = render_html(
+        _report_view(closed, evidence_signer="<unsafe-signer>", observations=[])
     )
 
     assert "Normalized negative log-likelihood" in markdown
@@ -121,12 +116,12 @@ def test_closed_report_renderer_explains_side_accuracy_qualification() -> None:
         policy_digest="sha256:" + "a" * 64,
     )
 
-    markdown = reporting._render_markdown(
+    view = _report_view(
         validate_comparison_report(report),
-        explain=False,
         evidence_signer="sha256:" + "a" * 64,
-        observations=(),
+        observations=[],
     )
+    markdown = render_markdown(view)
 
     assert "| Baseline accuracy | 100% | &gt;= 50% | Passed |" in markdown
     assert "| Candidate accuracy | 0% | &gt;= 50% | Not met |" in markdown
@@ -145,7 +140,7 @@ def test_accuracy_floor_preserves_adjacent_values_in_checks(side, minimum):
         {"delta_min_pp": -100, "minimum_side_accuracy": minimum},
     )
     before = copy.deepcopy(report)
-    view = reporting._report_view(
+    view = _report_view(
         validate_comparison_report(report),
         evidence_signer="example",
         observations=[],
@@ -161,8 +156,8 @@ def test_accuracy_floor_preserves_adjacent_values_in_checks(side, minimum):
         assert check.observed == "0.7 (fraction)"
         assert check.required == ">= 0.7000000000000001 (fraction)"
         for page in (
-            reporting.render_report_markdown(view),
-            reporting.render_report_html(view),
+            render_markdown(view),
+            render_html(view),
         ):
             assert "0.7000000000000001" in page and "fraction" in page
     assert report == before
@@ -477,35 +472,22 @@ def test_renderer_includes_available_perplexity_and_sample_qualification() -> No
         }
     }
     closed = validate_comparison_report(report)
-    assert "Baseline perplexity" in reporting._render_markdown(
-        closed,
-        explain=True,
-        evidence_signer="sha256:" + "a" * 64,
-        observations=[],
-    )
-    assert "Baseline perplexity" in reporting._render_html(
-        closed,
-        explain=False,
-        evidence_signer="sha256:" + "a" * 64,
-        observations=[],
-    )
+    view = _report_view(closed, evidence_signer="sha256:" + "a" * 64, observations=[])
+    assert "Baseline perplexity" in render_markdown(view, include_details=True)
+    html = render_html(view)
+    assert "Baseline perplexity" in html
 
-    for renderer in (reporting._render_markdown, reporting._render_html):
-        rendered = renderer(
-            closed, explain=False, evidence_signer="sha256:" + "a" * 64, observations=[]
-        )
+    for rendered in (render_markdown(view), html):
         assert "Baseline perplexity: 2." in rendered
         assert "Candidate perplexity: 2.1." in rendered
         assert "Perplexity ratio: 1.05." in rendered
         assert "These derived values do not affect acceptance" in rendered
 
     qualified = validate_comparison_report(_qualified_exact_report())
-    assert "| Record count | 2 | &gt;= 2 | Passed |" in reporting._render_markdown(
-        qualified,
-        explain=False,
-        evidence_signer="sha256:" + "a" * 64,
-        observations=[],
+    qualified_view = _report_view(
+        qualified, evidence_signer="sha256:" + "a" * 64, observations=[]
     )
+    assert "| Record count | 2 | &gt;= 2 | Passed |" in render_markdown(qualified_view)
 
 
 def _manifest(evidence: Path) -> dict[str, object]:
@@ -889,13 +871,10 @@ def test_native_tiny_ratio_keeps_loss_and_perplexity_distinct_from_one():
         "ratio": math.exp(1.0004 - 1),
     }
     closed = validate_comparison_report(report)
-    view = reporting._report_view(closed, evidence_signer="example", observations=[])
+    view = _report_view(closed, evidence_signer="example", observations=[])
     assert "a candidate-to-baseline ratio of 1.0004." in view.summary
     assert view.metrics[0].change == "1.0004 ratio"
     assert view.metrics[0].candidate == "1.0004 nats / byte"
-    for renderer in (reporting._render_markdown, reporting._render_html):
-        rendered = renderer(
-            closed, explain=False, evidence_signer="example", observations=[]
-        )
+    for rendered in (render_markdown(view), render_html(view)):
         assert "Perplexity ratio: 1.0004" in rendered
         assert "These derived values do not affect acceptance" in rendered
