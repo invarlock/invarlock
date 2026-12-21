@@ -201,7 +201,6 @@ def test_source_derivation_rejects_inconsistent_retained_records(alter):
 
 
 def _install_campaign(monkeypatch):
-    campaign = campaign_fixture()
     notice_data = dict.fromkeys(ref.NOTICE_FILES, b"Retained source notice\n")
     notice_data.update(
         {
@@ -217,7 +216,7 @@ def _install_campaign(monkeypatch):
         }
         for name, source in ref.NOTICE_FILES.items()
     }
-    monkeypatch.setattr(ref, "capture_campaign", lambda root: copy.deepcopy(campaign))
+    monkeypatch.setattr(ref, "capture_campaign", lambda root: campaign_fixture())
     monkeypatch.setattr(
         ref, "notices", lambda root: (copy.deepcopy(notice_data), copy.deepcopy(pins))
     )
