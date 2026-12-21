@@ -609,6 +609,11 @@ NOTICE_FILES = {
     "attribution/SQuAD-SOFTWARE-LICENSE.txt": "source-supplement-v2/sources/squad/LICENSE",
     "attribution/SQuAD-README.md": "source-supplement-v2/sources/squad/README.md",
 }
+_NOTICE_NAMES = frozenset(NOTICE_FILES) | {
+    "attribution/ATTRIBUTION.md",
+    "attribution/source-attribution.json",
+    "README.md",
+}
 ATTRIBUTION = """# Source attribution and changes
 
 This reference contains frozen model answers and task prompts derived from
@@ -784,6 +789,22 @@ def require_manifest_pin(value: str) -> None:
         raise ValueError("an independent reference manifest SHA-256 pin is required")
 
 
+def _retained_campaign(retained: dict[str, bytes]) -> dict:
+    def retained_json(name: str) -> Any:
+        return parse_json_bytes(retained[name], label=name)
+
+    return {
+        "sources": retained_json("sources.json"),
+        "workflows": {
+            workflow: {
+                name: retained_json(f"{workflow}/{name}.json")
+                for name in ("inventory", "raw", "mappings", "endpoints", "protocols")
+            }
+            for workflow in WORKFLOWS
+        },
+    }
+
+
 def rebind_bundle(
     bundle: Path,
     output: Path,
@@ -794,39 +815,16 @@ def rebind_bundle(
     if output.exists() or output.is_symlink():
         raise ValueError("reference output must be new")
     retained = authenticated_bundle_files(bundle, expected_sha256)
-
-    def retained_json(name: str) -> Any:
-        return parse_json_bytes(retained[name], label=name)
-
-    campaign = {
-        "sources": retained_json("sources.json"),
-        "workflows": {
-            workflow: {
-                name: retained_json(f"{workflow}/{name}.json")
-                for name in ("inventory", "raw", "mappings", "endpoints", "protocols")
-            }
-            for workflow in WORKFLOWS
-        },
-    }
-    notice_names = set(NOTICE_FILES) | {
-        "attribution/ATTRIBUTION.md",
-        "attribution/source-attribution.json",
-        "README.md",
-    }
+    campaign = _retained_campaign(retained)
     files = {
         **derive(campaign, templates),
-        **{name: retained[name] for name in notice_names},
+        **{name: retained[name] for name in _NOTICE_NAMES},
     }
     return _write_bundle(output, files)
 
 
-def validate_bundle(
-    bundle: Path, campaign_root: Path | None = None, expected_sha256: str | None = None
-) -> dict:
-    manifest_bytes = read(bundle / "reference.json", 1024 * 1024)
-    if expected_sha256 is not None and sha(manifest_bytes) != expected_sha256:
-        raise ValueError("independent reference manifest pin mismatch")
-    manifest = parse_json_bytes(manifest_bytes, label="reference manifest")
+def _read_bundle_files(bundle: Path, manifest: dict) -> dict[str, bytes]:
+    """Check the closed inventory and retain the exact bytes verified by its pins."""
     if (
         set(manifest)
         != {"format", "seed", "selection", "files", "new_model_calls", "assurance"}
@@ -864,32 +862,27 @@ def validate_bundle(
             actual.add(path.relative_to(bundle).as_posix())
     if actual != set(files) | {"reference.json"}:
         raise ValueError("reference contains unlisted or missing files")
+    return files
 
-    def json_file(name: str) -> Any:
-        return parse_json_bytes(files[name], label=name)
 
-    campaign = {
-        "sources": json_file("sources.json"),
-        "workflows": {
-            workflow: {
-                name: json_file(f"{workflow}/{name}.json")
-                for name in ("inventory", "raw", "mappings", "endpoints", "protocols")
-            }
-            for workflow in WORKFLOWS
-        },
-    }
+def validate_bundle(
+    bundle: Path, campaign_root: Path | None = None, expected_sha256: str | None = None
+) -> dict:
+    manifest_bytes = read(bundle / "reference.json", 1024 * 1024)
+    if expected_sha256 is not None and sha(manifest_bytes) != expected_sha256:
+        raise ValueError("independent reference manifest pin mismatch")
+    manifest = parse_json_bytes(manifest_bytes, label="reference manifest")
+    files = _read_bundle_files(bundle, manifest)
+    campaign = _retained_campaign(files)
     templates = (
-        json_file("judge_templates.json") if "judge_templates.json" in files else None
+        parse_json_bytes(files["judge_templates.json"], label="judge_templates.json")
+        if "judge_templates.json" in files
+        else None
     )
     reproduced = derive(campaign, templates)
     if any(files.get(name) != value for name, value in reproduced.items()):
         raise ValueError("reference derivation does not reproduce retained artifacts")
-    notice_names = set(NOTICE_FILES) | {
-        "attribution/ATTRIBUTION.md",
-        "attribution/source-attribution.json",
-        "README.md",
-    }
-    if set(files) != set(reproduced) | notice_names:
+    if set(files) != set(reproduced) | _NOTICE_NAMES:
         raise ValueError("unexpected derived artifact inventory")
     if (
         files["README.md"] != README.encode()
