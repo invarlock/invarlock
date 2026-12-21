@@ -170,6 +170,7 @@ def test_actual_sdk_exports_reach_installed_recipient(tmp_path, monkeypatch):
 
 def _check_recipient_routes(tmp_path, python, evaluator, scorer, captures):
     """Read the same completed SDK captures in two isolated recipient processes."""
+    origin = (captures / "origin.json").read_bytes()
 
     def run(input_format):
         output = tmp_path / scorer / input_format
@@ -200,6 +201,7 @@ def _check_recipient_routes(tmp_path, python, evaluator, scorer, captures):
         assert completed.returncode == 0, completed.stdout + completed.stderr
         result = json.loads(completed.stdout)
         assert result["input_format"] == input_format
+        assert (output / "capture-origin.json").read_bytes() == origin
         assert result["tamper_rejected"]
         assert result["decision"] == (
             "regression" if scorer == "normalized_nll" else "pass"
@@ -225,6 +227,9 @@ def test_both_recipient_failures_are_reported(tmp_path, monkeypatch):
     from threading import Barrier
 
     started = Barrier(2, timeout=10)
+    captures = tmp_path / "sdk"
+    captures.mkdir()
+    (captures / "origin.json").write_bytes(b"{}")
 
     def fail(command, **options):
         route = command[command.index("--input-format") + 1]
@@ -236,9 +241,7 @@ def test_both_recipient_failures_are_reported(tmp_path, monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", fail)
     with pytest.raises(ExceptionGroup) as caught:
-        _check_recipient_routes(
-            tmp_path, "python", "langfuse", "judge", tmp_path / "sdk"
-        )
+        _check_recipient_routes(tmp_path, "python", "langfuse", "judge", captures)
 
     envelope, native = caught.value.exceptions
     assert "bad envelope" in str(envelope)
