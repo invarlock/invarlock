@@ -96,6 +96,53 @@ def _requested_observations(
     return requested
 
 
+def _observation_digests(inputs: dict[str, Any]) -> dict[str, str] | None:
+    roles = ("dataset", "policy", "baseline", "subject")
+    digests: dict[str, str] = {}
+    for role in roles:
+        entry = inputs.get(role)
+        value = entry.get("material_digest") if isinstance(entry, dict) else None
+        if isinstance(value, str):
+            digests[role] = value
+    return digests if len(digests) == len(roles) else None
+
+
+def _read_observation(
+    evidence: Path, observation_id: str, reference: dict[str, Any]
+) -> tuple[dict[str, Any], bytes]:
+    relative = reference.get("path")
+    if not isinstance(relative, str):
+        raise EvidenceReportError(f"observation {observation_id!r} path is invalid")
+    safe_path = integrity._normalize_pack_path(evidence, relative)
+    if safe_path is None:
+        raise EvidenceReportError(f"observation {observation_id!r} path is unsafe")
+    label = f"observation {observation_id}"
+    raw = read_regular_file_bytes(safe_path, label=label, max_bytes=_MAX_REPORT_BYTES)
+    payload = parse_json_bytes(raw, label=label)
+    if not isinstance(payload, dict):
+        raise EvidenceReportError(
+            f"observation {observation_id!r} must be a JSON object"
+        )
+    return payload, raw
+
+
+def _observation_descriptor(
+    observation_id: str, payload: dict[str, Any]
+) -> dict[str, Any]:
+    observation_payload = payload.get("payload")
+    payload_digest = (
+        sha256_digest(canonical_json_bytes(observation_payload))
+        if isinstance(observation_payload, dict)
+        else None
+    )
+    return {
+        "id": observation_id,
+        "kind": payload.get("kind"),
+        "scope": payload.get("scope"),
+        "payload_digest": payload_digest,
+    }
+
+
 def _load_observations(
     evidence: Path,
     manifest: dict[str, Any],
@@ -117,15 +164,9 @@ def _load_observations(
     if not isinstance(inputs, dict):
         return [], ["manifest inputs are invalid"]
 
-    roles = ("dataset", "policy", "baseline", "subject")
-    digests: dict[str, str] = {}
-    for role in roles:
-        entry = inputs.get(role)
-        value = entry.get("material_digest") if isinstance(entry, dict) else None
-        if isinstance(value, str):
-            digests[role] = value
+    digests = _observation_digests(inputs)
     comparison_id = manifest.get("comparison_id")
-    if not isinstance(comparison_id, str) or len(digests) != len(roles):
+    if not isinstance(comparison_id, str) or digests is None:
         return [], ["manifest observation bindings are unavailable"]
     artifacts = {side: digests[side] for side in ("baseline", "subject")}
 
@@ -135,26 +176,10 @@ def _load_observations(
         if not isinstance(observation_id, str) or not isinstance(reference, dict):
             errors.append("manifest observation entry is invalid")
             continue
-        relative = reference.get("path")
-        if not isinstance(relative, str):
-            errors.append(f"observation {observation_id!r} path is invalid")
-            continue
-        safe_path = integrity._normalize_pack_path(evidence, relative)
-        if safe_path is None:
-            errors.append(f"observation {observation_id!r} path is unsafe")
-            continue
         try:
-            raw = read_regular_file_bytes(
-                safe_path,
-                label=f"observation {observation_id}",
-                max_bytes=_MAX_REPORT_BYTES,
-            )
-            payload = parse_json_bytes(raw, label=f"observation {observation_id}")
-        except StrictJsonError as exc:
+            payload, raw = _read_observation(evidence, observation_id, reference)
+        except (EvidenceReportError, StrictJsonError) as exc:
             errors.append(str(exc))
-            continue
-        if not isinstance(payload, dict):
-            errors.append(f"observation {observation_id!r} must be a JSON object")
             continue
         local_errors: list[str] = []
         if canonical_json_bytes(payload) != raw:
@@ -165,19 +190,9 @@ def _load_observations(
             local_errors.append(
                 f"manifest digest does not bind observation {observation_id!r}"
             )
-        observation_payload = payload.get("payload")
-        payload_digest = (
-            sha256_digest(canonical_json_bytes(observation_payload))
-            if isinstance(observation_payload, dict)
-            else None
-        )
-        expected_descriptor = {
-            "id": observation_id,
-            "kind": payload.get("kind"),
-            "scope": payload.get("scope"),
-            "payload_digest": payload_digest,
-        }
-        if requested[observation_id] != expected_descriptor:
+        if requested[observation_id] != _observation_descriptor(
+            observation_id, payload
+        ):
             local_errors.append(
                 f"observation {observation_id!r} does not match normalized request"
             )
@@ -231,24 +246,28 @@ def _reference_binding_errors(evidence: Path, manifest: dict[str, Any]) -> list[
                     errors.append(f"input identity {role} must be a JSON object")
                 elif reference.get("material_digest") != identity.get("digest"):
                     errors.append(f"manifest material digest does not bind {relative}")
-    paired = manifest.get("paired_records")
-    if isinstance(paired, dict) and isinstance(paired.get("path"), str):
-        relative = paired["path"]
-        try:
-            raw = read_regular_file_bytes(
-                evidence / relative,
-                label="paired records",
-                max_bytes=_MAX_REPORT_BYTES,
-            )
-            payload = parse_json_bytes(raw, label="paired records")
-        except StrictJsonError as exc:
-            errors.append(str(exc))
-        else:
-            if paired.get("digest") != sha256_digest(raw):
-                errors.append("manifest digest does not bind paired records")
-            records = payload.get("records") if isinstance(payload, dict) else None
-            if not isinstance(records, list) or len(records) != paired.get("count"):
-                errors.append("manifest count does not bind paired records")
+    errors.extend(_paired_record_errors(evidence, manifest.get("paired_records")))
+    return errors
+
+
+def _paired_record_errors(evidence: Path, paired: object) -> list[str]:
+    if not isinstance(paired, dict) or not isinstance(paired.get("path"), str):
+        return []
+    try:
+        raw = read_regular_file_bytes(
+            evidence / paired["path"],
+            label="paired records",
+            max_bytes=_MAX_REPORT_BYTES,
+        )
+        payload = parse_json_bytes(raw, label="paired records")
+    except StrictJsonError as exc:
+        return [str(exc)]
+    errors = []
+    if paired.get("digest") != sha256_digest(raw):
+        errors.append("manifest digest does not bind paired records")
+    records = payload.get("records") if isinstance(payload, dict) else None
+    if not isinstance(records, list) or len(records) != paired.get("count"):
+        errors.append("manifest count does not bind paired records")
     return errors
 
 

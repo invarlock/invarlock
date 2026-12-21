@@ -5,9 +5,10 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter, defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from itertools import combinations
-from typing import Any
+from typing import Any, NamedTuple
 
 from invarlock.report_analysis import (
     LOSS,
@@ -149,28 +150,30 @@ def scored_case(
     return Case(key, outcome, a, b, detail, after - before)
 
 
-def _groups(
-    rows: list[Case],
-    metadata: dict[str, dict[str, str]],
-    slices: list[dict[str, Any]],
-) -> tuple[tuple[Concentration, ...], tuple[tuple[str, tuple[int, ...]], ...]]:
-    """Find repeat losses in small categorical partitions and their intersections."""
-    regressions = {"Lost", "Regressed"}
-    loss_ids = {row.key for row in rows if row.outcome in regressions}
-    losses = len(loss_ids)
-    # Report only concentrations above the overall rate, using the entire
-    # retained denominator (including missing cases). These are leads only.
+class _Lead(NamedTuple):
+    lost: int
+    gained: int
+    n: int
+    label: str
+    where: dict[str, str]
+
+
+def _ranked_leads(
+    rows: list[Case], metadata: dict[str, dict[str, str]], losses: int
+) -> Iterator[tuple[str, _Lead]]:
+    """Rank repeat losses above the overall rate, counting missing cases too."""
+    if losses < 2:
+        return
     dimensions: list[str] = []
-    if losses >= 2:
-        for key in DIMENSIONS:
-            values = {m.get(key, "") for m in metadata.values()}
-            if 1 < len(values) <= 16 and all(
-                isinstance(v, str) and re.fullmatch(r"[\w .-]{1,48}", v) for v in values
-            ):
-                dimensions.append(key)
-                if len(dimensions) == 4:
-                    break
-    leads: list[tuple[int, int, int, str, dict[str, str]]] = []
+    for key in DIMENSIONS:
+        values = {m.get(key, "") for m in metadata.values()}
+        if 1 < len(values) <= 16 and all(
+            isinstance(v, str) and re.fullmatch(r"[\w .-]{1,48}", v) for v in values
+        ):
+            dimensions.append(key)
+            if len(dimensions) == 4:
+                break
+    leads: list[_Lead] = []
     for fields in [*((k,) for k in dimensions), *combinations(dimensions, 2)]:
         groups: dict[tuple[str, ...], Counter[str]] = {}
         for row in rows:
@@ -184,59 +187,97 @@ def _groups(
                 continue
             where = dict(zip(fields, values_tuple, strict=True))
             label = " + ".join(f"{k}={v}" for k, v in where.items())
-            leads.append(
-                (
-                    lost,
-                    gained,
-                    n,
-                    label,
-                    where,
-                )
-            )
+            leads.append(_Lead(lost, gained, n, label, where))
+
+    # Reserve room for a high-rate single group even when large or intersecting
+    # groups account for more losses. Rank on the full population, never the index.
+    by_count = sorted(leads, key=lambda x: (x.gained - x.lost, -x.lost, x.label))
+    by_rate = sorted(leads, key=lambda x: (-x.lost / x.n, -x.lost, x.label))
+    for rank, candidates in (
+        ("Largest net loss", by_count[:1]),
+        ("High rate", [lead for lead in by_rate if len(lead.where) == 1][:1]),
+        ("High rate", by_rate[:1]),
+        ("Net losses", by_count),
+    ):
+        for lead in candidates:
+            yield rank, lead
+
+
+def _groups(
+    rows: list[Case],
+    metadata: dict[str, dict[str, str]],
+    slices: list[dict[str, Any]],
+) -> tuple[tuple[Concentration, ...], tuple[tuple[str, tuple[int, ...]], ...]]:
+    """Find repeat losses in small categorical partitions and their intersections."""
+    loss_ids = {row.key for row in rows if row.outcome in LOSS}
     findings: list[Concentration] = []
     selected: list[tuple[str, tuple[int, ...]]] = []
 
-    def include(label: str, where: dict[str, str]) -> None:
-        indices = tuple(
+    def positions(where: dict[str, str]) -> tuple[int, ...]:
+        return tuple(
             i
             for i, r in enumerate(rows)
             if all(metadata[r.key].get(k) == v for k, v in where.items())
         )
-        if indices:
-            selected.append((label, indices))
 
-    # Reserve room for a high-rate single group even when large or intersecting
-    # groups account for more losses. Rank on the full population, never the index.
-    by_count = sorted(leads, key=lambda x: (x[1] - x[0], -x[0], x[3]))
-    by_rate = sorted(leads, key=lambda x: (-x[0] / x[2], -x[0], x[3]))
     chosen: set[tuple[str, ...]] = set()
-    for rank, candidates in (
-        ("Largest net loss", by_count[:1]),
-        ("High rate", [lead for lead in by_rate if len(lead[4]) == 1][:1]),
-        ("High rate", by_rate[:1]),
-        ("Net losses", by_count),
-    ):
-        for lost, gained, n, label, where in candidates:
-            members = tuple(
-                sorted(
-                    r.key
-                    for r in rows
-                    if all(metadata[r.key].get(k) == v for k, v in where.items())
-                )
-            )
-            if members in chosen:
-                continue
-            chosen.add(members)
-            include(label, where)
-            examples = tuple(k for k in members if k in loss_ids)[:5]
-            findings.append(Concentration(label, lost, gained, n, examples, rank))
-            if len(findings) == 3:
-                break
+    for rank, lead in _ranked_leads(rows, metadata, len(loss_ids)):
+        indices = positions(lead.where)
+        members = tuple(sorted(rows[i].key for i in indices))
+        if members in chosen:
+            continue
+        chosen.add(members)
+        selected.append((lead.label, indices))
+        examples = tuple(k for k in members if k in loss_ids)[:5]
+        findings.append(
+            Concentration(lead.label, lead.lost, lead.gained, lead.n, examples, rank)
+        )
         if len(findings) == 3:
             break
     for subset in slices[:24]:
-        include("Slice · " + subset["name"], subset["where"])
+        label = "Slice · " + subset["name"]
+        indices = positions(subset["where"])
+        if indices:
+            selected.append((label, indices))
     return tuple(findings), tuple(selected)
+
+
+def _preview_indices(ordered: list[Case], limit: int) -> list[int]:
+    """Cap missing IDs in the preview only, retaining the complete population."""
+    display: list[int] = []
+    missing = 0
+    for position, row in enumerate(ordered):
+        if len(display) >= limit:
+            break
+        if row.outcome == "Missing":
+            missing += 1
+            if missing > 20:
+                continue
+        display.append(position)
+    return display
+
+
+def _recurring_details(ordered: list[Case], counts: Counter[str]) -> list[Finding]:
+    recurring = Counter(
+        (r.outcome, r.detail)
+        for r in ordered
+        if r.outcome in ("Lost", "Regressed", "Changed") and r.detail
+    )
+    linked: list[Finding] = []
+    for (outcome, detail), n in recurring.most_common(3):
+        if n >= 2 and not (outcome == "Lost" and detail == "Trailing punctuation only"):
+            linked.append(
+                Finding(
+                    f"{detail} in {n:,} of {counts[outcome]:,} {outcome.lower()} cases.",
+                    f"{outcome} · {detail}",
+                    tuple(
+                        i
+                        for i, r in enumerate(ordered)
+                        if (r.outcome, r.detail) == (outcome, detail)
+                    ),
+                )
+            )
+    return linked
 
 
 def review_cases(
@@ -269,36 +310,8 @@ def review_cases(
     )
     priority = {label: i for i, label in enumerate(order)}
     ordered = sorted(rows, key=lambda r: (priority[r.outcome], r.key))
-    # Preserve the established missing-ID preview limit.
-    display: list[int] = []
-    missing = 0
-    for position, row in enumerate(ordered):
-        if len(display) >= limit:
-            break
-        if row.outcome == "Missing":
-            missing += 1
-            if missing > 20:
-                continue
-        display.append(position)
-    recurring = Counter(
-        (r.outcome, r.detail)
-        for r in ordered
-        if r.outcome in ("Lost", "Regressed", "Changed") and r.detail
-    )
-    linked: list[Finding] = []
-    for (outcome, detail), n in recurring.most_common(3):
-        if n >= 2 and not (outcome == "Lost" and detail == "Trailing punctuation only"):
-            linked.append(
-                Finding(
-                    f"{detail} in {n:,} of {counts[outcome]:,} {outcome.lower()} cases.",
-                    f"{outcome} · {detail}",
-                    tuple(
-                        i
-                        for i, r in enumerate(ordered)
-                        if (r.outcome, r.detail) == (outcome, detail)
-                    ),
-                )
-            )
+    display = _preview_indices(ordered, limit)
+    linked = _recurring_details(ordered, counts)
     summary = " · ".join(f"{counts[k]:,} {k.lower()}" for k in order if counts[k])
     concentrations, groups = (
         _groups(ordered, metadata, slices or []) if metadata else ((), ())

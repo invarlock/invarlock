@@ -441,9 +441,63 @@ def _opening_findings_html(
     return f'<p class="{style}">' + separator.join(rows) + "</p>"
 
 
+def _compact_accuracy_note(view: ReportView, metric: MetricView) -> str:
+    from invarlock.report_links import MISSED, filters, jump
+
+    if (
+        metric.quality_floor != "absent"
+        or not metric.scores
+        or metric.scores.kind != "accuracy"
+    ):
+        return ""
+    pairs = metric.match_changes
+    missed = (
+        pairs.lost + pairs.both_missed if pairs and pairs.both_missed is not None else 0
+    )
+    caveat = (
+        f"<strong>Candidate missed {missed:,} of {escape(metric.count)}.</strong> "
+        if missed
+        else ""
+    )
+    missed_link = (
+        jump(1, filters(metric.cases, view), MISSED, "Inspect misses")
+        if missed and metric.cases
+        else ""
+    )
+    return f'<p class="scope">{caveat}No minimum accuracy required.{missed_link}</p>'
+
+
+def _assurance_html(view: ReportView) -> str:
+    parts = ['<aside class="assurance" aria-labelledby="assurance-heading">']
+    parts.append('<h2 id="assurance-heading">What was checked</h2>')
+    # Keep the trust boundary visible when the columns stack on small screens.
+    recipient_labels = {
+        "Independent recipient acceptance",
+        "Independent recipient verification",
+        "Recipient acceptance",
+        "Recipient verification",
+    }
+    for recipient in (True, False):
+        rows = [
+            (k, v) for k, v in view.assurance if (k in recipient_labels) == recipient
+        ]
+        if not rows:
+            continue
+        # Keep unsigned, unavailable and failed checks in view, including on phones.
+        parts.append('<dl class="recipient-status">' if recipient else "<dl>")
+        parts.extend(
+            f"<div><dt>{escape(k)}</dt><dd>{escape(v)}</dd></div>" for k, v in rows
+        )
+        parts.append("</dl>")
+    if not view.assurance:
+        parts.append(f"<p>{_MISSING_ASSURANCE}</p>")
+    parts.append("</aside>")
+    return "".join(parts)
+
+
 def _standalone_intro(view: ReportView, *, compact: bool) -> str:
     from invarlock import report_explorer
-    from invarlock.report_links import MISSED, action_link, filters, jump
+    from invarlock.report_links import action_link
 
     e = escape
     identity = comparison_label(view)
@@ -491,30 +545,7 @@ def _standalone_intro(view: ReportView, *, compact: bool) -> str:
                 parts.append(
                     f'<p class="result-reading">{e(metric.display_explanation)}</p>'
                 )
-            if (
-                metric.quality_floor == "absent"
-                and metric.scores
-                and metric.scores.kind == "accuracy"
-            ):
-                pairs = metric.match_changes
-                missed = (
-                    pairs.lost + pairs.both_missed
-                    if pairs and pairs.both_missed is not None
-                    else 0
-                )
-                caveat = (
-                    f"<strong>Candidate missed {missed:,} of {e(metric.count)}.</strong> "
-                    if missed
-                    else ""
-                )
-                missed_link = (
-                    jump(1, filters(metric.cases, view), MISSED, "Inspect misses")
-                    if missed and metric.cases
-                    else ""
-                )
-                parts.append(
-                    f'<p class="scope">{caveat}No minimum accuracy required.{missed_link}</p>'
-                )
+            parts.append(_compact_accuracy_note(view, metric))
     elif len(view.metrics) > 1:
         parts.append(_priority_result(view, finding))
     parts.append(action)
@@ -531,28 +562,7 @@ def _standalone_intro(view: ReportView, *, compact: bool) -> str:
             '<a href="#results-and-requirements">Inspect checks</a>'
             '<a href="#review-context">View context</a></nav>'
         )
-    parts.append('</div><aside class="assurance" aria-labelledby="assurance-heading">')
-    parts.append('<h2 id="assurance-heading">What was checked</h2>')
-    # Keep the trust boundary visible when the columns stack on small screens.
-    recipient_labels = {
-        "Independent recipient acceptance",
-        "Independent recipient verification",
-        "Recipient acceptance",
-        "Recipient verification",
-    }
-    for recipient in (True, False):
-        rows = [
-            (k, v) for k, v in view.assurance if (k in recipient_labels) == recipient
-        ]
-        if not rows:
-            continue
-        # Keep unsigned, unavailable and failed checks in view, including on phones.
-        parts.append('<dl class="recipient-status">' if recipient else "<dl>")
-        parts.extend(f"<div><dt>{e(k)}</dt><dd>{e(v)}</dd></div>" for k, v in rows)
-        parts.append("</dl>")
-    if not view.assurance:
-        parts.append(f"<p>{_MISSING_ASSURANCE}</p>")
-    parts.append("</aside></section>")
+    parts.extend(("</div>", _assurance_html(view), "</section>"))
     parts.append(report_explorer.html(view))
     if not view.review:
         parts.append(_review_context_html(view))

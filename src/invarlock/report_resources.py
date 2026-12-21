@@ -132,17 +132,10 @@ def _can_use_milliseconds(before: float, after: float) -> bool:
     )
 
 
-def measured_resources(
-    a: dict[str, Any], b: dict[str, Any], *, explain_gaps: bool = False
-) -> tuple[Resource, ...]:
-    left, right = ({row["id"]: row for row in run["records"]} for run in (a, b))
-    if (
-        not left
-        or left.keys() != right.keys()
-        or any(len(run["records"]) != len(left) for run in (a, b))
-    ):
-        return ()
-    # Match the exact same measurement path across every retained pair.
+def _measurement_sources(
+    a: dict[str, Any], b: dict[str, Any], *, explain_gaps: bool
+) -> tuple[list[tuple[str, str]], dict[str, str]]:
+    """Prefer declared scores, then HTTP observations, then context fields."""
     sources: list[tuple[str, str]] = []
     gaps: dict[str, str] = {}
     for key, (_, _, units) in _FIELDS.items():
@@ -160,38 +153,63 @@ def measured_resources(
             )
     keys = {
         key
-        for records in (left, right)
-        for row in records.values()
+        for run in (a, b)
+        for row in run["records"]
         for key in _context(row)
         if key in _FIELDS or key == "http_observation"
     }
     if "http_observation" in keys:
         sources.append(("http_observation", "elapsed_seconds"))
     sources.extend(("context", key) for key in _FIELDS if key in keys)
+    return sources, gaps
+
+
+def _measurement_pairs(
+    left: dict[str, dict[str, Any]],
+    right: dict[str, dict[str, Any]],
+    location: str,
+    field: str,
+) -> tuple[list[tuple[float, float]], list[MeasurementIssue]]:
+    """Match the same path for each pair, retaining issues in case and side order."""
+    pairs = []
+    issues = []
+    path = f"{location}.{field}"
+    for key, row in left.items():
+        x, reason_a = _measurement(row, location, field)
+        y, reason_b = _measurement(right[key], location, field)
+        if x is not None and y is not None:
+            pairs.append((x, y))
+        if reason_a:
+            issues.append(MeasurementIssue(key, "baseline", path, reason_a))
+        if reason_b:
+            issues.append(MeasurementIssue(key, "candidate", path, reason_b))
+    return pairs, issues
+
+
+def measured_resources(
+    a: dict[str, Any], b: dict[str, Any], *, explain_gaps: bool = False
+) -> tuple[Resource, ...]:
+    left, right = ({row["id"]: row for row in run["records"]} for run in (a, b))
+    if (
+        not left
+        or left.keys() != right.keys()
+        or any(len(run["records"]) != len(left) for run in (a, b))
+    ):
+        return ()
+    sources, gaps = _measurement_sources(a, b, explain_gaps=explain_gaps)
     rows: dict[str, Resource] = {}
     for location, field in sources:
         name, unit, _ = _FIELDS[field]
         if name in rows and rows[name].change != "Unavailable":
             continue
 
-        values = []
-        issues = []
-        path = f"{location}.{field}"
-        for key, row in left.items():
-            x, reason_a = _measurement(row, location, field)
-            y, reason_b = _measurement(right[key], location, field)
-            values.append((x, y))
-            if reason_a:
-                issues.append(MeasurementIssue(key, "baseline", path, reason_a))
-            if reason_b:
-                issues.append(MeasurementIssue(key, "candidate", path, reason_b))
-        if len(issues) == 2 * len(values) and not explain_gaps:
+        pairs, issues = _measurement_pairs(left, right, location, field)
+        if len(issues) == 2 * len(left) and not explain_gaps:
             continue
-        pairs = [(x, y) for x, y in values if x is not None and y is not None]
         n = len(pairs)
-        source = f"{path} · {n:,}/{len(values):,} pairs"
+        source = f"{location}.{field} · {n:,}/{len(left):,} pairs"
         if issues:
-            missing_a = sum(x is None for x, _ in values)
+            missing_a = sum(issue.side == "baseline" for issue in issues)
             missing_b = len(issues) - missing_a
             source += f" · Missing or invalid on {missing_a:,} baseline and {missing_b:,} candidate records."
             if name in rows:

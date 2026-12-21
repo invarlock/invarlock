@@ -27,9 +27,7 @@ class _Comparison:
     limit: float
 
 
-def _comparison_report_shape(
-    report: dict[str, Any],
-) -> _Comparison:
+def _validate_report_fields(report: dict[str, Any]) -> None:
     if report.get("format") != COMPARISON_REPORT_FORMAT:
         raise EvidenceReportError(
             f"canonical comparison report format is invalid, expected {COMPARISON_REPORT_FORMAT}"
@@ -62,18 +60,11 @@ def _comparison_report_shape(
     for field in ("comparison_id", "metric", "policy_digest"):
         if not isinstance(report.get(field), str) or not report[field]:
             raise EvidenceReportError(f"canonical report {field} is invalid")
-    metric = cast(str, report["metric"])
-    count = report.get("record_count")
-    if isinstance(count, bool) or not isinstance(count, int) or count < 1:
-        raise EvidenceReportError("canonical report record_count is invalid")
-    side_means: dict[str, float] = {}
-    for side in ("baseline", "subject"):
-        value = report.get(side)
-        if not isinstance(value, dict) or set(value) != {"mean_score"}:
-            raise EvidenceReportError(f"canonical report {side} is invalid")
-        side_means[side] = checks.number(
-            value["mean_score"], field=f"{side}.mean_score"
-        )
+
+
+def _comparison_terms(
+    report: dict[str, Any], *, metric: str
+) -> tuple[str, float, float]:
     comparison = report.get("comparison")
     if not isinstance(comparison, dict):
         raise EvidenceReportError("canonical report comparison is invalid")
@@ -113,6 +104,26 @@ def _comparison_report_shape(
         raise EvidenceReportError(
             "canonical report metric and comparison kind do not agree"
         )
+    return kind, comparison_value, limit
+
+
+def _comparison_report_shape(
+    report: dict[str, Any],
+) -> _Comparison:
+    _validate_report_fields(report)
+    metric = cast(str, report["metric"])
+    count = report.get("record_count")
+    if isinstance(count, bool) or not isinstance(count, int) or count < 1:
+        raise EvidenceReportError("canonical report record_count is invalid")
+    side_means: dict[str, float] = {}
+    for side in ("baseline", "subject"):
+        value = report.get(side)
+        if not isinstance(value, dict) or set(value) != {"mean_score"}:
+            raise EvidenceReportError(f"canonical report {side} is invalid")
+        side_means[side] = checks.number(
+            value["mean_score"], field=f"{side}.mean_score"
+        )
+    kind, comparison_value, limit = _comparison_terms(report, metric=metric)
     verdict = report.get("verdict")
     if not isinstance(verdict, str) or verdict not in {"pass", "fail"}:
         raise EvidenceReportError("canonical report verdict is invalid")

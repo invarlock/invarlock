@@ -11,8 +11,8 @@ if TYPE_CHECKING:
     from invarlock.report_trajectory import Trajectory
 
 
-def metric_comparison(metrics: tuple[MetricView, ...]) -> CaseComparison | None:
-    """Count cases once across distinct scored metrics, respecting their directions."""
+def _distinct_metrics(metrics: tuple[MetricView, ...]) -> list[MetricView]:
+    """Keep the first scored view per measurement unless alignment is ambiguous."""
     eligible = [
         m
         for m in metrics
@@ -20,11 +20,9 @@ def metric_comparison(metrics: tuple[MetricView, ...]) -> CaseComparison | None:
         and (m.scope == "overall" or (m.scores and m.scores.kind == "rubric"))
     ]
     if len(eligible) < 2:
-        return None
+        return []
     measurements: dict[tuple[str, str], str] = {}
-    names = []
-    # Per ID: number of scored metrics, improvements and declines.
-    counts: dict[str, list[int]] = {}
+    selected = []
     for metric in eligible:
         assert metric.cases
         key = metric.scoring_key or (
@@ -36,23 +34,34 @@ def metric_comparison(metrics: tuple[MetricView, ...]) -> CaseComparison | None:
         if key in measurements:
             # A score cannot vote in both directions. Never pick by policy order.
             if direction != measurements[key]:
-                return None
+                return []
             continue
         rows = metric.cases.population
         if not any(row.delta is not None for row in rows):
             continue
         if len(rows) != len({row.key for row in rows}):
-            return None
+            return []
         measurements[key] = direction
-        names.append(metric.name)
-        for row in rows:
+        selected.append(metric)
+    return selected
+
+
+def metric_comparison(metrics: tuple[MetricView, ...]) -> CaseComparison | None:
+    """Count cases once across distinct scored metrics, respecting their directions."""
+    selected = _distinct_metrics(metrics)
+    if len(selected) < 2:
+        return None
+    names = tuple(metric.name for metric in selected)
+    # Per ID: number of scored metrics, improvements and declines.
+    counts: dict[str, list[int]] = {}
+    for metric in selected:
+        assert metric.cases
+        for row in metric.cases.population:
             entry = counts.setdefault(row.key, [0, 0, 0])
             if row.delta is not None:
                 entry[0] += 1
                 entry[1] += row.outcome in {"Improved", "Gained"}
                 entry[2] += row.outcome in LOSS
-    if len(names) < 2:
-        return None
 
     mixed, shared = [], []
     n = 0
@@ -90,7 +99,7 @@ def metric_comparison(metrics: tuple[MetricView, ...]) -> CaseComparison | None:
         note,
         n,
         tuple(groups),
-        tuple(names),
+        names,
         excluded,
     )
 

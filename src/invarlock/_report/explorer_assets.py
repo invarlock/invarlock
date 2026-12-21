@@ -1,0 +1,514 @@
+"""Inline styles and offline interactions for the case explorer."""
+
+STYLE = """
+.hero .sensitivity{display:block;background:var(--mist);padding:12px 16px;border-left:3px solid var(--accent);margin:12px 0}
+.sensitivity strong{display:block;font-size:14px}
+.sensitivity strong:not(:first-child){margin-top:8px}
+.insights{margin-bottom:18px;padding:20px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.insights h3{margin:18px 0 6px}
+.insights p{margin:6px 0}
+.insights h4{margin:20px 0 6px;font-size:16px}
+.judge-consistency{margin:0;font-size:14px;font-variant-numeric:tabular-nums}
+.judge-consistency>div{display:grid;grid-template-columns:156px 1fr;gap:6px 16px;border-top:1px solid var(--line);padding:9px 0;break-inside:avoid}
+.judge-consistency dt{font-weight:650}
+.judge-consistency dd{margin:0;min-width:0}
+@media(max-width:680px){.judge-consistency>div{grid-template-columns:1fr;gap:2px}}
+.insights table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.insights th,.insights td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.insights small{display:block;font-weight:400;color:var(--muted)}
+.insights thead th{background:var(--mist);font-size:13px}
+.insights .inspect{margin:12px 0;padding:10px 14px;background:var(--mist);border-left:3px solid var(--accent)}
+.paired{margin:18px 0 14px;break-inside:avoid;font-size:14px;font-variant-numeric:tabular-nums}
+.paired figcaption{font-size:15px}
+.paired .bars,.paired .bar-key{display:flex}
+.paired .bars{border-radius:3px;overflow:hidden;height:10px;margin:10px 0 6px}
+.bar-key{flex-wrap:wrap;justify-content:space-between;gap:4px 14px}
+.bar-key span:before{content:"";display:inline-block;width:9px;height:9px;margin-right:6px;border-radius:2px}
+.bars span,.bar-key span:before{background:var(--graph);print-color-adjust:exact}
+.bars span:nth-child(2),.bar-key span:nth-child(2):before{background:#aaa29a}
+.bars span:nth-child(3),.bar-key span:nth-child(3):before{background:#ba5a2d}
+.paired p{color:var(--muted)}
+.case-picks{margin-top:12px}
+.case-picks[open]{padding:0 16px 16px}
+.case-picks[open] summary{padding-inline:0}
+.diffs tbody{break-inside:avoid}
+.diffs tbody tr:first-child{background:var(--mist)}
+.diffs tbody tr:not(:first-child) th{font-weight:400}
+.diffs{table-layout:fixed}
+.diffs th:first-child{width:44%}
+.case-key{user-select:all;-webkit-user-select:all;white-space:pre-wrap}
+.case-browser .compare,.originals button,.insights .copy-key{background:none;display:block;border:0;font:600 13px/1.5 var(--sans,system-ui);color:var(--link);padding:4px 0;text-decoration:underline;cursor:pointer;text-align:left}
+.originals{font-size:13px;padding:10px 0;border-top:1px solid var(--line)}
+.originals input{max-width:100%}
+.originals label{font-weight:600}
+.originals button[hidden]{display:none}
+.case-browser .edits{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 14px;font:14px/1.5 system-ui,sans-serif;background:var(--mist);padding:12px}
+.edits strong{grid-column:1/-1}
+.edits span{min-width:0;white-space:pre-wrap}
+.case-browser{margin:14px 0}
+.case-browser[open]{padding:0 16px 8px}
+.case-browser[open] summary{padding-inline:0}
+
+.case-browser.no-detail tr>:nth-child(5){display:none}
+.case-browser .case-detail{grid-column:1/-1;display:table-cell!important}.case-browser .case-detail:before{display:none}
+.case-options,.case-pages{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
+.case-options label{flex:1 1 160px;min-width:0;font-weight:600;font-size:13px}
+.case-options select,.case-options input,.case-pages button{background:var(--paper);color:var(--ink);font:inherit;font-size:14px;min-height:40px;padding:8px;border:1px solid var(--muted);border-radius:4px}
+.case-options select,.case-options input{display:block;width:100%;margin-top:4px;font-weight:400}
+.case-pages button:enabled{cursor:pointer;color:var(--link)}
+.case-pages button:disabled{opacity:.55}
+.case-pages span{margin-right:auto}
+.case-browser td:first-child{font-family:var(--mono);font-size:13px}
+.case-browser td:nth-child(2){font-weight:600}
+.case-browser .loss{color:var(--fail)}
+.case-browser .gain{color:var(--pass)}
+@media screen{.case-browser.ready .case-preview{display:none}}
+@media screen and (max-width:650px){
+.insights table,.insights tbody,.insights td,.insights th{display:block;min-width:0}
+.insights thead{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
+.insights tr{display:grid;grid-template-columns:1fr 1fr 1fr;padding:8px 0;border-bottom:1px solid var(--line)}
+.insights td,.insights th{border:none;padding:4px}
+.insights td:before{content:"Baseline";display:block;font-size:12px;color:var(--muted)}
+.insights td:nth-child(3):before{content:"Candidate"}
+.insights td:nth-child(4):before{content:"Change"}
+.insights th,.case-browser td:first-child,.case-browser td:nth-child(5){grid-column:1/-1}
+.insights .diffs tr{grid-template-columns:1fr 1fr}
+.diffs th:first-child{width:auto}
+.case-browser td:empty,.case-browser td:first-child:before,.case-browser td:nth-child(5):before{display:none}
+.case-browser td:nth-child(2):before{content:"Outcome"}
+.case-browser td:nth-child(3):before{content:"Baseline"}
+.case-browser td:nth-child(4):before{content:"Candidate"}
+}
+.case-paths{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:0 24px;padding:0}
+.case-paths li{padding:8px 0;border-bottom:1px solid var(--line);break-inside:avoid}
+.case-paths strong{font-variant-numeric:tabular-nums;display:inline-block;min-width:3ch}
+.case-link{display:none;font-weight:600;font-size:14px;margin-inline-start:4px}
+.case-links-ready .case-link{display:inline}
+.insights .case-nav{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.case-nav button,.insights button.export,.case-nav a{border:none;background:none;font:600 14px/1.5 system-ui;color:var(--link);text-decoration:underline;cursor:pointer;padding:5px 0}
+.insights button.retest{margin:4px 0}
+.insights .case-nav span{font-size:13px}
+.case-pages input{width:5em;min-height:36px;font:inherit}
+.case-browser tr.current{outline:2px solid var(--link);outline-offset:-2px;background:var(--mist)}
+.case-key-link{display:inline-block;font-weight:600}
+.joint{max-width:620px;margin:18px 0;font-size:14px;break-inside:avoid}
+.joint svg{display:block;width:100%;background:var(--mist);margin-top:8px}
+.edits mark{background:#ffe5a1;color:#261a0a}
+.edits .case-nav,.edits .edit-mode{grid-column:1/-1}
+.edits .edit-mode select{font:inherit;margin-left:8px}
+@media print{.case-index,.insights .copy-key,button.export,.case-link{display:none!important}.insights tr{break-inside:avoid}}
+"""
+
+# No evidence strings are inserted into code or interpreted as markup.
+SCRIPT = r"""(() => {
+  // Keep the result, score, change and explanation in view on small screens.
+  // Restore the original layout for printing and when there is room to compare.
+  const narrow = matchMedia('screen and (max-width:650px)');
+  const metrics = document.querySelectorAll('.metric-group .metric');
+  function compactResults() {
+    for (const metric of metrics) {
+      const details = metric.querySelector('.result-details');
+      if (narrow.matches && !details) {
+        const lead = metric.querySelector('.metric-lead');
+        const box = document.createElement('details');
+        box.className = 'result-details';
+        const summary = document.createElement('summary');
+        summary.textContent = metric.querySelector('.interval') ? 'Checks and interval' : 'Checks and evidence';
+        const title = metric.querySelector('.metric-heading h4');
+        if (title) summary.setAttribute('aria-label', summary.textContent + ' · ' + title.textContent);
+        box.append(summary);
+        while (lead.nextSibling) box.append(lead.nextSibling);
+        box.open = location.hash === '#'+metric.id;
+        metric.append(box);
+      } else if (!narrow.matches && details) {
+        details.firstChild.remove();
+        details.replaceWith(...details.childNodes);
+      }
+    }
+  }
+  compactResults();
+  narrow.addEventListener('change', compactResults);
+  function reveal() {
+    const target = document.getElementById(location.hash.slice(1));
+    if (target && target.matches('.metric')) {
+      const details = target.querySelector('.result-details');
+      if (details) details.open = true;
+    }
+    if (target && target.matches('details.case-picks, details.overview-disclosure')) {
+      target.open = true;
+      const focused = document.activeElement;
+      if (focused === document.body || focused === target || focused?.hash === location.hash) {
+        target.querySelector('summary').focus({preventScroll:true});
+      }
+    }
+  }
+  window.addEventListener('hashchange', reveal);
+  reveal();
+  function copyControl(key) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'copy-key';
+    button.textContent = 'Copy ID';
+    button.setAttribute('aria-live','polite');
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(key.textContent);
+        button.textContent = 'ID copied';
+      } catch {
+        const selection = window.getSelection();
+        selection.selectAllChildren(key);
+        button.textContent = 'ID selected · copy manually';
+      }
+    });
+    button.addEventListener('blur', () => { button.textContent = 'Copy ID'; });
+    key.after(button);
+  }
+  document.querySelectorAll('.case-picks .case-key').forEach(copyControl);
+  // Export only explicit references and displayed measurements. Local files
+  // and the free-text search box are never serialized into a download or URL.
+  function download(name, value) {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url),30000);
+  }
+  const retest = document.querySelector('button.retest');
+  if (retest) {
+    retest.hidden = false;
+    retest.onclick = () => download('retest.json',JSON.parse(document.getElementById('retest-data').content.textContent));
+  }
+
+  // Preserve exact strings and JSON number spellings. Highlight one changed
+  // span per text block, or individual paths for structured values.
+  function marked(nodes, a, b, mode) {
+    const split = s => mode === 'Words' ? s.match(/\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu) || [] : Array.from(s);
+    const x = split(a), y = split(b);
+    let i=0, j=0;
+    while (i < Math.min(x.length,y.length) && x[i] === y[i]) i++;
+    while (j < Math.min(x.length,y.length)-i && x[x.length-1-j] === y[y.length-1-j]) j++;
+    [x,y].forEach((parts,n) => {
+      const node = nodes[n], end = parts.length-j;
+      node.replaceChildren(parts.slice(0,i).join(''));
+      if (i<end) {
+        const mark = document.createElement('mark');
+        mark.textContent = parts.slice(i,end).join('');
+        node.append(mark);
+      }
+      node.append(parts.slice(end).join(''));
+    });
+  }
+  function fieldEdits(a,b) {
+    const parse = s => JSON.parse(s,(k,v,context) => typeof v === 'number' ? JSON.rawJSON(context.source) : v);
+    const tree = v => v && typeof v === 'object' && !JSON.isRawJSON?.(v);
+    const out = [[],[]];
+    function walk(x,y,path) {
+      if (out[0].length >= 32 || JSON.stringify(x) === JSON.stringify(y)) return;
+      if (tree(x) && tree(y) && Array.isArray(x) === Array.isArray(y)) {
+        const keys = new Set([...Object.keys(x),...Object.keys(y)]);
+        for (const key of keys) {
+          walk(Object.hasOwn(x,key) ? x[key] : undefined, Object.hasOwn(y,key) ? y[key] : undefined,
+               path+'/'+key.replaceAll('~','~0').replaceAll('/','~1'));
+        }
+      } else {
+        [x,y].forEach((v,i) => out[i].push((path || 'Value')+'  '+(v===undefined?'Absent':JSON.stringify(v))));
+      }
+    }
+    walk(parse(a),parse(b),'');
+    return out.map(rows => rows.join('\n') || 'No differing fields');
+  }
+  function renderAnswers(box, values) {
+    const label=document.createElement('label'), mode=document.createElement('select');
+    label.className='edit-mode';
+    label.append('Original answers · Highlight',mode);
+    for(const name of ['Characters','Words','Changed fields (up to 32)','Off']) mode.add(new Option(name));
+    const nodes=values.map(()=>document.createElement('span'));
+    box.append(label,...nodes);
+    function redraw() {
+      if (mode.selectedIndex===2) {
+        try { fieldEdits(...values).forEach((s,i)=>{nodes[i].textContent=s;}); }
+        catch { nodes.forEach(node=>{node.textContent='Field view unavailable. See the original record.';}); }
+      } else if (mode.selectedIndex===3) values.forEach((s,i)=>{nodes[i].textContent=s;});
+      else marked(nodes,...values,mode.value);
+    }
+    mode.onchange=redraw;
+    redraw();
+  }
+
+  function initialize(panel) {
+    const template = panel.querySelector('template');
+    const [rows, groups, info] = JSON.parse(template.content.textContent);
+    template.remove();
+    if (!rows.some(r => r[4] || r[5])) panel.classList.add('no-detail');
+    const input = panel.querySelector('input[type=search]');
+    const [outcome, group, sort] = panel.querySelectorAll('.case-options select');
+    const [prev, next] = panel.querySelectorAll('.case-pages button');
+    const page = panel.querySelector('.case-pages input');
+    const save = panel.querySelector('.export');
+    const body = panel.querySelector('tbody');
+    const count = panel.querySelector('[role=status]');
+    const step = 10;
+    let start = 0, current = null, matches = rows, originals = null;
+    for (const name of new Set(rows.map(r => r[1]))) outcome.add(new Option(name, name));
+    groups.forEach(([name], i) => group.add(new Option(name, String(i))));
+    group.parentElement.hidden = !groups.length;
+    const path = '#'+panel.id+'?';
+    const searchable = rows.map(row=>[row[0],row[4],...(row[5] ? row[5].flat(2) : [])].map(s=>s.toLowerCase()));
+    const index = new Map(rows.map((r,i)=>[r,i]));
+    let ref='';
+    function address(row) {
+      const state = new URLSearchParams();
+      for(const [key,value] of [['g',group.selectedIndex],['o',outcome.selectedIndex],['s',sort.selectedIndex],['p',start/step],['q',ref],['r',row ? index.get(row)+1 : 0]]) {
+        if (value) state.set(key,String(value));
+      }
+      return path+state.toString();
+    }
+    function remember() {
+      try {history.replaceState(null,'',address(current));} catch {}
+    }
+    function choose(row,focus) {
+      current=row;
+      if(row) start=Math.floor(matches.indexOf(row)/step)*step;
+      show();
+      remember();
+      if(focus && row) body.querySelector('tr.current a').focus();
+    }
+    function show() {
+      body.replaceChildren();
+      for (const row of matches.slice(start, start+step)) {
+        const line = body.insertRow();
+        const pos = index.get(row);
+        const link = document.createElement('a');
+        link.className = 'case-key-link';
+        link.href = address(row);
+        const selected = current===row;
+        if(selected) {
+          line.className='current';
+          link.setAttribute('aria-current','true');
+        }
+        const move = by => {
+          const target=matches[matches.indexOf(row)+by];
+          if(target) choose(target,true);
+        };
+        link.onkeydown=e=>{
+          if(e.key==='ArrowDown' || e.key==='ArrowUp'){
+            e.preventDefault();
+            move(e.key==='ArrowDown'?1:-1);
+          }
+        };
+        row.slice(0,5).forEach((value, i) => {
+          const cell = line.insertCell();
+          if(i===0){
+            const key = document.createElement('bdi');
+            key.textContent=value;
+            key.className='case-key';
+            link.append(key);
+            cell.append(link);
+            copyControl(link);
+          } else cell.textContent=value;
+          if(i===1 && ['Lost','Regressed'].includes(value)) cell.className='loss';
+          if(i===1 && ['Gained','Improved'].includes(value)) cell.className='gain';
+        });
+        if (row[5]) {
+          const toggle = document.createElement('button');
+          toggle.className='compare';
+          toggle.type='button';
+          toggle.textContent='Compare outputs';
+          toggle.setAttribute('aria-expanded',String(selected));
+          toggle.onclick=()=>{
+            choose(selected?null:row,false);
+            body.querySelector('[data-pos="'+pos+'"] .compare').focus({preventScroll:true});
+          };
+          line.cells[4].append(toggle);
+        }
+        line.dataset.pos=String(pos);
+        if(selected){
+          const detail=body.insertRow(),cell=detail.insertCell();
+          cell.colSpan=5;
+          cell.className='case-detail';
+          const box=document.createElement('div');
+          box.className='edits';
+          cell.append(box);
+          const nav=document.createElement('div');
+          nav.className='case-nav';
+          for(const [name,by] of [['Previous case',-1],['Next case',1]]){
+            const btn=document.createElement('button');
+            btn.type='button';btn.textContent=name;
+            btn.disabled=!matches[matches.indexOf(row)+by];
+            btn.onclick=()=>move(by);
+            nav.append(btn);
+          }
+          box.append(nav);
+          if(row[5]){
+            const [before,after,edits]=row[5];
+            for(const [name,a,b] of [['Side','Baseline','Candidate'],['Output',before,after],...edits]){
+              for(const [tag,value] of [['strong',name],['span',a],['span',b]]){
+                const node=document.createElement(tag);
+                node.textContent=value;
+                box.append(node);
+              }
+            }
+            if(originals) renderAnswers(box,originals.map(m=>m.get(row[0])));
+          }
+        }
+      }
+      const message=matches.length ? (start+1)+'–'+Math.min(start+step,matches.length)+' of '+matches.length+(matches.length===1?' case':' cases') : 'No matching cases';
+      if (count.textContent !== message) count.textContent = message;
+      prev.disabled=!start;
+      next.disabled=start+step>=matches.length;
+      page.max=String(Math.max(1,Math.ceil(matches.length/step)));
+      page.value=String(1+start/step);
+      page.disabled=matches.length<=step;
+      save.disabled=!matches.length;
+    }
+    function filter() {
+      const q=input.value.toLowerCase().trim();
+      const subset = group.value==='' ? rows : groups[Number(group.value)][1].map(i=>rows[i]);
+      ref='';
+      matches=subset.filter(row=>{
+        if(outcome.value && row[1]!==outcome.value) return false;
+        if(!q) return true;
+        const i=index.get(row);
+        return searchable[i].some((text,j)=>{
+          const at=text.indexOf(q);
+          if(at<0) return false;
+          if(!ref) ref=[i,j,at,q.length].join('.');
+          return true;
+        });
+      });
+      if(sort.selectedIndex===1) matches.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
+      if(sort.selectedIndex===2) matches.sort((a,b)=>(b[6]==null?-1:Math.abs(b[6]))-(a[6]==null?-1:Math.abs(a[6])));
+      current=null;start=0;
+    }
+    function update() {filter(); show(); remember();}
+    function go(n) {
+      start=step*Math.max(0,Math.min(Math.ceil(matches.length/step)-1,Math.floor(n)||0));
+      choose(null,false);
+    }
+    function restore() {
+      if(!location.hash.startsWith(path)) return;
+      const params=new URLSearchParams(location.hash.slice(path.length));
+      const positive=k=>Math.max(0,parseInt(params.get(k),10)||0);
+      for(const [node,key] of [[group,'g'],[outcome,'o'],[sort,'s']]){
+        const i=positive(key);
+        node.selectedIndex=i<node.length?i:0;
+      }
+      const [i,j,x,n]=(params.get('q')||'').split('.').map(Number);
+      input.value=searchable[i]?.[j]?.slice(x,x+n) || '';
+      filter();
+      const target=rows[positive('r')-1];
+      panel.open=true;
+      if(target && matches.includes(target)) choose(target,true);
+      else {go(positive('p')); input.focus();}
+      (current?body.querySelector('.current'):panel).scrollIntoView({block:'start'});
+    }
+    panel.querySelector('.reset').onclick=()=>{
+      input.value='';
+      group.selectedIndex=outcome.selectedIndex=sort.selectedIndex=0;
+      update();input.focus();
+    };
+    save.onclick=()=>download('cases.json',{...info,indexed:rows.length,cases:matches.map(([id,outcome,baseline,candidate,detail,,delta])=>({id,outcome,baseline,candidate,detail,delta}))});
+    input.addEventListener('input',update);
+    for(const control of [group,outcome,sort]) control.addEventListener('change',update);
+    prev.onclick=()=>go(start/step-1);
+    next.onclick=()=>go(start/step+1);
+    page.onchange=()=>go(page.valueAsNumber-1);
+    const local = panel.querySelector('.originals');
+    if (local && window.crypto?.subtle) {
+      local.hidden = false;
+      const picker = local.querySelector('input');
+      const clear = local.querySelector('button');
+      const note = local.querySelector('p');
+      const hint = note.textContent;
+      const expected = [local.dataset.baseline,local.dataset.candidate];
+      function reset() {
+        current=null;
+        remember();
+        originals = null;
+        picker.value = '';
+        clear.hidden = true;
+        note.textContent = hint;
+        show();
+      }
+      clear.addEventListener('click',reset);
+      picker.addEventListener('change',async () => {
+        const files = Array.from(picker.files);
+        reset();
+        picker.disabled = true;
+        note.textContent = 'Checking the two files…';
+        try {
+          if (files.length !== 2) throw Error();
+          const sides = new Map();
+          for (const file of files) {
+            if (file.size > Number(local.dataset.limit)) throw Error();
+            const data = await file.arrayBuffer();
+            const hash = await crypto.subtle.digest('SHA-256',data);
+            const key = 'sha256:'+Array.from(new Uint8Array(hash), b=>b.toString(16).padStart(2,'0')).join('');
+            if (!expected.includes(key)) throw Error();
+            // A normal JS number can round two distinct identifiers to the same value.
+            const text = new TextDecoder('utf-8',{fatal:true}).decode(data);
+            const run = JSON.parse(text, (name, value, context) =>
+              typeof value === 'number' && context?.source && JSON.rawJSON
+                ? JSON.rawJSON(context.source) : value);
+            const values = new Map();
+            for (const record of run.records) {
+              let exact = true;
+              const value = JSON.stringify(record.output, (name, item) => {
+                if (typeof item === 'number') exact = false;
+                return item;
+              }, 2);
+              values.set(record.id, !exact ? 'This browser cannot preserve numbers. See the original record.'
+                : value.length <= 4096 ? value : 'Long answer omitted. See the original record.');
+            }
+            if (!rows.every(r => values.has(r[0]))) throw Error();
+            sides.set(key,values);
+          }
+          if (!expected.every(key => sides.has(key))) throw Error();
+          originals = expected.map(key => sides.get(key));
+          clear.hidden = false;
+          note.textContent = 'Both files match this report. Compare outputs now includes original answers in this tab.';
+        } catch {
+          note.textContent = 'Could not match both files. Select the original baseline.json and subject.json together.';
+        } finally {
+          picker.disabled = false;
+        }
+      });
+    }
+    show();
+    panel.querySelector('.case-index').hidden = false;
+    panel.classList.add('ready');
+    return restore;
+  }
+  // Large reports can have several complete populations. Parse each only on demand.
+  for (const panel of document.querySelectorAll('.case-browser')) {
+    let restore;
+    function load() {
+      if (!restore) restore = initialize(panel);
+    }
+    function visit() {
+      if (location.hash.startsWith('#'+panel.id+'?')) {
+        load();
+        restore();
+      }
+    }
+    // Keyboard activation dispatches click before the queued toggle event.
+    // Have the first control ready even when Tab follows Enter immediately.
+    panel.querySelector('summary').addEventListener('click', load, {once:true});
+    panel.addEventListener('toggle', () => { if (panel.open) load(); });
+    window.addEventListener('hashchange', visit);
+    if (panel.open) load();
+    visit();
+  }
+  document.documentElement.classList.add('case-links-ready');
+  document.addEventListener('click', event => {
+    const link=event.target.closest('a[href^="#"]');
+    if (link && link.hash.startsWith('#metric-result-')) {
+      const details = document.getElementById(link.hash.slice(1))?.querySelector('.result-details');
+      if (details) details.open = true;
+    }
+    if(link?.classList.contains('case-link') && link.hash===location.hash) window.dispatchEvent(new Event('hashchange'));
+  });
+})();"""
