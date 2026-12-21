@@ -372,7 +372,6 @@ def test_launcher_returns_the_verified_child_image_id(
             )
         return ""
 
-    monkeypatch.setattr(launcher, "run", fake_run)
     result = launcher._build_image(
         "inspect-ai",
         launcher.REPOSITORY,
@@ -380,6 +379,7 @@ def test_launcher_returns_the_verified_child_image_id(
         "docker",
         builder_signing_key=launcher.ed25519.Ed25519PrivateKey.generate(),
         cleanup_tags=[],
+        runner=fake_run,
     )
 
     build = next(command for command in calls if command[:2] == ["docker", "build"])
@@ -662,7 +662,7 @@ def test_evaluator_transaction_launcher_entrypoint_covers_success_and_cleanup_pa
 
 
 def test_evaluator_transaction_launcher_reports_build_and_cleanup_failures(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     launcher = _launcher_module()
     common = _launcher_args(tmp_path, tmp_path / "workspace")
@@ -701,6 +701,11 @@ def test_evaluator_transaction_launcher_reports_build_and_cleanup_failures(
     )
     cleanup_args = _launcher_args(tmp_path, workspace)
     assert launcher.main("inspect-ai", cleanup_args) == 2
+    captured = capsys.readouterr()
+    assert "build failed" in captured.err
+    assert "cleanup failed" in captured.err
+    assert "Complete integration workspace" not in captured.out
+    assert "done" not in captured.out
 
 
 def test_evaluator_transaction_launcher_command_and_inspection_helpers_fail_closed(

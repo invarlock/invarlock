@@ -58,7 +58,14 @@ EVALUATOR_VERSIONS = {
 }
 
 
-def run(command: list[str], *, cwd: Path, stdin_path: Path | None = None) -> str:
+def run(
+    command: list[str],
+    *,
+    cwd: Path,
+    stdin_path: Path | None = None,
+    stderr_limit: int = _COMMAND_STDERR_LIMIT,
+    label: str = "evaluator launcher command",
+) -> str:
     try:
         completed = run_bounded_command(
             command,
@@ -68,8 +75,8 @@ def run(command: list[str], *, cwd: Path, stdin_path: Path | None = None) -> str
             check=True,
             timeout_seconds=_COMMAND_TIMEOUT_SECONDS,
             stdout_limit=_COMMAND_STDOUT_LIMIT,
-            stderr_limit=_COMMAND_STDERR_LIMIT,
-            label="evaluator launcher command",
+            stderr_limit=stderr_limit,
+            label=label,
         )
     except subprocess.CalledProcessError as exc:
         diagnostic = (exc.stderr or exc.output or "").strip()
@@ -169,7 +176,7 @@ def _build_image(
     builder_signing_key: ed25519.Ed25519PrivateKey,
     cleanup_tags: list[OwnedImageTag],
     runtime_profile: str = "cpu",
-    runner: CommandRunner | None = None,
+    runner: CommandRunner,
 ) -> tuple[str, str, str]:
     from examples.integrations.launch import (
         _load_image_id_file,
@@ -179,8 +186,6 @@ def _build_image(
         write_evaluator_attestation,
     )
 
-    if runner is None:
-        runner = run
     harness = evaluator == HARNESS
     commit = _require_committed_checkout(repository)
     base_tag, base_id = _build_base(
@@ -304,7 +309,7 @@ def _build_image(
     return image_id, commit, base_id
 
 
-def parse_args(
+def _parse_args(
     evaluator: str, argv: list[str] | None, *, description: str | None
 ) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=description)
@@ -333,14 +338,14 @@ def parse_args(
     return parser.parse_args(argv)
 
 
-def builder_key(args: argparse.Namespace) -> ed25519.Ed25519PrivateKey:
+def _builder_key(args: argparse.Namespace) -> ed25519.Ed25519PrivateKey:
     signing_key = load_builder_signing_key(absolute_path(args.builder_signing_key))
     public_key = load_builder_public_key(absolute_path(args.builder_public_key))
     require_builder_key_pair(signing_key, public_key)
     return signing_key
 
 
-def runtime_and_device(args: argparse.Namespace) -> tuple[str, str]:
+def _runtime_and_device(args: argparse.Namespace) -> tuple[str, str]:
     from examples.integrations.evaluator_transaction.model_profiles import model_profile
 
     selected = model_profile(args.corpus_profile).device
@@ -350,7 +355,7 @@ def runtime_and_device(args: argparse.Namespace) -> tuple[str, str]:
     return ("cu129" if selected == "cuda" else "cpu"), device
 
 
-def prepare_and_complete(
+def _prepare_and_complete(
     evaluator: str,
     args: argparse.Namespace,
     *,
@@ -430,66 +435,81 @@ def prepare_and_complete(
     )
 
 
-def main(evaluator: str, argv: list[str] | None = None) -> int:
-    args = parse_args(evaluator, argv, description=__doc__)
-    repository = REPOSITORY
-    if args.workspace is None:
-        workspace = Path(
-            tempfile.mkdtemp(prefix=f"invarlock-{evaluator}-transaction-")
-        ).resolve(strict=True)
-    else:
-        workspace = absolute_path(args.workspace)
-        if workspace.exists() or workspace.is_symlink():
-            print(f"FAIL workspace already exists: {workspace}", file=sys.stderr)
-            return 2
-        workspace.mkdir(parents=True)
+def _create_workspace(evaluator: str, path: Path | None) -> Path | None:
+    if path is None:
+        prefix = (
+            "invarlock-lm-eval-"
+            if evaluator == HARNESS
+            else f"invarlock-{evaluator}-transaction-"
+        )
+        return Path(tempfile.mkdtemp(prefix=prefix)).resolve(strict=True)
+    workspace = absolute_path(path)
+    if workspace.exists() or workspace.is_symlink():
+        print(f"FAIL workspace already exists: {workspace}", file=sys.stderr)
+        return None
+    workspace.mkdir(parents=True)
+    return workspace
+
+
+def main(
+    evaluator: str,
+    argv: list[str] | None = None,
+    *,
+    description: str | None = __doc__,
+    runner: CommandRunner | None = None,
+) -> int:
+    if runner is None:
+        runner = run
+    args = _parse_args(evaluator, argv, description=description)
+    # Harness validates its key pair before creating any workspace.
+    builder_signing_key = _builder_key(args) if evaluator == HARNESS else None
+    workspace = _create_workspace(evaluator, args.workspace)
+    if workspace is None:
+        return 2
     cleanup_tags: list[OwnedImageTag] = []
-    cleanup_error: RuntimeError | None = None
     output: str | None = None
-    result = 2
     try:
         build = workspace / "build"
-        build.mkdir()
-        builder_signing_key = builder_key(args)
-        runtime_profile, device = runtime_and_device(args)
+        if builder_signing_key is None:
+            build.mkdir()
+            builder_signing_key = _builder_key(args)
+        runtime_profile, device = _runtime_and_device(args)
         image, source_commit, base_image_id = _build_image(
             evaluator,
-            repository,
+            REPOSITORY,
             build,
             args.container_engine,
             builder_signing_key=builder_signing_key,
             cleanup_tags=cleanup_tags,
             runtime_profile=runtime_profile,
+            runner=runner,
         )
-        output = prepare_and_complete(
+        output = _prepare_and_complete(
             evaluator,
             args,
             workspace=workspace,
-            repository=repository,
+            repository=REPOSITORY,
             image=image,
             source_commit=source_commit,
             base_image_id=base_image_id,
             device=device,
-            runner=run,
+            runner=runner,
         )
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"FAIL {exc}", file=sys.stderr)
-    else:
-        result = 0
     finally:
         try:
             remove_owned_image_tags(
-                run, args.container_engine, repository, cleanup_tags
+                runner, args.container_engine, REPOSITORY, cleanup_tags
             )
         except RuntimeError as exc:
-            cleanup_error = exc
             print(f"FAIL {exc}", file=sys.stderr)
-            result = 2
-        if cleanup_tags and cleanup_error is None:
-            status("Removed temporary evaluator image tags.")
-    if result:
-        return result
-    assert output is not None
+            output = None
+        else:
+            if cleanup_tags:
+                status("Removed temporary evaluator image tags.")
+    if output is None:
+        return 2
     print(output)
     print(f"Complete integration workspace: {workspace}")
     return 0

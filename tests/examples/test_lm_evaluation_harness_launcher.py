@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+import tempfile
 from pathlib import Path
 from types import ModuleType
 
@@ -248,16 +249,16 @@ def test_launcher_runs_workers_in_restricted_inspected_image(
 def test_lm_launcher_bounds_command_output_and_runtime(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    launcher = _launcher_module()
-    monkeypatch.setattr(launcher, "_COMMAND_STDOUT_LIMIT", 8)
+    module = _launcher_module()
+    monkeypatch.setattr(module.launcher, "_COMMAND_STDOUT_LIMIT", 8)
     with pytest.raises(RuntimeError, match="stdout limit exceeded"):
-        launcher.run(
+        module.run(
             [sys.executable, "-c", "print('x' * 100)"],
             cwd=tmp_path,
         )
-    monkeypatch.setattr(launcher, "_COMMAND_TIMEOUT_SECONDS", 1)
+    monkeypatch.setattr(module.launcher, "_COMMAND_TIMEOUT_SECONDS", 1)
     with pytest.raises(RuntimeError, match="timed out"):
-        launcher.run(
+        module.run(
             [sys.executable, "-c", "import time; time.sleep(2)"],
             cwd=tmp_path,
         )
@@ -296,6 +297,20 @@ def test_launcher_command_runner_and_existing_workspace_fail_closed(
     assert module.main(["--workspace", str(linked), *_launcher_args(tmp_path)]) == 2
 
 
+def test_launcher_checks_builder_pair_before_creating_workspace(tmp_path: Path) -> None:
+    module = _launcher_module()
+    workspace = tmp_path / "workspace"
+    args = _launcher_args(tmp_path)
+    args[args.index("--builder-signing-key") + 1] = str(
+        tmp_path / "launcher-evidence.pem"
+    )
+    with pytest.raises(
+        RuntimeError, match="builder signing and public keys do not match"
+    ):
+        module.main(["--workspace", str(workspace), *args])
+    assert not workspace.exists()
+
+
 def test_launcher_rejects_unsupported_profile_and_incompatible_device(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -323,7 +338,7 @@ def test_launcher_canonicalizes_default_workspace_before_source_build(
     alias = tmp_path / "alias"
     alias.symlink_to(real, target_is_directory=True)
     observed: list[Path] = []
-    monkeypatch.setattr(module.tempfile, "mkdtemp", lambda **_kwargs: str(alias))
+    monkeypatch.setattr(tempfile, "mkdtemp", lambda **_kwargs: str(alias))
     monkeypatch.setattr(
         shared_launch, "_require_committed_checkout", lambda _root: "c" * 40
     )
