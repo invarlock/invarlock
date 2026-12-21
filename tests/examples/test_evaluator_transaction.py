@@ -24,6 +24,10 @@ from examples.integrations.evaluator_transaction.build_attestation import (
 from invarlock.core.runtime_provider import (
     build_runtime_behavioral_schedule_from_material,
 )
+from tests._support_evidence_pack_signing import (
+    generate_signing_keypair,
+    write_signing_key,
+)
 from tests._support_scripts import load_script
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -570,14 +574,7 @@ def test_evaluator_transaction_complete_replays_and_authenticates_a_fully_stubbe
     verifier_key = tmp_path / "verifier.pem"
     builder_key = tmp_path / "builder.pem"
     for path in (evidence_key, verifier_key, builder_key):
-        key = ed25519.Ed25519PrivateKey.generate()
-        path.write_bytes(
-            key.private_bytes(
-                serialization.Encoding.PEM,
-                serialization.PrivateFormat.PKCS8,
-                serialization.NoEncryption(),
-            )
-        )
+        write_signing_key(path)
     builder_private = serialization.load_pem_private_key(
         builder_key.read_bytes(), password=None
     )
@@ -1499,22 +1496,9 @@ def test_evaluator_transaction_boundary_helpers_reject_untrusted_files_and_ident
     invalid_public.write_bytes(b"bad")
     with pytest.raises(module.BridgeError, match="public key"):
         module._external_ed25519_public_key(invalid_public, label="public")
-    private = ed25519.Ed25519PrivateKey.generate()
     private_path = tmp_path / "private.pem"
-    private_path.write_bytes(
-        private.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
     public_path = tmp_path / "public.pem"
-    public_path.write_bytes(
-        private.public_key().public_bytes(
-            serialization.Encoding.PEM,
-            serialization.PublicFormat.SubjectPublicKeyInfo,
-        )
-    )
+    generate_signing_keypair(private_path, public_key_path=public_path)
     assert isinstance(
         module._external_ed25519_key(private_path, label="private"),
         ed25519.Ed25519PrivateKey,
@@ -1530,13 +1514,7 @@ def test_evaluator_transaction_cli_preserves_symlink_for_nofollow_rejection(
 ) -> None:
     module = _module()
     real_key = tmp_path / "real-evidence.pem"
-    real_key.write_bytes(
-        ed25519.Ed25519PrivateKey.generate().private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
+    write_signing_key(real_key)
     key_link = tmp_path / "evidence.pem"
     key_link.symlink_to(real_key)
     prepared = tmp_path / "prepared"
@@ -2346,22 +2324,9 @@ def test_evaluator_transaction_remaining_artifact_and_worker_guards(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     module = _module()
-    private = ed25519.Ed25519PrivateKey.generate()
     private_path = tmp_path / "private.pem"
-    private_path.write_bytes(
-        private.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
     public_path = tmp_path / "public.pem"
-    public_path.write_bytes(
-        private.public_key().public_bytes(
-            serialization.Encoding.PEM,
-            serialization.PublicFormat.SubjectPublicKeyInfo,
-        )
-    )
+    generate_signing_keypair(private_path, public_key_path=public_path)
     with pytest.raises(module.BridgeError, match="private key"):
         module._external_ed25519_key(public_path, label="private")
     with pytest.raises(module.BridgeError, match="public key"):
