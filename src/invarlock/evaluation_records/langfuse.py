@@ -227,6 +227,58 @@ def _validate_hosted_item(item: dict[str, Any]) -> str:
     return item_id
 
 
+def _item_record(
+    row: Any, result: dict[str, Any], dataset_run_id: str | None
+) -> dict[str, Any]:
+    """Bind one local or hosted item to the validated experiment."""
+    native = _object(row, "item result")
+    item = _object(native["item"], "item")
+    hosted = not _HOSTED_FIELDS.isdisjoint(item)
+    item_id = _validate_hosted_item(item) if hosted else item.get("id")
+    metadata = optional_native_object(item.get("metadata"), "Langfuse item metadata")
+    local_id = metadata.get("invarlock_id")
+    if item_id is None:
+        label = "stable item ID" if local_id is None else "invarlock_id"
+        record_id = _text(local_id, label)
+    else:
+        _optional_text(local_id, "invarlock_id")
+        if not hosted:
+            _text(item_id, "item ID")
+        if local_id is not None and local_id != item_id:
+            raise EvaluationRecordsError("Langfuse item ID conflicts with invarlock_id")
+        record_id = item_id
+    _optional_text(native.get("trace_id"), "trace ID")
+    if native.get("dataset_run_id") != dataset_run_id:
+        raise EvaluationRecordsError(
+            "Langfuse item dataset run ID differs from experiment"
+        )
+    if dataset_run_id is not None and item_id is None:
+        raise EvaluationRecordsError("Langfuse dataset item requires its native ID")
+    error = metadata.get("invarlock_error")
+    _optional_text(error, "invarlock_error")
+    record = {
+        "id": record_id,
+        "input": item["input"],
+        "expected": item.get("expected_output"),
+        "output": native["output"],
+        "error": error,
+        "scores": merge_capture_scores(_evaluations(native["evaluations"]), metadata),
+        "metadata": capture_tags(metadata),
+        "context": {
+            "langfuse": {
+                "name": result["name"],
+                "run_name": result["run_name"],
+                "experiment_id": result["experiment_id"],
+                "dataset_run_id": dataset_run_id,
+                "item_result": native,
+            }
+        },
+    }
+    if "invarlock_likelihood" in metadata:
+        record["likelihood"] = metadata["invarlock_likelihood"]
+    return record
+
+
 def parse_langfuse_export(
     value: Any, *, source: Mapping[str, str] | None, run_id: str | None
 ) -> list[dict[str, Any]]:
@@ -261,58 +313,4 @@ def parse_langfuse_export(
         raise EvaluationRecordsError(
             "Langfuse item_results require a nonempty bounded array"
         )
-    records = []
-    for row in rows:
-        native = _object(row, "item result")
-        item = _object(native["item"], "item")
-        hosted = not _HOSTED_FIELDS.isdisjoint(item)
-        item_id = _validate_hosted_item(item) if hosted else item.get("id")
-        metadata = optional_native_object(
-            item.get("metadata"), "Langfuse item metadata"
-        )
-        local_id = metadata.get("invarlock_id")
-        if item_id is None:
-            label = "stable item ID" if local_id is None else "invarlock_id"
-            record_id = _text(local_id, label)
-        else:
-            _optional_text(local_id, "invarlock_id")
-            if not hosted:
-                _text(item_id, "item ID")
-            if local_id is not None and local_id != item_id:
-                raise EvaluationRecordsError(
-                    "Langfuse item ID conflicts with invarlock_id"
-                )
-            record_id = item_id
-        _optional_text(native.get("trace_id"), "trace ID")
-        if native.get("dataset_run_id") != dataset_run_id:
-            raise EvaluationRecordsError(
-                "Langfuse item dataset run ID differs from experiment"
-            )
-        if dataset_run_id is not None and item_id is None:
-            raise EvaluationRecordsError("Langfuse dataset item requires its native ID")
-        error = metadata.get("invarlock_error")
-        _optional_text(error, "invarlock_error")
-        record = {
-            "id": record_id,
-            "input": item["input"],
-            "expected": item.get("expected_output"),
-            "output": native["output"],
-            "error": error,
-            "scores": merge_capture_scores(
-                _evaluations(native["evaluations"]), metadata
-            ),
-            "metadata": capture_tags(metadata),
-            "context": {
-                "langfuse": {
-                    "name": result["name"],
-                    "run_name": result["run_name"],
-                    "experiment_id": result["experiment_id"],
-                    "dataset_run_id": dataset_run_id,
-                    "item_result": native,
-                }
-            },
-        }
-        if "invarlock_likelihood" in metadata:
-            record["likelihood"] = metadata["invarlock_likelihood"]
-        records.append(record)
-    return records
+    return [_item_record(row, result, dataset_run_id) for row in rows]
