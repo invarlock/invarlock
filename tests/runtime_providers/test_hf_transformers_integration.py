@@ -12,7 +12,6 @@ from invarlock.core.runtime_provider import (
     EvaluationBatch,
     EvaluationRecord,
     HFSnapshotArtifactIdentity,
-    ModelRuntimeSpec,
     RuntimeArtifactResources,
     RuntimeExecutionContext,
     artifact_identity_sha256,
@@ -37,6 +36,7 @@ from tests.runtime_providers._hf_transformers_helpers import (
     _artifact_sha256,
     _authenticated_test_runtime,  # noqa: F401
     _BindingTokenizer,
+    _local_spec,
 )
 
 
@@ -70,25 +70,6 @@ def _save_tokenizer(
     )
     tokenizer.save_pretrained(checkpoint)
     return tokenizer
-
-
-def _local_spec(
-    checkpoint: Path, tree_sha256: str, tokenizer_sha256: str, *, seed: int
-) -> ModelRuntimeSpec:
-    return ModelRuntimeSpec(
-        provider_name="hf_transformers",
-        model_id=str(checkpoint),
-        settings={
-            "batch_size": 1,
-            "checkpoint_tree_sha256": tree_sha256,
-            "context_length": 8,
-            "max_output_tokens": 1,
-            "offline": True,
-            "seed": seed,
-            "timeout_seconds": 30,
-            "tokenizer_metadata_sha256": tokenizer_sha256,
-        },
-    )
 
 
 def _cpu_resources(checkpoint: Path) -> RuntimeArtifactResources:

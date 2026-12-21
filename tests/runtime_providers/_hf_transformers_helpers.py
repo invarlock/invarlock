@@ -131,6 +131,25 @@ def _spec(**settings: JSONScalar) -> ModelRuntimeSpec:
     )
 
 
+def _local_spec(
+    checkpoint: Path, tree_sha256: str, tokenizer_sha256: str, *, seed: int
+) -> ModelRuntimeSpec:
+    return ModelRuntimeSpec(
+        provider_name="hf_transformers",
+        model_id=str(checkpoint),
+        settings={
+            "batch_size": 1,
+            "checkpoint_tree_sha256": tree_sha256,
+            "context_length": 8,
+            "max_output_tokens": 1,
+            "offline": True,
+            "seed": seed,
+            "timeout_seconds": 30,
+            "tokenizer_metadata_sha256": tokenizer_sha256,
+        },
+    )
+
+
 def _batch() -> EvaluationBatch:
     return EvaluationBatch(
         schedule_sha256="c" * 64,

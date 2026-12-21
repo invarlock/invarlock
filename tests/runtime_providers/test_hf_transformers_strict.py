@@ -32,6 +32,7 @@ from tests.runtime_providers._hf_transformers_helpers import (
     _authenticated_test_runtime,  # noqa: F401
     _batch,
     _BindingTokenizer,
+    _local_spec,
     _observation,
     _save_safetensors,
     _spec,
@@ -348,19 +349,11 @@ def test_hf_strict_open_rejects_live_tokenizer_identity_mismatch(
     checkpoint.mkdir()
     checkpoint.joinpath("model.safetensors").write_bytes(b"not-read-before-tokenizer")
     model = object()
-    spec = ModelRuntimeSpec(
-        provider_name="hf_transformers",
-        model_id=str(checkpoint),
-        settings={
-            "batch_size": 1,
-            "checkpoint_tree_sha256": checkpoint_tree_sha256(checkpoint),
-            "context_length": 8,
-            "max_output_tokens": 1,
-            "offline": True,
-            "seed": 17,
-            "timeout_seconds": 30,
-            "tokenizer_metadata_sha256": "9" * 64,
-        },
+    spec = _local_spec(
+        checkpoint,
+        tree_sha256=checkpoint_tree_sha256(checkpoint),
+        tokenizer_sha256="9" * 64,
+        seed=17,
     )
     identity_sha256 = _artifact_sha256(spec)
     scorer = HFTransformersCausalScorer(
@@ -392,19 +385,11 @@ def test_hf_strict_open_rejects_training_mode_submodule(
     model.eval()
     model[1].train()
     tokenizer = _BindingTokenizer()
-    spec = ModelRuntimeSpec(
-        provider_name="hf_transformers",
-        model_id=str(checkpoint),
-        settings={
-            "batch_size": 1,
-            "checkpoint_tree_sha256": checkpoint_tree_sha256(checkpoint),
-            "context_length": 8,
-            "max_output_tokens": 1,
-            "offline": True,
-            "seed": 17,
-            "timeout_seconds": 30,
-            "tokenizer_metadata_sha256": hf_tokenizer_contract_sha256(tokenizer),
-        },
+    spec = _local_spec(
+        checkpoint,
+        tree_sha256=checkpoint_tree_sha256(checkpoint),
+        tokenizer_sha256=hf_tokenizer_contract_sha256(tokenizer),
+        seed=17,
     )
     identity_sha256 = _artifact_sha256(spec)
     scorer = HFTransformersCausalScorer(
