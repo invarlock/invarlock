@@ -12,7 +12,7 @@ import json
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, NoReturn, cast
+from typing import Any, NamedTuple, NoReturn, cast
 
 from jsonschema import Draft202012Validator
 
@@ -1882,7 +1882,16 @@ def _validate_frozen_answer_bindings(
     return None
 
 
-def _require_declared_source_profile(raw: dict[str, Any]) -> None:
+def _validate_measurement_shape(raw: dict[str, Any]) -> None:
+    _precheck_measurement_counts(raw)
+    _bounded_canonical(raw, MEASUREMENTS_MAX_BYTES, "judge measurements")
+    _validate_schema(raw, "measurements")
+    for field in ("expected_trials", "recorded_trials", "completed_trials"):
+        _require_integer(raw["completeness"][field], f"completeness {field}")
+    for source in raw["sources"]:
+        _require_integer(source["byte_size"], "source byte_size")
+    for trial in raw["trials"]:
+        _check_trial_integer_types(trial)
     if any(source["profile"] != raw["source_profile"] for source in raw["sources"]):
         _fail("measurement source profile differs from the declared profile")
 
@@ -1916,35 +1925,16 @@ def _check_inspect_shard_budgets(
             )
 
 
-def validate_measurements(
-    value: JudgeMeasurements,
-    plan: JudgeMeasurementPlan,
-    *,
-    baseline_run: dict[str, Any],
-    subject_run: dict[str, Any],
-) -> None:
-    """Replay retained source normalization and validate every planned slot."""
+class _ReplayedSources(NamedTuple):
+    source_ids: set[str]
+    remaining_trials: dict[str, dict[str, Any]]
+    shared_event_scope: str | None
+    require_unique_response_ids: bool
 
-    validate_measurement_plan(plan)
-    raw = cast(dict[str, Any], value)
-    plan_raw = cast(dict[str, Any], plan)
-    _precheck_measurement_counts(raw)
-    _bounded_canonical(raw, MEASUREMENTS_MAX_BYTES, "judge measurements")
-    _validate_schema(raw, "measurements")
-    for field in ("expected_trials", "recorded_trials", "completed_trials"):
-        _require_integer(raw["completeness"][field], f"completeness {field}")
-    for source in raw["sources"]:
-        _require_integer(source["byte_size"], "source byte_size")
-    for trial in raw["trials"]:
-        _check_trial_integer_types(trial)
-    _require_declared_source_profile(raw)
 
-    plan_sha256 = _sha256(canonical_payload(plan_raw))
-    if raw["plan_sha256"] != plan_sha256:
-        _fail("measurements do not bind the supplied plan")
-
-    _validate_frozen_answer_bindings(plan, baseline_run, subject_run)
-
+def _replay_measurement_sources(
+    raw: dict[str, Any], plan: dict[str, Any], *, plan_sha256: str
+) -> _ReplayedSources:
     source_ids: set[str] = set()
     replayed: dict[str, dict[str, Any]] = {}
     inspect_collections: list[dict[str, Any]] = []
@@ -1955,14 +1945,13 @@ def validate_measurements(
         if source_id in source_ids:
             _fail("measurement source IDs must be unique")
         source_ids.add(source_id)
-        for record_index, trial in enumerate(
-            _source_trials(
-                source,
-                inspect_collections=inspect_collections,
-                runtime_sources=runtime_sources,
-                openai_compatible_sources=openai_compatible_sources,
-            )
-        ):
+        trials = _source_trials(
+            source,
+            inspect_collections=inspect_collections,
+            runtime_sources=runtime_sources,
+            openai_compatible_sources=openai_compatible_sources,
+        )
+        for record_index, trial in enumerate(trials):
             _check_trial_integer_types(trial)
             trial_id = trial.get("trial_id")
             if not isinstance(trial_id, str) or trial_id in replayed:
@@ -1977,9 +1966,40 @@ def validate_measurements(
                     _fail("retained source position mapping is inconsistent")
             replayed[trial_id] = trial
 
-    _check_inspect_shard_budgets(inspect_collections, replayed, plan_raw)
-    _check_runtime_provider_sources(runtime_sources, plan_raw, plan_sha256=plan_sha256)
-    _check_openai_compatible_sources(openai_compatible_sources, plan_raw)
+    _check_inspect_shard_budgets(inspect_collections, replayed, plan)
+    _check_runtime_provider_sources(runtime_sources, plan, plan_sha256=plan_sha256)
+    _check_openai_compatible_sources(openai_compatible_sources, plan)
+    return _ReplayedSources(
+        source_ids=source_ids,
+        remaining_trials=replayed,
+        shared_event_scope=raw["source_profile"] if inspect_collections else None,
+        require_unique_response_ids=bool(
+            inspect_collections or openai_compatible_sources
+        ),
+    )
+
+
+def validate_measurements(
+    value: JudgeMeasurements,
+    plan: JudgeMeasurementPlan,
+    *,
+    baseline_run: dict[str, Any],
+    subject_run: dict[str, Any],
+) -> None:
+    """Replay retained source normalization and validate every planned slot."""
+
+    validate_measurement_plan(plan)
+    raw = cast(dict[str, Any], value)
+    plan_raw = cast(dict[str, Any], plan)
+    _validate_measurement_shape(raw)
+
+    plan_sha256 = _sha256(canonical_payload(plan_raw))
+    if raw["plan_sha256"] != plan_sha256:
+        _fail("measurements do not bind the supplied plan")
+
+    _validate_frozen_answer_bindings(plan, baseline_run, subject_run)
+
+    replay = _replay_measurement_sources(raw, plan_raw, plan_sha256=plan_sha256)
 
     bindings = {item["case_id"]: item for item in plan_raw["answer_bindings"]}
     repetitions = plan_raw["schedule"]["repetitions"]
@@ -1996,44 +2016,36 @@ def validate_measurements(
     source_events: set[tuple[str, str]] = set()
     provider_response_ids: set[str] = set()
 
-    for trial in raw["trials"]:
-        trial_raw = cast(dict[str, Any], trial)
-        slot = (trial_raw["case_id"], trial_raw["side"], trial_raw["repetition"])
+    trials = cast(list[dict[str, Any]], raw["trials"])
+    for trial in trials:
+        case_id, side = trial["case_id"], trial["side"]
+        slot = (case_id, side, trial["repetition"])
         if slot not in remaining_slots:
             _fail("measurements contain an unknown or duplicate planned trial slot")
         remaining_slots.remove(slot)
         expected_id = expected_trial_id(plan_sha256, *slot)
-        if trial_raw["trial_id"] != expected_id or expected_id in seen_ids:
+        if trial["trial_id"] != expected_id or expected_id in seen_ids:
             _fail("measurement trial ID does not match its planned slot")
         seen_ids.add(expected_id)
-        if trial_raw["plan_sha256"] != plan_sha256:
+        if trial["plan_sha256"] != plan_sha256:
             _fail(f"trial {expected_id!r} does not bind the supplied plan")
-        binding = bindings[trial_raw["case_id"]]
-        answer_key = f"{trial_raw['side']}_answer_sha256"
-        if trial_raw["answer_sha256"] != binding[answer_key]:
+        binding = bindings[case_id]
+        if trial["answer_sha256"] != binding[f"{side}_answer_sha256"]:
             _fail(f"trial {expected_id!r} does not bind the frozen answer")
-        request_key = f"{trial_raw['side']}_request_sha256"
         _check_attempts(
-            trial_raw,
+            trial,
             plan=plan_raw,
-            source_ids=source_ids,
-            expected_request_sha256=binding[request_key],
+            source_ids=replay.source_ids,
+            expected_request_sha256=binding[f"{side}_request_sha256"],
         )
-        for attempt in trial_raw["attempts"]:
-            position = (
-                attempt["source"]["source_id"],
-                attempt["source"]["record_index"],
-                attempt["source"]["attempt_index"],
-            )
+        for attempt in trial["attempts"]:
+            source = attempt["source"]
+            source_id = source["source_id"]
+            position = (source_id, source["record_index"], source["attempt_index"])
             if position in source_positions:
                 _fail("source record positions must be unique across trials")
             source_positions.add(position)
-            event = (
-                raw["source_profile"]
-                if inspect_collections
-                else attempt["source"]["source_id"],
-                attempt["source"]["model_event_id"],
-            )
+            event = (replay.shared_event_scope or source_id, source["model_event_id"])
             if event in source_events:
                 _fail("retained model events must belong to exactly one attempt")
             source_events.add(event)
@@ -2041,18 +2053,17 @@ def validate_measurements(
             # It cannot represent independent calls in separate retained shards.
             # Generic retained JSON does not promise this identity semantics.
             response_id = attempt["request_id"]
-            if (
-                inspect_collections or openai_compatible_sources
-            ) and response_id is not None:
+            if replay.require_unique_response_ids and response_id is not None:
                 if response_id in provider_response_ids:
                     _fail("retained provider response IDs must be unique")
                 provider_response_ids.add(response_id)
-        if trial_raw["status"] == "complete":
+        if trial["status"] == "complete":
             completed += 1
-        if replayed.get(expected_id) != trial_raw:
+        # Release each replayed trial after matching it. Any leftovers are extra.
+        if replay.remaining_trials.pop(expected_id, None) != trial:
             _fail(f"retained source replay differs for trial {expected_id!r}")
 
-    if replayed.keys() != seen_ids:
+    if replay.remaining_trials:
         _fail("retained source replay contains omitted or extra trials")
     if remaining_slots:
         _fail("measurements omit one or more planned trial slots")
@@ -2060,7 +2071,7 @@ def validate_measurements(
     completeness = raw["completeness"]
     if completeness["expected_trials"] != expected_count:
         _fail("measurement expected-trial count is inconsistent")
-    if completeness["recorded_trials"] != len(raw["trials"]):
+    if completeness["recorded_trials"] != len(trials):
         _fail("measurement recorded-trial count is inconsistent")
     if completeness["completed_trials"] != completed:
         _fail("measurement completed-trial count is inconsistent")
