@@ -840,7 +840,10 @@ and comparison report v3 must still match the supplied pack manifest.
 If the report changed, use an intact copy of that pack to check the receipt.
 
 `signed` indicates whether the receipt has a signed envelope. Unsigned
-inputs always fail with an explanation in `errors`.
+inputs always fail with an explanation in `errors`. Remove the
+`require_signed` keyword from existing calls. If you have only a local
+verification summary, run verification with your own trust inputs and
+signing key to issue a receipt.
 
 ```python
 def verify_signed_verification_receipt(
