@@ -280,24 +280,28 @@ def test_real_qwen_multimodal_checkpoint_authenticates_causal_projection(
     )
 
 
-def test_qwen_multimodal_causal_projection_authenticates_native_bfloat16_cast(
-    tmp_path: Path,
-) -> None:
+def _write_bfloat16_checkpoint(checkpoint: Path) -> None:
     torch = pytest.importorskip("torch")
-    safetensors_torch = pytest.importorskip("safetensors.torch")
-    transformers = pytest.importorskip("transformers")
     _qwen3_5_linear_multimodal_test_model().to(torch.bfloat16).save_pretrained(
-        tmp_path,
+        checkpoint,
         safe_serialization=True,
     )
-    config_path = tmp_path / "config.json"
+
+
+def _remove_top_level_dtype(checkpoint: Path) -> None:
+    config_path = checkpoint / "config.json"
     config_payload = json.loads(config_path.read_text(encoding="utf-8"))
     config_payload.pop("dtype", None)
     config_path.write_text(
         json.dumps(config_payload, sort_keys=True, separators=(",", ":")) + "\n",
         encoding="utf-8",
     )
-    shard = tmp_path / "model.safetensors"
+
+
+def _cast_attention_storage_to_float32(checkpoint: Path) -> None:
+    torch = pytest.importorskip("torch")
+    safetensors_torch = pytest.importorskip("safetensors.torch")
+    shard = checkpoint / "model.safetensors"
     tensors = safetensors_torch.load_file(shard)
     for key in (
         "model.language_model.layers.0.linear_attn.A_log",
@@ -305,6 +309,26 @@ def test_qwen_multimodal_causal_projection_authenticates_native_bfloat16_cast(
     ):
         tensors[key] = tensors[key].to(torch.float32)
     safetensors_torch.save_file(tensors, shard, metadata={"format": "pt"})
+
+
+def _load_multimodal_checkpoint(checkpoint: Path) -> Any:
+    transformers = pytest.importorskip("transformers")
+    model = hf.load_hf_model_with_strict_loading_info(
+        transformers.AutoModelForImageTextToText.from_pretrained,
+        checkpoint,
+    )
+    model.eval()
+    return model
+
+
+def test_qwen_multimodal_causal_projection_authenticates_native_bfloat16_cast(
+    tmp_path: Path,
+) -> None:
+    torch = pytest.importorskip("torch")
+    transformers = pytest.importorskip("transformers")
+    _write_bfloat16_checkpoint(tmp_path)
+    _remove_top_level_dtype(tmp_path)
+    _cast_attention_storage_to_float32(tmp_path)
 
     model = hf.load_hf_model_with_strict_loading_info(
         transformers.AutoModelForCausalLM.from_pretrained,
@@ -364,33 +388,11 @@ def test_real_qwen_multimodal_checkpoint_accepts_exact_native_bfloat16_cast(
     tmp_path: Path,
 ) -> None:
     torch = pytest.importorskip("torch")
-    safetensors_torch = pytest.importorskip("safetensors.torch")
-    transformers = pytest.importorskip("transformers")
-    _qwen3_5_linear_multimodal_test_model().to(torch.bfloat16).save_pretrained(
-        tmp_path,
-        safe_serialization=True,
-    )
-    config_path = tmp_path / "config.json"
-    config_payload = json.loads(config_path.read_text(encoding="utf-8"))
-    config_payload.pop("dtype", None)
-    config_path.write_text(
-        json.dumps(config_payload, sort_keys=True, separators=(",", ":")) + "\n",
-        encoding="utf-8",
-    )
-    shard = tmp_path / "model.safetensors"
-    tensors = safetensors_torch.load_file(shard)
-    for key in (
-        "model.language_model.layers.0.linear_attn.A_log",
-        "model.language_model.layers.0.linear_attn.norm.weight",
-    ):
-        tensors[key] = tensors[key].to(torch.float32)
-    safetensors_torch.save_file(tensors, shard, metadata={"format": "pt"})
+    _write_bfloat16_checkpoint(tmp_path)
+    _remove_top_level_dtype(tmp_path)
+    _cast_attention_storage_to_float32(tmp_path)
 
-    model = hf.load_hf_model_with_strict_loading_info(
-        transformers.AutoModelForImageTextToText.from_pretrained,
-        tmp_path,
-    )
-    model.eval()
+    model = _load_multimodal_checkpoint(tmp_path)
 
     assert model.config.dtype == torch.bfloat16
     assert model.config.text_config.dtype == torch.bfloat16
@@ -404,18 +406,9 @@ def test_real_qwen_multimodal_checkpoint_accepts_exact_native_bfloat16_cast(
 def test_real_qwen_multimodal_checkpoint_accepts_all_bfloat16_storage(
     tmp_path: Path,
 ) -> None:
-    torch = pytest.importorskip("torch")
-    transformers = pytest.importorskip("transformers")
-    _qwen3_5_linear_multimodal_test_model().to(torch.bfloat16).save_pretrained(
-        tmp_path,
-        safe_serialization=True,
-    )
+    _write_bfloat16_checkpoint(tmp_path)
 
-    model = hf.load_hf_model_with_strict_loading_info(
-        transformers.AutoModelForImageTextToText.from_pretrained,
-        tmp_path,
-    )
-    model.eval()
+    model = _load_multimodal_checkpoint(tmp_path)
 
     hf._require_safetensors_match(
         tmp_path,
@@ -431,11 +424,7 @@ def test_qwen_native_bfloat16_cast_rejects_unexpected_storage_inventory(
 ) -> None:
     torch = pytest.importorskip("torch")
     safetensors_torch = pytest.importorskip("safetensors.torch")
-    transformers = pytest.importorskip("transformers")
-    _qwen3_5_linear_multimodal_test_model().to(torch.bfloat16).save_pretrained(
-        tmp_path,
-        safe_serialization=True,
-    )
+    _write_bfloat16_checkpoint(tmp_path)
     shard = tmp_path / "model.safetensors"
     tensors = safetensors_torch.load_file(shard)
     cast_keys = (
@@ -451,11 +440,7 @@ def test_qwen_native_bfloat16_cast_rejects_unexpected_storage_inventory(
         tensors[extra_key] = tensors[extra_key].to(torch.float32)
     safetensors_torch.save_file(tensors, shard, metadata={"format": "pt"})
 
-    model = hf.load_hf_model_with_strict_loading_info(
-        transformers.AutoModelForImageTextToText.from_pretrained,
-        tmp_path,
-    )
-    model.eval()
+    model = _load_multimodal_checkpoint(tmp_path)
 
     message = "profile is incomplete" if mutation == "partial" else "do not match"
     with pytest.raises(ValueError, match=message):
@@ -472,25 +457,9 @@ def test_qwen_native_bfloat16_cast_rejects_live_tensor_drift(
     mutation: str,
 ) -> None:
     torch = pytest.importorskip("torch")
-    safetensors_torch = pytest.importorskip("safetensors.torch")
-    transformers = pytest.importorskip("transformers")
-    _qwen3_5_linear_multimodal_test_model().to(torch.bfloat16).save_pretrained(
-        tmp_path,
-        safe_serialization=True,
-    )
-    shard = tmp_path / "model.safetensors"
-    tensors = safetensors_torch.load_file(shard)
-    for key in (
-        "model.language_model.layers.0.linear_attn.A_log",
-        "model.language_model.layers.0.linear_attn.norm.weight",
-    ):
-        tensors[key] = tensors[key].to(torch.float32)
-    safetensors_torch.save_file(tensors, shard, metadata={"format": "pt"})
-    model = hf.load_hf_model_with_strict_loading_info(
-        transformers.AutoModelForImageTextToText.from_pretrained,
-        tmp_path,
-    )
-    model.eval()
+    _write_bfloat16_checkpoint(tmp_path)
+    _cast_attention_storage_to_float32(tmp_path)
+    model = _load_multimodal_checkpoint(tmp_path)
     if mutation == "value":
         with torch.no_grad():
             model.model.language_model.layers[0].linear_attn.A_log.add_(1)
@@ -512,11 +481,7 @@ def test_qwen_native_bfloat16_profile_rejects_other_exact_floating_dtypes(
 ) -> None:
     torch = pytest.importorskip("torch")
     safetensors_torch = pytest.importorskip("safetensors.torch")
-    transformers = pytest.importorskip("transformers")
-    _qwen3_5_linear_multimodal_test_model().to(torch.bfloat16).save_pretrained(
-        tmp_path,
-        safe_serialization=True,
-    )
+    _write_bfloat16_checkpoint(tmp_path)
     shard = tmp_path / "model.safetensors"
     dtype = getattr(torch, dtype_name)
     tensors = safetensors_torch.load_file(shard)
@@ -524,11 +489,7 @@ def test_qwen_native_bfloat16_profile_rejects_other_exact_floating_dtypes(
         if tensor.is_floating_point():
             tensors[key] = torch.zeros_like(tensor, dtype=dtype)
     safetensors_torch.save_file(tensors, shard, metadata={"format": "pt"})
-    model = hf.load_hf_model_with_strict_loading_info(
-        transformers.AutoModelForImageTextToText.from_pretrained,
-        tmp_path,
-    )
-    model.eval().to(dtype)
+    model = _load_multimodal_checkpoint(tmp_path).to(dtype)
 
     with pytest.raises(ValueError, match="do not match"):
         hf._require_safetensors_match(
@@ -541,17 +502,8 @@ def test_qwen_native_bfloat16_profile_rejects_other_exact_floating_dtypes(
 def test_qwen_native_bfloat16_profile_requires_authenticated_dtype(
     tmp_path: Path,
 ) -> None:
-    torch = pytest.importorskip("torch")
-    transformers = pytest.importorskip("transformers")
-    _qwen3_5_linear_multimodal_test_model().to(torch.bfloat16).save_pretrained(
-        tmp_path,
-        safe_serialization=True,
-    )
-    model = hf.load_hf_model_with_strict_loading_info(
-        transformers.AutoModelForImageTextToText.from_pretrained,
-        tmp_path,
-    )
-    model.eval()
+    _write_bfloat16_checkpoint(tmp_path)
+    model = _load_multimodal_checkpoint(tmp_path)
     authenticated_config = _authenticated_qwen_config(tmp_path)
     authenticated_config.dtype = None
     authenticated_config.text_config.dtype = None
