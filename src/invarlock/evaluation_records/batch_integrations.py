@@ -371,15 +371,10 @@ def _bind_garak_sources(records: list[dict[str, Any]], sources: Any) -> None:
         record["context"]["source_case"] = case
 
 
-def _garak(value: Any) -> list[dict[str, Any]]:
-    value = _obj(value, "Garak export")
-    entries = _alias(value, ("attempts", "entries"), "Garak attempt collection")
-    summary = {
-        key: item
-        for key, item in value.items()
-        if key not in {"attempts", "entries", "source_cases"}
-    }
-    entries = _array(entries, "Garak attempts")
+def _garak_histories(
+    entries: list[Any],
+) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, Any]]]:
+    """Check the complete attempt lifecycle before mapping any generation."""
     histories: dict[str, list[dict[str, Any]]] = {}
     other = []
     for entry in entries:
@@ -408,6 +403,18 @@ def _garak(value: Any) -> list[dict[str, Any]]:
                 "Garak attempt history is ambiguous or conflicts"
             )
         history.append(row)
+    return histories, other
+
+
+def _garak(value: Any) -> list[dict[str, Any]]:
+    value = _obj(value, "Garak export")
+    entries = _alias(value, ("attempts", "entries"), "Garak attempt collection")
+    summary = {
+        key: item
+        for key, item in value.items()
+        if key not in {"attempts", "entries", "source_cases"}
+    }
+    histories, other = _garak_histories(_array(entries, "Garak attempts"))
     if other:
         summary["report_entries"] = other
     records = []
@@ -470,6 +477,43 @@ def _collect_openai_run_ids(entry: dict[str, Any], run_ids: set[str]) -> None:
                 run_ids.add(_id(nested["run_id"]))
 
 
+def _openai_scores(
+    match: dict[str, Any] | None, metrics: list[dict[str, Any]]
+) -> dict[str, float]:
+    scores = {}
+    if match is not None:
+        if type(match.get("correct")) is not bool:
+            raise EvaluationRecordsError("OpenAI Evals match requires boolean correct")
+        scores["match"] = float(match["correct"])
+    for data in metrics:
+        for name, metric in _scores(data).items():
+            if name in scores:
+                raise EvaluationRecordsError("OpenAI Evals duplicate metric name")
+            scores[name] = metric
+    return scores
+
+
+def _openai_evidence(ident: str, events: list[dict[str, Any]]) -> dict[str, Any]:
+    native: dict[str, Any] = {"sample_id": ident, "events": events}
+    # Check all metadata first. Only explicitly complete likelihood evidence
+    # is promoted; cond_logp remains context.
+    for key, label in (
+        ("metadata", "capture metadata"),
+        ("likelihood", "likelihood evidence"),
+    ):
+        for event in events:
+            data = event["data"]
+            if key not in data:
+                continue
+            item = data[key]
+            if key == "metadata" and item is not None:
+                _obj(item, "OpenAI Evals capture metadata")
+            if key in native and not _same_json(native[key], item):
+                raise EvaluationRecordsError(f"OpenAI Evals conflicting {label}")
+            native[key] = item
+    return native
+
+
 def _openai_sample(
     ident: str, events: list[dict[str, Any]], summary: dict[str, Any]
 ) -> dict[str, Any]:
@@ -504,33 +548,8 @@ def _openai_sample(
             raise EvaluationRecordsError(conflict)
     if "sampled" not in sampling and "sampled" not in match and not errors:
         raise EvaluationRecordsError("OpenAI Evals sample lacks actual sampled output")
-    scores = {}
-    if "match" in unique:
-        if type(match.get("correct")) is not bool:
-            raise EvaluationRecordsError("OpenAI Evals match requires boolean correct")
-        scores["match"] = float(match["correct"])
-    for data in metrics:
-        for name, metric in _scores(data).items():
-            if name in scores:
-                raise EvaluationRecordsError("OpenAI Evals duplicate metric name")
-            scores[name] = metric
-    native: dict[str, Any] = {"sample_id": ident, "events": events}
-    # Check all metadata first. Only explicitly complete likelihood evidence
-    # is promoted; cond_logp remains context.
-    for key, label in (
-        ("metadata", "capture metadata"),
-        ("likelihood", "likelihood evidence"),
-    ):
-        for event in events:
-            data = event["data"]
-            if key not in data:
-                continue
-            item = data[key]
-            if key == "metadata" and item is not None:
-                _obj(item, "OpenAI Evals capture metadata")
-            if key in native and not _same_json(native[key], item):
-                raise EvaluationRecordsError(f"OpenAI Evals conflicting {label}")
-            native[key] = item
+    scores = _openai_scores(unique.get("match"), metrics)
+    native = _openai_evidence(ident, events)
     return _record(
         native,
         ident=ident,
