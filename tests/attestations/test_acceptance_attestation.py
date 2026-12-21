@@ -18,6 +18,7 @@ from invarlock.acceptance_attestation import (
     ACCEPTANCE_PREDICATE_TYPE,
     DSSE_PAYLOAD_TYPE,
     IN_TOTO_STATEMENT_TYPE,
+    AcceptanceDecision,
     verify_acceptance_attestation,
     write_acceptance_attestation,
 )
@@ -41,6 +42,22 @@ from tests.attestations._support_acceptance import (
     _replace_embedded_receipt,
     _resign,
 )
+
+
+def _verify_subject(
+    envelope: Path,
+    trusted_public_keys: dict[str, Path],
+    policy: dict[str, Any],
+    *,
+    now: datetime = ISSUED_AT,
+) -> AcceptanceDecision:
+    return verify_acceptance_attestation(
+        envelope,
+        trusted_public_keys=trusted_public_keys,
+        recipient_policy=policy,
+        expected_subject_digest=SUBJECT_DIGEST,
+        now=now,
+    )
 
 
 def _envelope_for_receipt_edit(tmp_path: Path) -> tuple[Path, Path, Path, str]:
@@ -201,11 +218,10 @@ def test_recipient_authenticates_and_accepts_with_its_current_policy(
 ) -> None:
     envelope, public, fingerprint = _envelope(tmp_path)
 
-    decision = verify_acceptance_attestation(
+    decision = _verify_subject(
         envelope,
-        trusted_public_keys={fingerprint: public},
-        recipient_policy=_policy(fingerprint),
-        expected_subject_digest=SUBJECT_DIGEST,
+        {fingerprint: public},
+        _policy(fingerprint),
         now=ISSUED_AT + timedelta(minutes=10),
     )
 
@@ -228,11 +244,10 @@ def test_resigned_attestation_cannot_reinstate_retired_comparisons(
         invarlock_release="0.13.0",
     )
     _resign(envelope, tmp_path / "envelope-signer.private.pem", statement)
-    decision = verify_acceptance_attestation(
+    decision = _verify_subject(
         envelope,
-        trusted_public_keys={fingerprint: public},
-        recipient_policy=_policy(fingerprint, versions=["0.13.0"]),
-        expected_subject_digest=SUBJECT_DIGEST,
+        {fingerprint: public},
+        _policy(fingerprint, versions=["0.13.0"]),
         now=ISSUED_AT + timedelta(minutes=10),
     )
     assert decision.envelope_authenticated
@@ -246,11 +261,10 @@ def test_valid_technical_receipt_can_fail_stricter_current_policy(
 ) -> None:
     envelope, public, fingerprint = _envelope(tmp_path)
 
-    decision = verify_acceptance_attestation(
+    decision = _verify_subject(
         envelope,
-        trusted_public_keys={fingerprint: public},
-        recipient_policy=_policy(fingerprint, versions=["0.14.0"]),
-        expected_subject_digest=SUBJECT_DIGEST,
+        {fingerprint: public},
+        _policy(fingerprint, versions=["0.14.0"]),
         now=ISSUED_AT + timedelta(minutes=10),
     )
 
@@ -287,13 +301,7 @@ def test_tampered_envelope_is_rejected(tmp_path: Path) -> None:
     envelope.chmod(stat.S_IMODE(envelope.stat().st_mode) | stat.S_IWUSR)
     envelope.write_text(json.dumps(outer), encoding="utf-8")
 
-    decision = verify_acceptance_attestation(
-        envelope,
-        trusted_public_keys={fingerprint: public},
-        recipient_policy=_policy(fingerprint),
-        expected_subject_digest=SUBJECT_DIGEST,
-        now=ISSUED_AT,
-    )
+    decision = _verify_subject(envelope, {fingerprint: public}, _policy(fingerprint))
 
     assert decision.envelope_authenticated is False
     assert decision.accepted is False
@@ -315,12 +323,8 @@ def test_unknown_or_revoked_envelope_signer_is_rejected(
     envelope, public, fingerprint = _envelope(tmp_path)
     selected = policy_fingerprint or fingerprint
 
-    decision = verify_acceptance_attestation(
-        envelope,
-        trusted_public_keys={fingerprint: public},
-        recipient_policy=_policy(selected, status=status),
-        expected_subject_digest=SUBJECT_DIGEST,
-        now=ISSUED_AT,
+    decision = _verify_subject(
+        envelope, {fingerprint: public}, _policy(selected, status=status)
     )
 
     assert decision.accepted is False
@@ -346,13 +350,7 @@ def test_duplicate_trust_pair_is_rejected_independent_of_record_order(
     original["status"] = statuses[0]
     policy[registry].append({**original, "status": statuses[1]})
 
-    decision = verify_acceptance_attestation(
-        envelope,
-        trusted_public_keys={fingerprint: public},
-        recipient_policy=policy,
-        expected_subject_digest=SUBJECT_DIGEST,
-        now=ISSUED_AT,
-    )
+    decision = _verify_subject(envelope, {fingerprint: public}, policy)
 
     assert decision.envelope_authenticated is True
     assert decision.accepted is False
@@ -381,13 +379,7 @@ def test_trusted_envelope_signer_cannot_introduce_unknown_receipt_verifier(
     statement["predicate"]["signers"]["relationship"] = "countersigned"
     _resign(envelope, private, statement)
 
-    decision = verify_acceptance_attestation(
-        envelope,
-        trusted_public_keys={fingerprint: public},
-        recipient_policy=_policy(fingerprint),
-        expected_subject_digest=SUBJECT_DIGEST,
-        now=ISSUED_AT,
-    )
+    decision = _verify_subject(envelope, {fingerprint: public}, _policy(fingerprint))
 
     assert decision.envelope_authenticated is True
     assert decision.receipt_authenticated is True
@@ -398,15 +390,13 @@ def test_trusted_envelope_signer_cannot_introduce_unknown_receipt_verifier(
 def test_recipient_can_pin_receipt_trust_profile_digest(tmp_path: Path) -> None:
     envelope, public, fingerprint = _envelope(tmp_path)
 
-    decision = verify_acceptance_attestation(
+    decision = _verify_subject(
         envelope,
-        trusted_public_keys={fingerprint: public},
-        recipient_policy=_policy(
+        {fingerprint: public},
+        _policy(
             fingerprint,
             expected_receipt_trust_profile_digest="sha256:" + "8" * 64,
         ),
-        expected_subject_digest=SUBJECT_DIGEST,
-        now=ISSUED_AT,
     )
 
     assert decision.envelope_authenticated is True
@@ -418,12 +408,8 @@ def test_recipient_can_pin_receipt_trust_profile_digest(tmp_path: Path) -> None:
 def test_recipient_rejects_revoked_receipt_verifier(tmp_path: Path) -> None:
     envelope, public, fingerprint = _envelope(tmp_path)
 
-    decision = verify_acceptance_attestation(
-        envelope,
-        trusted_public_keys={fingerprint: public},
-        recipient_policy=_policy(fingerprint, receipt_status="revoked"),
-        expected_subject_digest=SUBJECT_DIGEST,
-        now=ISSUED_AT,
+    decision = _verify_subject(
+        envelope, {fingerprint: public}, _policy(fingerprint, receipt_status="revoked")
     )
 
     assert decision.envelope_authenticated is True
@@ -437,11 +423,10 @@ def test_stale_attestation_is_rejected_by_configured_freshness(
 ) -> None:
     envelope, public, fingerprint = _envelope(tmp_path)
 
-    decision = verify_acceptance_attestation(
+    decision = _verify_subject(
         envelope,
-        trusted_public_keys={fingerprint: public},
-        recipient_policy=_policy(fingerprint, max_age_seconds=60),
-        expected_subject_digest=SUBJECT_DIGEST,
+        {fingerprint: public},
+        _policy(fingerprint, max_age_seconds=60),
         now=ISSUED_AT + timedelta(seconds=61),
     )
 
@@ -472,12 +457,8 @@ def test_fresh_rewrap_cannot_renew_receipt_without_authoritative_evidence_time(
         max_evidence_age_seconds=86400,
     )
 
-    decision = verify_acceptance_attestation(
-        envelope,
-        trusted_public_keys={fingerprint: public},
-        recipient_policy=policy,
-        expected_subject_digest=SUBJECT_DIGEST,
-        now=fresh_issue + timedelta(minutes=5),
+    decision = _verify_subject(
+        envelope, {fingerprint: public}, policy, now=fresh_issue + timedelta(minutes=5)
     )
 
     assert decision.envelope_authenticated is True
@@ -513,15 +494,13 @@ def test_wrapper_cannot_manufacture_an_evidence_timestamp(
     )
     _resign(envelope, tmp_path / "envelope-signer.private.pem", statement)
 
-    decision = verify_acceptance_attestation(
+    decision = _verify_subject(
         envelope,
-        trusted_public_keys={fingerprint: public},
-        recipient_policy=_policy(
+        {fingerprint: public},
+        _policy(
             fingerprint,
             max_evidence_age_seconds=86400,
         ),
-        expected_subject_digest=SUBJECT_DIGEST,
-        now=ISSUED_AT,
     )
 
     assert decision.envelope_authenticated is True
@@ -561,13 +540,7 @@ def test_noncanonical_receipt_bytes_are_preserved_in_wrapper(
     assert receipt_block["digest"] == (
         "sha256:" + hashlib.sha256(noncanonical).hexdigest()
     )
-    decision = verify_acceptance_attestation(
-        envelope,
-        trusted_public_keys={fingerprint: public},
-        recipient_policy=_policy(fingerprint),
-        expected_subject_digest=SUBJECT_DIGEST,
-        now=ISSUED_AT,
-    )
+    decision = _verify_subject(envelope, {fingerprint: public}, _policy(fingerprint))
     assert decision.accepted is True
 
 
@@ -594,12 +567,10 @@ def test_contradictory_receipt_and_predicate_is_rejected_even_when_resigned(
         predicate["signers"]["receipt"]["fingerprint"] = receipt_fingerprint
     _resign(envelope, tmp_path / "envelope-signer.private.pem", statement)
 
-    decision = verify_acceptance_attestation(
+    decision = _verify_subject(
         envelope,
-        trusted_public_keys={fingerprint: public},
-        recipient_policy=_policy(fingerprint, receipt_fingerprint=receipt_fingerprint),
-        expected_subject_digest=SUBJECT_DIGEST,
-        now=ISSUED_AT,
+        {fingerprint: public},
+        _policy(fingerprint, receipt_fingerprint=receipt_fingerprint),
     )
 
     assert decision.envelope_authenticated is True
@@ -619,13 +590,7 @@ def test_inner_receipt_tampering_is_rejected_even_when_outer_envelope_is_resigne
     _replace_embedded_receipt(receipt, receipt["content"])
     _resign(envelope, private, statement)
 
-    decision = verify_acceptance_attestation(
-        envelope,
-        trusted_public_keys={fingerprint: public},
-        recipient_policy=_policy(fingerprint),
-        expected_subject_digest=SUBJECT_DIGEST,
-        now=ISSUED_AT,
-    )
+    decision = _verify_subject(envelope, {fingerprint: public}, _policy(fingerprint))
 
     assert decision.envelope_authenticated is True
     assert decision.receipt_authenticated is False
@@ -639,12 +604,8 @@ def test_countersigned_receipt_relationship_is_current_policy_control(
 ) -> None:
     envelope, public, fingerprint = _envelope(tmp_path)
 
-    decision = verify_acceptance_attestation(
-        envelope,
-        trusted_public_keys={fingerprint: public},
-        recipient_policy=_policy(fingerprint, allow_countersigned=False),
-        expected_subject_digest=SUBJECT_DIGEST,
-        now=ISSUED_AT,
+    decision = _verify_subject(
+        envelope, {fingerprint: public}, _policy(fingerprint, allow_countersigned=False)
     )
 
     assert decision.envelope_authenticated is True
@@ -659,16 +620,7 @@ def test_resigned_evaluation_source_must_match_its_canonical_identity_digest(
 ) -> None:
     envelope, public, fingerprint = _envelope(tmp_path)
 
-    def verify():
-        return verify_acceptance_attestation(
-            envelope,
-            trusted_public_keys={fingerprint: public},
-            recipient_policy=_policy(fingerprint),
-            expected_subject_digest=SUBJECT_DIGEST,
-            now=ISSUED_AT,
-        )
-
-    control = verify()
+    control = _verify_subject(envelope, {fingerprint: public}, _policy(fingerprint))
     assert control.accepted is True
     assert control.errors == ()
     statement = _payload(envelope)
@@ -679,7 +631,7 @@ def test_resigned_evaluation_source_must_match_its_canonical_identity_digest(
         source["identity"]["dataset_id"] = "different-source"
     _resign(envelope, tmp_path / "envelope-signer.private.pem", statement)
 
-    decision = verify()
+    decision = _verify_subject(envelope, {fingerprint: public}, _policy(fingerprint))
     assert decision.envelope_authenticated is True
     assert decision.receipt_authenticated is True
     assert decision.accepted is False
