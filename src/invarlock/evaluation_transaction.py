@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-import stat
 from collections.abc import Iterator, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
@@ -14,6 +13,14 @@ from typing import TYPE_CHECKING, Any, overload
 
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
+from invarlock._evaluation_files import (
+    _output_parent,
+    _OutputParentAnchor,
+    _read_request_file,
+    _revalidate_output_parent,
+    _root_relative_parts,
+    _validate_output_destination,
+)
 from invarlock._evaluation_results import (
     EvaluationPreflightError,
     EvaluationPreflightResult,
@@ -111,20 +118,7 @@ if TYPE_CHECKING:
     from invarlock.judge_measurements.workflow import JudgeWorkflowResult
 
 _MAX_POLICY_BYTES = 4 * 1024 * 1024
-_MAX_REQUEST_INPUT_BYTES = 64 * 1024 * 1024
 _WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
-_DIRECTORY_FLAGS = (
-    os.O_RDONLY
-    | getattr(os, "O_CLOEXEC", 0)
-    | getattr(os, "O_DIRECTORY", 0)
-    | getattr(os, "O_NOFOLLOW", 0)
-)
-_FILE_FLAGS = (
-    os.O_RDONLY
-    | getattr(os, "O_CLOEXEC", 0)
-    | getattr(os, "O_NOFOLLOW", 0)
-    | getattr(os, "O_NONBLOCK", 0)
-)
 
 
 def _require_closed_runtime_switches() -> None:
@@ -165,125 +159,13 @@ class _PreparedEvaluation:
     observations: tuple[EvidenceObservation, ...]
 
 
-@dataclass
-class _OutputParentAnchor:
-    descriptor: int
-    device: int
-    inode: int
-    destination_name: str
-
-    def close(self) -> None:
-        os.close(self.descriptor)
-
-
-def _root_relative_parts(root: Path, path: Path, *, label: str) -> tuple[str, ...]:
-    try:
-        relative = path.relative_to(root)
-    except ValueError as exc:
-        raise EvaluationTransactionError(f"{label} escapes the request root") from exc
-    if not relative.parts or any(part in {"", ".", ".."} for part in relative.parts):
-        raise EvaluationTransactionError(f"{label} is not a safe request reference")
-    return relative.parts
-
-
-def _read_request_file(
-    root: Path,
-    path: Path,
-    *,
-    label: str,
-    max_bytes: int = _MAX_REQUEST_INPUT_BYTES,
-) -> bytes:
-    """Repeat root-confined no-follow traversal at the exact read boundary."""
-
-    parts = _root_relative_parts(root, path, label=label)
-    root_fd = os.open(root, _DIRECTORY_FLAGS)
-    current_fd = root_fd
-    try:
-        for index, component in enumerate(parts):
-            final = index == len(parts) - 1
-            try:
-                child_fd = os.open(
-                    component,
-                    _FILE_FLAGS if final else _DIRECTORY_FLAGS,
-                    dir_fd=current_fd,
-                )
-            except OSError as exc:
-                raise EvaluationTransactionError(
-                    f"{label} could not be opened without following links"
-                ) from exc
-            previous_descriptor = current_fd
-            current_fd = child_fd
-            if previous_descriptor != root_fd:
-                os.close(previous_descriptor)
-        opened = os.fstat(current_fd)
-        if not stat.S_ISREG(opened.st_mode):
-            raise EvaluationTransactionError(f"{label} must be a regular file")
-        if opened.st_size > max_bytes:
-            raise EvaluationTransactionError(
-                f"{label} exceeds the {max_bytes}-byte size limit"
-            )
-        chunks: list[bytes] = []
-        remaining = max_bytes + 1
-        while remaining > 0:
-            chunk = os.read(current_fd, min(1024 * 1024, remaining))
-            if not chunk:
-                break
-            chunks.append(chunk)
-            remaining -= len(chunk)
-        payload = b"".join(chunks)
-        if len(payload) > max_bytes:
-            raise EvaluationTransactionError(
-                f"{label} exceeds the {max_bytes}-byte size limit"
-            )
-        after = os.fstat(current_fd)
-        identity = lambda value: (  # noqa: E731 - compact immutable stat projection
-            value.st_dev,
-            value.st_ino,
-            value.st_size,
-            value.st_mtime_ns,
-            value.st_ctime_ns,
-        )
-        if identity(opened) != identity(after):
-            raise EvaluationTransactionError(f"{label} changed while being read")
-        return payload
-    finally:
-        try:
-            if current_fd != root_fd:
-                os.close(current_fd)
-        finally:
-            os.close(root_fd)
-
-
 def _prepare_output_parent(root: Path, destination: Path) -> _OutputParentAnchor:
     """Return a checked parent anchor for a still-absent destination."""
 
     parts = _root_relative_parts(root, destination, label="output.evidence")
-    root_fd = os.open(root, _DIRECTORY_FLAGS)
-    current_fd = root_fd
     anchor_fd: int | None = None
     try:
-        try:
-            for component in parts[:-1]:
-                try:
-                    child_fd = os.open(component, _DIRECTORY_FLAGS, dir_fd=current_fd)
-                except FileNotFoundError:
-                    try:
-                        os.mkdir(component, mode=0o755, dir_fd=current_fd)
-                        child_fd = os.open(
-                            component, _DIRECTORY_FLAGS, dir_fd=current_fd
-                        )
-                    except OSError as exc:
-                        raise EvaluationTransactionError(
-                            "output.evidence parent could not be created safely"
-                        ) from exc
-                except OSError as exc:
-                    raise EvaluationTransactionError(
-                        "output.evidence parent traverses an unsafe component"
-                    ) from exc
-                previous_descriptor = current_fd
-                current_fd = child_fd
-                if previous_descriptor != root_fd:
-                    os.close(previous_descriptor)
+        with _output_parent(root, parts[:-1]) as current_fd:
             try:
                 os.stat(parts[-1], dir_fd=current_fd, follow_symlinks=False)
             except FileNotFoundError:
@@ -297,73 +179,12 @@ def _prepare_output_parent(root: Path, destination: Path) -> _OutputParentAnchor
                 )
             else:
                 raise EvaluationTransactionError("output.evidence already exists")
-        finally:
-            try:
-                if current_fd != root_fd:
-                    os.close(current_fd)
-            finally:
-                os.close(root_fd)
         _revalidate_output_parent(anchor, destination, published=False)
     except BaseException:
         if anchor_fd is not None:
             os.close(anchor_fd)
         raise
     return anchor
-
-
-def _revalidate_output_parent(
-    anchor: _OutputParentAnchor,
-    destination: Path,
-    *,
-    published: bool,
-) -> None:
-    """Fail closed if publication changed or escaped the anchored parent."""
-
-    try:
-        pathname_fd = os.open(destination.parent, _DIRECTORY_FLAGS)
-    except OSError as exc:
-        raise EvaluationTransactionError(
-            "output.evidence parent changed during publication"
-        ) from exc
-    try:
-        pathname_stat = os.fstat(pathname_fd)
-    finally:
-        os.close(pathname_fd)
-    if (pathname_stat.st_dev, pathname_stat.st_ino) != (anchor.device, anchor.inode):
-        raise EvaluationTransactionError(
-            "output.evidence parent changed during publication"
-        )
-    try:
-        entry_stat = os.stat(
-            anchor.destination_name,
-            dir_fd=anchor.descriptor,
-            follow_symlinks=False,
-        )
-    except FileNotFoundError:
-        if published:
-            raise EvaluationTransactionError(
-                "evidence was not published beneath the anchored output parent"
-            ) from None
-        return
-    if not published:
-        raise EvaluationTransactionError("output.evidence already exists")
-    if not stat.S_ISDIR(entry_stat.st_mode):
-        raise EvaluationTransactionError(
-            "published evidence is not a directory beneath the anchored parent"
-        )
-    try:
-        pathname_entry = destination.lstat()
-    except OSError as exc:
-        raise EvaluationTransactionError(
-            "published evidence path changed during publication"
-        ) from exc
-    if (pathname_entry.st_dev, pathname_entry.st_ino) != (
-        entry_stat.st_dev,
-        entry_stat.st_ino,
-    ):
-        raise EvaluationTransactionError(
-            "published evidence escaped the anchored output parent"
-        )
 
 
 @contextmanager
@@ -954,33 +775,6 @@ def _prepare_policy(
         sample_requirements=sample_requirements,
         judge=judge,
     )
-
-
-def _validate_output_destination(request: EvaluationRequest) -> None:
-    """Check that publication can begin without creating any output component."""
-
-    destination = request.output.evidence
-    if os.path.lexists(destination):
-        raise EvaluationTransactionError("output.evidence already exists")
-    candidate = destination.parent
-    while not candidate.exists():
-        if candidate == request.root or candidate.parent == candidate:
-            break
-        candidate = candidate.parent
-    if candidate.is_symlink() or not candidate.is_dir():
-        raise EvaluationTransactionError(
-            "output.evidence parent is not a real directory"
-        )
-    try:
-        candidate.relative_to(request.root)
-    except ValueError as exc:
-        raise EvaluationTransactionError(
-            "output.evidence parent escapes the request root"
-        ) from exc
-    if not os.access(candidate, os.W_OK | os.X_OK):
-        raise EvaluationTransactionError(
-            "output.evidence parent is not writable by the caller"
-        )
 
 
 def _prepare_schedule(
