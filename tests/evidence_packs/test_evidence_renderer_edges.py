@@ -4,15 +4,19 @@ import copy
 import errno
 import json
 import math
+import os
 from pathlib import Path
 
 import pytest
 
 from invarlock import captured_contracts
 from invarlock import evidence_reporting as reporting
-from invarlock._native_report import checks
+from invarlock._native_report import bindings, checks
 from invarlock._native_report.validation import validate_comparison_report
-from invarlock.evidence_pack_contract import build_comparison_report
+from invarlock.evidence_pack_contract import (
+    build_comparison_report,
+    canonical_json_bytes,
+)
 from invarlock.evidence_reporting import EvidenceReportError, render_evidence
 from invarlock.filesystem import atomic_file
 from tests.evidence_packs._support_reports import _evidence, _report
@@ -521,13 +525,13 @@ def test_shared_writer_cleans_up_when_stream_construction_fails(
         opened.append(descriptor)
         raise RuntimeError("injected stream construction failure")
 
-    monkeypatch.setattr(reporting.os, "fdopen", fail)
+    monkeypatch.setattr(os, "fdopen", fail)
     with pytest.raises(RuntimeError, match="stream construction"):
         captured_contracts.atomic_write(destination, b"<p>report</p>")
     assert not destination.exists()
     assert len(opened) == 1
     with pytest.raises(OSError):
-        reporting.os.fstat(opened[0])
+        os.fstat(opened[0])
 
 
 def test_shared_writer_never_removes_a_concurrent_destination(
@@ -540,7 +544,7 @@ def test_shared_writer_never_removes_a_concurrent_destination(
         destination.write_text("independent output", encoding="utf-8")
         raise OSError(errno.EIO, "injected stream construction failure")
 
-    monkeypatch.setattr(reporting.os, "fdopen", replace_and_fail)
+    monkeypatch.setattr(os, "fdopen", replace_and_fail)
     with pytest.raises(OSError, match="stream construction|private staging"):
         captured_contracts.atomic_write(destination, b"<p>report</p>")
     assert destination.read_text(encoding="utf-8") == "independent output"
@@ -553,7 +557,7 @@ def test_shared_writer_preserves_complete_output_on_postpublication_sync_failure
 ) -> None:
     destination = tmp_path / "report.html"
     published = False
-    real_fsync = reporting.os.fsync
+    real_fsync = os.fsync
     real_rename = atomic_file._rename_no_replace
 
     def track_rename(**kwargs: object) -> int:
@@ -568,7 +572,7 @@ def test_shared_writer_preserves_complete_output_on_postpublication_sync_failure
         real_fsync(descriptor)
 
     monkeypatch.setattr(atomic_file, "_rename_no_replace", track_rename)
-    monkeypatch.setattr(reporting.os, "fsync", fail_after_publication)
+    monkeypatch.setattr(os, "fsync", fail_after_publication)
     with pytest.raises(OSError, match="post-publication failure"):
         captured_contracts.atomic_write(destination, b"<p>report</p>")
     assert destination.read_text(encoding="utf-8") == "<p>report</p>"
@@ -613,18 +617,18 @@ def test_shared_writer_does_not_unlink_an_unopened_candidate(
 ) -> None:
     occupied = tmp_path / ".invarlock-write-occupied"
     occupied.write_text("independent output", encoding="utf-8")
-    real_open = reporting.os.open
+    real_open = os.open
 
     monkeypatch.setattr(atomic_file.secrets, "token_hex", lambda _length: "occupied")
 
     def fail_candidate_open(
         path: object, flags: int, *args: object, **kwargs: object
     ) -> int:
-        if path == occupied.name and flags & reporting.os.O_WRONLY:
+        if path == occupied.name and flags & os.O_WRONLY:
             raise OSError(errno.EMFILE, "injected open failure")
         return real_open(path, flags, *args, **kwargs)
 
-    monkeypatch.setattr(reporting.os, "open", fail_candidate_open)
+    monkeypatch.setattr(os, "open", fail_candidate_open)
     with pytest.raises(OSError, match="stream construction|private staging"):
         captured_contracts.atomic_write(tmp_path / "report.html", b"<p>report</p>")
 
@@ -657,10 +661,10 @@ def test_report_json_loader_and_manifest_path_inventory_fail_closed(
     invalid = tmp_path / "invalid.json"
     invalid.write_bytes(b"[]")
     with pytest.raises(EvidenceReportError, match="must be a JSON object"):
-        reporting._load_object_with_bytes(invalid, label="input", max_bytes=10)
+        bindings.load_object_with_bytes(invalid, label="input", max_bytes=10)
     invalid.write_bytes(b"{")
     with pytest.raises(EvidenceReportError):
-        reporting._load_object_with_bytes(invalid, label="input", max_bytes=10)
+        bindings.load_object_with_bytes(invalid, label="input", max_bytes=10)
 
     manifest = {
         "inputs": {"skip": None, "kept": {"path": "inputs/kept.json"}},
@@ -671,23 +675,23 @@ def test_report_json_loader_and_manifest_path_inventory_fail_closed(
             "kept": {"path": "observations/kept.json"},
         },
     }
-    assert reporting._manifest_payload_paths(manifest) == {
+    assert bindings._manifest_payload_paths(manifest) == {
         "inputs/kept.json",
         "records/paired.json",
         "observations/kept.json",
     }
-    assert reporting._manifest_payload_paths({"paired_records": None}) == set()
+    assert bindings._manifest_payload_paths({"paired_records": None}) == set()
 
 
 def test_observations_require_all_manifest_bindings(tmp_path: Path) -> None:
     evidence, _signer = _evidence(tmp_path, with_observation=True)
     manifest = _manifest(evidence)
-    loaded, errors = reporting._load_observations(evidence, manifest)
+    loaded, errors = bindings._load_observations(evidence, manifest)
     assert len(loaded) == 1 and not errors
 
     missing = manifest.copy()
     del missing["observations"]
-    assert reporting._load_observations(evidence, missing) == (
+    assert bindings._load_observations(evidence, missing) == (
         [],
         ["normalized request observations are missing from manifest"],
     )
@@ -698,11 +702,11 @@ def test_observations_require_all_manifest_bindings(tmp_path: Path) -> None:
         entry = inputs[role]
         unbound = {**entry, "material_digest": None}
         candidate = {**manifest, "inputs": {**inputs, role: unbound}}
-        assert reporting._load_observations(evidence, candidate) == (
+        assert bindings._load_observations(evidence, candidate) == (
             [],
             ["manifest observation bindings are unavailable"],
         )
-        assert reporting._reference_binding_errors(evidence, candidate) == [
+        assert bindings._reference_binding_errors(evidence, candidate) == [
             f"manifest material digest does not bind {entry['path']}"
         ]
 
@@ -751,25 +755,25 @@ def test_observation_loader_rejects_each_untrusted_manifest_surface(
     cases.append((unsafe_observation, "path is unsafe"))
 
     for candidate, message in cases:
-        loaded, errors = reporting._load_observations(evidence, candidate)
+        loaded, errors = bindings._load_observations(evidence, candidate)
         assert loaded == []
         assert any(message in error for error in errors), (message, errors)
 
     request_path = evidence / "request.json"
     original_request = request_path.read_bytes()
     request_path.write_bytes(b"[]")
-    assert reporting._load_observations(evidence, manifest)[1] == [
+    assert bindings._load_observations(evidence, manifest)[1] == [
         "normalized request is not canonical JSON"
     ]
-    request_path.write_bytes(reporting.canonical_json_bytes({"observations": {}}))
+    request_path.write_bytes(canonical_json_bytes({"observations": {}}))
     assert (
         "observations are invalid"
-        in reporting._load_observations(evidence, manifest)[1][0]
+        in bindings._load_observations(evidence, manifest)[1][0]
     )
-    request_path.write_bytes(reporting.canonical_json_bytes({"observations": []}))
+    request_path.write_bytes(canonical_json_bytes({"observations": []}))
     assert (
         "do not match normalized request"
-        in reporting._load_observations(evidence, manifest)[1][0]
+        in bindings._load_observations(evidence, manifest)[1][0]
     )
     request_path.write_bytes(original_request)
 
@@ -784,19 +788,18 @@ def test_observation_loader_reports_payload_binding_and_encoding_errors(
 
     observation_path.write_bytes(b"[]")
     assert (
-        "must be a JSON object"
-        in reporting._load_observations(evidence, manifest)[1][0]
+        "must be a JSON object" in bindings._load_observations(evidence, manifest)[1][0]
     )
 
     observation_path.write_bytes(json.dumps(json.loads(original), indent=2).encode())
-    errors = reporting._load_observations(evidence, manifest)[1]
+    errors = bindings._load_observations(evidence, manifest)[1]
     assert any("canonical JSON" in error for error in errors)
     assert any("manifest digest" in error for error in errors)
 
     payload = json.loads(original)
     payload["payload"] = {"changed": True}
-    observation_path.write_bytes(reporting.canonical_json_bytes(payload))
-    errors = reporting._load_observations(evidence, manifest)[1]
+    observation_path.write_bytes(canonical_json_bytes(payload))
+    errors = bindings._load_observations(evidence, manifest)[1]
     assert any("does not match normalized request" in error for error in errors)
     observation_path.write_bytes(original)
 
@@ -809,28 +812,28 @@ def test_reference_binding_checker_covers_identity_and_record_failures(
 
     baseline = evidence / "inputs/baseline.json"
     baseline.write_bytes(b"[]")
-    errors = reporting._reference_binding_errors(evidence, manifest)
+    errors = bindings._reference_binding_errors(evidence, manifest)
     assert any("must be a JSON object" in error for error in errors)
     assert any("manifest digest" in error for error in errors)
 
     baseline.write_bytes(b"{")
-    errors = reporting._reference_binding_errors(evidence, manifest)
+    errors = bindings._reference_binding_errors(evidence, manifest)
     assert any("valid JSON" in error for error in errors)
 
     records = evidence / "records/paired-records.json"
-    records.write_bytes(reporting.canonical_json_bytes({"records": []}))
-    errors = reporting._reference_binding_errors(evidence, manifest)
+    records.write_bytes(canonical_json_bytes({"records": []}))
+    errors = bindings._reference_binding_errors(evidence, manifest)
     assert any("digest does not bind paired records" in error for error in errors)
     assert any("count does not bind paired records" in error for error in errors)
 
     records.write_bytes(b"{")
     assert any(
         "valid JSON" in error
-        for error in reporting._reference_binding_errors(evidence, manifest)
+        for error in bindings._reference_binding_errors(evidence, manifest)
     )
 
     assert (
-        reporting._reference_binding_errors(
+        bindings._reference_binding_errors(
             evidence,
             {"inputs": [], "evidence": {"skip": None, "invalid": {"path": None}}},
         )
