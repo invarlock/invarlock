@@ -26,6 +26,8 @@ from examples.integrations.evaluator_transaction.image_cleanup import (
 )
 from examples.integrations.run import ExamplePaths, _paths, _write_private_key
 from examples.integrations.trust_material import (
+    add_ephemeral_trust_option,
+    add_external_trust_options,
     create_trust_material,
     load_external_key,
     validate_new_trust_root,
@@ -873,14 +875,8 @@ def _parser() -> argparse.ArgumentParser:
         "--runtime-image",
         help="Reuse a locally available GGUF runtime image; default builds current source.",
     )
-    parser.add_argument("--evidence-signing-key", type=Path)
-    parser.add_argument("--verifier-signing-key", type=Path)
-    parser.add_argument("--trust-root", type=Path)
-    parser.add_argument(
-        "--ephemeral-trust-root",
-        action="store_true",
-        help="Use disposable generated keys; never use this mode for acceptance.",
-    )
+    add_external_trust_options(parser)
+    add_ephemeral_trust_option(parser)
     return parser
 
 

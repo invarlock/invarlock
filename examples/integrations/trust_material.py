@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import stat
@@ -28,6 +29,24 @@ class TrustMaterial:
     independent_policy: Path
     evidence_fingerprint: str
     verifier_fingerprint: str
+
+
+def add_external_trust_options(parser: argparse.ArgumentParser) -> None:
+    """Declare the caller-owned key paths and trust root."""
+
+    parser.add_argument("--evidence-signing-key", type=Path)
+    parser.add_argument("--verifier-signing-key", type=Path)
+    parser.add_argument("--trust-root", type=Path)
+
+
+def add_ephemeral_trust_option(parser: argparse.ArgumentParser) -> None:
+    """Offer disposable trust material only on commands that support it."""
+
+    parser.add_argument(
+        "--ephemeral-trust-root",
+        action="store_true",
+        help="Use disposable generated keys; never use this mode for acceptance.",
+    )
 
 
 def _absolute(path: Path) -> Path:
@@ -361,6 +380,8 @@ def create_trust_material(
 
 __all__ = [
     "TrustMaterial",
+    "add_ephemeral_trust_option",
+    "add_external_trust_options",
     "create_trust_material",
     "load_external_key",
     "load_external_public_key",

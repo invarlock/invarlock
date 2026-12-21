@@ -40,6 +40,8 @@ except ModuleNotFoundError as exc:
     import compact_model_profile  # type: ignore[no-redef]
 try:
     from examples.integrations.trust_material import (
+        add_ephemeral_trust_option,
+        add_external_trust_options,
         create_trust_material,
         load_external_key,
         validate_new_trust_root,
@@ -49,6 +51,8 @@ except ModuleNotFoundError as exc:
     if exc.name != "examples":
         raise
     from trust_material import (  # type: ignore[no-redef]
+        add_ephemeral_trust_option,
+        add_external_trust_options,
         create_trust_material,
         load_external_key,
         validate_new_trust_root,
@@ -1057,14 +1061,8 @@ def _parser() -> argparse.ArgumentParser:
             "close the generated verifier trust profile."
         ),
     )
-    parser.add_argument("--evidence-signing-key", type=Path)
-    parser.add_argument("--verifier-signing-key", type=Path)
-    parser.add_argument("--trust-root", type=Path)
-    parser.add_argument(
-        "--ephemeral-trust-root",
-        action="store_true",
-        help="Use disposable generated keys; never use this mode for acceptance.",
-    )
+    add_external_trust_options(parser)
+    add_ephemeral_trust_option(parser)
     parser.add_argument("--runtime-device", default="cpu")
     parser.add_argument(
         "--metric",

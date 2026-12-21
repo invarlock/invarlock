@@ -50,11 +50,19 @@ except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibili
         raise
     from local_registry import published_local_image  # type: ignore[no-redef]
 try:
-    from examples.integrations.trust_material import read_external_file
+    from examples.integrations.trust_material import (
+        add_ephemeral_trust_option,
+        add_external_trust_options,
+        read_external_file,
+    )
 except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibility
     if not exc.name or not exc.name.startswith("examples"):
         raise
-    from trust_material import read_external_file  # type: ignore[no-redef]
+    from trust_material import (  # type: ignore[no-redef]
+        add_ephemeral_trust_option,
+        add_external_trust_options,
+        read_external_file,
+    )
 try:
     from examples.integrations.evaluator_transaction.build_attestation import (
         EvaluatorBuildAttestationError,
@@ -749,14 +757,8 @@ def _parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument("--prepare-only", action="store_true")
-    parser.add_argument("--evidence-signing-key", type=Path)
-    parser.add_argument("--verifier-signing-key", type=Path)
-    parser.add_argument("--trust-root", type=Path)
-    parser.add_argument(
-        "--ephemeral-trust-root",
-        action="store_true",
-        help="Use disposable generated keys; never use this mode for acceptance.",
-    )
+    add_external_trust_options(parser)
+    add_ephemeral_trust_option(parser)
     return parser
 
 

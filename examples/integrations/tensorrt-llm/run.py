@@ -22,6 +22,8 @@ if __name__ == "__main__":
 
 from examples.integrations.bounded_command import run_bounded_command
 from examples.integrations.trust_material import (
+    add_ephemeral_trust_option,
+    add_external_trust_options,
     create_trust_material,
     load_external_key,
     validate_new_trust_root,
@@ -503,14 +505,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--subject-locator", required=True)
     parser.add_argument("--baseline-device", default="cuda:0")
     parser.add_argument("--subject-device", default="cuda:1")
-    parser.add_argument("--evidence-signing-key", type=Path)
-    parser.add_argument("--verifier-signing-key", type=Path)
-    parser.add_argument("--trust-root", type=Path)
-    parser.add_argument(
-        "--ephemeral-trust-root",
-        action="store_true",
-        help="Use disposable generated keys; never use this mode for acceptance.",
-    )
+    add_external_trust_options(parser)
+    add_ephemeral_trust_option(parser)
     arguments = parser.parse_args(argv)
     try:
         if arguments.container_engine not in {"docker", "podman"}:

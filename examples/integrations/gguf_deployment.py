@@ -48,6 +48,8 @@ from examples.integrations.gguf_llama_cpp import (
 )
 from examples.integrations.run import ExamplePaths, _paths, _write_private_key
 from examples.integrations.trust_material import (
+    add_ephemeral_trust_option,
+    add_external_trust_options,
     load_external_key,
     validate_new_trust_root,
 )
@@ -944,19 +946,13 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--baseline-runtime-image")
     parser.add_argument("--subject-runtime-image")
-    parser.add_argument("--evidence-signing-key", type=Path)
-    parser.add_argument("--verifier-signing-key", type=Path)
-    parser.add_argument("--trust-root", type=Path)
+    add_external_trust_options(parser)
     parser.add_argument(
         "--allow-policy-fail",
         action="store_true",
         help="Retain an independently verified policy rejection as evidence.",
     )
-    parser.add_argument(
-        "--ephemeral-trust-root",
-        action="store_true",
-        help="Use disposable generated keys; never use this mode for acceptance.",
-    )
+    add_ephemeral_trust_option(parser)
     return parser
 
 

@@ -27,6 +27,8 @@ except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibili
         raise
     from bounded_command import run_bounded_command  # type: ignore[no-redef]
 from examples.integrations.trust_material import (
+    add_ephemeral_trust_option,
+    add_external_trust_options,
     create_trust_material,
     load_external_key,
     validate_new_trust_root,
@@ -618,14 +620,8 @@ def _parser() -> argparse.ArgumentParser:
         "--container-engine", choices=("docker", "podman"), default="docker"
     )
     parser.add_argument("--prepare-only", action="store_true")
-    parser.add_argument("--evidence-signing-key", type=Path)
-    parser.add_argument("--verifier-signing-key", type=Path)
-    parser.add_argument("--trust-root", type=Path)
-    parser.add_argument(
-        "--ephemeral-trust-root",
-        action="store_true",
-        help="Use disposable generated keys; never use this mode for acceptance.",
-    )
+    add_external_trust_options(parser)
+    add_ephemeral_trust_option(parser)
     return parser
 
 
