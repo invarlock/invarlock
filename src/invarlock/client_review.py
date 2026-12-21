@@ -157,36 +157,41 @@ def _view(
     evidence: Path, *, include_scored_answers: bool = False
 ) -> tuple[ReportView, str, str]:
     """Reuse each family's reporting validation and its exact statement identity."""
-    from invarlock.captured_contracts import sha
-    from invarlock.captured_reporting import _load, is_captured_manifest
-    from invarlock.captured_reporting import _view as captured_view
-    from invarlock.evidence_pack_contract import canonical_json_bytes
-    from invarlock.evidence_reporting import _render_native_evidence
     from invarlock.evidence_sets.contracts import is_evidence_set, is_judge_evidence
-    from invarlock.evidence_sets.reporting import build_evidence_set_view
-    from invarlock.judge_measurements.evidence import object_sha256
-    from invarlock.judge_measurements.reporting import _snapshot
-    from invarlock.judge_measurements.reporting import _view as judge_view
 
     if is_evidence_set(evidence):
+        from invarlock.evidence_sets.reporting import build_evidence_set_view
+
         view, _, digest = build_evidence_set_view(evidence)
         return view, "evidence_set", digest
+
     if is_judge_evidence(evidence):
+        from invarlock.judge_measurements.evidence import object_sha256
+        from invarlock.judge_measurements.reporting import _snapshot
+        from invarlock.judge_measurements.reporting import _view as judge_view
+
         publication, artifacts = _snapshot(evidence)
         view, _ = judge_view(publication, artifacts)
         return view, "judge", object_sha256(publication.envelope)
+
+    from invarlock.captured_reporting import is_captured_manifest
+
     if is_captured_manifest(evidence):
-        from invarlock.report_cases import with_match_changes
+        from invarlock.captured_contracts import sha
+        from invarlock.captured_reporting import _load
+        from invarlock.captured_reporting import _view as captured_view
+        from invarlock.evidence_pack_contract import canonical_json_bytes
 
         manifest, values, signer, _ = _load(evidence)
         view = captured_view(manifest, values, signer)
-        return (
-            with_match_changes(view, values, include_scored_answers=True)
-            if include_scored_answers
-            else view,
-            "captured",
-            sha(canonical_json_bytes(manifest)),
-        )
+        if include_scored_answers:
+            from invarlock.report_cases import with_match_changes
+
+            view = with_match_changes(view, values, include_scored_answers=True)
+        return view, "captured", sha(canonical_json_bytes(manifest))
+
+    from invarlock.evidence_reporting import _render_native_evidence
+
     view, digest = _render_native_evidence(evidence)
     return view, "runtime", digest
 
