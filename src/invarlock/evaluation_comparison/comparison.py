@@ -181,10 +181,10 @@ def _bootstrap_sampler(differences: list[float]) -> Callable[[bytes], list[float
     ceiling = (2**64 // count) * count
 
     def sample(stream: bytes) -> list[float]:
+        # Bind once per block to avoid three closure lookups on every draw.
+        scores, size, limit = differences, count, ceiling
         return [
-            differences[word % count]
-            for word in _bootstrap_words(stream)
-            if word < ceiling
+            scores[word % size] for word in _bootstrap_words(stream) if word < limit
         ]
 
     if count < _NUMPY_BOOTSTRAP_MIN_PAIRS:
