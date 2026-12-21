@@ -141,6 +141,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Captured evaluations clean up incomplete staging directories after setup
+  failures and preserve other writers’ files when publication fails.
 - Judge replay reports validation errors for malformed Inspect versions
   and runtime provider receipts. Collection also checks that the Inspect
   version is a string.

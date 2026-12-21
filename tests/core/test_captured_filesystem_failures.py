@@ -520,7 +520,18 @@ def test_atomic_write_cleanup_failure_never_removes_published_output(
 
 @pytest.mark.parametrize(
     "operation",
-    ["dup", "mkdir", "write-open", "file-fsync", "directory-fsync", "publish"],
+    [
+        "dup",
+        "dup-stage",
+        "mkdir",
+        "inputs",
+        "records",
+        "reports",
+        "write-open",
+        "file-fsync",
+        "directory-fsync",
+        "publish",
+    ],
 )
 def test_publication_io_failure_cleans_staging_and_descriptors(
     tmp_path, monkeypatch, publication_args, operation
@@ -532,14 +543,16 @@ def test_publication_io_failure_cleans_staging_and_descriptors(
     original_open, original_fsync = os.open, os.fsync
 
     def fail_dup(descriptor):
-        if operation == "dup":
+        if operation == "dup" or (operation == "dup-stage" and duplicates):
             raise error
         result = original_dup(descriptor)
         duplicates.append(result)
         return result
 
     def fail_mkdir(name, *args, **kwargs):
-        if operation == "mkdir" and str(name).startswith(".captured-evidence-"):
+        if (operation == "mkdir" and str(name).startswith(".captured-evidence-")) or (
+            operation in {"inputs", "records", "reports"} and name == operation
+        ):
             raise error
         return original_mkdir(name, *args, **kwargs)
 
@@ -573,6 +586,69 @@ def test_publication_io_failure_cleans_staging_and_descriptors(
     for descriptor in duplicates:
         with pytest.raises(OSError, match="Bad file descriptor"):
             os.fstat(descriptor)
+
+
+@pytest.mark.parametrize("collision", ["directory", "payload"])
+def test_publication_preserves_entries_it_did_not_create(
+    tmp_path, monkeypatch, publication_args, collision
+):
+    destination = tmp_path / "evidence"
+    marker = b"another writer"
+    original_mkdir, original_open = os.mkdir, os.open
+
+    def add_child(name, *args, **kwargs):
+        if name == "records" and collision == "directory":
+            original_mkdir(name, *args, **kwargs)
+        return original_mkdir(name, *args, **kwargs)
+
+    def add_file(name, flags, *args, **kwargs):
+        if (
+            flags & os.O_EXCL
+            and kwargs.get("dir_fd") is not None
+            and collision == "payload"
+        ):
+            with os.fdopen(original_open(name, flags, *args, **kwargs), "wb") as handle:
+                handle.write(marker)
+        return original_open(name, flags, *args, **kwargs)
+
+    monkeypatch.setattr(publication.os, "mkdir", add_child)
+    monkeypatch.setattr(publication.os, "open", add_file)
+    with pytest.raises(publication.CapturedEvidenceError) as failure:
+        publication.publish_captured_evidence(destination, **publication_args)
+
+    assert isinstance(failure.value.__cause__, FileExistsError)
+    assert not destination.exists()
+    (staging,) = tmp_path.glob(".captured-evidence-*")
+    if collision == "directory":
+        assert list(staging.iterdir()) == [staging / "records"]
+        assert not list((staging / "records").iterdir())
+    else:
+        assert [p.read_bytes() for p in staging.rglob("*") if p.is_file()] == [marker]
+
+
+def test_publication_rollback_leaves_replaced_payload_intact(
+    tmp_path, monkeypatch, publication_args
+):
+    destination = tmp_path / "evidence"
+    original = tmp_path / "saved-manifest"
+
+    def replace_manifest_then_fail(staging, target, **ownership):
+        manifest = staging / "manifest.json"
+        manifest.rename(original)
+        manifest.write_bytes(b"another writer")
+        raise AtomicDirectoryPublicationError("publication failed")
+
+    monkeypatch.setattr(
+        publication, "publish_directory_no_replace", replace_manifest_then_fail
+    )
+    with pytest.raises(publication.CapturedEvidenceError, match="publication failed"):
+        publication.publish_captured_evidence(destination, **publication_args)
+
+    assert not destination.exists()
+    assert original.is_file()
+    (staging,) = tmp_path.glob(".captured-evidence-*")
+    assert list(staging.iterdir()) == [staging / "manifest.json"]
+    assert (staging / "manifest.json").read_bytes() == b"another writer"
 
 
 def test_publication_child_open_failure_reacquires_directories_for_cleanup(
