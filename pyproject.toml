@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "invarlock"
-version = "0.17.6"
+version = "0.18.0"
 description = "Test model, prompt and runtime changes for regressions and verify signed results offline"
 authors = [{ name = "InvarLock Team", email = "oss@invarlock.dev" }]
 maintainers = [{ name = "InvarLock Maintainers", email = "support@invarlock.dev" }]
@@ -38,9 +38,9 @@ dependencies = [
 [project.urls]
 Homepage = "https://invarlock.ai"
 Repository = "https://github.com/invarlock/invarlock"
-Documentation = "https://invarlock.github.io/invarlock/0.17.6/"
+Documentation = "https://invarlock.github.io/invarlock/0.18.0/"
 Issues = "https://github.com/invarlock/invarlock/issues"
-Changelog = "https://github.com/invarlock/invarlock/blob/v0.17.6/CHANGELOG.md"
+Changelog = "https://github.com/invarlock/invarlock/blob/v0.18.0/CHANGELOG.md"
 
 [project.optional-dependencies]
 # Optional user-facing runtime and evidence features. Maintainer tooling lives
