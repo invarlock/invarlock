@@ -1488,24 +1488,35 @@ def _runtime_provider_source_errors(
     return errors
 
 
+def _single_provider_attempt(trial: dict[str, Any]) -> dict[str, Any] | None:
+    """Checkpoint replay reaches provider checks before trial schema validation."""
+    attempts = trial.get("attempts")
+    if not isinstance(attempts, list) or len(attempts) != 1:
+        return None
+    attempt = attempts[0]
+    return attempt if isinstance(attempt, dict) else None
+
+
 def _runtime_trial_errors(
     records: tuple[RuntimeScoringRecord, ...],
-    trials: list[dict[str, Any]],
+    trials: object,
     *,
     plan: JudgeMeasurementPlan,
 ) -> list[str]:
     """Match each scoring record to the prompt and outcome of its retained trial."""
 
-    if len(records) != len(trials):
+    if not isinstance(trials, list) or len(records) != len(trials):
         return ["retained runtime judge observation coverage is incomplete"]
 
     errors: list[str] = []
     for index, (record, trial) in enumerate(zip(records, trials, strict=True)):
-        attempts = trial.get("attempts")
-        if not isinstance(attempts, list) or len(attempts) != 1:
+        if not isinstance(trial, dict):
+            errors.append("retained runtime judge trial must be an object")
+            continue
+        attempt = _single_provider_attempt(trial)
+        if attempt is None:
             errors.append("retained runtime judge trial must contain one attempt")
             continue
-        attempt = attempts[0]
         request = attempt.get("request")
         if not isinstance(request, dict) or not isinstance(request.get("text"), str):
             errors.append("retained runtime judge request is invalid")
@@ -1522,10 +1533,11 @@ def _runtime_trial_errors(
             text=runtime_prompt.decode("utf-8"),
             sha256=_sha256(runtime_prompt),
         )
-        source_ref = attempt.get("source", {})
+        source_ref = attempt.get("source")
         if (
             record.record_id != trial.get("trial_id")
             or record.input_sha256 != evaluation_input_parts_sha256((part,))
+            or not isinstance(source_ref, dict)
             or source_ref.get("record_index") != index
             or source_ref.get("model_event_id") != record.record_id
         ):
@@ -1658,12 +1670,10 @@ def _openai_compatible_source_errors(
         or schedule["cache"] != "forbid"
     ):
         errors.append("retained compatible source differs from the strict plan")
-    trial = cast(dict[str, Any], trials[0])
-    attempts = trial.get("attempts")
-    if not isinstance(attempts, list) or len(attempts) != 1:
+    attempt = _single_provider_attempt(trials[0])
+    if attempt is None:
         errors.append("retained compatible trial must contain one attempt")
         return errors
-    attempt = attempts[0]
     request_blob = attempt.get("request")
     if not isinstance(request_blob, dict) or not isinstance(
         request_blob.get("text"), str

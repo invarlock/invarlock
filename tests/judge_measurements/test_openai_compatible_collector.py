@@ -1117,6 +1117,30 @@ def test_checkpoint_resume_uses_zero_network_calls(tmp_path, monkeypatch):
     assert resumed == measurements
 
 
+def test_checkpoint_rejects_non_object_attempt_before_pending_request(
+    tmp_path, monkeypatch
+):
+    _, (plan, collection, baseline, subject), calls = _collect(tmp_path, monkeypatch)
+    checkpoint = tmp_path / "checkpoint"
+    (checkpoint / "admission-000004.json").unlink()
+    (checkpoint / "result-000004.json").unlink()
+    first = checkpoint / "result-000001.json"
+    source = json.loads(first.read_bytes())
+    source["trials"][0]["attempts"][0] = None
+    first.write_bytes(canonical_payload(source))
+
+    calls.clear()
+    with pytest.raises(OpenAICompatibleJudgeError, match="must contain one attempt"):
+        collect_openai_compatible(
+            plan,
+            configuration=collection,
+            baseline_run=baseline,
+            subject_run=subject,
+            options=OpenAICompatibleJudgeOptions(checkpoint_directory=checkpoint),
+        )
+    assert not calls
+
+
 @pytest.mark.parametrize(
     "fault", ["source_error", "configuration", "trials", "slot", "mapping"]
 )
