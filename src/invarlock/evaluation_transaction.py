@@ -9,7 +9,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, overload
+from typing import TYPE_CHECKING, Any, cast, overload
 
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
@@ -1062,6 +1062,50 @@ def _sample_qualification(prepared: _PreparedEvaluation) -> dict[str, object] | 
     }
 
 
+def _preflight_checks(
+    prepared: _PreparedEvaluation, scorer_registry: ScorerExtensionRegistry | None
+) -> list[str]:
+    """Validate optional scorer inputs and record checks common to run and import."""
+    request = prepared.request
+    checks = [
+        "request",
+        "artifacts",
+        "dataset_schedule",
+        "policy",
+        "provider_capabilities",
+        "signing_key",
+        "output_destination",
+    ]
+    scorer_binding = request.comparison.scorer_extension
+    if scorer_binding is not None:
+        assert scorer_registry is not None
+        input_kinds = tuple(
+            sorted(
+                {
+                    part.kind
+                    for scheduled in prepared.schedule.records
+                    for part in scheduled.input_parts
+                }
+                or {"text"}
+            )
+        )
+        try:
+            scorer_registry.validate_binding(
+                scorer_binding,
+                task=prepared.schedule.task,
+                input_kinds=input_kinds,
+                output_kind=SCORER_REPLAY_OUTPUT_KIND,
+            )
+        except ScorerExtensionError as exc:
+            raise EvaluationTransactionError(str(exc)) from exc
+        checks.append("scorer_binding")
+    if prepared.policy.sample_requirements:
+        checks.append("sample_record_count")
+    if prepared.policy.judge is not None:
+        checks.append("judge_measurements")
+    return checks
+
+
 @overload
 def preflight_evaluation_request(
     request_path: EvaluationRequest,
@@ -1150,42 +1194,7 @@ def preflight_evaluation_request(
             registry=registry,
         )
         request = prepared.request
-        checks = [
-            "request",
-            "artifacts",
-            "dataset_schedule",
-            "policy",
-            "provider_capabilities",
-            "signing_key",
-            "output_destination",
-        ]
-        scorer_binding = request.comparison.scorer_extension
-        if scorer_binding is not None:
-            assert scorer_registry is not None
-            input_kinds = tuple(
-                sorted(
-                    {
-                        part.kind
-                        for scheduled in prepared.schedule.records
-                        for part in scheduled.input_parts
-                    }
-                    or {"text"}
-                )
-            )
-            try:
-                scorer_registry.validate_binding(
-                    scorer_binding,
-                    task=prepared.schedule.task,
-                    input_kinds=input_kinds,
-                    output_kind=SCORER_REPLAY_OUTPUT_KIND,
-                )
-            except ScorerExtensionError as exc:
-                raise EvaluationTransactionError(str(exc)) from exc
-            checks.append("scorer_binding")
-        if prepared.policy.sample_requirements:
-            checks.append("sample_record_count")
-        if prepared.policy.judge is not None:
-            checks.append("judge_measurements")
+        checks = _preflight_checks(prepared, scorer_registry)
         normalized_runtime_digests: dict[str, str] | None = None
         artifact_digests = prepared.artifact_digests
         if request.execution.mode == "run":
@@ -1256,6 +1265,50 @@ def preflight_evaluation_request(
         if isinstance(exc, JudgeWorkflowError):
             raise
         raise EvaluationPreflightError(str(exc)) from exc
+
+
+def _run_resolver(
+    executor: RuntimeComparisonExecutor | None,
+    resolver: RuntimeResourceResolver | None,
+    image_digests: Mapping[str, str] | None,
+) -> RuntimeResourceResolver | None:
+    """Use the executor's resolver for preflight or share direct caller resources."""
+    if executor is not None:
+        if resolver is not None:
+            raise EvaluationTransactionError(
+                "runtime executor and direct resource resolver are mutually exclusive"
+            )
+        if callable(getattr(executor, "resolve", None)):
+            resolver = cast(RuntimeResourceResolver, executor)
+    elif resolver is None:
+        resolver = caller_runtime_resources_from_environment()
+    if image_digests is None:
+        raise EvaluationTransactionError(
+            "run evaluation requires both preflight runtime image digests"
+        )
+    return resolver
+
+
+def _run_comparison(
+    prepared: _PreparedEvaluation,
+    executor: RuntimeComparisonExecutor | None,
+    resolver: RuntimeResourceResolver | None,
+) -> EvaluationRunResult:
+    if executor is not None:
+        return executor.execute(
+            prepared.request,
+            registry=prepared.registry,
+            schedule_bytes=prepared.canonical_schedule,
+            policy_digest=prepared.policy.digest,
+        )
+    assert resolver is not None
+    return execute_runtime_comparison(
+        prepared.request,
+        registry=prepared.registry,
+        resource_resolver=resolver,
+        schedule_bytes=prepared.canonical_schedule,
+        policy_digest=prepared.policy.digest,
+    )
 
 
 @overload
@@ -1354,30 +1407,16 @@ def evaluate_request_file(
             registry=registry,
         )
         request = prepared.request
-        execution_resolver = resource_resolver
-        preflight_resolver = resource_resolver
         if request.execution.mode == "run":
-            if runtime_executor is not None and resource_resolver is not None:
-                raise EvaluationTransactionError(
-                    "runtime executor and direct resource resolver are mutually exclusive"
-                )
-            if runtime_executor is not None and callable(
-                getattr(runtime_executor, "resolve", None)
-            ):
-                preflight_resolver = runtime_executor  # type: ignore[assignment]
-            if runtime_executor is None and execution_resolver is None:
-                execution_resolver = caller_runtime_resources_from_environment()
-                preflight_resolver = execution_resolver
-            if runtime_image_digests is None:
-                raise EvaluationTransactionError(
-                    "run evaluation requires both preflight runtime image digests"
-                )
+            resource_resolver = _run_resolver(
+                runtime_executor, resource_resolver, runtime_image_digests
+            )
         preflight_result = preflight_evaluation_request(
             request,
             signing_key_path=signing_key_path,
             scorer_registry=scorer_registry,
             runtime_image_digests=runtime_image_digests,
-            resource_resolver=preflight_resolver,
+            resource_resolver=resource_resolver,
             registry=prepared.registry,
         )
         # Probe before execution. Publication must acquire and check a fresh anchor.
@@ -1389,22 +1428,9 @@ def evaluate_request_file(
         def capture() -> tuple[_ValidatedSide, _ValidatedSide, dict[str, object]]:
             executed = None
             if request.execution.mode == "run":
-                if runtime_executor is not None:
-                    executed = runtime_executor.execute(
-                        request,
-                        registry=prepared.registry,
-                        schedule_bytes=prepared.canonical_schedule,
-                        policy_digest=prepared.policy.digest,
-                    )
-                else:
-                    assert execution_resolver is not None
-                    executed = execute_runtime_comparison(
-                        request,
-                        registry=prepared.registry,
-                        resource_resolver=execution_resolver,
-                        schedule_bytes=prepared.canonical_schedule,
-                        policy_digest=prepared.policy.digest,
-                    )
+                executed = _run_comparison(
+                    prepared, runtime_executor, resource_resolver
+                )
             baseline, subject = _validated_sides(prepared, executed)
             if executed is not None:
                 _check_worker_digests(executed, preflight_result, baseline, subject)
