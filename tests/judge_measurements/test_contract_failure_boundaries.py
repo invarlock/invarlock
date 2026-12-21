@@ -8,6 +8,7 @@ import hashlib
 import pytest
 
 from invarlock.judge_measurements import contracts as c
+from invarlock.judge_measurements._contract_support import _bounded_canonical_payload
 from tests.judge_measurements.support import (
     _measurements,
     _plan,
@@ -31,14 +32,14 @@ def validate(value, plan=None):
 )
 def test_bounded_serializer_refuses_noncanonical_values(value):
     with pytest.raises(c.JudgeMeasurementContractError, match="not canonical JSON"):
-        c._bounded_canonical_payload(value, 1024, "input")
+        _bounded_canonical_payload(value, 1024, "input")
 
 
 def test_bounded_serializer_refuses_growth_at_exact_utf8_boundary():
     payload = c.canonical_payload({"text": "é"})
-    assert c._bounded_canonical_payload({"text": "é"}, len(payload), "input") == payload
+    assert _bounded_canonical_payload({"text": "é"}, len(payload), "input") == payload
     with pytest.raises(c.JudgeMeasurementContractError, match="exceeds"):
-        c._bounded_canonical_payload({"text": "é"}, len(payload) - 1, "input")
+        _bounded_canonical_payload({"text": "é"}, len(payload) - 1, "input")
 
 
 @pytest.mark.parametrize("input_text,answer_text", [(None, "answer"), ("input", {})])

@@ -8,13 +8,9 @@ bindings, retry selection, source replay, and completeness accounting.
 from __future__ import annotations
 
 import hashlib
-import json
 from decimal import Decimal
-from functools import lru_cache
 from pathlib import Path
-from typing import Any, NamedTuple, NoReturn, cast
-
-from jsonschema import Draft202012Validator
+from typing import Any, NamedTuple, cast
 
 from invarlock.core.runtime_provider import (
     EvaluationInputPart,
@@ -27,7 +23,6 @@ from invarlock.core.runtime_provider.scoring_digests import scoring_records_sha2
 from invarlock.evaluation_comparison.comparison import _check_run
 from invarlock.evaluation_record_contracts.contracts import digest as record_digest
 from invarlock.evaluation_records.cases import _check_case_membership
-from invarlock.evidence_pack_contract import canonical_json_bytes
 from invarlock.evidence_pack_json import (
     StrictJsonError,
     parse_json_bytes,
@@ -50,7 +45,6 @@ from invarlock.judge_measurements.openai_compatible_contract import (
     wire_request,
 )
 from invarlock.public_contracts import (
-    load_judge_measurement_plan_schema,
     load_judge_measurements_schema,
 )
 from invarlock.runtime_provider_evidence import (
@@ -62,8 +56,22 @@ from invarlock.runtime_provider_evidence import (
     runtime_request_binding_errors,
 )
 
-PLAN_MAX_BYTES = 64 * 1024 * 1024
-MEASUREMENTS_MAX_BYTES = 384 * 1024 * 1024
+from ._contract_support import (
+    JUDGE_REQUEST_MAX_BYTES,
+    MEASUREMENTS_MAX_BYTES,
+    PLAN_MAX_BYTES,
+    JudgeMeasurementContractError,
+    _bounded_canonical,
+    _bounded_canonical_payload,
+    _fail,
+    _require_integer,
+    _sha256,
+    _text_sha256,
+    _validate_schema,
+    _validator,
+    canonical_payload,
+)
+
 PLAN_FORMAT = "invarlock/judge-measurement-plan-v1"
 MEASUREMENTS_FORMAT = "invarlock/judge-measurements-v1"
 SOURCE_FORMAT = "invarlock/retained-judge-json-v1"
@@ -72,7 +80,6 @@ RUNTIME_PROVIDER_SOURCE_FORMAT = "retained-runtime-provider-judge-v1"
 OPENAI_COMPATIBLE_SOURCE_PROFILE = "retained-openai-compatible-judge-v1"
 OPENAI_COMPATIBLE_SOURCE_FORMAT = "invarlock/retained-openai-compatible-judge-v1"
 TRIAL_ID_SCHEME = "plan-case-side-repetition-sha256-v1"
-JUDGE_REQUEST_MAX_BYTES = 1024 * 1024
 _INSPECT_0_3_263_REASONING_EFFORTS = {
     "openai/gpt-5.6-sol": {"none", "low", "medium", "high", "xhigh", "max"},
     "openai/gpt-5.6-luna": {"none", "low", "medium", "high", "xhigh", "max"},
@@ -85,64 +92,6 @@ _INSPECT_BRIDGED_REASONING_TOKENS = {
     "xhigh": 32000,
     "max": 32000,
 }
-
-
-class JudgeMeasurementContractError(ValueError):
-    """A judge plan or retained-measurement relationship is invalid."""
-
-
-def _fail(message: str) -> NoReturn:
-    raise JudgeMeasurementContractError(message)
-
-
-def _sha256(payload: bytes) -> str:
-    return hashlib.sha256(payload).hexdigest()
-
-
-def _text_sha256(text: str) -> str:
-    return _sha256(text.encode("utf-8"))
-
-
-def canonical_payload(value: object) -> bytes:
-    """Return the compact canonical bytes used by judge contract digests."""
-
-    return canonical_json_bytes(value, newline=False)
-
-
-def _encode_bounded_canonical(
-    value: object, maximum: int, label: str, output: bytearray | None
-) -> None:
-    """Check the byte limit as we encode, retaining chunks only when requested."""
-
-    encoder = json.JSONEncoder(
-        allow_nan=False,
-        ensure_ascii=False,
-        separators=(",", ":"),
-        sort_keys=True,
-    )
-    size = 0
-    try:
-        for chunk in encoder.iterencode(value):
-            encoded = chunk.encode("utf-8")
-            size += len(encoded)
-            if size > maximum:
-                _fail(f"{label} exceeds the {maximum}-byte limit")
-            if output is not None:
-                output.extend(encoded)
-    except JudgeMeasurementContractError:
-        raise
-    except (TypeError, ValueError) as exc:
-        raise JudgeMeasurementContractError(f"{label} is not canonical JSON") from exc
-
-
-def _bounded_canonical(value: object, maximum: int, label: str) -> None:
-    _encode_bounded_canonical(value, maximum, label, None)
-
-
-def _bounded_canonical_payload(value: object, maximum: int, label: str) -> bytes:
-    result = bytearray()
-    _encode_bounded_canonical(value, maximum, label, result)
-    return bytes(result)
 
 
 def measurement_plan_digest(plan: JudgeMeasurementPlan) -> str:
@@ -319,23 +268,6 @@ def render_runtime_prompt(
     return payload
 
 
-@lru_cache(maxsize=2)
-def _validator(kind: str) -> Draft202012Validator:
-    if kind == "plan":
-        return Draft202012Validator(load_judge_measurement_plan_schema())
-    if kind == "measurements":
-        return Draft202012Validator(load_judge_measurements_schema())
-    raise AssertionError(f"unknown validator kind: {kind}")
-
-
-def _validate_schema(value: dict[str, Any], kind: str) -> None:
-    error = next(_validator(kind).iter_errors(value), None)
-    if error is not None:
-        path = "/".join(str(part) for part in error.absolute_path)
-        location = f" at {path}" if path else ""
-        _fail(f"judge {kind} contract is invalid{location}: {error.message[:240]}")
-
-
 def _precheck_plan_counts(raw: dict[str, Any]) -> None:
     sampling = raw.get("sampling")
     bindings = raw.get("answer_bindings")
@@ -361,11 +293,6 @@ def _precheck_measurement_counts(raw: dict[str, Any]) -> None:
             attempts = trial.get("attempts")
             if isinstance(attempts, list) and len(attempts) > 3:
                 _fail("judge measurements exceed the per-trial attempt limit")
-
-
-def _require_integer(value: Any, label: str) -> None:
-    if type(value) is not int:
-        _fail(f"{label} must be an integer")
 
 
 def _validate_inspect_grader(value: object) -> None:

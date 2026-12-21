@@ -19,6 +19,7 @@ from invarlock.judge_measurement_types import (
     JudgeMeasurementPlan,
     JudgeMeasurements,
 )
+from invarlock.judge_measurements._contract_support import _validator
 from invarlock.judge_measurements.contracts import (
     JUDGE_REQUEST_MAX_BYTES,
     MEASUREMENTS_MAX_BYTES,
@@ -28,7 +29,6 @@ from invarlock.judge_measurements.contracts import (
     _check_trial_integer_types,
     _validate_inspect_grader,
     _validate_inspect_plan_collection_identity,
-    _validator,
     canonical_payload,
     expected_trial_id,
     measurement_plan_digest,
