@@ -728,33 +728,24 @@ def test_trulens_supplied_feedback_joins_records_and_native_meta():
         )
 
 
-@pytest.mark.parametrize(
-    "provider",
-    [
-        "pydantic-evals",
-        "evidently",
-        "mlflow",
-        "garak",
-        "trulens",
-        "openai-evals",
-        "azure-ai-evaluation",
-    ],
-)
-def test_installed_sdk_native_objects_offline(provider, monkeypatch, tmp_path):
-    """Optional pinned-SDK probes; minimal installations retain contract tests."""
+_SDK_REQUIREMENTS = {
+    "pydantic-evals": ("pydantic_evals", "2.18.0"),
+    "evidently": ("evidently", "0.7.21"),
+    "mlflow": ("mlflow", "3.14.0"),
+    "garak": ("garak", "0.15.1"),
+    "trulens": ("trulens", "2.9.0"),
+    "openai-evals": ("evals", None),  # Pinned by source revision.
+    "azure-ai-evaluation": ("azure.ai.evaluation", "1.18.1"),
+}
+
+
+def _prepare_offline_sdk(provider, monkeypatch, tmp_path):
     import importlib.metadata
     import importlib.util
     import os
     import socket
 
-    versions = {
-        "pydantic-evals": "2.18.0",
-        "evidently": "0.7.21",
-        "mlflow": "3.14.0",
-        "garak": "0.15.1",
-        "trulens": "2.9.0",
-        "azure-ai-evaluation": "1.18.1",
-    }
+    module, pinned_version = _SDK_REQUIREMENTS[provider]
     required = os.environ.get("INVARLOCK_REQUIRE_EVALUATOR_SDK") in ("1", provider)
     package = "evals" if provider == "openai-evals" else provider
     try:
@@ -763,12 +754,10 @@ def test_installed_sdk_native_objects_offline(provider, monkeypatch, tmp_path):
         if required:
             pytest.fail(f"required SDK {package} is missing")
         pytest.skip(f"optional {package} SDK is not installed")
-    if provider in versions and installed != versions[provider]:
+    if pinned_version is not None and installed != pinned_version:
         if required:
-            pytest.fail(
-                f"required SDK {package}=={versions[provider]}, found {installed}"
-            )
-        pytest.skip(f"requires pinned {package}=={versions[provider]}")
+            pytest.fail(f"required SDK {package}=={pinned_version}, found {installed}")
+        pytest.skip(f"requires pinned {package}=={pinned_version}")
     if provider == "openai-evals":
         lock = (
             Path(__file__).parents[2]
@@ -783,17 +772,8 @@ def test_installed_sdk_native_objects_offline(provider, monkeypatch, tmp_path):
             if required:
                 pytest.fail("required OpenAI Evals source revision differs from lock")
             pytest.skip("requires pinned OpenAI Evals source revision")
-    modules = {
-        "pydantic-evals": "pydantic_evals",
-        "evidently": "evidently",
-        "mlflow": "mlflow",
-        "garak": "garak",
-        "trulens": "trulens",
-        "openai-evals": "evals",
-        "azure-ai-evaluation": "azure.ai.evaluation",
-    }
     try:
-        available = importlib.util.find_spec(modules[provider])
+        available = importlib.util.find_spec(module)
     except ModuleNotFoundError:
         available = None
     if available is None:
@@ -809,6 +789,12 @@ def test_installed_sdk_native_objects_offline(provider, monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     monkeypatch.setenv("OPENAI_API_KEY", "unused-offline")
     monkeypatch.setenv("AZURE_TELEMETRY_DISABLED", "1")
+
+
+@pytest.mark.parametrize("provider", _SDK_REQUIREMENTS)
+def test_installed_sdk_native_objects_offline(provider, monkeypatch, tmp_path):
+    """Optional pinned-SDK probes; minimal installations retain contract tests."""
+    _prepare_offline_sdk(provider, monkeypatch, tmp_path)
     if provider == "pydantic-evals":
         import asyncio
 
@@ -939,6 +925,47 @@ def test_installed_sdk_native_objects_offline(provider, monkeypatch, tmp_path):
     assert rows[0]["error"] is None
 
 
+def _ungraded_result(provider, metadata):
+    if provider == "pydantic-evals":
+        case = {"name": "a", "inputs": "q", "output": "a", "metadata": metadata}
+        return {"cases": [case]}
+    if provider == "azure-ai-evaluation":
+        row = {
+            "inputs.record_id": "a",
+            "inputs.input": "q",
+            "inputs.response": "a",
+            "inputs.metadata": metadata,
+        }
+        return {"rows": [row]}
+    if provider == "evidently":
+        row = {"record_id": "a", "input": "q", "output": "a", "metadata": metadata}
+        return {"rows": [row]}
+    if provider == "mlflow":
+        row = {"record_id": "a", "input": "q", "prediction": "a", "metadata": metadata}
+        return {"prediction_table": [row]}
+    if provider == "garak":
+        attempt = {
+            "uuid": "a",
+            "status": 2,
+            "prompt": "q",
+            "outputs": ["a"],
+            "metadata": metadata,
+        }
+        return {"attempts": [attempt]}
+    if provider == "openai-evals":
+        data = {"prompt": "q", "sampled": "a", "metadata": metadata}
+        return {"events": [event("sampling", data)]}
+    if provider == "trulens":
+        record = {
+            "record_id": "a",
+            "main_input": "q",
+            "main_output": "a",
+            "meta": metadata,
+        }
+        return {"records": [record]}
+    raise KeyError(provider)
+
+
 @pytest.mark.parametrize(
     "provider",
     [
@@ -957,62 +984,7 @@ def test_upstream_grading_is_optional_and_explicit_observations_are_portable(pro
         "invarlock_scores": {"custom": 0.8},
         "invarlock_likelihood": {"explicit": True},
     }
-    native = {
-        "pydantic-evals": {
-            "cases": [{"name": "a", "inputs": "q", "output": "a", "metadata": metadata}]
-        },
-        "azure-ai-evaluation": {
-            "rows": [
-                {
-                    "inputs.record_id": "a",
-                    "inputs.input": "q",
-                    "inputs.response": "a",
-                    "inputs.metadata": metadata,
-                }
-            ]
-        },
-        "evidently": {
-            "rows": [
-                {"record_id": "a", "input": "q", "output": "a", "metadata": metadata}
-            ]
-        },
-        "mlflow": {
-            "prediction_table": [
-                {
-                    "record_id": "a",
-                    "input": "q",
-                    "prediction": "a",
-                    "metadata": metadata,
-                }
-            ]
-        },
-        "garak": {
-            "attempts": [
-                {
-                    "uuid": "a",
-                    "status": 2,
-                    "prompt": "q",
-                    "outputs": ["a"],
-                    "metadata": metadata,
-                }
-            ]
-        },
-        "openai-evals": {
-            "events": [
-                event("sampling", {"prompt": "q", "sampled": "a", "metadata": metadata})
-            ]
-        },
-        "trulens": {
-            "records": [
-                {
-                    "record_id": "a",
-                    "main_input": "q",
-                    "main_output": "a",
-                    "meta": metadata,
-                }
-            ]
-        },
-    }[provider]
+    native = _ungraded_result(provider, metadata)
     row = export_records(provider, native)[0]
     assert row["scores"] == {"custom": 0.8}
     assert row["metadata"] == {"slice": "short"}
@@ -1022,33 +994,21 @@ def test_upstream_grading_is_optional_and_explicit_observations_are_portable(pro
 
 
 def test_explicit_observation_cannot_override_native_score():
-    with pytest.raises(EvaluationRecordsError, match="conflicts"):
-        export_records(
-            "evidently",
-            {
-                "rows": [
-                    {
-                        "record_id": "a",
-                        "output": "a",
-                        "exact_match": True,
-                        "metadata": {"invarlock_scores": {"exact_match": 0}},
-                    }
-                ]
-            },
-        )
-    row = export_records(
-        "evidently",
-        {
+    def native(score):
+        return {
             "rows": [
                 {
                     "record_id": "a",
                     "output": "a",
                     "exact_match": True,
-                    "metadata": {"invarlock_scores": {"exact_match": 1}},
+                    "metadata": {"invarlock_scores": {"exact_match": score}},
                 }
             ]
-        },
-    )[0]
+        }
+
+    with pytest.raises(EvaluationRecordsError, match="conflicts"):
+        export_records("evidently", native(0))
+    row = export_records("evidently", native(1))[0]
     assert row["scores"] == {"exact_match": 1}
 
 
