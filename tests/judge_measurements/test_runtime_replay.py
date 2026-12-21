@@ -15,9 +15,11 @@ from invarlock.judge_measurement_types import (
     JudgeMeasurements,
     JudgeRetainedSource,
 )
+from invarlock.judge_measurements._runtime_contract import (
+    _runtime_provider_source_errors,
+)
 from invarlock.judge_measurements.contracts import (
     JudgeMeasurementContractError,
-    _runtime_provider_source_errors,
     canonical_payload,
     measurement_plan_digest,
     validate_measurements,

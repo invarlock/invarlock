@@ -18,9 +18,11 @@ from invarlock.core.runtime_provider import (
 from invarlock.evaluation_records.cases import case_set_digest
 from invarlock.evaluation_records.io import run_digest
 from invarlock.judge_measurement_types import JudgeMeasurementPlan
+from invarlock.judge_measurements._runtime_contract import (
+    _runtime_provider_source_errors,
+)
 from invarlock.judge_measurements.contracts import (
     JudgeMeasurementContractError,
-    _runtime_provider_source_errors,
     canonical_payload,
     render_judge_request,
     render_runtime_prompt,
