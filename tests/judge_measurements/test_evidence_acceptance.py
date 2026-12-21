@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import copy
 import hashlib
+import shutil
 import socket
 from dataclasses import replace
 from pathlib import Path
@@ -139,6 +140,22 @@ def test_additional_trusted_key_rejects_a_symlinked_parent_directory(tmp_path):
     assert "non-symlink directories" in receipt.errors[0]
 
 
+@pytest.fixture(scope="module")
+def recipient_template(tmp_path_factory):
+    publication, policy_path = _publish(tmp_path_factory.mktemp("recipient"))
+    return publication.path, policy_path
+
+
+@pytest.fixture
+def recipient_inputs(tmp_path, recipient_template):
+    # Only the recipient policy varies. Give each verifier its own signed files.
+    evidence, policy = recipient_template
+    return (
+        shutil.copytree(evidence, tmp_path / evidence.name),
+        shutil.copy2(policy, tmp_path / policy.name),
+    )
+
+
 @pytest.mark.parametrize(
     "field",
     [
@@ -151,15 +168,15 @@ def test_additional_trusted_key_rejects_a_symlinked_parent_directory(tmp_path):
         "analysis_result_sha256",
     ],
 )
-def test_each_recipient_binding_is_independently_enforced(tmp_path, field):
-    publication, policy_path = _publish(tmp_path)
+def test_each_recipient_binding_is_independently_enforced(recipient_inputs, field):
+    evidence_path, policy_path = recipient_inputs
     policy = _json(policy_path)
     original = policy["bindings"][field]
     policy["bindings"][field] = (
         "sha256:" if original.startswith("sha256:") else ""
     ) + "0" * 64
     _write(policy_path, policy)
-    receipt = verify_judge_evidence_with_policy(publication.path, policy_path)
+    receipt = verify_judge_evidence_with_policy(evidence_path, policy_path)
     assert receipt.authenticated and not receipt.replayed
     assert not receipt.verified and not receipt.accepted
     assert field in receipt.errors[0]
@@ -176,13 +193,13 @@ def test_each_recipient_binding_is_independently_enforced(tmp_path, field):
     ],
 )
 def test_wrong_recipient_subject_metric_scope_or_policy_version_fails(
-    tmp_path, field, value
+    recipient_inputs, field, value
 ):
-    publication, policy_path = _publish(tmp_path)
+    evidence_path, policy_path = recipient_inputs
     policy = _json(policy_path)
     policy[field] = value
     _write(policy_path, policy)
-    receipt = verify_judge_evidence_with_policy(publication.path, policy_path)
+    receipt = verify_judge_evidence_with_policy(evidence_path, policy_path)
     assert not receipt.accepted and not receipt.verified
 
 
@@ -190,12 +207,14 @@ def test_wrong_recipient_subject_metric_scope_or_policy_version_fails(
     "field,value",
     [("identity", "another-signer"), ("public_key_sha256", "sha256:" + "0" * 64)],
 )
-def test_wrong_signer_pin_fails_even_with_a_valid_embedded_key(tmp_path, field, value):
-    publication, policy_path = _publish(tmp_path)
+def test_wrong_signer_pin_fails_even_with_a_valid_embedded_key(
+    recipient_inputs, field, value
+):
+    evidence_path, policy_path = recipient_inputs
     policy = _json(policy_path)
     policy["trusted_signer"][field] = value
     _write(policy_path, policy)
-    receipt = verify_judge_evidence_with_policy(publication.path, policy_path)
+    receipt = verify_judge_evidence_with_policy(evidence_path, policy_path)
     assert not receipt.authenticated and not receipt.accepted
     assert "signer" in receipt.errors[0]
 
