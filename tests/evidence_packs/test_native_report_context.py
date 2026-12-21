@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from invarlock._native_report.cases import attach_insights
 from invarlock._native_report.context import read_context
 from invarlock.evidence_pack_contract import (
     build_comparison_report,
@@ -242,8 +243,15 @@ def signed_case_pack(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Pa
     "fault", ["none", "missing", "duplicate", "input", "output", "tally"]
 )
 def test_native_case_details_require_consistent_signed_records(
-    tmp_path: Path, signed_case_pack: tuple[Path, Path], fault: str
+    tmp_path: Path,
+    signed_case_pack: tuple[Path, Path],
+    fault: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    def unexpected_score_row(*args):
+        pytest.fail("literal case review must not format numeric score rows")
+
+    monkeypatch.setattr("invarlock.report_insights.scored_case", unexpected_score_row)
     source, key = signed_case_pack
     pack = shutil.copytree(source, tmp_path / "evidence")
     updates = {}
@@ -289,6 +297,31 @@ def test_native_case_details_require_consistent_signed_records(
         assert metric["counts"] == {}
         assert metric["cases"] == []
         assert insights["retest"] == []
+
+
+@pytest.mark.parametrize(
+    ("metric", "outcome"), [("normalized_nll", "Improved"), ("extension", "Regressed")]
+)
+def test_native_numeric_cases_keep_score_direction_and_missing_values(
+    tmp_path: Path, metric: str, outcome: str
+) -> None:
+    report = _metric_report(tmp_path, metric)
+    view = _report_view(report, evidence_signer="fixture", observations=[])
+    records = [
+        {"record_id": key, "baseline": {"score": 1}, "subject": {"score": value}}
+        for key, value in (("change", 0.5), ("missing", False))
+    ]
+    path = tmp_path / "records/paired-records.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(canonical_json_bytes({"records": records}))
+
+    result = attach_insights(tmp_path, view, report, [])
+    cases = result.metrics[0].cases
+    assert cases is not None
+    assert {row.key: (row.outcome, row.delta) for row in cases.population} == {
+        "change": (outcome, -0.5),
+        "missing": ("Missing", None),
+    }
 
 
 @pytest.mark.parametrize("variant", ["absent", "malformed", "long", "limited"])
