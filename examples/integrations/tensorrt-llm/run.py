@@ -16,6 +16,10 @@ from typing import Any, cast
 
 import yaml
 
+if __name__ == "__main__":
+    # Resolve the shared examples relative to this launcher in any working directory.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
 from examples.integrations.bounded_command import run_bounded_command
 from examples.integrations.trust_material import (
     create_trust_material,

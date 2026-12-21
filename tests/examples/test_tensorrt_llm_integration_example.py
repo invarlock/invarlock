@@ -3,6 +3,7 @@ from __future__ import annotations
 import builtins
 import importlib.util
 import json
+import os
 import stat
 import subprocess
 import sys
@@ -21,6 +22,22 @@ def _load(name: str, path: Path) -> Any:
     sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
+
+
+def test_prepared_launcher_finds_shared_helpers_outside_the_checkout(tmp_path: Path):
+    root = Path(__file__).resolve().parents[2]
+    script = root / "examples/integrations/tensorrt-llm/run.py"
+    result = subprocess.run(
+        [sys.executable, str(script), "--help"],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(root / "src")},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "--runtime-image" in result.stdout
+    assert "--trust-root" in result.stdout
 
 
 @pytest.fixture(scope="module")
