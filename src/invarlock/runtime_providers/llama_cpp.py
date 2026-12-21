@@ -110,7 +110,7 @@ _DIGEST_SETTINGS = frozenset(
 )
 
 
-def _observe_linux_cpu() -> RuntimeDeviceFacts:
+def _read_linux_cpu_info() -> str:
     if platform.system() != "Linux":
         raise ValueError("llama_cpp execution requires Linux")
     flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
@@ -139,10 +139,12 @@ def _observe_linux_cpu() -> RuntimeDeviceFacts:
     finally:
         os.close(descriptor)
     try:
-        decoded = payload.decode("utf-8", errors="strict")
+        return payload.decode("utf-8", errors="strict")
     except UnicodeDecodeError as exc:
         raise ValueError("llama_cpp Linux CPU identity is not UTF-8") from exc
-    model_name: str | None = None
+
+
+def _cpu_model_name(decoded: str) -> str:
     for line in decoded.splitlines():
         key, separator, value = line.partition(":")
         if not separator or key.strip().lower() not in {
@@ -154,12 +156,16 @@ def _observe_linux_cpu() -> RuntimeDeviceFacts:
             continue
         normalized = " ".join(value.split())
         if normalized and not normalized.isdecimal():
-            model_name = normalized
-            break
+            return normalized
+    return "CPU"
+
+
+def _observe_linux_cpu() -> RuntimeDeviceFacts:
+    decoded = _read_linux_cpu_info()
+    observed_name = _cpu_model_name(decoded)
     machine = " ".join(os.uname().machine.split())
     if not machine or any(ord(character) < 32 for character in machine):
         raise ValueError("llama_cpp Linux machine identity is invalid")
-    observed_name = model_name or "CPU"
     identity_fields: dict[str, set[str]] = {}
     for line in decoded.splitlines():
         key, separator, value = line.partition(":")
