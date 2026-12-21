@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from invarlock.judge_measurements import runner
+from invarlock.judge_measurements._inspect_diagnostics import _safe_failure
 from invarlock.judge_measurements.contracts import canonical_payload
 from tests.judge_measurements._support_runner import inputs as inputs
 from tests.judge_measurements._support_runner import sdk_event as sdk_event
@@ -109,7 +110,7 @@ def failure(name, module="openai", *, cause=None, status=None, code=None):
 def test_safe_diagnostics_distinguish_known_connection_failures_from_ambiguous_calls(
     error, expected, diagnostic
 ):
-    status, detail = runner._safe_failure(error)
+    status, detail = _safe_failure(error)
     assert status == expected
     assert diagnostic in detail["message"]
     assert set(detail) == {"code", "message"}
@@ -123,9 +124,7 @@ def test_safe_diagnostics_distinguish_known_connection_failures_from_ambiguous_c
     [(True, "secret-token"), (999, {"message": SECRET}), ("401", SECRET), (None, None)],
 )
 def test_unapproved_scalar_error_fields_are_not_serialized(status, code):
-    _, detail = runner._safe_failure(
-        failure("AuthenticationError", status=status, code=code)
-    )
+    _, detail = _safe_failure(failure("AuthenticationError", status=status, code=code))
     assert "http_status=unavailable; provider_code=unavailable" in detail["message"]
     assert "secret-token" not in detail["message"]
 
@@ -135,12 +134,12 @@ def test_cause_chains_are_bounded_cycle_safe_and_handle_implicit_context():
     second = failure("ConnectError", "httpx")
     first.__context__ = second
     second.__cause__ = first
-    status, detail = runner._safe_failure(first)
+    status, detail = _safe_failure(first)
     assert status == "timeout_ambiguous"
     assert detail["message"].count("APIConnectionError") == 1
     for _ in range(20):
         first = failure("APIConnectionError", cause=first)
-    assert runner._safe_failure(first)[1]["message"].count("APIConnectionError") == 8
+    assert _safe_failure(first)[1]["message"].count("APIConnectionError") == 8
 
 
 def test_suppressed_prior_connection_failure_cannot_reclassify_timeout():
@@ -150,7 +149,7 @@ def test_suppressed_prior_connection_failure_cannot_reclassify_timeout():
         except Exception:
             raise TimeoutError(SECRET) from None
     except TimeoutError as error:
-        status, detail = runner._safe_failure(error)
+        status, detail = _safe_failure(error)
     assert status == "timeout_ambiguous"
     assert "ConnectError" not in detail["message"]
 
@@ -160,7 +159,7 @@ def test_truncated_chain_cannot_hide_ambiguous_read_failure():
     for _ in range(8):
         error = failure("APIConnectionError", cause=error)
     error = failure("ConnectError", "httpx", cause=error)
-    status, detail = runner._safe_failure(error)
+    status, detail = _safe_failure(error)
     assert status == "timeout_ambiguous"
     assert "ReadTimeout" not in detail["message"]
 
@@ -169,13 +168,13 @@ def test_suppressed_unknown_cause_is_not_proof_of_an_unsent_call():
     error = failure("ConnectError", "httpx")
     error.__context__ = RuntimeError(SECRET)
     error.__suppress_context__ = True
-    assert runner._safe_failure(error)[0] == "timeout_ambiguous"
+    assert _safe_failure(error)[0] == "timeout_ambiguous"
 
 
 def test_implicit_prior_connection_failure_is_diagnostic_not_dispatch_proof():
     error = TimeoutError(SECRET)
     error.__context__ = failure("ConnectError", "httpx")
-    status, detail = runner._safe_failure(error)
+    status, detail = _safe_failure(error)
     assert status == "timeout_ambiguous"
     assert "TimeoutError>ConnectError" in detail["message"]
 
@@ -184,7 +183,7 @@ def test_unknown_wrapper_cannot_establish_an_unsent_call():
     error = failure(
         "PrivateWrapper", "unrecognized", cause=failure("ConnectError", "httpx")
     )
-    assert runner._safe_failure(error)[0] == "timeout_ambiguous"
+    assert _safe_failure(error)[0] == "timeout_ambiguous"
 
 
 @pytest.mark.parametrize(
@@ -199,7 +198,7 @@ def test_current_sdk_transport_namespaces_keep_exact_known_exception_names(
         "inspect_ai.model._model",
         cause=failure("APIConnectionError", cause=failure(transport, module)),
     )
-    status, detail = runner._safe_failure(error)
+    status, detail = _safe_failure(error)
     assert status == (
         "transport_error" if transport == "ConnectError" else "timeout_ambiguous"
     )
