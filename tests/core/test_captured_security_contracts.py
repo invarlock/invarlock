@@ -540,6 +540,21 @@ def test_work_refusal_precedes_scoring_and_never_issues_receipt(
     assert not handoff[1]["receipt_path"].exists()
 
 
+def test_each_snapshot_load_binds_all_five_immutable_payloads_once(
+    handoff, monkeypatch
+):
+    pack = handoff[0]
+    hashes = Mock(wraps=hashlib)
+    monkeypatch.setattr(contract, "hashlib", hashes)
+    with contract.captured_snapshot(pack) as snapshot:
+        for _ in range(2):
+            hashes.reset_mock()
+            contract.load_payloads(snapshot)
+            hashed = [call.args[0] for call in hashes.sha256.call_args_list]
+            for path in contract.PAYLOADS.values():
+                assert hashed.count(snapshot.files[path]) == 1, path
+
+
 def test_snapshot_bytes_are_immutable_and_detached(handoff):
     with contract.captured_snapshot(handoff[0]) as snapshot:
         with pytest.raises(TypeError):
