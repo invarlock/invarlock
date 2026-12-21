@@ -32,10 +32,12 @@ from invarlock.judge_measurement_types import (
     JudgeMeasurementPlan,
     JudgeMeasurements,
 )
+from invarlock.judge_measurements._inspect_contract import (
+    _validate_inspect_plan_collection_identity,
+)
 from invarlock.judge_measurements.analysis import decode_analysis_policy
 from invarlock.judge_measurements.contracts import (
     _validate_frozen_answer_bindings,
-    _validate_inspect_plan_collection_identity,
     canonical_payload,
     validate_measurement_plan,
     validate_measurements,

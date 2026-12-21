@@ -20,15 +20,19 @@ from invarlock.judge_measurement_types import (
     JudgeMeasurements,
 )
 from invarlock.judge_measurements._contract_support import _validator
+from invarlock.judge_measurements._inspect_contract import (
+    INSPECT_SOURCE_FORMAT,
+    INSPECT_SOURCE_PROFILE,
+    _check_retained_inspect_event,
+    _validate_inspect_grader,
+    _validate_inspect_plan_collection_identity,
+)
 from invarlock.judge_measurements.contracts import (
     JUDGE_REQUEST_MAX_BYTES,
     MEASUREMENTS_MAX_BYTES,
     JudgeMeasurementContractError,
     _check_attempts,
-    _check_retained_inspect_event,
     _check_trial_integer_types,
-    _validate_inspect_grader,
-    _validate_inspect_plan_collection_identity,
     canonical_payload,
     expected_trial_id,
     measurement_plan_digest,
@@ -40,8 +44,8 @@ INSPECT_VERSION = "0.3.263"
 REPLAY_INSPECT_VERSIONS = {"0.3.254", INSPECT_VERSION}
 EXPORT_FORMAT = "invarlock/inspect-judge-export-v1"
 EXPORT_PROFILE = "inspect-text-frozen-answer-v1"
-RETAINED_SOURCE_PROFILE = "retained-inspect-model-events-v1"
-RETAINED_SOURCE_FORMAT = "invarlock/retained-inspect-model-events-v1"
+RETAINED_SOURCE_PROFILE = INSPECT_SOURCE_PROFILE
+RETAINED_SOURCE_FORMAT = INSPECT_SOURCE_FORMAT
 MAX_EXPORT_BYTES = MEASUREMENTS_MAX_BYTES
 MAX_SOURCE_BYTES = 16 * 1024 * 1024
 MAX_SOURCES = 1000

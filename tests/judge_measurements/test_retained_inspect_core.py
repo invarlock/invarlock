@@ -10,6 +10,10 @@ from pathlib import Path
 import pytest
 
 from invarlock.judge_measurements import contracts as c
+from invarlock.judge_measurements._inspect_contract import (
+    _check_retained_inspect_event,
+    _check_retained_inspect_usage,
+)
 from tests.judge_measurements.support import (
     _bundle,
     _measurements,
@@ -259,7 +263,7 @@ def test_retained_event_contradictions_fail_before_analysis(
     attempt, event, collection = event_parts(retained)
     set_path(event, path, value)
     with pytest.raises(c.JudgeMeasurementContractError, match=message):
-        c._check_retained_inspect_event(attempt, event, collection)
+        _check_retained_inspect_event(attempt, event, collection)
 
 
 @pytest.mark.parametrize(
@@ -276,7 +280,7 @@ def test_retained_event_requires_a_decodable_normalized_request(
     attempt, event, collection = event_parts(retained)
     attempt["request"] = normalized_request
     with pytest.raises(c.JudgeMeasurementContractError, match=message):
-        c._check_retained_inspect_event(attempt, event, collection)
+        _check_retained_inspect_event(attempt, event, collection)
 
 
 @pytest.mark.parametrize(
@@ -295,7 +299,7 @@ def test_retained_normalized_config_cannot_hide_invalid_numbers(
     request["config"] = configuration
     attempt["request"]["text"] = c.canonical_payload(request).decode()
     with pytest.raises(c.JudgeMeasurementContractError, match="normalized config"):
-        c._check_retained_inspect_event(attempt, event, collection)
+        _check_retained_inspect_event(attempt, event, collection)
 
 
 @pytest.mark.parametrize("field", ["temperature", "top_p"])
@@ -328,7 +332,7 @@ def test_inspect_replay_rejects_invalid_sampling_controls(
 @pytest.mark.parametrize("attempt,event", [(None, {}), ({}, None)])
 def test_retained_event_requires_object_inputs(attempt, event):
     with pytest.raises(c.JudgeMeasurementContractError, match="must be objects"):
-        c._check_retained_inspect_event(attempt, event, {})
+        _check_retained_inspect_event(attempt, event, {})
 
 
 @pytest.mark.parametrize(
@@ -342,7 +346,7 @@ def test_retained_event_requires_object_inputs(attempt, event):
 )
 def test_usage_is_complete_strict_and_within_its_reservation(usage, completed, message):
     with pytest.raises(c.JudgeMeasurementContractError, match=message):
-        c._check_retained_inspect_usage(
+        _check_retained_inspect_usage(
             usage,
             copy.deepcopy(usage),
             completed=completed,
@@ -406,7 +410,7 @@ def test_failure_projection_cannot_discard_or_relabel_an_error(
     attempt, event, collection = failed_event(retained)
     set_path(event, path, value)
     with pytest.raises(c.JudgeMeasurementContractError, match=message):
-        c._check_retained_inspect_event(attempt, event, collection)
+        _check_retained_inspect_event(attempt, event, collection)
 
 
 @pytest.mark.parametrize(
@@ -473,7 +477,7 @@ def test_native_provider_projection_binds_controls_and_response_metadata(
     attempt, event, collection = event_parts(retained)
     set_path(native(event), path, value)
     with pytest.raises(c.JudgeMeasurementContractError, match=message):
-        c._check_retained_inspect_event(attempt, event, collection)
+        _check_retained_inspect_event(attempt, event, collection)
 
 
 @pytest.mark.parametrize(
@@ -484,7 +488,7 @@ def test_native_provider_required_controls_cannot_be_omitted(retained, field, me
     attempt, event, collection = event_parts(retained)
     native(event)["request"].pop(field)
     with pytest.raises(c.JudgeMeasurementContractError, match=message):
-        c._check_retained_inspect_event(attempt, event, collection)
+        _check_retained_inspect_event(attempt, event, collection)
 
 
 @pytest.mark.parametrize("completion", ["not JSON", '{"rating":'])
@@ -511,7 +515,7 @@ def test_normalized_completion_must_match_selected_trial_response(retained):
     with pytest.raises(
         c.JudgeMeasurementContractError, match="completion does not match"
     ):
-        c._check_retained_inspect_event(attempt, event, collection)
+        _check_retained_inspect_event(attempt, event, collection)
 
 
 @pytest.mark.parametrize(
@@ -550,7 +554,7 @@ def test_gpt56_projection_is_version_bound_and_preserves_approved_semantics(
     call["request"].pop("temperature")
     call["request"]["reasoning_effort"] = reasoning_effort
     call["request"]["max_completion_tokens"] = call["request"].pop("max_tokens")
-    c._check_retained_inspect_event(attempt, event, collection)
+    _check_retained_inspect_event(attempt, event, collection)
     if mutation == "role":
         call["request"]["messages"][0]["role"] = "system"
     elif mutation == "temperature":
@@ -560,7 +564,7 @@ def test_gpt56_projection_is_version_bound_and_preserves_approved_semantics(
     else:
         call["request"]["max_tokens"] = call["request"].pop("max_completion_tokens")
     with pytest.raises(c.JudgeMeasurementContractError, match=message):
-        c._check_retained_inspect_event(attempt, event, collection)
+        _check_retained_inspect_event(attempt, event, collection)
 
 
 def test_individually_valid_inspect_shards_must_share_their_reservations(retained):

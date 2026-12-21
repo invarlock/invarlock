@@ -5,13 +5,13 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
-from .collector import INSPECT_VERSION, InspectJudgeError
-from .contracts import (
+from ._inspect_contract import (
     _INSPECT_BRIDGED_REASONING_TOKENS,
-    JudgeMeasurementContractError,
     _check_inspect_provider_projection,
     _check_inspect_provider_response,
 )
+from .collector import INSPECT_VERSION, InspectJudgeError
+from .contracts import JudgeMeasurementContractError
 
 
 def _check_openai_wire_call(
