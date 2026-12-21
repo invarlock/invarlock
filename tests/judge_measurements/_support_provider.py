@@ -29,8 +29,12 @@ from invarlock.core.runtime_provider import (
 from invarlock.core.runtime_provider.behavioral_observation import (
     runtime_scoring_records_sha256,
 )
-from invarlock.judge_measurement_types import JudgeMeasurementPlan
+from invarlock.judge_measurement_types import JudgeMeasurementPlan, JudgeMeasurements
 from invarlock.judge_measurements.contracts import render_judge_request
+from invarlock.judge_measurements.runtime_provider import (
+    RuntimeProviderJudgeOptions,
+    collect_runtime_provider,
+)
 from invarlock.runtime_provider_evidence import encode_scoring_observation
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "judge_measurements"
@@ -304,6 +308,20 @@ class _Provider:
             raise RuntimeError("open failed")
         self.last_session = _Session(self)
         return self.last_session
+
+
+def _collect(
+    tmp_path: Path, provider: _Provider, checkpoint: Path | None = None
+) -> JudgeMeasurements:
+    return collect_runtime_provider(
+        _plan(),
+        provider=provider,
+        spec=_spec(),
+        resources=_resources(tmp_path),
+        baseline_run=_load("baseline_run.json"),
+        subject_run=_load("subject_run.json"),
+        options=RuntimeProviderJudgeOptions(checkpoint_directory=checkpoint),
+    )
 
 
 @pytest.fixture(autouse=True)
