@@ -400,44 +400,21 @@ def _validate_judge_model_binding(
 def _build_import_side(
     value: dict[str, Any], *, side_name: str, root: Path
 ) -> ImportSideRequest:
-    prefix = f"execution.{side_name}"
+    def reference(field: str) -> Path:
+        return _resolve_existing_reference(
+            root,
+            cast(str, value[field]),
+            label=f"execution.{side_name}.{field}",
+            expected="file",
+        )
+
     return ImportSideRequest(
-        identity=_resolve_existing_reference(
-            root,
-            cast(str, value["identity"]),
-            label=f"{prefix}.identity",
-            expected="file",
-        ),
-        receipt=_resolve_existing_reference(
-            root,
-            cast(str, value["receipt"]),
-            label=f"{prefix}.receipt",
-            expected="file",
-        ),
-        observation=_resolve_existing_reference(
-            root,
-            cast(str, value["observation"]),
-            label=f"{prefix}.observation",
-            expected="file",
-        ),
-        run_report=_resolve_existing_reference(
-            root,
-            cast(str, value["run_report"]),
-            label=f"{prefix}.run_report",
-            expected="file",
-        ),
-        runtime_manifest=_resolve_existing_reference(
-            root,
-            cast(str, value["runtime_manifest"]),
-            label=f"{prefix}.runtime_manifest",
-            expected="file",
-        ),
-        runtime_config=_resolve_existing_reference(
-            root,
-            cast(str, value["runtime_config"]),
-            label=f"{prefix}.runtime_config",
-            expected="file",
-        ),
+        identity=reference("identity"),
+        receipt=reference("receipt"),
+        observation=reference("observation"),
+        run_report=reference("run_report"),
+        runtime_manifest=reference("runtime_manifest"),
+        runtime_config=reference("runtime_config"),
     )
 
 
@@ -492,20 +469,12 @@ def _build_dataset(
         raise EvaluationRequestError(f"comparison.dataset is invalid: {exc}") from exc
 
 
-def _build_request(
-    value: dict[str, Any],
-    *,
-    root: Path,
-    provider_resolver: ProviderResolver,
-) -> EvaluationRequest:
-    comparison = cast(dict[str, Any], value["comparison"])
-    execution = cast(dict[str, Any], value["execution"])
-    output = cast(dict[str, Any], value["output"])
-    execution_mode = cast(Literal["run", "import"], execution["mode"])
-
+def _build_observations(
+    items: list[Any], *, root: Path
+) -> tuple[ObservationRequest, ...]:
     observation_requests: list[ObservationRequest] = []
     observation_ids: set[str] = set()
-    for index, item in enumerate(value.get("observations", [])):
+    for index, item in enumerate(items):
         if not isinstance(item, dict) or "path" not in item:
             raise EvaluationRequestError(
                 f"observations[{index}] must be an authored observation with path"
@@ -529,6 +498,60 @@ def _build_request(
                 ),
             )
         )
+    return tuple(observation_requests)
+
+
+def _build_execution(
+    execution: dict[str, Any], *, root: Path, mode: Literal["run", "import"]
+) -> ExecutionRequest:
+    if mode != "import":
+        return ExecutionRequest(
+            mode="run",
+            records=None,
+            schedule=None,
+            baseline=None,
+            subject=None,
+        )
+
+    return ExecutionRequest(
+        mode="import",
+        records=_resolve_existing_reference(
+            root,
+            cast(str, execution["records"]),
+            label="execution.records",
+            expected="file",
+        ),
+        schedule=_resolve_existing_reference(
+            root,
+            cast(str, execution["schedule"]),
+            label="execution.schedule",
+            expected="file",
+        ),
+        baseline=_build_import_side(
+            cast(dict[str, Any], execution["baseline"]),
+            side_name="baseline",
+            root=root,
+        ),
+        subject=_build_import_side(
+            cast(dict[str, Any], execution["subject"]),
+            side_name="subject",
+            root=root,
+        ),
+    )
+
+
+def _build_request(
+    value: dict[str, Any],
+    *,
+    root: Path,
+    provider_resolver: ProviderResolver,
+) -> EvaluationRequest:
+    comparison = cast(dict[str, Any], value["comparison"])
+    execution = cast(dict[str, Any], value["execution"])
+    output = cast(dict[str, Any], value["output"])
+    execution_mode = cast(Literal["run", "import"], execution["mode"])
+
+    observations = _build_observations(value.get("observations", []), root=root)
     provider_cache: dict[str, RuntimeProvider] = {}
     baseline = _build_side(
         cast(dict[str, Any], comparison["baseline"]),
@@ -583,84 +606,49 @@ def _build_request(
                 f"does not support metric {collection_metric!r}"
             )
 
-    if execution_mode == "import":
-        execution_request = ExecutionRequest(
-            mode="import",
-            records=_resolve_existing_reference(
-                root,
-                cast(str, execution["records"]),
-                label="execution.records",
-                expected="file",
-            ),
-            schedule=_resolve_existing_reference(
-                root,
-                cast(str, execution["schedule"]),
-                label="execution.schedule",
-                expected="file",
-            ),
-            baseline=_build_import_side(
-                cast(dict[str, Any], execution["baseline"]),
-                side_name="baseline",
+    execution_request = _build_execution(execution, root=root, mode=execution_mode)
+    format_version = cast(str, value["format_version"])
+    dataset = _build_dataset(
+        comparison["dataset"], execution_mode=execution_mode, root=root
+    )
+    policy = _resolve_existing_reference(
+        root,
+        cast(str, comparison["policy"]),
+        label="comparison.policy",
+        expected="file",
+    )
+    judge = None
+    if metric == "judge":
+        judge_config = comparison["judge"]
+        evidence_reference = output["evidence"]
+        model = None
+        if "model" in judge_config:
+            model = _build_side(
+                judge_config["model"],
+                side_name="judge.model",
+                execution_mode="run",
                 root=root,
-            ),
-            subject=_build_import_side(
-                cast(dict[str, Any], execution["subject"]),
-                side_name="subject",
-                root=root,
-            ),
-        )
-    else:
-        execution_request = ExecutionRequest(
-            mode="run",
-            records=None,
-            schedule=None,
-            baseline=None,
-            subject=None,
+                provider_cache=provider_cache,
+                provider_resolver=provider_resolver,
+            )
+        judge = _build_judge_request(
+            judge_config, root=root, evidence_reference=evidence_reference, model=model
         )
     return EvaluationRequest(
-        format_version=cast(str, value["format_version"]),
+        format_version=format_version,
         root=root,
         comparison=ComparisonRequest(
             baseline=baseline,
             subject=subject,
-            dataset=_build_dataset(
-                comparison["dataset"],
-                execution_mode=execution_mode,
-                root=root,
-            ),
-            policy=_resolve_existing_reference(
-                root,
-                cast(str, comparison["policy"]),
-                label="comparison.policy",
-                expected="file",
-            ),
+            dataset=dataset,
+            policy=policy,
             task=task,
             metric=metric,
             scorer_extension=scorer_extension,
-            judge=(
-                _build_judge_request(
-                    comparison["judge"],
-                    root=root,
-                    evidence_reference=output["evidence"],
-                    model=(
-                        _build_side(
-                            comparison["judge"]["model"],
-                            side_name="judge.model",
-                            execution_mode="run",
-                            root=root,
-                            provider_cache=provider_cache,
-                            provider_resolver=provider_resolver,
-                        )
-                        if "model" in comparison["judge"]
-                        else None
-                    ),
-                )
-                if metric == "judge"
-                else None
-            ),
+            judge=judge,
         ),
         execution=execution_request,
-        observations=tuple(observation_requests),
+        observations=observations,
         output=OutputRequest(
             evidence=_resolve_output_reference(
                 root,
