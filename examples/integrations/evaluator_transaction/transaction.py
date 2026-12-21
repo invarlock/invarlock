@@ -1046,45 +1046,22 @@ def complete(
         trust_root=trust_root,
         policy_bytes=policy,
         verifier_identity=f"invarlock-example/{selected}-verifier",
-        anchors={
-            "baseline_artifact_digest": anchors["baseline"],
-            "subject_artifact_digest": anchors["subject"],
-            "schedule_digest": f"sha256:{schedule.schedule_sha256}",
-            "baseline_runtime_digest": image,
-            "subject_runtime_digest": image,
-            "evidence_signer_fingerprint": evidence_fingerprint,
-        },
+        anchors=completion.trust_anchors(
+            baseline=anchors["baseline"],
+            subject=anchors["subject"],
+            schedule=schedule,
+            image=image,
+            evidence_fingerprint=evidence_fingerprint,
+        ),
     )
-    trust_path = trust.trusted_inputs
-    evidence, receipt, report = (
-        root / "evidence",
-        root / "verifier/verification.receipt.json",
-        root / "comparison-report.html",
+    evidence, receipt, report = completion.run_commands(
+        root,
+        request_path=request_path,
+        evidence_signing_key=evidence_signing_key,
+        trust_path=trust.trusted_inputs,
+        allow_policy_fail=allow_policy_fail,
+        run_cli=_run_local_cli,
     )
-    commands = [
-        [
-            "evaluate",
-            str(request_path),
-            "--signing-key",
-            str(evidence_signing_key),
-            "--json",
-        ],
-        [
-            "verify",
-            str(evidence),
-            "--trust-profile",
-            str(trust_path),
-            "--receipt",
-            str(receipt),
-            "--json",
-        ],
-        ["report", str(evidence), "--html", str(report)],
-    ]
-    for arguments in commands:
-        _run_local_cli(
-            [sys.executable, "-m", "invarlock", *arguments],
-            allow_policy_failure=(allow_policy_fail and arguments[0] == "verify"),
-        )
     validate_completed_outputs(
         evidence, receipt, report, require_policy_pass=not allow_policy_fail
     )

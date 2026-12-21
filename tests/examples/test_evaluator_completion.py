@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from examples.integrations.evaluator_transaction import transaction
+from examples.integrations.evaluator_transaction import completion, transaction
 from tests._support_scripts import load_script
 
 _HARNESS = (
@@ -59,3 +59,44 @@ def test_trust_paths_rejected_before_reading_keys(tmp_path, bridge, target, mess
 
     assert not root.exists()
     assert not paths["trust_root"].exists()
+
+
+@pytest.mark.parametrize("allow_policy_fail", [False, True])
+def test_only_verification_may_return_a_policy_rejection(tmp_path, allow_policy_fail):
+    commands = []
+
+    def run_cli(command, *, allow_policy_failure):
+        commands.append((command[3:], allow_policy_failure))
+
+    root = tmp_path / "transaction"
+    request = root / "request.yaml"
+    evidence_key = tmp_path / "signer.pem"
+    trust = tmp_path / "trust" / "inputs.json"
+    evidence, receipt, report = completion.run_commands(
+        root,
+        request_path=request,
+        evidence_signing_key=evidence_key,
+        trust_path=trust,
+        allow_policy_fail=allow_policy_fail,
+        run_cli=run_cli,
+    )
+
+    assert commands == [
+        (
+            ["evaluate", str(request), "--signing-key", str(evidence_key), "--json"],
+            False,
+        ),
+        (
+            [
+                "verify",
+                str(evidence),
+                "--trust-profile",
+                str(trust),
+                "--receipt",
+                str(receipt),
+                "--json",
+            ],
+            allow_policy_fail,
+        ),
+        (["report", str(evidence), "--html", str(report)], False),
+    ]

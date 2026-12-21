@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import sys
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol, TypedDict
@@ -122,7 +123,9 @@ def initialize_workspace(
     return load_runtime_behavioral_schedule(schedule_path)
 
 
-def execution_matches(settings: dict[str, Any], execution: dict[str, Any]) -> bool:
+def execution_matches(
+    settings: Mapping[str, object], execution: Mapping[str, object]
+) -> bool:
     return (
         settings.get("seed") == execution["seed"]
         and settings.get("batch_size") == execution["batch_size"]
@@ -177,3 +180,67 @@ def runtime_facts(
         runtime_image_digest=image,
         generated_at_utc=datetime.now(tz=UTC).isoformat(),
     )
+
+
+def trust_anchors(
+    *,
+    baseline: str,
+    subject: str,
+    schedule: RuntimeBehavioralSchedule,
+    image: str,
+    evidence_fingerprint: str,
+) -> dict[str, str]:
+    return {
+        "baseline_artifact_digest": baseline,
+        "subject_artifact_digest": subject,
+        "schedule_digest": f"sha256:{schedule.schedule_sha256}",
+        "baseline_runtime_digest": image,
+        "subject_runtime_digest": image,
+        "evidence_signer_fingerprint": evidence_fingerprint,
+    }
+
+
+class _Runner(Protocol):
+    def __call__(self, command: list[str], *, allow_policy_failure: bool) -> object: ...
+
+
+def run_commands(
+    root: Path,
+    *,
+    request_path: Path,
+    evidence_signing_key: Path,
+    trust_path: Path,
+    allow_policy_fail: bool,
+    run_cli: _Runner,
+) -> tuple[Path, Path, Path]:
+    """Only verification can return an explicitly permitted policy rejection."""
+    evidence, receipt, report = (
+        root / "evidence",
+        root / "verifier/verification.receipt.json",
+        root / "comparison-report.html",
+    )
+    commands = [
+        [
+            "evaluate",
+            str(request_path),
+            "--signing-key",
+            str(evidence_signing_key),
+            "--json",
+        ],
+        [
+            "verify",
+            str(evidence),
+            "--trust-profile",
+            str(trust_path),
+            "--receipt",
+            str(receipt),
+            "--json",
+        ],
+        ["report", str(evidence), "--html", str(report)],
+    ]
+    for arguments in commands:
+        run_cli(
+            [sys.executable, "-m", "invarlock", *arguments],
+            allow_policy_failure=(allow_policy_fail and arguments[0] == "verify"),
+        )
+    return evidence, receipt, report
