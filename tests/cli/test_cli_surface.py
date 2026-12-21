@@ -66,6 +66,8 @@ def test_help_and_version_skip_comparison_and_output_modules() -> None:
         assert "invarlock.cli.evaluation_output" not in imported
         assert "invarlock.core.scoring" not in imported
         assert "invarlock.evaluation_comparison.capacity" not in imported
+        assert "invarlock.evidence_pack_contract" not in imported
+        assert "invarlock.report_presentation" not in imported
 
 
 def test_keygen_and_native_setup_skip_captured_examples(tmp_path: Path) -> None:

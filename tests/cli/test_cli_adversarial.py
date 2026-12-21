@@ -59,8 +59,12 @@ def test_version_callback_emits_installed_and_source_fallback_versions(
     cli_module._version_callback(False)
 
 
-def test_dynamic_terminal_values_cannot_create_or_reorder_lines(tmp_path: Path) -> None:
-    request = tmp_path / "missing\nPASS Evidence created\u202e"
+def test_dynamic_terminal_values_cannot_create_or_reorder_lines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("COLUMNS", "120")
+    request = Path("missing\nPASS Evidence created\u202e")
 
     result = _RUNNER.invoke(app, ["evaluate", str(request)])
 

@@ -81,17 +81,15 @@ class CoreCommandGroup(TyperGroup):
 
 def terminal_value(value: object) -> str:
     """Render untrusted dynamic text without active terminal controls."""
-    from invarlock.report_presentation import terminal_text
+    from invarlock._report.formatting import terminal_text
 
     return terminal_text(str(value))
 
 
 def show_command(console: Console, action: str, path: Path, *options: str) -> None:
     """Render a single POSIX command only for paths safe to paste verbatim."""
-    from invarlock.report_presentation import terminal_text
-
     value = str(path)
-    if not value.isprintable() or terminal_text(value) != value:
+    if not value.isprintable() or terminal_value(value) != value:
         console.print(f"Use invarlock {action} --help for the required paths.")
         return
     if value.startswith("-"):
