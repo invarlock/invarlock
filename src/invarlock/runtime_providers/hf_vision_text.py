@@ -12,9 +12,11 @@ import re
 import stat
 import time
 import warnings
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import ModuleType
 from typing import cast
 
 from invarlock import __version__ as CORE_VERSION
@@ -41,7 +43,6 @@ from invarlock.core.runtime_provider import (
     RuntimeScoringRecord,
     ScoringObservation,
     artifact_identity_sha256,
-    exact_match_output_text,
     runtime_execution_settings_from_mapping,
 )
 from invarlock.core.runtime_provider.request_bindings import (
@@ -54,6 +55,10 @@ from invarlock.core.runtime_provider.scoring_digests import scoring_records_sha2
 from invarlock.core.runtime_provider.types import JSONScalar
 from invarlock.runtime_provider_evidence import (
     encode_scoring_observation,
+)
+from invarlock.runtime_providers._hf_vision_text_processor import (
+    VisionTextProcessor,
+    processor_contract_bytes,
 )
 from invarlock.runtime_providers._settings import required_integer as _required_integer
 from invarlock.runtime_providers.hf_transformers import (
@@ -133,68 +138,10 @@ def _optional_text(settings: Mapping[str, JSONScalar], name: str) -> str | None:
     return value
 
 
-def _json_safe(value: object) -> object:
-    if value is None or isinstance(value, str | int | float | bool):
-        return value
-    if isinstance(value, Mapping):
-        return {
-            str(key): _json_safe(item)
-            for key, item in sorted(value.items(), key=lambda pair: str(pair[0]))
-        }
-    if isinstance(value, (list, tuple)):
-        return [_json_safe(item) for item in value]
-    raise ValueError("processor contract contains a non-JSON value")
-
-
 def processor_contract_sha256(processor: object) -> str:
     """Hash the live image processor, tokenizer, and chat-template contract."""
 
-    tokenizer = getattr(processor, "tokenizer", None)
-    get_vocab = getattr(tokenizer, "get_vocab", None)
-    if tokenizer is None or not callable(get_vocab):
-        raise ValueError("vision-text processor must expose a tokenizer vocabulary")
-    vocab = get_vocab()
-    if not isinstance(vocab, Mapping) or not vocab:
-        raise ValueError("vision-text tokenizer vocabulary is unavailable")
-    normalized_vocab: dict[str, int] = {}
-    for token, token_id in vocab.items():
-        if isinstance(token_id, bool) or not isinstance(token_id, int):
-            raise ValueError("vision-text tokenizer vocabulary is invalid")
-        normalized_vocab[str(token)] = token_id
-    image_processor = getattr(processor, "image_processor", None)
-    image_to_dict = getattr(image_processor, "to_dict", None)
-    if not callable(image_to_dict):
-        raise ValueError("vision-text image processor configuration is unavailable")
-    image_config = image_to_dict()
-    if not isinstance(image_config, Mapping) or not image_config:
-        raise ValueError("vision-text image processor configuration is unavailable")
-    chat_template = getattr(processor, "chat_template", None)
-    if not isinstance(chat_template, str) or not chat_template:
-        chat_template = getattr(tokenizer, "chat_template", None)
-    if not isinstance(chat_template, str) or not chat_template:
-        raise ValueError("vision-text chat template is unavailable")
-    payload = {
-        "format_version": "invarlock/hf-vision-text-processor-contract-v1",
-        "processor_class": (
-            processor.__class__.__module__ + "." + processor.__class__.__qualname__
-        ),
-        "image_processor": _json_safe(image_config),
-        "tokenizer_class": (
-            tokenizer.__class__.__module__ + "." + tokenizer.__class__.__qualname__
-        ),
-        "tokenizer_vocab": normalized_vocab,
-        "special_tokens": _json_safe(getattr(tokenizer, "special_tokens_map", {})),
-        "chat_template": chat_template,
-    }
-    return _sha256(
-        json.dumps(
-            payload,
-            ensure_ascii=False,
-            allow_nan=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
-    )
+    return _sha256(processor_contract_bytes(processor))
 
 
 def _stat_identity(value: os.stat_result) -> tuple[int, int, int, int, int, int]:
@@ -464,6 +411,28 @@ def _deadline_criterion(stopping_base: type, *, deadline: float) -> object:
     return _Deadline()
 
 
+@contextmanager
+def _deterministic_inference(
+    torch: ModuleType, device: object, settings: RuntimeExecutionSettings
+) -> Iterator[None]:
+    deterministic_enabled = bool(torch.are_deterministic_algorithms_enabled())
+    deterministic_warn_only = bool(
+        torch.is_deterministic_algorithms_warn_only_enabled()
+    )
+    torch.use_deterministic_algorithms(True, warn_only=False)
+    try:
+        with torch.random.fork_rng(), torch.inference_mode():
+            torch.manual_seed(settings.seed)
+            if getattr(device, "type", None) == "cuda":
+                torch.cuda.manual_seed_all(settings.seed)
+            yield
+    finally:
+        torch.use_deterministic_algorithms(
+            deterministic_enabled,
+            warn_only=deterministic_warn_only,
+        )
+
+
 @dataclass(frozen=True)
 class HFVisionTextScorer:
     """Deterministic exact-match scorer over authenticated image/text records."""
@@ -480,6 +449,21 @@ class HFVisionTextScorer:
         if not content_store.is_absolute():
             raise ValueError("content_store must be absolute")
         object.__setattr__(self, "content_store", content_store)
+
+    def _load_image(self, image_part: EvaluationInputPart) -> object:
+        content_id = getattr(image_part, "content_id", None)
+        media_type = getattr(image_part, "media_type", None)
+        content_sha256 = getattr(image_part, "sha256", None)
+        byte_length = getattr(image_part, "byte_length", None)
+        if not isinstance(content_id, str) or not isinstance(media_type, str):
+            raise ValueError("vision content binding is incomplete")
+        payload = _read_content_bytes(
+            self.content_store,
+            content_id=content_id,
+            expected_sha256=cast(str, content_sha256),
+            expected_byte_length=cast(int, byte_length),
+        )
+        return _decode_image(payload, media_type=media_type)
 
     def __call__(
         self, batch: EvaluationBatch, settings: RuntimeExecutionSettings
@@ -498,147 +482,46 @@ class HFVisionTextScorer:
         stopping_list = getattr(stopping_module, "StoppingCriteriaList", None)
         if not isinstance(stopping_base, type) or not callable(stopping_list):
             raise RuntimeError("transformers stopping criteria are unavailable")
-        processor_call = self.processor if callable(self.processor) else None
-        apply_template = getattr(self.processor, "apply_chat_template", None)
-        decoder = getattr(self.processor, "batch_decode", None)
-        if (
-            not callable(processor_call)
-            or not callable(apply_template)
-            or not callable(decoder)
-        ):
-            raise RuntimeError("vision-text processor APIs are unavailable")
+        processor = VisionTextProcessor.bind(self.processor)
         generate = getattr(self.model, "generate", None)
         if not callable(generate):
             raise RuntimeError("vision-text model generation API is unavailable")
         _require_eval_mode(self.model)
         device = _model_device(self.model)
         records: list[RuntimeScoringRecord] = []
-        deterministic_enabled = bool(torch.are_deterministic_algorithms_enabled())
-        deterministic_warn_only = bool(
-            torch.is_deterministic_algorithms_warn_only_enabled()
-        )
-        torch.use_deterministic_algorithms(True, warn_only=False)
-        try:
-            with torch.random.fork_rng(), torch.inference_mode():
-                torch.manual_seed(settings.seed)
-                if getattr(device, "type", None) == "cuda":
-                    torch.cuda.manual_seed_all(settings.seed)
-                for record in batch.records:
-                    prompt, image_part, input_sha256 = _record_material(record)
-                    content_id = getattr(image_part, "content_id", None)
-                    media_type = getattr(image_part, "media_type", None)
-                    content_sha256 = getattr(image_part, "sha256", None)
-                    byte_length = getattr(image_part, "byte_length", None)
-                    if not isinstance(content_id, str) or not isinstance(
-                        media_type, str
-                    ):
-                        raise ValueError("vision content binding is incomplete")
-                    payload = _read_content_bytes(
-                        self.content_store,
-                        content_id=content_id,
-                        expected_sha256=cast(str, content_sha256),
-                        expected_byte_length=cast(int, byte_length),
-                    )
-                    image = _decode_image(payload, media_type=media_type)
-                    messages = [
-                        {
-                            "role": "user",
-                            "content": [
-                                {"type": "image"},
-                                {"type": "text", "text": prompt},
-                            ],
-                        }
-                    ]
-                    rendered = apply_template(
-                        messages,
-                        tokenize=False,
-                        add_generation_prompt=True,
-                        enable_thinking=False,
-                    )
-                    if not isinstance(rendered, str) or not rendered:
-                        raise RuntimeError("vision-text chat template returned no text")
-                    try:
-                        encoded = processor_call(
-                            text=rendered,
-                            images=image,
-                            return_tensors="pt",
-                            truncation=False,
-                            max_length=settings.context_length,
-                        )
-                    finally:
-                        close_image = getattr(image, "close", None)
-                        if callable(close_image):
-                            close_image()
-                    if not isinstance(encoded, Mapping) or "input_ids" not in encoded:
-                        raise RuntimeError(
-                            "vision-text processor returned invalid inputs"
-                        )
-                    model_inputs = {
-                        key: value.to(device)
-                        for key, value in encoded.items()
-                        if hasattr(value, "to")
-                    }
-                    input_ids = model_inputs.get("input_ids")
-                    if (
-                        input_ids is None
-                        or getattr(input_ids, "ndim", None) != 2
-                        or input_ids.shape[0] != 1
-                    ):
-                        raise RuntimeError("vision-text input_ids are invalid")
-                    if (
-                        input_ids.shape[1] < 1
-                        or input_ids.shape[1] > settings.context_length
-                    ):
-                        raise ValueError(
-                            "vision-text input exceeds the authenticated context length"
-                        )
-                    deadline = time.monotonic() + settings.timeout_seconds
+        with _deterministic_inference(torch, device, settings):
+            for record in batch.records:
+                prompt, image_part, input_sha256 = _record_material(record)
+                image = self._load_image(image_part)
+                model_inputs = processor.encode(
+                    prompt, image, device=device, settings=settings
+                )
+                input_ids = model_inputs["input_ids"]
+                deadline = time.monotonic() + settings.timeout_seconds
 
-                    generated = generate(
-                        **model_inputs,
-                        do_sample=False,
-                        max_new_tokens=settings.max_output_tokens,
-                        stopping_criteria=stopping_list(
-                            [_deadline_criterion(stopping_base, deadline=deadline)]
-                        ),
-                        use_cache=False,
+                generated = generate(
+                    **model_inputs,
+                    do_sample=False,
+                    max_new_tokens=settings.max_output_tokens,
+                    stopping_criteria=stopping_list(
+                        [_deadline_criterion(stopping_base, deadline=deadline)]
+                    ),
+                    use_cache=False,
+                )
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("vision-text generation timed out")
+                output_text = processor.decode(
+                    generated, input_ids=input_ids, torch=torch
+                )
+                records.append(
+                    RuntimeScoringRecord(
+                        record_id=record.record_id,
+                        input_sha256=input_sha256,
+                        status="ok",
+                        output_text=output_text,
+                        output_sha256=_sha256(output_text.encode("utf-8")),
                     )
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError("vision-text generation timed out")
-                    sequences = getattr(generated, "sequences", generated)
-                    if getattr(sequences, "ndim", None) != 2 or sequences.shape[0] != 1:
-                        raise RuntimeError(
-                            "vision-text generation returned invalid IDs"
-                        )
-                    prompt_length = int(input_ids.shape[1])
-                    if sequences.shape[1] >= prompt_length and bool(
-                        torch.equal(sequences[:, :prompt_length], input_ids)
-                    ):
-                        sequences = sequences[:, prompt_length:]
-                    decoded = decoder(
-                        sequences,
-                        skip_special_tokens=True,
-                        clean_up_tokenization_spaces=False,
-                    )
-                    if not isinstance(decoded, list) or len(decoded) != 1:
-                        raise RuntimeError(
-                            "vision-text decoder returned invalid output"
-                        )
-                    output_text = exact_match_output_text(decoded[0])
-                    records.append(
-                        RuntimeScoringRecord(
-                            record_id=record.record_id,
-                            input_sha256=input_sha256,
-                            status="ok",
-                            output_text=output_text,
-                            output_sha256=_sha256(output_text.encode("utf-8")),
-                        )
-                    )
-        finally:
-            torch.use_deterministic_algorithms(
-                deterministic_enabled,
-                warn_only=deterministic_warn_only,
-            )
+                )
         frozen = tuple(records)
         return ScoringObservation(
             provider_name="hf_vision_text",

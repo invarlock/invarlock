@@ -2,19 +2,35 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import os
-import re
-import stat
 from collections.abc import Iterator, Mapping
 from contextlib import closing, contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, overload
+from typing import TYPE_CHECKING, Any, cast, overload
 
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
+from invarlock._evaluation_files import (
+    _output_parent,
+    _OutputParentAnchor,
+    _read_request_file,
+    _revalidate_output_parent,
+    _root_relative_parts,
+    _validate_output_destination,
+)
+from invarlock._evaluation_normalization import (
+    _comparison_id,
+    _normalized_request,
+    _stable_locator,
+)
+from invarlock._evaluation_normalization import _normalized_side as _normalized_side
+from invarlock._evaluation_results import (
+    EvaluationPreflightError,
+    EvaluationPreflightResult,
+    EvaluationTransactionError,
+    EvaluationTransactionResult,
+)
 from invarlock.captured_evaluation import (
     CapturedEvaluationError,
     CapturedEvaluationPreflightResult,
@@ -43,7 +59,6 @@ from invarlock.core.runtime_provider import (
 )
 from invarlock.core.schedule_preparation import (
     LocalDatasetRequest,
-    local_dataset_preparation_payload,
     prepare_local_evaluation_schedule_bytes,
 )
 from invarlock.core.scorer_extension import (
@@ -106,80 +121,6 @@ if TYPE_CHECKING:
     from invarlock.judge_measurements.workflow import JudgeWorkflowResult
 
 _MAX_POLICY_BYTES = 4 * 1024 * 1024
-_MAX_REQUEST_INPUT_BYTES = 64 * 1024 * 1024
-_WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
-_DIRECTORY_FLAGS = (
-    os.O_RDONLY
-    | getattr(os, "O_CLOEXEC", 0)
-    | getattr(os, "O_DIRECTORY", 0)
-    | getattr(os, "O_NOFOLLOW", 0)
-)
-_FILE_FLAGS = (
-    os.O_RDONLY
-    | getattr(os, "O_CLOEXEC", 0)
-    | getattr(os, "O_NOFOLLOW", 0)
-    | getattr(os, "O_NONBLOCK", 0)
-)
-
-
-class EvaluationTransactionError(ValueError):
-    """Raised when a request cannot produce authenticated evidence."""
-
-    captured = False
-
-    def __init__(self, message: str, *, exit_code: int = 2) -> None:
-        super().__init__(message)
-        self.exit_code = exit_code
-
-    def as_json(self) -> str:
-        return json.dumps(
-            {
-                "format_version": "invarlock/evaluation-result-v2"
-                if self.captured
-                else "invarlock/evaluation-result-v1",
-                **({"kind": "captured"} if self.captured else {}),
-                "ok": False,
-                "errors": [str(self)[:1024] if self.captured else str(self)],
-            },
-            allow_nan=False,
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=True,
-        )
-
-
-class EvaluationPreflightError(ValueError):
-    """Raised when execution-free evaluation qualification fails."""
-
-    exit_code = 2
-    captured = False
-    unsigned = False
-
-    def as_json(self) -> str:
-        return json.dumps(
-            {
-                "format_version": "invarlock/evaluation-preflight-v3"
-                if self.captured
-                else "invarlock/evaluation-preflight-v2",
-                **(
-                    {
-                        "kind": "captured",
-                        "execution_mode": "captured",
-                        "requested_authentication": "unsigned_local"
-                        if self.unsigned
-                        else "signed",
-                    }
-                    if self.captured
-                    else {}
-                ),
-                "ok": False,
-                "errors": [str(self)[:1024] if self.captured else str(self)],
-            },
-            allow_nan=False,
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=True,
-        )
 
 
 def _require_closed_runtime_switches() -> None:
@@ -195,90 +136,6 @@ def _require_closed_runtime_switches() -> None:
     if enabled:
         raise EvaluationTransactionError(
             "strict evaluation requires disabled runtime opt-ins: " + ", ".join(enabled)
-        )
-
-
-@dataclass(frozen=True)
-class EvaluationTransactionResult:
-    """Successful publication of one immutable evidence pack."""
-
-    evidence_path: Path
-    comparison_id: str
-    pack_manifest_digest: str
-    policy_verdict: str | None = field(default=None, compare=False)
-
-    def __post_init__(self) -> None:
-        object.__setattr__(
-            self,
-            "pack_manifest_digest",
-            normalize_digest(
-                self.pack_manifest_digest,
-                label="published evidence manifest digest",
-            ),
-        )
-
-    def as_json(self) -> str:
-        return json.dumps(
-            {
-                "format_version": "invarlock/evaluation-result-v1",
-                "ok": True,
-                "comparison_id": self.comparison_id,
-                "evidence": str(self.evidence_path),
-                "pack_manifest_digest": self.pack_manifest_digest,
-            },
-            allow_nan=False,
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=True,
-        )
-
-
-@dataclass(frozen=True)
-class EvaluationPreflightResult:
-    """Successful execution-free qualification of one evaluation request."""
-
-    execution_mode: str
-    output: str
-    schedule_digest: str
-    policy_digest: str
-    artifact_digests: dict[str, str]
-    evidence_signer_fingerprint: str
-    request_digest: str
-    record_count: int
-    providers: dict[str, str]
-    checks: tuple[str, ...]
-    runtime_image_digests: dict[str, str] | None = None
-    sample_qualification: dict[str, object] | None = None
-    format_version: str = "invarlock/evaluation-preflight-v2"
-    judge: dict[str, Any] | None = None
-
-    def as_json(self) -> str:
-        payload: dict[str, object] = {
-            "format_version": self.format_version,
-            "ok": True,
-            "execution_mode": self.execution_mode,
-            "output": self.output,
-            "schedule_digest": self.schedule_digest,
-            "policy_digest": self.policy_digest,
-            "artifact_digests": self.artifact_digests,
-            "evidence_signer_fingerprint": self.evidence_signer_fingerprint,
-            "request_digest": self.request_digest,
-            "record_count": self.record_count,
-            "providers": self.providers,
-            "checks": list(self.checks),
-        }
-        if self.runtime_image_digests is not None:
-            payload["runtime_image_digests"] = self.runtime_image_digests
-        if self.sample_qualification is not None:
-            payload["sample_qualification"] = self.sample_qualification
-        if self.judge is not None:
-            payload["judge"] = self.judge
-        return json.dumps(
-            payload,
-            allow_nan=False,
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=True,
         )
 
 
@@ -304,125 +161,13 @@ class _PreparedEvaluation:
     observations: tuple[EvidenceObservation, ...]
 
 
-@dataclass
-class _OutputParentAnchor:
-    descriptor: int
-    device: int
-    inode: int
-    destination_name: str
-
-    def close(self) -> None:
-        os.close(self.descriptor)
-
-
-def _root_relative_parts(root: Path, path: Path, *, label: str) -> tuple[str, ...]:
-    try:
-        relative = path.relative_to(root)
-    except ValueError as exc:
-        raise EvaluationTransactionError(f"{label} escapes the request root") from exc
-    if not relative.parts or any(part in {"", ".", ".."} for part in relative.parts):
-        raise EvaluationTransactionError(f"{label} is not a safe request reference")
-    return relative.parts
-
-
-def _read_request_file(
-    root: Path,
-    path: Path,
-    *,
-    label: str,
-    max_bytes: int = _MAX_REQUEST_INPUT_BYTES,
-) -> bytes:
-    """Repeat root-confined no-follow traversal at the exact read boundary."""
-
-    parts = _root_relative_parts(root, path, label=label)
-    root_fd = os.open(root, _DIRECTORY_FLAGS)
-    current_fd = root_fd
-    try:
-        for index, component in enumerate(parts):
-            final = index == len(parts) - 1
-            try:
-                child_fd = os.open(
-                    component,
-                    _FILE_FLAGS if final else _DIRECTORY_FLAGS,
-                    dir_fd=current_fd,
-                )
-            except OSError as exc:
-                raise EvaluationTransactionError(
-                    f"{label} could not be opened without following links"
-                ) from exc
-            previous_descriptor = current_fd
-            current_fd = child_fd
-            if previous_descriptor != root_fd:
-                os.close(previous_descriptor)
-        opened = os.fstat(current_fd)
-        if not stat.S_ISREG(opened.st_mode):
-            raise EvaluationTransactionError(f"{label} must be a regular file")
-        if opened.st_size > max_bytes:
-            raise EvaluationTransactionError(
-                f"{label} exceeds the {max_bytes}-byte size limit"
-            )
-        chunks: list[bytes] = []
-        remaining = max_bytes + 1
-        while remaining > 0:
-            chunk = os.read(current_fd, min(1024 * 1024, remaining))
-            if not chunk:
-                break
-            chunks.append(chunk)
-            remaining -= len(chunk)
-        payload = b"".join(chunks)
-        if len(payload) > max_bytes:
-            raise EvaluationTransactionError(
-                f"{label} exceeds the {max_bytes}-byte size limit"
-            )
-        after = os.fstat(current_fd)
-        identity = lambda value: (  # noqa: E731 - compact immutable stat projection
-            value.st_dev,
-            value.st_ino,
-            value.st_size,
-            value.st_mtime_ns,
-            value.st_ctime_ns,
-        )
-        if identity(opened) != identity(after):
-            raise EvaluationTransactionError(f"{label} changed while being read")
-        return payload
-    finally:
-        try:
-            if current_fd != root_fd:
-                os.close(current_fd)
-        finally:
-            os.close(root_fd)
-
-
 def _prepare_output_parent(root: Path, destination: Path) -> _OutputParentAnchor:
     """Return a checked parent anchor for a still-absent destination."""
 
     parts = _root_relative_parts(root, destination, label="output.evidence")
-    root_fd = os.open(root, _DIRECTORY_FLAGS)
-    current_fd = root_fd
     anchor_fd: int | None = None
     try:
-        try:
-            for component in parts[:-1]:
-                try:
-                    child_fd = os.open(component, _DIRECTORY_FLAGS, dir_fd=current_fd)
-                except FileNotFoundError:
-                    try:
-                        os.mkdir(component, mode=0o755, dir_fd=current_fd)
-                        child_fd = os.open(
-                            component, _DIRECTORY_FLAGS, dir_fd=current_fd
-                        )
-                    except OSError as exc:
-                        raise EvaluationTransactionError(
-                            "output.evidence parent could not be created safely"
-                        ) from exc
-                except OSError as exc:
-                    raise EvaluationTransactionError(
-                        "output.evidence parent traverses an unsafe component"
-                    ) from exc
-                previous_descriptor = current_fd
-                current_fd = child_fd
-                if previous_descriptor != root_fd:
-                    os.close(previous_descriptor)
+        with _output_parent(root, parts[:-1]) as current_fd:
             try:
                 os.stat(parts[-1], dir_fd=current_fd, follow_symlinks=False)
             except FileNotFoundError:
@@ -436,73 +181,12 @@ def _prepare_output_parent(root: Path, destination: Path) -> _OutputParentAnchor
                 )
             else:
                 raise EvaluationTransactionError("output.evidence already exists")
-        finally:
-            try:
-                if current_fd != root_fd:
-                    os.close(current_fd)
-            finally:
-                os.close(root_fd)
         _revalidate_output_parent(anchor, destination, published=False)
     except BaseException:
         if anchor_fd is not None:
             os.close(anchor_fd)
         raise
     return anchor
-
-
-def _revalidate_output_parent(
-    anchor: _OutputParentAnchor,
-    destination: Path,
-    *,
-    published: bool,
-) -> None:
-    """Fail closed if publication changed or escaped the anchored parent."""
-
-    try:
-        pathname_fd = os.open(destination.parent, _DIRECTORY_FLAGS)
-    except OSError as exc:
-        raise EvaluationTransactionError(
-            "output.evidence parent changed during publication"
-        ) from exc
-    try:
-        pathname_stat = os.fstat(pathname_fd)
-    finally:
-        os.close(pathname_fd)
-    if (pathname_stat.st_dev, pathname_stat.st_ino) != (anchor.device, anchor.inode):
-        raise EvaluationTransactionError(
-            "output.evidence parent changed during publication"
-        )
-    try:
-        entry_stat = os.stat(
-            anchor.destination_name,
-            dir_fd=anchor.descriptor,
-            follow_symlinks=False,
-        )
-    except FileNotFoundError:
-        if published:
-            raise EvaluationTransactionError(
-                "evidence was not published beneath the anchored output parent"
-            ) from None
-        return
-    if not published:
-        raise EvaluationTransactionError("output.evidence already exists")
-    if not stat.S_ISDIR(entry_stat.st_mode):
-        raise EvaluationTransactionError(
-            "published evidence is not a directory beneath the anchored parent"
-        )
-    try:
-        pathname_entry = destination.lstat()
-    except OSError as exc:
-        raise EvaluationTransactionError(
-            "published evidence path changed during publication"
-        ) from exc
-    if (pathname_entry.st_dev, pathname_entry.st_ino) != (
-        entry_stat.st_dev,
-        entry_stat.st_ino,
-    ):
-        raise EvaluationTransactionError(
-            "published evidence escaped the anchored output parent"
-        )
 
 
 @contextmanager
@@ -517,18 +201,6 @@ def _publishing_output(request: EvaluationRequest) -> Iterator[None]:
 
 def _parse_object(payload: bytes, *, label: str) -> dict[str, Any]:
     return _parse_object_bytes(payload, EvaluationTransactionError, label=label)
-
-
-def _stable_locator(value: str | None, *, label: str) -> str:
-    locator = value.strip() if isinstance(value, str) else ""
-    if (
-        not locator
-        or locator.startswith(("/", "~", "\\"))
-        or _WINDOWS_DRIVE_RE.match(locator) is not None
-        or locator.lower().startswith("file://")
-    ):
-        raise EvaluationTransactionError(f"{label} must be a stable non-file locator")
-    return locator
 
 
 def _side_evidence(
@@ -784,95 +456,6 @@ def _check_worker_digests(
             )
 
 
-def _normalized_side(side: ComparisonSideRequest) -> dict[str, object]:
-    return {
-        "artifact": {
-            "model_id": side.artifact.model_id,
-            "locator": _stable_locator(
-                side.artifact.locator,
-                label=f"{side.artifact.model_id} artifact locator",
-            ),
-        },
-        "runtime": {
-            "provider": side.runtime.provider,
-            "settings": dict(side.runtime.settings),
-        },
-    }
-
-
-def _normalized_request(
-    request: EvaluationRequest,
-    schedule: RuntimeBehavioralSchedule,
-    observations: tuple[EvidenceObservation, ...],
-) -> dict[str, object]:
-    def imported(side: str) -> dict[str, str]:
-        return {
-            "identity": EVIDENCE_PATHS[f"{side}_provider_identity"],
-            "receipt": EVIDENCE_PATHS[f"{side}_provider_receipt"],
-            "observation": EVIDENCE_PATHS[f"{side}_scoring_observation"],
-            "run_report": EVIDENCE_PATHS[f"{side}_run_report"],
-            "runtime_manifest": EVIDENCE_PATHS[f"{side}_runtime_manifest"],
-            "runtime_config": EVIDENCE_PATHS[f"{side}_runtime_config"],
-        }
-
-    execution: dict[str, object]
-    dataset: object
-    if request.execution.mode == "run":
-        execution = {"mode": "run"}
-        source = request.comparison.dataset
-        assert isinstance(source, LocalDatasetRequest)
-        dataset = local_dataset_preparation_payload(source, schedule)
-    else:
-        execution = {
-            "mode": "import",
-            "records": "records/paired-records.json",
-            "schedule": EVIDENCE_PATHS["schedule"],
-            "baseline": imported("baseline"),
-            "subject": imported("subject"),
-        }
-        dataset = EVIDENCE_PATHS["schedule"]
-    comparison: dict[str, object] = {
-        "baseline": _normalized_side(request.comparison.baseline),
-        "subject": _normalized_side(request.comparison.subject),
-        "dataset": dataset,
-        "policy": "inputs/policy.json",
-        "task": request.comparison.task,
-    }
-    normalized: dict[str, object] = {
-        "format_version": request.format_version,
-        "comparison": comparison,
-        "execution": execution,
-        "output": {"evidence": "evidence"},
-    }
-    if request.comparison.scorer_extension is None:
-        comparison["metric"] = request.comparison.metric
-    else:
-        comparison["scorer_extension"] = scorer_binding_payload(
-            request.comparison.scorer_extension
-        )
-    if observations:
-        normalized["observations"] = [
-            {
-                "id": observation.observation_id,
-                "kind": observation.kind,
-                "scope": observation.scope,
-                "payload_digest": sha256_digest(observation.payload),
-            }
-            for observation in observations
-        ]
-    if request.comparison.judge is not None:
-        comparison["judge"] = {
-            "workspace": "judge-workspace",
-            "signer_identity": request.comparison.judge.signer_identity,
-            **(
-                {"model": _normalized_side(request.comparison.judge.model)}
-                if request.comparison.judge.model is not None
-                else {}
-            ),
-        }
-    return normalized
-
-
 def _load_request_observations(
     request: EvaluationRequest,
 ) -> tuple[EvidenceObservation, ...]:
@@ -897,33 +480,6 @@ def _load_request_observations(
             key=lambda observation: observation.observation_id,
         )
     )
-
-
-def _comparison_id(
-    normalized_request: dict[str, object],
-    *,
-    baseline_identity: bytes,
-    subject_identity: bytes,
-    schedule_payload: bytes,
-    policy_payload: bytes,
-    baseline_runtime_digest: str,
-    subject_runtime_digest: str,
-    paired_records: dict[str, object],
-) -> str:
-    digest = hashlib.sha256()
-    for payload in (
-        canonical_json_bytes(normalized_request),
-        baseline_identity,
-        subject_identity,
-        schedule_payload,
-        policy_payload,
-        baseline_runtime_digest.encode("ascii"),
-        subject_runtime_digest.encode("ascii"),
-        canonical_json_bytes(paired_records),
-    ):
-        digest.update(len(payload).to_bytes(8, "big"))
-        digest.update(payload)
-    return f"comparison-{digest.hexdigest()[:32]}"
 
 
 def _publish_comparison(
@@ -1093,33 +649,6 @@ def _prepare_policy(
         sample_requirements=sample_requirements,
         judge=judge,
     )
-
-
-def _validate_output_destination(request: EvaluationRequest) -> None:
-    """Check that publication can begin without creating any output component."""
-
-    destination = request.output.evidence
-    if os.path.lexists(destination):
-        raise EvaluationTransactionError("output.evidence already exists")
-    candidate = destination.parent
-    while not candidate.exists():
-        if candidate == request.root or candidate.parent == candidate:
-            break
-        candidate = candidate.parent
-    if candidate.is_symlink() or not candidate.is_dir():
-        raise EvaluationTransactionError(
-            "output.evidence parent is not a real directory"
-        )
-    try:
-        candidate.relative_to(request.root)
-    except ValueError as exc:
-        raise EvaluationTransactionError(
-            "output.evidence parent escapes the request root"
-        ) from exc
-    if not os.access(candidate, os.W_OK | os.X_OK):
-        raise EvaluationTransactionError(
-            "output.evidence parent is not writable by the caller"
-        )
 
 
 def _prepare_schedule(
@@ -1407,6 +936,50 @@ def _sample_qualification(prepared: _PreparedEvaluation) -> dict[str, object] | 
     }
 
 
+def _preflight_checks(
+    prepared: _PreparedEvaluation, scorer_registry: ScorerExtensionRegistry | None
+) -> list[str]:
+    """Validate optional scorer inputs and record checks common to run and import."""
+    request = prepared.request
+    checks = [
+        "request",
+        "artifacts",
+        "dataset_schedule",
+        "policy",
+        "provider_capabilities",
+        "signing_key",
+        "output_destination",
+    ]
+    scorer_binding = request.comparison.scorer_extension
+    if scorer_binding is not None:
+        assert scorer_registry is not None
+        input_kinds = tuple(
+            sorted(
+                {
+                    part.kind
+                    for scheduled in prepared.schedule.records
+                    for part in scheduled.input_parts
+                }
+                or {"text"}
+            )
+        )
+        try:
+            scorer_registry.validate_binding(
+                scorer_binding,
+                task=prepared.schedule.task,
+                input_kinds=input_kinds,
+                output_kind=SCORER_REPLAY_OUTPUT_KIND,
+            )
+        except ScorerExtensionError as exc:
+            raise EvaluationTransactionError(str(exc)) from exc
+        checks.append("scorer_binding")
+    if prepared.policy.sample_requirements:
+        checks.append("sample_record_count")
+    if prepared.policy.judge is not None:
+        checks.append("judge_measurements")
+    return checks
+
+
 @overload
 def preflight_evaluation_request(
     request_path: EvaluationRequest,
@@ -1495,42 +1068,7 @@ def preflight_evaluation_request(
             registry=registry,
         )
         request = prepared.request
-        checks = [
-            "request",
-            "artifacts",
-            "dataset_schedule",
-            "policy",
-            "provider_capabilities",
-            "signing_key",
-            "output_destination",
-        ]
-        scorer_binding = request.comparison.scorer_extension
-        if scorer_binding is not None:
-            assert scorer_registry is not None
-            input_kinds = tuple(
-                sorted(
-                    {
-                        part.kind
-                        for scheduled in prepared.schedule.records
-                        for part in scheduled.input_parts
-                    }
-                    or {"text"}
-                )
-            )
-            try:
-                scorer_registry.validate_binding(
-                    scorer_binding,
-                    task=prepared.schedule.task,
-                    input_kinds=input_kinds,
-                    output_kind=SCORER_REPLAY_OUTPUT_KIND,
-                )
-            except ScorerExtensionError as exc:
-                raise EvaluationTransactionError(str(exc)) from exc
-            checks.append("scorer_binding")
-        if prepared.policy.sample_requirements:
-            checks.append("sample_record_count")
-        if prepared.policy.judge is not None:
-            checks.append("judge_measurements")
+        checks = _preflight_checks(prepared, scorer_registry)
         normalized_runtime_digests: dict[str, str] | None = None
         artifact_digests = prepared.artifact_digests
         if request.execution.mode == "run":
@@ -1601,6 +1139,50 @@ def preflight_evaluation_request(
         if isinstance(exc, JudgeWorkflowError):
             raise
         raise EvaluationPreflightError(str(exc)) from exc
+
+
+def _run_resolver(
+    executor: RuntimeComparisonExecutor | None,
+    resolver: RuntimeResourceResolver | None,
+    image_digests: Mapping[str, str] | None,
+) -> RuntimeResourceResolver | None:
+    """Use the executor's resolver for preflight or share direct caller resources."""
+    if executor is not None:
+        if resolver is not None:
+            raise EvaluationTransactionError(
+                "runtime executor and direct resource resolver are mutually exclusive"
+            )
+        if callable(getattr(executor, "resolve", None)):
+            resolver = cast(RuntimeResourceResolver, executor)
+    elif resolver is None:
+        resolver = caller_runtime_resources_from_environment()
+    if image_digests is None:
+        raise EvaluationTransactionError(
+            "run evaluation requires both preflight runtime image digests"
+        )
+    return resolver
+
+
+def _run_comparison(
+    prepared: _PreparedEvaluation,
+    executor: RuntimeComparisonExecutor | None,
+    resolver: RuntimeResourceResolver | None,
+) -> EvaluationRunResult:
+    if executor is not None:
+        return executor.execute(
+            prepared.request,
+            registry=prepared.registry,
+            schedule_bytes=prepared.canonical_schedule,
+            policy_digest=prepared.policy.digest,
+        )
+    assert resolver is not None
+    return execute_runtime_comparison(
+        prepared.request,
+        registry=prepared.registry,
+        resource_resolver=resolver,
+        schedule_bytes=prepared.canonical_schedule,
+        policy_digest=prepared.policy.digest,
+    )
 
 
 @overload
@@ -1699,30 +1281,16 @@ def evaluate_request_file(
             registry=registry,
         )
         request = prepared.request
-        execution_resolver = resource_resolver
-        preflight_resolver = resource_resolver
         if request.execution.mode == "run":
-            if runtime_executor is not None and resource_resolver is not None:
-                raise EvaluationTransactionError(
-                    "runtime executor and direct resource resolver are mutually exclusive"
-                )
-            if runtime_executor is not None and callable(
-                getattr(runtime_executor, "resolve", None)
-            ):
-                preflight_resolver = runtime_executor  # type: ignore[assignment]
-            if runtime_executor is None and execution_resolver is None:
-                execution_resolver = caller_runtime_resources_from_environment()
-                preflight_resolver = execution_resolver
-            if runtime_image_digests is None:
-                raise EvaluationTransactionError(
-                    "run evaluation requires both preflight runtime image digests"
-                )
+            resource_resolver = _run_resolver(
+                runtime_executor, resource_resolver, runtime_image_digests
+            )
         preflight_result = preflight_evaluation_request(
             request,
             signing_key_path=signing_key_path,
             scorer_registry=scorer_registry,
             runtime_image_digests=runtime_image_digests,
-            resource_resolver=preflight_resolver,
+            resource_resolver=resource_resolver,
             registry=prepared.registry,
         )
         # Probe before execution. Publication must acquire and check a fresh anchor.
@@ -1734,22 +1302,9 @@ def evaluate_request_file(
         def capture() -> tuple[_ValidatedSide, _ValidatedSide, dict[str, object]]:
             executed = None
             if request.execution.mode == "run":
-                if runtime_executor is not None:
-                    executed = runtime_executor.execute(
-                        request,
-                        registry=prepared.registry,
-                        schedule_bytes=prepared.canonical_schedule,
-                        policy_digest=prepared.policy.digest,
-                    )
-                else:
-                    assert execution_resolver is not None
-                    executed = execute_runtime_comparison(
-                        request,
-                        registry=prepared.registry,
-                        resource_resolver=execution_resolver,
-                        schedule_bytes=prepared.canonical_schedule,
-                        policy_digest=prepared.policy.digest,
-                    )
+                executed = _run_comparison(
+                    prepared, runtime_executor, resource_resolver
+                )
             baseline, subject = _validated_sides(prepared, executed)
             if executed is not None:
                 _check_worker_digests(executed, preflight_result, baseline, subject)
