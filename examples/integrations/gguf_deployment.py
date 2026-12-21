@@ -46,13 +46,14 @@ from examples.integrations.gguf_llama_cpp import (
     _sha256_file,
     _stage_backend,
 )
+from examples.integrations.integration_workspace import (
+    load_external_trust_material as _load_external_trust_material,
+)
 from examples.integrations.run import ExamplePaths, _paths, _write_private_key
 from examples.integrations.trust_material import (
     add_ephemeral_trust_option,
     add_external_trust_options,
-    load_external_key,
     uses_external_trust,
-    validate_new_trust_root,
     validate_trust_options,
 )
 from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
@@ -94,41 +95,6 @@ class ConversionResult:
     intermediate_byte_length: int
     subject_sha256: str
     subject_byte_length: int
-
-
-def _load_external_trust_material(
-    *,
-    evidence_signing_key: Path,
-    verifier_signing_key: Path,
-    trust_root: Path,
-    transaction_root: Path,
-) -> tuple[Path, Path, bytes, str, bytes, str]:
-    """Authenticate all caller-owned trust inputs without creating new state."""
-
-    validated_trust_root = validate_new_trust_root(
-        trust_root,
-        transaction_root=transaction_root,
-    )
-    evidence_key_path, evidence_key_bytes, evidence_signer = load_external_key(
-        evidence_signing_key,
-        transaction_root=transaction_root,
-        label="evidence signing key",
-    )
-    _verifier_key_path, verifier_key_bytes, verifier = load_external_key(
-        verifier_signing_key,
-        transaction_root=transaction_root,
-        label="verifier signing key",
-    )
-    if evidence_signer == verifier:
-        raise ValueError("evidence and verifier signing keys must be distinct")
-    return (
-        validated_trust_root,
-        evidence_key_path,
-        evidence_key_bytes,
-        evidence_signer,
-        verifier_key_bytes,
-        verifier,
-    )
 
 
 def _conversion_command(

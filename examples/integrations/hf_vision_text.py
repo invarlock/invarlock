@@ -22,13 +22,14 @@ from huggingface_hub import snapshot_download
 
 try:
     from examples.integrations.bounded_command import run_bounded_command
+    from examples.integrations.integration_workspace import (
+        create_workspace,
+        load_external_trust_material,
+    )
     from examples.integrations.trust_material import (
         add_ephemeral_trust_option,
         add_external_trust_options,
         create_trust_material,
-        load_external_key,
-        uses_external_trust,
-        validate_new_trust_root,
         validate_trust_options,
     )
 except ModuleNotFoundError as exc:
@@ -36,13 +37,11 @@ except ModuleNotFoundError as exc:
         raise
     # The launcher runs this file with the integration helpers beside it.
     from bounded_command import run_bounded_command  # type: ignore[no-redef]
+    from integration_workspace import create_workspace, load_external_trust_material
     from trust_material import (  # type: ignore[no-redef]
         add_ephemeral_trust_option,
         add_external_trust_options,
         create_trust_material,
-        load_external_key,
-        uses_external_trust,
-        validate_new_trust_root,
         validate_trust_options,
     )
 from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
@@ -301,57 +300,29 @@ def prepare_workspace(
 ) -> tuple[VisionExamplePaths, dict[str, str]]:
     """Author the complete tutorial closure, optionally materializing models."""
 
-    external_trust = uses_external_trust(
-        evidence_signing_key,
-        verifier_signing_key,
-        trust_root,
+    workspace = create_workspace(
+        root,
+        evidence_signing_key=evidence_signing_key,
+        verifier_signing_key=verifier_signing_key,
+        trust_root=trust_root,
         ephemeral_trust_root=ephemeral_trust_root,
     )
-    root = Path(os.path.abspath(root.expanduser()))
-    if root.exists() or root.is_symlink():
-        raise FileExistsError(
-            f"workspace already exists: {root}; choose a new disposable path"
-        )
-    root.parent.mkdir(parents=True, exist_ok=True)
-    root.mkdir()
+    root = workspace.root
+    external_trust = workspace.trust_root is not None
     paths = _paths(
-        root,
-        evidence_key=(
-            Path(os.path.abspath(evidence_signing_key.expanduser()))
-            if external_trust
-            else None
-        ),
-        trust_root=(
-            Path(os.path.abspath(trust_root.expanduser())) if external_trust else None
-        ),
+        root, evidence_key=workspace.evidence_key, trust_root=workspace.trust_root
     )
     try:
         paths.content.mkdir(parents=True)
-        evidence_key_bytes: bytes | None = None
-        verifier_key_bytes: bytes | None = None
         if external_trust:
-            assert evidence_signing_key is not None
-            assert verifier_signing_key is not None
-            assert trust_root is not None
-            trust_root = validate_new_trust_root(trust_root, transaction_root=root)
-            evidence_key_path, evidence_key_bytes, evidence_signer = load_external_key(
-                evidence_signing_key,
+            caller = load_external_trust_material(
                 transaction_root=root,
-                label="evidence signing key",
+                evidence_signing_key=evidence_signing_key,
+                verifier_signing_key=verifier_signing_key,
+                trust_root=trust_root,
             )
-            _verifier_key_path, verifier_key_bytes, verifier_signer = load_external_key(
-                verifier_signing_key,
-                transaction_root=root,
-                label="verifier signing key",
-            )
-            if evidence_signer == verifier_signer:
-                raise ValueError("evidence and verifier signing keys must be distinct")
             paths = _paths(
-                root,
-                evidence_key=evidence_key_path,
-                trust_root=Path(os.path.abspath(trust_root.expanduser()))
-                if trust_root is not None
-                else None,
+                root, evidence_key=caller.evidence_key, trust_root=caller.trust_root
             )
         else:
             paths.evidence_key.parent.mkdir(parents=True)
@@ -466,7 +437,10 @@ def prepare_workspace(
             )
             for role, profile in MODEL_PROFILES.items()
         }
-        if not external_trust:
+        if external_trust:
+            evidence_signer = caller.evidence_signer
+            verifier_signer = caller.verifier_signer
+        else:
             evidence_signer = _write_private_key(paths.evidence_key)
             verifier_signer = _write_private_key(paths.verifier_key)
         image_digest = normalize_digest(
@@ -480,15 +454,15 @@ def prepare_workspace(
             "evidence_signer_fingerprint": evidence_signer,
         }
         if external_trust:
-            assert trust_root is not None
-            assert verifier_key_bytes is not None
+            assert caller.trust_root is not None
+            assert caller.verifier_key_bytes is not None
             material = create_trust_material(
                 transaction_root=root,
                 evidence_key=paths.evidence_key,
-                verifier_key_bytes=verifier_key_bytes,
+                verifier_key_bytes=caller.verifier_key_bytes,
                 evidence_fingerprint=evidence_signer,
                 verifier_fingerprint=verifier_signer,
-                trust_root=trust_root,
+                trust_root=caller.trust_root,
                 policy_bytes=policy_bytes,
                 verifier_identity="invarlock-example/hf-vision-text-verifier",
                 anchors=anchors,

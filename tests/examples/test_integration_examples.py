@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from examples.integrations import compact_model_profile, trust_material
+from examples.integrations import compact_model_profile, hf_vision_text, trust_material
 from examples.integrations import run as integration
 from tests._support_compact_model import install_tiny_compact_profile
 
@@ -153,6 +153,36 @@ def test_hf_preparation_uses_caller_owned_external_trust_material(
             ephemeral_trust_root=False,
         )
     assert not (tmp_path / "mismatched-trust-material").exists()
+
+
+def test_vision_preparation_cleans_up_when_external_trust_resolves_elsewhere(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "vision"
+    evidence = tmp_path / "evidence.pem"
+    verifier = tmp_path / "verifier.pem"
+    trust_material.write_ephemeral_key(evidence)
+    trust_material.write_ephemeral_key(verifier)
+    keys = (evidence.read_bytes(), verifier.read_bytes())
+    monkeypatch.setattr(
+        hf_vision_text,
+        "create_trust_material",
+        lambda **_kwargs: SimpleNamespace(trusted_inputs=tmp_path / "unexpected.json"),
+    )
+
+    with pytest.raises(ValueError, match="unexpected root"):
+        hf_vision_text.prepare_workspace(
+            root,
+            runtime_image_digest=ZERO_DIGEST,
+            materialize_models=False,
+            evidence_signing_key=evidence,
+            verifier_signing_key=verifier,
+            trust_root=tmp_path / "trust",
+            ephemeral_trust_root=False,
+        )
+
+    assert not root.exists()
+    assert (evidence.read_bytes(), verifier.read_bytes()) == keys
 
 
 def test_external_trust_material_rejects_intermediate_symlink_aliases(
@@ -768,6 +798,7 @@ def test_preparation_rejects_incoherent_trust_modes(tmp_path: Path) -> None:
             evidence_signing_key=key,
             **common,
         )
+    assert not (tmp_path / "partial-trust").exists()
     with pytest.raises(ValueError, match="cannot use ephemeral mode"):
         integration._prepare_workspace(
             tmp_path / "mixed-trust",
