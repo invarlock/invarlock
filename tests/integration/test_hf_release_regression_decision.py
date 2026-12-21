@@ -30,6 +30,7 @@ from invarlock.runtime_providers.hf_transformers import (
     HFTransformersProvider,
     hf_tokenizer_contract_sha256,
 )
+from tests._support_compact_model import build_tiny_tokenizer
 from tests._support_evidence_pack_signing import write_signing_key
 
 _IMAGE_DIGEST = "sha256:" + "6" * 64
@@ -37,32 +38,6 @@ _ACCEPTED_RATIO_MAX = 1.0
 _REJECTED_RATIO_MAX = 1.01
 _MINIMUM_PROVEN_REGRESSION_RATIO = 10.0
 _MAXIMUM_PROVEN_IMPROVEMENT_RATIO = 0.1
-
-
-def _tokenizer(checkpoint: Path, transformers: Any, tokenizers: Any) -> Any:
-    vocabulary = {
-        "<pad>": 0,
-        "<bos>": 1,
-        "<eos>": 2,
-        "<unk>": 3,
-        "alpha": 4,
-        "beta": 5,
-        "target": 6,
-        "other": 7,
-    }
-    backend = tokenizers.Tokenizer(
-        tokenizers.models.WordLevel(vocabulary, unk_token="<unk>")
-    )
-    backend.pre_tokenizer = tokenizers.pre_tokenizers.Whitespace()
-    tokenizer = transformers.PreTrainedTokenizerFast(
-        tokenizer_object=backend,
-        bos_token="<bos>",
-        eos_token="<eos>",
-        pad_token="<pad>",
-        unk_token="<unk>",
-    )
-    tokenizer.save_pretrained(checkpoint)
-    return tokenizer
 
 
 def _distinct_checkpoints(tmp_path: Path) -> tuple[dict[str, Path], str]:
@@ -112,7 +87,10 @@ def _distinct_checkpoints(tmp_path: Path) -> tuple[dict[str, Path], str]:
         checkpoint = tmp_path / "models" / role
         checkpoint.mkdir(parents=True)
         model.save_pretrained(checkpoint, safe_serialization=True)
-        tokenizer = _tokenizer(checkpoint, transformers, tokenizers)
+        tokenizer = build_tiny_tokenizer(
+            transformers=transformers, tokenizers=tokenizers
+        )
+        tokenizer.save_pretrained(checkpoint)
         observed_tokenizer_digest = hf_tokenizer_contract_sha256(tokenizer)
         if tokenizer_digest is None:
             tokenizer_digest = observed_tokenizer_digest

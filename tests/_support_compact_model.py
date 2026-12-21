@@ -3,9 +3,43 @@
 from __future__ import annotations
 
 from importlib import import_module
+from pathlib import Path
 from types import ModuleType
+from typing import Protocol
 
 import pytest
+
+
+class _CheckpointTokenizer(Protocol):
+    def save_pretrained(self, checkpoint: Path, /) -> object: ...
+
+
+def build_tiny_tokenizer(
+    *, transformers: ModuleType, tokenizers: ModuleType
+) -> _CheckpointTokenizer:
+    """Build a fresh word-level tokenizer for each offline checkpoint."""
+    vocabulary = {
+        "<pad>": 0,
+        "<bos>": 1,
+        "<eos>": 2,
+        "<unk>": 3,
+        "alpha": 4,
+        "beta": 5,
+        "target": 6,
+        "other": 7,
+    }
+    backend = tokenizers.Tokenizer(
+        tokenizers.models.WordLevel(vocabulary, unk_token="<unk>")
+    )
+    backend.pre_tokenizer = tokenizers.pre_tokenizers.Whitespace()
+    tokenizer: _CheckpointTokenizer = transformers.PreTrainedTokenizerFast(
+        tokenizer_object=backend,
+        bos_token="<bos>",
+        eos_token="<eos>",
+        pad_token="<pad>",
+        unk_token="<unk>",
+    )
+    return tokenizer
 
 
 def install_tiny_compact_profile(
@@ -18,26 +52,8 @@ def install_tiny_compact_profile(
     ) -> tuple[object, object]:
         tokenizers = import_module("tokenizers")
         torch.manual_seed(example._SEED)
-        vocabulary = {
-            "<pad>": 0,
-            "<bos>": 1,
-            "<eos>": 2,
-            "<unk>": 3,
-            "alpha": 4,
-            "beta": 5,
-            "target": 6,
-            "other": 7,
-        }
-        backend = tokenizers.Tokenizer(
-            tokenizers.models.WordLevel(vocabulary, unk_token="<unk>")
-        )
-        backend.pre_tokenizer = tokenizers.pre_tokenizers.Whitespace()
-        tokenizer = transformers.PreTrainedTokenizerFast(
-            tokenizer_object=backend,
-            bos_token="<bos>",
-            eos_token="<eos>",
-            pad_token="<pad>",
-            unk_token="<unk>",
+        tokenizer = build_tiny_tokenizer(
+            transformers=transformers, tokenizers=tokenizers
         )
         config = transformers.Qwen3Config(
             vocab_size=8,
