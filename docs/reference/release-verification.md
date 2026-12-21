@@ -166,11 +166,13 @@ tests check source and file identities, regenerated anchors, receipt and
 reported model. Preserve historical receipts, original fixture bytes and
 the recorded K2 qualification status.
 
-`make evaluator-parity-test` exercises 19 profiles, three scorers and two
-import routes for **114 installed comparisons**. Routine pull requests
-run four groups per interpreter on Python 3.12 and 3.13. Each group must
-account for every expected case. A skip, omission or duplicate fails the
-check. These groups omit campaign replay.
+`make evaluator-parity-test` runs **120 installed recipient checks**.
+The 19 profiles, three scorers and two import routes give 114 combinations.
+Six more checks supply Langfuse fixtures through both routes for each
+scorer and compare the captured files and origin manifest byte for byte.
+Routine pull requests run four groups of 30 cases on each of Python 3.12
+and 3.13. A skip, omission or duplicate fails the check. These groups omit
+campaign replay.
 
 The full release also checks the retained judge example and replays
 **184 signed campaign packs** through the installed recipient.

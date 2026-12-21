@@ -116,7 +116,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Schedule the two front-door cases, native judge and isolation
+          # Run the authenticated build, front-door, native judge and isolation
           # checks separately. Each test keeps its own working directory.
           INVARLOCK_RUN_CONTAINER_SMOKE=1 \
           INVARLOCK_CONTAINER_SMOKE_INSTALLED_WHEEL=1 \
@@ -128,7 +128,8 @@ jobs:
             --junitxml=artifacts/oci-isolation/results.xml \
             tests/integration/test_container_front_door_journey.py \
             tests/integration/test_container_native_judge_journey.py \
-            tests/integration/test_oci_isolation.py
+            tests/integration/test_oci_isolation.py \
+            tests/scripts/test_authenticated_runtime_build.py::test_real_container_engine_builds_from_the_authenticated_tar_context
 
       - name: Require complete engine journey outcomes
         if: ${{ always() }}
@@ -140,14 +141,17 @@ jobs:
 
           # Keep the required cases independent of what pytest ran on this engine.
           required = {
-              "test_container_front_door_journey": (
+              "tests.scripts.test_authenticated_runtime_build": (
+                  "test_real_container_engine_builds_from_the_authenticated_tar_context",
+              ),
+              "tests.integration.test_container_front_door_journey": (
                   "test_runtime_image_host_front_door_evaluate_verify_report_and_fail_closed[exact_match]",
                   "test_runtime_image_host_front_door_evaluate_verify_report_and_fail_closed[normalized_nll_per_utf8_byte]",
               ),
-              "test_container_native_judge_journey": (
+              "tests.integration.test_container_native_judge_journey": (
                   "test_native_judge_container_capture_evaluate_verify_report",
               ),
-              "test_oci_isolation": (
+              "tests.integration.test_oci_isolation": (
                   "test_python_native_and_subprocess_network_isolation_with_positive_control",
                   "test_readonly_inputs_and_signing_key_absence_with_positive_controls",
                   "test_cgroup_resource_limits_and_memory_enforcement",
@@ -162,7 +166,7 @@ jobs:
               ),
           }
           expected = Counter(
-              (f"tests.integration.{module}", name)
+              (module, name)
               for module, names in required.items() for name in names
           )
           observed = Counter()

@@ -26,6 +26,24 @@ def _assert_core_wheel_install(job: dict[str, Any]) -> None:
     assert "--no-deps --force-reinstall dist/*.whl" in install
 
 
+def test_tool_specific_checks_run_with_their_pinned_executables() -> None:
+    ci = _load(".github/workflows/ci.yml")
+    engines = ci["jobs"]["policy-engine-interop"]
+    probes = _step(engines, "Run policy-engine interoperability matrix")["run"]
+    assert 'PATH="$gopath/bin:$PATH"' in probes
+    assert "test_recipient_cannot_expand_native_contract_support" in probes
+    assert "test_pinned_opa_and_cue_conformance_when_available" in probes
+
+    supply_chain = _load(".github/workflows/supply-chain-pr.yml")
+    scan = supply_chain["jobs"]["scan"]
+    probes = _step(scan, "Exercise Gitleaks exclusions")["run"]
+    assert "test_supply_chain_scanner_probe_rejects_broad_path_exclusions" in probes
+    assert (
+        "test_gitleaks_still_detects_credentials_on_capture_annotation_path" in probes
+    )
+    assert "GITHUB_PATH" in _step(scan, "Install gitleaks")["run"]
+
+
 def test_coverage_starts_first_and_smoke_failure_preserves_other_checks() -> None:
     jobs = _load(".github/workflows/ci.yml")["jobs"]
     for name in (

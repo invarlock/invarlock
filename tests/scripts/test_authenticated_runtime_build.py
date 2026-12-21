@@ -36,6 +36,7 @@ def _repository(tmp_path: Path) -> tuple[Path, str]:
     repository.joinpath("runtime", "Dockerfile").write_text(
         "FROM scratch\nARG INVARLOCK_SOURCE_COMMIT\n"
         "ARG INVARLOCK_SOURCE_BUNDLE_SHA256\n"
+        "COPY source.txt /source.txt\n"
         'LABEL org.opencontainers.image.revision="${INVARLOCK_SOURCE_COMMIT}" \\\n'
         '  dev.invarlock.source-bundle-sha256="${INVARLOCK_SOURCE_BUNDLE_SHA256}"\n',
         encoding="utf-8",
@@ -127,6 +128,11 @@ if arguments[:2] == ["image", "inspect"]:
     print(json.dumps([payload]))
     raise SystemExit(0)
 if arguments and arguments[0] == "build":
+    if "FAKE_OBSERVED_DOCKERFILE" in os.environ:
+        selected = pathlib.Path(arguments[arguments.index("--file") + 1])
+        pathlib.Path(os.environ["FAKE_OBSERVED_DOCKERFILE"]).write_bytes(
+            selected.read_bytes()
+        )
     pathlib.Path(os.environ["FAKE_CONTEXT"]).write_bytes(sys.stdin.buffer.read())
     pathlib.Path(os.environ["FAKE_ARGUMENTS"]).write_text(
         json.dumps(arguments), encoding="utf-8"
@@ -251,6 +257,39 @@ def harness(tmp_path: Path) -> BuildHarness:
     return BuildHarness.create(tmp_path)
 
 
+def test_podman_reads_the_authenticated_dockerfile_even_with_a_local_copy(
+    harness: BuildHarness,
+) -> None:
+    command = harness.command()
+    command[command.index("--container-engine") + 1] = str(
+        _fake_engine(harness.root, "podman")
+    )
+    observed = harness.root / "observed"
+    working = harness.repository / "runtime/Dockerfile"
+    original = working.read_bytes()
+    working.write_bytes(b"FROM scratch\n")
+    statement = harness.root / "build-statement.json"
+    completed = subprocess.run(
+        [*command, "--statement", str(statement)],
+        cwd=harness.repository,
+        env=harness.environment(overrides={"FAKE_OBSERVED_DOCKERFILE": str(observed)}),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert observed.read_bytes() == original
+    assert working.read_bytes() == b"FROM scratch\n"
+    assert (harness.root / "context.tar").read_bytes() == harness.bundle.read_bytes()
+    arguments = json.loads((harness.root / "arguments.json").read_bytes())
+    selected = Path(arguments[arguments.index("--file") + 1])
+    assert selected.is_absolute() and not selected.exists()
+    assert json.loads(statement.read_bytes())["dockerfile"] == {
+        "path": "runtime/Dockerfile",
+        "sha256": "sha256:" + hashlib.sha256(original).hexdigest(),
+    }
+
+
 def test_build_consumes_the_authenticated_archive_not_the_dirty_checkout(
     harness: BuildHarness,
 ) -> None:
@@ -324,6 +363,12 @@ def test_authenticated_build_uses_only_the_selected_engine_options(
         .read_text()
         .splitlines()
     ]
+    # The build already provides a single reproducible source date. Podman
+    # refuses to combine this argument with a separate timestamp option.
+    assert arguments.count("SOURCE_DATE_EPOCH=1") == 1
+    assert not any(arg.startswith("--timestamp") for arg in arguments)
+    if engine == "docker":
+        assert arguments[arguments.index("--file") + 1] == "runtime/Dockerfile"
     assert arguments[: arguments.index("--iidfile")] == ["build", *options]
     assert arguments[arguments.index("--platform") + 1] == "linux/amd64"
     assert inspection == ["image", "inspect", "candidate:local"]

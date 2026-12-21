@@ -3,6 +3,7 @@
 import hashlib
 import json
 import sys
+from pathlib import Path
 from subprocess import CompletedProcess
 from types import SimpleNamespace
 
@@ -99,9 +100,7 @@ def test_trusted_key_name_must_be_a_digest(tmp_path, fingerprint):
         journey._selected_keys(tmp_path, {fingerprint: str(key)})
 
 
-def test_run_validates_selected_sources_before_external_execution(
-    tmp_path, monkeypatch
-):
+def _selection_args(tmp_path, monkeypatch, *, fingerprint, baseline):
     (tmp_path / "evidence").mkdir()
     (tmp_path / "baseline").mkdir()
     (tmp_path / "subject").mkdir()
@@ -115,9 +114,9 @@ def test_run_validates_selected_sources_before_external_execution(
             "technical_policy": "technical.json",
             "envelope": "envelope.json",
             "recipient_policy": "recipient.json",
-            "trusted_public_keys": {"../outside": "key.pem"},
+            "trusted_public_keys": {fingerprint: "key.pem"},
             "sides": {
-                "baseline": {"candidate": "baseline"},
+                "baseline": baseline,
                 "subject": {"candidate": "subject"},
             },
         },
@@ -127,54 +126,38 @@ def test_run_validates_selected_sources_before_external_execution(
         "check_kit",
         lambda *args: pytest.fail("external kit executed before input validation"),
     )
+    return SimpleNamespace(
+        output=tmp_path / "output",
+        request=request,
+        kit=tmp_path / "kit",
+        kit_sha256="0" * 64,
+    )
+
+
+def test_run_validates_selected_sources_before_external_execution(
+    tmp_path, monkeypatch
+):
+    args = _selection_args(
+        tmp_path,
+        monkeypatch,
+        fingerprint="../outside",
+        baseline={"candidate": "baseline"},
+    )
     with pytest.raises(ValueError, match="fingerprint"):
-        journey.run(
-            SimpleNamespace(
-                output=tmp_path / "output",
-                request=request,
-                kit=tmp_path / "kit",
-                kit_sha256="0" * 64,
-            )
-        )
+        journey.run(args)
 
 
 def test_run_rejects_unsafe_artifact_selector_before_external_execution(
     tmp_path, monkeypatch
 ):
-    (tmp_path / "evidence").mkdir()
-    (tmp_path / "baseline").mkdir()
-    (tmp_path / "subject").mkdir()
-    for name in ("technical.json", "envelope.json", "recipient.json", "key.pem"):
-        (tmp_path / name).write_text("{}")
-    request = tmp_path / "request.json"
-    journey.write_json(
-        request,
-        {
-            "evidence": "evidence",
-            "technical_policy": "technical.json",
-            "envelope": "envelope.json",
-            "recipient_policy": "recipient.json",
-            "trusted_public_keys": {"sha256:" + "a" * 64: "key.pem"},
-            "sides": {
-                "baseline": {"candidate": "baseline", "artifact_file": "../x.gguf"},
-                "subject": {"candidate": "subject"},
-            },
-        },
-    )
-    monkeypatch.setattr(
-        journey,
-        "check_kit",
-        lambda *args: pytest.fail("external kit executed before input validation"),
+    args = _selection_args(
+        tmp_path,
+        monkeypatch,
+        fingerprint="sha256:" + "a" * 64,
+        baseline={"candidate": "baseline", "artifact_file": "../x.gguf"},
     )
     with pytest.raises(ValueError, match="unsafe package path"):
-        journey.run(
-            SimpleNamespace(
-                output=tmp_path / "output",
-                request=request,
-                kit=tmp_path / "kit",
-                kit_sha256="0" * 64,
-            )
-        )
+        journey.run(args)
 
 
 def test_smoke_rejects_failed_acceptance_before_loading(tmp_path):
@@ -201,29 +184,38 @@ def test_command_records_failed_output(tmp_path):
     assert journey.read_json(tmp_path / "run.command.json")["exit_code"] == 7
 
 
-@pytest.mark.parametrize("engine", ["docker", "podman"])
-@pytest.mark.parametrize("bare_id", [False, True])
-def test_smoke_binds_exact_unpacked_file_and_backend(
-    tmp_path, monkeypatch, engine, bare_id
-):
-
-    model = tmp_path / "model"
-    model.mkdir()
-    artifact = model / "model.gguf"
-    artifact.write_bytes(b"GGUF synthetic fixture")
-    request = tmp_path / "recipient.json"
+def _write_smoke_request(
+    request: Path,
+    *,
+    filename: str = "model.gguf",
+    content: bytes = b"GGUF synthetic fixture",
+) -> Path:
+    """Bind the request to the original model bytes before any test mutation."""
+    artifact = request.parent / "model" / filename
+    artifact.parent.mkdir()
+    artifact.write_bytes(content)
     journey.write_json(
         request,
         {
             "sides": {
                 "subject": {
                     "candidate": "model",
-                    "artifact_file": "model.gguf",
+                    "artifact_file": filename,
                     "content_digest": journey.digest(artifact),
                 }
             }
         },
     )
+    return artifact
+
+
+@pytest.mark.parametrize("engine", ["docker", "podman"])
+@pytest.mark.parametrize("bare_id", [False, True])
+def test_smoke_binds_exact_unpacked_file_and_backend(
+    tmp_path, monkeypatch, engine, bare_id
+):
+    request = tmp_path / "recipient.json"
+    artifact = _write_smoke_request(request)
     calls = []
     image = "sha256:" + "a" * 64
 
@@ -264,7 +256,7 @@ def test_smoke_binds_exact_unpacked_file_and_backend(
         assert call[call.index("--cpus") + 1] == "4"
         assert call[call.index("--pids-limit") + 1] == "128"
         assert call[call.index("--mount") + 1] == (
-            f"type=bind,source={model},target=/model,readonly"
+            f"type=bind,source={artifact.parent},target=/model,readonly"
         )
         assert call[call.index("--entrypoint") + 2] == image
     artifact.write_bytes(b"changed file")
@@ -348,23 +340,8 @@ def test_smoke_rejects_unsupported_engine_before_execution(tmp_path, engine):
 def test_smoke_rejects_unbound_image_inspection(
     tmp_path, monkeypatch, engine, inspection
 ):
-    model = tmp_path / "model"
-    model.mkdir()
-    artifact = model / "model.gguf"
-    artifact.write_bytes(b"GGUF synthetic fixture")
     request = tmp_path / "recipient.json"
-    journey.write_json(
-        request,
-        {
-            "sides": {
-                "subject": {
-                    "candidate": "model",
-                    "artifact_file": "model.gguf",
-                    "content_digest": journey.digest(artifact),
-                }
-            }
-        },
-    )
+    _write_smoke_request(request)
     calls = []
 
     def command(argv, *args, **kwargs):
@@ -431,23 +408,8 @@ def test_cli_rejects_unsupported_engine(monkeypatch):
 
 @pytest.mark.parametrize("engine", ["docker", "podman"])
 def test_missing_engine_does_not_fall_back(tmp_path, monkeypatch, engine):
-    model = tmp_path / "model"
-    model.mkdir()
-    artifact = model / "model.gguf"
-    artifact.write_bytes(b"GGUF synthetic fixture")
     request = tmp_path / "recipient.json"
-    journey.write_json(
-        request,
-        {
-            "sides": {
-                "subject": {
-                    "candidate": "model",
-                    "artifact_file": "model.gguf",
-                    "content_digest": journey.digest(artifact),
-                }
-            }
-        },
-    )
+    _write_smoke_request(request)
     calls = []
 
     def unavailable(argv, *args, **kwargs):
@@ -472,8 +434,6 @@ def test_missing_engine_does_not_fall_back(tmp_path, monkeypatch, engine):
 @pytest.fixture
 def real_native_journey(tmp_path, modelkit_request):
     """A fake package CLI transports a genuinely signed native fixture."""
-    from pathlib import Path
-
     from examples.integrations import modelkit_handoff as handoff
 
     request_path = tmp_path / "source-recipient.json"
@@ -573,8 +533,6 @@ else:
 def test_run_transfers_native_evidence_and_checks_real_recipient(
     real_native_journey, monkeypatch, permit_smoke
 ):
-    from pathlib import Path
-
     args = real_native_journey
     args.smoke_on_policy_rejection = permit_smoke
     smoke_calls = []
@@ -642,22 +600,11 @@ def test_run_transfers_native_evidence_and_checks_real_recipient(
 
 @pytest.mark.parametrize("failure", ["unsupported", "empty_output", "mutated_model"])
 def test_smoke_rejects_unusable_or_mutated_model(tmp_path, monkeypatch, failure):
-    model = tmp_path / "model"
-    model.mkdir()
-    artifact = model / ("model.bin" if failure == "unsupported" else "model.gguf")
-    artifact.write_bytes(b"GGUF fixture")
     request = tmp_path / "request.json"
-    journey.write_json(
+    artifact = _write_smoke_request(
         request,
-        {
-            "sides": {
-                "subject": {
-                    "candidate": "model",
-                    "artifact_file": artifact.name,
-                    "content_digest": journey.digest(artifact),
-                }
-            }
-        },
+        filename="model.bin" if failure == "unsupported" else "model.gguf",
+        content=b"GGUF fixture",
     )
     image = "sha256:" + "a" * 64
 
@@ -692,8 +639,6 @@ def test_smoke_rejects_unusable_or_mutated_model(tmp_path, monkeypatch, failure)
 def test_run_rejects_unsafe_or_changed_source_before_pack(
     real_native_journey, monkeypatch, member
 ):
-    from pathlib import Path
-
     args = real_native_journey
     request = journey.read_json(args.request)
     side = request["sides"]["baseline"]
@@ -797,8 +742,6 @@ def test_run_refuses_false_green_external_results(
 def test_run_restores_delivered_bytes_when_negative_probe_fails(
     real_native_journey, monkeypatch, scenario
 ):
-    from pathlib import Path
-
     args = real_native_journey
     original_command = journey.run_bounded_command
 

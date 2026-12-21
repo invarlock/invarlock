@@ -259,9 +259,11 @@ result separately. Local `make verify-fast` includes behavioral tests. In
 A failed, cancelled or skipped prerequisite cannot satisfy its aggregate check.
 Coverage groups run disjoint tests and retain timings with the measurements.
 The minimum-Python suite filters out integration tests, while coverage runs the
-integration parity cases in their own group. Both interpreters also exercise
-all 114 installed recipient journeys in four groups each. Run
-`make evaluator-parity-test` to check the full grid and retained campaigns.
+integration parity cases in their own group. Each interpreter also runs
+120 installed recipient checks in four groups of 30. These cover 114
+profile, scorer and import route combinations plus six supplied Langfuse
+capture cases. Run `make evaluator-parity-test` to check all 120 cases and
+replay the retained campaigns.
 
 The installed wheel smoke check gives early feedback on signed comparisons,
 reports and rejection. The [workflow guide](.github/WORKFLOWS.md#feedback-time)

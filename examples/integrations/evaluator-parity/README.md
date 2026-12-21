@@ -13,7 +13,8 @@ qualifies the declared 114 scorer/import journeys separately from these contract
 replays.
 
 Every scorer runs with both direct native JSON (`evaluator-native-json`) and the
-optional InvarLock export envelope (`evaluator-json`): 114 installed journeys.
+optional InvarLock export envelope (`evaluator-json`). Across 19 profiles this
+gives 114 combinations.
 Direct JSON lets the evaluator write its result in its own environment and the
 recipient import it separately. The capture process does not need InvarLock or its
 dependencies installed. The recipient supplies the source name and version,
@@ -99,8 +100,12 @@ environment and checks that no Python evaluator SDKs are present. Installation
 may use the package index. The checks run offline, including the Promptfoo
 cases, which need neither Node.js nor a running Promptfoo process.
 
-- Four workers by default exercise 114 combinations of profile, scorer and
-  input format through export, evaluation, verification and reporting.
+- Four workers by default run 120 installed checks through export, evaluation,
+  verification and reporting. In addition to the 114 combinations above, six
+  cases use `--native-captures` with Langfuse fixtures. For each scorer and
+  input format, the recipient must preserve both capture files and
+  `origin.json` byte for byte. The separate SDK gate checks the same manifest
+  preservation with actual SDK exports.
 - The full gate also checks the two judge studies above and replays 184 signed
   packs from the [Mistral campaigns](../evaluator-live/README.md). A successful
   replay preserves recorded rejections and insufficient-evidence decisions.

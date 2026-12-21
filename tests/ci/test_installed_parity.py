@@ -28,14 +28,21 @@ def test_matrix_exhausts_the_real_evaluator_grid_once_per_interpreter():
         for route in example["INPUT_FORMATS"]
     }
     assert len(expected) == 114
-    assert set(parity.cases()) == expected
+    supplied = {
+        f"test_installed_supplied_native_captures[{scorer}-{route}]"
+        for scorer in example["SCORERS"]
+        for route in example["INPUT_FORMATS"]
+    }
+    assert len(supplied) == 6
+    expected.update(supplied)
+    assert sorted(parity.cases()) == sorted(expected)
     for job in ("minimum-python-parity", "evaluator-parity"):
         strategy = jobs[job]["strategy"]
         assert strategy["fail-fast"] is False
         parts = strategy["matrix"]["part"]
         assert jobs[job]["env"]["INVARLOCK_PARITY_PART"] == "${{ matrix.part }}"
         groups = [parity.cases(part) for part in parts]
-        assert sorted(map(len, groups)) == [28, 28, 29, 29]
+        assert list(map(len, groups)) == [30, 30, 30, 30]
         assert sorted(name for group in groups for name in group) == sorted(expected)
 
 
@@ -63,11 +70,16 @@ def test_grid_requires_a_unique_profile_catalog(tmp_path):
         parity.cases(catalog=bad)
 
 
-def test_selectors_use_exact_node_ids_and_reject_unknown_partition(capsys):
-    parity.main(["--part", "1", "--test", "sample.py"])
+@pytest.mark.parametrize("part", [None, 1, 2, 3, 4])
+def test_selectors_use_exact_node_ids(capsys, part):
+    args = [] if part is None else ["--part", str(part)]
+    parity.main([*args, "--test", "sample.py"])
     assert capsys.readouterr().out.splitlines() == [
-        "sample.py::" + name for name in parity.cases(1)
+        "sample.py::" + name for name in parity.cases(part)
     ]
+
+
+def test_unknown_partition_is_rejected():
     with pytest.raises(SystemExit):
         parity.main(["--part", "5", "--test", "test.py"])
 

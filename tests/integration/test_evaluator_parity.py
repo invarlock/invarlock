@@ -462,6 +462,7 @@ def test_installed_supplied_native_captures(tmp_path, input_format, scorer):
     )
     summary = json.loads(result.stdout)
     assert len(summary["recipient"]["sdk_modules_absent"]) == 18
+    assert summary["input_format"] == input_format
     assert summary["tamper_rejected"]
     assert summary["decision"] == (
         "regression" if scorer == "normalized_nll" else "pass"
@@ -469,6 +470,10 @@ def test_installed_supplied_native_captures(tmp_path, input_format, scorer):
     assert (output / "capture-origin.json").read_bytes() == (
         captures / "origin.json"
     ).read_bytes()
+    for side in ("baseline", "subject"):
+        assert (output / f"capture-{side}.json").read_bytes() == (
+            captures / f"{side}.json"
+        ).read_bytes()
 
 
 @pytest.mark.parametrize("input_format", PARITY.INPUT_FORMATS)

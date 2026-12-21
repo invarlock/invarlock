@@ -11,6 +11,8 @@ from xml.etree import ElementTree
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "examples/evaluator-qualification/matrix.json"
 PARTS = 4
+SCORERS = ("exact_match", "normalized_nll", "judge")
+ROUTES = ("envelope", "native-json")
 # The recipient and CLI come from the release-install lock. Only the build
 # and pytest tools need extra pins from the matching development lock.
 TOOLS = {
@@ -33,10 +35,16 @@ def cases(part: int | None = None, *, catalog: Path = CATALOG) -> list[str]:
         raise ValueError("Installed parity requires 19 distinct evaluator profiles")
     names = [
         f"test_installed_sdk_free_recipient_signed_journey[{scorer}-{profile}-{route}]"
-        for scorer in ("exact_match", "normalized_nll", "judge")
-        for route in ("envelope", "native-json")
+        for scorer in SCORERS
+        for route in ROUTES
         for profile in profiles
     ]
+    # Supplied Langfuse captures exercise the separate file import path.
+    names.extend(
+        f"test_installed_supplied_native_captures[{scorer}-{route}]"
+        for scorer in SCORERS
+        for route in ROUTES
+    )
     # Interleave profiles within each scorer and route to spread expensive cases.
     return names if part is None else names[part - 1 :: PARTS]
 

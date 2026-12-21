@@ -51,6 +51,21 @@ def staged(tmp_path):
     return path, value
 
 
+def stage_collection(staged: tuple[Path, dict]) -> Path:
+    """Point the staged request at the collection settings supplied by each test."""
+    path, value = staged
+    value["execution"] = {
+        "mode": "judge_collect",
+        "collection": {
+            "integration": "inspect-judge",
+            "configuration": "collection.json",
+        },
+    }
+    value["comparison"]["measurements"] = None
+    path.write_text(json.dumps(value))
+    return path
+
+
 def _request(tmp_path):
     records = [
         {"id": case, "input": f"Task {case}", "expected": answer, "output": answer}

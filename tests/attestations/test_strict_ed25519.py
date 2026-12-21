@@ -17,7 +17,6 @@ from invarlock.evidence_pack_integrity import verify_signature
 from invarlock.judge_measurements.acceptance import (
     verify_judge_evidence_with_policy,
     verify_signed_judge_verification_receipt,
-    write_signed_judge_verification_receipt,
 )
 from invarlock.judge_measurements.evidence import object_sha256
 from tests.attestations._support_acceptance import (
@@ -38,8 +37,8 @@ from tests.evidence_packs._support_verification import (
 )
 from tests.examples._support_policy_engine import _verifier_module
 from tests.judge_measurements.support import (
+    _issue_judge_receipt,
     _publish,
-    _verifier_key_path,
 )
 
 
@@ -187,26 +186,16 @@ def test_pinned_small_order_judge_envelope_is_rejected(tmp_path):
 
 
 def test_pinned_small_order_judge_receipt_is_rejected(tmp_path):
-    publication, policy_path = _publish(tmp_path)
-    local = verify_judge_evidence_with_policy(publication.path, policy_path)
-    receipt_path = tmp_path / "signed-receipt.json"
-    write_signed_judge_verification_receipt(
-        publication.path,
-        local,
-        receipt_path,
-        recipient_policy_path=policy_path,
-        verifier_identity="example-verifier",
-        verifier_signing_key_path=_verifier_key_path(tmp_path),
-    )
-    receipt = json.loads(receipt_path.read_bytes())
+    issued = _issue_judge_receipt(tmp_path)
+    receipt = json.loads(issued.path.read_bytes())
     _forge_receipt(receipt)
-    _write_json(receipt_path, receipt)
+    _write_json(issued.path, receipt)
     result = verify_signed_judge_verification_receipt(
-        receipt_path,
+        issued.path,
         expected_verifier_identity="example-verifier",
         expected_verifier_fingerprint=WEAK_FINGERPRINT,
         expected_recipient_policy_sha256=object_sha256(
-            json.loads(policy_path.read_bytes())
+            json.loads(issued.policy_path.read_bytes())
         ),
     )
     assert not result.ok

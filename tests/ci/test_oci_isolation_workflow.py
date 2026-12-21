@@ -10,6 +10,11 @@ from xml.etree import ElementTree
 import pytest
 import yaml
 
+_AUTHENTICATED_BUILD = (
+    "tests/scripts/test_authenticated_runtime_build.py"
+    "::test_real_container_engine_builds_from_the_authenticated_tar_context"
+)
+
 
 def test_front_door_runs_isolation_cases_and_retains_failed_outcomes():
     root = Path(__file__).resolve().parents[2]
@@ -56,6 +61,8 @@ def test_front_door_requires_both_engines_without_skip_or_shortened_suite():
     assert "tests/integration/test_container_front_door_journey.py" in journey["run"]
     assert "tests/integration/test_oci_isolation.py" in journey["run"]
     assert "tests/integration/test_container_native_judge_journey.py" in journey["run"]
+    assert _AUTHENTICATED_BUILD in journey["run"]
+    assert "PYTHONPATH=''" in journey["run"]
     assert not any(step.get("continue-on-error", False) for step in steps)
     upload = next(
         step for step in steps if step.get("name") == "Retain OCI isolation outcomes"
@@ -160,6 +167,7 @@ def engine_cases(tmp_path_factory):
             "tests/integration/test_container_front_door_journey.py",
             "tests/integration/test_oci_isolation.py",
             "tests/integration/test_container_native_judge_journey.py",
+            _AUTHENTICATED_BUILD,
         ],
         cwd=Path(__file__).resolve().parents[2],
         env={
@@ -233,6 +241,7 @@ def test_each_engine_requires_every_isolation_case(tmp_path, engine_suite, engin
         "error",
         "missing-nll",
         "missing-judge",
+        "missing-build",
         "empty",
         "duplicate",
         "duplicate-for-missing",
@@ -261,6 +270,12 @@ def test_parity_completion_rejects_partial_or_unsuccessful_execution(
         suite.remove(
             suite.find(
                 "testcase[@classname='tests.integration.test_container_native_judge_journey']"
+            )
+        )
+    elif outcome == "missing-build":
+        suite.remove(
+            suite.find(
+                "testcase[@classname='tests.scripts.test_authenticated_runtime_build']"
             )
         )
     elif outcome == "duplicate":

@@ -192,8 +192,12 @@ def test_optional_judge_sdk_has_hashed_release_gate_without_source_shadowing() -
 
 def test_evaluator_parity_gate_replays_every_retained_campaign() -> None:
     gate = (REPO_ROOT / "scripts/evaluator_parity_gate.sh").read_text()
-    assert "tests/integration/test_evaluator_parity.py" in gate
-    assert "test_installed_sdk_free_recipient_signed_journey" in gate
+    assert (
+        '"${grid[@]}" --test "${ROOT_DIR}/tests/integration/test_evaluator_parity.py"'
+        in gate
+    )
+    assert "pytest -q @selectors.txt" in gate
+    assert '"${grid[@]}" --check parity.xml' in gate
     assert "INVARLOCK_REPLAY_RETAINED_CAMPAIGNS:-1" in gate
     assert 'if [[ "${PARITY_RETAINED}" = "0" ]]' in gate
     assert "mistral-7b-sentinel" in gate
