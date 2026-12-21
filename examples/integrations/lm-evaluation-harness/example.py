@@ -13,7 +13,7 @@ import subprocess
 import sys
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import yaml
 from cryptography.hazmat.primitives import serialization
@@ -28,13 +28,10 @@ from invarlock.core.runtime_provider import (
 )
 from invarlock.evaluation_oci import OciEvaluationError
 from invarlock.evidence_pack_contract import canonical_json_bytes, sha256_digest
-from invarlock.evidence_pack_integrity import public_key_fingerprint
 from invarlock.evidence_pack_json import StrictJsonError, read_regular_file_bytes
 from invarlock.evidence_pack_support import EvidencePackStatus
 from invarlock.runtime_import_authoring import (
-    RuntimeImportSideEvidence,
     load_external_scoring_records_jsonl,
-    write_runtime_import_paired_records,
 )
 from invarlock.runtime_providers.hf_transformers import HFTransformersProvider
 
@@ -51,13 +48,11 @@ if not TYPE_CHECKING and Path(__file__).with_name("evaluator_transaction").is_di
         profile_for_dataset,
         profile_for_descriptor,
     )
-    from evaluator_transaction.import_request import build_import_request
     from evaluator_transaction.import_request import imported as imported
     from evaluator_transaction.model_profiles import ModelProfile, model_profile
     from evaluator_transaction.worker import run_evaluator_worker
     from launch import inspect_evaluator_image
     from trust_material import (
-        create_trust_material,
         load_external_public_key,
         read_external_file,
         require_distinct_signers,
@@ -76,9 +71,6 @@ else:
         profile_for_descriptor,
     )
     from examples.integrations.evaluator_transaction.import_request import (
-        build_import_request,
-    )
-    from examples.integrations.evaluator_transaction.import_request import (
         imported as imported,
     )
     from examples.integrations.evaluator_transaction.model_profiles import (
@@ -88,13 +80,12 @@ else:
     from examples.integrations.evaluator_transaction.worker import run_evaluator_worker
     from examples.integrations.launch import inspect_evaluator_image
     from examples.integrations.trust_material import (
-        create_trust_material,
         load_external_public_key,
         read_external_file,
         require_distinct_signers,
     )
 
-_Role = Literal["baseline", "subject"]
+_Role = completion.Role
 _ROLES: tuple[_Role, ...] = ("baseline", "subject")
 VERSION = "0.4.12+invarlock.exactmatch.1"
 MAX_GENERATION_TOKENS = 1
@@ -897,7 +888,7 @@ def complete(
             "an inspected image and caller-owned evidence, verifier, and trust roots "
             "builder public key, and build attestation are required"
         )
-    evidence_key, verifier_key, builder_key = completion.load_signers(
+    signers = completion.load_signers(
         root,
         build_attestation=build_attestation,
         trust_root=trust_root,
@@ -908,7 +899,7 @@ def complete(
         private_key=_external_ed25519_key,
         public_key=_external_ed25519_public_key,
     )
-    _require_distinct_signers(evidence_key, verifier_key, builder_key)
+    _require_distinct_signers(signers.evidence, signers.verifier, signers.builder)
     request0 = yaml.safe_load(
         _read_regular_file(
             prepared / "evaluation/request.yaml", label="prepared request"
@@ -927,7 +918,7 @@ def complete(
         source_commit,
         base_image_id,
         build_attestation,
-        builder_public_key=builder_key,
+        builder_public_key=signers.builder,
         profile=profile,
     )
     dataset_sha256, schedule, prepared_corpus_provenance = (
@@ -980,8 +971,7 @@ def complete(
     policy_digest = sha256_digest(policy)
     provenance_digest = digest(provenance)
     provider = HFTransformersProvider()
-    sides: dict[_Role, RuntimeImportSideEvidence] = {}
-    anchors: dict[_Role, str] = {}
+    sides: dict[completion.Role, completion.BoundSide] = {}
     for role, bound_run in bound_runs.items():
         manifest = bound_run["manifest"]
         original = comparison0[role]
@@ -999,7 +989,7 @@ def complete(
         )
         if not completion.execution_matches(settings, manifest["execution_config"]):
             raise BridgeError(f"{role} runtime settings do not match Harness execution")
-        side = completion.write_import_side(
+        sides[role] = completion.write_import_side(
             root,
             role=role,
             schedule=schedule,
@@ -1014,52 +1004,21 @@ def complete(
             settings=settings,
             image=image,
         )
-        sides[role] = side
-        anchors[role] = sha256_digest(side.provider_evidence.artifact_identity_bytes)
-    write_runtime_import_paired_records(
-        root / "imports/paired-records.json",
-        schedule=schedule,
-        metric="exact_match",
-        baseline=sides["baseline"],
-        subject=sides["subject"],
-    )
-
-    request = build_import_request(
-        comparison0,
+    evidence, receipt, report = completion.finish_import(
+        root,
+        sides=sides,
+        comparison=comparison0,
         observation={
             "id": "lm-evaluation-harness-provenance",
             "kind": "harness_provenance",
             "scope": "comparison",
             "path": "inputs/harness-provenance.json",
         },
-    )
-    request_path = root / "request.yaml"
-    request_path.write_text(yaml.safe_dump(request, sort_keys=False))
-    evidence_fingerprint = public_key_fingerprint(evidence_key.public_key())
-    trust = create_trust_material(
-        transaction_root=root,
-        evidence_key=evidence_signing_key,
-        verifier_key_bytes=read_external_file(
-            verifier_signing_key, label="verifier signing key"
-        ),
-        evidence_fingerprint=evidence_fingerprint,
-        verifier_fingerprint=public_key_fingerprint(verifier_key.public_key()),
-        trust_root=trust_root,
-        policy_bytes=policy,
         verifier_identity="invarlock-example/lm-evaluation-harness-verifier",
-        anchors=completion.trust_anchors(
-            baseline=anchors["baseline"],
-            subject=anchors["subject"],
-            schedule=schedule,
-            image=image,
-            evidence_fingerprint=evidence_fingerprint,
-        ),
-    )
-    evidence, receipt, report = completion.run_commands(
-        root,
-        request_path=request_path,
-        evidence_signing_key=evidence_signing_key,
-        trust_path=trust.trusted_inputs,
+        signers=signers,
+        policy=policy,
+        schedule=schedule,
+        image=image,
         allow_policy_fail=allow_policy_fail,
         run_cli=_run_local_cli,
     )

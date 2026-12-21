@@ -13,7 +13,7 @@ import sys
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, cast
 
 import yaml
 from cryptography.hazmat.primitives import serialization
@@ -21,7 +21,6 @@ from cryptography.hazmat.primitives.asymmetric import ed25519
 
 try:
     from examples.integrations.trust_material import (
-        create_trust_material,
         load_external_public_key,
         read_external_file,
         require_distinct_signers,
@@ -30,7 +29,6 @@ except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibili
     if not exc.name or not exc.name.startswith("examples"):
         raise
     from trust_material import (  # type: ignore[no-redef]
-        create_trust_material,
         load_external_public_key,
         read_external_file,
         require_distinct_signers,
@@ -56,11 +54,9 @@ from invarlock.core.runtime_provider import (
 )
 from invarlock.evaluation_oci import OciEvaluationError
 from invarlock.evidence_pack_contract import canonical_json_bytes, sha256_digest
-from invarlock.evidence_pack_integrity import public_key_fingerprint
 from invarlock.evidence_pack_support import EvidencePackStatus
 from invarlock.runtime_import_authoring import (
     load_external_scoring_records_jsonl,
-    write_runtime_import_paired_records,
 )
 from invarlock.runtime_providers.hf_transformers import HFTransformersProvider
 
@@ -89,7 +85,6 @@ from .corpora import (
     profile_for_dataset,
     profile_for_descriptor,
 )
-from .import_request import build_import_request
 from .import_request import imported as imported
 from .model_profiles import ModelProfile, model_profile
 from .worker import run_evaluator_worker
@@ -97,7 +92,7 @@ from .worker import run_evaluator_worker
 IMAGE_ID = re.compile(r"^sha256:[0-9a-f]{64}$")
 SOURCE_COMMIT = re.compile(r"^[0-9a-f]{40}$")
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-_ROLES: tuple[Literal["baseline", "subject"], ...] = ("baseline", "subject")
+_ROLES: tuple[completion.Role, ...] = ("baseline", "subject")
 
 
 _validate_completion_paths = partial(
@@ -835,7 +830,7 @@ def complete(
         raise BridgeError("transaction workspace must be new")
     if not prepared.is_dir() or prepared.is_symlink():
         raise BridgeError("prepared workspace must be a real directory")
-    evidence_key, verifier_key, builder_key = completion.load_signers(
+    signers = completion.load_signers(
         root,
         build_attestation=build_attestation,
         trust_root=trust_root,
@@ -846,7 +841,7 @@ def complete(
         private_key=_external_ed25519_key,
         public_key=_external_ed25519_public_key,
     )
-    _require_distinct_signers(evidence_key, verifier_key, builder_key)
+    _require_distinct_signers(signers.evidence, signers.verifier, signers.builder)
     dataset_path = prepared / "evaluation/inputs/records.jsonl"
     # Choose the lock before image inspection. Re-read the dataset when
     # authenticating the prepared comparison below.
@@ -864,7 +859,7 @@ def complete(
         source_commit=source_commit,
         base_image_id=base_image_id,
         build_attestation=build_attestation,
-        builder_public_key=builder_key,
+        builder_public_key=signers.builder,
     )
     comparison = _prepared_comparison(prepared, image)
     corpus = _authenticated_prepared_corpus(prepared, dataset_path, comparison)
@@ -926,8 +921,7 @@ def complete(
     provenance_digest = digest(provenance)
     policy_digest = sha256_digest(policy)
     provider = HFTransformersProvider()
-    sides: dict[str, Any] = {}
-    anchors: dict[str, str] = {}
+    sides: dict[completion.Role, completion.BoundSide] = {}
     expected_artifacts = model_artifacts(selected_models)
     for role in _ROLES:
         original = comparison[role]
@@ -959,7 +953,7 @@ def complete(
             raise BridgeError(
                 f"{role} runtime settings do not match evaluator execution"
             )
-        side = completion.write_import_side(
+        sides[role] = completion.write_import_side(
             root,
             role=role,
             schedule=schedule,
@@ -974,52 +968,21 @@ def complete(
             settings=settings,
             image=image,
         )
-        sides[role] = side
-        anchors[role] = sha256_digest(side.provider_evidence.artifact_identity_bytes)
-    write_runtime_import_paired_records(
-        root / "imports/paired-records.json",
-        schedule=schedule,
-        metric="exact_match",
-        baseline=sides["baseline"],
-        subject=sides["subject"],
-    )
-
-    request = build_import_request(
-        comparison,
+    evidence, receipt, report = completion.finish_import(
+        root,
+        sides=sides,
+        comparison=comparison,
         observation={
             "id": f"{selected}-provenance",
             "kind": "evaluator_provenance",
             "scope": "comparison",
             "path": "inputs/evaluator-provenance.json",
         },
-    )
-    request_path = root / "request.yaml"
-    request_path.write_text(yaml.safe_dump(request, sort_keys=False))
-    evidence_fingerprint = public_key_fingerprint(evidence_key.public_key())
-    trust = create_trust_material(
-        transaction_root=root,
-        evidence_key=evidence_signing_key,
-        verifier_key_bytes=read_external_file(
-            verifier_signing_key, label="verifier signing key"
-        ),
-        evidence_fingerprint=evidence_fingerprint,
-        verifier_fingerprint=public_key_fingerprint(verifier_key.public_key()),
-        trust_root=trust_root,
-        policy_bytes=policy,
         verifier_identity=f"invarlock-example/{selected}-verifier",
-        anchors=completion.trust_anchors(
-            baseline=anchors["baseline"],
-            subject=anchors["subject"],
-            schedule=schedule,
-            image=image,
-            evidence_fingerprint=evidence_fingerprint,
-        ),
-    )
-    evidence, receipt, report = completion.run_commands(
-        root,
-        request_path=request_path,
-        evidence_signing_key=evidence_signing_key,
-        trust_path=trust.trusted_inputs,
+        signers=signers,
+        policy=policy,
+        schedule=schedule,
+        image=image,
         allow_policy_fail=allow_policy_fail,
         run_cli=_run_local_cli,
     )

@@ -191,7 +191,7 @@ def _stub_runtime_imports(
 
     monkeypatch.setattr(module.completion, "write_runtime_import_side", write_side)
     monkeypatch.setattr(
-        module, "write_runtime_import_paired_records", lambda *_a, **_k: None
+        module.completion, "write_runtime_import_paired_records", lambda *_a, **_k: None
     )
 
     transformers = types.ModuleType("transformers")
@@ -267,6 +267,15 @@ def test_evaluator_transaction_complete_replays_and_authenticates_a_fully_stubbe
     assert evidence == tmp_path / "transaction/evidence"
     assert receipt == tmp_path / "transaction/verifier/verification.receipt.json"
     assert report == tmp_path / "transaction/comparison-report.html"
+    trust = json.loads((tmp_path / "trust-root/trusted-inputs.json").read_bytes())
+    assert trust["verifier"]["identity"] == "invarlock-example/inspect-ai-verifier"
+    assert (
+        tmp_path / "trust-root/verifier.pem"
+    ).read_bytes() == verifier_key.read_bytes()
+    assert (
+        trust["anchors"]["baseline_artifact_digest"]
+        != trust["anchors"]["subject_artifact_digest"]
+    )
     imported_request = yaml.safe_load((evidence.parent / "request.yaml").read_bytes())
     assert imported_request["observations"] == [
         {
