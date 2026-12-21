@@ -35,6 +35,8 @@ def canonical_case_set(value: dict[str, Any]) -> dict[str, Any]:
 
 def case_set_digest(value: dict[str, Any]) -> str:
     """Hash a validated, ID-sorted case set using the evidence canonical rules."""
+    # Encoding can turn numeric mapping keys into strings with a different
+    # sort order. Hash the parsed document so those keys sort as JSON names.
     return digest(canonical_case_set(value))
 
 
