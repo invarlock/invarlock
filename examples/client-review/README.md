@@ -76,8 +76,10 @@ release approval.
 
 ## Use your own evidence and context
 
-Copy `examples/client-review/context.example.json` to `context.json` and replace
-the sample text. Specify the intended use, excluded uses and decision conditions.
+Copy [the v2 template](context.example.json) to `context.json` and replace
+the sample text. To migrate a v1 file, transfer the review details into the
+template and fill in `intended_use`, `excluded_uses` and `decision_conditions`.
+A policy pass alone cannot supply the owner’s decision.
 Keep `decision_state` set to `pending` until the owner records a decision.
 Point the command at your evidence directory.
 
