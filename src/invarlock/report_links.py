@@ -48,6 +48,39 @@ def _recurring_outputs(
         )
 
 
+def _sensitive_rules(cases: CaseReview) -> dict[str, list[int]]:
+    """Count each case once per rule, even if several fields matched it."""
+    rules: dict[str, list[int]] = {}
+    for i, row in enumerate(cases.population):
+        for label in row.sensitive:
+            members = rules.setdefault(label, [])
+            if not members or members[-1] != i:
+                members.append(i)
+    return rules
+
+
+def _selection_filters(
+    cases: CaseReview, view: ReportView
+) -> Iterator[tuple[str, tuple[int, ...]]]:
+    """Translate case IDs to positions in the complete population."""
+    picks = {r.key for r, _ in cases.shortlist}
+    variable = set(cases.variable)
+    extremes = {
+        key
+        for resource in view.resources
+        if resource.paired
+        for key in resource.paired.extremes
+    }
+    if cases.scores:
+        extremes.update(cases.scores.extremes)
+    for label, keys in ((SHORTLIST, picks), (VARIABLE, variable), (OUTLIERS, extremes)):
+        if keys:
+            yield (
+                label,
+                tuple(i for i, r in enumerate(cases.population) if r.key in keys),
+            )
+
+
 def filters(cases: CaseReview, view: ReportView) -> dict[str, tuple[int, ...]]:
     rows = cases.population
     groups = dict(cases.groups)
@@ -63,12 +96,7 @@ def filters(cases: CaseReview, view: ReportView) -> dict[str, tuple[int, ...]]:
     )
     changed = tuple(i for i, r in enumerate(rows) if r.outcome == "Changed")
     groups[CHANGED] = changed
-    rules: dict[str, list[int]] = {}
-    for i, row in enumerate(rows):
-        for label in row.sensitive:
-            members = rules.setdefault(label, [])
-            if not members or members[-1] != i:
-                members.append(i)
+    rules = _sensitive_rules(cases)
     for rule in sorted(rules):
         groups[rule.capitalize()] = tuple(rules[rule])
 
@@ -97,19 +125,7 @@ def filters(cases: CaseReview, view: ReportView) -> dict[str, tuple[int, ...]]:
     if timing:
         groups[SLOW] = tuple(i for i, r in enumerate(rows) if timing.get(r.key, 0) > 0)
         groups[SLOWER] = tuple(i for i in lost if timing.get(rows[i].key, 0) > 0)
-    picks = {r.key for r, _ in cases.shortlist}
-    variable = set(cases.variable)
-    extremes = {
-        key
-        for resource in view.resources
-        if resource.paired
-        for key in resource.paired.extremes
-    }
-    if cases.scores:
-        extremes.update(cases.scores.extremes)
-    for label, keys in ((SHORTLIST, picks), (VARIABLE, variable), (OUTLIERS, extremes)):
-        if keys:
-            groups[label] = tuple(i for i, r in enumerate(rows) if r.key in keys)
+    groups.update(_selection_filters(cases, view))
     groups[MISSING] = tuple(i for i, r in enumerate(rows) if r.outcome == "Missing")
     if rules or cases.highlight:
         groups[SENSITIVE] = tuple(
