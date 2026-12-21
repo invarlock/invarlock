@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="472" height="610" viewBox="0 0 472 610" role="img" aria-labelledby="title desc">
+  <title id="title">From evaluation to independent review</title>
+  <desc id="desc">A native run or import, captured records including fresh hosted-service runs, or frozen answers supply data for evaluation. Native, captured and judge evidence keep their own contracts. Independent recipient trust inputs let a verifier authenticate, bind and replay offline. Some workflows issue an optional signed receipt. A report does not replace verification. Explicit unsigned evaluation is local. Deployment remains your decision.</desc>
+  <style>
+    text { font: 18px Arial, Helvetica, sans-serif; fill: #142631; }
+    .title { font: bold 25px Georgia, serif; fill: #fcf9f3; }
+    .key { font-weight: bold; }
+    .file { font: bold 18px monospace; fill: #086350; }
+    .accent { font-weight: bold; fill: #086350; }
+    .rule { stroke: #b8c8c4; stroke-width: 1; }
+  </style>
+  <rect width="472" height="610" rx="12" fill="#fcf9f3"/>
+  <path d="M0 58V12Q0 0 12 0H460Q472 0 472 12V58Z" fill="#203c48"/>
+  <text x="22" y="38" class="title">What happens to the evidence?</text>
+  <text x="22" y="91" class="key">Native run or import</text>
+  <text x="212" y="91">Model and runtime facts</text>
+  <text x="22" y="123" class="key">Captured records</text>
+  <text x="212" y="123">Exports or service runs</text>
+  <text x="22" y="155" class="key">Frozen answers</text>
+  <text x="212" y="155">Ratings under a rubric</text>
+  <path d="M236 167V185" stroke="#086350" stroke-width="2"/>
+  <path d="M229 181H243L236 191Z" fill="#086350"/>
+  <rect x="20" y="194" width="432" height="108" rx="8" fill="#e1f2ec"/>
+  <g text-anchor="middle">
+    <text x="236" y="224" class="file">invarlock evaluate</text>
+    <text x="236" y="253">Exact match · Normalized NLL · Judge</text>
+    <text x="236" y="279">Other scores depend on the workflow.</text>
+  </g>
+  <path d="M43 302V497" stroke="#086350" stroke-width="2" fill="none"/>
+  <text x="68" y="334" class="key">One signed handoff, two uses</text>
+  <path d="M43 372H68M43 497H68" stroke="#086350" stroke-width="2"/>
+  <path d="M62 365L72 372L62 379ZM62 490L72 497L62 504Z" fill="#086350"/>
+  <text x="84" y="378" class="file">invarlock verify</text>
+  <text x="84" y="405">Add independent trust inputs.</text>
+  <text x="84" y="430">Authenticate, bind and replay offline.</text>
+  <text x="84" y="455">Read the result and any signed receipt.</text>
+  <text x="84" y="503" class="file">invarlock report</text>
+  <text x="84" y="530">Inspect the findings and policy checks.</text>
+  <text x="84" y="555">A report does not replace verification.</text>
+  <path d="M22 570H450" class="rule"/>
+  <text x="22" y="596" class="key">Deployment remains your decision.</text>
+</svg>

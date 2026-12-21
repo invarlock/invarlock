@@ -1,0 +1,2680 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Regression testing for model, prompt and runtime changes with independently verifiable results">
+      
+      
+      
+        <link rel="canonical" href="https://invarlock.github.io/invarlock/latest/user-guide/client-handoff/">
+      
+      
+        <link rel="prev" href="../hosted-service-requalification/">
+      
+      
+        <link rel="next" href="../modelkit-handoff/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/invarlock-app-icon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>Prepare a client review package - InvarLock Documentation</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Sora:300,300i,400,400i,700,700i%7CJetBrains+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Sora";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#prepare-a-client-review-package" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="InvarLock Documentation" class="md-header__button md-logo" aria-label="InvarLock Documentation" data-md-component="logo">
+      
+  <img src="../../assets/invarlock-mark-dark.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            InvarLock Documentation
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Prepare a client review package
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+    
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/invarlock/invarlock" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    invarlock
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Overview
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../getting-started/" class="md-tabs__link">
+          
+  
+  
+  User guide
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../assurance/assurance-case/" class="md-tabs__link">
+          
+  
+  
+  Assurance
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../reference/cli/" class="md-tabs__link">
+          
+  
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../security/trust-model/" class="md-tabs__link">
+          
+  
+  
+  Security
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="InvarLock Documentation" class="md-nav__button md-logo" aria-label="InvarLock Documentation" data-md-component="logo">
+      
+  <img src="../../assets/invarlock-mark-dark.svg" alt="logo">
+
+    </a>
+    InvarLock Documentation
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/invarlock/invarlock" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    invarlock
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    User guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    User guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compare two local Hugging Face models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../captured-results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Import and verify captured results
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../hosted-service-requalification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Requalify a hosted service
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Prepare a client review package
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Prepare a client review package
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#supply-the-context" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Supply the context
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#build-a-fresh-package" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Build a fresh package
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#verify-the-package-and-record-a-decision" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Verify the package and record a decision
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#separate-owner-decisions-from-computed-results" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Separate owner decisions from computed results
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#authenticate-a-receipt-snapshot" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Authenticate a receipt snapshot
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#review-the-decision-and-select-cases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Review the decision and select cases
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#export-a-pdf" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Export a PDF
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../modelkit-handoff/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verify a ModelKit at the point of use
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../change-scenarios/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluate a model change
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../key-management/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Manage signing keys
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../runtime-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configure runtime providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../evaluation-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write an evaluation request
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../schedule-and-policy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Set the schedule and policy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../evidence-and-verification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verify evidence and receipts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../verification-failure-lab/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Diagnose verification failures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Run optional diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ci-integration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verify evidence in CI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../public-evidence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Publish public evidence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshoot a comparison
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assurance
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Assurance
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/assurance-case/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assurance case
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/decision-semantics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decision rules and calculations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/pairing-and-replay/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pairing and replay
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/reproducibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reproducibility and provenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/acceptance-checklist/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Acceptance checklist
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/glossary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assurance glossary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command-line interface
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/contracts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Public contracts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evaluation-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evaluation-capacity/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Captured evaluation limits
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Supported evidence formats
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/acceptance-attestations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Acceptance attestations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/policy-engine-interop/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Policy engine interoperability
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evaluator-qualification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluator qualification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/api-guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Python API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/artifacts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evidence artifacts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/reports/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reports and receipts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/judge-measurements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bounded judge measurements
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evidence-sets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Combined evidence sets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/runtime-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/runtime-security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime security API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/environment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Environment variables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/lifecycle/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation lifecycle and failures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/release-verification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release and distribution verification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/documentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Documentation formats and checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Security
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../security/trust-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Trust model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../security/threat-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Threat model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../security/best-practices/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security practices
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../security/dependency-audit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dependency audit exceptions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#supply-the-context" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Supply the context
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#build-a-fresh-package" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Build a fresh package
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#verify-the-package-and-record-a-decision" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Verify the package and record a decision
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#separate-owner-decisions-from-computed-results" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Separate owner decisions from computed results
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#authenticate-a-receipt-snapshot" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Authenticate a receipt snapshot
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#review-the-decision-and-select-cases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Review the decision and select cases
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#export-a-pdf" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Export a PDF
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="prepare-a-client-review-package">Prepare a client review package<a class="headerlink" href="#prepare-a-client-review-package" title="Permanent link">&para;</a></h1>
+<blockquote>
+<p><strong>User guide</strong></p>
+<p><strong>Outcome:</strong> Deliver a decision brief, an attributed review, a technical
+appendix and the original evidence with verification instructions.</p>
+<p><strong>Audience:</strong> Evaluation engineers, client reviewers and release owners.</p>
+<p><strong>Prerequisites:</strong> Python 3.12+, a compatible InvarLock installation, the
+evidence directory and a separately written review context.</p>
+</blockquote>
+<p>Open <strong>Release decision</strong> for the owner's decision and next action.
+<strong>Policy check</strong> shows the measured change and limits. <strong>Verification</strong>
+shows the recipient status and next steps. For signed evidence, select a
+command block to copy it in full. For unsigned evidence, request a fresh
+signed package from the original inputs before independent verification.
+Use <strong>Back to top</strong> on any page to return to the same set of review links.</p>
+<p>Start with <a href="https://github.com/invarlock/invarlock/blob/main/examples/client-review/README.md">two worked Mistral reviews</a>.
+In <strong>Service handover</strong>, the model passes its comparison and the release
+manager declines deployment. In <strong>Text completion</strong>, the comparison itself
+fails. You can build both packages without making model calls.</p>
+<p>To create your own package, <a href="#supply-the-context">supply the context</a> and
+<a href="#build-a-fresh-package">build a fresh package</a>. If you received one, go to
+<a href="#verify-the-package-and-record-a-decision">Verify the package and record a decision</a>.</p>
+<p>Packaging validates native, captured, judge or combined evidence for
+rendering without running models. An attached receipt remains unverified
+unless you <a href="#authenticate-a-receipt-snapshot">authenticate a snapshot</a>
+with independent expectations. Combined snapshots recheck the components.
+The release decision remains with the owner.</p>
+<h2 id="supply-the-context">Supply the context<a class="headerlink" href="#supply-the-context" title="Permanent link">&para;</a></h2>
+<p>Start from the <a href="https://github.com/invarlock/invarlock/blob/main/examples/client-review/context.example.json">context example</a>
+and replace the sample text. Save it as <code>review-context.json</code> using
+<code>invarlock/client-review-context-v2</code>. If you have an older context, start a
+new one with the owner. The builder rejects v1 and never infers approval from
+prose.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>format</code>, <code>title</code></td>
+<td>Format identifier and client-facing review title</td>
+</tr>
+<tr>
+<td><code>review_date</code>, <code>byline</code></td>
+<td>Date as <code>YYYY-MM-DD</code>, and author, role or accountable team</td>
+</tr>
+<tr>
+<td><code>context</code></td>
+<td>Nonempty list of rows, each containing a label and explanation as two strings</td>
+</tr>
+<tr>
+<td><code>intended_use</code>, <code>excluded_uses</code></td>
+<td>Workloads and users covered by the review and those outside its scope</td>
+</tr>
+<tr>
+<td><code>decision_conditions</code></td>
+<td>Conditions and limits on the owner's decision</td>
+</tr>
+<tr>
+<td><code>decision_state</code></td>
+<td><code>pending</code>, <code>accepted</code>, <code>rejected</code>, <code>conditional</code> or <code>exception</code></td>
+</tr>
+<tr>
+<td><code>exception_rationale</code></td>
+<td>Required for an <a href="#structured-decisions-and-generated-facts">owner exception</a></td>
+</tr>
+<tr>
+<td><code>next_action</code></td>
+<td>Named follow-up, owner and timing</td>
+</tr>
+<tr>
+<td><code>label</code></td>
+<td>Optional attribution label. The default is <strong>Authored client review</strong>.</td>
+</tr>
+<tr>
+<td><code>recommendation</code>, <code>decision</code></td>
+<td>Optional statements that explain the owner's position</td>
+</tr>
+<tr>
+<td><code>basis</code></td>
+<td>Optional labeled rationale rows, distinct from recorded measurements</td>
+</tr>
+<tr>
+<td><code>summary</code></td>
+<td>Optional plain-language summary of up to four labeled rows, each string at most 600 characters</td>
+</tr>
+</tbody>
+</table>
+<p>In <code>context</code>, explain what changed, why it matters and how
+the cases and thresholds were chosen. Record gaps in workload coverage.
+If the sample size has no documented rationale, say so. Name the decision
+owner and put the next step, accountable person and date in <code>next_action</code>.</p>
+<p>The optional <code>summary</code> appears under <strong>Decision rationale</strong> in the brief and
+full review. Explain the main risk in plain language. Distinguish a measured
+decline from an interval too wide to support a pass. A pass alone establishes
+neither improvement nor suitability for deployment. Without a summary, the
+brief shows the measurements and flags the missing interpretation.</p>
+<p>The author must check commentary against the evidence. In <code>basis</code>, cite record
+paths and JSON pointers, explain how you chose examples and include available
+counterexamples. An illustration cannot establish frequency or general
+capability. The technical appendix retains the methods and source records.</p>
+<p>Use plain text. The reader rejects unknown fields, duplicate keys and invalid
+dates. The context limit is 64 KiB, with up to 4,000 characters per text field
+and 32 rows per list. The tighter <code>summary</code> limits in the table take precedence.</p>
+<h2 id="build-a-fresh-package">Build a fresh package<a class="headerlink" href="#build-a-fresh-package" title="Permanent link">&para;</a></h2>
+<div class="codehilite"><pre><span></span><code>invarlock<span class="w"> </span>report<span class="w"> </span>./evidence<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--review-context<span class="w"> </span>./review-context.json<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--package<span class="w"> </span>./client-handoff<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--retained-receipt<span class="w"> </span>./historical-verification.receipt.json<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--json
+</code></pre></div>
+
+<p>Omit <code>--retained-receipt</code> when no historical receipt is supplied. The receipt
+must fit within 8 MiB and name the same evidence. Without independent
+<a href="#authenticate-a-receipt-snapshot">receipt expectations</a>, packaging checks
+only the attachment's structure and evidence reference. It labels the
+attachment unverified.</p>
+<p>The output directory must be new and outside the evidence. Symlinks and special
+files are rejected. Evidence copies are bounded to 2 GiB, 4,096 entries including
+directories and the root, and 16 nested directory levels. A source change during
+preparation aborts publication. Keep individual report outputs, <code>--explain</code>
+and <code>--case-id</code> in a separate command.</p>
+<p>Open <code>client-handoff/brief.html</code>. Deliver the directory or its <code>handoff.zip</code>.
+Extract the ZIP before following links.</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>README.txt</code></td>
+<td>Where to start and what the package contains</td>
+</tr>
+<tr>
+<td><code>brief.html</code>, <code>brief.md</code></td>
+<td>Concise owner decision, recorded result, key values, limits and next action</td>
+</tr>
+<tr>
+<td><code>changes.html</code></td>
+<td>Changed literal matches, when available, grouped by gain, loss and punctuation</td>
+</tr>
+<tr>
+<td><code>policy.html</code></td>
+<td>All results, uncertainty intervals, policy limits and links to the original checks</td>
+</tr>
+<tr>
+<td><code>review.html</code>, <code>review.md</code></td>
+<td>Full attributed context and rationale with technical results</td>
+</tr>
+<tr>
+<td><code>technical-report.html</code>, <code>.md</code></td>
+<td>All metric results and exact checks, with owner restrictions shown separately</td>
+</tr>
+<tr>
+<td><code>verification.html</code>, <code>.md</code></td>
+<td>Package-local verification steps and troubleshooting</td>
+</tr>
+<tr>
+<td><code>review-context.json</code></td>
+<td>Exact supplied commentary bytes</td>
+</tr>
+<tr>
+<td><code>evidence/</code></td>
+<td>Every original evidence file, copied byte for byte</td>
+</tr>
+<tr>
+<td><code>verification.receipt.json</code></td>
+<td>Optional unchanged historical receipt or stored evidence-set result</td>
+</tr>
+<tr>
+<td><code>verification-snapshot.json</code></td>
+<td>Receipt check and recipient outcome, only when independent expectations were supplied</td>
+</tr>
+<tr>
+<td><code>original-file-hashes.json</code></td>
+<td>SHA-256 identities of copied originals</td>
+</tr>
+<tr>
+<td><code>package-manifest.json</code></td>
+<td>Generator identity and hashes of delivered files, excluding itself and the ZIP</td>
+</tr>
+</tbody>
+</table>
+<p>The brief preserves all conditions and blockers. It counts omitted passing
+results and links to the appendix for details. The generated HTML uses local
+links and no remote assets. Print the brief for a short decision record and
+keep the full review alongside it. The <a href="#export-a-pdf">PDF exporter</a> includes
+the evidence and snapshot identities needed to find the companion package.</p>
+<p>Expand <strong>Results at a glance</strong> for score bars, policy limits and a link from each
+displayed result to its checks in the technical appendix. <strong>Decision rationale</strong>
+contains the author's interpretation when supplied. <strong>Generated facts</strong> includes
+coverage, receipt status, unresolved observations and the digests printed
+with the brief.</p>
+<p>Score bars start at zero. Accuracy uses the full 0–100% scale. Judge ratings
+use the 0–1 rubric. Read them as ratings, never as accuracy percentages.
+Loss comparisons label a shared scale in the recorded NLL units. Custom
+metrics and missing or unsupported values use text without an inferred scale.
+Use the linked checks to see how uncertainty and the exact policy rule
+affected the decision.</p>
+<p>Open <strong>Case changes and resource use</strong> in the brief or full review for
+exploratory findings. Follow <strong>Inspect cases in this report</strong> to the technical
+appendix to filter outcomes and inspect <a href="../../reference/reports/#investigate-the-observed-change">group patterns and measurements</a>.
+The regression test shortlist identifies cases for follow-up. The case
+index uses local answer labels and includes IDs and short grouping labels.
+Review these before sharing, even when scored answer text is omitted.
+Anyone receiving the full package also receives the original evidence.</p>
+<p>Unmet checks have suggested follow-up actions, such as resolving missing results,
+reviewing uncertainty or investigating candidate behavior. These suggestions do
+not change the policy, authorize another run or replace the author's next action.
+The brief and full review retain family-specific limits.
+The unsigned inventories let you compare bytes against the listed hashes.
+They cannot establish signer authority or client acceptance. The delivery
+exporter preserves the original inventory and creates a separate inventory
+and archive covering the PDFs.</p>
+<h2 id="verify-the-package-and-record-a-decision">Verify the package and record a decision<span id="recipient-verification-and-decision"></span><a class="headerlink" href="#verify-the-package-and-record-a-decision" title="Permanent link">&para;</a></h2>
+<p>Open <strong>Verification</strong> (<code>verification.html</code>) in the extracted folder and obtain
+approved trust inputs independently. Use absolute paths outside the package
+for <code>TRUST_PROFILE</code> and a new <code>RESULT_DIR</code>. Keep private verifier keys
+outside the package. A submitted key or historical receipt cannot serve as
+an independent trust anchor.</p>
+<p>Run the supplied command from the folder containing <code>brief.html</code> and
+<code>evidence/</code>. For judge evidence, also set <code>VERIFIER_KEY</code> and
+<code>VERIFIER_IDENTITY</code>. The command writes <code>verification.result.json</code>
+and, when issued, <code>verification.receipt.json</code> into <code>RESULT_DIR</code>.</p>
+<p>Only <code>verify</code> exit <code>0</code> confirms acceptance under your inputs. The owner still decides
+whether to release. Exit <code>7</code> means verification completed without acceptance.
+For example, a comparison can pass integrity checks and still miss a policy
+threshold. Read the JSON result and the
+<a href="../../reference/cli/#exit-and-write-behavior">exit codes for your evidence type</a>
+before acting. Evidence-set results preserve each component receipt's scope.
+The aggregate result adds no new signed attestation.</p>
+<p>Retain the original evidence, context, review, new verification result and receipt,
+approved input identities and separately recorded owner decision. For full trust
+semantics, see <a href="../evidence-and-verification/">Verify evidence and receipts</a> and
+<a href="../../reference/reports/">reports and receipts</a>.</p>
+<h2 id="separate-owner-decisions-from-computed-results">Separate owner decisions from computed results<span id="structured-decisions-and-generated-facts"></span><a class="headerlink" href="#separate-owner-decisions-from-computed-results" title="Permanent link">&para;</a></h2>
+<p>Set <code>decision_state</code> to <code>pending</code> until the owner records a decision. If no
+exclusions or conditions apply, say “None declared” in the relevant field.
+The builder rejects empty strings. An explicit exception requires
+<code>exception_rationale</code>. If the recorded policy is unmet or unavailable,
+acceptance and conditional acceptance also require that rationale. The report
+displays either as an owner exception and preserves the recorded verdict.</p>
+<p>A byline supplies attribution without authenticating authority. The builder
+rejects unknown fields, unknown states and attempts to supply verification
+status in the context. The report shows all conditions in full.</p>
+<p>All package formats share generated result, authentication, quality-requirement
+and family-limit facts. Authored interpretation remains separate and may be
+incorrect. It cannot override those facts. Missing observation and verification
+times remain unavailable. A review date does not establish evidence freshness.</p>
+<h2 id="authenticate-a-receipt-snapshot">Authenticate a receipt snapshot<a class="headerlink" href="#authenticate-a-receipt-snapshot" title="Permanent link">&para;</a></h2>
+<p>Supply both <code>--retained-receipt</code> and
+<code>--receipt-expectations /absolute/independent-inputs.json</code> in package mode.
+Obtain the expectations file independently. Keep it and the referenced policy
+outside the submitted evidence. The file accepts up to 64 KiB and exactly
+three fields.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>format</code></td>
+<td><code>invarlock/report-verification-inputs-v1</code></td>
+</tr>
+<tr>
+<td><code>kind</code></td>
+<td><code>runtime</code>, <code>captured</code>, <code>judge</code> or <code>evidence_set</code>, matching the evidence</td>
+</tr>
+<tr>
+<td><code>expectations</code></td>
+<td>An object containing the fields for that evidence family</td>
+</tr>
+</tbody>
+</table>
+<p>Native (<code>runtime</code>) and captured evidence use the keyword arguments of
+<code>verify_signed_verification_receipt</code>. Supply <code>policy_path</code>,
+<code>expected_pack_signer_fingerprint</code>, <code>expected_verifier_identity</code> and
+<code>expected_verifier_fingerprint</code>, plus the applicable bindings.</p>
+<ul>
+<li>For native evidence, include <code>expected_artifact_digests</code>,
+  <code>expected_schedule_digest</code> and <code>expected_runtime_digests</code>. Include
+  <code>expected_request_digest</code> for native v2.</li>
+<li>For captured evidence, include <code>expected_run_digests</code> and
+  <code>expected_request_digest</code>.</li>
+<li>For either family, supply <code>expected_trust_profile_digest</code> when the receipt
+  was issued with a profile. Omitting it requires the absence of a recorded
+  profile.</li>
+</ul>
+<p>Judge expectations contain <code>recipient_policy_path</code>, <code>expected_verifier_identity</code>
+and <code>expected_verifier_fingerprint</code>. The independently supplied policy's canonical
+identity must match the authenticated receipt, which must name this exact evidence.
+For an evidence set, supply only <code>recipient_policy_path</code> in <code>expectations</code>.
+The verifier rechecks both components and compares the complete stored result.
+The independent profiles must supply the verifier signing configuration.
+The check adds no signed joint attestation. Keep private keys outside the package.
+Relative policy paths resolve from the expectations file's directory.</p>
+<p><code>verification-snapshot.json</code> records exact evidence, receipt and independent-input
+identities, verifier identity, receipt authentication time and acceptance separately.
+The snapshot excludes local policy paths and private keys. Its
+<code>receipt_check_time</code> is the local check time. The field
+<code>original_verification_time</code> stays <code>null</code>. Historical
+acceptance does not establish current signer authorization or evidence freshness.
+Changing evidence, policy or expectations requires a new check and package.</p>
+<p>With independent expectations, a wrong binding, unauthorized verifier or
+corrupt receipt aborts publication with exit <code>2</code>. Successful packaging exits
+<code>0</code> for all three <code>recipient_verification</code> states in the JSON output.</p>
+<table>
+<thead>
+<tr>
+<th>State</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>not_performed</code></td>
+<td>No check was requested. Any attached receipt is unverified.</td>
+</tr>
+<tr>
+<td><code>authenticated_acceptance</code></td>
+<td>The checked receipt or component result records acceptance.</td>
+</tr>
+<tr>
+<td><code>authenticated_rejection</code></td>
+<td>The checked receipt or component result records rejection.</td>
+</tr>
+</tbody>
+</table>
+<p>Packaging performs no model inference. A successful package can deliver a
+rejection.</p>
+<h2 id="review-the-decision-and-select-cases">Review the decision and select cases<span id="reading-layers-and-case-selection"></span><a class="headerlink" href="#review-the-decision-and-select-cases" title="Permanent link">&para;</a></h2>
+<p>Start with the owner’s decision and next action. Check the scope and
+exclusions before acting. The recorded policy result and recipient verification
+appear separately. Unsigned evidence carries a warning.
+For example, an owner can accept an engineering rehearsal and decline an
+application release in the same review. Long decisions and exceptions appear
+with the full conditions. The technical appendix separates the owner's scope
+and conditions from generated facts and omits the owner's narrative summary.</p>
+<p>For a comparison with a resolved change check, compare the interval endpoint
+with the policy limit. The distance uses unrounded values. In the hosted example
+the lower bound is about −1.444 percentage points and the minimum is −2.
+The display reads <strong>Inside limit 0.5562 pp</strong> using the unrounded bound. The interval
+includes zero, so the comparison does not establish improvement. Check coverage,
+precision and absolute quality requirements separately. The linked result
+retains the exact check when a rounded display could hide the difference.</p>
+<p>For a proposed release, use the
+<a href="https://github.com/invarlock/invarlock/blob/main/examples/client-review/context.example.json">context example</a>
+to document the most consequential failure still possible, who monitors it,
+which observation would stop the rollout and how to restore the baseline.
+Describe which model, prompt, workload or policy changes reopen the review.
+Identify missing operational evidence explicitly. These are owner statements.
+The report does not infer a risk rating, authorize rollout or start monitoring.</p>
+<p>For complete captured comparisons using literal exact match, the brief can
+list lost and gained matches. Packaging compares each output with its retained
+reference and checks both match totals against the reported means. Only
+overall results with matching totals qualify. Expand a gain or loss count
+to see up to 20 case IDs in sorted order, without the prompts or outputs.
+A changed match may reflect punctuation alone. This tally does not replay
+the policy or authenticate the evidence.</p>
+<p>Open <strong>Changed answers</strong> for complete literal comparisons with at least one
+gain or loss. Each nonzero count opens up to 20 cases per group, sorted by ID.
+The punctuation group contains scored answers that differ only in trailing
+Unicode punctuation and share a nonempty stem. All counts use the original
+literal scoring rule. The full review keeps the outcome grid for small
+comparisons with changes and at most 400 pairs.</p>
+<p>By default, this page shows IDs only. Add <code>--include-scored-answers</code> to the
+package command only when the expected, baseline and candidate text is cleared
+for sharing. The page omits all three fields for a case if any exceeds 160
+characters. The option changes the HTML and snapshot identity. The accompanying
+evidence always contains the original records, so restrict access to the ZIP
+regardless of this setting.</p>
+<p>Open <strong>Policy check</strong> for all results, starting with unmet or unresolved
+requirements. The dot marks the estimated change, the band shows the interval
+and the solid line marks the policy limit. When available, the dashed line
+marks no change. The margin compares the lower bound with a minimum or the
+upper bound with a maximum. In the text-completion example the estimated
+NLL increase is about 9.12%. Its upper bound of 9.806% exceeds the 5%
+limit by 4.806 percentage points.
+Follow the result link to inspect the exact checks.
+<strong>Verification</strong> separates the recorded decision from the recipient's check
+and explains how to verify with independent inputs.</p>
+<p>For each overall captured metric, the engineering review selects the first
+record ID in each category in sorted order. It identifies empty categories
+and shows outcomes and IDs without repeating the raw inputs or outputs.</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Categories in the case explanation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Recorded score</td>
+<td>Improved, regressed, unchanged or missing, using the declared direction</td>
+</tr>
+<tr>
+<td>Normalized NLL</td>
+<td>Paired likelihoods or missing, even when both generated answers are absent</td>
+</tr>
+<tr>
+<td>Other captured metrics</td>
+<td>Output changed, unchanged or missing, without inferring quality from a text change</td>
+</tr>
+</tbody>
+</table>
+<p>Counts cover the retained pairs once per metric. Do not add overlapping
+slices. Attempts and exclusions outside the retained runs remain unknown.
+Other evidence families describe their own paired counts and independent
+units. Judge repetitions never add independent cases. Operational observations
+remain supplementary and leave the policy requirements unchanged.</p>
+<h2 id="export-a-pdf">Export a PDF<span id="export-a-portable-pdf-delivery"></span><a class="headerlink" href="#export-a-pdf" title="Permanent link">&para;</a></h2>
+<p>Install Node.js, the Playwright package for Node.js and its supported
+Chromium locally. Set <code>browser_module</code> to the installed Playwright directory.
+Pass the original package directory, including <code>handoff.zip</code>. An extracted
+ZIP alone lacks that file. The same 2 GiB, 4,096-entry and depth limits
+now apply to the entire package, including the archive.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">export_client_review</span>
+
+<span class="n">export_client_review</span><span class="p">(</span>
+    <span class="n">Path</span><span class="p">(</span><span class="s2">&quot;client-handoff&quot;</span><span class="p">),</span>
+    <span class="n">output</span><span class="o">=</span><span class="n">Path</span><span class="p">(</span><span class="s2">&quot;delivery&quot;</span><span class="p">),</span>
+    <span class="n">browser_module</span><span class="o">=</span><span class="n">Path</span><span class="p">(</span><span class="s2">&quot;/absolute/node_modules/playwright&quot;</span><span class="p">),</span>
+    <span class="n">paper</span><span class="o">=</span><span class="s2">&quot;A4&quot;</span><span class="p">,</span>  <span class="c1"># or Letter</span>
+<span class="p">)</span>
+</code></pre></div>
+
+<p>The source-checkout equivalent is <code>python examples/client-review/export.py
+client-handoff delivery --browser-module /absolute/node_modules/playwright</code>.
+<code>INVARLOCK_REPORT_BROWSER_EXECUTABLE</code> optionally selects an approved installed
+browser. The exporter validates the package inventory and writes into a fresh
+staged directory. A missing browser, stale inventory or interrupted export cannot
+publish a completed delivery. It never modifies the source package or evidence.</p>
+<p>Deliver <code>delivery.zip</code> for the full extracted offline package, or <code>summary.zip</code>
+for the brief PDF and its inventory only. The summary identifies the withheld
+companion evidence and cannot replay it. The exporter requests tagged PDFs and
+heading bookmarks from Chromium. Check the reading order in your PDF reader.
+Both PDFs show evidence and snapshot identities and omit HTML navigation.
+The full PDF includes the review basis when supplied and a test record with
+per-result checks and evidence paths. <code>delivery-inventory.json</code> covers the final files and
+<code>print-runtime.json</code> records browser, Node and paper configuration. Neither an
+inventory nor its containing archive claims to hash itself.</p>
+<p>Renderer identity covers the installed Python sources, templates and contract
+resources, not just the package builder. Deterministic HTML, Markdown and ZIP
+outputs repeat byte-for-byte with identical renderer, evidence, context, answer display
+setting and verification snapshot. A new receipt check changes its recorded local check time.
+PDF bytes can vary with browser metadata and timestamps. Retain their exact
+hashes and compare extracted content when testing repeat exports.</p>
+<p>Review distribution permissions before sharing. Full evidence contains retained
+inputs and outputs. Summaries omit those records but can still disclose authored
+context and declared model names. The SDK checks supporting files for a private
+PEM key marker. Review all files for other sensitive content. Do not
+redact signed evidence in place.
+An audience-specific summary must say which content was withheld and retain its
+companion identity. Keep credentials and private trust-profile paths external.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["content.code.copy", "navigation.sections", "navigation.expand", "navigation.tabs", "navigation.top", "search.highlight", "search.suggest", "toc.follow"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+        <script src="../../assets/javascripts/mathjax.js"></script>
+      
+        <script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+      
+    
+  </body>
+</html>

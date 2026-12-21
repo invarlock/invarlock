@@ -1,0 +1,2725 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Regression testing for model, prompt and runtime changes with independently verifiable results">
+      
+      
+      
+        <link rel="canonical" href="https://invarlock.github.io/invarlock/latest/security/dependency-audit/">
+      
+      
+        <link rel="prev" href="../best-practices/">
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/invarlock-app-icon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>Dependency audit exceptions - InvarLock Documentation</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Sora:300,300i,400,400i,700,700i%7CJetBrains+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Sora";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#dependency-audit-exceptions" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="InvarLock Documentation" class="md-header__button md-logo" aria-label="InvarLock Documentation" data-md-component="logo">
+      
+  <img src="../../assets/invarlock-mark-dark.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            InvarLock Documentation
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Dependency audit exceptions
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+    
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/invarlock/invarlock" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    invarlock
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Overview
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../user-guide/getting-started/" class="md-tabs__link">
+          
+  
+  
+  User guide
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../assurance/assurance-case/" class="md-tabs__link">
+          
+  
+  
+  Assurance
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../reference/cli/" class="md-tabs__link">
+          
+  
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../trust-model/" class="md-tabs__link">
+          
+  
+  
+  Security
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="InvarLock Documentation" class="md-nav__button md-logo" aria-label="InvarLock Documentation" data-md-component="logo">
+      
+  <img src="../../assets/invarlock-mark-dark.svg" alt="logo">
+
+    </a>
+    InvarLock Documentation
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/invarlock/invarlock" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    invarlock
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    User guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    User guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compare two local Hugging Face models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/captured-results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Import and verify captured results
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/hosted-service-requalification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Requalify a hosted service
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/client-handoff/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Prepare a client review package
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/modelkit-handoff/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verify a ModelKit at the point of use
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/change-scenarios/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluate a model change
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/key-management/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Manage signing keys
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/runtime-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configure runtime providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/evaluation-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write an evaluation request
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/schedule-and-policy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Set the schedule and policy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/evidence-and-verification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verify evidence and receipts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/verification-failure-lab/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Diagnose verification failures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Run optional diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/ci-integration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verify evidence in CI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/public-evidence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Publish public evidence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshoot a comparison
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assurance
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Assurance
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/assurance-case/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assurance case
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/decision-semantics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decision rules and calculations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/pairing-and-replay/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pairing and replay
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/reproducibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reproducibility and provenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/acceptance-checklist/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Acceptance checklist
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/glossary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assurance glossary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command-line interface
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/contracts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Public contracts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evaluation-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evaluation-capacity/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Captured evaluation limits
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Supported evidence formats
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/acceptance-attestations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Acceptance attestations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/policy-engine-interop/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Policy engine interoperability
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evaluator-qualification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluator qualification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/api-guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Python API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/artifacts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evidence artifacts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/reports/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reports and receipts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/judge-measurements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bounded judge measurements
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evidence-sets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Combined evidence sets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/runtime-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/runtime-security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime security API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/environment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Environment variables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/lifecycle/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation lifecycle and failures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/release-verification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release and distribution verification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/documentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Documentation formats and checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Security
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../trust-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Trust model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../threat-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Threat model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../best-practices/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security practices
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dependency audit exceptions
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dependency audit exceptions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#respond-to-an-advisory" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Respond to an advisory
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#installer-certificate-bundles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Installer certificate bundles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#regenerate-dependency-locks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Regenerate dependency locks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#documentation-dependencies" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Documentation dependencies
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#restricted-evaluator-images" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Restricted evaluator images
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#hardened-accelerate-runtime" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Hardened Accelerate runtime
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#when-to-approve-an-exception" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When to approve an exception
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#allowlist-entry" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Allowlist entry
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#installed-packages-and-approved-locks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Installed packages and approved locks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#review-and-remove-exceptions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Review and remove exceptions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#when-to-report-an-incident" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When to report an incident
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#unpublished-release-candidates" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unpublished release candidates
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#related-documentation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Related documentation
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#respond-to-an-advisory" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Respond to an advisory
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#installer-certificate-bundles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Installer certificate bundles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#regenerate-dependency-locks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Regenerate dependency locks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#documentation-dependencies" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Documentation dependencies
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#restricted-evaluator-images" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Restricted evaluator images
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#hardened-accelerate-runtime" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Hardened Accelerate runtime
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#when-to-approve-an-exception" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When to approve an exception
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#allowlist-entry" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Allowlist entry
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#installed-packages-and-approved-locks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Installed packages and approved locks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#review-and-remove-exceptions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Review and remove exceptions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#when-to-report-an-incident" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When to report an incident
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#unpublished-release-candidates" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unpublished release candidates
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#related-documentation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Related documentation
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="dependency-audit-exceptions">Dependency audit exceptions<a class="headerlink" href="#dependency-audit-exceptions" title="Permanent link">&para;</a></h1>
+<blockquote>
+<p><strong>Security guidance</strong></p>
+<p><strong>In plain language:</strong> A temporary exception gives a team time to address
+one advisory. The risk remains until the team resolves it.</p>
+<p><strong>Objective:</strong> Limit each <code>pip-audit</code> exception to a named advisory, owner,
+public issue, rationale and expiry.</p>
+<p><strong>Assets or boundary:</strong> Python dependencies for the core, optional features
+and maintained runtimes audited by <code>make security</code>.</p>
+<p><strong>Use this page when:</strong> Assessing an advisory or approving, reviewing or
+retiring an exception.</p>
+</blockquote>
+<p>An approved exception covers specified package versions and source locks
+for a limited time. It leaves every other finding and check in force.
+Keep it distinct from a verified fix in a rebuilt dependency.</p>
+<h2 id="respond-to-an-advisory">Respond to an advisory<span id="default-response"></span><a class="headerlink" href="#respond-to-an-advisory" title="Permanent link">&para;</a></h2>
+<p>Start by identifying which check reported the advisory.</p>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Inventory</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>make supply-chain-security</code></td>
+<td>The isolated security tool environment. Produces a software bill of materials and runs <code>pip-audit</code>.</td>
+</tr>
+<tr>
+<td><code>make cve-audit</code></td>
+<td><code>uv.lock</code> and the maintained <code>.txt</code> locks under <code>requirements/workflows/</code> and <code>requirements/evidence-packs/</code>. Queries OSV.</td>
+</tr>
+<tr>
+<td>Installed HF audit</td>
+<td>The installed distribution inventory and the hardened component bound to the approved locks and wheel.</td>
+</tr>
+<tr>
+<td>Documentation and evaluator npm checks</td>
+<td>Separate JavaScript lock files and audit thresholds.</td>
+</tr>
+</tbody>
+</table>
+<p><code>make security</code> runs the first two checks. The installed HF and JavaScript
+checks have separate workflows.</p>
+<ol>
+<li>Confirm the distribution, version and affected lock or installation.</li>
+<li>Read the upstream advisory and fixed-version information. Identify the
+   affected core, runtime, evaluator, judge, diagnostics, build or
+   documentation path.</li>
+<li>Prefer an upgrade, removal or dependency constraint. Run the affected
+   package, runtime and repository checks.</li>
+<li>Remove obsolete exceptions in the same change.</li>
+</ol>
+<p>Failure to reproduce a problem locally cannot establish that the affected
+code is unreachable.</p>
+<h2 id="installer-certificate-bundles">Installer certificate bundles<a class="headerlink" href="#installer-certificate-bundles" title="Permanent link">&para;</a></h2>
+<p>Keep installer trust stores in the security review alongside application
+dependencies. Updating the application's <code>certifi</code> does not update the separate
+certificate bundles embedded in pip and uv.</p>
+<p>The repository pins pip <code>26.2.2</code> in the bootstrap, security and K2 workflow
+locks. The workflows pin uv <code>0.13.4</code>, and <code>pyproject.toml</code> requires at least
+that version. The maintained Python locks use <code>certifi</code> <code>2026.10.19</code> where
+applicable. For the reason behind these pins, see the
+<a href="https://discuss.python.org/t/information-for-python-users-regarding-emudhra-emsign-ca-certificate-security-incident/109576/1">Python incident notice</a>
+and the <a href="https://github.com/astral-sh/uv/security/advisories/GHSA-hq85-5cpj-mr62">uv advisory</a>.</p>
+<p>From the repository root, use the hash-checked pip bootstrap before
+installing uv in your development environment.</p>
+<div class="codehilite"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>--require-hashes<span class="w"> </span>-r<span class="w"> </span>requirements/workflows/pip-bootstrap.txt
+python<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="nv">uv</span><span class="o">==</span><span class="m">0</span>.13.4
+python<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>--version
+uv<span class="w"> </span>--version
+make<span class="w"> </span>lock-sync
+make<span class="w"> </span>security
+</code></pre></div>
+
+<p>An OS trust-store update alone does not remove pip's vendored trust anchors.
+Retain artifact hashes while bootstrapping from an older installer. Validate the
+actual installed versions, pip's vendored bundle, hash rejection and the affected
+installation workflows. An application dependency audit alone does not
+exercise these boundaries.</p>
+<p>Existing environments and built images need their own update. Rebuild affected
+containers without layer caching and refresh their OS certificates as directed
+by the upstream notice. A pin change does not establish that an existing image
+or deployed environment has been rebuilt. Keep historical evidence and its
+recorded dependency identities unchanged.</p>
+<h2 id="regenerate-dependency-locks">Regenerate dependency locks<span id="regenerating-patched-dependency-locks"></span><a class="headerlink" href="#regenerate-dependency-locks" title="Permanent link">&para;</a></h2>
+<p>Review <code>requirements/security-constraints.in</code> for the complete set of
+minimum versions. It includes <code>filelock&gt;=4.5.1</code>, <code>setuptools&gt;=84.1.0</code> and
+constraints on transitive packages. Check the corresponding dependency
+groups and build requirements in <code>pyproject.toml</code>.</p>
+<p>Run <code>scripts/security/refresh_pinned_requirements.sh --write</code> to regenerate
+workflow and runtime locks. The script also prepares the maintained
+Accelerate and Evals wheels. Review the resolved versions and hashes.
+If you changed project dependencies, update <code>uv.lock</code> separately.
+Run <code>make lock-sync security verify</code> after review. The <code>lock-sync</code> target
+checks whether <code>uv.lock</code> is current and leaves it unchanged.</p>
+<p>The floors address the upstream
+<a href="https://py-filelock.readthedocs.io/en/latest/changelog.html"><code>filelock</code> locking fixes</a> and
+<a href="https://github.com/pypa/setuptools/security/advisories/GHSA-xmj3-9gf7-h52w">setuptools namespace-path advisory</a>.
+Exercise hash-checked installation alongside the audit. Project-wide uv
+constraints also apply during installation and can reject hashed locks
+without exact pins.</p>
+<p><code>filelock</code> 4 changes the on-disk <code>SoftReadWriteLock</code> protocol. Any external
+participants using that lock type on a shared path must be stopped, upgraded
+together and restarted, as described in the
+<a href="https://py-filelock.readthedocs.io/en/latest/changelog.html">upstream migration notes</a>.
+The maintained HF cache path uses <code>FileLock</code> and its <code>SoftFileLock</code> fallback.</p>
+<h2 id="documentation-dependencies">Documentation dependencies<a class="headerlink" href="#documentation-dependencies" title="Permanent link">&para;</a></h2>
+<p>The documentation workflow runs <code>npm ci</code> against the root lock and
+<code>npm audit --audit-level=low</code>. The release workflow uses
+<code>npm audit --audit-level=high</code> for that lock. Passing the latter alone
+does not establish the documentation check.</p>
+<p>The root <code>package.json</code> requires Node.js <code>22.18.0</code> or newer. It pins
+selected transitive YAML, TOML, Markdown, pattern-matching and KaTeX
+dependencies. The <code>run-con</code> override preserves compatibility with the
+documented Node.js minimum. Recheck Markdown lint, spelling, rendering
+and the audit when changing these constraints.</p>
+<h2 id="restricted-evaluator-images">Restricted evaluator images<a class="headerlink" href="#restricted-evaluator-images" title="Permanent link">&para;</a></h2>
+<p>The Promptfoo capture check uses
+<code>examples/evaluator-qualification/locks/promptfoo/package-lock.json</code>.
+It audits production dependencies at the high threshold with optional
+dependencies omitted, then installs without optional dependencies or
+lifecycle scripts. The overrides keep separate compatible <code>undici</code> major
+versions alongside the pinned Promptfoo archive. Run the SDK capture and
+recipient checks after lock changes.</p>
+<p>The maintained LM Evaluation Harness and OpenAI Evals example images support
+specific evaluator paths. Their build helpers authenticate the complete
+upstream wheel by SHA-256, validate its <code>RECORD</code>, apply exact expected changes,
+and regenerate <code>RECORD</code> under an explicit local package version. A changed
+upstream input fails the derivation.</p>
+<table>
+<thead>
+<tr>
+<th>Image</th>
+<th>Derived wheel version</th>
+<th>Dependencies or features omitted</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LM Evaluation Harness</td>
+<td><code>0.4.12+invarlock.exactmatch.1</code></td>
+<td>Response caching, ROUGE and NLTK</td>
+</tr>
+<tr>
+<td>OpenAI Evals</td>
+<td><code>3.0.1.post1+invarlock.match.3</code></td>
+<td>LangChain, NLTK and the Snowflake connector</td>
+</tr>
+</tbody>
+</table>
+<p>Both retain the selected exact-match scorer. See the evaluator READMEs
+for the supported paths. Do not assume unrelated tasks or metrics work
+without their upstream dependencies.</p>
+<p>The Evals lock is resolved from the wheel prepared by
+<code>scripts/security/build_restricted_openai_evals_wheel.py bootstrap</code>.
+The local HF completion adapter works without LangChain. The builder
+rejects locks that restore LangGraph, LangSmith or <code>orjson</code>. Removing
+Snowflake recording avoids conflicts with the required <code>filelock</code> and
+protobuf versions. Bootstrap rebuilds the complete wheel before accepting
+an existing generated artifact.</p>
+<p>Keep the original package names and versions in the hash-pinned
+<code>requirements/workflows/*-upstream-wheel.txt</code> inputs. The maintained-lock audit
+scans these files as well as runtime locks, so a derived package version does
+not hide future advisories against its upstream code. A dependency removal
+requires a consistent installed dependency closure, execution of the supported
+path, and checks that the omitted packages are absent. Historical signed packs
+and their declared identities are not rewritten to describe a newer image.</p>
+<h2 id="hardened-accelerate-runtime">Hardened Accelerate runtime<a class="headerlink" href="#hardened-accelerate-runtime" title="Permanent link">&para;</a></h2>
+<p>The maintained HF closures use <code>accelerate==1.14.0+invarlock.1</code>. Bootstrap
+verifies the pinned upstream wheel, derives the checkpoint-loading fix, and
+checks the expected digest before the installer can use the wheel.</p>
+<div class="codehilite"><pre><span></span><code>python<span class="w"> </span>scripts/security/build_hardened_accelerate_wheel.py<span class="w"> </span>bootstrap
+</code></pre></div>
+
+<p>The same source-derived wheel supplies repository runtime groups and OCI
+builds. Runtime requirement locks allow only its SHA-256. The separate
+<code>accelerate-upstream-wheel.txt</code> authenticates the build input. Use the
+runtime lock for installation.</p>
+<p>The lock audit verifies the derived artifact before scanning Accelerate under
+its upstream <code>1.14.0</code> identity. It retains raw findings and records
+<code>GHSA-4j2p-28q2-5m79</code> and <code>PYSEC-2026-3804</code> as remediated only when the exact
+artifact binding succeeds. New advisories still block. A missing wheel,
+changed hash, unsupported local version, or invalid scanner output fails
+closed. The local version never exempts the remaining upstream code from
+vulnerability checks.</p>
+<p>The checkpoint APIs open index-selected paths relative to a pinned directory
+and deserialize through an open file descriptor. They reject traversal,
+symlinks, FIFOs and other special files. Materialize cache links
+before using these direct APIs. The caller selects the checkpoint root and
+must keep its contents immutable while loaded tensors remain in use. An open
+file descriptor protects against pathname replacement but still permits
+changes to the same file. Linux and macOS are supported.</p>
+<p>Before replacing this derivation with an upstream release, run the same
+installed adversarial checks and the maintained Transformers, PEFT and Harness
+journeys. Update every runtime lock and image together, retain the upstream
+advisory scan, and preserve historical runtime identities and evidence.</p>
+<h2 id="when-to-approve-an-exception">When to approve an exception<span id="exception-decision"></span><a class="headerlink" href="#when-to-approve-an-exception" title="Permanent link">&para;</a></h2>
+<p>Approve an exception only when all of these conditions hold.</p>
+<ul>
+<li>No compatible fixed dependency set is available.</li>
+<li>The affected path and exposure are understood.</li>
+<li>Compensating controls materially reduce the reachable risk.</li>
+<li>A named maintainer owns remediation.</li>
+<li>A public issue tracks the work without sensitive exploit details.</li>
+<li>The exception expires within 30 days.</li>
+<li>Release owners explicitly accept the residual risk.</li>
+</ul>
+<p>Do not grant an exception for known active exploitation on the deployed
+surface, a credential or signature compromise, or an unauthenticated code
+path that the release intends to expose. Stop the release or remove the affected
+surface instead.</p>
+<h2 id="allowlist-entry">Allowlist entry<a class="headerlink" href="#allowlist-entry" title="Permanent link">&para;</a></h2>
+<p>The source of truth is <code>scripts/security/pip_audit_allowlist.json</code>.
+The top level contains an <code>owner</code> and an <code>entries</code> array. Each entry has
+exactly the following fields, validated by <code>scripts/security/run_pip_audit.py</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>advisory</code></td>
+<td>One exact advisory ID. Do not use a wildcard.</td>
+</tr>
+<tr>
+<td><code>packages</code></td>
+<td>Nonempty list of affected distribution names.</td>
+</tr>
+<tr>
+<td><code>versions</code></td>
+<td>Nonempty list of exact approved versions.</td>
+</tr>
+<tr>
+<td><code>allowed_sources</code></td>
+<td>Nonempty list of repository-relative lock paths without <code>..</code> components.</td>
+</tr>
+<tr>
+<td><code>reason</code></td>
+<td>Why the advisory can temporarily remain open.</td>
+</tr>
+<tr>
+<td><code>compensating_control</code></td>
+<td>The specific control limiting exposure.</td>
+</tr>
+<tr>
+<td><code>owner</code></td>
+<td>Maintainer responsible for removal or renewal.</td>
+</tr>
+<tr>
+<td><code>tracking_issue</code></td>
+<td>Public GitHub issue URL ending in <code>/issues/&lt;number&gt;</code>.</td>
+</tr>
+<tr>
+<td><code>expires</code></td>
+<td>ISO date from today through 30 days ahead, inclusive.</td>
+</tr>
+</tbody>
+</table>
+<p>The lock audit checks the package, version and all source paths for a
+matching advisory. A version found in an unapproved lock remains blocking.
+Keep lists narrow so the approval covers only the intended combinations.</p>
+<p>Never place unpublished exploit details, credentials, private hosts, or private
+artifact locations in the allowlist or issue.</p>
+<h2 id="installed-packages-and-approved-locks">Installed packages and approved locks<a class="headerlink" href="#installed-packages-and-approved-locks" title="Permanent link">&para;</a></h2>
+<p>A plain installed-package audit inherits no requirements-file exception.
+The HF check in <code>.github/workflows/supply-chain-pr.yml</code> uses additional
+inputs to authenticate the selected installation.</p>
+<table>
+<thead>
+<tr>
+<th>Input</th>
+<th>Check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--installed-lock</code> and <code>--installed-lock-sha256</code></td>
+<td>Verify the exact HF lock against its independently pinned digest.</td>
+</tr>
+<tr>
+<td><code>--installed-bootstrap-lock</code> and <code>--installed-bootstrap-lock-sha256</code></td>
+<td>Verify the installer lock separately.</td>
+</tr>
+<tr>
+<td><code>--installed-project-wheel</code></td>
+<td>Bind the candidate's name, version and installed metadata to the supplied wheel.</td>
+</tr>
+<tr>
+<td><code>--installed-wheel</code></td>
+<td>Match the selected component's name, version, hash and installed payload to the approved artifacts.</td>
+</tr>
+</tbody>
+</table>
+<p>The installed distribution names and versions must match the locks and
+candidate. Extra plugins, duplicate metadata and missing or changed
+versions fail. For the selected component, the check also rejects missing,
+changed, unexpected or symlinked files and unexpected compiled bytecode.
+The workflow uses <code>--no-compile</code>. Inventory matching alone does not
+authenticate every file of every other dependency.</p>
+<p>The audit scans the full inventory without advisory-ignore flags. For
+the hardened wheel it checks the derivation and installed payload and
+uses Accelerate's upstream version for the scan. It retains raw findings
+and separates temporary exceptions, verified fixes and blocking
+findings. Invalid output, scanner errors and changes to the authenticated
+inputs during the check block approval.</p>
+<p>Review and update the literal workflow digest whenever its lock changes.
+An exception does not claim that the upstream code has been fixed.</p>
+<h2 id="review-and-remove-exceptions">Review and remove exceptions<span id="review-and-removal"></span><a class="headerlink" href="#review-and-remove-exceptions" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Review every entry when dependency locks change and at least once before a
+  release candidate is accepted.</li>
+<li>Treat an expired entry as a failed security check.</li>
+<li>Repeat the analysis before renewal. Update both the rationale and the issue.</li>
+<li>Remove the entry as soon as the fixed dependency set passes the same tests
+  and audit surface.</li>
+<li>Preserve the history in Git and remove obsolete entries from the active list.</li>
+</ul>
+<p>Run <code>make security</code> after each change. It includes <code>make cve-audit</code> for
+maintained locks as well as the tool environment audit and software bill of
+materials. Use <code>make cve-audit</code> alone to investigate a lock finding.</p>
+<h2 id="when-to-report-an-incident">When to report an incident<span id="incident-boundary"></span><a class="headerlink" href="#when-to-report-an-incident" title="Permanent link">&para;</a></h2>
+<p>An allowlist is not a vulnerability-response channel. Report suspected
+exploitable defects through the private process in the repository security
+<a href="https://github.com/invarlock/invarlock/blob/main/SECURITY.md">policy</a>.
+If an excepted advisory becomes actively exploitable, revoke the
+exception, assess affected releases and evaluation environments, and rotate exposed
+secrets or signing keys when the incident analysis requires it.</p>
+<h2 id="unpublished-release-candidates">Unpublished release candidates<a class="headerlink" href="#unpublished-release-candidates" title="Permanent link">&para;</a></h2>
+<p>Before publication, the scanner may have no entry for the local InvarLock
+candidate. The installed audit records <code>unpublished_project</code> only for the
+explicit not-found result for the first-party name and version bound to
+the wheel and installed metadata.</p>
+<table>
+<thead>
+<tr>
+<th>Status</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>clean</code></td>
+<td>Scan completed with no findings or candidate skip.</td>
+</tr>
+<tr>
+<td><code>dependencies_clean</code></td>
+<td>No dependency findings. The bound candidate has no published scan result.</td>
+</tr>
+<tr>
+<td><code>accepted_exception</code></td>
+<td>Findings matched an approved temporary exception.</td>
+</tr>
+<tr>
+<td><code>remediated</code></td>
+<td>Findings matched the authenticated remediation.</td>
+</tr>
+<tr>
+<td><code>blocked</code></td>
+<td>A blocking finding or validation failure remains.</td>
+</tr>
+</tbody>
+</table>
+<p>Review the raw scanner output alongside this status. A skipped candidate
+still needs source, artifact and release checks. Third-party dependencies
+remain in scope. Missing dependencies, other skip reasons and mismatched
+candidate versions block approval.</p>
+<h2 id="related-documentation">Related documentation<a class="headerlink" href="#related-documentation" title="Permanent link">&para;</a></h2>
+<ul>
+<li><a href="../best-practices/">Security practices</a> defines the broader dependency and
+  runtime hardening posture.</li>
+<li><a href="../../reference/release-verification/">Release verification</a> describes the
+  coordinated distribution gate.</li>
+<li><a href="../threat-model/">Threat model</a> separates dependency compromise from evidence
+  integrity and acceptance claims.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["content.code.copy", "navigation.sections", "navigation.expand", "navigation.tabs", "navigation.top", "search.highlight", "search.suggest", "toc.follow"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+        <script src="../../assets/javascripts/mathjax.js"></script>
+      
+        <script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+      
+    
+  </body>
+</html>

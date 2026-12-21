@@ -1,0 +1,2774 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Regression testing for model, prompt and runtime changes with independently verifiable results">
+      
+      
+      
+        <link rel="canonical" href="https://invarlock.github.io/invarlock/latest/user-guide/schedule-and-policy/">
+      
+      
+        <link rel="prev" href="../evaluation-request/">
+      
+      
+        <link rel="next" href="../evidence-and-verification/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/invarlock-app-icon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>Set the schedule and policy - InvarLock Documentation</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Sora:300,300i,400,400i,700,700i%7CJetBrains+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Sora";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#set-the-schedule-and-policy" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="InvarLock Documentation" class="md-header__button md-logo" aria-label="InvarLock Documentation" data-md-component="logo">
+      
+  <img src="../../assets/invarlock-mark-dark.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            InvarLock Documentation
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Set the schedule and policy
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+    
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/invarlock/invarlock" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    invarlock
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Overview
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../getting-started/" class="md-tabs__link">
+          
+  
+  
+  User guide
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../assurance/assurance-case/" class="md-tabs__link">
+          
+  
+  
+  Assurance
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../reference/cli/" class="md-tabs__link">
+          
+  
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../security/trust-model/" class="md-tabs__link">
+          
+  
+  
+  Security
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="InvarLock Documentation" class="md-nav__button md-logo" aria-label="InvarLock Documentation" data-md-component="logo">
+      
+  <img src="../../assets/invarlock-mark-dark.svg" alt="logo">
+
+    </a>
+    InvarLock Documentation
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/invarlock/invarlock" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    invarlock
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    User guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    User guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compare two local Hugging Face models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../captured-results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Import and verify captured results
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../hosted-service-requalification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Requalify a hosted service
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../client-handoff/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Prepare a client review package
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../modelkit-handoff/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verify a ModelKit at the point of use
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../change-scenarios/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluate a model change
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../key-management/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Manage signing keys
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../runtime-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configure runtime providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../evaluation-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write an evaluation request
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Set the schedule and policy
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Set the schedule and policy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#design-the-decision-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Design the decision first
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pin-the-local-jsonl-source" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pin the local JSONL source
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#inspect-the-prepared-schedule" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Inspect the prepared schedule
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#select-cases-for-the-schedule" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Select cases for the schedule
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#paired-intervals-by-metric" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Paired intervals by metric
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#exact-match-policy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Exact-match policy
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#normalized-nll-policy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Normalized-NLL policy
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#deterministic-scorer-extension-policy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deterministic scorer-extension policy
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#derived-perplexity-ratio" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Derived perplexity ratio
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#approve-and-share-the-policy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Approve and share the policy
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#preflight-checklist" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Preflight checklist
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../evidence-and-verification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verify evidence and receipts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../verification-failure-lab/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Diagnose verification failures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Run optional diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ci-integration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verify evidence in CI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../public-evidence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Publish public evidence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshoot a comparison
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assurance
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Assurance
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/assurance-case/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assurance case
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/decision-semantics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decision rules and calculations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/pairing-and-replay/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pairing and replay
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/reproducibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reproducibility and provenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/acceptance-checklist/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Acceptance checklist
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/glossary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assurance glossary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command-line interface
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/contracts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Public contracts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evaluation-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evaluation-capacity/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Captured evaluation limits
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Supported evidence formats
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/acceptance-attestations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Acceptance attestations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/policy-engine-interop/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Policy engine interoperability
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evaluator-qualification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluator qualification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/api-guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Python API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/artifacts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evidence artifacts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/reports/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reports and receipts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/judge-measurements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bounded judge measurements
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evidence-sets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Combined evidence sets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/runtime-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/runtime-security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime security API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/environment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Environment variables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/lifecycle/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation lifecycle and failures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/release-verification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release and distribution verification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/documentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Documentation formats and checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Security
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../security/trust-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Trust model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../security/threat-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Threat model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../security/best-practices/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security practices
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../security/dependency-audit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dependency audit exceptions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#design-the-decision-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Design the decision first
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pin-the-local-jsonl-source" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pin the local JSONL source
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#inspect-the-prepared-schedule" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Inspect the prepared schedule
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#select-cases-for-the-schedule" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Select cases for the schedule
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#paired-intervals-by-metric" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Paired intervals by metric
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#exact-match-policy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Exact-match policy
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#normalized-nll-policy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Normalized-NLL policy
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#deterministic-scorer-extension-policy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deterministic scorer-extension policy
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#derived-perplexity-ratio" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Derived perplexity ratio
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#approve-and-share-the-policy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Approve and share the policy
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#preflight-checklist" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Preflight checklist
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="set-the-schedule-and-policy">Set the schedule and policy<span id="schedule-and-policy"></span><a class="headerlink" href="#set-the-schedule-and-policy" title="Permanent link">&para;</a></h1>
+<blockquote>
+<p><strong>User guide</strong></p>
+<p><strong>Outcome:</strong> Fix the cases, scoring rule and policy before collecting
+candidate results.</p>
+<p><strong>Audience:</strong> Evaluation owners, dataset curators, policy authors and
+reviewers.</p>
+<p><strong>Prerequisites:</strong> A specific claim to test, fixed source data, stable case
+IDs, a supported metric or authorized scorer and an independent way to
+distribute the policy.</p>
+</blockquote>
+<p>Use the same ordered cases on both sides. In a native run, the request
+pins the source file, field mapping and policy. Choose the cases and
+thresholds before seeing the candidate's answers. A precise result on
+unrepresentative cases still tells you little about your intended use.</p>
+<p>The <a href="../../assurance/assurance-case/#what-a-verified-pass-means">Gemma 4 comparison</a>
+shows why the policy needs an interval rule. The candidate lost 1.5
+percentage points overall. The lower end of the 95% interval was −3.84
+points, below the allowed −2. The comparison failed even though the
+observed change alone was within the limit.</p>
+<p><a href="../../assets/user-guide-pairing-contract.svg"><img alt="Gemma 4 lost 14 matches and gained 8 in 400 pairs. The lower end of the interval falls below the −2 point limit." src="../../assets/user-guide-pairing-contract.svg" /></a></p>
+<h2 id="design-the-decision-first">Design the decision first<a class="headerlink" href="#design-the-decision-first" title="Permanent link">&para;</a></h2>
+<ol>
+<li>Name the intended use and what a failure should stop.</li>
+<li>Select prompts and expected outputs before inspecting either model's results.</li>
+<li>Pick a metric. Use <code>exact_match</code> for literal answers or
+   <code>normalized_nll_per_utf8_byte</code> to measure the likelihood of an expected
+   continuation. A deterministic text scorer can give partial credit.</li>
+<li>Set the tolerance in the correct units. Decide whether to require a
+   minimum case count, a maximum interval width or a minimum accuracy.</li>
+<li>Freeze the JSONL file, field mapping, optional prefix length and file digest.</li>
+<li>Approve the policy file and give verifiers an independent copy.</li>
+</ol>
+<p>For example, a release owner might require 400 paired responses and an
+exact-match interval no wider than 10 percentage points, with a lower
+endpoint of at least −2 points. The <a href="#exact-match-policy">policy below</a>
+encodes these three requirements. A new dataset, scorer or threshold
+requires a new comparison.</p>
+<p>The examples here cover native exact match, normalized NLL and deterministic
+extensions. For ratings of frozen answers, the <a href="../../reference/judge-measurements/">judge contract</a>
+also fixes the rubric, independent units, repetitions, reference mode and
+collection budgets. For existing evaluator exports, follow the
+<a href="../captured-results/">captured results guide</a>.</p>
+<h2 id="pin-the-local-jsonl-source">Pin the local JSONL source<span id="primary-input-pinned-local-jsonl"></span><a class="headerlink" href="#pin-the-local-jsonl-source" title="Permanent link">&para;</a></h2>
+<p>This small example shows how to select a prefix. Save both JSONL lines
+below as <code>inputs/release-regression.jsonl</code> in UTF-8 with LF line endings,
+including a final newline. The digest covers both lines. The setting
+<code>limit: 1</code> selects only the first case. This example demonstrates mapping
+and cannot meet the 400-case policy.</p>
+<div class="codehilite"><pre><span></span><code><span class="nt">dataset</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">path</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">inputs/release-regression.jsonl</span>
+<span class="w">  </span><span class="nt">sha256</span><span class="p">:</span><span class="w"> </span><span class="s">&quot;b5f0e5d36c35609a190fc411da56c7624d6378a8e1f646c30fe9776b954662ce&quot;</span>
+<span class="w">  </span><span class="nt">format</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">jsonl</span>
+<span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">release-regression</span>
+<span class="w">  </span><span class="nt">split</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">validation</span>
+<span class="w">  </span><span class="nt">input_field</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">prompt</span>
+<span class="w">  </span><span class="nt">expected_output_field</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">expected</span>
+<span class="w">  </span><span class="nt">id_field</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">case_id</span>
+<span class="w">  </span><span class="nt">limit</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span>
+</code></pre></div>
+
+<p>Use these two input records.</p>
+<div class="codehilite"><pre><span></span><code>{&quot;case_id&quot;:&quot;release/001&quot;,&quot;prompt&quot;:&quot;Return A&quot;,&quot;expected&quot;:&quot;A&quot;}
+{&quot;case_id&quot;:&quot;release/002&quot;,&quot;prompt&quot;:&quot;Return B&quot;,&quot;expected&quot;:&quot;B&quot;}
+</code></pre></div>
+
+<p>InvarLock verifies the source SHA-256 before parsing, preserves line order,
+selects exactly the declared prefix, maps the named top-level text fields, and
+builds canonical schedule bytes. A file with fewer lines than the declared limit fails. Omitting the limit
+selects every line.</p>
+<p>If <code>id_field</code> is absent, deterministic position IDs are generated as
+<code>record/00000000</code>, <code>record/00000001</code>, and so on. Prefer durable source IDs when
+they exist so you can find a failed record even after reordering a dataset.</p>
+<p>The source may contain additional metadata fields. The declared ID, input,
+expected-output and optional content mappings enter the schedule; unmapped
+metadata does not. See the <a href="../evaluation-request/#dataset-for-a-run">dataset mapping contract</a>
+for authenticated media inputs. Preserve any separate
+provenance, licenses or adjudication records needed to justify the selection.</p>
+<h2 id="inspect-the-prepared-schedule">Inspect the prepared schedule<span id="canonical-prepared-schedule"></span><a class="headerlink" href="#inspect-the-prepared-schedule" title="Permanent link">&para;</a></h2>
+<p>The prepared contract is
+<a href="https://github.com/invarlock/invarlock/blob/main/contracts/runtime_behavioral_schedule.schema.json"><code>invarlock/runtime-behavioral-schedule-v1</code></a>.
+The prepared schedule for the first case is shown with indentation for readability.</p>
+<div class="codehilite"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">&quot;dataset_identity&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">&quot;config_name&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;evaluation-records-jsonl-v1&quot;</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;dataset_name&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;release-regression&quot;</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;provider&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;local&quot;</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;revision&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;b5f0e5d36c35609a190fc411da56c7624d6378a8e1f646c30fe9776b954662ce&quot;</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;split&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;validation&quot;</span>
+<span class="w">  </span><span class="p">},</span>
+<span class="w">  </span><span class="nt">&quot;format_version&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;invarlock/runtime-behavioral-schedule-v1&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;records&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">&quot;expected_output&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;A&quot;</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">&quot;input_parts&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">          </span><span class="nt">&quot;kind&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;text&quot;</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">&quot;role&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;prompt&quot;</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">&quot;sha256&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;577b00dc694a427d676d63076c8bb19ff06800e09242cf3f078c3c8580c1c367&quot;</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">&quot;text&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;Return A&quot;</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">      </span><span class="p">],</span>
+<span class="w">      </span><span class="nt">&quot;input_sha256&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;99997ee448561eff2f1ca7635038e8ca56ec584c1a968b8ca8803bee4551538b&quot;</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">&quot;record_id&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;release/001&quot;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">  </span><span class="p">],</span>
+<span class="w">  </span><span class="nt">&quot;task&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;text_causal&quot;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>Canonical schedule JSON uses UTF-8, recursively sorted keys, compact separators,
+finite numbers, and no trailing newline. Run mode prepares it inside the
+transaction. Import mode instead requires the canonical file at both
+<code>comparison.dataset</code> and <code>execution.schedule</code>.</p>
+<p>The engine recomputes all three digests.</p>
+<div class="codehilite"><pre><span></span><code>text_part.sha256 = SHA-256(UTF-8(text_part.text))
+input_sha256 = SHA-256(canonical JSON of ordered input_parts)
+schedule_sha256 = SHA-256(canonical schedule bytes)
+</code></pre></div>
+
+<p>The normalized request preserves the source digest and field mapping. The
+prepared schedule binds the resulting dataset identity, order, inputs, targets,
+IDs, and selection. Both are included in the signed evidence transaction.</p>
+<p>The source and prepared schedule each have their own size check.</p>
+<table>
+<thead>
+<tr>
+<th>Boundary</th>
+<th style="text-align: right;">Limit</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Local JSONL source or canonical schedule</td>
+<td style="text-align: right;">16 MiB</td>
+</tr>
+<tr>
+<td>Selected records</td>
+<td style="text-align: right;">1 to 10,000</td>
+</tr>
+<tr>
+<td><code>record_id</code></td>
+<td style="text-align: right;">256 characters</td>
+</tr>
+<tr>
+<td>Text in one input part</td>
+<td style="text-align: right;">65,536 characters</td>
+</tr>
+<tr>
+<td>Input parts per record</td>
+<td style="text-align: right;">64</td>
+</tr>
+<tr>
+<td><code>expected_output</code></td>
+<td style="text-align: right;">65,536 characters</td>
+</tr>
+<tr>
+<td>Dataset name</td>
+<td style="text-align: right;">512 characters</td>
+</tr>
+<tr>
+<td>Split</td>
+<td style="text-align: right;">128 characters</td>
+</tr>
+</tbody>
+</table>
+<p>Record order is semantic. Baseline and subject observations must contain the
+same IDs in exactly schedule order and repeat each corresponding input digest.
+Pairing by position under different IDs, dropping errors, or sorting after
+execution is rejected.</p>
+<h2 id="select-cases-for-the-schedule">Select cases for the schedule<span id="curate-the-finite-schedule"></span><a class="headerlink" href="#select-cases-for-the-schedule" title="Permanent link">&para;</a></h2>
+<p>Check the following details for each selected record.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Review question</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ID</td>
+<td>Is it stable, unique, and meaningful outside array position?</td>
+</tr>
+<tr>
+<td>Input</td>
+<td>Is this the exact prompt and template both sides should receive?</td>
+</tr>
+<tr>
+<td>Expected output</td>
+<td>Is literal equality or teacher-forced scoring appropriate?</td>
+</tr>
+<tr>
+<td>Source identity</td>
+<td>Can the decision owner explain where the bytes came from?</td>
+</tr>
+<tr>
+<td>Category metadata</td>
+<td>Is coverage of the intended release behavior documented outside the schedule?</td>
+</tr>
+</tbody>
+</table>
+<p>Check for duplicates, training overlap, ambiguous labels and repeated
+tuning on the same prompts. Compare the task mix and prompt templates
+with those used in production. Keep source IDs for cases that share a
+document or conversation. A unique record ID alone cannot show that
+two observations are independent.</p>
+<h2 id="paired-intervals-by-metric">Paired intervals by metric<span id="metric-specific-paired-intervals"></span><a class="headerlink" href="#paired-intervals-by-metric" title="Permanent link">&para;</a></h2>
+<p>For exact match the current paired 95% Newcombe interval measures
+the change in accuracy in percentage points. The policy checks its
+lower endpoint. The report counts gains, losses and both kinds of ties.
+The two-sided McNemar probability describes the evidence against
+equal marginal accuracy and has no role in acceptance.</p>
+<p>Evaluation and verification use <code>newcombe_hybrid_score_paired_v2</code> in
+<code>invarlock/comparison-report-v3</code>.</p>
+<p>For exact match, policy may also set <code>minimum_side_accuracy</code> to a finite value
+from 0 through 1. Both arithmetic side means must meet the floor. The v3 report
+records each observed mean and result in <code>side_accuracy</code>. The final verdict
+combines that check with the paired-delta bound and any sample qualification.</p>
+<p>Normalized NLL uses paired resampling. The endpoints here illustrate the
+output format. They are independent of the policy examples that follow.</p>
+<div class="codehilite"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">&quot;method&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;paired_percentile_bootstrap_sha256_v1&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;scope&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;authenticated_schedule&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;interval_mass&quot;</span><span class="p">:</span><span class="w"> </span><span class="mf">0.95</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;replicates&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">2048</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;lower&quot;</span><span class="p">:</span><span class="w"> </span><span class="mf">0.0</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;upper&quot;</span><span class="p">:</span><span class="w"> </span><span class="mf">2.5</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>For each replicate and draw, InvarLock derives an index from SHA-256 of the
+authenticated schedule digest, replicate number, and draw number. It resamples
+schedule positions with replacement and recomputes the complete paired
+comparison. Percentile endpoints are the linearly interpolated 2.5th and 97.5th
+percentiles across 2,048 values. A one-record schedule produces a point
+interval.</p>
+<p>The algorithm never separates one baseline score from its paired subject score.
+Its result is deterministic across verifier replay and does not depend on a
+platform pseudo-random-number generator.</p>
+<p>The normalized-NLL interval measures stability under paired resampling of this finite
+authenticated schedule. Because the selected records are not asserted to be an
+independent random sample from a defined population, the interval is not a
+population confidence interval. It does not establish representativeness,
+statistical power, equivalence, non-inferiority, or production safety.</p>
+<h2 id="exact-match-policy">Exact-match policy<a class="headerlink" href="#exact-match-policy" title="Permanent link">&para;</a></h2>
+<div class="codehilite"><pre><span></span><code><span class="p">{</span><span class="nt">&quot;resolved_policy&quot;</span><span class="p">:{</span><span class="nt">&quot;metrics&quot;</span><span class="p">:{</span><span class="nt">&quot;exact_match&quot;</span><span class="p">:{</span><span class="nt">&quot;delta_min_pp&quot;</span><span class="p">:</span><span class="mf">-2.0</span><span class="p">,</span><span class="nt">&quot;maximum_interval_width_pp&quot;</span><span class="p">:</span><span class="mf">10.0</span><span class="p">,</span><span class="nt">&quot;minimum_record_count&quot;</span><span class="p">:</span><span class="mi">400</span><span class="p">}}}}</span>
+</code></pre></div>
+
+<p>For paired baseline and subject binary record scores:</p>
+<div class="codehilite"><pre><span></span><code>point_delta_pp = math.fsum(subject_i - baseline_i) / record_count * 100.0
+pass when interval.lower &gt;= delta_min_pp
+  and record_count &gt;= minimum_record_count
+  and interval.width &lt;= maximum_interval_width_pp
+</code></pre></div>
+
+<p>With this policy, the lower bound of the paired Newcombe 95% interval
+must be at least <code>-2.0</code> percentage points. The report also counts improvements
+and regressions and gives the exact two-sided McNemar probability. Neither
+the probability nor the point estimate determines whether the bound passes.</p>
+<p>The table assumes the count and width checks pass. The last two rows have
+the same point estimate but lead to different decisions.</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: right;">Point delta</th>
+<th style="text-align: right;">Interval</th>
+<th>Lower bound compared with the floor</th>
+<th>Metric check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;"><code>+1 pp</code></td>
+<td style="text-align: right;"><code>[-1, +3]</code></td>
+<td>Above <code>-2 pp</code></td>
+<td>Pass</td>
+</tr>
+<tr>
+<td style="text-align: right;"><code>0 pp</code></td>
+<td style="text-align: right;"><code>[-2, +2]</code></td>
+<td>Equal to <code>-2 pp</code></td>
+<td>Pass</td>
+</tr>
+<tr>
+<td style="text-align: right;"><code>0 pp</code></td>
+<td style="text-align: right;"><code>[-3, +3]</code></td>
+<td>Below <code>-2 pp</code></td>
+<td>Fail</td>
+</tr>
+</tbody>
+</table>
+<p>Set both optional controls together or omit both.</p>
+<ul>
+<li><code>minimum_record_count</code> accepts integers from 1 through 10,000.</li>
+<li><code>maximum_interval_width_pp</code> must be greater than 0 and at most 200.</li>
+</ul>
+<p>A schedule of 400 records meets the example's count requirement. You can
+check the 10-point width limit only after scoring. For the exact order of
+operations in the point delta, see <a href="../../assurance/decision-semantics/#arithmetic-and-replay">arithmetic and replay</a>.</p>
+<h2 id="normalized-nll-policy">Normalized-NLL policy<a class="headerlink" href="#normalized-nll-policy" title="Permanent link">&para;</a></h2>
+<div class="codehilite"><pre><span></span><code><span class="p">{</span><span class="nt">&quot;resolved_policy&quot;</span><span class="p">:{</span><span class="nt">&quot;metrics&quot;</span><span class="p">:{</span><span class="nt">&quot;normalized_nll_per_utf8_byte&quot;</span><span class="p">:{</span><span class="nt">&quot;maximum_interval_width_ratio&quot;</span><span class="p">:</span><span class="mf">0.05</span><span class="p">,</span><span class="nt">&quot;minimum_record_count&quot;</span><span class="p">:</span><span class="mi">400</span><span class="p">,</span><span class="nt">&quot;ratio_max&quot;</span><span class="p">:</span><span class="mf">1.05</span><span class="p">}}}}</span>
+</code></pre></div>
+
+<p>For each record and side:</p>
+<div class="codehilite"><pre><span></span><code>record_nll = -logprob_sum / utf8_byte_count
+point_ratio = arithmetic_mean(subject_record_nll) / arithmetic_mean(baseline_record_nll)
+pass when interval.upper &lt;= ratio_max
+  and record_count &gt;= minimum_record_count
+  and interval.width &lt;= maximum_interval_width_ratio
+</code></pre></div>
+
+<p>Every record has equal weight, regardless of target length. The baseline
+mean must be positive, both on the full schedule and in every resample.
+If even one sampled baseline mean is zero, the ratio is undefined and the
+comparison stops. InvarLock does not silently discard that draw.</p>
+<p>The metric asks how much loss the model assigns to the expected continuation
+per UTF-8 byte. It cannot establish instruction following or user preference.</p>
+<p>If specified, the minimum count and maximum ratio width must appear together.
+Use an integer count from 1 through 10,000 and a positive width.</p>
+<p>Each illustration assumes 400 cases. An upper endpoint equal to <code>1.05</code>
+is allowed. The width must also be at most <code>0.05</code>.</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: right;">Point ratio</th>
+<th style="text-align: right;">Interval</th>
+<th style="text-align: right;">Width</th>
+<th>Policy result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;"><code>0.98</code></td>
+<td style="text-align: right;"><code>[0.96, 1.00]</code></td>
+<td style="text-align: right;"><code>0.04</code></td>
+<td>Pass</td>
+</tr>
+<tr>
+<td style="text-align: right;"><code>1.03</code></td>
+<td style="text-align: right;"><code>[1.01, 1.05]</code></td>
+<td style="text-align: right;"><code>0.04</code></td>
+<td>Pass at the upper limit</td>
+</tr>
+<tr>
+<td style="text-align: right;"><code>0.98</code></td>
+<td style="text-align: right;"><code>[0.96, 1.02]</code></td>
+<td style="text-align: right;"><code>0.06</code></td>
+<td>Fail on width</td>
+</tr>
+<tr>
+<td style="text-align: right;"><code>1.01</code></td>
+<td style="text-align: right;"><code>[0.98, 1.05]</code></td>
+<td style="text-align: right;"><code>0.07</code></td>
+<td>Fail on width</td>
+</tr>
+<tr>
+<td style="text-align: right;"><code>1.04</code></td>
+<td style="text-align: right;"><code>[1.02, 1.06]</code></td>
+<td style="text-align: right;"><code>0.04</code></td>
+<td>Fail on upper limit</td>
+</tr>
+</tbody>
+</table>
+<h2 id="deterministic-scorer-extension-policy">Deterministic scorer-extension policy<a class="headerlink" href="#deterministic-scorer-extension-policy" title="Permanent link">&para;</a></h2>
+<p>An extension policy pins the scorer and its configuration. Substitute the
+approved descriptor and configuration digests for the example values.</p>
+<div class="codehilite"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">&quot;resolved_policy&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">&quot;metrics&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">&quot;scorer_extension&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="nt">&quot;scorer_id&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;example.token_f1&quot;</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">&quot;scorer_version&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;1.0.0&quot;</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">&quot;descriptor_sha256&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;5555555555555555555555555555555555555555555555555555555555555555&quot;</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">&quot;configuration_sha256&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;6666666666666666666666666666666666666666666666666666666666666666&quot;</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">&quot;delta_min_pp&quot;</span><span class="p">:</span><span class="w"> </span><span class="mf">-2.0</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">&quot;maximum_interval_width_pp&quot;</span><span class="p">:</span><span class="w"> </span><span class="mf">10.0</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">&quot;minimum_record_count&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">400</span>
+<span class="w">      </span><span class="p">}</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>The request binding and policy pins must match exactly. The authorized scorer
+maps each authenticated expected-output/output-text pair to one deterministic
+higher-is-better value in <code>[0,1]</code>. Core owns the remaining arithmetic:</p>
+<div class="codehilite"><pre><span></span><code>baseline_mean = arithmetic_mean(baseline_record_scores)
+subject_mean = arithmetic_mean(subject_record_scores)
+delta_pp = math.fsum(subject_i - baseline_i) / record_count * 100.0
+pass when interval.lower &gt;= delta_min_pp
+  and record_count &gt;= minimum_record_count
+  and interval.width &lt;= maximum_interval_width_pp
+</code></pre></div>
+
+<p>The interval is the same deterministic 2,048-replicate paired
+schedule-resampling method used for normalized NLL, but it recomputes the
+percentage-point delta and uses its lower bound. Extension code cannot redefine
+aggregation, direction, interval, or verdict semantics.</p>
+<p>As with exact match, scorer count and percentage-point width controls are
+optional but coupled and use the same ranges.</p>
+<p>Core ships <code>invarlock.normalized_match</code>, <code>invarlock.numeric_tolerance</code>,
+<code>invarlock.json_fields</code>, <code>invarlock.json_exact</code> and <code>invarlock.token_f1</code>. The CLI
+enables these without installed-scorer authorization. SDK callers supply an
+explicit registry. Separately supplied scorers, such as VQA answer normalization,
+require explicit authorization. Executable SQL/code tests, model-based semantic similarity,
+network services or externally assigned ratings, and external-model calls are outside this extension
+contract. The built-in <code>metric: judge</code> has its own bounded collection, retained
+measurement, analysis-policy and recipient contracts. Other judge summaries may
+be attached as observations, which have no acceptance authority.</p>
+<h2 id="derived-perplexity-ratio">Derived perplexity ratio<span id="derived-perplexity-interpretation"></span><a class="headerlink" href="#derived-perplexity-ratio" title="Permanent link">&para;</a></h2>
+<p>For normalized NLL, the report includes a token-weighted perplexity ratio
+when both artifacts bind the same authenticated tokenizer and every pair has
+the same positive target-token count. It is derived from authenticated target
+log probabilities and records both side perplexities, their ratio, the
+tokenizer digest, and total target-token count.</p>
+<p>This derived measurement is an interpretation of the likelihood facts. It has
+no policy threshold, interval, or verdict authority. If the tokenizer or token
+counts are not comparable, the report records why the interpretation is
+unavailable while the byte-normalized NLL decision remains well-defined.</p>
+<h2 id="approve-and-share-the-policy">Approve and share the policy<span id="policy-provenance-and-handoff"></span><a class="headerlink" href="#approve-and-share-the-policy" title="Permanent link">&para;</a></h2>
+<p>Policy JSON contains exactly one entry matching the request's built-in metric
+or <code>scorer_extension</code> binding. Keep it
+small, reviewed, and immutable. Evaluation binds the exact policy bytes into
+the evidence. Verification reads an independently distributed copy and
+requires the same digest.</p>
+<div class="codehilite"><pre><span></span><code>policy review
+    |
+    +--&gt; approved bytes --&gt; evaluation request
+    |
+    +--&gt; independent copy --&gt; verifier input
+</code></pre></div>
+
+<p>Whitespace changes create different bytes even when parsed values are
+equivalent. Distribute the approved file rather than recreating it. Keep a record of the policy digest, when it takes effect, the metric and its
+limits, and why those limits are appropriate. Include the source digest,
+field mapping, selection and prepared schedule digest. Define what to do at
+the boundary, after a policy rejection and after an integrity failure.</p>
+<p>Threshold selection remains an external decision. InvarLock proves which bytes
+and rule were applied; it cannot prove that the chosen threshold or selected
+schedule is scientifically or operationally sufficient.</p>
+<h2 id="preflight-checklist">Preflight checklist<a class="headerlink" href="#preflight-checklist" title="Permanent link">&para;</a></h2>
+<ul>
+<li>[ ] JSONL bytes are frozen and their SHA-256 matches the request.</li>
+<li>[ ] Field mapping is correct; selected IDs are stable and unique.</li>
+<li>[ ] Source order, prefix limit, prompts, and expected outputs were approved
+      before subject results were inspected.</li>
+<li>[ ] Both providers support the selected task and built-in or collection
+      metric.</li>
+<li>[ ] An extension scorer, if selected, is explicitly authorized and its
+      request and policy identity pins match.</li>
+<li>[ ] For normalized NLL, expected continuations are suitable for
+      teacher-forced likelihood comparison and its limits are understood.</li>
+<li>[ ] Any displayed perplexity ratio is treated as a derived interpretation,
+      not as a policy result.</li>
+<li>[ ] The policy contains only the matching metric block and correct threshold
+      unit.</li>
+<li>[ ] If sample qualification is enabled, the minimum-count and matching
+      maximum-width fields are both present, use the correct units, and express
+      requirements justified before subject results are inspected.</li>
+<li>[ ] Everyone using the result understands which interval bound controls the
+      verdict.</li>
+<li>[ ] A preflight count pass is not described as a precision pass; interval
+      width remains pending until execution.</li>
+<li>[ ] The verifier has an independently distributed, byte-identical policy.</li>
+<li>[ ] Representativeness, contamination, repeated-tuning, and operational
+      limitations are recorded outside the bundle.</li>
+</ul>
+<p>Continue with <a href="../../assurance/decision-semantics/">Decision rules and calculations</a> for the
+exact arithmetic and <a href="../../assurance/pairing-and-replay/">Pairing and replay</a>
+for record-level enforcement.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["content.code.copy", "navigation.sections", "navigation.expand", "navigation.tabs", "navigation.top", "search.highlight", "search.suggest", "toc.follow"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+        <script src="../../assets/javascripts/mathjax.js"></script>
+      
+        <script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+      
+    
+  </body>
+</html>

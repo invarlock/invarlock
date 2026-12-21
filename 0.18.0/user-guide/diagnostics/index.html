@@ -1,0 +1,3162 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Regression testing for model, prompt and runtime changes with independently verifiable results">
+      
+      
+      
+        <link rel="canonical" href="https://invarlock.github.io/invarlock/latest/user-guide/diagnostics/">
+      
+      
+        <link rel="prev" href="../verification-failure-lab/">
+      
+      
+        <link rel="next" href="../ci-integration/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/invarlock-app-icon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>Run optional diagnostics - InvarLock Documentation</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Sora:300,300i,400,400i,700,700i%7CJetBrains+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Sora";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#run-optional-diagnostics" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="InvarLock Documentation" class="md-header__button md-logo" aria-label="InvarLock Documentation" data-md-component="logo">
+      
+  <img src="../../assets/invarlock-mark-dark.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            InvarLock Documentation
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Run optional diagnostics
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+    
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/invarlock/invarlock" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    invarlock
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Overview
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../getting-started/" class="md-tabs__link">
+          
+  
+  
+  User guide
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../assurance/assurance-case/" class="md-tabs__link">
+          
+  
+  
+  Assurance
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../reference/cli/" class="md-tabs__link">
+          
+  
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../security/trust-model/" class="md-tabs__link">
+          
+  
+  
+  Security
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="InvarLock Documentation" class="md-nav__button md-logo" aria-label="InvarLock Documentation" data-md-component="logo">
+      
+  <img src="../../assets/invarlock-mark-dark.svg" alt="logo">
+
+    </a>
+    InvarLock Documentation
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/invarlock/invarlock" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    invarlock
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    User guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    User guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compare two local Hugging Face models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../captured-results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Import and verify captured results
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../hosted-service-requalification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Requalify a hosted service
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../client-handoff/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Prepare a client review package
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../modelkit-handoff/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verify a ModelKit at the point of use
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../change-scenarios/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluate a model change
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../key-management/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Manage signing keys
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../runtime-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configure runtime providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../evaluation-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write an evaluation request
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../schedule-and-policy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Set the schedule and policy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../evidence-and-verification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verify evidence and receipts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../verification-failure-lab/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Diagnose verification failures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Run optional diagnostics
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Run optional diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#decide-when-to-use-diagnostics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decide when to use diagnostics
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#available-observations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Available observations
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Available observations">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#summarize-singular-values" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Summarize singular values
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#estimate-the-error-of-a-linear-bottleneck" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Estimate the error of a linear bottleneck
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#check-covariance-with-the-marchenkopastur-reference" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check covariance with the Marchenko–Pastur reference
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#bound-the-covariance-allocation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Bound the covariance allocation
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#compare-aligned-arrays-directly" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Compare aligned arrays directly
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#check-a-declared-channel-permutation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check a declared channel permutation
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#measure-scalar-variance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Measure scalar variance
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#compare-mixture-of-experts-routing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Compare mixture-of-experts routing
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#measure-capacity-drops" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Measure capacity drops
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#measure-rounding-error-and-signed-overflow" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Measure rounding error and signed overflow
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#compare-two-changes-across-four-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Compare two changes across four settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#validate-an-observation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Validate an observation
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#attach-an-authenticated-observation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Attach an authenticated observation
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#references-and-next-steps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        References and next steps
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ci-integration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verify evidence in CI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../public-evidence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Publish public evidence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshoot a comparison
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assurance
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Assurance
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/assurance-case/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assurance case
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/decision-semantics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decision rules and calculations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/pairing-and-replay/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pairing and replay
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/reproducibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reproducibility and provenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/acceptance-checklist/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Acceptance checklist
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/glossary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assurance glossary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command-line interface
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/contracts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Public contracts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evaluation-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evaluation-capacity/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Captured evaluation limits
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Supported evidence formats
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/acceptance-attestations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Acceptance attestations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/policy-engine-interop/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Policy engine interoperability
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evaluator-qualification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluator qualification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/api-guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Python API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/artifacts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evidence artifacts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/reports/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reports and receipts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/judge-measurements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bounded judge measurements
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evidence-sets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Combined evidence sets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/runtime-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/runtime-security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime security API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/environment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Environment variables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/lifecycle/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation lifecycle and failures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/release-verification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release and distribution verification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/documentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Documentation formats and checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Security
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../security/trust-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Trust model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../security/threat-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Threat model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../security/best-practices/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security practices
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../security/dependency-audit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dependency audit exceptions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#decide-when-to-use-diagnostics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decide when to use diagnostics
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#available-observations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Available observations
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Available observations">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#summarize-singular-values" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Summarize singular values
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#estimate-the-error-of-a-linear-bottleneck" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Estimate the error of a linear bottleneck
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#check-covariance-with-the-marchenkopastur-reference" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check covariance with the Marchenko–Pastur reference
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#bound-the-covariance-allocation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Bound the covariance allocation
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#compare-aligned-arrays-directly" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Compare aligned arrays directly
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#check-a-declared-channel-permutation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check a declared channel permutation
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#measure-scalar-variance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Measure scalar variance
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#compare-mixture-of-experts-routing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Compare mixture-of-experts routing
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#measure-capacity-drops" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Measure capacity drops
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#measure-rounding-error-and-signed-overflow" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Measure rounding error and signed overflow
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#compare-two-changes-across-four-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Compare two changes across four settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#validate-an-observation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Validate an observation
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#attach-an-authenticated-observation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Attach an authenticated observation
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#references-and-next-steps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        References and next steps
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="run-optional-diagnostics">Run optional diagnostics<span id="optional-diagnostics"></span><a class="headerlink" href="#run-optional-diagnostics" title="Permanent link">&para;</a></h1>
+<blockquote>
+<p><strong>User guide</strong></p>
+<p><strong>Outcome:</strong> Measure changes in arrays or compare per-case losses across
+four settings without changing the acceptance decision.</p>
+<p><strong>Audience:</strong> Engineers investigating a conversion, quantization or other
+model change.</p>
+<p><strong>Prerequisites:</strong> Fixed arrays or matched case losses and a record of how
+you obtained them.</p>
+</blockquote>
+<p>Use <code>invarlock.diagnostics</code> to investigate a change. You can attach the
+canonical JSON from array observations to a paired evaluation for authenticated
+review. The paired scorer and approved policy determine the verdict.</p>
+<h2 id="decide-when-to-use-diagnostics">Decide when to use diagnostics<span id="decide-whether-you-need-it"></span><a class="headerlink" href="#decide-when-to-use-diagnostics" title="Permanent link">&para;</a></h2>
+<p>Start with the question you need to answer. Use <code>invarlock verify</code> to
+check a policy decision. Use a diagnostic when you have the inputs needed
+to investigate a specific change.</p>
+<table>
+<thead>
+<tr>
+<th>Question</th>
+<th>What to retain</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Did a conversion change the matrix?</td>
+<td>Aligned arrays or the same predefined slice on both sides. A shared spectrum can hide a change in direction.</td>
+</tr>
+<tr>
+<td>Did the numerical range change?</td>
+<td>The original values, units and population or sample convention.</td>
+</tr>
+<tr>
+<td>Did the router send tokens to different experts?</td>
+<td>Token positions, expert identities and effective weights in the same layer.</td>
+</tr>
+<tr>
+<td>Did a capacity limit drop assignments?</td>
+<td>The gates before and after admission, before any renormalization.</td>
+</tr>
+<tr>
+<td>Did rounding or addition change an output?</td>
+<td>Values on both sides of rounding, or integer terms in the order the accumulator receives them.</td>
+</tr>
+<tr>
+<td>Did two changes interact?</td>
+<td><a href="#compare-two-changes-across-four-settings">Four matched settings</a> with the same cases, targets and loss scale.</td>
+</tr>
+</tbody>
+</table>
+<p>The <a href="#compare-two-changes-across-four-settings">four-setting comparison</a>
+works with the core package alone. For array observations, install the
+optional NumPy dependency.</p>
+<div class="codehilite"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s1">&#39;invarlock[diagnostics]&#39;</span>
+</code></pre></div>
+
+<p>The caller collects these arrays. InvarLock can sign the resulting
+observation with a native comparison. The signature binds the supplied
+summary to the evidence. It cannot establish how the traces were collected.</p>
+<h2 id="available-observations">Available observations<a class="headerlink" href="#available-observations" title="Permanent link">&para;</a></h2>
+<p>The functions accept NumPy arrays or array-like numeric inputs. They reject
+empty, nonnumeric, non-finite or oversized inputs with <code>DiagnosticInputError</code>.
+Each array can contain up to 5,000,000 values. Overflow uses integer terms.
+Routing uses integer expert IDs and permutations use integer indices.
+Other numeric values use <code>float64</code>. The size
+limit bounds allocations. Exact SVD or eigenvalue decomposition can still
+be expensive at that limit.</p>
+<p>Use numeric values for measurements and expert IDs. The diagnostics reject
+booleans, including flags mixed with numbers in lists, tuples or array rows.
+For example, <code>[127, True]</code> raises <code>DiagnosticInputError</code> in the overflow
+diagnostic. If you convert the list to an integer array first, it becomes
+<code>[127, 1]</code> and the original flag is indistinguishable from an increment.</p>
+<p>The diagnostics raise <code>DiagnosticInputError</code> if a NumPy mask marks any value
+as missing. This includes masked rows in a list or tuple. Resolve missing
+measurements before calling a diagnostic and preserve alignment across paired
+inputs. Converting a masked array to a plain array can silently expose the
+data stored under its mask. If no entries are masked, the same input rules
+apply as for a plain array.</p>
+<p>For rounding inputs, matrices with a requested rank limit, routing weights,
+gate weights and expert output norms,
+supply integers only in the inclusive range −2^53 to 2^53. The check also
+applies to integers mixed with floats in a list or tuple, including
+integers in scalar tensors. If you convert the input to a floating-point
+array first, any precision already lost during that conversion cannot
+be recovered.</p>
+<table>
+<thead>
+<tr>
+<th>Function and result</th>
+<th>Required input</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>spectral_observation</code> → <code>SpectralObservation</code></td>
+<td>A matrix with at least one row and one column</td>
+</tr>
+<tr>
+<td><code>rmt_observation</code> → <code>RmtObservation</code></td>
+<td>A matrix with at least two rows and one varying column</td>
+</tr>
+<tr>
+<td><code>variance_observation</code> → <code>VarianceObservation</code></td>
+<td>An array with at least one dimension. The calculation flattens it.</td>
+</tr>
+<tr>
+<td><code>moe_drop_observation</code> → <code>MoeDropObservation</code></td>
+<td>Token-by-slot gate matrices before and after admission. Optional output norms use the same slots.</td>
+</tr>
+<tr>
+<td><code>moe_routing_observation</code> → <code>MoeRoutingObservation</code></td>
+<td>Expert IDs and weights for each side. Match token order and expert identities. Slot counts may differ.</td>
+</tr>
+<tr>
+<td><code>rounding_observation</code> → <code>RoundingObservation</code></td>
+<td>Two arrays of the same shape in the same units. A scalar alone is invalid.</td>
+</tr>
+<tr>
+<td><code>overflow_observation</code> → <code>OverflowObservation</code></td>
+<td>Integer terms that fit <code>int64</code>, ordered along the last axis. Choose a signed accumulator width from 2 to 64 bits.</td>
+</tr>
+</tbody>
+</table>
+<p>Expert IDs and overflow terms can mix Python and NumPy integers. Pass
+the original integer sequence or an integer array. Converting mixed
+integers to a floating-point array first can lose precision. These inputs
+reject floats and booleans.</p>
+<p>Catch <code>DiagnosticInputError</code> when a caller needs to distinguish an invalid
+investigation input from an unexpected implementation failure:</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.diagnostics</span><span class="w"> </span><span class="kn">import</span> <span class="n">DiagnosticInputError</span><span class="p">,</span> <span class="n">rmt_observation</span>
+
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">observation</span> <span class="o">=</span> <span class="n">rmt_observation</span><span class="p">([[</span><span class="mf">1.0</span><span class="p">],</span> <span class="p">[</span><span class="mf">1.0</span><span class="p">]])</span>
+<span class="k">except</span> <span class="n">DiagnosticInputError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;diagnostic input rejected: </span><span class="si">{</span><span class="n">exc</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+</code></pre></div>
+
+<h3 id="summarize-singular-values">Summarize singular values<span id="singular-value-summary"></span><a class="headerlink" href="#summarize-singular-values" title="Permanent link">&para;</a></h3>
+<p><code>spectral_observation</code> uses a full floating-point singular value decomposition
+of one finite matrix. The returned summary includes the largest and
+smallest singular values.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.diagnostics</span><span class="w"> </span><span class="kn">import</span> <span class="n">spectral_observation</span>
+
+<span class="n">matrix</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">diag</span><span class="p">([</span><span class="mf">3.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">])</span>
+<span class="n">observation</span> <span class="o">=</span> <span class="n">spectral_observation</span><span class="p">(</span><span class="n">matrix</span><span class="p">)</span>
+
+<span class="k">assert</span> <span class="n">observation</span><span class="p">[</span><span class="s2">&quot;status&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="s2">&quot;observation&quot;</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">observation</span><span class="p">,</span> <span class="n">indent</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">sort_keys</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+</code></pre></div>
+
+<p>Rank counts singular values strictly above the largest singular value times
+the larger matrix dimension times float64 machine epsilon. The condition
+number is <code>null</code> when the smallest singular value is at or below that cutoff.</p>
+<p>For very small inputs, the diagnostic rescales a private copy before computing
+rank, stable rank and condition number. It reports singular values and
+<code>frobenius_norm</code> in the original units. A positive minimum can therefore round
+to zero in the report even when the matrix has full numerical rank. The input
+digest still identifies the original float64 matrix.</p>
+<p>This describes the supplied matrix and cannot establish model quality. For
+large matrices, consider a fixed slice or projection if a full SVD would be
+too expensive. Record that choice.</p>
+<h3 id="estimate-the-error-of-a-linear-bottleneck">Estimate the error of a linear bottleneck<a class="headerlink" href="#estimate-the-error-of-a-linear-bottleneck" title="Permanent link">&para;</a></h3>
+<p>If two unrestricted linear maps replace one matrix, the width between them
+limits the rank of their product. For a proposed width <code>k</code>, the best possible
+absolute Frobenius error in exact arithmetic is the square root of the sum of
+squares of the singular values after the first <code>k</code>. Truncating the SVD attains
+this error. Use the full matrix in the original units and compare the estimate
+with a separately chosen Frobenius error budget before training.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.diagnostics</span><span class="w"> </span><span class="kn">import</span> <span class="n">spectral_observation</span>
+
+<span class="n">matrix</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">diag</span><span class="p">([</span><span class="mf">8.0</span><span class="p">,</span> <span class="mf">4.0</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">])</span>
+<span class="n">budget</span> <span class="o">=</span> <span class="mf">4.0</span>
+<span class="n">one</span> <span class="o">=</span> <span class="n">spectral_observation</span><span class="p">(</span><span class="n">matrix</span><span class="p">,</span> <span class="n">rank_limit</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">two</span> <span class="o">=</span> <span class="n">spectral_observation</span><span class="p">(</span><span class="n">matrix</span><span class="p">,</span> <span class="n">rank_limit</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+<span class="k">assert</span> <span class="n">one</span><span class="p">[</span><span class="s2">&quot;minimum_frobenius_error&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mf">5.0</span>  <span class="c1"># sqrt(4**2 + 3**2)</span>
+<span class="k">assert</span> <span class="n">one</span><span class="p">[</span><span class="s2">&quot;minimum_frobenius_error&quot;</span><span class="p">]</span> <span class="o">&gt;</span> <span class="n">budget</span>
+<span class="k">assert</span> <span class="n">two</span><span class="p">[</span><span class="s2">&quot;minimum_frobenius_error&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mf">3.0</span> <span class="o">&lt;</span> <span class="n">budget</span>
+</code></pre></div>
+
+<p><code>rank_limit</code> must be a Python integer from zero through the smaller matrix
+dimension. The input digest binds this limit and the original float64 matrix.
+The calculation reuses the singular values before applying the numerical
+rank cutoff. Float64 results can lose precision for ill-conditioned matrices.
+Treat near-budget results and tiny or zero tails as estimates.</p>
+<p>The width-one estimate exceeds this budget. A width of two leaves room for
+approximation error, but additional constraints on the factors may increase
+it. The calculation assumes a single linear path. A skip connection or
+nonlinear operation changes that assumption. Matrix error alone cannot
+predict behavior on evaluation cases.</p>
+<h3 id="check-covariance-with-the-marchenkopastur-reference">Check covariance with the Marchenko–Pastur reference<span id="covariance-and-marchenko-pastur-reference"></span><a class="headerlink" href="#check-covariance-with-the-marchenkopastur-reference" title="Permanent link">&para;</a></h3>
+<p><code>rmt_observation</code> excludes constant columns, standardizes the remaining columns
+by population standard deviation and computes covariance eigenvalues.
+For <code>n</code> samples and <code>p</code> varying features, the Marchenko–Pastur reference
+edges are <code>(1 - sqrt(p/n))**2</code> and <code>(1 + sqrt(p/n))**2</code>. The count above the
+upper edge uses a strict comparison.</p>
+<p>For closely spaced values, centering differences from the column minimum
+preserves variation that a rounded mean can hide. The calculation rescales
+columns with nonzero subnormal variance before standardizing them. Recomputing
+an older observation can change eigenvalues and counts above the edge.
+The input digest still identifies the original matrix.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.diagnostics</span><span class="w"> </span><span class="kn">import</span> <span class="n">rmt_observation</span>
+
+<span class="n">samples</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span>
+    <span class="p">[</span>
+        <span class="p">[</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">],</span>
+        <span class="p">[</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">],</span>
+        <span class="p">[</span><span class="mf">2.0</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">,</span> <span class="mf">5.0</span><span class="p">],</span>
+        <span class="p">[</span><span class="mf">3.0</span><span class="p">,</span> <span class="mf">5.0</span><span class="p">,</span> <span class="mf">8.0</span><span class="p">],</span>
+    <span class="p">]</span>
+<span class="p">)</span>
+<span class="n">observation</span> <span class="o">=</span> <span class="n">rmt_observation</span><span class="p">(</span><span class="n">samples</span><span class="p">)</span>
+<span class="k">assert</span> <span class="n">observation</span><span class="p">[</span><span class="s2">&quot;status&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="s2">&quot;observation&quot;</span>
+</code></pre></div>
+
+<p>Both methods compare each column's minimum and maximum after conversion to
+<code>float64</code>. Equal values count as constant, even when averaging them would
+introduce a rounding error. The input digest still includes those columns.
+If a varying column's computed deviation is zero or non-finite, the function
+raises <code>DiagnosticInputError</code>. Check the column's units and scale before
+retrying.</p>
+<p>The theoretical edges rely on idealized independent-sample assumptions. They
+are reference values, not anomaly thresholds. Correlated activations, chosen
+layers, preprocessing, and low sample counts can all dominate the result.</p>
+<h3 id="bound-the-covariance-allocation">Bound the covariance allocation<a class="headerlink" href="#bound-the-covariance-allocation" title="Permanent link">&para;</a></h3>
+<p>The default <code>method="covariance"</code> retains the original feature-covariance
+calculation and result fields. Both methods check <code>max_gram_bytes</code> before
+allocating the square Gram matrix. The default budget is 128 MiB. The square matrix needs
+<code>8 * dimension**2</code> bytes, so the default fits a dimension of 4,096. A caller
+can supply a positive integer byte budget. Inputs previously accepted above this
+allocation now raise <code>DiagnosticInputError</code>, even if they fit the separate
+five-million-value limit. Choose a smaller input, explicitly select
+<code>smaller_gram</code>, or approve a larger budget for the available resources.
+This bounds that matrix alone, not peak
+process memory or decomposition workspace.</p>
+<p>For wide inputs, explicitly select the smaller Gram calculation:</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.diagnostics</span><span class="w"> </span><span class="kn">import</span> <span class="n">rmt_observation</span>
+
+<span class="n">samples</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">tile</span><span class="p">([[</span><span class="o">-</span><span class="mf">1.0</span><span class="p">],</span> <span class="p">[</span><span class="mf">1.0</span><span class="p">]],</span> <span class="p">(</span><span class="mi">8</span><span class="p">,</span> <span class="mi">64</span><span class="p">))</span>
+<span class="n">observation</span> <span class="o">=</span> <span class="n">rmt_observation</span><span class="p">(</span><span class="n">samples</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">&quot;smaller_gram&quot;</span><span class="p">)</span>
+<span class="k">assert</span> <span class="n">observation</span><span class="p">[</span><span class="s2">&quot;gram_dimension&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">16</span>
+<span class="k">assert</span> <span class="n">observation</span><span class="p">[</span><span class="s2">&quot;gram_matrix_bytes&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">2048</span>
+<span class="k">assert</span> <span class="n">observation</span><span class="p">[</span><span class="s2">&quot;empirical_eigenvalue_min&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mf">0.0</span>
+</code></pre></div>
+
+<p>For <code>n</code> samples and <code>p</code> varying features, this method decomposes an
+<code>n</code> by <code>n</code> matrix when <code>p &gt; n</code>; otherwise it uses the feature covariance.
+The full covariance's omitted zero eigenvalues still determine its minimum,
+and the fraction above the edge still uses all <code>p</code> varying features.
+The result identifies <code>column_standardized_smaller_gram_eigh</code> and adds
+<code>gram_dimension</code>, <code>gram_matrix_bytes</code> and <code>minimum_upper_edge_distance</code>.</p>
+<p>The two calculations have the same nonzero eigenvalues in exact arithmetic.
+Floating-point differences can change the strict count above a reference edge.
+The distance field reports the smallest absolute distance to the upper edge,
+including omitted zeros. A small gap helps identify numerical sensitivity; it
+is neither an error bound nor a significance level. No tolerance is applied to
+the count. Keep the method and numerical environment with the result; do not
+silently replace a historical observation with a newly calculated one.</p>
+<h3 id="compare-aligned-arrays-directly">Compare aligned arrays directly<a class="headerlink" href="#compare-aligned-arrays-directly" title="Permanent link">&para;</a></h3>
+<p>Separate summaries can miss changes in matrix action. Retain both input
+observations and also summarize <code>subject - baseline</code>:</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.diagnostics</span><span class="w"> </span><span class="kn">import</span> <span class="n">spectral_observation</span>
+
+<span class="n">baseline</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">],</span> <span class="p">[</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]])</span>
+<span class="n">subject</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mf">2.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">],</span> <span class="p">[</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]])</span>
+<span class="c1"># The caller must establish identical row and column meanings on both sides.</span>
+<span class="k">assert</span> <span class="n">baseline</span><span class="o">.</span><span class="n">shape</span> <span class="o">==</span> <span class="n">subject</span><span class="o">.</span><span class="n">shape</span>
+<span class="n">left</span> <span class="o">=</span> <span class="n">spectral_observation</span><span class="p">(</span><span class="n">baseline</span><span class="p">)</span>
+<span class="n">right</span> <span class="o">=</span> <span class="n">spectral_observation</span><span class="p">(</span><span class="n">subject</span><span class="p">)</span>
+<span class="n">change</span> <span class="o">=</span> <span class="n">spectral_observation</span><span class="p">(</span><span class="n">subject</span> <span class="o">-</span> <span class="n">baseline</span><span class="p">)</span>
+<span class="n">relative_change</span> <span class="o">=</span> <span class="p">(</span>
+    <span class="n">change</span><span class="p">[</span><span class="s2">&quot;singular_value_max&quot;</span><span class="p">]</span> <span class="o">/</span> <span class="n">left</span><span class="p">[</span><span class="s2">&quot;singular_value_max&quot;</span><span class="p">]</span>
+    <span class="k">if</span> <span class="n">left</span><span class="p">[</span><span class="s2">&quot;singular_value_max&quot;</span><span class="p">]</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="kc">None</span>
+<span class="p">)</span>
+<span class="k">assert</span> <span class="n">left</span><span class="p">[</span><span class="s2">&quot;singular_value_max&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="n">right</span><span class="p">[</span><span class="s2">&quot;singular_value_max&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mf">2.0</span>
+<span class="k">assert</span> <span class="n">change</span><span class="p">[</span><span class="s2">&quot;singular_value_max&quot;</span><span class="p">]</span> <span class="o">&gt;</span> <span class="mf">2.8</span>
+</code></pre></div>
+
+<p>Equal shapes do not establish alignment. Retain the row/column identities,
+selection, ordering and preprocessing separately. A basis change or permutation
+can create a large difference while preserving model behavior. A zero baseline
+has no defined relative change; report <code>null</code>, not an infinite value. Use finite
+float arrays before subtraction so integer arithmetic cannot wrap; the diagnostic
+rejects non-finite differences. Neither norm is a quality verdict.</p>
+<p>Covariance eigenvalues also omit feature orientation. For a small, fixed set of
+aligned features, compare the covariance matrices themselves. The following
+correlation recipe requires every selected feature to vary on both sides:</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.diagnostics</span><span class="w"> </span><span class="kn">import</span> <span class="n">spectral_observation</span>
+
+<span class="n">baseline</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="o">-</span><span class="mf">1.</span><span class="p">,</span> <span class="o">-</span><span class="mf">1.</span><span class="p">],</span> <span class="p">[</span><span class="mf">1.</span><span class="p">,</span> <span class="mf">1.</span><span class="p">],</span> <span class="p">[</span><span class="o">-</span><span class="mf">1.</span><span class="p">,</span> <span class="mf">1.</span><span class="p">],</span> <span class="p">[</span><span class="mf">1.</span><span class="p">,</span> <span class="o">-</span><span class="mf">1.</span><span class="p">]])</span>
+<span class="n">subject</span> <span class="o">=</span> <span class="n">baseline</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+<span class="n">subject</span><span class="p">[:,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">+=</span> <span class="mf">0.5</span> <span class="o">*</span> <span class="n">subject</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">]</span>
+<span class="k">assert</span> <span class="n">baseline</span><span class="o">.</span><span class="n">shape</span> <span class="o">==</span> <span class="n">subject</span><span class="o">.</span><span class="n">shape</span>
+<span class="k">assert</span> <span class="n">baseline</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">&lt;=</span> <span class="mi">256</span>  <span class="c1"># Fixed feature selection bounds this recipe.</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">correlation</span><span class="p">(</span><span class="n">values</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">values</span><span class="o">.</span><span class="n">min</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span> <span class="o">==</span> <span class="n">values</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;each selected feature must vary&quot;</span><span class="p">)</span>
+    <span class="n">centered</span> <span class="o">=</span> <span class="n">values</span> <span class="o">-</span> <span class="n">values</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+    <span class="n">scale</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">centered</span> <span class="o">*</span> <span class="n">centered</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">))</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">scale</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">()</span> <span class="ow">or</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">scale</span> <span class="o">==</span> <span class="mi">0</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;selected features must have finite, nonzero deviation&quot;</span><span class="p">)</span>
+    <span class="n">standardized</span> <span class="o">=</span> <span class="n">centered</span> <span class="o">/</span> <span class="n">scale</span>
+    <span class="k">return</span> <span class="n">standardized</span><span class="o">.</span><span class="n">T</span> <span class="o">@</span> <span class="n">standardized</span> <span class="o">/</span> <span class="nb">len</span><span class="p">(</span><span class="n">values</span><span class="p">)</span>
+
+
+<span class="n">change</span> <span class="o">=</span> <span class="n">spectral_observation</span><span class="p">(</span><span class="n">correlation</span><span class="p">(</span><span class="n">subject</span><span class="p">)</span> <span class="o">-</span> <span class="n">correlation</span><span class="p">(</span><span class="n">baseline</span><span class="p">))</span>
+<span class="k">assert</span> <span class="n">change</span><span class="p">[</span><span class="s2">&quot;frobenius_norm&quot;</span><span class="p">]</span> <span class="o">&gt;</span> <span class="mf">0.0</span>
+</code></pre></div>
+
+<p>For raw population covariance, omit division by <code>scale</code> and use centered values
+in the matrix product. Raw covariance retains scale changes; correlation removes
+each feature's scale. Declare this choice and the selected feature identities
+before comparison. Never drop a different set of columns on each side. This
+small-matrix recipe has quadratic feature cost; it does not inherit the smaller
+Gram method's memory saving. Report its input digests and preparation alongside
+the change observation.</p>
+<h3 id="check-a-declared-channel-permutation">Check a declared channel permutation<a class="headerlink" href="#check-a-declared-channel-permutation" title="Permanent link">&para;</a></h3>
+<p>A channel reorder can preserve a layer's output when the following weight
+matrix uses the same order. Obtain the mapping independently from the change
+specification. At candidate position <code>j</code>, <code>permutation[j]</code> names the original
+position on the chosen axis. The helper never searches for a better match.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.diagnostics</span><span class="w"> </span><span class="kn">import</span> <span class="n">rounding_observation</span>
+
+<span class="n">hidden</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mf">2.0</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">,</span> <span class="mf">5.0</span><span class="p">],</span> <span class="p">[</span><span class="o">-</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">4.0</span><span class="p">]])</span>
+<span class="n">weights</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mf">3.0</span><span class="p">],</span> <span class="p">[</span><span class="mf">1.0</span><span class="p">],</span> <span class="p">[</span><span class="o">-</span><span class="mf">2.0</span><span class="p">]])</span>
+<span class="n">order</span> <span class="o">=</span> <span class="p">[</span><span class="mi">2</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span>
+<span class="n">candidate</span> <span class="o">=</span> <span class="n">hidden</span><span class="p">[:,</span> <span class="n">order</span><span class="p">]</span>
+<span class="n">rewired</span> <span class="o">=</span> <span class="n">weights</span><span class="p">[</span><span class="n">order</span><span class="p">,</span> <span class="p">:]</span>
+<span class="n">aligned</span> <span class="o">=</span> <span class="n">rounding_observation</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="n">rewired</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">permutation</span><span class="o">=</span><span class="n">order</span><span class="p">)</span>
+<span class="k">assert</span> <span class="n">aligned</span><span class="p">[</span><span class="s2">&quot;unaligned_changed&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">3</span> <span class="ow">and</span> <span class="n">aligned</span><span class="p">[</span><span class="s2">&quot;changed&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span>
+<span class="k">assert</span> <span class="n">np</span><span class="o">.</span><span class="n">array_equal</span><span class="p">(</span><span class="n">candidate</span> <span class="o">@</span> <span class="n">rewired</span><span class="p">,</span> <span class="n">hidden</span> <span class="o">@</span> <span class="n">weights</span><span class="p">)</span>
+
+<span class="c1"># The same reorder with the original downstream wiring changes the output.</span>
+<span class="n">missed</span> <span class="o">=</span> <span class="n">rounding_observation</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="n">weights</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">permutation</span><span class="o">=</span><span class="n">order</span><span class="p">)</span>
+<span class="k">assert</span> <span class="n">missed</span><span class="p">[</span><span class="s2">&quot;unaligned_changed&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">missed</span><span class="p">[</span><span class="s2">&quot;changed&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">3</span>
+<span class="k">assert</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">array_equal</span><span class="p">(</span><span class="n">candidate</span> <span class="o">@</span> <span class="n">weights</span><span class="p">,</span> <span class="n">hidden</span> <span class="o">@</span> <span class="n">weights</span><span class="p">)</span>
+</code></pre></div>
+
+<p>Supply both <code>axis</code> (a nonnegative Python integer) and <code>permutation</code> (a
+one-dimensional list or array containing every valid index exactly once).
+Both tensors must have the same shape. <code>unaligned_changed</code> counts differences
+before reordering. The ordinary error fields measure candidate minus aligned
+reference in the original units. The input digest binds both original arrays,
+the axis and the mapping. Retain the order alongside <code>permutation_sha256</code>.
+Repeated values can hide a wiring error. Check every connected operation and
+evaluate the actual candidate before drawing conclusions about behavior.</p>
+<h3 id="measure-scalar-variance">Measure scalar variance<span id="scalar-variance-summary"></span><a class="headerlink" href="#measure-scalar-variance" title="Permanent link">&para;</a></h3>
+<p><code>variance_observation</code> reports population and sample variance for a finite
+sequence:</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.diagnostics</span><span class="w"> </span><span class="kn">import</span> <span class="n">variance_observation</span>
+
+<span class="n">observation</span> <span class="o">=</span> <span class="n">variance_observation</span><span class="p">([</span><span class="mf">0.9</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.1</span><span class="p">,</span> <span class="mf">1.2</span><span class="p">])</span>
+<span class="k">assert</span> <span class="n">observation</span><span class="p">[</span><span class="s2">&quot;status&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="s2">&quot;observation&quot;</span>
+</code></pre></div>
+
+<p>For identical <code>float64</code> values the mean is the repeated value and population
+variance is exactly zero. Sample variance is also zero for two or more
+identical values and remains <code>None</code> for a single value.</p>
+<p>When values have the same sign and their magnitudes are within a factor
+of two, the diagnostic computes variance from differences relative to the
+minimum. This preserves small differences even if the reported mean rounds
+to one of the input values. For example, the population variance of
+<code>[2**52, 2**52 + 1]</code> is <code>0.25</code> even though the midpoint cannot be represented
+in <code>float64</code>. Recomputing an older report can also change the last few
+digits of variance or standard deviation for ordinary inputs.</p>
+<p>If summing nearly equal values puts the mean outside the input range, the
+diagnostic recovers it by adding the average difference to the minimum.
+For example, the mean of <code>[0.09999999999999999, 0.1, 0.1]</code> rounds to
+<code>0.1</code>. Older reports can show <code>0.10000000000000002</code>, above the largest
+input. For closely spaced values this correction preserves means already
+in range. With both signs present, more accurate summation keeps small
+residuals such as the <code>1</code> in <code>[1e16, 1, -1e16]</code>. The mean is one third.
+Large arrays of mixed signs and signed rounding errors use block sums
+when the values can be split into exactly representable parts. A wider
+range can require a slower sum over the original values. The choice is
+automatic and leaves the input digest unchanged.</p>
+<p>For very large inputs the diagnostic scales the deviations before squaring
+them and restores the scale after division. For example, with
+<code>x = 2.0**512</code>, the square of <code>x</code> overflows, but the population variance of
+<code>[-x, 0.0, 0.0, x]</code> is <code>2.0**1023</code>. Near the upper limit of <code>float64</code> the
+diagnostic checks the result using exact ratios of the input floats. This
+can take longer for large arrays. If either required variance overflows,
+<code>DiagnosticInputError</code> identifies the affected statistic.</p>
+<p>For a very small range, the diagnostic scales the differences up before
+squaring them. It converts variance and standard deviation back to the
+input scale separately. For example, <code>[0.0, 2.0**-600]</code> has a population
+standard deviation of <code>2.0**-601</code> even though both variances round to zero
+in <code>float64</code>. Use the reported standard deviation directly. Taking the
+square root of the rounded variance loses this information. The exact
+calculation near a rounding boundary can take longer on large arrays.</p>
+<p>Choose the population or sample interpretation before comparing outputs. A
+variance change alone does not identify its cause and is not an InvarLock
+policy failure.</p>
+<h3 id="compare-mixture-of-experts-routing">Compare mixture-of-experts routing<a class="headerlink" href="#compare-mixture-of-experts-routing" title="Permanent link">&para;</a></h3>
+<p>Use <code>moe_routing_observation</code> on paired dispatch records from one layer.
+Supply one row per real token in the same order on both sides. Remove
+padded tokens first. Expert IDs must identify the same experts across
+both records, even if the implementation reordered its storage.</p>
+<p>Each row contains the selected expert IDs and their effective weights.
+Different slot counts are allowed. A zero weight is inactive. For an
+unused slot you may pair ID <code>-1</code> with weight zero. Other IDs must be
+integers from zero through <code>num_experts - 1</code>. Active IDs must be unique
+within a row. Weights are finite and nonnegative. The observation
+preserves their scale, including partial losses without renormalization.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.diagnostics</span><span class="w"> </span><span class="kn">import</span> <span class="n">moe_routing_observation</span>
+
+<span class="n">routing</span> <span class="o">=</span> <span class="n">moe_routing_observation</span><span class="p">(</span>
+    <span class="n">reference_ids</span><span class="o">=</span><span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">],</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">]],</span>
+    <span class="n">reference_weights</span><span class="o">=</span><span class="p">[[</span><span class="mf">0.75</span><span class="p">,</span> <span class="mf">0.25</span><span class="p">],</span> <span class="p">[</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">],</span> <span class="p">[</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]],</span>
+    <span class="n">subject_ids</span><span class="o">=</span><span class="p">[[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">],</span> <span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">]],</span>
+    <span class="n">subject_weights</span><span class="o">=</span><span class="p">[[</span><span class="mf">0.25</span><span class="p">,</span> <span class="mf">0.75</span><span class="p">],</span> <span class="p">[</span><span class="mf">0.25</span><span class="p">,</span> <span class="mf">0.75</span><span class="p">],</span> <span class="p">[</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]],</span>
+    <span class="n">num_experts</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+    <span class="n">capacity</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="k">assert</span> <span class="n">routing</span><span class="p">[</span><span class="s2">&quot;changed_assignment_tokens&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">1</span>
+<span class="k">assert</span> <span class="n">routing</span><span class="p">[</span><span class="s2">&quot;weight_only_tokens&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">1</span>
+<span class="k">assert</span> <span class="n">routing</span><span class="p">[</span><span class="s2">&quot;newly_unrouted_tokens&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">1</span>
+<span class="k">assert</span> <span class="n">routing</span><span class="p">[</span><span class="s2">&quot;reference_excess_assignments&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">1</span>
+<span class="k">assert</span> <span class="n">routing</span><span class="p">[</span><span class="s2">&quot;subject_excess_assignments&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span>
+<span class="k">assert</span> <span class="n">routing</span><span class="p">[</span><span class="s2">&quot;last_token_weight_l1&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mf">1.0</span>
+</code></pre></div>
+
+<p>Here the last row is the last token of one sequence. If you concatenate
+many sequences, <code>last_token_weight_l1</code> describes only the last row of the
+combined input. For one final-token statistic per request, keep request
+boundaries and compute the summary separately for each request.</p>
+<p>The first token merely changes slot order. The second keeps both experts
+with new weights. The third loses its only active expert. Interpret the
+result using these distinctions.</p>
+<ul>
+<li><code>removed_assignments</code> and <code>added_assignments</code> count token and expert
+  pairs. A replacement counts once in each direction. <code>missing_fraction</code>
+  divides removals by active reference assignments. The final row has
+  its own fraction. A fraction is <code>null</code> when its denominator is zero.</li>
+<li>Weight distances sum absolute changes over aligned expert IDs per
+  token, with absent weights treated as zero. The result gives the
+  mean, maximum and final token distance. Comparisons use exact
+  differences after conversion to float64.</li>
+<li>A token with no active expert has no positive gate weight. <code>newly_unrouted_tokens</code>
+  counts only rows that previously had a contribution.</li>
+<li>Expert load counts active assignments. <code>expert_load_l1</code> sums absolute
+  load changes across experts. Each side also reports its peak load.
+  For one capacity group, pass the nonnegative integer limit per expert.
+  Each side then reports the sum of counts above the limit. With no
+  capacity these fields are <code>null</code>. A final trace alone cannot reveal
+  whether missing assignments were dropped for capacity reasons.</li>
+</ul>
+<p>The input digest binds all four normalized arrays in supplied order,
+the expert count and capacity. A harmless slot permutation can change
+the digest while preserving all routing measurements. The observer
+accepts up to 5,000,000 experts and uses sparse assignment keys. Keep
+the layer, token order, expert mapping and capacity group with the
+inputs. Compare output quality separately through paired evaluation.</p>
+<h3 id="measure-capacity-drops">Measure capacity drops<a class="headerlink" href="#measure-capacity-drops" title="Permanent link">&para;</a></h3>
+<p>Capture one layer immediately before and after admission. Keep the same
+token and expert slot order, omit padding and record rejected slots as
+zero before any renormalization. Each retained weight must be unchanged.
+Supply gates in [0, 1]. The observer preserves the model's gate scale.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.diagnostics</span><span class="w"> </span><span class="kn">import</span> <span class="n">moe_drop_observation</span>
+
+<span class="n">drops</span> <span class="o">=</span> <span class="n">moe_drop_observation</span><span class="p">(</span>
+    <span class="p">[[</span><span class="mf">0.75</span><span class="p">,</span> <span class="mf">0.25</span><span class="p">],</span> <span class="p">[</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">]],</span>
+    <span class="p">[[</span><span class="mf">0.75</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">],</span> <span class="p">[</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">]],</span>
+    <span class="n">expert_output_l2</span><span class="o">=</span><span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">4</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]],</span>
+<span class="p">)</span>
+<span class="k">assert</span> <span class="n">drops</span><span class="p">[</span><span class="s2">&quot;lost_gate_mass&quot;</span><span class="p">][</span><span class="s2">&quot;total&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mf">0.25</span>
+<span class="k">assert</span> <span class="n">drops</span><span class="p">[</span><span class="s2">&quot;dropped_output_l2&quot;</span><span class="p">][</span><span class="s2">&quot;total&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mf">4.0</span>
+<span class="k">assert</span> <span class="n">drops</span><span class="p">[</span><span class="s2">&quot;weighted_output_l2&quot;</span><span class="p">][</span><span class="s2">&quot;total&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mf">1.0</span>
+</code></pre></div>
+
+<p>For each token the observer sums rejected weights, rejected expert output
+norms and the products of weights and norms. Each summary gives the total,
+mean, maximum and final token value. The weighted sum is an upper bound on
+the magnitude of the missing contribution in exact arithmetic. Two equally
+weighted opposite vectors can sum to zero even when that bound is large.
+To measure cancellation, retain the norm of the weighted vector sum as well.
+The individual norms alone cannot recover it.</p>
+<p>If the product of a gate weight and a norm is too small to represent,
+the observer adds the products as integers in a common unit and rounds
+each summary value once. This preserves contributions that become
+measurable together. Ordinary inputs use the faster array calculation.</p>
+<p>For output magnitudes, evaluate the rejected experts separately on the
+same hidden states. Pass their L2 norms before gating. Retained slots may
+contain zero. Omit <code>expert_output_l2</code> to avoid this extra inference work.
+Both output summaries then return <code>None</code>. These measurements describe a
+local drop. Check downstream loss separately.</p>
+<p><strong>How many tokens lost a route?</strong> A token can lose several assignments and
+still receive an expert output. With drops as the only change, compare the
+same layer immediately before and after admission. Use
+<code>changed_assignment_tokens</code> for rows that lost any route and
+<code>newly_unrouted_tokens</code> for rows that lost their last active route.</p>
+<p>Here four rejected assignments affect either two or three tokens. Both
+patterns lose the same total gate mass and leave every token routed.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.diagnostics</span><span class="w"> </span><span class="kn">import</span> <span class="n">moe_drop_observation</span><span class="p">,</span> <span class="n">moe_routing_observation</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">affected_tokens</span><span class="p">(</span><span class="n">rejected_rows</span><span class="p">):</span>
+    <span class="n">ids</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">tile</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="mi">4</span><span class="p">),</span> <span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="mi">1</span><span class="p">))</span>
+    <span class="n">gates</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">full</span><span class="p">((</span><span class="mi">4</span><span class="p">,</span> <span class="mi">4</span><span class="p">),</span> <span class="mf">0.25</span><span class="p">)</span>
+    <span class="n">sent</span> <span class="o">=</span> <span class="n">gates</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+    <span class="n">sent</span><span class="p">[</span><span class="n">rejected_rows</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="mi">4</span><span class="p">)]</span> <span class="o">=</span> <span class="mi">0</span>  <span class="c1"># One rejection per expert.</span>
+
+    <span class="n">loss</span> <span class="o">=</span> <span class="n">moe_drop_observation</span><span class="p">(</span><span class="n">gates</span><span class="p">,</span> <span class="n">sent</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">loss</span><span class="p">[</span><span class="s2">&quot;dropped_assignments&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">4</span>
+    <span class="k">assert</span> <span class="n">loss</span><span class="p">[</span><span class="s2">&quot;lost_gate_mass&quot;</span><span class="p">][</span><span class="s2">&quot;total&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mf">1.0</span>
+
+    <span class="n">routes</span> <span class="o">=</span> <span class="n">moe_routing_observation</span><span class="p">(</span><span class="n">ids</span><span class="p">,</span> <span class="n">gates</span><span class="p">,</span> <span class="n">ids</span><span class="p">,</span> <span class="n">sent</span><span class="p">,</span> <span class="n">num_experts</span><span class="o">=</span><span class="mi">4</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">routes</span><span class="p">[</span><span class="s2">&quot;newly_unrouted_tokens&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span>
+    <span class="k">return</span> <span class="n">routes</span><span class="p">[</span><span class="s2">&quot;changed_assignment_tokens&quot;</span><span class="p">]</span>
+
+
+<span class="k">assert</span> <span class="n">affected_tokens</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">])</span> <span class="o">==</span> <span class="mi">2</span>
+<span class="k">assert</span> <span class="n">affected_tokens</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">])</span> <span class="o">==</span> <span class="mi">3</span>
+</code></pre></div>
+
+<p>If expert IDs are unavailable, count the rows where at least one positive
+gate became zero. Across separate model runs, additions and replacements
+also count as assignment changes. Those changes alone cannot establish
+capacity loss.</p>
+<p><strong>How many distinct positions lost a route across layers?</strong> A position
+can lose routes in several layers. Within one run, identify each position
+by its request ID and original token index. A vocabulary ID alone cannot
+distinguish repeated tokens. Match rows before and after admission within
+each layer, then take the union of affected positions across layers.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.diagnostics</span><span class="w"> </span><span class="kn">import</span> <span class="n">moe_drop_observation</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">affected_positions</span><span class="p">(</span><span class="n">keys</span><span class="p">,</span> <span class="n">before</span><span class="p">,</span> <span class="n">after</span><span class="p">):</span>
+    <span class="n">moe_drop_observation</span><span class="p">(</span><span class="n">before</span><span class="p">,</span> <span class="n">after</span><span class="p">)</span>
+    <span class="n">lost</span> <span class="o">=</span> <span class="p">((</span><span class="n">before</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">after</span> <span class="o">==</span> <span class="mi">0</span><span class="p">))</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">{</span><span class="n">key</span> <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">hit</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">keys</span><span class="p">,</span> <span class="n">lost</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span> <span class="k">if</span> <span class="n">hit</span><span class="p">}</span>
+
+
+<span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">c</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;req1&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span> <span class="p">(</span><span class="s2">&quot;req1&quot;</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="p">(</span><span class="s2">&quot;req2&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
+<span class="n">gates</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">full</span><span class="p">((</span><span class="mi">3</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span> <span class="mf">0.5</span><span class="p">)</span>
+<span class="n">sent</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mf">0.5</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">],</span> <span class="p">[</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">]])</span>
+<span class="n">early</span> <span class="o">=</span> <span class="n">affected_positions</span><span class="p">([</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">c</span><span class="p">],</span> <span class="n">gates</span><span class="p">,</span> <span class="n">sent</span><span class="p">)</span>
+<span class="n">later</span> <span class="o">=</span> <span class="n">affected_positions</span><span class="p">([</span><span class="n">c</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">],</span> <span class="n">gates</span><span class="p">,</span> <span class="n">sent</span><span class="p">)</span>
+
+<span class="k">assert</span> <span class="nb">len</span><span class="p">(</span><span class="n">early</span><span class="p">)</span> <span class="o">+</span> <span class="nb">len</span><span class="p">(</span><span class="n">later</span><span class="p">)</span> <span class="o">==</span> <span class="mi">4</span>
+<span class="k">assert</span> <span class="n">early</span> <span class="o">&amp;</span> <span class="n">later</span> <span class="o">==</span> <span class="p">{</span><span class="n">a</span><span class="p">}</span>
+<span class="k">assert</span> <span class="n">early</span> <span class="o">|</span> <span class="n">later</span> <span class="o">==</span> <span class="p">{</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">c</span><span class="p">}</span>
+</code></pre></div>
+
+<p>Here the second layer processes the rows in a different order. Four
+losses affect three positions. Per-layer totals alone cannot recover
+the overlap.</p>
+<h3 id="measure-rounding-error-and-signed-overflow">Measure rounding error and signed overflow<span id="rounding-error-and-signed-overflow"></span><a class="headerlink" href="#measure-rounding-error-and-signed-overflow" title="Permanent link">&para;</a></h3>
+<p>Keep the values before and after rounding in the same units. Measure them
+before accumulation so an overflow cannot dominate the rounding error.
+For example, the following multiplication outputs use a grid with four
+fractional bits. Each row feeds a separate 8-bit accumulator.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.diagnostics</span><span class="w"> </span><span class="kn">import</span> <span class="n">overflow_observation</span><span class="p">,</span> <span class="n">rounding_observation</span>
+
+<span class="n">products</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mf">7.93</span><span class="p">,</span> <span class="mf">0.06</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.06</span><span class="p">],</span> <span class="p">[</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.25</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.5</span><span class="p">]])</span>
+<span class="n">terms</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">rint</span><span class="p">(</span><span class="n">products</span> <span class="o">*</span> <span class="mi">16</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">)</span>
+<span class="n">rounding</span> <span class="o">=</span> <span class="n">rounding_observation</span><span class="p">(</span><span class="n">products</span><span class="p">,</span> <span class="n">terms</span> <span class="o">/</span> <span class="mi">16</span><span class="p">)</span>
+<span class="n">overflow</span> <span class="o">=</span> <span class="n">overflow_observation</span><span class="p">(</span><span class="n">terms</span><span class="p">,</span> <span class="n">bits</span><span class="o">=</span><span class="mi">8</span><span class="p">)</span>
+<span class="k">assert</span> <span class="n">rounding</span><span class="p">[</span><span class="s2">&quot;changed&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">3</span>
+<span class="k">assert</span> <span class="mi">0</span> <span class="o">&lt;</span> <span class="n">rounding</span><span class="p">[</span><span class="s2">&quot;rmse&quot;</span><span class="p">]</span> <span class="o">&lt;</span> <span class="mi">1</span> <span class="o">/</span> <span class="mi">32</span>
+<span class="k">assert</span> <span class="n">overflow</span><span class="p">[</span><span class="s2">&quot;overflow_additions&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">2</span>
+<span class="k">assert</span> <span class="n">overflow</span><span class="p">[</span><span class="s2">&quot;net_wrapped&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span>
+</code></pre></div>
+
+<p><code>rounding_observation</code> reports the count of changed values, signed mean
+error (rounded minus reference), maximum absolute error and root mean square
+error. It sums signed differences before scaling for the root mean square
+so that large opposing errors do not hide a small residual. The input
+digest covers both normalized arrays in order. The caller
+chooses the reference and rounding rule. Differences can also reflect any
+other changes between the supplied arrays.</p>
+<p><code>overflow_observation</code> starts each sum at zero and measures signed
+two's complement wraparound. Supply the integer increments in accumulator
+units before each addition. In the first row above, adding 1 to 127 gives
+−128. Adding −1 brings the accumulator back to 127. Both additions overflow
+even though the final result agrees with the exact sum.</p>
+<p><code>overflow_rate</code> divides overflowing additions by all additions, counting a
+single addition once even when it crosses several boundaries. <code>net_wrap_rate</code>
+divides the number of final sums that differ from their exact sums by the
+number of accumulators. The digest covers the normalized terms and bit width.
+Use this observation only for wrapping arithmetic. Saturating addition,
+clipping and floating-point overflow have different behavior. A final output
+tensor alone cannot reconstruct the addition sequence.</p>
+<p><strong>Check how the operator rounds ties.</strong> Two operators can have identical
+error summaries even when they round halfway values differently. If the
+specified rule is round to nearest with ties to even, compare the operator's
+outputs directly with the expected rounded values. Here the grid spacing
+is one and the example outputs round ties away from zero.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.diagnostics</span><span class="w"> </span><span class="kn">import</span> <span class="n">rounding_observation</span>
+
+<span class="n">tie_inputs</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="o">-</span><span class="mf">1.5</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">,</span> <span class="mf">1.5</span><span class="p">])</span>
+<span class="n">expected</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">rint</span><span class="p">(</span><span class="n">tie_inputs</span><span class="p">)</span>
+<span class="n">observed</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="o">-</span><span class="mi">2</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">])</span>
+
+<span class="k">for</span> <span class="n">outputs</span> <span class="ow">in</span> <span class="p">(</span><span class="n">expected</span><span class="p">,</span> <span class="n">observed</span><span class="p">):</span>
+    <span class="n">errors</span> <span class="o">=</span> <span class="n">rounding_observation</span><span class="p">(</span><span class="n">tie_inputs</span><span class="p">,</span> <span class="n">outputs</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">errors</span><span class="p">[</span><span class="s2">&quot;changed&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">4</span>
+    <span class="k">assert</span> <span class="n">errors</span><span class="p">[</span><span class="s2">&quot;mean_error&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span>
+    <span class="k">assert</span> <span class="n">errors</span><span class="p">[</span><span class="s2">&quot;max_abs_error&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="n">errors</span><span class="p">[</span><span class="s2">&quot;rmse&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mf">0.5</span>
+
+<span class="n">comparison</span> <span class="o">=</span> <span class="n">rounding_observation</span><span class="p">(</span><span class="n">expected</span><span class="p">,</span> <span class="n">observed</span><span class="p">)</span>
+<span class="k">assert</span> <span class="n">comparison</span><span class="p">[</span><span class="s2">&quot;changed&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">2</span>
+<span class="k">assert</span> <span class="n">tie_inputs</span><span class="p">[</span><span class="n">expected</span> <span class="o">!=</span> <span class="n">observed</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">==</span> <span class="p">[</span><span class="o">-</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">]</span>
+</code></pre></div>
+
+<p>Both rules move every input by half a step. Only the two middle values
+disagree with the specified rule. This comparison checks the supplied
+values before accumulation or clipping.</p>
+<h2 id="compare-two-changes-across-four-settings">Compare two changes across four settings<a class="headerlink" href="#compare-two-changes-across-four-settings" title="Permanent link">&para;</a></h2>
+<p>Test the unchanged control, A alone, B alone and both changes together.
+Keep the inputs, targets, scoring rule and other settings fixed. Choose a
+review limit in advance. A case reaches it at equality. Only a case below
+the limit in the first three settings can cross it solely in the joint run.</p>
+<p><code>paired_settings</code> takes <code>(case_id, target, loss)</code> rows in any order.
+Use a stable ID and the exact reference text or a digest of the input and
+target. Both fields must be strings with at least one character other than
+whitespace. When you supply only the target text, check separately that
+the input stayed the same. Supply a loss or a loss increase relative to
+one shared reference.
+The helper raises <code>ValueError</code> for empty settings, duplicate or mismatched
+IDs, different targets or invalid numbers. Use finite Python integers or
+floats for losses and the limit.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fractions</span><span class="w"> </span><span class="kn">import</span> <span class="n">Fraction</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.diagnostics</span><span class="w"> </span><span class="kn">import</span> <span class="n">paired_settings</span>
+
+<span class="n">cases</span> <span class="o">=</span> <span class="n">paired_settings</span><span class="p">(</span>
+    <span class="n">control</span><span class="o">=</span><span class="p">[(</span><span class="s2">&quot;x&quot;</span><span class="p">,</span> <span class="s2">&quot;yes&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span> <span class="p">(</span><span class="s2">&quot;y&quot;</span><span class="p">,</span> <span class="s2">&quot;no&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">)],</span>
+    <span class="n">a_only</span><span class="o">=</span><span class="p">[(</span><span class="s2">&quot;x&quot;</span><span class="p">,</span> <span class="s2">&quot;yes&quot;</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">),</span> <span class="p">(</span><span class="s2">&quot;y&quot;</span><span class="p">,</span> <span class="s2">&quot;no&quot;</span><span class="p">,</span> <span class="mf">0.05</span><span class="p">)],</span>
+    <span class="n">b_only</span><span class="o">=</span><span class="p">[(</span><span class="s2">&quot;y&quot;</span><span class="p">,</span> <span class="s2">&quot;no&quot;</span><span class="p">,</span> <span class="mf">0.05</span><span class="p">),</span> <span class="p">(</span><span class="s2">&quot;x&quot;</span><span class="p">,</span> <span class="s2">&quot;yes&quot;</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">)],</span>
+    <span class="n">joint</span><span class="o">=</span><span class="p">[(</span><span class="s2">&quot;x&quot;</span><span class="p">,</span> <span class="s2">&quot;yes&quot;</span><span class="p">,</span> <span class="mf">0.3</span><span class="p">),</span> <span class="p">(</span><span class="s2">&quot;y&quot;</span><span class="p">,</span> <span class="s2">&quot;no&quot;</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">)],</span>
+    <span class="n">limit</span><span class="o">=</span><span class="mf">0.3</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="k">assert</span> <span class="n">cases</span><span class="p">[</span><span class="s2">&quot;x&quot;</span><span class="p">][</span><span class="s2">&quot;joint_only&quot;</span><span class="p">]</span> <span class="ow">and</span> <span class="n">cases</span><span class="p">[</span><span class="s2">&quot;x&quot;</span><span class="p">][</span><span class="s2">&quot;interaction&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span>
+<span class="k">assert</span> <span class="ow">not</span> <span class="n">cases</span><span class="p">[</span><span class="s2">&quot;y&quot;</span><span class="p">][</span><span class="s2">&quot;joint_only&quot;</span><span class="p">]</span> <span class="ow">and</span> <span class="n">cases</span><span class="p">[</span><span class="s2">&quot;y&quot;</span><span class="p">][</span><span class="s2">&quot;interaction&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="n">Fraction</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">10</span><span class="p">)</span>
+</code></pre></div>
+
+<p>The helper returns one entry per ID in sorted order. <code>joint_only</code> checks
+whether only the joint loss reached the limit. <code>interaction</code> is
+<code>joint - a_only - b_only + control</code>, a <code>Fraction</code> computed exactly from
+the decimal spellings of the supplied values.</p>
+<p>In these synthetic cases, two additive losses reach the limit for <code>x</code>.
+For <code>y</code> the joint loss exceeds the additive prediction by 0.1 but stays
+below the limit. Positive interaction means extra loss on this scale.
+The contrast depends on the chosen scale and can include run variability.
+Retain repeated measurements separately. This check supplies no uncertainty
+estimate and makes no change to the acceptance policy. The helper runs
+locally on supplied rows. It neither calls a model nor produces a signed
+observation.</p>
+<h2 id="validate-an-observation">Validate an observation<a class="headerlink" href="#validate-an-observation" title="Permanent link">&para;</a></h2>
+<p>Check the status, units, selection and alignment before interpreting a
+result. A successful array observation returns <code>status: observation</code>. Check the
+documented meaning of any <code>null</code> value. For example, one value has a
+population variance of zero and no sample variance.</p>
+<p>Retain the original arrays or a digest and a location from which you can
+recover them. Repeat the measurement with the same method and numerical
+environment. If the JSON changes, compare input digests, versions and
+operation order before interpreting the difference. Preserve the original
+observation and any signed receipt.</p>
+<h2 id="attach-an-authenticated-observation">Attach an authenticated observation<a class="headerlink" href="#attach-an-authenticated-observation" title="Permanent link">&para;</a></h2>
+<p>Create the diagnostic result, write its canonical JSON, and name it in a native
+v1 evaluation request. Captured v2 requests do not accept this <code>observations</code>
+field:</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.diagnostics</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">canonical_observation_bytes</span><span class="p">,</span>
+    <span class="n">spectral_observation</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="n">observation</span> <span class="o">=</span> <span class="n">spectral_observation</span><span class="p">([[</span><span class="mf">3.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">],</span> <span class="p">[</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">]])</span>
+<span class="n">Path</span><span class="p">(</span><span class="s2">&quot;observations&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">Path</span><span class="p">(</span><span class="s2">&quot;observations/subject-spectral.json&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">write_bytes</span><span class="p">(</span>
+    <span class="n">canonical_observation_bytes</span><span class="p">(</span><span class="n">observation</span><span class="p">)</span>
+<span class="p">)</span>
+</code></pre></div>
+
+<div class="codehilite"><pre><span></span><code><span class="nt">observations</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">subject-spectral</span>
+<span class="w">    </span><span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">spectral</span>
+<span class="w">    </span><span class="nt">scope</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">subject</span>
+<span class="w">    </span><span class="nt">path</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">observations/subject-spectral.json</span>
+</code></pre></div>
+
+<p>For native pack-v1 evidence, <code>invarlock evaluate</code> binds the observation to the
+comparison, schedule, policy, and both artifact identities, includes its digest
+in the signed manifest, and places it under <code>observations/</code>. Strict verification
+rejects malformed, non-canonical, unbound, or tampered observations. The
+verification JSON lists the authenticated observation ID, kind, scope, and digest.
+Reports place the payload under <strong>Authenticated observations</strong> and state that it is outside
+the acceptance calculation.</p>
+<p>Native judge requests retain these observation payloads inside
+<code>native_capture.json</code> under their separate signed judge envelope. Use the
+<a href="../../reference/judge-measurements/">judge evidence contract</a> for that layout
+and its recipient verification.</p>
+<p>Absence is valid. Adding a JSON file after publication still violates the
+bundle's closed inventory and fails strict verification.</p>
+<p>For each observation, retain the following provenance with the surrounding
+investigation record:</p>
+<ul>
+<li>the exact input array or a content digest and stable locator;</li>
+<li>how the array was selected, reshaped, standardized, or projected;</li>
+<li>package and NumPy versions;</li>
+<li>the observation JSON; and</li>
+<li>the interpretation, clearly separated from the verified decision.</li>
+</ul>
+<p>When diagnostic work leads to a new acceptance rule, define and calibrate that
+rule outside the current bundle, review it, then create a new versioned policy
+and a new evidence transaction. Do not reinterpret an existing signed receipt.</p>
+<h2 id="references-and-next-steps">References and next steps<span id="next-step-and-upstream-references"></span><a class="headerlink" href="#references-and-next-steps" title="Permanent link">&para;</a></h2>
+<ul>
+<li><a href="https://numpy.org/doc/stable/reference/generated/numpy.linalg.svd.html">NumPy singular-value decomposition</a>
+  describes the underlying numerical operation.</li>
+<li><a href="https://numpy.org/doc/stable/reference/generated/numpy.var.html">NumPy variance</a>
+  documents population and degrees-of-freedom conventions.</li>
+</ul>
+<p>Continue with <a href="../schedule-and-policy/">Set the schedule and policy</a> for the canonical
+acceptance decision and
+<a href="../evidence-and-verification/">Verify evidence and receipts</a> for immutable output
+handling.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["content.code.copy", "navigation.sections", "navigation.expand", "navigation.tabs", "navigation.top", "search.highlight", "search.suggest", "toc.follow"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+        <script src="../../assets/javascripts/mathjax.js"></script>
+      
+        <script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+      
+    
+  </body>
+</html>

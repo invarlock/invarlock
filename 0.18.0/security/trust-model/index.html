@@ -1,0 +1,2851 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Regression testing for model, prompt and runtime changes with independently verifiable results">
+      
+      
+      
+        <link rel="canonical" href="https://invarlock.github.io/invarlock/latest/security/trust-model/">
+      
+      
+        <link rel="prev" href="../../reference/documentation/">
+      
+      
+        <link rel="next" href="../threat-model/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/invarlock-app-icon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>Trust model - InvarLock Documentation</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Sora:300,300i,400,400i,700,700i%7CJetBrains+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Sora";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#trust-model" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="InvarLock Documentation" class="md-header__button md-logo" aria-label="InvarLock Documentation" data-md-component="logo">
+      
+  <img src="../../assets/invarlock-mark-dark.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            InvarLock Documentation
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Trust model
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+    
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/invarlock/invarlock" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    invarlock
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Overview
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../user-guide/getting-started/" class="md-tabs__link">
+          
+  
+  
+  User guide
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../assurance/assurance-case/" class="md-tabs__link">
+          
+  
+  
+  Assurance
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../reference/cli/" class="md-tabs__link">
+          
+  
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="./" class="md-tabs__link">
+          
+  
+  
+  Security
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="InvarLock Documentation" class="md-nav__button md-logo" aria-label="InvarLock Documentation" data-md-component="logo">
+      
+  <img src="../../assets/invarlock-mark-dark.svg" alt="logo">
+
+    </a>
+    InvarLock Documentation
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/invarlock/invarlock" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    invarlock
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    User guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    User guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compare two local Hugging Face models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/captured-results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Import and verify captured results
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/hosted-service-requalification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Requalify a hosted service
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/client-handoff/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Prepare a client review package
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/modelkit-handoff/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verify a ModelKit at the point of use
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/change-scenarios/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluate a model change
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/key-management/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Manage signing keys
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/runtime-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configure runtime providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/evaluation-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write an evaluation request
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/schedule-and-policy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Set the schedule and policy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/evidence-and-verification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verify evidence and receipts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/verification-failure-lab/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Diagnose verification failures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Run optional diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/ci-integration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verify evidence in CI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/public-evidence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Publish public evidence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshoot a comparison
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assurance
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Assurance
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/assurance-case/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assurance case
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/decision-semantics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decision rules and calculations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/pairing-and-replay/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pairing and replay
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/reproducibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reproducibility and provenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/acceptance-checklist/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Acceptance checklist
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/glossary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assurance glossary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command-line interface
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/contracts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Public contracts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evaluation-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evaluation-capacity/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Captured evaluation limits
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Supported evidence formats
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/acceptance-attestations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Acceptance attestations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/policy-engine-interop/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Policy engine interoperability
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evaluator-qualification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluator qualification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/api-guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Python API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/artifacts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evidence artifacts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/reports/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reports and receipts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/judge-measurements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bounded judge measurements
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evidence-sets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Combined evidence sets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/runtime-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/runtime-security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime security API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/environment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Environment variables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/lifecycle/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation lifecycle and failures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/release-verification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release and distribution verification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/documentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Documentation formats and checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Security
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Trust model
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Trust model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#trust-statement" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Trust statement
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#roles-and-trust-roots" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Roles and trust roots
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#trust-anchor-matrix" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Trust-anchor matrix
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#captured-hosted-and-judge-trust-inputs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Captured, hosted and judge trust inputs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-a-signature-proves" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a signature proves
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-a-digest-proves" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a digest proves
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#trust-domains" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Trust domains
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Trust domains">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#submitted-evidence" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Submitted evidence
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#independent-anchors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Independent anchors
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#authorization-lifecycle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Authorization lifecycle
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#runtime-and-provider" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Runtime and provider
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#schedule-and-policy-selection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Schedule and policy selection
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-the-receipt-covers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the receipt covers
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="What the receipt covers">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#verify-a-received-receipt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Verify a received receipt
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-an-acceptance-attestation-covers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What an acceptance attestation covers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#non-goals" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Non-goals
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#references" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        References
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../threat-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Threat model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../best-practices/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security practices
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dependency-audit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dependency audit exceptions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#trust-statement" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Trust statement
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#roles-and-trust-roots" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Roles and trust roots
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#trust-anchor-matrix" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Trust-anchor matrix
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#captured-hosted-and-judge-trust-inputs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Captured, hosted and judge trust inputs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-a-signature-proves" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a signature proves
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-a-digest-proves" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a digest proves
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#trust-domains" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Trust domains
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Trust domains">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#submitted-evidence" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Submitted evidence
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#independent-anchors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Independent anchors
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#authorization-lifecycle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Authorization lifecycle
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#runtime-and-provider" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Runtime and provider
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#schedule-and-policy-selection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Schedule and policy selection
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-the-receipt-covers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the receipt covers
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="What the receipt covers">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#verify-a-received-receipt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Verify a received receipt
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-an-acceptance-attestation-covers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What an acceptance attestation covers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#non-goals" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Non-goals
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#references" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        References
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="trust-model">Trust model<a class="headerlink" href="#trust-model" title="Permanent link">&para;</a></h1>
+<blockquote>
+<p><strong>Security guidance</strong></p>
+<p><strong>In plain language:</strong> A signature identifies a key. You still need an
+independent reason to trust that key and the comparison it signed.</p>
+<p><strong>Objective:</strong> Determine what each signer attests to and which inputs the
+recipient must supply independently.</p>
+<p><strong>Assets or boundary:</strong> Evidence, receipts, acceptance envelopes, signer
+identities, policy and the sources of approved identities and inputs.</p>
+<p><strong>Use this page when:</strong> Assigning roles, distributing trust anchors or
+deciding whether to rely on a signed result.</p>
+</blockquote>
+<p>An evaluator produces evidence. A verifier checks it against independent
+expectations and signs a technical decision. A recipient can apply current
+policy to a portable attestation. Reports present results for review.</p>
+<p>One organization can operate several roles. Keep the approval sources
+independent of the submission and use separate evidence and verifier keys.
+The equations below describe native pack v1. Other families have
+<a href="#captured-hosted-and-judge-trust-inputs">separate trust inputs</a>.</p>
+<h2 id="trust-statement">Trust statement<a class="headerlink" href="#trust-statement" title="Permanent link">&para;</a></h2>
+<p>Call the submitted evidence <span class="arithmatex">\(E\)</span> and its canonical manifest <span class="arithmatex">\(M\)</span>. Let
+<span class="arithmatex">\(K_E\)</span> and <span class="arithmatex">\(K_V\)</span> be the evidence and verifier public keys. Approve the
+fingerprints of these keys independently before relying on their signatures.</p>
+<table>
+<thead>
+<tr>
+<th>Symbol</th>
+<th>Expected native input</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><span class="arithmatex">\(\pi_V\)</span></td>
+<td>Approved policy bytes</td>
+</tr>
+<tr>
+<td><span class="arithmatex">\(A_B\)</span>, <span class="arithmatex">\(A_S\)</span></td>
+<td>Baseline and subject artifact-identity digests</td>
+</tr>
+<tr>
+<td><span class="arithmatex">\(d_{\mathcal S}\)</span></td>
+<td>Canonical schedule digest</td>
+</tr>
+<tr>
+<td><span class="arithmatex">\(R_B\)</span>, <span class="arithmatex">\(R_S\)</span></td>
+<td>Baseline and subject runtime digests</td>
+</tr>
+<tr>
+<td><span class="arithmatex">\(\operatorname{fp}(K_E)\)</span></td>
+<td>Evidence signer fingerprint</td>
+</tr>
+<tr>
+<td><span class="arithmatex">\(d_{\mathcal Q}\)</span></td>
+<td>Normalized-request digest, required for either <code>llama_cpp</code> side and optional otherwise</td>
+</tr>
+</tbody>
+</table>
+<p>The following tuple contains the required inputs before any request anchor.</p>
+<div class="arithmatex">\[
+A_V^0=(\pi_V,A_B,A_S,d_{\mathcal S},R_B,R_S,\operatorname{fp}(K_E)).
+\]</div>
+<p>Use <span class="arithmatex">\(A_V=A_V^0\)</span> without a request anchor. With a request anchor, use
+<span class="arithmatex">\(A_V=(A_V^0,d_{\mathcal Q})\)</span>. If a scorer extension is selected, authorize
+the exact implementation separately.</p>
+<p>For a signed native handoff, let <span class="arithmatex">\(Q\)</span> be the receipt statement, <span class="arithmatex">\(C(Q)\)</span> its canonical
+bytes and <span class="arithmatex">\(\sigma_E\)</span> and <span class="arithmatex">\(\sigma_V\)</span> the two signatures. Both checks must
+succeed.</p>
+<div class="arithmatex">\[
+\operatorname{Verify}_{K_E}(M,\sigma_E)=\texttt{true}
+\]</div>
+<div class="arithmatex">\[
+\operatorname{Verify}_{K_V}(C(Q),\sigma_V)=\texttt{true}
+\]</div>
+<p>The verifier also checks that the evidence matches the approved anchors.
+For a technical pass, replay under those anchors must give</p>
+<div class="arithmatex">\[
+V(E,A_V)=\texttt{pass}.
+\]</div>
+<p>A signed receipt can also record rejection. Check what the verifier signed.
+For <a href="#what-an-acceptance-attestation-covers">portable acceptance</a>, the
+recipient separately authorizes both the envelope signer and receipt
+verifier and applies current policy to the exact subject.</p>
+<h2 id="roles-and-trust-roots">Roles and trust roots<a class="headerlink" href="#roles-and-trust-roots" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Controls</th>
+<th>Output</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Evidence signer</td>
+<td>Request, model artifacts, execution or imported records, evidence key</td>
+<td>Signed pack describing the comparison</td>
+</tr>
+<tr>
+<td>Technical verifier</td>
+<td>Independent inputs, scorer authorization, verifier identity and key</td>
+<td>Signed receipt recording the scoped decision</td>
+</tr>
+<tr>
+<td>Envelope signer</td>
+<td>Receipt, subject and supporting metadata, transport key</td>
+<td>in-toto statement in a DSSE envelope</td>
+</tr>
+<tr>
+<td>Recipient</td>
+<td>Current policy, both signer registries, subject bytes or digest, current time</td>
+<td>Acceptance or rejection of the portable handoff</td>
+</tr>
+<tr>
+<td>Renderer</td>
+<td>Evidence and presentation destination</td>
+<td>Report for human or automated review</td>
+</tr>
+</tbody>
+</table>
+<p>The verifier cannot establish independence by copying expected values from
+the evidence. For example, a runtime digest read from the pack checks only
+what the submitter claimed about the image.</p>
+<h2 id="trust-anchor-matrix">Trust-anchor matrix<a class="headerlink" href="#trust-anchor-matrix" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Input</th>
+<th>Source</th>
+<th>What a match establishes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Evidence-signer fingerprint</td>
+<td>Authorized signer registry</td>
+<td>The expected key signed the manifest.</td>
+</tr>
+<tr>
+<td>Policy</td>
+<td>Approved policy repository or signed approval</td>
+<td>The pack binds the approved policy bytes.</td>
+</tr>
+<tr>
+<td>Both artifact-identity digests</td>
+<td>Pinned artifact records</td>
+<td>Each side names the expected structured artifact identity.</td>
+</tr>
+<tr>
+<td>Subject content digest for an attestation</td>
+<td>Recipient's artifact bytes or approved digest</td>
+<td>The statement names the recipient's exact derived artifact.</td>
+</tr>
+<tr>
+<td>Canonical schedule digest</td>
+<td>Approved schedule record</td>
+<td>The ordered cases and expected outputs agree with the approved schedule.</td>
+</tr>
+<tr>
+<td>Both runtime digests</td>
+<td>Pinned build or image records</td>
+<td>Each side declares the expected image.</td>
+</tr>
+<tr>
+<td>Normalized-request digest</td>
+<td>Approved deployment request or release configuration</td>
+<td>The canonical request agrees, including bound GGUF controls when present.</td>
+</tr>
+<tr>
+<td>Verifier identity and fingerprint</td>
+<td>Independent verifier registry</td>
+<td>The expected verifier key signed the receipt.</td>
+</tr>
+<tr>
+<td>Envelope signer identity and fingerprint</td>
+<td>Recipient's envelope signer registry</td>
+<td>The expected transport key signed the envelope.</td>
+</tr>
+<tr>
+<td>Native trust-profile digest</td>
+<td>Canonical digest of the approved <code>invarlock/trust-inputs-v1</code> profile</td>
+<td>The receipt names the approved profile. Check its referenced inputs separately.</td>
+</tr>
+</tbody>
+</table>
+<p>These checks establish identity and consistency. They cannot establish
+that an image ran, a key remained secure, or a schedule, threshold or
+artifact was appropriate for the intended use.</p>
+<p>An anchor source must be protected from the evidence submitter for the threat
+it addresses. Merely storing the same value in two files does not create
+independence.</p>
+<h2 id="captured-hosted-and-judge-trust-inputs">Captured, hosted and judge trust inputs<a class="headerlink" href="#captured-hosted-and-judge-trust-inputs" title="Permanent link">&para;</a></h2>
+<p>For a captured comparison, use <code>invarlock/trust-inputs-v2</code> or the
+corresponding explicit inputs. Supply both complete-run digests, the
+normalized-request digest, policy, approved signer fingerprint and
+verifier identity and key. A v3 receipt has scope <code>captured_comparison</code>
+and identifies recorded or recomputed scoring per metric.</p>
+<ul>
+<li><strong>Hosted capture.</strong> The complete-run digest binds the declared
+  <code>service_identity</code>, configuration and observation window. The
+  <code>artifact_digest</code> is <code>null</code>. The digest cannot authenticate hidden weights,
+  provider execution or subsequent behavior.</li>
+<li><strong>Recorded scores.</strong> Policy must approve the provenance. Replay checks
+  retained scores and aggregation. It cannot reproduce the original
+  judgment or establish the bounded judge trial contract.</li>
+<li><strong>Bounded judge.</strong> The recipient policy pins signer, subject, frozen runs,
+  cases, plan, measurements, analysis policy and result. Native evidence
+  also binds <code>native_capture_sha256</code>. Check <code>accepted</code> separately from
+  <code>verified</code>. An advisory judge may pass and still leave <code>accepted: false</code>.
+  Verification can return an unsigned local result or issue a separate
+  <a href="../../reference/judge-measurements/">signed judge receipt</a>.</li>
+<li><strong><a href="../../reference/evidence-sets/">Combined evidence set</a>.</strong> The recipient
+  pins the index, member profiles and shared comparison. Both a supported
+  deterministic captured comparison and a required judge must verify and
+  pass for the same complete runs, original case set and subject. The
+  combined result is unsigned even when it retains both signed member
+  receipts. Recheck it against the original evidence.</li>
+</ul>
+<p>Judge suitability remains a separate question. Accuracy studies can help a
+decision owner choose a judge and rubric.</p>
+<h2 id="what-a-signature-proves">What a signature proves<span id="signed-bytes-are-not-truthful-measurements"></span><a class="headerlink" href="#what-a-signature-proves" title="Permanent link">&para;</a></h2>
+<p>For a signed native or captured pack, the Ed25519 signature covers the
+canonical manifest. The manifest binds the checksummed inventory. Judge
+evidence instead signs a domain-separated statement containing its own
+bindings. Unsigned local examples cannot establish signer identity.</p>
+<p>A compromised signer could fabricate mutually consistent provider records.
+The verifier signs the result derived under the supplied anchors, including
+a possible rejection. Neither signature guarantees truthful measurements.
+Authorize each fingerprint for its intended role independently.</p>
+<p>Let <span class="arithmatex">\(H\)</span> return the lowercase hexadecimal SHA-256 digest. InvarLock
+applies it to the 32 raw Ed25519 public-key bytes and adds the prefix.</p>
+<div class="arithmatex">\[
+\operatorname{fp}(K)=\texttt{sha256:}\,\|\,H(\operatorname{RawEd25519}(K)).
+\]</div>
+<p>The fingerprint identifies a key. It cannot establish ownership, proof
+of possession or permission to sign.</p>
+<h2 id="what-a-digest-proves">What a digest proves<span id="digest-identity-is-not-execution-attestation"></span><a class="headerlink" href="#what-a-digest-proves" title="Permanent link">&para;</a></h2>
+<p>Matching a SHA-256 digest identifies the supplied bytes or canonical
+material. The verifier cross-checks independently expected
+artifact identities and schedule with the policy, observations, reports,
+runtime manifests, and runtime image digests bound into the evidence.</p>
+<p>The runtime manifest records what the evidence signer claims. A digest
+mismatch exposes a different declared image. A match cannot detect a
+false claim that the expected image ran. For stronger evidence, arrange an
+independent rerun or obtain an external execution attestation.</p>
+<h2 id="trust-domains">Trust domains<a class="headerlink" href="#trust-domains" title="Permanent link">&para;</a></h2>
+<h3 id="submitted-evidence">Submitted evidence<a class="headerlink" href="#submitted-evidence" title="Permanent link">&para;</a></h3>
+<p>Treat submitted files as untrusted input. For native packs the verifier
+checks safe paths, file sizes, exact inventory, checksums, signatures,
+canonical JSON and versioned schemas. It checks that identities, provider
+records and scheduled cases agree, then replays the scores, statistics,
+paired interval and policy result. If the policy specifies count, interval
+width or minimum exact-match side accuracy, the verifier checks those too.</p>
+<p>A submitted scorer binding identifies the requested code and configuration.
+Only the verifier can authorize it for replay.</p>
+<h3 id="independent-anchors">Independent anchors<a class="headerlink" href="#independent-anchors" title="Permanent link">&para;</a></h3>
+<p>Keep the <a href="#trust-anchor-matrix">native inputs</a> and verifier private key
+outside the submitted pack. The operator controls their approval, rotation
+and revocation. InvarLock does not distribute policy or operate a public-key
+infrastructure.</p>
+<p>For portable acceptance, each identity and fingerprint pair must appear
+only once in its registry. Duplicate pairs invalidate the policy even if
+one entry is revoked. Each authenticated signer must match one active
+record in the relevant registry.</p>
+<p>For an extension scorer, the policy pins the ID, version, descriptor digest
+and configuration digest. Supply an authorized <code>ScorerExtensionRegistry</code>
+or explicitly allow the matching installed scorer. Replay requires the
+same canonical result twice. The code executes inside the verifier's trust
+boundary. Review it as carefully as the verifier itself. Deterministic
+extensions must not use network calls, external models, externally assigned
+ratings or LLM judges. InvarLock does not sandbox the extension.</p>
+<p>The built-in <code>judge</code> scorer follows its own collection and recipient
+policy. New collection requires the selected collector and its access
+credentials where applicable. Verification replays retained measurements
+offline.</p>
+<h3 id="authorization-lifecycle">Authorization lifecycle<a class="headerlink" href="#authorization-lifecycle" title="Permanent link">&para;</a></h3>
+<p>For each signer, record the fingerprint, role, owner, approving authority
+and permitted scope. Track issuance, activation, expiry, revocation and
+successor keys. Define who responds to compromise and who rechecks affected
+decisions.</p>
+<p>Retain historical approvals and independent timing records. Native
+receipts lack an authenticated issuance time. A recipient must establish
+when authorization applied using independent records if timing matters.</p>
+<h3 id="runtime-and-provider">Runtime and provider<a class="headerlink" href="#runtime-and-provider" title="Permanent link">&para;</a></h3>
+<p>For native model execution, runtime receipts bind an integration implementation,
+artifact identity, scoring observation, execution settings, device facts
+and outer image digest. In the host-orchestrated path, the host
+prepares the canonical schedule, then launches a separately digest-pinned
+Docker or Podman worker for each side. Each worker runs with network disabled,
+a read-only container root, reduced privileges, read-only job, artifact, and
+support mounts, and one isolated writable output directory. The host validates
+both closed worker outputs and signs the finalized bundle. The host keeps
+the evidence key outside both workers.</p>
+<p>Common image, device, and entrypoint options serve as defaults that per-side
+options may override. CPU workers may run together. Workers using the same or
+generic CUDA selection run sequentially, while two distinct explicit CUDA
+indexes may run in parallel. Strict execution also requires offline local
+material, remote code disabled, and authenticated checkpoint/tokenizer inputs.
+The operator still has to trust the container engine, host, kernel,
+accelerator and host-side signing process.</p>
+<p>The <a href="../../reference/judge-measurements/#native-local-judge-collection">inline local-judge path</a>
+runs all three roles in one already running strict container. Its mounted signing key
+is available to that trusted runtime process. Use frozen-answer collection and
+separate import/signing when the deployment requires host-separated signing.</p>
+<h3 id="schedule-and-policy-selection">Schedule and policy selection<a class="headerlink" href="#schedule-and-policy-selection" title="Permanent link">&para;</a></h3>
+<p>Exact pairing checks that both sets of retained observations match the same
+submitted schedule. The schedule may still be unrepresentative. A reviewer
+cannot infer that the baseline, subject, seed, policy or run was selected
+before seeing the results. Approve those choices independently in advance.</p>
+<h2 id="what-the-receipt-covers">What the receipt covers<span id="receipt-boundary"></span><a class="headerlink" href="#what-the-receipt-covers" title="Permanent link">&para;</a></h2>
+<p>Keep the signed receipt outside the pack so multiple verifiers can check
+the same evidence independently. The native receipt binds the manifest,
+policy, artifact identities, schedule, runtime digests and expected
+evidence-signer fingerprint. It names the verifier and key, records the
+trust-profile digest when used, and preserves the status, integrity result,
+policy verdict and overall decision.</p>
+<table>
+<thead>
+<tr>
+<th>Native receipt</th>
+<th>Request binding</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>v1</td>
+<td>Issued without a normalized-request anchor.</td>
+</tr>
+<tr>
+<td>v2</td>
+<td>Includes the normalized-request digest. The reader must supply it independently. Required for any <code>llama_cpp</code> side.</td>
+</tr>
+</tbody>
+</table>
+<p>Archive the pack and receipt together without changing the signed inventory.</p>
+<h3 id="verify-a-received-receipt">Verify a received receipt<span id="receipt-verifier-rule"></span><a class="headerlink" href="#verify-a-received-receipt" title="Permanent link">&para;</a></h3>
+<p>Use the <a href="../../user-guide/evidence-and-verification/#validate-a-receipt">receipt reader</a>
+with the original pack, independent policy and anchors, expected verifier
+identity and fingerprint, and any recorded trust-profile digest. Check
+that the receipt authenticates and that its signed verdict passes.
+Authenticating a stored receipt does not rerun full pack verification.</p>
+<h2 id="what-an-acceptance-attestation-covers">What an acceptance attestation covers<span id="portable-acceptance-boundary"></span><a class="headerlink" href="#what-an-acceptance-attestation-covers" title="Permanent link">&para;</a></h2>
+<p><a href="../../reference/acceptance-attestations/">Acceptance predicate v2</a>
+transports a native v1 or v2 receipt in an in-toto statement inside a
+DSSE envelope. Captured and judge receipts have their own handoff rules.</p>
+<ol>
+<li>Authenticate the envelope signer and embedded receipt verifier against
+   separate registries. Apply the countersigning rule even if the same
+   organization operates both roles.</li>
+<li>Check that the preserved receipt bytes in <code>receipt.raw_base64</code> match
+   their digest and parsed content. Require agreement on verdict, artifact
+   bindings, schedule, policy, contract and signer.</li>
+<li>Bind the subject to independently approved content or its digest.
+   Check any required receipt trust-profile digest.</li>
+<li>Apply current contract, verdict and freshness requirements.
+   <code>attestation_issued_at</code> dates the envelope. Neither native receipt
+   format authenticates its issuance time, so <code>receipt_issued_at</code> is
+   <code>null</code>. A policy requiring bounded evidence age rejects both formats.</li>
+</ol>
+<p>A new envelope cannot renew an old result. Use <code>invarlock verify</code> with
+the original evidence for full replay. The
+<a href="../../reference/policy-engine-interop/">OPA/Rego and CUE example</a>
+authenticates both signatures before applying a subset of the recipient
+checks.</p>
+<h2 id="non-goals">Non-goals<a class="headerlink" href="#non-goals" title="Permanent link">&para;</a></h2>
+<p>External controls remain necessary for the following goals.</p>
+<ul>
+<li>Execution attestation, host hardening, container and GPU isolation.</li>
+<li>Identity proofing, key issuance, transparency logs, revocation and
+  secret custody.</li>
+<li>Representative sampling, population inference and baseline suitability.</li>
+<li>Model safety, prompt-attack defenses and deployment authorization.</li>
+<li>Independent assessment of custom policy-engine integrations.</li>
+</ul>
+<p>See the <a href="../../assurance/assurance-case/">assurance case</a>,
+<a href="../../assurance/reproducibility/">reproducibility limits</a>, and
+<a href="../threat-model/">Threat model</a>. The portable recipient contract is specified
+in <a href="../../reference/acceptance-attestations/">Acceptance attestations</a>.</p>
+<h2 id="references">References<a class="headerlink" href="#references" title="Permanent link">&para;</a></h2>
+<ul>
+<li><a href="https://www.rfc-editor.org/info/rfc8032/">RFC 8032: Edwards-Curve Digital Signature Algorithm</a>,
+  2017.</li>
+<li>National Institute of Standards and Technology,
+  <a href="https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.186-5.pdf">Digital Signature Standard</a>,
+  2023.</li>
+<li>National Institute of Standards and Technology,
+  <a href="https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-57pt1r5.pdf">SP 800-57 Part 1 Revision 5: Recommendation for Key Management</a>,
+  2020.</li>
+<li>in-toto project,
+  <a href="https://github.com/in-toto/attestation/blob/v1.2.0/spec/README.md">Attestation Framework Specification 1.2</a>,</li>
+<li>Its statement/predicate/envelope separation is useful context for
+  distinguishing authenticated metadata from the truth of its predicate.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["content.code.copy", "navigation.sections", "navigation.expand", "navigation.tabs", "navigation.top", "search.highlight", "search.suggest", "toc.follow"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+        <script src="../../assets/javascripts/mathjax.js"></script>
+      
+        <script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+      
+    
+  </body>
+</html>
