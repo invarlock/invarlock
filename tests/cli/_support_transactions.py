@@ -47,6 +47,43 @@ def imported_example(tmp_path: Path) -> tuple[Path, list[str]]:
     ]
 
 
+def _verify_arguments(
+    evidence: Path,
+    *,
+    policy: object,
+    anchors: dict[str, str],
+    runtimes: dict[str, object],
+    evidence_fingerprint: str,
+    receipt: Path,
+    verifier_key: Path,
+    verifier_identity: str = "invarlock-verifier/fixture",
+) -> list[str]:
+    return [
+        "verify",
+        str(evidence),
+        "--policy",
+        str(policy),
+        "--expected-baseline-artifact",
+        anchors["baseline"],
+        "--expected-subject-artifact",
+        anchors["subject"],
+        "--expected-schedule",
+        anchors["dataset"],
+        "--expected-baseline-runtime",
+        str(runtimes["baseline"]),
+        "--expected-subject-runtime",
+        str(runtimes["subject"]),
+        "--expected-signer",
+        evidence_fingerprint,
+        "--receipt",
+        str(receipt),
+        "--verifier-signing-key",
+        str(verifier_key),
+        "--verifier-identity",
+        verifier_identity,
+    ]
+
+
 def _case(tmp_path: Path) -> dict[str, object]:
     pack, policy, signer, runtimes, _evidence_key, arguments = _publish(tmp_path)
     baseline = arguments["baseline"]
