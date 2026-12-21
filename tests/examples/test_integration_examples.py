@@ -155,6 +155,41 @@ def test_hf_preparation_uses_caller_owned_external_trust_material(
     assert not (tmp_path / "mismatched-trust-material").exists()
 
 
+@pytest.mark.parametrize("vision", [False, True], ids=["compact", "vision"])
+def test_workspace_authenticates_the_supplied_key_path_before_model_work(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, vision: bool
+) -> None:
+    # A key at the expanded display path cannot authorize a different input path.
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    trust_material.write_ephemeral_key(tmp_path / "evidence.pem")
+    trust_material.write_ephemeral_key(tmp_path / "verifier.pem")
+
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("model work started before key authentication")
+
+    monkeypatch.setattr(integration, "_create_checkpoints", unexpected)
+    monkeypatch.setattr(hf_vision_text, "download_models", unexpected)
+    options = {
+        "runtime_image_digest": ZERO_DIGEST,
+        "evidence_signing_key": Path("~/evidence.pem"),
+        "verifier_signing_key": Path("verifier.pem"),
+        "trust_root": Path("trust"),
+        "ephemeral_trust_root": False,
+    }
+    with pytest.raises(ValueError, match="evidence signing key"):
+        if vision:
+            hf_vision_text.prepare_workspace(
+                Path("work"), materialize_models=True, **options
+            )
+        else:
+            integration._prepare_workspace(
+                Path("work"), integration="hf-transformers", **options
+            )
+    assert not (tmp_path / "work").exists()
+    assert not (tmp_path / "trust").exists()
+
+
 def test_vision_preparation_cleans_up_when_external_trust_resolves_elsewhere(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

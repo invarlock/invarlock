@@ -22,10 +22,7 @@ from huggingface_hub import snapshot_download
 
 try:
     from examples.integrations.bounded_command import run_bounded_command
-    from examples.integrations.integration_workspace import (
-        create_workspace,
-        load_external_trust_material,
-    )
+    from examples.integrations.integration_workspace import create_workspace
     from examples.integrations.trust_material import (
         add_ephemeral_trust_option,
         add_external_trust_options,
@@ -37,7 +34,7 @@ except ModuleNotFoundError as exc:
         raise
     # The launcher runs this file with the integration helpers beside it.
     from bounded_command import run_bounded_command  # type: ignore[no-redef]
-    from integration_workspace import create_workspace, load_external_trust_material
+    from integration_workspace import create_workspace
     from trust_material import (  # type: ignore[no-redef]
         add_ephemeral_trust_option,
         add_external_trust_options,
@@ -307,22 +304,15 @@ def prepare_workspace(
         trust_root=trust_root,
         ephemeral_trust_root=ephemeral_trust_root,
     )
-    root = workspace.root
-    external_trust = workspace.trust_root is not None
-    paths = _paths(
-        root, evidence_key=workspace.evidence_key, trust_root=workspace.trust_root
-    )
+    paths = _paths(workspace.root, **workspace.initial_trust_paths())
     try:
         paths.content.mkdir(parents=True)
-        if external_trust:
-            caller = load_external_trust_material(
-                transaction_root=root,
-                evidence_signing_key=evidence_signing_key,
-                verifier_signing_key=verifier_signing_key,
-                trust_root=trust_root,
-            )
+        caller = workspace.authenticate_caller()
+        if caller is not None:
             paths = _paths(
-                root, evidence_key=caller.evidence_key, trust_root=caller.trust_root
+                workspace.root,
+                evidence_key=caller.evidence_key,
+                trust_root=caller.trust_root,
             )
         else:
             paths.evidence_key.parent.mkdir(parents=True)
@@ -373,7 +363,7 @@ def prepare_workspace(
         }
         policy_bytes = canonical_json_bytes(policy)
         paths.policy.write_bytes(policy_bytes)
-        if not external_trust:
+        if caller is None:
             paths.trusted_inputs.parent.joinpath("policy/acceptance.json").write_bytes(
                 policy_bytes
             )
@@ -437,7 +427,7 @@ def prepare_workspace(
             )
             for role, profile in MODEL_PROFILES.items()
         }
-        if external_trust:
+        if caller is not None:
             evidence_signer = caller.evidence_signer
             verifier_signer = caller.verifier_signer
         else:
@@ -453,11 +443,11 @@ def prepare_workspace(
             "subject_runtime_digest": image_digest,
             "evidence_signer_fingerprint": evidence_signer,
         }
-        if external_trust:
+        if caller is not None:
             assert caller.trust_root is not None
             assert caller.verifier_key_bytes is not None
             material = create_trust_material(
-                transaction_root=root,
+                transaction_root=workspace.root,
                 evidence_key=paths.evidence_key,
                 verifier_key_bytes=caller.verifier_key_bytes,
                 evidence_fingerprint=evidence_signer,
@@ -494,7 +484,7 @@ def prepare_workspace(
             )
         return paths, anchors
     except Exception:
-        shutil.rmtree(root)
+        shutil.rmtree(workspace.root)
         raise
 
 

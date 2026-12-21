@@ -39,10 +39,7 @@ except ModuleNotFoundError as exc:
     import compact_model_profile  # type: ignore[no-redef]
     import torchao_materialization
 try:
-    from examples.integrations.integration_workspace import (
-        create_workspace,
-        load_external_trust_material,
-    )
+    from examples.integrations.integration_workspace import create_workspace
     from examples.integrations.trust_material import (
         add_ephemeral_trust_option,
         add_external_trust_options,
@@ -53,7 +50,7 @@ try:
 except ModuleNotFoundError as exc:
     if exc.name != "examples":
         raise
-    from integration_workspace import create_workspace, load_external_trust_material
+    from integration_workspace import create_workspace
     from trust_material import (  # type: ignore[no-redef]
         add_ephemeral_trust_option,
         add_external_trust_options,
@@ -618,22 +615,15 @@ def _prepare_workspace(
         trust_root=trust_root,
         ephemeral_trust_root=ephemeral_trust_root,
     )
-    root = workspace.root
-    external_trust = workspace.trust_root is not None
-    paths = _paths(
-        root, evidence_key=workspace.evidence_key, trust_root=workspace.trust_root
-    )
+    paths = _paths(workspace.root, **workspace.initial_trust_paths())
     try:
         (paths.evaluation / "inputs").mkdir(parents=True)
-        if external_trust:
-            caller = load_external_trust_material(
-                transaction_root=root,
-                evidence_signing_key=evidence_signing_key,
-                verifier_signing_key=verifier_signing_key,
-                trust_root=trust_root,
-            )
+        caller = workspace.authenticate_caller()
+        if caller is not None:
             paths = _paths(
-                root, evidence_key=caller.evidence_key, trust_root=caller.trust_root
+                workspace.root,
+                evidence_key=caller.evidence_key,
+                trust_root=caller.trust_root,
             )
         else:
             paths.independent_policy.parent.mkdir(parents=True)
@@ -702,7 +692,7 @@ def _prepare_workspace(
         policy_bytes = canonical_json_bytes(policy)
         request_policy = paths.evaluation / "inputs" / "acceptance.json"
         request_policy.write_bytes(policy_bytes)
-        if not external_trust:
+        if caller is None:
             paths.independent_policy.write_bytes(policy_bytes)
 
         def side(role: str) -> dict[str, object]:
@@ -776,7 +766,7 @@ def _prepare_workspace(
             )
             for role in ("baseline", "subject")
         }
-        if external_trust:
+        if caller is not None:
             assert caller.evidence_key_bytes is not None
             assert caller.verifier_key_bytes is not None
             assert caller.trust_root is not None
@@ -813,9 +803,9 @@ def _prepare_workspace(
             },
             "allow_installed_scorers": False,
         }
-        if external_trust:
+        if caller is not None:
             material = create_trust_material(
-                transaction_root=root,
+                transaction_root=workspace.root,
                 evidence_key=paths.evidence_key,
                 verifier_key_bytes=caller.verifier_key_bytes,
                 evidence_fingerprint=evidence_signer,
@@ -833,7 +823,7 @@ def _prepare_workspace(
             paths.trusted_inputs.write_bytes(canonical_json_bytes(trust_profile))
         return paths, anchors
     except Exception:
-        shutil.rmtree(root)
+        shutil.rmtree(workspace.root)
         raise
 
 

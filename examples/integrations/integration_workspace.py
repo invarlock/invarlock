@@ -23,11 +23,35 @@ else:
 
 @dataclass(frozen=True)
 class Workspace:
-    """Absolute paths for the initial layout, before authenticating either key."""
+    """A new directory and the original caller paths for authentication."""
 
     root: Path
-    evidence_key: Path | None
+    evidence_signing_key: Path | None
+    verifier_signing_key: Path | None
     trust_root: Path | None
+
+    def initial_trust_paths(self) -> dict[str, Path]:
+        """Expand the initial layout without changing which files we authenticate."""
+        if self.trust_root is None:
+            return {}
+        assert self.evidence_signing_key is not None
+        return {
+            "evidence_key": Path(
+                os.path.abspath(self.evidence_signing_key.expanduser())
+            ),
+            "trust_root": Path(os.path.abspath(self.trust_root.expanduser())),
+        }
+
+    def authenticate_caller(self) -> ExternalTrust | None:
+        """Authenticate the supplied paths after creating the input directory."""
+        if self.trust_root is None:
+            return None
+        return load_external_trust_material(
+            transaction_root=self.root,
+            evidence_signing_key=self.evidence_signing_key,
+            verifier_signing_key=self.verifier_signing_key,
+            trust_root=self.trust_root,
+        )
 
 
 def create_workspace(
@@ -53,13 +77,8 @@ def create_workspace(
     root.parent.mkdir(parents=True, exist_ok=True)
     root.mkdir()
     if not external:
-        return Workspace(root, None, None)
-    assert evidence_signing_key is not None and trust_root is not None
-    return Workspace(
-        root,
-        Path(os.path.abspath(evidence_signing_key.expanduser())),
-        Path(os.path.abspath(trust_root.expanduser())),
-    )
+        return Workspace(root, None, None, None)
+    return Workspace(root, evidence_signing_key, verifier_signing_key, trust_root)
 
 
 class ExternalTrust(NamedTuple):
