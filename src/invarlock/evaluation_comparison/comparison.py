@@ -165,6 +165,35 @@ def _bootstrap_seed(pairs: list[_Pair]) -> str:
     )
 
 
+def _bootstrap_mean(
+    differences: list[float], seed: str, replicate: int, ceiling: int
+) -> float:
+    count = len(differences)
+    sample: list[float] = []
+    block = 0
+    while len(sample) < count:
+        stream = hashlib.shake_256(f"{seed}:{replicate}:{block}".encode()).digest(
+            count * 8
+        )
+        accepted = [
+            differences[word % count]
+            for (word,) in struct.iter_unpack("<Q", stream)
+            if word < ceiling
+        ]
+        if sample:
+            # A rejected word requires a fresh block, but only fill the shortfall.
+            sample.extend(accepted[: count - len(sample)])
+        else:
+            sample = accepted
+        block += 1
+    try:
+        return math.fsum(sample) / count
+    except OverflowError as exc:
+        raise EvaluationRecordsError(
+            "metric arithmetic exceeded finite numeric range"
+        ) from exc
+
+
 def _interval(
     baseline: list[float],
     candidate: list[float],
@@ -190,30 +219,13 @@ def _interval(
         lower = upper = differences[0]
     else:
         seed = bootstrap_seed()
-        draws = []
         # Fixed SHAKE stream and little-endian uint64 mapping make replay independent
         # of Python's random module. Rejection sampling avoids modulo bias.
         ceiling = (2**64 // count) * count
-        for replicate in range(BOOTSTRAP_REPLICATES):
-            values: list[float] = []
-            block = 0
-            while len(values) < count:
-                stream = hashlib.shake_256(
-                    f"{seed}:{replicate}:{block}".encode()
-                ).digest(count * 8)
-                values.extend(
-                    differences[v % count]
-                    for (v,) in struct.iter_unpack("<Q", stream)
-                    if v < ceiling
-                )
-                block += 1
-            try:
-                draws.append(math.fsum(values[:count]) / count)
-            except OverflowError as exc:
-                raise EvaluationRecordsError(
-                    "metric arithmetic exceeded finite numeric range"
-                ) from exc
-        draws.sort()
+        draws = sorted(
+            _bootstrap_mean(differences, seed, replicate, ceiling)
+            for replicate in range(BOOTSTRAP_REPLICATES)
+        )
 
         def percentile(q: float) -> float:
             position = (len(draws) - 1) * q
