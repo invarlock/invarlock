@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -16,6 +17,19 @@ from invarlock.core.runtime_provider.behavioral_schedule import (
 )
 from invarlock.core.runtime_provider.types import evaluation_input_parts_sha256
 from scripts import qualification_render_preflight as preflight
+
+
+def _assert_self_authenticated(result: Mapping[str, object]) -> None:
+    body = dict(result)
+    observed = body.pop("result_sha256")
+    payload = json.dumps(
+        body,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    ).encode()
+    assert observed == hashlib.sha256(payload).hexdigest()
 
 
 def _text_schedule(*, expected: str = " A"):
