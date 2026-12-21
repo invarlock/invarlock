@@ -141,6 +141,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Verification checks each local run record against the declared input
+  mapping. It rejects missing or extra content, mismatched roles and
+  reordered input parts.
 - Reports keep recurring answer changes and their case links visible
   alongside judge findings and earlier comparisons.
 - Incomplete judge reports identify missing ratings and recommend more

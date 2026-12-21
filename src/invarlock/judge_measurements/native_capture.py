@@ -172,14 +172,14 @@ def validate_native_capture(
     if request_errors:
         raise ValueError(request_errors[0])
     schedule = build_runtime_behavioral_schedule(capture["schedule"])
-    errors = dataset_preparation_binding_errors(request, schedule)
-    if errors:
-        raise ValueError(errors[0])
     if any(
         len(record.input_parts) != 1 or record.input_parts[0].kind != "text"
         for record in schedule.records
     ):
         raise ValueError("native judge capture requires exactly one text input part")
+    errors = dataset_preparation_binding_errors(request, schedule)
+    if errors:
+        raise ValueError(errors[0])
     comparison = request["comparison"]
     if comparison.get("metric") != "judge":
         raise ValueError("native judge capture requires a judge metric request")

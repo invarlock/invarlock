@@ -10,6 +10,7 @@ import re
 import stat
 import struct
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 
 from invarlock.core.runtime_provider.types import GGUFArtifactIdentity
@@ -366,6 +367,43 @@ def _canonical_records_sha256(records: list[dict[str, object]]) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def _read_metadata_records(
+    reader: _HeaderReader, metadata_count: int
+) -> tuple[int, list[dict[str, object]], list[dict[str, object]]]:
+    budget = _ParseBudget()
+    records: dict[str, dict[str, object]] = {}
+    alignment = 32
+    for _ in range(metadata_count):
+        key = _decode_metadata_key(reader)
+        if key in records:
+            raise GGUFIdentityError(f"duplicate metadata key {key!r}")
+        value_type = reader.uint32(label="metadata value type")
+        value_sha256, scalar = _read_metadata_value(
+            reader,
+            value_type,
+            budget=budget,
+        )
+        records[key] = {
+            "key": key,
+            "value_type": value_type,
+            "value_sha256": value_sha256,
+        }
+        if key == "general.alignment":
+            if value_type != 4 or not isinstance(scalar, int):
+                raise GGUFIdentityError("GGUF general.alignment must be uint32")
+            alignment = scalar
+
+    if alignment < 8 or alignment > _MAX_ALIGNMENT or alignment & (alignment - 1) != 0:
+        raise GGUFIdentityError("GGUF general.alignment is invalid")
+
+    keys = sorted(records)
+    return (
+        alignment,
+        [records[key] for key in keys],
+        [records[key] for key in keys if key.startswith("tokenizer.")],
+    )
+
+
 def _tensor_byte_length(
     *, dimensions: list[int], element_count: int, tensor_type: int
 ) -> int:
@@ -381,6 +419,65 @@ def _tensor_byte_length(
     if block_count > _MAX_FILE_BYTES // encoded_block_bytes:
         raise GGUFIdentityError("GGUF tensor byte extent exceeds the file bound")
     return block_count * encoded_block_bytes
+
+
+def _read_tensor_records(
+    reader: _HeaderReader, tensor_count: int, *, alignment: int
+) -> list[dict[str, object]]:
+    records: dict[str, dict[str, object]] = {}
+    tensor_extents: list[tuple[int, int]] = []
+    for _ in range(tensor_count):
+        name = _decode_tensor_name(reader)
+        if name in records:
+            raise GGUFIdentityError(f"duplicate tensor name {name!r}")
+        dimension_count = reader.uint32(label="tensor dimension count")
+        if dimension_count < 1 or dimension_count > 4:
+            raise GGUFIdentityError("GGUF tensor dimension count is invalid")
+        dimensions: list[int] = []
+        element_count = 1
+        for _dimension in range(dimension_count):
+            size = reader.uint64(label="tensor dimension")
+            if size < 1 or element_count > _MAX_TENSOR_ELEMENTS // size:
+                raise GGUFIdentityError("GGUF tensor dimensions exceed the bound")
+            element_count *= size
+            dimensions.append(size)
+        tensor_type = reader.uint32(label="tensor type")
+        offset = reader.uint64(label="tensor offset")
+        byte_length = _tensor_byte_length(
+            dimensions=dimensions,
+            element_count=element_count,
+            tensor_type=tensor_type,
+        )
+        tensor_extents.append((offset, byte_length))
+        records[name] = {
+            "byte_length": byte_length,
+            "dimensions": dimensions,
+            "name": name,
+            "offset": offset,
+            "tensor_type": tensor_type,
+        }
+
+    padding_size = -reader.position % alignment
+    padding = reader.read_exact(padding_size, label="header padding")
+    if any(padding):
+        raise GGUFIdentityError("GGUF header padding must be zero-filled")
+    tensor_data_size = reader.file_size - reader.position
+    if tensor_count and tensor_data_size <= 0:
+        raise GGUFIdentityError("GGUF tensor data is missing or truncated")
+    for offset, byte_length in tensor_extents:
+        if offset % alignment != 0:
+            raise GGUFIdentityError("GGUF tensor offset is not aligned")
+        if offset >= tensor_data_size:
+            raise GGUFIdentityError("GGUF tensor offset exceeds tensor data")
+        if byte_length > tensor_data_size - offset:
+            raise GGUFIdentityError("GGUF tensor data is missing or truncated")
+
+    tensor_extents.sort()
+    for (offset, byte_length), (next_offset, _) in pairwise(tensor_extents):
+        if next_offset < offset + byte_length:
+            raise GGUFIdentityError("GGUF tensor data ranges overlap")
+
+    return [records[name] for name in sorted(records)]
 
 
 def _parse_gguf(
@@ -404,103 +501,10 @@ def _parse_gguf(
     if metadata_count > _MAX_METADATA_COUNT:
         raise GGUFIdentityError("GGUF metadata count exceeds the configured bound")
 
-    budget = _ParseBudget()
-    metadata_records: list[dict[str, object]] = []
-    tokenizer_records: list[dict[str, object]] = []
-    metadata_keys: set[str] = set()
-    alignment = 32
-    for _ in range(metadata_count):
-        key = _decode_metadata_key(reader)
-        if key in metadata_keys:
-            raise GGUFIdentityError(f"duplicate metadata key {key!r}")
-        metadata_keys.add(key)
-        value_type = reader.uint32(label="metadata value type")
-        value_sha256, scalar = _read_metadata_value(
-            reader,
-            value_type,
-            budget=budget,
-        )
-        record: dict[str, object] = {
-            "key": key,
-            "value_type": value_type,
-            "value_sha256": value_sha256,
-        }
-        metadata_records.append(record)
-        if key.startswith("tokenizer."):
-            tokenizer_records.append(record)
-        if key == "general.alignment":
-            if value_type != 4 or not isinstance(scalar, int):
-                raise GGUFIdentityError("GGUF general.alignment must be uint32")
-            alignment = scalar
-
-    if alignment < 8 or alignment > _MAX_ALIGNMENT or alignment & (alignment - 1) != 0:
-        raise GGUFIdentityError("GGUF general.alignment is invalid")
-
-    tensor_records: list[dict[str, object]] = []
-    tensor_names: set[str] = set()
-    tensor_extents: list[tuple[int, int, str]] = []
-    for _ in range(tensor_count):
-        name = _decode_tensor_name(reader)
-        if name in tensor_names:
-            raise GGUFIdentityError(f"duplicate tensor name {name!r}")
-        tensor_names.add(name)
-        dimension_count = reader.uint32(label="tensor dimension count")
-        if dimension_count < 1 or dimension_count > 4:
-            raise GGUFIdentityError("GGUF tensor dimension count is invalid")
-        dimensions: list[int] = []
-        element_count = 1
-        for _dimension in range(dimension_count):
-            size = reader.uint64(label="tensor dimension")
-            if size < 1 or element_count > _MAX_TENSOR_ELEMENTS // size:
-                raise GGUFIdentityError("GGUF tensor dimensions exceed the bound")
-            element_count *= size
-            dimensions.append(size)
-        tensor_type = reader.uint32(label="tensor type")
-        offset = reader.uint64(label="tensor offset")
-        byte_length = _tensor_byte_length(
-            dimensions=dimensions,
-            element_count=element_count,
-            tensor_type=tensor_type,
-        )
-        tensor_extents.append((offset, byte_length, name))
-        tensor_records.append(
-            {
-                "byte_length": byte_length,
-                "dimensions": dimensions,
-                "name": name,
-                "offset": offset,
-                "tensor_type": tensor_type,
-            }
-        )
-
-    tensor_data_start = reader.position + (
-        (alignment - reader.position % alignment) % alignment
+    alignment, metadata_records, tokenizer_records = _read_metadata_records(
+        reader, metadata_count
     )
-    padding_size = tensor_data_start - reader.position
-    padding = reader.read_exact(padding_size, label="header padding")
-    if any(padding):
-        raise GGUFIdentityError("GGUF header padding must be zero-filled")
-    tensor_data_size = file_size - tensor_data_start
-    if tensor_count and tensor_data_size <= 0:
-        raise GGUFIdentityError("GGUF tensor data is missing or truncated")
-    for offset, byte_length, _name in tensor_extents:
-        if offset % alignment != 0:
-            raise GGUFIdentityError("GGUF tensor offset is not aligned")
-        if offset >= tensor_data_size:
-            raise GGUFIdentityError("GGUF tensor offset exceeds tensor data")
-        if byte_length > tensor_data_size - offset:
-            raise GGUFIdentityError("GGUF tensor data is missing or truncated")
-
-    ordered_extents = sorted(tensor_extents)
-    for previous, current in zip(ordered_extents, ordered_extents[1:], strict=False):
-        previous_offset, previous_length, _previous_name = previous
-        current_offset, _current_length, _current_name = current
-        if current_offset < previous_offset + previous_length:
-            raise GGUFIdentityError("GGUF tensor data ranges overlap")
-
-    metadata_records.sort(key=lambda record: str(record["key"]))
-    tokenizer_records.sort(key=lambda record: str(record["key"]))
-    tensor_records.sort(key=lambda record: str(record["name"]))
+    tensor_records = _read_tensor_records(reader, tensor_count, alignment=alignment)
     return (
         _canonical_records_sha256(metadata_records),
         _canonical_records_sha256(tensor_records),

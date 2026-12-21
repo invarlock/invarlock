@@ -12,6 +12,7 @@ import json
 import shutil
 import tempfile
 from dataclasses import dataclass
+from itertools import zip_longest
 from pathlib import Path
 from typing import Literal, TypeAliasType
 
@@ -22,6 +23,7 @@ from invarlock.core.runtime_provider import (
     RuntimeMetric,
     RuntimeProvider,
     RuntimeSession,
+    ScoringObservation,
     artifact_identity_sha256,
     load_runtime_behavioral_schedule,
 )
@@ -38,6 +40,7 @@ from invarlock.runtime_provider_evidence import (
     write_runtime_provider_evidence,
 )
 from invarlock.runtime_security_helpers import (
+    RUNTIME_MANIFEST_FILENAME,
     RuntimeManifestExecution,
     RuntimeProviderManifestFiles,
     network_allowed,
@@ -59,19 +62,6 @@ class RuntimeEvidenceError(ValueError):
 
 
 _RUNTIME_CLEANUP_FAILURE_NOTE = "runtime provider session cleanup also failed"
-
-
-def _canonical_json_bytes(value: object) -> bytes:
-    return (
-        json.dumps(
-            value,
-            allow_nan=False,
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=True,
-        )
-        + "\n"
-    ).encode("utf-8")
 
 
 def _resolved_output(output_directory: Path) -> tuple[Path, Path]:
@@ -98,22 +88,15 @@ _REPORT_FILENAME = "report.json"
 _CONFIG_FILENAME = "run.yaml"
 
 
-def _report_payload(
-    *,
-    provider_name: str,
-    artifact_sha256: str,
-    schedule_sha256: str,
-    scoring_observation_sha256: str,
-    record_count: int,
-) -> dict[str, object]:
-    return {
-        "format": "invarlock/runtime-side-report-v1",
-        "provider": provider_name,
-        "artifact_identity_sha256": artifact_sha256,
-        "scoring_observation_sha256": scoring_observation_sha256,
-        "schedule_sha256": schedule_sha256,
-        "record_count": record_count,
-    }
+def _write_side_json(path: Path, payload: dict[str, object]) -> None:
+    text = json.dumps(
+        payload,
+        allow_nan=False,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+    path.write_bytes((text + "\n").encode("utf-8"))
 
 
 @dataclass(frozen=True)
@@ -185,10 +168,10 @@ def _observed_execution(context: RuntimeExecutionContext) -> RuntimeManifestExec
 
 def _validate_observation_bindings(
     *,
-    schedule,
+    schedule: RuntimeBehavioralSchedule,
     provider_name: str,
     artifact_sha256: str,
-    observation,
+    observation: ScoringObservation,
 ) -> None:
     if observation.provider_name != provider_name:
         raise RuntimeEvidenceError("scoring observation provider is invalid")
@@ -196,13 +179,14 @@ def _validate_observation_bindings(
         raise RuntimeEvidenceError("scoring observation artifact binding is invalid")
     if observation.schedule_sha256 != schedule.schedule_sha256:
         raise RuntimeEvidenceError("scoring observation schedule binding is invalid")
-    expected = tuple(
-        (record.record_id, record.input_sha256) for record in schedule.records
-    )
-    observed = tuple(
-        (record.record_id, record.input_sha256) for record in observation.records
-    )
-    if observed != expected:
+    scheduled = ((r.record_id, r.input_sha256) for r in schedule.records)
+    scored = ((r.record_id, r.input_sha256) for r in observation.records)
+    # Read every binding before reporting a mismatch, including unmatched records.
+    mismatch = False
+    for expected, observed in zip_longest(scheduled, scored):
+        if observed != expected:
+            mismatch = True
+    if mismatch:
         raise RuntimeEvidenceError(
             "scoring observation order does not match the canonical schedule"
         )
@@ -315,7 +299,7 @@ def run_evidence_side(
     output, parent = _resolved_output(output_directory)
     staging = Path(tempfile.mkdtemp(dir=parent, prefix=f".{output.name}.staging."))
     try:
-        evidence = write_runtime_provider_evidence(
+        staged_evidence = write_runtime_provider_evidence(
             staging,
             artifact_identity=artifact_identity,
             scoring_observation=observation,
@@ -323,40 +307,41 @@ def run_evidence_side(
             expected_outer_image_digest=image_digest,
         )
         report_path = staging / _REPORT_FILENAME
-        report_path.write_bytes(
-            _canonical_json_bytes(
-                _report_payload(
-                    provider_name=provider.name,
-                    artifact_sha256=artifact_sha256,
-                    schedule_sha256=schedule.schedule_sha256,
-                    scoring_observation_sha256=evidence.scoring_observation_sha256,
-                    record_count=len(observation.records),
-                )
-            )
+        _write_side_json(
+            report_path,
+            {
+                "format": "invarlock/runtime-side-report-v1",
+                "provider": provider.name,
+                "artifact_identity_sha256": artifact_sha256,
+                "schedule_sha256": schedule.schedule_sha256,
+                "scoring_observation_sha256": staged_evidence.scoring_observation_sha256,
+                "record_count": len(observation.records),
+            },
         )
         config_path = staging / _CONFIG_FILENAME
-        config_path.write_bytes(
-            _canonical_json_bytes(
-                {
-                    "format": "invarlock/runtime-side-config-v1",
-                    "role": role,
-                    "provider": provider.name,
-                    "artifact_identity_sha256": artifact_sha256,
-                    "schedule_sha256": schedule.schedule_sha256,
-                    "policy_digest": policy_digest,
-                }
-            )
+        _write_side_json(
+            config_path,
+            {
+                "format": "invarlock/runtime-side-config-v1",
+                "role": role,
+                "provider": provider.name,
+                "artifact_identity_sha256": artifact_sha256,
+                "schedule_sha256": schedule.schedule_sha256,
+                "policy_digest": policy_digest,
+            },
         )
         manifest_path = write_runtime_manifest(
             report_path,
             provider_files=RuntimeProviderManifestFiles(
-                receipt=evidence.paths.receipt,
-                scoring_observation=evidence.paths.scoring_observation,
-                artifact_identity=evidence.paths.artifact_identity,
+                receipt=staged_evidence.paths.receipt,
+                scoring_observation=staged_evidence.paths.scoring_observation,
+                artifact_identity=staged_evidence.paths.artifact_identity,
             ),
             config_path=config_path,
             execution=execution,
         )
+        # Release the staged bytes and decoded records before the independent reads.
+        del staged_evidence
         manifest = json.loads(manifest_path.read_bytes())
         verification = verify_runtime_manifest_snapshot(
             report_path.read_bytes(),
@@ -386,7 +371,7 @@ def run_evidence_side(
 
     report_path = output / _REPORT_FILENAME
     config_path = output / _CONFIG_FILENAME
-    manifest_path = output / "runtime.manifest.json"
+    manifest_path = output / RUNTIME_MANIFEST_FILENAME
     evidence = load_runtime_provider_evidence(
         RuntimeProviderEvidencePaths.in_directory(output),
         expected_outer_image_digest=image_digest,
