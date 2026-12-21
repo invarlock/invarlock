@@ -30,12 +30,8 @@ if [[ -n "${INVARLOCK_PARITY_PART:-}" ]]; then
     exit 2
   fi
   grid+=(--part "$INVARLOCK_PARITY_PART")
-  "${grid[@]}" --test "${ROOT_DIR}/tests/integration/test_evaluator_parity.py" > "${PARITY_TEMP}/selectors.txt"
-  selection=(@selectors.txt)
-else
-  selection=("${ROOT_DIR}/tests/integration/test_evaluator_parity.py"
-    -k test_installed_sdk_free_recipient_signed_journey)
 fi
+"${grid[@]}" --test "${ROOT_DIR}/tests/integration/test_evaluator_parity.py" > "${PARITY_TEMP}/selectors.txt"
 
 parity_wheels=("${ROOT_DIR}"/dist/invarlock-*.whl)
 if [[ ${#parity_wheels[@]} -ne 1 ]]; then
@@ -50,7 +46,7 @@ PARITY_RECIPIENT="${PARITY_TEMP}/recipient/bin/python"
 "${PARITY_RECIPIENT}" -m pip check
 cd "${PARITY_TEMP}"
 INVARLOCK_EVALUATOR_PARITY_PYTHON="${PARITY_RECIPIENT}" \
-  "${PARITY_PYTHON}" -m pytest -q "${selection[@]}" \
+  "${PARITY_PYTHON}" -m pytest -q @selectors.txt \
   -n "${PARITY_WORKERS:-4}" --dist=worksteal --durations=10 \
   --junitxml=parity.xml --override-ini=addopts= --basetemp "${PARITY_TEMP}/journeys"
 "${grid[@]}" --check parity.xml
