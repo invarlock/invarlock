@@ -15,12 +15,16 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from typer.testing import CliRunner
 
-from invarlock.cli.app import app
 from invarlock.engine import case_set_digest, freeze_case_set
 from invarlock.evidence_pack_integrity import public_key_fingerprint
 from invarlock.evidence_receipt import verify_signed_verification_receipt
 from tests._support_evidence_pack_signing import write_signing_key as _key
 from tests.examples._support_handoff import module
+from tests.examples._support_harness_reference import (
+    receipt_options,
+    run_reference_report,
+    run_reference_verifier,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = ROOT / "examples/captured-results/references/mistral-7b-likelihood"
@@ -87,24 +91,6 @@ def prepared(reference, tmp_path):
     assert {key: anchors[key] for key in reference["anchors"]} == reference["anchors"]
     assert anchors["source_assurance"] == "captured_inputs"
     return destination
-
-
-def _receipt_options(reference, prepared):
-    return {
-        "policy_path": prepared / "policy.json",
-        "expected_run_digests": {
-            side: reference["anchors"][f"{side}_run_digest"] for side in MODELS
-        },
-        "expected_request_digest": reference["anchors"]["request_digest"],
-        "expected_pack_signer_fingerprint": reference["signer_fingerprint"],
-        "expected_verifier_identity": reference["retained_verifier"]["identity"],
-        "expected_verifier_fingerprint": reference["retained_verifier"][
-            "signing_key_fingerprint"
-        ],
-        "expected_trust_profile_digest": reference["retained_verifier"][
-            "trust_profile_digest"
-        ],
-    }
 
 
 def test_exact_reference_inventory_and_physical_hashes(reference):
@@ -333,7 +319,7 @@ def test_retained_receipt_authenticates_frozen_decision(reference, prepared):
     result = verify_signed_verification_receipt(
         REFERENCE / "verification.receipt.json",
         REFERENCE / "evidence",
-        **_receipt_options(reference, prepared),
+        **receipt_options(reference, prepared, roles=MODELS),
     )
     assert result.ok and result.signed, result.errors
     assert result.statement is not None
@@ -355,7 +341,7 @@ def test_retained_receipt_authenticates_frozen_decision(reference, prepared):
     ],
 )
 def test_retained_receipt_cannot_supply_its_own_trust_pins(reference, prepared, pin):
-    options = _receipt_options(reference, prepared)
+    options = receipt_options(reference, prepared, roles=MODELS)
     options[pin] = "sha256:" + "0" * 64
     result = verify_signed_verification_receipt(
         REFERENCE / "verification.receipt.json", REFERENCE / "evidence", **options
@@ -391,29 +377,14 @@ def test_fresh_cli_replay_and_report_preserve_pack_and_show_both_models(
     key, fingerprint = _key(tmp_path / "fresh-verifier.pem")
     receipt = tmp_path / "fresh.receipt.json"
     runner = CliRunner()
-    result = runner.invoke(
-        app,
-        [
-            "verify",
-            str(REFERENCE / "evidence"),
-            "--policy",
-            str(prepared / "policy.json"),
-            "--expected-baseline-run",
-            reference["anchors"]["baseline_run_digest"],
-            "--expected-subject-run",
-            reference["anchors"]["subject_run_digest"],
-            "--expected-request-digest",
-            reference["anchors"]["request_digest"],
-            "--expected-signer",
-            reference["signer_fingerprint"],
-            "--receipt",
-            str(receipt),
-            "--verifier-signing-key",
-            str(key),
-            "--verifier-identity",
-            "fresh-model-recipient",
-            "--json",
-        ],
+    result = run_reference_verifier(
+        runner,
+        REFERENCE / "evidence",
+        reference,
+        prepared,
+        receipt=receipt,
+        key=key,
+        identity="fresh-model-recipient",
     )
     passed = reference["expected_decision"] == "pass"
     assert result.exit_code == (0 if passed else 7), result.output
@@ -421,7 +392,7 @@ def test_fresh_cli_replay_and_report_preserve_pack_and_show_both_models(
     assert verified["ok"] is passed
     assert verified["integrity_ok"] is True
     assert verified["replay_status"] == "completed"
-    options = _receipt_options(reference, prepared)
+    options = receipt_options(reference, prepared, roles=MODELS)
     options.update(
         expected_verifier_identity="fresh-model-recipient",
         expected_verifier_fingerprint=fingerprint,
@@ -438,9 +409,7 @@ def test_fresh_cli_replay_and_report_preserve_pack_and_show_both_models(
         != reference["retained_verifier"]["signing_key_fingerprint"]
     )
     report_path = tmp_path / "report.html"
-    result = runner.invoke(
-        app, ["report", str(REFERENCE / "evidence"), "--html", str(report_path)]
-    )
+    result = run_reference_report(runner, REFERENCE / "evidence", report_path)
     assert result.exit_code == 0, result.output
     html = report_path.read_text()
     for model_id, revision in MODELS.values():
