@@ -176,8 +176,7 @@ jobs:
           python -m pip install --require-hashes --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
           python -m pip install --require-hashes -r requirements/workflows/docs-ci-py313.txt
           python -m pip install --require-hashes -r requirements/workflows/release-security-py313.txt
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_local_wheel.sh
           python -m pip install --require-hashes -r requirements/workflows/inspect-judge-tests-py313.txt
           python -m pip install --require-hashes -r requirements/workflows/langfuse-sdk-tests-py313.txt
           python -m pip check
@@ -218,8 +217,7 @@ jobs:
         run: |
           python scripts/security/build_hardened_accelerate_wheel.py bootstrap
           python -m pip install --require-hashes --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_local_wheel.sh
       - name: Download release coverage measurements
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -272,8 +270,7 @@ jobs:
           python -m pip install --require-hashes --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
           python -m pip install --require-hashes -r requirements/workflows/docs-ci-py313.txt
           python -m pip install --require-hashes -r requirements/workflows/release-security-py313.txt
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_local_wheel.sh
           npm ci
           npm audit --audit-level=high
       - name: Install actionlint

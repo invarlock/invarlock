@@ -215,7 +215,9 @@ def test_parallel_parity_retains_the_isolated_installed_recipient_command():
         "INVARLOCK_REPLAY_RETAINED_CAMPAIGNS=0 "
         "PYTHON=python bash scripts/evaluator_parity_gate.sh"
     )
-    assert any("--no-deps --force-reinstall dist/*.whl" in run for run in commands)
+    assert any("bash scripts/ci/install_local_wheel.sh" in run for run in commands)
+    wheel = Path("scripts/ci/install_local_wheel.sh").read_text()
+    assert "--no-deps --force-reinstall dist/*.whl" in wheel
 
 
 def test_reporting_lock_preserves_versions_without_restoring_the_runtime_cache():

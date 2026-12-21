@@ -27,8 +27,10 @@ def _assert_core_wheel_install(job: dict[str, Any]) -> None:
         )
     else:
         assert "--require-hashes" in install
-    assert "python -m build --wheel --no-isolation" in install
-    assert "--no-deps --force-reinstall dist/*.whl" in install
+    assert "bash scripts/ci/install_local_wheel.sh" in install.splitlines()
+    wheel = Path("scripts/ci/install_local_wheel.sh").read_text()
+    assert "python -m build --wheel --no-isolation" in wheel
+    assert "--no-deps --force-reinstall dist/*.whl" in wheel
 
 
 def test_tool_specific_checks_run_with_their_pinned_executables() -> None:

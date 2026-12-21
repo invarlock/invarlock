@@ -46,8 +46,7 @@ jobs:
       - name: Install dependencies
         run: |
           bash scripts/ci/install_dependencies.sh report py313
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_local_wheel.sh
           python -m pip check
       - name: Exercise installed captured evaluation workflows
         run: python -I examples/captured-results/wheel_smoke.py
@@ -125,8 +124,7 @@ jobs:
       - name: Install dependencies
         run: |
           bash scripts/ci/install_dependencies.sh full py313
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_local_wheel.sh
       - name: Install actionlint
         run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
       - name: Verify real ModelKit package handoff
@@ -178,8 +176,7 @@ jobs:
       - name: Install dependencies
         run: |
           bash scripts/ci/install_dependencies.sh full py313
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_local_wheel.sh
       - name: Build, install, and validate distributions
         run: make -j 3 install-smoke inspect-judge-sdk-test langfuse-sdk-test
 
@@ -217,8 +214,7 @@ jobs:
       - name: Install dependencies
         run: |
           bash scripts/ci/install_dependencies.sh parity py313
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_local_wheel.sh
           python -m pip check
       - name: Check all dedicated evaluator profiles with an installed recipient
         run: >-
@@ -270,8 +266,7 @@ jobs:
       - name: Install dependencies
         run: |
           bash scripts/ci/install_dependencies.sh full py312
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_local_wheel.sh
       - name: Check command surface
         run: make cli-smoke-core
       - name: Build, install, and validate distributions
@@ -309,8 +304,7 @@ jobs:
       - name: Install dependencies
         run: |
           bash scripts/ci/install_dependencies.sh parity py312
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_local_wheel.sh
           python -m pip check
       - name: Check all dedicated evaluator profiles with an installed recipient
         run: >-
@@ -352,8 +346,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           bash scripts/ci/install_dependencies.sh shard py312
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_local_wheel.sh
           python -m pip check
       - name: Run disjoint minimum-Python tests
         env:
@@ -409,8 +402,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           bash scripts/ci/install_dependencies.sh shard py313
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_local_wheel.sh
           python -m pip check
       - name: Install runtime and judge review SDK dependencies
         if: ${{ matrix.shard == 'runtime' || matrix.shard == 'examples-judge-review' }}
@@ -470,8 +462,7 @@ jobs:
       - name: Install dependencies
         run: |
           bash scripts/ci/install_dependencies.sh report py313
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_local_wheel.sh
           python -m pip check
       - name: Download coverage measurements
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -522,8 +513,7 @@ jobs:
           python scripts/security/build_hardened_accelerate_wheel.py bootstrap
           python -m pip install --require-hashes --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
           python -m pip install --require-hashes -r requirements/workflows/docs-ci-py313.txt
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_local_wheel.sh
       - name: Check installed hardened Accelerate APIs
         run: python -I tests/scripts/hardened_accelerate_checks.py
       - name: Install documentation linters

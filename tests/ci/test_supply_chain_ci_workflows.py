@@ -449,8 +449,17 @@ def test_release_builds_from_the_resolved_tag_and_uses_trusted_publishing() -> N
     assert "requirements/workflows/ci-hf-py313.txt" in build_tooling
     assert "requirements/workflows/docs-ci-py313.txt" in build_tooling
     assert "requirements/workflows/release-security-py313.txt" in build_tooling
-    assert "python -m build --wheel --no-isolation" in build_tooling
-    assert "--no-deps --force-reinstall dist/*.whl" in build_tooling
+    for job, step in (
+        ("build_check", "Install build tooling"),
+        ("coverage_shards", "Install measured coverage dependencies"),
+        ("coverage_check", "Install coverage reporting dependencies"),
+    ):
+        commands = _step(jobs[job]["steps"], step)["run"].splitlines()
+        wheel = commands.index("bash scripts/ci/install_local_wheel.sh")
+        assert any("ci-hf-py313.txt" in line for line in commands[:wheel])
+    helper = Path("scripts/ci/install_local_wheel.sh").read_text()
+    assert "python -m build --wheel --no-isolation" in helper
+    assert "--no-deps --force-reinstall dist/*.whl" in helper
     release_lock_audit = _step(build["steps"], "Audit maintained dependency locks")[
         "run"
     ]
