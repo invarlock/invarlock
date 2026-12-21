@@ -205,35 +205,24 @@ def _includes_neutral(metric: MetricView) -> bool:
     return i is not None and i.neutral is not None and i.lower <= i.neutral <= i.upper
 
 
-def _quick_result(
-    metric: MetricView,
-    *,
-    multiple: bool,
-    mode: Literal["owner", "review", "policy"] = "review",
-) -> str:
-    e = escape
-    role = "Required" if metric.required else "Advisory"
-    tone = _tone(metric.decision)
+def _score_pair(metric: MetricView) -> str:
     scores = metric.scores
-    label = metric.display_name
-    if metric.scope != "overall":
-        label += f" / {metric.display_scope}"
-    heading = decision_label(metric.decision)
-    if multiple or not metric.required:
-        heading = f"{role} · {heading}"
 
     def score(label: str, value: str, detail: str) -> str:
         if scores and scores.kind == "loss":
             value, detail = _score_parts(value, detail)
-        return (
-            f"<div><dt>{label}</dt><dd>{e(value)}<small>{e(detail)}</small></dd></div>"
-        )
+        return f"<div><dt>{label}</dt><dd>{escape(value)}<small>{escape(detail)}</small></dd></div>"
 
-    headline = observation(metric) if not multiple else ""
-    lead = f"<strong>{e(headline)}</strong> " if headline else ""
-    boundary = change_boundary(metric)
-    plot, labelled = _change_plot(metric, boundary, annotate=mode == "policy")
-    reading = range_reading(metric, concise=True, include_requirement=not labelled)
+    return (
+        '<dl class="scores">'
+        + score("Baseline", metric.baseline, metric.baseline_detail)
+        + score("Candidate", metric.candidate, metric.candidate_detail)
+        + "</dl>"
+    )
+
+
+def _score_guidance(metric: MetricView) -> tuple[str, str]:
+    scores = metric.scores
     direction = (
         {"lower": "Lower is better.", "higher": "Higher is better."}.get(
             scores.direction, ""
@@ -255,6 +244,14 @@ def _quick_result(
         floor = "An absolute score requirement also applies."
     else:
         floor = "Absolute score requirement unknown."
+    return direction, floor
+
+
+def _check_readout(
+    metric: MetricView, boundary: tuple[tuple[str, str], ...], *, labelled: bool
+) -> str:
+    """Show the margin once, even when the plot already names a change failure."""
+    e = escape
     margin = " ".join(boundary[-1]) if boundary and not labelled else ""
     checks = []
     change_failure = False
@@ -272,12 +269,71 @@ def _quick_result(
             )
     if needs_review(metric) and not checks and not change_failure:
         checks.append(e(metric.display_explanation))
-    score_pair = (
-        '<dl class="scores">'
-        + score("Baseline", metric.baseline, metric.baseline_detail)
-        + score("Candidate", metric.candidate, metric.candidate_detail)
-        + "</dl>"
+    detail = (
+        f'<p class="readout">{e(margin)}</p>' if margin and not change_failure else ""
     )
+    return detail + "".join(f'<p class="exception">{check}</p>' for check in checks)
+
+
+def _owner_scores(
+    metric: MetricView, score_pair: str, floor: str, *, has_boundary: bool
+) -> tuple[str, str]:
+    """Place the accuracy caveat beside missed answers or leave it in the readout."""
+    changes = metric.match_changes
+    assert changes is not None
+    assert changes.both_missed is not None and changes.both_matched is not None
+    missed = changes.both_missed + changes.lost
+    total = missed + changes.both_matched + changes.gained
+    explanation = ""
+    if metric.quality_floor == "absent" and floor:
+        rule = ""
+        if (
+            has_boundary
+            and metric.interval
+            and metric.interval.threshold_direction == "minimum"
+            and metric.interval.unit == "pp"
+            and metric.interval.threshold is not None
+            and metric.interval.threshold < 0
+        ):
+            points = abs(metric.interval.threshold)
+            unit = "point" if points == 1 else "points"
+            rule = (
+                f"The policy allows a decline of up to {points:.4g} percentage {unit}. "
+            )
+        explanation = f"<p>{rule}{floor}</p>"
+        floor = ""
+    comparison = (
+        f'<div class="comparison owner-scores">{score_pair}<div>'
+        f'<p class="misses">The candidate missed {missed:,} of {total:,}.</p>'
+        f'{explanation}<a class="screen-only" href="changes.html">Inspect changed answers</a></div></div>'
+    )
+    return comparison, floor
+
+
+def _quick_result(
+    metric: MetricView,
+    *,
+    multiple: bool,
+    mode: Literal["owner", "review", "policy"] = "review",
+) -> str:
+    e = escape
+    role = "Required" if metric.required else "Advisory"
+    tone = _tone(metric.decision)
+    label = metric.display_name
+    if metric.scope != "overall":
+        label += f" / {metric.display_scope}"
+    heading = decision_label(metric.decision)
+    if multiple or not metric.required:
+        heading = f"{role} · {heading}"
+
+    headline = observation(metric) if not multiple else ""
+    lead = f"<strong>{e(headline)}</strong> " if headline else ""
+    boundary = change_boundary(metric)
+    plot, labelled = _change_plot(metric, boundary, annotate=mode == "policy")
+    reading = range_reading(metric, concise=True, include_requirement=not labelled)
+    direction, floor = _score_guidance(metric)
+    checks = _check_readout(metric, boundary, labelled=labelled)
+    score_pair = _score_pair(metric)
     links = "" if mode == "policy" else _case_links(metric)
     grid = _case_grid(metric) if mode == "review" else ""
     changes = metric.match_changes
@@ -289,29 +345,8 @@ def _quick_result(
         and bool(changes.groups)
     )
     if owner_summary and changes:
-        assert changes.both_missed is not None and changes.both_matched is not None
-        missed = changes.both_missed + changes.lost
-        total = missed + changes.both_matched + changes.gained
-        explanation = ""
-        if metric.quality_floor == "absent" and floor:
-            rule = ""
-            if (
-                boundary
-                and metric.interval
-                and metric.interval.threshold_direction == "minimum"
-                and metric.interval.unit == "pp"
-                and metric.interval.threshold is not None
-                and metric.interval.threshold < 0
-            ):
-                points = abs(metric.interval.threshold)
-                unit = "point" if points == 1 else "points"
-                rule = f"The policy allows a decline of up to {points:.4g} percentage {unit}. "
-            explanation = f"<p>{rule}{floor}</p>"
-            floor = ""
-        comparison = (
-            f'<div class="comparison owner-scores">{score_pair}<div>'
-            f'<p class="misses">The candidate missed {missed:,} of {total:,}.</p>'
-            f'{explanation}<a class="screen-only" href="changes.html">Inspect changed answers</a></div></div>'
+        comparison, floor = _owner_scores(
+            metric, score_pair, floor, has_boundary=bool(boundary)
         )
     elif grid:
         comparison = f'<div class="case-map"><div>{score_pair}{links}</div>{grid}</div>'
@@ -338,12 +373,7 @@ def _quick_result(
         + comparison
         + f'<p class="readout">{lead}{e(reading)} {e(direction)} {floor}</p>'
         + policy_detail
-        + (
-            f'<p class="readout">{e(margin)}</p>'
-            if margin and not change_failure
-            else ""
-        )
-        + "".join(f'<p class="exception">{check}</p>' for check in checks)
+        + checks
         + links
         + "</div></article>"
     )
