@@ -636,7 +636,14 @@ def test_evaluator_transaction_launcher_entrypoint_covers_success_and_cleanup_pa
     )
     result = launcher.main(
         "inspect-ai",
-        ["--container-engine", "podman", "--allow-policy-fail", *args],
+        [
+            "--container-engine",
+            "podman",
+            "--corpus-profile",
+            "deployment",
+            "--allow-policy-fail",
+            *args,
+        ],
     )
     assert result == 0
     assert cleanup == [[launcher.OwnedImageTag("owned-tag", "sha256:" + "a" * 64)]]
@@ -646,6 +653,10 @@ def test_evaluator_transaction_launcher_entrypoint_covers_success_and_cleanup_pa
         for command in commands
         if "examples.integrations.evaluator_transaction.cli" in " ".join(command)
     )
+    assert completion[completion.index("--device") + 1] == "cuda"
+    assert completion[completion.index("--evaluator") + 1] == "inspect-ai"
+    assert completion[completion.index("--runtime-image") + 1] == "sha256:" + "a" * 64
+    assert "--builder-signing-key" not in completion
     assert "--allow-policy-fail" in completion
     assert "Complete integration workspace" in capsys.readouterr().out
 

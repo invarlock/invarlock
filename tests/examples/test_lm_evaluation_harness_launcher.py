@@ -281,6 +281,22 @@ def test_launcher_command_runner_and_existing_workspace_fail_closed(
     assert module.main(["--workspace", str(linked), *_launcher_args(tmp_path)]) == 2
 
 
+def test_launcher_rejects_unsupported_profile_and_incompatible_device(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = _launcher_module()
+    workspace = tmp_path / "workspace"
+    args = ["--workspace", str(workspace), *_launcher_args(tmp_path)]
+    with pytest.raises(SystemExit) as failure:
+        module.main([*args, "--corpus-profile", "deployment"])
+    assert failure.value.code == 2
+    assert "invalid choice" in capsys.readouterr().err
+    assert not workspace.exists()
+    assert module.main([*args, "--device", "cuda"]) == 2
+    assert "require different runtimes" in capsys.readouterr().err
+    assert not (workspace / "build").exists()
+
+
 def test_launcher_canonicalizes_default_workspace_before_source_build(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

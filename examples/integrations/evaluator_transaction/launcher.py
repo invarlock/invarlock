@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import os
 import subprocess
 import sys
 import tempfile
@@ -14,7 +13,9 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from examples.integrations.bounded_command import run_bounded_command
+from examples.integrations.evaluator_transaction.bridge_cli import absolute_path
 from examples.integrations.evaluator_transaction.image_cleanup import (
+    CommandRunner,
     OwnedImageTag,
     normalize_image_id,
     record_owned_image_tag,
@@ -33,6 +34,7 @@ _COMMAND_TIMEOUT_SECONDS = 24 * 60 * 60
 _COMMAND_STDOUT_LIMIT = 4 * 1024 * 1024
 _COMMAND_STDERR_LIMIT = 256 * 1024
 
+HARNESS = "lm-evaluation-harness"
 REPOSITORY = Path(__file__).resolve().parents[3]
 DOCKERFILES = {
     "inspect-ai": "examples/integrations/inspect-ai/Dockerfile",
@@ -270,8 +272,10 @@ def _build_image(
     return image_id, commit, base_id
 
 
-def main(evaluator: str, argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+def parse_args(
+    evaluator: str, argv: list[str] | None, *, description: str | None
+) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--workspace", type=Path)
     parser.add_argument(
         "--container-engine", choices=("docker", "podman"), default="docker"
@@ -283,7 +287,9 @@ def main(evaluator: str, argv: list[str] | None = None) -> int:
     parser.add_argument("--builder-public-key", type=Path, required=True)
     parser.add_argument(
         "--corpus-profile",
-        choices=("quick", "deployment", "flagship", "portability"),
+        choices=("quick", "flagship", "portability")
+        if evaluator == HARNESS
+        else ("quick", "deployment", "flagship", "portability"),
         default="quick",
     )
     parser.add_argument("--device")
@@ -292,14 +298,115 @@ def main(evaluator: str, argv: list[str] | None = None) -> int:
         action="store_true",
         help="retain a verified policy rejection as a completed evidence transaction",
     )
-    args = parser.parse_args(argv)
+    return parser.parse_args(argv)
+
+
+def builder_key(args: argparse.Namespace) -> ed25519.Ed25519PrivateKey:
+    signing_key = load_builder_signing_key(absolute_path(args.builder_signing_key))
+    public_key = load_builder_public_key(absolute_path(args.builder_public_key))
+    require_builder_key_pair(signing_key, public_key)
+    return signing_key
+
+
+def runtime_and_device(args: argparse.Namespace) -> tuple[str, str]:
+    from examples.integrations.evaluator_transaction.model_profiles import model_profile
+
+    selected = model_profile(args.corpus_profile).device
+    device = args.device or selected
+    if (selected == "cpu") != (device == "cpu"):
+        raise ValueError("the selected corpus and device require different runtimes")
+    return ("cu129" if selected == "cuda" else "cpu"), device
+
+
+def prepare_and_complete(
+    evaluator: str,
+    args: argparse.Namespace,
+    *,
+    workspace: Path,
+    repository: Path,
+    image: str,
+    source_commit: str,
+    base_image_id: str,
+    device: str,
+    runner: CommandRunner,
+) -> str:
+    """Hand the immutable build to preparation and verification without the builder secret."""
+    harness = evaluator == HARNESS
+    scripts = repository / "examples/integrations/lm-evaluation-harness"
+    prepared = workspace / "prepared"
+    checkpoints = "model" if harness else "evaluator"
+    status(
+        f"Preparing the pinned {checkpoints} checkpoints and "
+        f"{args.corpus_profile} corpus..."
+    )
+    prepare_command = [
+        sys.executable,
+        str(scripts / "model_inputs.py"),
+        "--workspace",
+        str(prepared),
+        "--runtime-image",
+        image,
+        "--corpus-profile",
+        args.corpus_profile,
+    ]
+    runner(prepare_command, cwd=repository)
+    if harness:
+        entrypoint = [str(scripts / "example.py")]
+        status(
+            "Running the Harness in the inspected image and independently verifying "
+            "the evidence transaction..."
+        )
+    else:
+        entrypoint = ["-m", "examples.integrations.evaluator_transaction.cli"]
+        status(
+            "Running the evaluator in the inspected image and independently verifying "
+            "the signed evidence transaction..."
+        )
+    return runner(
+        [
+            sys.executable,
+            *entrypoint,
+            "complete",
+            "--workspace",
+            str(workspace / "transaction"),
+            "--prepared",
+            str(prepared),
+            "--runtime-image",
+            image,
+            *([] if harness else ["--evaluator", evaluator]),
+            "--container-engine",
+            args.container_engine,
+            "--device",
+            device,
+            "--evidence-signing-key",
+            str(absolute_path(args.evidence_signing_key)),
+            "--verifier-signing-key",
+            str(absolute_path(args.verifier_signing_key)),
+            "--trust-root",
+            str(absolute_path(args.trust_root)),
+            "--builder-public-key",
+            str(absolute_path(args.builder_public_key)),
+            "--source-commit",
+            source_commit,
+            "--base-image-id",
+            base_image_id,
+            "--build-attestation",
+            str(workspace / "build" / "evaluator-build-attestation.json"),
+            *(["--allow-policy-fail"] if args.allow_policy_fail else []),
+        ],
+        cwd=repository,
+    )
+
+
+def main(evaluator: str, argv: list[str] | None = None) -> int:
+    args = parse_args(evaluator, argv, description=__doc__)
     repository = REPOSITORY
     if args.workspace is None:
         workspace = Path(
             tempfile.mkdtemp(prefix=f"invarlock-{evaluator}-transaction-")
         ).resolve(strict=True)
     else:
-        workspace = Path(os.path.abspath(args.workspace.expanduser()))
+        workspace = absolute_path(args.workspace)
         if workspace.exists() or workspace.is_symlink():
             print(f"FAIL workspace already exists: {workspace}", file=sys.stderr)
             return 2
@@ -309,26 +416,10 @@ def main(evaluator: str, argv: list[str] | None = None) -> int:
     output: str | None = None
     result = 2
     try:
-        from examples.integrations.evaluator_transaction.model_profiles import (
-            model_profile,
-        )
-
         build = workspace / "build"
         build.mkdir()
-        builder_signing_key = load_builder_signing_key(
-            Path(os.path.abspath(args.builder_signing_key.expanduser()))
-        )
-        builder_public_key = load_builder_public_key(
-            Path(os.path.abspath(args.builder_public_key.expanduser()))
-        )
-        require_builder_key_pair(builder_signing_key, builder_public_key)
-        selected_models = model_profile(args.corpus_profile)
-        runtime_profile = "cu129" if selected_models.device == "cuda" else "cpu"
-        device = args.device or selected_models.device
-        if (runtime_profile == "cpu") != (device == "cpu"):
-            raise ValueError(
-                "the selected corpus and device require different runtimes"
-            )
+        builder_signing_key = builder_key(args)
+        runtime_profile, device = runtime_and_device(args)
         image, source_commit, base_image_id = _build_image(
             evaluator,
             repository,
@@ -338,64 +429,16 @@ def main(evaluator: str, argv: list[str] | None = None) -> int:
             cleanup_tags=cleanup_tags,
             runtime_profile=runtime_profile,
         )
-        prepared = workspace / "prepared"
-        status(
-            "Preparing the pinned evaluator checkpoints and "
-            f"{args.corpus_profile} corpus..."
-        )
-        prepare_command = [
-            sys.executable,
-            str(
-                repository
-                / "examples/integrations/lm-evaluation-harness/model_inputs.py"
-            ),
-            "--workspace",
-            str(prepared),
-            "--runtime-image",
-            image,
-            "--corpus-profile",
-            args.corpus_profile,
-        ]
-        run(prepare_command, cwd=repository)
-        status(
-            "Running the evaluator in the inspected image and independently verifying "
-            "the signed evidence transaction..."
-        )
-        output = run(
-            [
-                sys.executable,
-                "-m",
-                "examples.integrations.evaluator_transaction.cli",
-                "complete",
-                "--workspace",
-                str(workspace / "transaction"),
-                "--prepared",
-                str(prepared),
-                "--runtime-image",
-                image,
-                "--evaluator",
-                evaluator,
-                "--container-engine",
-                args.container_engine,
-                "--device",
-                device,
-                "--evidence-signing-key",
-                str(Path(os.path.abspath(args.evidence_signing_key.expanduser()))),
-                "--verifier-signing-key",
-                str(Path(os.path.abspath(args.verifier_signing_key.expanduser()))),
-                "--trust-root",
-                str(Path(os.path.abspath(args.trust_root.expanduser()))),
-                "--builder-public-key",
-                str(Path(os.path.abspath(args.builder_public_key.expanduser()))),
-                "--source-commit",
-                source_commit,
-                "--base-image-id",
-                base_image_id,
-                "--build-attestation",
-                str(build / "evaluator-build-attestation.json"),
-                *(["--allow-policy-fail"] if args.allow_policy_fail else []),
-            ],
-            cwd=repository,
+        output = prepare_and_complete(
+            evaluator,
+            args,
+            workspace=workspace,
+            repository=repository,
+            image=image,
+            source_commit=source_commit,
+            base_image_id=base_image_id,
+            device=device,
+            runner=run,
         )
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"FAIL {exc}", file=sys.stderr)
