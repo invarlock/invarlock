@@ -205,12 +205,15 @@ coverage-qualification:  ## Enforce branch-aware coverage for qualification tool
 	COVERAGE_FILE=$(COVERAGE_QUALIFICATION_FILE) $(PYTHON) -m coverage erase
 	COVERAGE_FILE=$(COVERAGE_QUALIFICATION_FILE) PYTHONPATH=src $(PYTEST) $(PYTEST_WORKER_ARGS) -q \
 		tests/scripts/test_runtime_qualification.py \
+		tests/scripts/test_runtime_qualification_inputs.py \
 		tests/scripts/test_runtime_qualification_edges.py \
 		tests/scripts/test_runtime_qualification_security.py \
 		tests/ci/test_qualification_precheck.py \
 		tests/scripts/test_qualification_candidate_wheels.py \
 		tests/scripts/test_qualification_receipt_check.py \
 		tests/scripts/test_qualification_render_preflight.py \
+		tests/scripts/test_qualification_render_gguf.py \
+		tests/scripts/test_qualification_render_multimodal.py \
 		tests/scripts/test_qualification_source.py \
 		tests/scripts/test_authenticated_runtime_build.py \
 		tests/runtime/test_tensorrt_llm_canary_preflight.py \
@@ -312,6 +315,7 @@ coverage-maintenance:  ## Measure maintained repository checks and security tool
 		tests/ci/test_installed_parity.py \
 		tests/ci/test_pr_timings.py \
 		tests/ci/test_public_evidence_audit.py \
+		tests/ci/test_public_evidence_receipts.py \
 		tests/ci/test_public_text_check.py \
 		tests/judge_measurements/test_statistics_calibration.py \
 		tests/scripts/test_benchmarks.py \
@@ -530,7 +534,9 @@ hf-provider-smoke:  ## Exercise the canonical built-in Hugging Face provider
 	INVARLOCK_ALLOW_NETWORK=0 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false \
 		PYTHONPATH=src $(PYTEST) -q tests/runtime_providers/test_hf_transformers.py \
 		tests/runtime_providers/test_hf_transformers_strict.py \
-		tests/cli/test_import_journey.py
+		tests/cli/test_import_journey.py \
+		tests/cli/test_import_validation.py \
+		tests/cli/test_import_scorer.py
 
 hf-provider-smoke-locked: runtime-wheelhouse  ## Run the built-in provider smoke in the locked environment
 	uv run --isolated --locked --group runtime-test --group ci $(MAKE) hf-provider-smoke

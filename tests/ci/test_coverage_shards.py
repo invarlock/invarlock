@@ -349,6 +349,8 @@ def test_checks_requiring_optional_dependencies_run_only_in_full_runtime(select)
         "tests/scripts/test_core_wheel_consumers.py",
         "tests/scripts/test_package_rendering.py",
         "tests/scripts/test_qualification_render_preflight.py",
+        "tests/scripts/test_qualification_render_gguf.py",
+        "tests/scripts/test_qualification_render_multimodal.py",
     ):
         assert select("runtime").count(path) == 1
         assert path not in select("examples")
@@ -635,9 +637,12 @@ def test_real_capacity_collection_retains_slow_release_cases(tmp_path):
         "tests/cli/test_captured_report_routing.py": "def test_routing(): pass\n",
         "tests/cli/test_evaluation_cli_experience.py": "def test_evaluate(): pass\n",
         "tests/cli/test_import_journey.py": "def test_import(): pass\n",
+        "tests/cli/test_import_validation.py": "def test_import_validation(): pass\n",
+        "tests/cli/test_import_scorer.py": "def test_import_scorer(): pass\n",
         "tests/cli/test_report_summary.py": "def test_summary(): pass\n",
         "tests/cli/test_verification_job_summary.py": "def test_job(): pass\n",
         "tests/core/test_captured_security_contracts.py": "def test_security(): pass\n",
+        "tests/core/test_captured_receipt_contracts.py": "def test_captured_receipt_contracts(): pass\n",
         "tests/evaluation_records/test_evidence_and_adapters.py": "def test_adapters(): pass\n",
     }
     for name, contents in files.items():
@@ -702,7 +707,10 @@ def test_real_capacity_collection_retains_slow_release_cases(tmp_path):
         },
         "core-evidence": {
             "tests/cli/test_import_journey.py::test_import",
+            "tests/cli/test_import_validation.py::test_import_validation",
+            "tests/cli/test_import_scorer.py::test_import_scorer",
             "tests/core/test_captured_security_contracts.py::test_security",
+            "tests/core/test_captured_receipt_contracts.py::test_captured_receipt_contracts",
             "tests/evaluation_records/test_evidence_and_adapters.py::test_adapters",
             "tests/evidence_packs/test_pack.py::test_pack",
             "tests/evidence_sets/test_set.py::test_set",
@@ -841,13 +849,19 @@ def test_offline_replay_group_preserves_minimum_python_and_sdk_checks():
     assert runner.worker_args("evidence-replay", 4) == ["-n", "4", "--dist=loadgroup"]
     assert "evidence-replay" not in runner.MINIMUM_PYTHON_SHARDS
     public = "tests/scripts/test_release_reference_journey.py"
-    judge = "tests/judge_measurements/test_inspect_judge.py"
-    assert public in replay and judge in replay
+    assert public in replay
     assert public not in runner.selection("support")
     assert public in runner.test_selection("support")
-    assert f"--ignore={judge}" in runner.selection("judge-offline")
     assert "tests/judge_measurements" in runner.test_selection("judge-offline")
-    assert f"--ignore={judge}" not in runner.test_selection("judge-offline")
+    for judge in (
+        "tests/judge_measurements/test_inspect_judge.py",
+        "tests/judge_measurements/test_inspect_collection.py",
+        "tests/judge_measurements/test_inspect_capacity.py",
+        "tests/judge_measurements/test_inspect_checkpoints.py",
+    ):
+        assert replay.count(judge) == 1
+        assert f"--ignore={judge}" in runner.selection("judge-offline")
+        assert f"--ignore={judge}" not in runner.test_selection("judge-offline")
     assert "tests/judge_measurements/test_live_inspect_sdk.py" not in replay
     assert not any(target.startswith("-") for target in replay)
 
@@ -876,6 +890,10 @@ def test_offline_judges_are_disjoint_from_runtime_and_keep_slow_cases(select):
     assert "-m" not in offline
     for name in (
         "test_openai_compatible_collector",
+        "test_openai_compatible_contract",
+        "test_openai_compatible_replay",
+        "test_openai_compatible_checkpoints",
+        "test_openai_compatible_transport",
         "test_openai_compatible_workflows",
         "test_runner_diagnostics",
     ):

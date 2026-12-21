@@ -39,10 +39,13 @@ from scripts.ci import coverage_runner
             "core-evidence",
             {
                 "tests/core/test_captured_security_contracts.py",
+                "tests/core/test_captured_receipt_contracts.py",
                 "tests/evidence_packs",
                 "tests/evidence_sets",
                 "tests/evaluation_records/test_evidence_and_adapters.py",
                 "tests/cli/test_import_journey.py",
+                "tests/cli/test_import_validation.py",
+                "tests/cli/test_import_scorer.py",
                 "tests/docs/offline/test_capture.py",
                 "tests/docs/test_receipt_examples.py",
                 "tests/docs/offline/test_replay.py",
