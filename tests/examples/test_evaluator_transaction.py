@@ -182,18 +182,14 @@ def _stub_runtime_imports(
     monkeypatch.setattr(
         module, "validate_completed_outputs", lambda *_args, **_kwargs: None
     )
-    monkeypatch.setattr(
-        module,
-        "load_external_scoring_records_jsonl",
-        lambda *_args, **_kwargs: [],
-    )
-    monkeypatch.setattr(
-        module,
-        "write_runtime_import_side",
-        lambda *args, **kwargs: SimpleNamespace(
-            provider_evidence=SimpleNamespace(artifact_identity_bytes=b"identity")
-        ),
-    )
+
+    def write_side(directory, *, role, records, artifact_identity, **kwargs):
+        assert directory.name == role
+        assert len(records) == 102
+        assert artifact_identity.artifact_identity_bytes.endswith(role.encode())
+        return SimpleNamespace(provider_evidence=artifact_identity)
+
+    monkeypatch.setattr(module.completion, "write_runtime_import_side", write_side)
     monkeypatch.setattr(
         module, "write_runtime_import_paired_records", lambda *_a, **_k: None
     )

@@ -7,16 +7,16 @@ import sys
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Protocol, TypedDict
+from typing import Any, Literal, Protocol, TypedDict
 
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from invarlock.core.runtime_provider import (
+    ModelArtifactIdentity,
     RuntimeBackendIdentity,
     RuntimeBehavioralSchedule,
     RuntimeDeviceFacts,
     RuntimeExecutionSettings,
-    RuntimeProviderCapabilities,
     RuntimeProviderPluginIdentity,
     canonical_runtime_behavioral_schedule_json,
     load_runtime_behavioral_schedule,
@@ -26,6 +26,11 @@ from invarlock.core.schedule_preparation import (
     prepare_local_evaluation_schedule_bytes,
 )
 from invarlock.evidence_pack_support import EvidencePackStatus
+from invarlock.runtime_import_authoring import (
+    RuntimeImportSideEvidence,
+    load_external_scoring_records_jsonl,
+    write_runtime_import_side,
+)
 from invarlock.runtime_providers.hf_transformers import HFTransformersProvider
 
 
@@ -136,19 +141,13 @@ def execution_matches(
     )
 
 
-class _RuntimeFacts(TypedDict):
-    plugin: RuntimeProviderPluginIdentity
-    backend: RuntimeBackendIdentity
-    capabilities: RuntimeProviderCapabilities
-    execution_settings: RuntimeExecutionSettings
-    device: RuntimeDeviceFacts
-    runtime_image_ref: str
-    runtime_image_digest: str
-    generated_at_utc: str
-
-
-def runtime_facts(
+def write_import_side(
+    root: Path,
     *,
+    role: Literal["baseline", "subject"],
+    schedule: RuntimeBehavioralSchedule,
+    policy_digest: str,
+    artifact_identity: ModelArtifactIdentity,
     provider: HFTransformersProvider,
     invarlock_version: str,
     backend: str,
@@ -157,10 +156,19 @@ def runtime_facts(
     manifest: dict[str, Any],
     settings: dict[str, Any],
     image: str,
-) -> _RuntimeFacts:
-    """Describe the authenticated worker execution for one runtime import side."""
+) -> RuntimeImportSideEvidence:
+    """Bind the role's scoring records to its authenticated checkpoint and runtime."""
+    records = load_external_scoring_records_jsonl(
+        root / f"imports/{role}-records.jsonl", schedule=schedule
+    )
     execution = manifest["execution_config"]
-    return _RuntimeFacts(
+    return write_runtime_import_side(
+        root / f"imports/{role}",
+        role=role,
+        schedule=schedule,
+        policy_digest=policy_digest,
+        artifact_identity=artifact_identity,
+        records=records,
         plugin=RuntimeProviderPluginIdentity(
             "hf_transformers", "invarlock", invarlock_version
         ),

@@ -61,7 +61,6 @@ from invarlock.evidence_pack_support import EvidencePackStatus
 from invarlock.runtime_import_authoring import (
     load_external_scoring_records_jsonl,
     write_runtime_import_paired_records,
-    write_runtime_import_side,
 )
 from invarlock.runtime_providers.hf_transformers import HFTransformersProvider
 
@@ -931,7 +930,6 @@ def complete(
     anchors: dict[str, str] = {}
     expected_artifacts = model_artifacts(selected_models)
     for role in _ROLES:
-        records_path = root / f"imports/{role}-records.jsonl"
         original = comparison[role]
         if (
             not isinstance(original, dict)
@@ -961,25 +959,20 @@ def complete(
             raise BridgeError(
                 f"{role} runtime settings do not match evaluator execution"
             )
-        side = write_runtime_import_side(
-            root / f"imports/{role}",
+        side = completion.write_import_side(
+            root,
             role=role,
             schedule=schedule,
             policy_digest=policy_digest,
             artifact_identity=identity,
-            records=load_external_scoring_records_jsonl(
-                records_path, schedule=schedule
-            ),
-            **completion.runtime_facts(
-                provider=provider,
-                invarlock_version=INVARLOCK_VERSION,
-                backend=f"{selected}-hf",
-                version=EVALUATORS[selected]["version"],
-                provenance_digest=provenance_digest,
-                manifest=manifest,
-                settings=settings,
-                image=image,
-            ),
+            provider=provider,
+            invarlock_version=INVARLOCK_VERSION,
+            backend=f"{selected}-hf",
+            version=EVALUATORS[selected]["version"],
+            provenance_digest=provenance_digest,
+            manifest=manifest,
+            settings=settings,
+            image=image,
         )
         sides[role] = side
         anchors[role] = sha256_digest(side.provider_evidence.artifact_identity_bytes)
