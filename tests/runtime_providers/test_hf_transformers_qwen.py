@@ -214,20 +214,25 @@ def _write_mtp_checkpoint(checkpoint: Path, build_model: Callable[[], Any]) -> N
     safetensors_torch.save_file(tensors, shard, metadata={"format": "pt"})
 
 
-def test_real_qwen_causal_checkpoint_accepts_exact_nonexecuting_mtp(
-    tmp_path: Path,
-) -> None:
+def _load_qwen_causal_model(checkpoint: Path) -> Any:
     transformers = pytest.importorskip("transformers")
-    _write_mtp_checkpoint(tmp_path, _qwen3_5_test_model)
-
     model = hf.load_hf_model_with_strict_loading_info(
         transformers.AutoModelForCausalLM.from_pretrained,
-        tmp_path,
+        checkpoint,
     )
     model.eval()
 
     assert type(model) is transformers.Qwen3_5ForCausalLM
     assert model.config.model_type == "qwen3_5_text"
+    return model
+
+
+def test_real_qwen_causal_checkpoint_accepts_exact_nonexecuting_mtp(
+    tmp_path: Path,
+) -> None:
+    _write_mtp_checkpoint(tmp_path, _qwen3_5_test_model)
+
+    model = _load_qwen_causal_model(tmp_path)
     assert not any(key.startswith("mtp.") for key in model.state_dict())
     hf._require_safetensors_match(
         tmp_path,
@@ -261,17 +266,9 @@ def test_real_qwen_multimodal_checkpoint_accepts_exact_nonexecuting_mtp(
 def test_real_qwen_multimodal_checkpoint_authenticates_causal_projection(
     tmp_path: Path,
 ) -> None:
-    transformers = pytest.importorskip("transformers")
     _write_mtp_checkpoint(tmp_path, _qwen3_5_multimodal_test_model)
 
-    model = hf.load_hf_model_with_strict_loading_info(
-        transformers.AutoModelForCausalLM.from_pretrained,
-        tmp_path,
-    )
-    model.eval()
-
-    assert type(model) is transformers.Qwen3_5ForCausalLM
-    assert model.config.model_type == "qwen3_5_text"
+    model = _load_qwen_causal_model(tmp_path)
     authenticated_config = hf._require_model_config_match(tmp_path, model=model)
     hf._require_safetensors_match(
         tmp_path,
