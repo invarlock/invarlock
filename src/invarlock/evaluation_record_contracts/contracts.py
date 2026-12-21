@@ -127,51 +127,47 @@ def _canonical_chunks(value: Any) -> Iterator[bytes]:
         allow_nan=False, ensure_ascii=False, separators=(",", ":"), sort_keys=True
     )
 
-    active: set[int] = set()
-    stack: list[tuple[Iterator[tuple[bool, Any]], int | None]] = [
-        (iter(((False, value),)), None)
-    ]
+    parents: dict[int, Iterator[tuple[bool, Any]]] = {}
+    parts: Iterator[tuple[bool, Any]] = iter(((False, value),))
     try:
-        while stack:
-            iterator, parent = stack[-1]
-            try:
-                raw, item = next(iterator)
-            except StopIteration:
-                stack.pop()
-                if parent is not None:
-                    active.remove(parent)
-                continue
-            if raw:
-                yield item
-                continue
-            kind = type(item)
-            # Exact integers use decimal JSON spelling, including streamed token
-            # IDs. Booleans and integer subclasses stay with the JSON encoder.
-            if kind is int:
-                yield str(item).encode("ascii")
-                continue
-            # Plain scalars already encode as one chunk. Keep iterencode's
-            # diagnostics for nonfinite floats and unusual Python types.
-            if (
-                kind is str
-                or kind is bool
-                or item is None
-                or (kind is float and math.isfinite(item))
-                or _fits_canonical_buffer(item, _CANONICAL_BUFFER_BYTES)
-            ):
-                yield encoder.encode(item).encode("utf-8")
-                continue
-            if kind not in (dict, list) or (
-                kind is dict and any(type(key) is not str for key in item)
-            ):
-                for chunk in encoder.iterencode(item):
-                    yield chunk.encode("utf-8")
-                continue
-            identity = id(item)
-            if identity in active:
-                raise ValueError("Circular reference detected")
-            active.add(identity)
-            stack.append((_container_parts(item, encoder), identity))
+        while True:
+            for raw, item in parts:
+                if raw:
+                    yield item
+                    continue
+                kind = type(item)
+                # Exact integers use decimal JSON spelling, including streamed token
+                # IDs. Booleans and integer subclasses stay with the JSON encoder.
+                if kind is int:
+                    yield str(item).encode("ascii")
+                    continue
+                # Plain scalars already encode as one chunk. Keep iterencode's
+                # diagnostics for nonfinite floats and unusual Python types.
+                if (
+                    kind is str
+                    or kind is bool
+                    or item is None
+                    or (kind is float and math.isfinite(item))
+                    or _fits_canonical_buffer(item, _CANONICAL_BUFFER_BYTES)
+                ):
+                    yield encoder.encode(item).encode("utf-8")
+                    continue
+                if kind not in (dict, list) or (
+                    kind is dict and any(type(key) is not str for key in item)
+                ):
+                    for chunk in encoder.iterencode(item):
+                        yield chunk.encode("utf-8")
+                    continue
+                identity = id(item)
+                if identity in parents:
+                    raise ValueError("Circular reference detected")
+                parents[identity] = parts
+                parts = _container_parts(item, encoder)
+                break
+            else:
+                if not parents:
+                    break
+                _, parts = parents.popitem()
         yield b"\n"
     except (ValueError, TypeError, OverflowError, RecursionError) as exc:
         raise EvaluationRecordsError(f"value is not canonical JSON: {exc}") from exc
