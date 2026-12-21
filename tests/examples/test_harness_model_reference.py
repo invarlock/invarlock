@@ -6,11 +6,13 @@ import hashlib
 import json
 import re
 import shutil
+import subprocess
+import sys
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from typer.testing import CliRunner
 
 from invarlock.cli.app import app
@@ -133,11 +135,33 @@ def test_exact_reference_inventory_and_physical_hashes(reference):
         ),
     ):
         key = serialization.load_pem_public_key((REFERENCE / name).read_bytes())
+        assert isinstance(key, Ed25519PublicKey)
         assert public_key_fingerprint(key) == expected
 
 
+def _validate_archived_protocol(
+    script: Path, raw: bytes, protocol_pin: str
+) -> dict[str, str]:
+    """Validate a retained protocol without importing the checkout or any SDK."""
+    bootstrap = """
+import json, runpy, sys
+capture = runpy.run_path(sys.argv[1])
+raw = sys.stdin.buffer.read()
+capture["validate_protocol"](json.loads(raw), raw, sys.argv[2])
+print(json.dumps(capture["UPSTREAM_HASHES"]))
+"""
+    output = subprocess.check_output(
+        [sys.executable, "-I", "-S", "-c", bootstrap, script.name, protocol_pin],
+        cwd=script.parent,
+        input=raw,
+    )
+    sources = json.loads(output)
+    assert isinstance(sources, dict)
+    return sources
+
+
 def test_real_capture_binds_distinct_models_source_and_complete_schedule(
-    reference, protocol
+    reference, protocol, tmp_path
 ):
     assert protocol["source"] == {"name": "lm-eval", "version": "0.4.12"}
     source_name = "capture/checkpoint-loader-source.txt"
@@ -148,11 +172,9 @@ def test_real_capture_binds_distinct_models_source_and_complete_schedule(
     assert len(source) == source_pin["byte_size"]
     assert _digest(source) == source_pin["sha256"] == protocol["capture_script_sha256"]
 
-    # Run only the authenticated source bytes, without invoking the model CLI.
-    capture = ModuleType("retained_mistral_capture")
-    capture.__file__ = str(source_path)
-    exec(compile(source, capture.__file__, "exec"), capture.__dict__)
-    assert protocol["source_implementations"] == capture.UPSTREAM_HASHES
+    # Replay the exact bytes checked above in a standalone recipient directory.
+    script = tmp_path / source_path.name
+    script.write_bytes(source)
     protocol_pin = reference["capture_pins"]["protocol_sha256"]
     assert len(protocol["cases"]) == 400
     for role, (model_id, revision) in MODELS.items():
@@ -165,7 +187,8 @@ def test_real_capture_binds_distinct_models_source_and_complete_schedule(
         directory = REFERENCE / "capture" / role
         raw_protocol = (directory / "protocol.json").read_bytes()
         assert _digest(raw_protocol) == protocol_pin
-        capture.validate_protocol(json.loads(raw_protocol), raw_protocol, protocol_pin)
+        upstream = _validate_archived_protocol(script, raw_protocol, protocol_pin)
+        assert upstream == protocol["source_implementations"]
         manifest = json.loads((directory / "manifest.json").read_bytes())
         assert manifest["role"] == role
         assert manifest["protocol_sha256"] == protocol_pin
@@ -313,6 +336,7 @@ def test_retained_receipt_authenticates_frozen_decision(reference, prepared):
         **_receipt_options(reference, prepared),
     )
     assert result.ok and result.signed, result.errors
+    assert result.statement is not None
     assert result.statement["replay_status"] == "completed"
     assert result.statement["verdict"]["integrity_ok"] is True
     assert result.statement["verdict"]["decision"] == reference["expected_decision"]
@@ -407,6 +431,7 @@ def test_fresh_cli_replay_and_report_preserve_pack_and_show_both_models(
         receipt, REFERENCE / "evidence", **options
     )
     assert fresh.ok and fresh.signed, fresh.errors
+    assert fresh.statement is not None
     assert fresh.statement["verdict"]["decision"] == reference["expected_decision"]
     assert (
         fresh.verifier_fingerprint
