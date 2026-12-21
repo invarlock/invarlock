@@ -14,6 +14,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from jsonschema import Draft202012Validator
 
 from invarlock import captured_contracts as contract
+from invarlock import captured_evidence_publication as publication
 from invarlock import captured_verification as verification
 from invarlock.captured_evidence_publication import (
     CapturedEvidenceError,
@@ -538,6 +539,23 @@ def test_work_refusal_precedes_scoring_and_never_issues_receipt(
         )
     forbidden.assert_not_called()
     assert not handoff[1]["receipt_path"].exists()
+
+
+def test_publication_and_prepublication_replay_each_bind_their_own_bytes(
+    handoff, monkeypatch
+):
+    pack, _, publish_args, _, _ = handoff
+    hashes = Mock(wraps=hashlib)
+    monkeypatch.setattr(contract, "hashlib", hashes)
+    monkeypatch.setattr(publication, "hashlib", hashes)
+    output = publish_captured_evidence(pack.parent / "copy", **publish_args)
+    hashed = [call.args[0] for call in hashes.sha256.call_args_list]
+    for name in contract.PAYLOADS.values():
+        raw = (pack / name).read_bytes()
+        assert (output / name).read_bytes() == raw
+        assert hashed.count(raw) == 2, name
+    for name in ("manifest.json", "manifest.signature.json", "checksums.sha256"):
+        assert (output / name).read_bytes() == (pack / name).read_bytes()
 
 
 def test_each_snapshot_load_binds_all_five_immutable_payloads_once(

@@ -14,14 +14,16 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from invarlock.captured_contracts import (
+    PAYLOADS,
     CapturedContractError,
     CapturedSnapshot,
+    _checksum_ledger,
     check_sizes,
-    checksums,
     load_payloads,
     manifest_signature,
     read_file,
     secure_directory,
+    sha,
     validate_contract,
 )
 from invarlock.captured_normalization import captured_comparison_id
@@ -78,14 +80,6 @@ def _private_key(path: Path) -> ed25519.Ed25519PrivateKey:
     if not isinstance(key, ed25519.Ed25519PrivateKey):
         raise CapturedEvidenceError("captured evidence signing key must be Ed25519")
     return key
-
-
-def _checksums(files: dict[str, bytes]) -> bytes:
-    return checksums(files)
-
-
-def _digest_bytes(payload: bytes) -> str:
-    return f"sha256:{hashlib.sha256(payload).hexdigest()}"
 
 
 def _remove_empty_bound_directory(parent: int, name: str, descriptor: int) -> None:
@@ -148,73 +142,58 @@ def publish_captured_evidence(
             "captured evaluation requires a signing key unless unsigned mode is explicit"
         )
 
-    baseline_bytes = canonical_json_bytes(baseline)
-    subject_bytes = canonical_json_bytes(subject)
-    policy_bytes = canonical_json_bytes(policy)
-    comparison_bytes = canonical_json_bytes(comparison)
+    payloads = {
+        "baseline": canonical_json_bytes(baseline),
+        "subject": canonical_json_bytes(subject),
+        "policy": canonical_json_bytes(policy),
+        "report": canonical_json_bytes(comparison),
+    }
+    digests = {role: sha(raw) for role, raw in payloads.items()}
     request = normalized_request or {
         "format": "invarlock/evaluation-request-v2-normalized",
         "execution": {"mode": "captured"},
-        "comparison": {"policy_digest": hashlib.sha256(policy_bytes).hexdigest()},
+        "comparison": {"policy_digest": digests["policy"].removeprefix("sha256:")},
     }
-    request_bytes = canonical_json_bytes(request)
-    if request_digest != _digest_bytes(request_bytes):
+    payloads["request"] = canonical_json_bytes(request)
+    digests["request"] = sha(payloads["request"])
+    if request_digest != digests["request"]:
         raise CapturedEvidenceError("request digest does not match normalized request")
+    files = {name: payloads[role] for role, name in PAYLOADS.items()}
+    checksums = _checksum_ledger(
+        {name: digests[role] for role, name in PAYLOADS.items()}
+    )
     manifest: dict[str, Any] = {
         "format": "invarlock/evidence-pack-v2",
         "kind": "captured",
         "authentication": "unsigned_local" if unsigned else "signed",
         "comparison_id": captured_comparison_id(
             request_digest=request_digest,
-            baseline_run_digest=_digest_bytes(baseline_bytes),
-            subject_run_digest=_digest_bytes(subject_bytes),
-            policy_digest=_digest_bytes(policy_bytes),
+            baseline_run_digest=digests["baseline"],
+            subject_run_digest=digests["subject"],
+            policy_digest=digests["policy"],
         ),
         "request_digest": request_digest,
         "signing_key_fingerprint": None,
         "files": {
-            "request": {"path": "request.json", "digest": _digest_bytes(request_bytes)},
-            "policy": {
-                "path": "inputs/policy.json",
-                "digest": _digest_bytes(policy_bytes),
-            },
-            "baseline": {
-                "path": "records/baseline.json",
-                "digest": _digest_bytes(baseline_bytes),
-            },
-            "subject": {
-                "path": "records/subject.json",
-                "digest": _digest_bytes(subject_bytes),
-            },
-            "report": {
-                "path": "reports/evaluation.report.json",
-                "digest": _digest_bytes(comparison_bytes),
-            },
+            role: {"path": name, "digest": digests[role]}
+            for role, name in PAYLOADS.items()
         },
         "checksums": "checksums.sha256",
+        "checksums_sha256_digest": hashlib.sha256(checksums).hexdigest(),
     }
-    files = {
-        "request.json": request_bytes,
-        "inputs/policy.json": policy_bytes,
-        "records/baseline.json": baseline_bytes,
-        "records/subject.json": subject_bytes,
-        "reports/evaluation.report.json": comparison_bytes,
-    }
-    checksums = _checksums(files)
-    manifest["checksums_sha256_digest"] = hashlib.sha256(checksums).hexdigest()
-    manifest_bytes = canonical_json_bytes(manifest)
-    signature: bytes | None = None
+    key = None
     if not unsigned:
         assert signing_key_path is not None
         key = _private_key(signing_key_path)
         manifest["signing_key_fingerprint"] = public_key_fingerprint(key.public_key())
         manifest["signature"] = "manifest.signature.json"
-        manifest_bytes = canonical_json_bytes(manifest)
-        signature = canonical_json_bytes(manifest_signature(manifest_bytes, key))
+    manifest_bytes = canonical_json_bytes(manifest)
     files["checksums.sha256"] = checksums
     files["manifest.json"] = manifest_bytes
-    if signature is not None:
-        files["manifest.signature.json"] = signature
+    if key is not None:
+        files["manifest.signature.json"] = canonical_json_bytes(
+            manifest_signature(manifest_bytes, key)
+        )
 
     destination = Path(destination).absolute()
     staging: Path | None = None
