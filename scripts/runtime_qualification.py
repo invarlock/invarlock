@@ -272,6 +272,10 @@ class ExecutionContext:
     candidate_wheels: tuple[CandidateWheelIdentity, ...]
     python_identity: PythonIdentity
 
+    @property
+    def candidate_distributions(self) -> dict[str, str]:
+        return {item.distribution: item.version for item in self.candidate_wheels}
+
 
 def _json_bytes(value: object) -> bytes:
     return (
@@ -350,10 +354,15 @@ def _strict_json_object(raw: bytes, *, label: str) -> dict[str, object]:
     return payload
 
 
+def _absolute_path(path: str | os.PathLike[str]) -> Path:
+    """Normalize a path without hiding symlinks from subsequent checks."""
+    return Path(os.path.abspath(os.fspath(path)))
+
+
 def _candidate_wheel_specs(
     manifest_path: Path,
 ) -> tuple[str, tuple[CandidateWheelSpec, ...]]:
-    lexical = Path(os.path.abspath(os.fspath(manifest_path)))
+    lexical = _absolute_path(manifest_path)
     try:
         resolved = lexical.resolve(strict=True)
     except OSError as exc:
@@ -401,7 +410,7 @@ def _candidate_wheel_specs(
         candidate = Path(value)
         if not candidate.is_absolute():
             candidate = resolved.parent / candidate
-        candidate = Path(os.path.abspath(os.fspath(candidate)))
+        candidate = _absolute_path(candidate)
         try:
             candidate_resolved = candidate.resolve(strict=True)
         except OSError as exc:
@@ -704,6 +713,30 @@ def _capture_candidate_wheel(
     )
 
 
+def _capture_candidate_wheels(
+    specs: tuple[CandidateWheelSpec, ...],
+    *,
+    archived: dict[str, bytes],
+    candidate_site: Path,
+) -> tuple[CandidateWheelIdentity, ...]:
+    wheels = [
+        _capture_candidate_wheel(spec, archived=archived, candidate_site=candidate_site)
+        for spec in specs
+    ]
+    distributions = {item.distribution for item in wheels}
+    versions = {item.version for item in wheels}
+    if "invarlock" not in distributions:
+        raise QualificationError(
+            "candidate_bootstrap", "candidate wheel set must include invarlock"
+        )
+    if len(distributions) != len(wheels) or len(versions) != 1:
+        raise QualificationError(
+            "candidate_bootstrap",
+            "candidate distributions must be unique and version-aligned",
+        )
+    return tuple(sorted(wheels, key=lambda item: item.distribution))
+
+
 def _is_execution_source(relative: str) -> bool:
     if relative in {
         "scripts/qualification_precheck.py",
@@ -843,6 +876,23 @@ def _bind_live_qualification_sources(archived: dict[str, bytes], *, root: Path) 
             )
 
 
+def _write_private_snapshot(path: Path, payload: bytes, *, mode: int) -> None:
+    descriptor = os.open(
+        path,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_CLOEXEC", 0),
+        mode,
+    )
+    try:
+        with os.fdopen(descriptor, "wb", closefd=True) as handle:
+            descriptor = -1
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+
+
 @contextmanager
 def _frozen_execution_context(
     inputs: QualificationInputs,
@@ -888,48 +938,15 @@ def _frozen_execution_context(
         for relative, payload in archived.items():
             destination = source_root.joinpath(*Path(relative).parts)
             destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            descriptor = os.open(
-                destination,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_CLOEXEC", 0),
-                0o400,
-            )
-            try:
-                with os.fdopen(descriptor, "wb", closefd=True) as handle:
-                    descriptor = -1
-                    handle.write(payload)
-                    handle.flush()
-                    os.fsync(handle.fileno())
-            finally:
-                if descriptor >= 0:
-                    os.close(descriptor)
-        candidate_wheels = tuple(
-            _capture_candidate_wheel(
-                spec,
-                archived=archived,
-                candidate_site=candidate_site,
-            )
-            for spec in wheel_specs
-        )
-        distributions = [item.distribution for item in candidate_wheels]
-        versions = {item.version for item in candidate_wheels}
-        if "invarlock" not in distributions:
-            raise QualificationError(
-                "candidate_bootstrap", "candidate wheel set must include invarlock"
-            )
-        if len(distributions) != len(set(distributions)) or len(versions) != 1:
-            raise QualificationError(
-                "candidate_bootstrap",
-                "candidate distributions must be unique and version-aligned",
-            )
-        child_path = str(engine_bin)
+            _write_private_snapshot(destination, payload, mode=stat.S_IRUSR)
         context = ExecutionContext(
             source_root=source_root,
             working_directory=working_directory,
-            child_path=child_path,
+            child_path=str(engine_bin),
             candidate_site=candidate_site,
             candidate_manifest_sha256=manifest_sha256,
-            candidate_wheels=tuple(
-                sorted(candidate_wheels, key=lambda item: item.distribution)
+            candidate_wheels=_capture_candidate_wheels(
+                wheel_specs, archived=archived, candidate_site=candidate_site
             ),
             python_identity=python_identity,
         )
@@ -939,10 +956,7 @@ def _frozen_execution_context(
             stage="candidate_probe",
             expected_format="invarlock/qualification-candidate-probe-v1",
         )
-        expected_distributions = {
-            item.distribution: item.version for item in context.candidate_wheels
-        }
-        if probed.get("distributions") != expected_distributions:
+        if probed.get("distributions") != context.candidate_distributions:
             raise QualificationError(
                 "candidate_probe",
                 "candidate probe did not discover the exact candidate wheel set",
@@ -1011,20 +1025,9 @@ def _captured_execution(
             prefix="invarlock-qualification-request-"
         ) as temporary:
             snapshot = Path(temporary) / f"request{inputs.request.suffix}"
-            descriptor = os.open(
-                snapshot,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_CLOEXEC", 0),
-                stat.S_IRUSR | stat.S_IWUSR,
+            _write_private_snapshot(
+                snapshot, request_bytes, mode=stat.S_IRUSR | stat.S_IWUSR
             )
-            try:
-                with os.fdopen(descriptor, "wb", closefd=True) as handle:
-                    descriptor = -1
-                    handle.write(request_bytes)
-                    handle.flush()
-                    os.fsync(handle.fileno())
-            finally:
-                if descriptor >= 0:
-                    os.close(descriptor)
             os.chmod(snapshot, stat.S_IRUSR)
             captured = replace(inputs, request=snapshot)
             with _frozen_execution_context(captured) as context:
@@ -1039,7 +1042,7 @@ def _fresh_destination(path: Path, *, label: str) -> Path:
     supplied = Path(path)
     if supplied.name in {"", ".", ".."}:
         raise QualificationError("configuration", f"{label} must name a file")
-    candidate = Path(os.path.abspath(os.fspath(supplied)))
+    candidate = _absolute_path(supplied)
     current = Path(candidate.anchor)
     for part in candidate.parent.parts[1:]:
         current /= part
@@ -1160,7 +1163,7 @@ def _child_environment(context: ExecutionContext) -> dict[str, str]:
             "PATH": context.child_path,
             "INVARLOCK_QUALIFICATION_CANDIDATE_SITE": str(context.candidate_site),
             "INVARLOCK_CANDIDATE_DISTRIBUTIONS": json.dumps(
-                {item.distribution: item.version for item in context.candidate_wheels},
+                context.candidate_distributions,
                 separators=(",", ":"),
                 sort_keys=True,
             ),
@@ -1360,7 +1363,7 @@ def _planned_evidence(preflight: dict[str, object], *, request_root: Path) -> Pa
     path = Path(output)
     if not path.is_absolute():
         path = request_root / path
-    return Path(os.path.abspath(os.fspath(path)))
+    return _absolute_path(path)
 
 
 def _qualification_precheck(
@@ -1861,10 +1864,7 @@ def _evaluate_pack(
     published_path = Path(published) if isinstance(published, str) else None
     if published_path is not None and not published_path.is_absolute():
         published_path = inputs.request_root / published_path
-    if (
-        published_path is None
-        or Path(os.path.abspath(os.fspath(published_path))) != inputs.evidence
-    ):
+    if published_path is None or _absolute_path(published_path) != inputs.evidence:
         raise QualificationError(
             "evaluation_binding",
             "evaluation did not publish the exact requested evidence destination",
@@ -1935,8 +1935,14 @@ def _verify_pack(
 
 
 def _render_report(
-    inputs: QualificationInputs, *, context: ExecutionContext, pack_digest: str
+    inputs: QualificationInputs,
+    *,
+    context: ExecutionContext,
+    pack_digest: str,
+    receipt_digest: str,
+    verifier_fingerprint: object,
 ) -> dict[str, object]:
+    """Return the report identity only after rechecking the verified receipt."""
     assert inputs.report is not None
     rendered = _run_json(
         [
@@ -1955,14 +1961,20 @@ def _render_report(
         expected_format="invarlock/evidence-report-v2",
     )
     _verify_report_binding(rendered, pack_digest=pack_digest, report=inputs.report)
-    return {
-        "pack_manifest_digest": pack_digest,
-        "sha256": _sha256_bytes(
-            _read_regular_bytes(
-                inputs.report, label="qualification report", stage="report"
-            )
-        ),
-    }
+    report_digest = _sha256_bytes(
+        _read_regular_bytes(inputs.report, label="qualification report", stage="report")
+    )
+    repeated_receipt_digest = _receipt_check(
+        inputs,
+        context=context,
+        expected_pack_digest=pack_digest,
+        expected_verifier_fingerprint=verifier_fingerprint,
+    )
+    if repeated_receipt_digest != receipt_digest:
+        raise QualificationError(
+            "report_binding", "receipt changed while the report was rendered"
+        )
+    return {"pack_manifest_digest": pack_digest, "sha256": report_digest}
 
 
 def _run_captured(
@@ -1971,8 +1983,6 @@ def _run_captured(
     request_sha256: str,
     context: ExecutionContext,
 ) -> dict[str, object]:
-    assert inputs.summary is not None
-    _fresh_destination(inputs.summary, label="qualification summary")
     if inputs.report is not None:
         _fresh_destination(inputs.report, label="qualification report")
     canary = (
@@ -1989,21 +1999,15 @@ def _run_captured(
         verification_inputs=verification_inputs,
     )
 
-    report_identity: dict[str, object] | None = None
+    report_identity = None
     if inputs.report is not None:
         report_identity = _render_report(
-            inputs, context=context, pack_digest=pack_digest
-        )
-        repeated_receipt_digest = _receipt_check(
             inputs,
             context=context,
-            expected_pack_digest=pack_digest,
-            expected_verifier_fingerprint=verification_inputs["verifier_fingerprint"],
+            pack_digest=pack_digest,
+            receipt_digest=receipt_digest,
+            verifier_fingerprint=verification_inputs["verifier_fingerprint"],
         )
-        if repeated_receipt_digest != receipt_digest:
-            raise QualificationError(
-                "report_binding", "receipt changed while the report was rendered"
-            )
 
     result = _base_result(
         inputs,
@@ -2016,13 +2020,14 @@ def _run_captured(
             "stage": "complete",
             "evidence": {"pack_manifest_digest": pack_digest},
             "preflight": {
-                "artifact_digests": preflight_result.get("artifact_digests"),
-                "evidence_signer_fingerprint": preflight_result.get(
-                    "evidence_signer_fingerprint"
-                ),
-                "policy_digest": preflight_result.get("policy_digest"),
-                "runtime_image_digests": preflight_result.get("runtime_image_digests"),
-                "schedule_digest": preflight_result.get("schedule_digest"),
+                field: preflight_result.get(field)
+                for field in (
+                    "artifact_digests",
+                    "evidence_signer_fingerprint",
+                    "policy_digest",
+                    "runtime_image_digests",
+                    "schedule_digest",
+                )
             },
             "receipt": {"sha256": receipt_digest},
         }
@@ -2031,7 +2036,6 @@ def _run_captured(
         result["report"] = report_identity
     if canary is not None:
         result["canary"] = canary
-    _atomic_no_clobber(inputs.summary, _json_bytes(result))
     return result
 
 
@@ -2039,7 +2043,11 @@ def run(inputs: QualificationInputs) -> dict[str, object]:
     """Run evaluate, independently verify, optionally report, and summarize."""
 
     with _captured_execution(inputs) as (captured, context, request_sha256):
-        return _run_captured(captured, context=context, request_sha256=request_sha256)
+        assert captured.summary is not None
+        _fresh_destination(captured.summary, label="qualification summary")
+        result = _run_captured(captured, context=context, request_sha256=request_sha256)
+        _atomic_no_clobber(captured.summary, _json_bytes(result))
+        return result
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -2076,6 +2084,25 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _optional_path(path: Path | None) -> Path | None:
+    return _absolute_path(path) if path is not None else None
+
+
+def _check_output_layout(
+    evidence: Path, receipt: Path, report: Path | None, summary: Path | None
+) -> None:
+    outputs = [path for path in (receipt, report, summary) if path is not None]
+    if len(set(outputs)) != len(outputs):
+        raise QualificationError(
+            "configuration", "receipt, report, and summary must be distinct outputs"
+        )
+    if any(path.is_relative_to(evidence) for path in outputs):
+        raise QualificationError(
+            "configuration",
+            "qualification outputs must remain outside the immutable evidence pack",
+        )
+
+
 def _inputs(arguments: argparse.Namespace) -> QualificationInputs:
     if _SOURCE_COMMIT.fullmatch(arguments.source_commit) is None:
         raise QualificationError(
@@ -2087,7 +2114,7 @@ def _inputs(arguments: argparse.Namespace) -> QualificationInputs:
         label="source-bundle digest",
         stage="configuration",
     )
-    source_bundle_path = Path(os.path.abspath(os.fspath(arguments.source_bundle)))
+    source_bundle_path = _absolute_path(arguments.source_bundle)
     source_execution = _authenticate_source_bundle(
         source_bundle_path,
         declared_digest=source_bundle,
@@ -2107,70 +2134,28 @@ def _inputs(arguments: argparse.Namespace) -> QualificationInputs:
             "configuration",
             "runtime image must equal or embed its immutable qualification digest",
         )
-    request = Path(os.path.abspath(os.fspath(arguments.request)))
+    request = _absolute_path(arguments.request)
     try:
         request_root = request.parent.resolve(strict=True)
     except OSError as exc:
         raise QualificationError(
             "configuration", "request parent must be an existing directory"
         ) from exc
-    evidence_candidate = Path(os.path.abspath(os.fspath(arguments.evidence)))
-    trust_profile = Path(os.path.abspath(os.fspath(arguments.trust_profile)))
-    canary_evidence_argument = getattr(arguments, "canary_evidence", None)
-    canary_receipt_argument = getattr(arguments, "canary_receipt", None)
-    canary_trust_profile_argument = getattr(arguments, "canary_trust_profile", None)
-    canary_evidence = (
-        Path(os.path.abspath(os.fspath(canary_evidence_argument)))
-        if canary_evidence_argument is not None
-        else None
+    evidence_candidate = _absolute_path(arguments.evidence)
+    trust_profile = _absolute_path(arguments.trust_profile)
+    canary_evidence = _optional_path(getattr(arguments, "canary_evidence", None))
+    canary_receipt = _optional_path(getattr(arguments, "canary_receipt", None))
+    canary_trust_profile = _optional_path(
+        getattr(arguments, "canary_trust_profile", None)
     )
-    canary_receipt = (
-        Path(os.path.abspath(os.fspath(canary_receipt_argument)))
-        if canary_receipt_argument is not None
-        else None
+    receipt_candidate = _absolute_path(arguments.receipt)
+    report_candidate = _optional_path(arguments.report)
+    summary_candidate = _optional_path(getattr(arguments, "summary", None))
+    _check_output_layout(
+        evidence_candidate, receipt_candidate, report_candidate, summary_candidate
     )
-    canary_trust_profile = (
-        Path(os.path.abspath(os.fspath(canary_trust_profile_argument)))
-        if canary_trust_profile_argument is not None
-        else None
-    )
-    receipt_candidate = Path(os.path.abspath(os.fspath(arguments.receipt)))
-    report_candidate = (
-        Path(os.path.abspath(os.fspath(arguments.report)))
-        if arguments.report is not None
-        else None
-    )
-    summary_argument = getattr(arguments, "summary", None)
-    summary_candidate = (
-        Path(os.path.abspath(os.fspath(summary_argument)))
-        if summary_argument is not None
-        else None
-    )
-    output_candidates = [
-        receipt_candidate,
-        *(path for path in (report_candidate, summary_candidate) if path is not None),
-    ]
-    if len(set(output_candidates)) != len(output_candidates):
-        raise QualificationError(
-            "configuration", "receipt, report, and summary must be distinct outputs"
-        )
-    for output in output_candidates:
-        try:
-            output.relative_to(evidence_candidate)
-        except ValueError:
-            continue
-        raise QualificationError(
-            "configuration",
-            "qualification outputs must remain outside the immutable evidence pack",
-        )
-    evidence = _fresh_destination(
-        evidence_candidate,
-        label="evidence destination",
-    )
-    receipt = _fresh_destination(
-        receipt_candidate,
-        label="verification receipt",
-    )
+    evidence = _fresh_destination(evidence_candidate, label="evidence destination")
+    receipt = _fresh_destination(receipt_candidate, label="verification receipt")
     report = (
         _fresh_destination(report_candidate, label="qualification report")
         if report_candidate is not None
@@ -2197,7 +2182,7 @@ def _inputs(arguments: argparse.Namespace) -> QualificationInputs:
         python=qualification_python(arguments.python),
         request=request,
         request_root=request_root,
-        signing_key=Path(os.path.abspath(os.fspath(arguments.signing_key))),
+        signing_key=_absolute_path(arguments.signing_key),
         runtime_image=arguments.runtime_image,
         runtime_image_digest=runtime_digest,
         evidence=evidence,
@@ -2210,9 +2195,7 @@ def _inputs(arguments: argparse.Namespace) -> QualificationInputs:
         source_bundle=source_bundle_path,
         source_bundle_sha256=source_bundle,
         source_execution_sha256=source_execution,
-        candidate_wheel_manifest=Path(
-            os.path.abspath(os.fspath(arguments.candidate_wheel_manifest))
-        ),
+        candidate_wheel_manifest=_absolute_path(arguments.candidate_wheel_manifest),
         container_engine=arguments.container_engine,
         container_engine_path=container_engine_path,
         container_engine_sha256=container_engine_sha256,

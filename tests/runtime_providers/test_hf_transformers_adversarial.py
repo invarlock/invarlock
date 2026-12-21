@@ -9,12 +9,16 @@ from typing import Any
 
 import pytest
 
+import invarlock.runtime_providers._hf_transformers_config as model_config
+import invarlock.runtime_providers._hf_transformers_loading as loading
 import invarlock.runtime_providers.hf_transformers as hf
 from invarlock.core.runtime_provider import (
     ModelRuntimeSpec,
     RuntimeArtifactResources,
     RuntimeExecutionContext,
 )
+from invarlock.runtime_providers import _hf_qwen3_5_tensors as qwen
+from invarlock.runtime_providers import _hf_tensor_binding as binding
 
 _BARE_DIGEST = "a" * 64
 _IMAGE_DIGEST = "sha256:" + "b" * 64
@@ -52,7 +56,9 @@ def test_text_generation_loader_prefers_the_native_causal_mapping(
         AutoModelForImageTextToText=_auto_model(image_text_loader, _CausalConfig),
     )
 
-    assert hf._text_generation_model_loader(transformers, tmp_path) is causal_loader
+    assert (
+        loading._text_generation_model_loader(transformers, tmp_path) is causal_loader
+    )
 
 
 def test_text_generation_loader_accepts_a_text_capable_image_model_mapping(
@@ -71,14 +77,17 @@ def test_text_generation_loader_accepts_a_text_capable_image_model_mapping(
         AutoModelForImageTextToText=_auto_model(image_text_loader, _ImageTextConfig),
     )
 
-    assert hf._text_generation_model_loader(transformers, tmp_path) is image_text_loader
+    assert (
+        loading._text_generation_model_loader(transformers, tmp_path)
+        is image_text_loader
+    )
 
 
 def test_text_generation_loader_rejects_unavailable_or_unsupported_mappings(
     tmp_path: Path,
 ) -> None:
     with pytest.raises(RuntimeError, match="AutoConfig"):
-        hf._text_generation_model_loader(SimpleNamespace(), tmp_path)
+        loading._text_generation_model_loader(SimpleNamespace(), tmp_path)
 
     transformers = SimpleNamespace(
         AutoConfig=SimpleNamespace(
@@ -92,7 +101,7 @@ def test_text_generation_loader_rejects_unavailable_or_unsupported_mappings(
         ),
     )
     with pytest.raises(ValueError, match="text generation"):
-        hf._text_generation_model_loader(transformers, tmp_path)
+        loading._text_generation_model_loader(transformers, tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -373,7 +382,7 @@ def test_safetensors_binding_detects_inventory_change_during_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     torch = pytest.importorskip("torch")
-    monkeypatch.setattr(hf, "safetensors_storage_keys", lambda _path: {"weight"})
+    monkeypatch.setattr(binding, "safetensors_storage_keys", lambda _path: {"weight"})
 
     with pytest.raises(RuntimeError, match="inventory changed"):
         hf._require_safetensors_match(
@@ -452,12 +461,12 @@ def test_safetensors_binding_uses_authoritative_pure_renames(
         tmp_path / "model.safetensors",
     )
 
-    targets = hf._authoritative_checkpoint_key_targets(
+    targets = binding._authoritative_checkpoint_key_targets(
         {"model.legacy.weight"},
         live_state=live_state,
         model=model,
     )
-    bindings = hf._bind_authenticated_live_tensors(
+    bindings = binding._bind_authenticated_live_tensors(
         {"model.legacy.weight"},
         live_state=live_state,
         model=model,
@@ -519,7 +528,7 @@ def test_safetensors_binding_rejects_conversion_and_rename_collision(
         weight_converter=Converter,
     )
     with pytest.raises(ValueError, match="unsupported tensor conversion"):
-        hf._authoritative_checkpoint_key_targets(
+        binding._authoritative_checkpoint_key_targets(
             {"a.weight"}, live_state={"a.weight": object()}, model=model
         )
 
@@ -531,7 +540,7 @@ def test_safetensors_binding_rejects_conversion_and_rename_collision(
         weight_converter=Converter,
     )
     with pytest.raises(ValueError, match="not one-to-one"):
-        hf._authoritative_checkpoint_key_targets(
+        binding._authoritative_checkpoint_key_targets(
             {"a.weight", "b.weight"},
             live_state={"model.weight": object()},
             model=model,
@@ -660,10 +669,20 @@ def _authenticated_qwen_config(checkpoint: Path) -> object:
 
 def test_qwen_causal_projection_requires_authenticated_configuration() -> None:
     with pytest.raises(RuntimeError, match="configuration is unavailable"):
-        hf._authenticated_behavior_config(
+        model_config._authenticated_behavior_config(
             None,
             model=object(),
             live_config=SimpleNamespace(model_type="qwen3_5_text"),
+        )
+
+
+def test_qwen_causal_projection_requires_native_profile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(importlib, "import_module", lambda _name: SimpleNamespace())
+    with pytest.raises(RuntimeError, match="compatibility profile is unavailable"):
+        model_config._authenticated_behavior_config(
+            SimpleNamespace(model_type="qwen3_5"), model=object(), live_config=object()
         )
 
 
@@ -674,7 +693,7 @@ def test_qwen_causal_projection_rejects_unrecognized_config_classes() -> None:
     live_type = type("UnsupportedLiveConfig", (), {"model_type": "unsupported"})
 
     with pytest.raises(ValueError, match="config class does not match"):
-        hf._authenticated_behavior_config(
+        model_config._authenticated_behavior_config(
             authenticated_type(),
             model=object(),
             live_config=live_type(),
@@ -685,7 +704,7 @@ def test_qwen_text_checkpoint_cannot_hide_visual_tensor_inventory() -> None:
     model = _qwen3_5_test_model()
 
     with pytest.raises(ValueError, match="unsupported non-executing"):
-        hf._qwen3_5_non_executing_checkpoint_keys(
+        qwen._qwen3_5_non_executing_checkpoint_keys(
             {"model.visual.forged.weight", "model.weight"},
             live_state={"model.weight": object()},
             model=model,
@@ -696,7 +715,7 @@ def test_qwen_text_checkpoint_cannot_hide_visual_tensor_inventory() -> None:
 def test_qwen3_5_exact_mtp_inventory_is_explicitly_non_executing() -> None:
     model = _qwen3_5_test_model()
 
-    assert hf._qwen3_5_non_executing_checkpoint_keys(
+    assert qwen._qwen3_5_non_executing_checkpoint_keys(
         set(_EXPECTED_QWEN3_5_MTP_KEYS) | {"model.weight"},
         live_state={"model.weight": object()},
         model=model,
@@ -707,7 +726,7 @@ def test_qwen3_5_exact_mtp_inventory_is_explicitly_non_executing() -> None:
 def test_qwen3_5_multimodal_exact_mtp_inventory_is_explicitly_non_executing() -> None:
     model = _qwen3_5_multimodal_test_model()
 
-    assert hf._qwen3_5_non_executing_checkpoint_keys(
+    assert qwen._qwen3_5_non_executing_checkpoint_keys(
         set(_EXPECTED_QWEN3_5_MTP_KEYS) | {"model.weight"},
         live_state={"model.weight": object()},
         model=model,
@@ -731,7 +750,7 @@ def test_qwen3_5_mtp_exception_rejects_forged_partial_or_live_state(
 
     message = "overlap live" if mutation == "live" else "unsupported non-executing"
     with pytest.raises(ValueError, match=message):
-        hf._qwen3_5_non_executing_checkpoint_keys(
+        qwen._qwen3_5_non_executing_checkpoint_keys(
             keys,
             live_state=live_state,
             model=model,
@@ -1139,7 +1158,7 @@ def test_qwen_native_bfloat16_cast_rejects_loader_plan(
     authenticated_config = copy.deepcopy(model.config)
     monkeypatch.setattr(model, "_get_dtype_plan", lambda _dtype: {"weight": "float32"})
     with pytest.raises(ValueError, match="conversion plan is unsupported"):
-        hf._qwen3_5_native_float32_to_bfloat16_keys(
+        qwen._qwen3_5_native_float32_to_bfloat16_keys(
             model,
             authenticated_config=authenticated_config,
         )
@@ -1158,7 +1177,7 @@ def test_qwen_native_bfloat16_cast_rejects_quantization(marker: str) -> None:
     else:
         model.hf_quantizer = object()
     with pytest.raises(ValueError, match="requires an unquantized checkpoint"):
-        hf._qwen3_5_native_float32_to_bfloat16_keys(
+        qwen._qwen3_5_native_float32_to_bfloat16_keys(
             model,
             authenticated_config=authenticated_config,
         )
@@ -1218,6 +1237,24 @@ def test_model_config_binding_requires_loader_and_mapping_payloads(
     with pytest.raises(RuntimeError, match="could not be authenticated"):
         hf._require_model_config_match(
             tmp_path, model=SimpleNamespace(config=Config({}))
+        )
+
+
+def test_model_config_binding_rejects_unreadable_live_payload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unreadable() -> object:
+        raise ValueError("broken live configuration")
+
+    loader = SimpleNamespace(
+        from_pretrained=lambda *_args, **_kwargs: SimpleNamespace(to_dict=dict)
+    )
+    monkeypatch.setattr(
+        importlib, "import_module", lambda _name: SimpleNamespace(AutoConfig=loader)
+    )
+    with pytest.raises(RuntimeError, match="could not be authenticated"):
+        hf._require_model_config_match(
+            tmp_path, model=SimpleNamespace(config=SimpleNamespace(to_dict=unreadable))
         )
 
 
@@ -1361,20 +1398,36 @@ def _install_model_config_loader(
     )
 
 
+def test_model_config_binding_preserves_non_fp8_fields(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    quantization: dict[str, object] = {"quant_method": "other", "fmt": "e4m3"}
+    _install_model_config_loader(monkeypatch, quantization)
+    live: dict[str, object] = {"layers": 40, "quantization_config": dict(quantization)}
+    model = SimpleNamespace(config=_TestModelConfig(live))
+    hf._require_model_config_match(tmp_path, model=model)
+
+    live["quantization_config"] = {"quant_method": "other"}
+    with pytest.raises(ValueError, match="does not match"):
+        hf._require_model_config_match(tmp_path, model=model)
+
+
 def test_model_config_binding_accepts_runtime_canonical_fp8_config(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _install_model_config_loader(monkeypatch, _AUTHENTICATED_FP8_CONFIG)
+    authored = copy.deepcopy(_AUTHENTICATED_FP8_CONFIG)
+    live = copy.deepcopy(_LIVE_FP8_CONFIG)
+    _install_model_config_loader(monkeypatch, authored)
 
     hf._require_model_config_match(
         tmp_path,
         model=SimpleNamespace(
-            config=_TestModelConfig(
-                {"layers": 40, "quantization_config": _LIVE_FP8_CONFIG}
-            )
+            config=_TestModelConfig({"layers": 40, "quantization_config": live})
         ),
     )
+    assert authored == _AUTHENTICATED_FP8_CONFIG
+    assert live == _LIVE_FP8_CONFIG
 
 
 @pytest.mark.parametrize(

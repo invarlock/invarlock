@@ -50,11 +50,21 @@ except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibili
         raise
     from local_registry import published_local_image  # type: ignore[no-redef]
 try:
-    from examples.integrations.trust_material import read_external_file
+    from examples.integrations.trust_material import (
+        add_ephemeral_trust_option,
+        add_external_trust_options,
+        read_external_file,
+        validate_trust_options,
+    )
 except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibility
     if not exc.name or not exc.name.startswith("examples"):
         raise
-    from trust_material import read_external_file  # type: ignore[no-redef]
+    from trust_material import (  # type: ignore[no-redef]
+        add_ephemeral_trust_option,
+        add_external_trust_options,
+        read_external_file,
+        validate_trust_options,
+    )
 try:
     from examples.integrations.evaluator_transaction.build_attestation import (
         EvaluatorBuildAttestationError,
@@ -749,14 +759,8 @@ def _parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument("--prepare-only", action="store_true")
-    parser.add_argument("--evidence-signing-key", type=Path)
-    parser.add_argument("--verifier-signing-key", type=Path)
-    parser.add_argument("--trust-root", type=Path)
-    parser.add_argument(
-        "--ephemeral-trust-root",
-        action="store_true",
-        help="Use disposable generated keys; never use this mode for acceptance.",
-    )
+    add_external_trust_options(parser)
+    add_ephemeral_trust_option(parser)
     return parser
 
 
@@ -788,33 +792,10 @@ def _runtime_device_argument(value: str) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     arguments = _parser().parse_args(argv)
-    trust_values = (
-        arguments.evidence_signing_key,
-        arguments.verifier_signing_key,
-        arguments.trust_root,
-    )
-    provided_trust = any(value is not None for value in trust_values)
-    external_trust = all(value is not None for value in trust_values)
-    if provided_trust and not external_trust:
-        print(
-            "FAIL --evidence-signing-key, --verifier-signing-key, and "
-            "--trust-root must be supplied together",
-            file=sys.stderr,
-        )
-        return 2
-    if not external_trust and not arguments.ephemeral_trust_root:
-        print(
-            "FAIL caller-owned --evidence-signing-key, --verifier-signing-key, "
-            "and --trust-root are required; use --ephemeral-trust-root only for "
-            "a disposable non-acceptance demo",
-            file=sys.stderr,
-        )
-        return 2
-    if external_trust and arguments.ephemeral_trust_root:
-        print(
-            "FAIL --ephemeral-trust-root cannot be combined with caller-owned trust",
-            file=sys.stderr,
-        )
+    try:
+        external_trust = validate_trust_options(arguments)
+    except ValueError as exc:
+        print(f"FAIL {exc}", file=sys.stderr)
         return 2
     if (
         arguments.integration == "hf-vision-text"

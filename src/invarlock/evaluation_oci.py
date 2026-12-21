@@ -1261,6 +1261,36 @@ def _output_cleanup_command(
     ]
 
 
+@contextmanager
+def _worker_cleanup_access(directory: Path, expected: os.stat_result) -> Iterator[None]:
+    """Give the worker listing access only to its original output directory."""
+
+    descriptor = os.open(
+        directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    )
+    try:
+        if not os.path.samestat(expected, os.fstat(descriptor)):
+            raise OciEvaluationError("worker output root changed before cleanup")
+        # The private host parent remains mode 0700. Restrict both permission
+        # changes to the verified directory, even if the worker is interrupted.
+        try:
+            os.fchmod(descriptor, 0o777)
+            yield
+        finally:
+            os.fchmod(descriptor, 0o733)
+    finally:
+        os.close(descriptor)
+
+
+def _run_output_cleanup(command: list[str], role: RuntimeSideRole) -> None:
+    result = run_side_worker(command, timeout_seconds=_OUTPUT_CLEANUP_TIMEOUT_SECONDS)
+    if result.returncode:
+        raise OciEvaluationError(
+            f"{role} output cleanup exited with status {result.returncode}: "
+            + (result.stderr.strip() or "no diagnostic")
+        )
+
+
 def _cleanup_worker_directory(
     root: Path,
     launch: OciEvaluationLaunch,
@@ -1283,38 +1313,12 @@ def _cleanup_worker_directory(
             try:
                 _remove_collectible_output(directory)
             except OSError:
-                # The private host parent remains mode 0700. Give the same
-                # worker UID listing access to its one dedicated output mount.
-                descriptor = os.open(
-                    directory,
-                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
-                )
-                try:
-                    if (os.fstat(descriptor).st_dev, os.fstat(descriptor).st_ino) != (
-                        facts.st_dev,
-                        facts.st_ino,
-                    ):
-                        raise OciEvaluationError(
-                            "worker output root changed before cleanup"
-                        )
-                    os.fchmod(descriptor, 0o777)
+                with _worker_cleanup_access(directory, facts):
                     command = _output_cleanup_command(
                         root, directory, launch, getattr(launch, role), providers[role]
                     )
-                    result = run_side_worker(
-                        command, timeout_seconds=_OUTPUT_CLEANUP_TIMEOUT_SECONDS
-                    )
-                    if result.returncode:
-                        raise OciEvaluationError(
-                            f"{role} output cleanup exited with status {result.returncode}: "
-                            + (result.stderr.strip() or "no diagnostic")
-                        )
+                    _run_output_cleanup(command, role)
                     _remove_collectible_output(directory)
-                finally:
-                    try:
-                        os.fchmod(descriptor, 0o733)
-                    finally:
-                        os.close(descriptor)
             directory.rmdir()
         except (OSError, OciEvaluationError) as exc:
             failures.append(f"{role}: {exc}")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import subprocess
@@ -239,6 +240,7 @@ def test_cleanup_changed_inode_is_rejected_before_launch(monkeypatch, tmp_path):
     output.mkdir(parents=True)
     replacement = root / "replacement"
     replacement.mkdir()
+    replacement.chmod(0o700)
 
     def replace(_directory):
         output.rmdir()
@@ -246,8 +248,48 @@ def test_cleanup_changed_inode_is_rejected_before_launch(monkeypatch, tmp_path):
         raise OSError("changed while collecting")
 
     monkeypatch.setattr(oci, "_remove_collectible_output", replace)
+    monkeypatch.setattr(
+        oci,
+        "run_side_worker",
+        lambda *_args, **_kwargs: pytest.fail("unexpected cleanup launch"),
+    )
     with pytest.raises(oci.OciEvaluationError, match="changed before cleanup"):
         oci._cleanup_worker_directory(root, _launch(), {"baseline": "hf_transformers"})
+    assert output.stat().st_mode & 0o777 == 0o700
+
+
+def test_cleanup_interruption_restores_permissions_and_closes_descriptor(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    root = tmp_path / "owned"
+    output = root / "baseline-output"
+    output.mkdir(parents=True)
+    output.chmod(0o733)
+    (output / "unexpected").mkdir()
+    original_fchmod = os.fchmod
+    changes: list[tuple[int, int]] = []
+    interrupted = KeyboardInterrupt()
+
+    def chmod(descriptor: int, mode: int) -> None:
+        changes.append((descriptor, mode))
+        original_fchmod(descriptor, mode)
+
+    def interrupt(_command: list[str], *, timeout_seconds: int) -> None:
+        assert output.stat().st_mode & 0o777 == 0o777
+        raise interrupted
+
+    monkeypatch.setattr(oci.os, "fchmod", chmod)
+    monkeypatch.setattr(oci, "run_side_worker", interrupt)
+    with pytest.raises(KeyboardInterrupt) as failure:
+        oci._cleanup_worker_directory(root, _launch(), {"baseline": "hf_transformers"})
+
+    assert failure.value is interrupted
+    assert output.stat().st_mode & 0o777 == 0o733
+    descriptor = changes[0][0]
+    assert changes == [(descriptor, 0o777), (descriptor, 0o733)]
+    with pytest.raises(OSError) as closed:
+        os.fstat(descriptor)
+    assert closed.value.errno == errno.EBADF
 
 
 def test_restore_permission_failure_still_closes_pinned_descriptor(

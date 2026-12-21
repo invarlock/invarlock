@@ -3,7 +3,9 @@ from __future__ import annotations
 import hashlib
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -277,15 +279,11 @@ def test_hf_provider_rejects_network_enabled_strict_context() -> None:
         HFTransformersProvider().open(_spec(), context)
 
 
-def test_hf_session_rejects_scorer_pairing_drift() -> None:
+def test_hf_session_rejects_unbound_observations() -> None:
     batch = _batch()
-    mismatched = ScoringObservation(
-        provider_name="hf_transformers",
-        artifact_identity_sha256=_artifact_sha256(),
-        schedule_sha256="9" * 64,
-        records=_observation(batch).records,
-        aggregate_source_sha256="1" * 64,
-    )
+    valid = _observation(batch, artifact_sha256=_artifact_sha256())
+    record = valid.records[0]
+    scorer = Mock()
     context = RuntimeExecutionContext(
         strict=True,
         allow_network=False,
@@ -293,13 +291,47 @@ def test_hf_session_rejects_scorer_pairing_drift() -> None:
         device_kind="cpu",
         artifact_identity_sha256=_artifact_sha256(),
         provider_state=object(),
-        scorer=lambda _batch, _settings: mismatched,
-        close_callback=None,
+        scorer=scorer,
     )
     session = HFTransformersProvider().open(_spec(), context)
 
+    scorer.return_value = object()
+    with pytest.raises(TypeError, match="ScoringObservation"):
+        session.score(batch)
+    scorer.return_value = replace(valid, provider_name="llama_cpp")
+    with pytest.raises(ValueError, match="provider"):
+        session.score(batch)
+    scorer.return_value = replace(valid, schedule_sha256="9" * 64)
     with pytest.raises(ValueError, match="schedule"):
         session.score(batch)
+    for mismatch in (
+        replace(record, record_id="other"),
+        replace(record, input_sha256="9" * 64),
+    ):
+        scorer.return_value = replace(valid, records=(mismatch,))
+        with pytest.raises(ValueError, match="pairing"):
+            session.score(batch)
+    session.close()
+
+
+def test_hf_session_stays_closed_when_cleanup_raises() -> None:
+    cleanup = Mock(side_effect=OSError("cleanup failed"))
+    context = RuntimeExecutionContext(
+        strict=False,
+        allow_network=False,
+        container_image_digest=None,
+        device_kind="cpu",
+        provider_state=object(),
+        scorer=_observation,
+        close_callback=cleanup,
+    )
+    session = HFTransformersProvider().open(_spec(), context)
+    with pytest.raises(OSError, match="cleanup failed"):
+        session.close()
+    session.close()
+    cleanup.assert_called_once_with()
+    with pytest.raises(RuntimeError, match="closed"):
+        session.score(_batch())
 
 
 def test_hf_failed_rescore_invalidates_previous_observation_receipt() -> None:

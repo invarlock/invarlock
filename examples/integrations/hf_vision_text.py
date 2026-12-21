@@ -22,15 +22,29 @@ from huggingface_hub import snapshot_download
 
 try:
     from examples.integrations.bounded_command import run_bounded_command
-except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibility
+    from examples.integrations.trust_material import (
+        add_ephemeral_trust_option,
+        add_external_trust_options,
+        create_trust_material,
+        load_external_key,
+        uses_external_trust,
+        validate_new_trust_root,
+        validate_trust_options,
+    )
+except ModuleNotFoundError as exc:
     if exc.name != "examples":
         raise
+    # The launcher runs this file with the integration helpers beside it.
     from bounded_command import run_bounded_command  # type: ignore[no-redef]
-from examples.integrations.trust_material import (
-    create_trust_material,
-    load_external_key,
-    validate_new_trust_root,
-)
+    from trust_material import (  # type: ignore[no-redef]
+        add_ephemeral_trust_option,
+        add_external_trust_options,
+        create_trust_material,
+        load_external_key,
+        uses_external_trust,
+        validate_new_trust_root,
+        validate_trust_options,
+    )
 from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
 from invarlock.core.runtime_provider import (
     HFSnapshotArtifactIdentity,
@@ -287,23 +301,12 @@ def prepare_workspace(
 ) -> tuple[VisionExamplePaths, dict[str, str]]:
     """Author the complete tutorial closure, optionally materializing models."""
 
-    external_trust = any(
-        value is not None
-        for value in (evidence_signing_key, verifier_signing_key, trust_root)
+    external_trust = uses_external_trust(
+        evidence_signing_key,
+        verifier_signing_key,
+        trust_root,
+        ephemeral_trust_root=ephemeral_trust_root,
     )
-    if external_trust and not all(
-        value is not None
-        for value in (evidence_signing_key, verifier_signing_key, trust_root)
-    ):
-        raise ValueError(
-            "evidence key, verifier key, and trust root must be supplied together"
-        )
-    if external_trust and ephemeral_trust_root:
-        raise ValueError("external trust material cannot use ephemeral mode")
-    if not external_trust and not ephemeral_trust_root:
-        raise ValueError(
-            "caller-owned evidence/verifier keys and trust root are required"
-        )
     root = Path(os.path.abspath(root.expanduser()))
     if root.exists() or root.is_symlink():
         raise FileExistsError(
@@ -618,41 +621,17 @@ def _parser() -> argparse.ArgumentParser:
         "--container-engine", choices=("docker", "podman"), default="docker"
     )
     parser.add_argument("--prepare-only", action="store_true")
-    parser.add_argument("--evidence-signing-key", type=Path)
-    parser.add_argument("--verifier-signing-key", type=Path)
-    parser.add_argument("--trust-root", type=Path)
-    parser.add_argument(
-        "--ephemeral-trust-root",
-        action="store_true",
-        help="Use disposable generated keys; never use this mode for acceptance.",
-    )
+    add_external_trust_options(parser)
+    add_ephemeral_trust_option(parser)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     arguments = _parser().parse_args(argv)
-    trust_values = (
-        arguments.evidence_signing_key,
-        arguments.verifier_signing_key,
-        arguments.trust_root,
-    )
-    provided_trust = any(value is not None for value in trust_values)
-    external_trust = all(value is not None for value in trust_values)
-    if provided_trust and not external_trust:
-        raise SystemExit(
-            "--evidence-signing-key, --verifier-signing-key, and --trust-root "
-            "must be supplied together"
-        )
-    if not external_trust and not arguments.ephemeral_trust_root:
-        raise SystemExit(
-            "caller-owned --evidence-signing-key, --verifier-signing-key, and "
-            "--trust-root are required; use --ephemeral-trust-root only for a "
-            "disposable non-acceptance demo"
-        )
-    if external_trust and arguments.ephemeral_trust_root:
-        raise SystemExit(
-            "--ephemeral-trust-root cannot be combined with caller-owned trust"
-        )
+    try:
+        validate_trust_options(arguments)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
     if not arguments.prepare_only and not arguments.runtime_image:
         raise SystemExit("full execution requires --runtime-image")
     try:

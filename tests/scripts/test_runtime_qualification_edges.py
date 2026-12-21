@@ -296,11 +296,11 @@ def test_candidate_member_write_is_no_clobber(tmp_path: Path) -> None:
         qualification._write_candidate_member(destination, b"second")
 
 
-def test_candidate_member_write_closes_descriptor_after_fdopen_failure(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("writer", ["candidate", "snapshot"])
+def test_private_write_closes_descriptor_after_fdopen_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, writer: str
 ) -> None:
-    destination = tmp_path / "package/module.py"
-    real_fdopen = qualification.os.fdopen
+    destination = tmp_path / "module.py"
     descriptor: int | None = None
 
     def fail_fdopen(value: int, *_args: object, **_kwargs: object) -> object:
@@ -309,12 +309,15 @@ def test_candidate_member_write_closes_descriptor_after_fdopen_failure(
         raise OSError("fdopen failed")
 
     monkeypatch.setattr(qualification.os, "fdopen", fail_fdopen)
-    with pytest.raises(qualification.QualificationError, match="extraction failed"):
-        qualification._write_candidate_member(destination, b"payload")
+    if writer == "candidate":
+        with pytest.raises(qualification.QualificationError, match="extraction failed"):
+            qualification._write_candidate_member(destination, b"payload")
+    else:
+        with pytest.raises(OSError, match="fdopen failed"):
+            qualification._write_private_snapshot(destination, b"payload", mode=0o400)
     assert descriptor is not None
     with pytest.raises(OSError):
         os.fstat(descriptor)
-    monkeypatch.setattr(qualification.os, "fdopen", real_fdopen)
 
 
 def _candidate_wheel_with_members(

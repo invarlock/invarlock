@@ -8,7 +8,7 @@ import os
 import re
 import stat
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, overload
@@ -48,6 +48,7 @@ from invarlock.core.schedule_preparation import (
 )
 from invarlock.core.scorer_extension import (
     SCORER_REPLAY_OUTPUT_KIND,
+    ScorerExtensionBinding,
     ScorerExtensionError,
     ScorerExtensionRegistry,
     scorer_binding_payload,
@@ -67,6 +68,7 @@ from invarlock.evidence_pack import (
     EVIDENCE_PATHS,
     EvidenceObservation,
     EvidencePackError,
+    EvidencePublication,
     InputIdentity,
     RuntimeSideEvidence,
     derive_paired_records,
@@ -281,20 +283,25 @@ class EvaluationPreflightResult:
 
 
 @dataclass(frozen=True)
+class _PreparedPolicy:
+    payload: bytes
+    digest: str
+    metric: str
+    sample_requirements: dict[str, int | float]
+    judge: dict[str, Any] | None
+
+
+@dataclass(frozen=True)
 class _PreparedEvaluation:
     signing_key: ed25519.Ed25519PrivateKey
     registry: CoreRegistry
     request: EvaluationRequest
     schedule: RuntimeBehavioralSchedule
     canonical_schedule: bytes
-    policy_bytes: bytes
-    policy_digest: str
+    policy: _PreparedPolicy
     artifact_digests: dict[str, str] | None
     evidence_signer_fingerprint: str
-    selected_metric: str
-    sample_requirements: dict[str, int | float]
     observations: tuple[EvidenceObservation, ...]
-    judge: dict[str, Any] | None = None
 
 
 @dataclass
@@ -387,7 +394,7 @@ def _read_request_file(
 
 
 def _prepare_output_parent(root: Path, destination: Path) -> _OutputParentAnchor:
-    """Create and retain an inode anchor for the no-follow output parent."""
+    """Return a checked parent anchor for a still-absent destination."""
 
     parts = _root_relative_parts(root, destination, label="output.evidence")
     root_fd = os.open(root, _DIRECTORY_FLAGS)
@@ -435,6 +442,7 @@ def _prepare_output_parent(root: Path, destination: Path) -> _OutputParentAnchor
                     os.close(current_fd)
             finally:
                 os.close(root_fd)
+        _revalidate_output_parent(anchor, destination, published=False)
     except BaseException:
         if anchor_fd is not None:
             os.close(anchor_fd)
@@ -500,13 +508,11 @@ def _revalidate_output_parent(
 @contextmanager
 def _publishing_output(request: EvaluationRequest) -> Iterator[None]:
     """Hold the output parent open and verify its identity around publication."""
-    anchor = _prepare_output_parent(request.root, request.output.evidence)
-    try:
-        _revalidate_output_parent(anchor, request.output.evidence, published=False)
+    with closing(
+        _prepare_output_parent(request.root, request.output.evidence)
+    ) as anchor:
         yield
         _revalidate_output_parent(anchor, request.output.evidence, published=True)
-    finally:
-        anchor.close()
 
 
 def _parse_object(payload: bytes, *, label: str) -> dict[str, Any]:
@@ -555,6 +561,23 @@ def _side_evidence(
     )
 
 
+def _runtime_sides(
+    request: EvaluationRequest,
+) -> tuple[tuple[RuntimeSideRole, ComparisonSideRequest], ...]:
+    return (
+        ("baseline", request.comparison.baseline),
+        ("subject", request.comparison.subject),
+    )
+
+
+def _runtime_spec(side: ComparisonSideRequest) -> ModelRuntimeSpec:
+    return ModelRuntimeSpec(
+        provider_name=side.runtime.provider,
+        model_id=side.artifact.model_id,
+        settings=side.runtime.settings,
+    )
+
+
 def _validate_side_evidence(
     comparison: ComparisonSideRequest,
     evidence: RuntimeSideEvidence,
@@ -599,13 +622,7 @@ def _validate_side_evidence(
             f"{side} provider evidence does not declare requested metric {metric!r}"
         )
     try:
-        expected_identity = provider.identify_artifact(
-            ModelRuntimeSpec(
-                provider_name=comparison.runtime.provider,
-                model_id=comparison.artifact.model_id,
-                settings=comparison.runtime.settings,
-            )
-        )
+        expected_identity = provider.identify_artifact(_runtime_spec(comparison))
     except (TypeError, ValueError) as exc:
         raise EvaluationTransactionError(
             f"{side} requested runtime cannot reproduce an artifact identity: {exc}"
@@ -645,6 +662,22 @@ class _ValidatedSide:
     artifact_digest: str
     runtime_digest: str
 
+    def artifact_input(
+        self, side: ComparisonSideRequest, role: RuntimeSideRole
+    ) -> InputIdentity:
+        return InputIdentity(
+            digest=self.artifact_digest,
+            locator=_stable_locator(
+                side.artifact.locator, label=f"{role} artifact locator"
+            ),
+            media_type="application/json",
+        )
+
+    def runtime_input(self) -> InputIdentity:
+        return InputIdentity(
+            digest=self.runtime_digest, locator=f"runtime:{self.runtime_digest}"
+        )
+
 
 def _validated_sides(
     prepared: _PreparedEvaluation, executed: EvaluationRunResult | None
@@ -673,7 +706,7 @@ def _validated_sides(
             task=request.comparison.task,
             metric=request.comparison.collection_metric,
             schedule=prepared.schedule,
-            policy_digest=prepared.policy_digest,
+            policy_digest=prepared.policy.digest,
         )
         return _ValidatedSide(
             evidence, sha256_digest(evidence.artifact_identity), runtime_digest
@@ -708,8 +741,8 @@ def _derive_pairs(
     return derive_paired_records(
         schedule=prepared.schedule,
         metric="exact_match"
-        if prepared.selected_metric == "judge"
-        else prepared.selected_metric,
+        if prepared.policy.metric == "judge"
+        else prepared.policy.metric,
         baseline=baseline.evidence,
         subject=subject.evidence,
         baseline_identity_digest=baseline.artifact_digest,
@@ -798,26 +831,23 @@ def _normalized_request(
             "subject": imported("subject"),
         }
         dataset = EVIDENCE_PATHS["schedule"]
+    comparison: dict[str, object] = {
+        "baseline": _normalized_side(request.comparison.baseline),
+        "subject": _normalized_side(request.comparison.subject),
+        "dataset": dataset,
+        "policy": "inputs/policy.json",
+        "task": request.comparison.task,
+    }
     normalized: dict[str, object] = {
         "format_version": request.format_version,
-        "comparison": {
-            "baseline": _normalized_side(request.comparison.baseline),
-            "subject": _normalized_side(request.comparison.subject),
-            "dataset": dataset,
-            "policy": "inputs/policy.json",
-            "task": request.comparison.task,
-        },
+        "comparison": comparison,
         "execution": execution,
         "output": {"evidence": "evidence"},
     }
     if request.comparison.scorer_extension is None:
-        normalized_comparison = normalized["comparison"]
-        assert isinstance(normalized_comparison, dict)
-        normalized_comparison["metric"] = request.comparison.metric
+        comparison["metric"] = request.comparison.metric
     else:
-        normalized_comparison = normalized["comparison"]
-        assert isinstance(normalized_comparison, dict)
-        normalized_comparison["scorer_extension"] = scorer_binding_payload(
+        comparison["scorer_extension"] = scorer_binding_payload(
             request.comparison.scorer_extension
         )
     if observations:
@@ -831,9 +861,7 @@ def _normalized_request(
             for observation in observations
         ]
     if request.comparison.judge is not None:
-        normalized_comparison = normalized["comparison"]
-        assert isinstance(normalized_comparison, dict)
-        normalized_comparison["judge"] = {
+        comparison["judge"] = {
             "workspace": "judge-workspace",
             "signer_identity": request.comparison.judge.signer_identity,
             **(
@@ -898,12 +926,65 @@ def _comparison_id(
     return f"comparison-{digest.hexdigest()[:32]}"
 
 
+def _publish_comparison(
+    prepared: _PreparedEvaluation,
+    normalized: dict[str, object],
+    baseline: _ValidatedSide,
+    subject: _ValidatedSide,
+    derived: dict[str, object],
+    *,
+    scorer_registry: ScorerExtensionRegistry | None,
+) -> tuple[str, EvidencePublication]:
+    """Bind publication to the same validated sides and independently derived pairs."""
+
+    request = prepared.request
+    comparison_id = _comparison_id(
+        normalized,
+        baseline_identity=baseline.evidence.artifact_identity,
+        subject_identity=subject.evidence.artifact_identity,
+        schedule_payload=prepared.canonical_schedule,
+        policy_payload=prepared.policy.payload,
+        baseline_runtime_digest=baseline.runtime_digest,
+        subject_runtime_digest=subject.runtime_digest,
+        paired_records=derived,
+    )
+    with _publishing_output(request):
+        publication = publish_comparison_evidence(
+            request.output.evidence,
+            comparison_id=comparison_id,
+            baseline=baseline.artifact_input(request.comparison.baseline, "baseline"),
+            subject=subject.artifact_input(request.comparison.subject, "subject"),
+            dataset=InputIdentity(
+                digest=f"sha256:{prepared.schedule.schedule_sha256}",
+                locator=EVIDENCE_PATHS["schedule"],
+                media_type="application/json",
+            ),
+            baseline_runtime=baseline.runtime_input(),
+            subject_runtime=subject.runtime_input(),
+            policy=InputIdentity(
+                digest=prepared.policy.digest,
+                locator="inputs/policy.json",
+                media_type="application/json",
+            ),
+            normalized_request=normalized,
+            schedule=prepared.schedule,
+            policy_bytes=prepared.policy.payload,
+            baseline_evidence=baseline.evidence,
+            subject_evidence=subject.evidence,
+            signing_key_path=prepared.signing_key,
+            observations=prepared.observations,
+            scorer_registry=scorer_registry,
+            expected_paired_records=derived,
+        )
+    return comparison_id, publication
+
+
 def _preflight_policy(
     policy: dict[str, Any],
     *,
     metric: str,
     policy_digest: str,
-    scorer_binding=None,
+    scorer_binding: ScorerExtensionBinding | None = None,
 ) -> None:
     """Validate the selected metric policy before either runtime is launched."""
 
@@ -943,6 +1024,77 @@ def _preflight_policy(
     )
 
 
+def _prepare_policy(
+    request: EvaluationRequest,
+    schedule: RuntimeBehavioralSchedule,
+    scorer_registry: ScorerExtensionRegistry | None,
+) -> _PreparedPolicy:
+    """Validate one policy snapshot against the schedule and authorized scorers."""
+
+    policy_bytes = _read_request_file(
+        request.root,
+        request.comparison.policy,
+        label="policy input",
+        max_bytes=_MAX_POLICY_BYTES,
+    )
+    policy_payload = _parse_object(policy_bytes, label="policy input")
+    policy_digest = sha256_digest(policy_bytes)
+    scorer_binding = request.comparison.scorer_extension
+    selected_metric = (
+        scorer_binding.scorer_id
+        if scorer_binding is not None
+        else request.comparison.metric
+    )
+    assert selected_metric is not None
+    judge = None
+    sample_requirements: dict[str, int | float] = {}
+    if selected_metric == "judge":
+        from invarlock.judge_measurements.native_workflow import preflight_native_judge
+
+        judge = preflight_native_judge(request, schedule.to_payload(), policy_bytes)
+    else:
+        _preflight_policy(
+            policy_payload,
+            metric=selected_metric,
+            policy_digest=policy_digest,
+            scorer_binding=scorer_binding,
+        )
+        sample_requirements = policy_sample_requirements(
+            policy_payload,
+            metric=selected_metric,
+            scorer_binding=scorer_binding,
+        )
+    minimum_record_count = sample_requirements.get("minimum_record_count")
+    if (
+        isinstance(minimum_record_count, int)
+        and len(schedule.records) < minimum_record_count
+    ):
+        raise EvaluationTransactionError(
+            f"schedule has {len(schedule.records)} records but policy requires at "
+            f"least {minimum_record_count}"
+        )
+    if scorer_binding is not None:
+        if scorer_registry is None:
+            raise EvaluationTransactionError(
+                "request requires an explicitly authorized scorer registry"
+            )
+        try:
+            available_scorers = scorer_registry.list_scorers()
+        except ScorerExtensionError as exc:
+            raise EvaluationTransactionError(str(exc)) from exc
+        if scorer_binding.scorer_id not in available_scorers:
+            raise EvaluationTransactionError(
+                "required scorer extension is not installed or enabled"
+            )
+    return _PreparedPolicy(
+        payload=policy_bytes,
+        digest=policy_digest,
+        metric=selected_metric,
+        sample_requirements=sample_requirements,
+        judge=judge,
+    )
+
+
 def _validate_output_destination(request: EvaluationRequest) -> None:
     """Check that publication can begin without creating any output component."""
 
@@ -968,6 +1120,72 @@ def _validate_output_destination(request: EvaluationRequest) -> None:
         raise EvaluationTransactionError(
             "output.evidence parent is not writable by the caller"
         )
+
+
+def _prepare_schedule(
+    request: EvaluationRequest,
+) -> tuple[RuntimeBehavioralSchedule, bytes]:
+    """Bind the schedule to the provided dataset before checking policy."""
+
+    dataset = request.comparison.dataset
+    if request.execution.mode == "import":
+        schedule_path = request.execution.schedule
+        assert schedule_path is not None
+        raw = _read_request_file(
+            request.root, schedule_path, label="canonical schedule"
+        )
+        schedule = build_runtime_behavioral_schedule(
+            _parse_object(raw, label="canonical schedule")
+        )
+        if schedule.task != request.comparison.task:
+            raise EvaluationTransactionError(
+                "imported schedule task does not match comparison.task"
+            )
+        canonical = schedule_bytes(schedule)
+        if raw != canonical:
+            raise EvaluationTransactionError(
+                "canonical schedule bytes are not canonical"
+            )
+        assert isinstance(dataset, Path)
+        if (
+            _read_request_file(request.root, dataset, label="dataset input")
+            != canonical
+        ):
+            raise EvaluationTransactionError(
+                "dataset input must be the exact canonical imported schedule"
+            )
+        return schedule, canonical
+
+    assert isinstance(dataset, LocalDatasetRequest)
+    raw = _read_request_file(
+        request.root, dataset.path, label="local evaluation dataset"
+    )
+    schedule = prepare_local_evaluation_schedule_bytes(
+        dataset, raw, task=request.comparison.task
+    )
+    return schedule, schedule_bytes(schedule)
+
+
+def _authenticate_artifacts(
+    request: EvaluationRequest, registry: CoreRegistry
+) -> dict[str, str]:
+    """Authenticate both local artifacts during run preflight only."""
+
+    digests: dict[str, str] = {}
+    for role, side in _runtime_sides(request):
+        provider = registry.get_runtime_provider(side.runtime.provider)
+        artifact_path = side.artifact.path
+        assert artifact_path is not None
+        try:
+            identity = provider.authenticate_artifact(
+                _runtime_spec(side), artifact_path
+            )
+            digests[role] = sha256_digest(encode_artifact_identity(identity))
+        except (TypeError, ValueError) as exc:
+            raise EvaluationTransactionError(
+                f"{role} artifact could not be authenticated: {exc}"
+            ) from exc
+    return digests
 
 
 def _prepare_evaluation_inputs(
@@ -996,136 +1214,19 @@ def _prepare_evaluation_inputs(
             "captured evaluation requests must use the captured evaluation path"
         )
     if request.execution.mode == "run":
-        for role in ("baseline", "subject"):
-            side = getattr(request.comparison, role)
+        for role, side in _runtime_sides(request):
             if side.runtime.settings.get("batch_size") != 1:
                 raise EvaluationTransactionError(
                     f"{role} strict paired execution requires batch_size=1"
                 )
     _validate_judge_workspace_inputs(request)
-    artifact_digests: dict[str, str] | None = None
-
-    if request.execution.mode == "import":
-        schedule_path = request.execution.schedule
-        assert schedule_path is not None
-        schedule_raw = _read_request_file(
-            request.root, schedule_path, label="canonical schedule"
-        )
-        schedule_payload = _parse_object(schedule_raw, label="canonical schedule")
-        schedule = build_runtime_behavioral_schedule(schedule_payload)
-        if schedule.task != request.comparison.task:
-            raise EvaluationTransactionError(
-                "imported schedule task does not match comparison.task"
-            )
-        canonical_schedule = schedule_bytes(schedule)
-        if schedule_raw != canonical_schedule:
-            raise EvaluationTransactionError(
-                "canonical schedule bytes are not canonical"
-            )
-        dataset_path = request.comparison.dataset
-        assert isinstance(dataset_path, Path)
-        dataset_raw = _read_request_file(
-            request.root, dataset_path, label="dataset input"
-        )
-        if dataset_raw != canonical_schedule:
-            raise EvaluationTransactionError(
-                "dataset input must be the exact canonical imported schedule"
-            )
-    else:
-        dataset_source = request.comparison.dataset
-        assert isinstance(dataset_source, LocalDatasetRequest)
-        dataset_raw = _read_request_file(
-            request.root,
-            dataset_source.path,
-            label="local evaluation dataset",
-        )
-        schedule = prepare_local_evaluation_schedule_bytes(
-            dataset_source,
-            dataset_raw,
-            task=request.comparison.task,
-        )
-        canonical_schedule = schedule_bytes(schedule)
-
-    policy_bytes = _read_request_file(
-        request.root,
-        request.comparison.policy,
-        label="policy input",
-        max_bytes=_MAX_POLICY_BYTES,
+    schedule, canonical_schedule = _prepare_schedule(request)
+    policy = _prepare_policy(request, schedule, scorer_registry)
+    artifact_digests = (
+        _authenticate_artifacts(request, selected_registry)
+        if authenticate_artifacts and request.execution.mode == "run"
+        else None
     )
-    policy_payload = _parse_object(policy_bytes, label="policy input")
-    policy_digest = sha256_digest(policy_bytes)
-    selected_metric = (
-        request.comparison.scorer_extension.scorer_id
-        if request.comparison.scorer_extension is not None
-        else request.comparison.metric
-    )
-    assert selected_metric is not None
-    judge = None
-    sample_requirements: dict[str, int | float] = {}
-    if selected_metric == "judge":
-        from invarlock.judge_measurements.native_workflow import preflight_native_judge
-
-        judge = preflight_native_judge(request, schedule.to_payload(), policy_bytes)
-    else:
-        _preflight_policy(
-            policy_payload,
-            metric=selected_metric,
-            policy_digest=policy_digest,
-            scorer_binding=request.comparison.scorer_extension,
-        )
-        sample_requirements = policy_sample_requirements(
-            policy_payload,
-            metric=selected_metric,
-            scorer_binding=request.comparison.scorer_extension,
-        )
-    minimum_record_count = sample_requirements.get("minimum_record_count")
-    if (
-        isinstance(minimum_record_count, int)
-        and len(schedule.records) < minimum_record_count
-    ):
-        raise EvaluationTransactionError(
-            f"schedule has {len(schedule.records)} records but policy requires at "
-            f"least {minimum_record_count}"
-        )
-    if request.comparison.scorer_extension is not None:
-        if scorer_registry is None:
-            raise EvaluationTransactionError(
-                "request requires an explicitly authorized scorer registry"
-            )
-        try:
-            available_scorers = scorer_registry.list_scorers()
-        except ScorerExtensionError as exc:
-            raise EvaluationTransactionError(str(exc)) from exc
-        if request.comparison.scorer_extension.scorer_id not in available_scorers:
-            raise EvaluationTransactionError(
-                "required scorer extension is not installed or enabled"
-            )
-    if authenticate_artifacts and request.execution.mode == "run":
-        artifact_digests = {}
-        for side_name, side in (
-            ("baseline", request.comparison.baseline),
-            ("subject", request.comparison.subject),
-        ):
-            provider = selected_registry.get_runtime_provider(side.runtime.provider)
-            artifact_path = side.artifact.path
-            assert artifact_path is not None
-            try:
-                identity = provider.authenticate_artifact(
-                    ModelRuntimeSpec(
-                        provider_name=side.runtime.provider,
-                        model_id=side.artifact.model_id,
-                        settings=side.runtime.settings,
-                    ),
-                    artifact_path,
-                )
-                artifact_digests[side_name] = sha256_digest(
-                    encode_artifact_identity(identity)
-                )
-            except (TypeError, ValueError) as exc:
-                raise EvaluationTransactionError(
-                    f"{side_name} artifact could not be authenticated: {exc}"
-                ) from exc
-
     observations = _load_request_observations(request)
     _validate_output_destination(request)
     return _PreparedEvaluation(
@@ -1134,14 +1235,10 @@ def _prepare_evaluation_inputs(
         request=request,
         schedule=schedule,
         canonical_schedule=canonical_schedule,
-        policy_bytes=policy_bytes,
-        policy_digest=policy_digest,
+        policy=policy,
         artifact_digests=artifact_digests,
         evidence_signer_fingerprint=public_key_fingerprint(signing_key.public_key()),
-        selected_metric=selected_metric,
-        sample_requirements=sample_requirements,
         observations=observations,
-        judge=judge,
     )
 
 
@@ -1237,17 +1334,13 @@ def _preflight_runtime(
         )
         for side in ("baseline", "subject")
     }
-    sides: tuple[tuple[RuntimeSideRole, ComparisonSideRequest], ...] = (
-        ("baseline", request.comparison.baseline),
-        ("subject", request.comparison.subject),
-    )
     providers = tuple(
         (
             side_name,
             side,
             prepared.registry.get_runtime_provider(side.runtime.provider),
         )
-        for side_name, side in sides
+        for side_name, side in _runtime_sides(request)
     )
     if resource_resolver is None:
         if any(
@@ -1261,11 +1354,7 @@ def _preflight_runtime(
         return normalized_runtime_digests
 
     for side_name, side, provider in providers:
-        spec = ModelRuntimeSpec(
-            provider_name=side.runtime.provider,
-            model_id=side.artifact.model_id,
-            settings=side.runtime.settings,
-        )
+        spec = _runtime_spec(side)
         try:
             resources = resource_resolver.resolve(
                 request_root=request.root,
@@ -1295,13 +1384,12 @@ def _preflight_runtime(
 
 
 def _sample_qualification(prepared: _PreparedEvaluation) -> dict[str, object] | None:
-    if not prepared.sample_requirements:
+    requirements = prepared.policy.sample_requirements
+    if not requirements:
         return None
-    minimum = prepared.sample_requirements["minimum_record_count"]
+    minimum = requirements["minimum_record_count"]
     width_field = next(
-        field
-        for field in prepared.sample_requirements
-        if field != "minimum_record_count"
+        field for field in requirements if field != "minimum_record_count"
     )
     return {
         "record_count": {
@@ -1310,7 +1398,7 @@ def _sample_qualification(prepared: _PreparedEvaluation) -> dict[str, object] | 
             "status": "pass",
         },
         "interval_width": {
-            "maximum": prepared.sample_requirements[width_field],
+            "maximum": requirements[width_field],
             "unit": (
                 "ratio" if width_field.endswith("_ratio") else "percentage_points"
             ),
@@ -1439,9 +1527,9 @@ def preflight_evaluation_request(
             except ScorerExtensionError as exc:
                 raise EvaluationTransactionError(str(exc)) from exc
             checks.append("scorer_binding")
-        if prepared.sample_requirements:
+        if prepared.policy.sample_requirements:
             checks.append("sample_record_count")
-        if prepared.judge is not None:
+        if prepared.policy.judge is not None:
             checks.append("judge_measurements")
         normalized_runtime_digests: dict[str, str] | None = None
         artifact_digests = prepared.artifact_digests
@@ -1459,7 +1547,7 @@ def preflight_evaluation_request(
                 "subject": subject.artifact_digest,
             }
             records = _read_imported_pairs(request)
-            if prepared.selected_metric == "judge":
+            if prepared.policy.metric == "judge":
                 normalized_runtime_digests = {
                     "baseline": baseline.runtime_digest,
                     "subject": subject.runtime_digest,
@@ -1478,7 +1566,7 @@ def preflight_evaluation_request(
             execution_mode=request.execution.mode,
             output=request.output.evidence.relative_to(request.root).as_posix(),
             schedule_digest=f"sha256:{prepared.schedule.schedule_sha256}",
-            policy_digest=prepared.policy_digest,
+            policy_digest=prepared.policy.digest,
             artifact_digests=artifact_digests,
             evidence_signer_fingerprint=prepared.evidence_signer_fingerprint,
             request_digest=sha256_digest(canonical_json_bytes(normalized_request)),
@@ -1490,7 +1578,7 @@ def preflight_evaluation_request(
             checks=tuple(checks),
             runtime_image_digests=normalized_runtime_digests,
             sample_qualification=_sample_qualification(prepared),
-            judge=prepared.judge,
+            judge=prepared.policy.judge,
         )
     except CapturedEvaluationError as exc:
         error = EvaluationPreflightError(str(exc))
@@ -1610,15 +1698,7 @@ def evaluate_request_file(
             scorer_registry=scorer_registry,
             registry=registry,
         )
-        signing_key = prepared.signing_key
-        registry = prepared.registry
         request = prepared.request
-        schedule = prepared.schedule
-        canonical_schedule = prepared.canonical_schedule
-        policy_bytes = prepared.policy_bytes
-        policy_digest = prepared.policy_digest
-        selected_metric = prepared.selected_metric
-        observations = prepared.observations
         execution_resolver = resource_resolver
         preflight_resolver = resource_resolver
         if request.execution.mode == "run":
@@ -1643,18 +1723,13 @@ def evaluate_request_file(
             scorer_registry=scorer_registry,
             runtime_image_digests=runtime_image_digests,
             resource_resolver=preflight_resolver,
-            registry=registry,
+            registry=prepared.registry,
         )
-        output_probe = _prepare_output_parent(request.root, request.output.evidence)
-        try:
-            _revalidate_output_parent(
-                output_probe,
-                request.output.evidence,
-                published=False,
-            )
-        finally:
-            os.close(output_probe.descriptor)
-        normalized = _normalized_request(request, schedule, observations)
+        # Probe before execution. Publication must acquire and check a fresh anchor.
+        _prepare_output_parent(request.root, request.output.evidence).close()
+        normalized = _normalized_request(
+            request, prepared.schedule, prepared.observations
+        )
 
         def capture() -> tuple[_ValidatedSide, _ValidatedSide, dict[str, object]]:
             executed = None
@@ -1662,18 +1737,18 @@ def evaluate_request_file(
                 if runtime_executor is not None:
                     executed = runtime_executor.execute(
                         request,
-                        registry=registry,
-                        schedule_bytes=canonical_schedule,
-                        policy_digest=policy_digest,
+                        registry=prepared.registry,
+                        schedule_bytes=prepared.canonical_schedule,
+                        policy_digest=prepared.policy.digest,
                     )
                 else:
                     assert execution_resolver is not None
                     executed = execute_runtime_comparison(
                         request,
-                        registry=registry,
+                        registry=prepared.registry,
                         resource_resolver=execution_resolver,
-                        schedule_bytes=canonical_schedule,
-                        policy_digest=policy_digest,
+                        schedule_bytes=prepared.canonical_schedule,
+                        policy_digest=prepared.policy.digest,
                     )
             baseline, subject = _validated_sides(prepared, executed)
             if executed is not None:
@@ -1685,7 +1760,7 @@ def evaluate_request_file(
                 _check_imported_pairs(_read_imported_pairs(request), derived)
             return baseline, subject, derived
 
-        if selected_metric == "judge":
+        if prepared.policy.metric == "judge":
             from invarlock.judge_measurements.native_workflow import (
                 evaluate_native_judge,
             )
@@ -1698,74 +1773,24 @@ def evaluate_request_file(
                 return evaluate_native_judge(
                     request,
                     normalized_request=normalized,
-                    schedule=schedule.to_payload(),
-                    policy_bytes=policy_bytes,
-                    signing_key=signing_key,
+                    schedule=prepared.schedule.to_payload(),
+                    policy_bytes=prepared.policy.payload,
+                    signing_key=prepared.signing_key,
                     capture=capture_judge,
-                    observations=observations,
+                    observations=prepared.observations,
                     expected_artifact_digests=preflight_result.artifact_digests,
                     expected_runtime_digests=preflight_result.runtime_image_digests,
                 )
 
         baseline, subject, derived = capture()
-        comparison_id = _comparison_id(
+        comparison_id, publication = _publish_comparison(
+            prepared,
             normalized,
-            baseline_identity=baseline.evidence.artifact_identity,
-            subject_identity=subject.evidence.artifact_identity,
-            schedule_payload=canonical_schedule,
-            policy_payload=policy_bytes,
-            baseline_runtime_digest=baseline.runtime_digest,
-            subject_runtime_digest=subject.runtime_digest,
-            paired_records=derived,
+            baseline,
+            subject,
+            derived,
+            scorer_registry=scorer_registry,
         )
-        with _publishing_output(request):
-            publication = publish_comparison_evidence(
-                request.output.evidence,
-                comparison_id=comparison_id,
-                baseline=InputIdentity(
-                    digest=baseline.artifact_digest,
-                    locator=_stable_locator(
-                        request.comparison.baseline.artifact.locator,
-                        label="baseline artifact locator",
-                    ),
-                    media_type="application/json",
-                ),
-                subject=InputIdentity(
-                    digest=subject.artifact_digest,
-                    locator=_stable_locator(
-                        request.comparison.subject.artifact.locator,
-                        label="subject artifact locator",
-                    ),
-                    media_type="application/json",
-                ),
-                dataset=InputIdentity(
-                    digest=f"sha256:{schedule.schedule_sha256}",
-                    locator=EVIDENCE_PATHS["schedule"],
-                    media_type="application/json",
-                ),
-                baseline_runtime=InputIdentity(
-                    digest=baseline.runtime_digest,
-                    locator=f"runtime:{baseline.runtime_digest}",
-                ),
-                subject_runtime=InputIdentity(
-                    digest=subject.runtime_digest,
-                    locator=f"runtime:{subject.runtime_digest}",
-                ),
-                policy=InputIdentity(
-                    digest=policy_digest,
-                    locator="inputs/policy.json",
-                    media_type="application/json",
-                ),
-                normalized_request=normalized,
-                schedule=schedule,
-                policy_bytes=policy_bytes,
-                baseline_evidence=baseline.evidence,
-                subject_evidence=subject.evidence,
-                signing_key_path=signing_key,
-                observations=observations,
-                scorer_registry=scorer_registry,
-                expected_paired_records=derived,
-            )
     except CapturedEvaluationError as exc:
         error = EvaluationTransactionError(str(exc))
         error.captured = True
