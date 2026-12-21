@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import os
 from dataclasses import replace
 from pathlib import Path
@@ -12,21 +11,14 @@ from xml.etree.ElementTree import Element, SubElement, tostring
 from jsonschema import Draft202012Validator
 
 from invarlock import evidence_pack_integrity as integrity
-from invarlock._native_report import checks
+from invarlock._native_report.validation import validate_comparison_report
 from invarlock._numeric import finite_float
 from invarlock._schema_diagnostics import format_schema_error
-from invarlock.core.scorer_extension import (
-    ScorerExtensionError,
-    decode_scorer_binding,
-)
 from invarlock.evidence_explanation import core_policy_checks
 from invarlock.evidence_pack_contract import (
-    COMPARISON_REPORT_FORMAT,
-    EvidencePackError,
     canonical_json_bytes,
     evidence_observation_errors,
     sha256_digest,
-    validated_derived_measurements,
 )
 from invarlock.evidence_pack_json import (
     StrictJsonError,
@@ -34,9 +26,6 @@ from invarlock.evidence_pack_json import (
     read_regular_file_bytes,
 )
 from invarlock.evidence_pack_snapshot import PackSnapshot
-from invarlock.paired_exact_match import (
-    PAIRED_CONFIDENCE_INTERVAL_METHOD,
-)
 from invarlock.public_contracts import load_evidence_pack_schema
 from invarlock.report_data import bind_report
 from invarlock.report_presentation import (
@@ -393,288 +382,7 @@ def _signature_verified_report(
     )
     if canonical_json_bytes(report) != report_raw:
         raise EvidenceReportError("canonical evaluation report is not canonical JSON")
-    return _closed_comparison_report(report), signer, observations
-
-
-def _comparison_report_shape(
-    report: dict[str, Any],
-) -> tuple[str, int, dict[str, float], dict[str, Any], str, float, float]:
-    if report.get("format") != COMPARISON_REPORT_FORMAT:
-        raise EvidenceReportError(
-            f"canonical comparison report format is invalid, expected {COMPARISON_REPORT_FORMAT}"
-        )
-    expected = {
-        "format",
-        "comparison_id",
-        "metric",
-        "record_count",
-        "baseline",
-        "subject",
-        "comparison",
-        "uncertainty",
-        "policy_digest",
-        "verdict",
-    }
-    metric = report.get("metric")
-    if metric == "exact_match":
-        expected.add("paired_binary")
-    elif metric == "normalized_nll_per_utf8_byte":
-        expected.add("derived_measurements")
-    else:
-        expected.update({"scorer_extension", "scorer_replay"})
-    if "sample_qualification" in report:
-        expected.add("sample_qualification")
-    if "side_accuracy" in report:
-        expected.add("side_accuracy")
-    if set(report) != expected:
-        raise EvidenceReportError("canonical comparison report fields are invalid")
-    for field in ("comparison_id", "metric", "policy_digest"):
-        if not isinstance(report.get(field), str) or not report[field]:
-            raise EvidenceReportError(f"canonical report {field} is invalid")
-    metric = cast(str, report["metric"])
-    count = report.get("record_count")
-    if isinstance(count, bool) or not isinstance(count, int) or count < 1:
-        raise EvidenceReportError("canonical report record_count is invalid")
-    side_means: dict[str, float] = {}
-    for side in ("baseline", "subject"):
-        value = report.get(side)
-        if not isinstance(value, dict) or set(value) != {"mean_score"}:
-            raise EvidenceReportError(f"canonical report {side} is invalid")
-        side_means[side] = checks.number(
-            value["mean_score"], field=f"{side}.mean_score"
-        )
-    comparison = report.get("comparison")
-    if not isinstance(comparison, dict):
-        raise EvidenceReportError("canonical report comparison is invalid")
-    kind = comparison.get("kind")
-    expected_comparison_fields = (
-        {"kind", "value", "minimum"}
-        if kind in {"exact_match_delta_pp", "scorer_extension_delta_pp"}
-        else {"kind", "value", "maximum"}
-    )
-    if (
-        kind
-        not in {
-            "exact_match_delta_pp",
-            "normalized_nll_ratio",
-            "scorer_extension_delta_pp",
-        }
-        or set(comparison) != expected_comparison_fields
-    ):
-        raise EvidenceReportError("canonical report comparison is invalid")
-    comparison_value = checks.number(comparison["value"], field="comparison.value")
-    limit_field = (
-        "minimum"
-        if kind in {"exact_match_delta_pp", "scorer_extension_delta_pp"}
-        else "maximum"
-    )
-    limit = checks.number(comparison[limit_field], field=f"comparison.{limit_field}")
-    expected_kind = {
-        "exact_match": "exact_match_delta_pp",
-        "normalized_nll_per_utf8_byte": "normalized_nll_ratio",
-    }.get(metric)
-    if expected_kind is None:
-        try:
-            binding = decode_scorer_binding(report.get("scorer_extension"))
-        except ScorerExtensionError as exc:
-            raise EvidenceReportError(str(exc)) from exc
-        replay = report.get("scorer_replay")
-        if (
-            binding.scorer_id != metric
-            or not isinstance(replay, dict)
-            or set(replay) != {"baseline", "subject"}
-        ):
-            raise EvidenceReportError("canonical report scorer binding is invalid")
-        expected_kind = "scorer_extension_delta_pp"
-    if kind != expected_kind:
-        raise EvidenceReportError(
-            "canonical report metric and comparison kind do not agree"
-        )
-    if report.get("verdict") not in {"pass", "fail"}:
-        raise EvidenceReportError("canonical report verdict is invalid")
-    return (
-        metric,
-        count,
-        side_means,
-        comparison,
-        kind,
-        comparison_value,
-        limit,
-    )
-
-
-def _comparison_uncertainty(
-    report: dict[str, Any], *, metric: str
-) -> tuple[dict[str, Any], float, float]:
-    uncertainty = report.get("uncertainty")
-    if not isinstance(uncertainty, dict):
-        raise EvidenceReportError("canonical report uncertainty is invalid")
-    if metric == "exact_match":
-        if set(uncertainty) != {
-            "method",
-            "scope",
-            "interval_mass",
-            "lower",
-            "upper",
-        }:
-            raise EvidenceReportError("canonical report uncertainty is invalid")
-        if uncertainty.get("method") != PAIRED_CONFIDENCE_INTERVAL_METHOD:
-            raise EvidenceReportError("canonical report uncertainty method is invalid")
-        if uncertainty.get("scope") != "paired_binary_outcomes":
-            raise EvidenceReportError("canonical report uncertainty scope is invalid")
-    else:
-        if set(uncertainty) != {
-            "method",
-            "scope",
-            "interval_mass",
-            "replicates",
-            "lower",
-            "upper",
-        }:
-            raise EvidenceReportError("canonical report uncertainty is invalid")
-        if uncertainty.get("method") != "paired_percentile_bootstrap_sha256_v1":
-            raise EvidenceReportError("canonical report uncertainty method is invalid")
-        if uncertainty.get("scope") != "authenticated_schedule":
-            raise EvidenceReportError("canonical report uncertainty scope is invalid")
-        if uncertainty.get("replicates") != 2048:
-            raise EvidenceReportError(
-                "canonical report uncertainty replicates are invalid"
-            )
-    if uncertainty.get("interval_mass") != 0.95:
-        raise EvidenceReportError("canonical report uncertainty mass is invalid")
-    lower = checks.number(uncertainty.get("lower"), field="uncertainty.lower")
-    upper = checks.number(uncertainty.get("upper"), field="uncertainty.upper")
-    if lower > upper:
-        raise EvidenceReportError("canonical report uncertainty bounds are invalid")
-    return uncertainty, lower, upper
-
-
-def _comparison_acceptance(
-    report: dict[str, Any],
-    *,
-    metric: str,
-    count: int,
-    side_means: dict[str, float],
-    kind: str,
-    comparison_value: float,
-    limit: float,
-    uncertainty: dict[str, Any],
-    lower: float,
-    upper: float,
-) -> bool:
-    baseline_mean = side_means["baseline"]
-    subject_mean = side_means["subject"]
-    if kind in {"exact_match_delta_pp", "scorer_extension_delta_pp"}:
-        if not 0.0 <= baseline_mean <= 1.0 or not 0.0 <= subject_mean <= 1.0:
-            raise EvidenceReportError(
-                "canonical report score means must be between zero and one"
-            )
-        if not -100.0 <= comparison_value <= 100.0:
-            raise EvidenceReportError(
-                "canonical report score comparison is out of range"
-            )
-        if not -100.0 <= limit <= 100.0:
-            raise EvidenceReportError(
-                "canonical report score policy limit is out of range"
-            )
-        if not -100.0 <= lower <= upper <= 100.0:
-            raise EvidenceReportError(
-                "canonical report score uncertainty is out of range"
-            )
-        expected_value = (subject_mean - baseline_mean) * 100.0
-        if not math.isclose(
-            comparison_value, expected_value, rel_tol=1e-12, abs_tol=1e-12
-        ):
-            raise EvidenceReportError(
-                "canonical report comparison value does not match the side means"
-            )
-        if kind == "exact_match_delta_pp":
-            checks.validate_paired_binary(
-                report.get("paired_binary"),
-                record_count=count,
-                comparison_value=comparison_value,
-                uncertainty=uncertainty,
-            )
-            paired = report["paired_binary"]
-            for side, discordant in (
-                ("baseline", "baseline_pass_subject_fail"),
-                ("subject", "baseline_fail_subject_pass"),
-            ):
-                expected_mean = (paired["both_pass"] + paired[discordant]) / count
-                if not math.isclose(
-                    side_means[side], expected_mean, rel_tol=1e-12, abs_tol=1e-12
-                ):
-                    raise EvidenceReportError(
-                        "canonical report side means do not match paired outcome counts"
-                    )
-        passed = lower >= limit
-    else:
-        if baseline_mean <= 0.0 or subject_mean < 0.0:
-            raise EvidenceReportError(
-                "canonical report ratio means must be non-negative with a positive baseline"
-            )
-        if comparison_value < 0.0 or limit <= 0.0 or lower < 0.0:
-            raise EvidenceReportError(
-                "canonical report ratio comparison and uncertainty are invalid"
-            )
-        expected_value = subject_mean / baseline_mean
-        try:
-            validated_derived_measurements(report.get("derived_measurements"))
-        except EvidencePackError as exc:
-            raise EvidenceReportError(
-                f"canonical report derived measurements are invalid: {exc}"
-            ) from exc
-        passed = upper <= limit
-    if not math.isclose(comparison_value, expected_value, rel_tol=1e-12, abs_tol=1e-12):
-        raise EvidenceReportError(
-            "canonical report comparison value does not match the side means"
-        )
-    if "sample_qualification" in report:
-        sample_passed = checks.validate_sample_qualification(
-            report["sample_qualification"],
-            metric=metric,
-            record_count=count,
-            interval_lower=lower,
-            interval_upper=upper,
-        )
-        passed = passed and sample_passed
-    if "side_accuracy" in report:
-        accuracy_passed = checks.validate_side_accuracy(
-            report["side_accuracy"], metric=metric, side_means=side_means
-        )
-        passed = passed and accuracy_passed
-    return passed
-
-
-def _closed_comparison_report(report: dict[str, Any]) -> dict[str, Any]:
-    (
-        metric,
-        count,
-        side_means,
-        comparison,
-        kind,
-        comparison_value,
-        limit,
-    ) = _comparison_report_shape(report)
-    uncertainty, lower, upper = _comparison_uncertainty(report, metric=metric)
-    passed = _comparison_acceptance(
-        report,
-        metric=metric,
-        count=count,
-        side_means=side_means,
-        kind=kind,
-        comparison_value=comparison_value,
-        limit=limit,
-        uncertainty=uncertainty,
-        lower=lower,
-        upper=upper,
-    )
-    expected_verdict = "pass" if passed else "fail"
-    if report["verdict"] != expected_verdict:
-        raise EvidenceReportError(
-            "canonical report verdict does not match the uncertainty bound and policy limit"
-        )
-    return report
+    return validate_comparison_report(report), signer, observations
 
 
 def _native_report_context(

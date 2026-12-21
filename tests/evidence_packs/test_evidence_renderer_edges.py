@@ -11,6 +11,7 @@ import pytest
 from invarlock import captured_contracts
 from invarlock import evidence_reporting as reporting
 from invarlock._native_report import checks
+from invarlock._native_report.validation import validate_comparison_report
 from invarlock.evidence_pack_contract import build_comparison_report
 from invarlock.evidence_reporting import EvidenceReportError, render_evidence
 from invarlock.filesystem import atomic_file
@@ -58,7 +59,7 @@ def test_closed_report_renderer_covers_normalized_nll_and_html_escaping() -> Non
     report = _nll_report()
     report["comparison_id"] = "<comparison>"
 
-    closed = reporting._closed_comparison_report(report)
+    closed = validate_comparison_report(report)
     markdown = reporting._render_markdown(
         closed,
         explain=False,
@@ -117,7 +118,7 @@ def test_closed_report_renderer_explains_side_accuracy_qualification() -> None:
     )
 
     markdown = reporting._render_markdown(
-        reporting._closed_comparison_report(report),
+        validate_comparison_report(report),
         explain=False,
         evidence_signer="sha256:" + "a" * 64,
         observations=(),
@@ -141,7 +142,7 @@ def test_accuracy_floor_preserves_adjacent_values_in_checks(side, minimum):
     )
     before = copy.deepcopy(report)
     view = reporting._report_view(
-        reporting._closed_comparison_report(report),
+        validate_comparison_report(report),
         evidence_signer="example",
         observations=[],
     )
@@ -171,12 +172,36 @@ def test_closed_report_rejects_internally_contradictory_values() -> None:
         "minimum": -1.0,
     }
     with pytest.raises(EvidenceReportError, match="does not match the side means"):
-        reporting._closed_comparison_report(report)
+        validate_comparison_report(report)
 
     report = _report()
     report["verdict"] = "fail"
     with pytest.raises(EvidenceReportError, match="verdict does not match"):
-        reporting._closed_comparison_report(report)
+        validate_comparison_report(report)
+
+
+def test_score_comparison_checks_side_means_before_paired_outcomes() -> None:
+    report = _report()
+    report["comparison"] = {
+        "kind": "exact_match_delta_pp",
+        "value": 49.0,
+        "minimum": -1.0,
+    }
+    report["paired_binary"] = {}
+    with pytest.raises(EvidenceReportError, match="does not match the side means"):
+        validate_comparison_report(report)
+
+
+def test_ratio_checks_derived_measurements_before_side_means() -> None:
+    report = _nll_report()
+    report["comparison"] = {
+        "kind": "normalized_nll_ratio",
+        "value": 1.04,
+        "maximum": 1.1,
+    }
+    report["derived_measurements"] = {}
+    with pytest.raises(EvidenceReportError, match="derived measurements are invalid"):
+        validate_comparison_report(report)
 
 
 def test_render_rejects_unsafe_evidence_root_and_html_destination(
@@ -334,7 +359,7 @@ def test_closed_report_rejects_invalid_fields_and_numeric_values(
     assert callable(mutate)
     mutate(report)
     with pytest.raises(EvidenceReportError, match=message):
-        reporting._closed_comparison_report(report)
+        validate_comparison_report(report)
 
 
 @pytest.mark.parametrize(
@@ -385,7 +410,7 @@ def test_closed_nll_report_rejects_invalid_resampling_and_ratio_surfaces(
     assert callable(mutate)
     mutate(report)
     with pytest.raises(EvidenceReportError, match=message):
-        reporting._closed_comparison_report(report)
+        validate_comparison_report(report)
 
 
 @pytest.mark.parametrize(
@@ -430,7 +455,7 @@ def test_closed_report_replays_sample_qualification_fields(
     assert callable(mutate)
     mutate(report)
     with pytest.raises(EvidenceReportError, match=message):
-        reporting._closed_comparison_report(report)
+        validate_comparison_report(report)
 
 
 def test_renderer_includes_available_perplexity_and_sample_qualification() -> None:
@@ -447,7 +472,7 @@ def test_renderer_includes_available_perplexity_and_sample_qualification() -> No
             "ratio": 1.05,
         }
     }
-    closed = reporting._closed_comparison_report(report)
+    closed = validate_comparison_report(report)
     assert "Baseline perplexity" in reporting._render_markdown(
         closed,
         explain=True,
@@ -470,7 +495,7 @@ def test_renderer_includes_available_perplexity_and_sample_qualification() -> No
         assert "Perplexity ratio: 1.05." in rendered
         assert "These derived values do not affect acceptance" in rendered
 
-    qualified = reporting._closed_comparison_report(_qualified_exact_report())
+    qualified = validate_comparison_report(_qualified_exact_report())
     assert "| Record count | 2 | &gt;= 2 | Passed |" in reporting._render_markdown(
         qualified,
         explain=False,
@@ -860,7 +885,7 @@ def test_native_tiny_ratio_keeps_loss_and_perplexity_distinct_from_one():
         "subject_perplexity": math.exp(1.0004),
         "ratio": math.exp(1.0004 - 1),
     }
-    closed = reporting._closed_comparison_report(report)
+    closed = validate_comparison_report(report)
     view = reporting._report_view(closed, evidence_signer="example", observations=[])
     assert "a candidate-to-baseline ratio of 1.0004." in view.summary
     assert view.metrics[0].change == "1.0004 ratio"
