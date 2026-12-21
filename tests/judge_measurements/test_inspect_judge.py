@@ -5,6 +5,7 @@ import copy
 import hashlib
 import importlib.metadata
 import json
+import sys
 from contextlib import contextmanager
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -527,9 +528,8 @@ def test_sdk_configuration_is_optional_and_uses_no_model_factory(data, monkeypat
         return SimpleNamespace(**kwargs)
 
     monkeypatch.setattr(importlib.metadata, "version", lambda _: "0.3.263")
-    monkeypatch.setattr(
-        "importlib.import_module",
-        lambda _: SimpleNamespace(GenerateConfig=generate_config),
+    monkeypatch.setitem(
+        sys.modules, "inspect_ai.model", SimpleNamespace(GenerateConfig=generate_config)
     )
     config = prepare_inspect_config(data[0], data[3])
     assert config.max_retries == 0
@@ -589,16 +589,8 @@ def live_collection(data, monkeypatch, tmp_path):
         use_model_event_sink=use_model_event_sink,
     )
     monkeypatch.setattr(importlib.metadata, "version", lambda _: "0.3.263")
-    original_import = importlib.import_module
-    monkeypatch.setattr(
-        importlib,
-        "import_module",
-        lambda name, *args, **kwargs: (
-            fake_module
-            if name in {"inspect_ai.model", "inspect_ai.model._model"}
-            else original_import(name, *args, **kwargs)
-        ),
-    )
+    monkeypatch.setitem(sys.modules, "inspect_ai.model", fake_module)
+    monkeypatch.setitem(sys.modules, "inspect_ai.model._model", fake_module)
 
     class Model:
         name = "example-judge"
