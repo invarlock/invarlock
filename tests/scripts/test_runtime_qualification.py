@@ -92,6 +92,10 @@ if (
 ):
     engine = Path(shutil.which("docker")).resolve()
     engine.write_text("mutated container engine\\n", encoding="utf-8")
+request_mode = None
+if arguments[:3] == ["-m", "invarlock", "evaluate"]:
+    request_mode = Path(arguments[3]).stat().st_mode & 0o777
+source = Path.cwd().parent / "source/scripts/runtime_qualification.py"
 with root.joinpath("qualification-log.jsonl").open("a", encoding="utf-8") as handle:
     handle.write(json.dumps({{
         "argv0": sys.argv[0],
@@ -103,6 +107,8 @@ with root.joinpath("qualification-log.jsonl").open("a", encoding="utf-8") as han
             if shutil.which("docker") else None
         ),
         "pythonpath": os.environ.get("PYTHONPATH"),
+        "request_mode": request_mode,
+        "source_mode": source.stat().st_mode & 0o777,
     }}) + "\\n")
 
 def fail(name: str) -> None:
@@ -591,6 +597,8 @@ def test_readiness_runs_preflight_and_repository_precheck_only(
     assert captured_request.name == paths["request"].name
     assert captured_root.resolve() == paths["request"].parent.resolve()
     assert captured_request.parent != captured_root
+    assert invocations[1]["request_mode"] == stat.S_IRUSR
+    assert not captured_request.parent.exists()
     assert invocations[1]["arguments"][:3] == ["-m", "invarlock", "evaluate"]
     assert "--preflight" in invocations[1]["arguments"]
     assert invocations[2]["arguments"][0].endswith("qualification_precheck.py")
@@ -599,6 +607,8 @@ def test_readiness_runs_preflight_and_repository_precheck_only(
     child_directory = Path(child_directories.pop())
     assert child_directory.name == "work"
     assert child_directory != ROOT
+    assert all(entry["source_mode"] == stat.S_IRUSR for entry in invocations)
+    assert not child_directory.parent.exists()
     assert all(entry["pythonpath"] is None for entry in invocations)
     authenticated_helpers = child_directory.parent / "source" / "scripts"
     assert (

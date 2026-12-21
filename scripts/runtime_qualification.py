@@ -272,6 +272,10 @@ class ExecutionContext:
     candidate_wheels: tuple[CandidateWheelIdentity, ...]
     python_identity: PythonIdentity
 
+    @property
+    def candidate_distributions(self) -> dict[str, str]:
+        return {item.distribution: item.version for item in self.candidate_wheels}
+
 
 def _json_bytes(value: object) -> bytes:
     return (
@@ -709,6 +713,30 @@ def _capture_candidate_wheel(
     )
 
 
+def _capture_candidate_wheels(
+    specs: tuple[CandidateWheelSpec, ...],
+    *,
+    archived: dict[str, bytes],
+    candidate_site: Path,
+) -> tuple[CandidateWheelIdentity, ...]:
+    wheels = [
+        _capture_candidate_wheel(spec, archived=archived, candidate_site=candidate_site)
+        for spec in specs
+    ]
+    distributions = {item.distribution for item in wheels}
+    versions = {item.version for item in wheels}
+    if "invarlock" not in distributions:
+        raise QualificationError(
+            "candidate_bootstrap", "candidate wheel set must include invarlock"
+        )
+    if len(distributions) != len(wheels) or len(versions) != 1:
+        raise QualificationError(
+            "candidate_bootstrap",
+            "candidate distributions must be unique and version-aligned",
+        )
+    return tuple(sorted(wheels, key=lambda item: item.distribution))
+
+
 def _is_execution_source(relative: str) -> bool:
     if relative in {
         "scripts/qualification_precheck.py",
@@ -848,6 +876,23 @@ def _bind_live_qualification_sources(archived: dict[str, bytes], *, root: Path) 
             )
 
 
+def _write_private_snapshot(path: Path, payload: bytes, *, mode: int) -> None:
+    descriptor = os.open(
+        path,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_CLOEXEC", 0),
+        mode,
+    )
+    try:
+        with os.fdopen(descriptor, "wb", closefd=True) as handle:
+            descriptor = -1
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+
+
 @contextmanager
 def _frozen_execution_context(
     inputs: QualificationInputs,
@@ -893,48 +938,15 @@ def _frozen_execution_context(
         for relative, payload in archived.items():
             destination = source_root.joinpath(*Path(relative).parts)
             destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            descriptor = os.open(
-                destination,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_CLOEXEC", 0),
-                0o400,
-            )
-            try:
-                with os.fdopen(descriptor, "wb", closefd=True) as handle:
-                    descriptor = -1
-                    handle.write(payload)
-                    handle.flush()
-                    os.fsync(handle.fileno())
-            finally:
-                if descriptor >= 0:
-                    os.close(descriptor)
-        candidate_wheels = tuple(
-            _capture_candidate_wheel(
-                spec,
-                archived=archived,
-                candidate_site=candidate_site,
-            )
-            for spec in wheel_specs
-        )
-        distributions = [item.distribution for item in candidate_wheels]
-        versions = {item.version for item in candidate_wheels}
-        if "invarlock" not in distributions:
-            raise QualificationError(
-                "candidate_bootstrap", "candidate wheel set must include invarlock"
-            )
-        if len(distributions) != len(set(distributions)) or len(versions) != 1:
-            raise QualificationError(
-                "candidate_bootstrap",
-                "candidate distributions must be unique and version-aligned",
-            )
-        child_path = str(engine_bin)
+            _write_private_snapshot(destination, payload, mode=stat.S_IRUSR)
         context = ExecutionContext(
             source_root=source_root,
             working_directory=working_directory,
-            child_path=child_path,
+            child_path=str(engine_bin),
             candidate_site=candidate_site,
             candidate_manifest_sha256=manifest_sha256,
-            candidate_wheels=tuple(
-                sorted(candidate_wheels, key=lambda item: item.distribution)
+            candidate_wheels=_capture_candidate_wheels(
+                wheel_specs, archived=archived, candidate_site=candidate_site
             ),
             python_identity=python_identity,
         )
@@ -944,10 +956,7 @@ def _frozen_execution_context(
             stage="candidate_probe",
             expected_format="invarlock/qualification-candidate-probe-v1",
         )
-        expected_distributions = {
-            item.distribution: item.version for item in context.candidate_wheels
-        }
-        if probed.get("distributions") != expected_distributions:
+        if probed.get("distributions") != context.candidate_distributions:
             raise QualificationError(
                 "candidate_probe",
                 "candidate probe did not discover the exact candidate wheel set",
@@ -1016,20 +1025,9 @@ def _captured_execution(
             prefix="invarlock-qualification-request-"
         ) as temporary:
             snapshot = Path(temporary) / f"request{inputs.request.suffix}"
-            descriptor = os.open(
-                snapshot,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_CLOEXEC", 0),
-                stat.S_IRUSR | stat.S_IWUSR,
+            _write_private_snapshot(
+                snapshot, request_bytes, mode=stat.S_IRUSR | stat.S_IWUSR
             )
-            try:
-                with os.fdopen(descriptor, "wb", closefd=True) as handle:
-                    descriptor = -1
-                    handle.write(request_bytes)
-                    handle.flush()
-                    os.fsync(handle.fileno())
-            finally:
-                if descriptor >= 0:
-                    os.close(descriptor)
             os.chmod(snapshot, stat.S_IRUSR)
             captured = replace(inputs, request=snapshot)
             with _frozen_execution_context(captured) as context:
@@ -1165,7 +1163,7 @@ def _child_environment(context: ExecutionContext) -> dict[str, str]:
             "PATH": context.child_path,
             "INVARLOCK_QUALIFICATION_CANDIDATE_SITE": str(context.candidate_site),
             "INVARLOCK_CANDIDATE_DISTRIBUTIONS": json.dumps(
-                {item.distribution: item.version for item in context.candidate_wheels},
+                context.candidate_distributions,
                 separators=(",", ":"),
                 sort_keys=True,
             ),
