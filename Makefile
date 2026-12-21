@@ -1,6 +1,8 @@
 # InvarLock developer and release gates
 
-PYTHON ?= $(shell bash scripts/select_workspace_python.sh)
+ifeq ($(origin PYTHON),undefined)
+PYTHON := $(shell bash scripts/select_workspace_python.sh)
+endif
 QUALIFICATION_DRIVER_PYTHON ?= $(PYTHON)
 PIP := $(PYTHON) -m pip
 PYTEST := $(PYTHON) -m pytest
@@ -501,21 +503,17 @@ example-tensorrt-llm-prepared:  ## Compare caller-prepared TensorRT-LLM engines
 ##@ Static analysis
 lint: verify-ruff typecheck  ## Run Ruff and mypy
 
-verify-ruff:  ## Check Python lint and formatting
-	$(MAKE) ensure-ruff
+verify-ruff: ensure-ruff  ## Check Python lint and formatting
 	$(RUFF) check src tests scripts examples
 	$(RUFF) format --check src tests scripts examples
 
-typecheck:  ## Type-check the core package
-	$(MAKE) ensure-mypy
+typecheck: ensure-mypy  ## Type-check the core package
 	$(MYPY) src/invarlock
 
-mypy-typed-surface:  ## Type-check the public transaction and evidence surface
-	$(MAKE) ensure-mypy
+mypy-typed-surface: ensure-mypy  ## Type-check the public transaction and evidence surface
 	PYTHONPATH=src $(MYPY) $(MYPY_TYPED_SURFACE)
 
-format:  ## Format Python sources and tests
-	$(MAKE) ensure-ruff
+format: ensure-ruff  ## Format Python sources and tests
 	$(RUFF) format src tests scripts examples
 	$(RUFF) check --fix src tests scripts examples
 
