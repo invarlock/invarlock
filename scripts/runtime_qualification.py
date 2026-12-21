@@ -350,10 +350,15 @@ def _strict_json_object(raw: bytes, *, label: str) -> dict[str, object]:
     return payload
 
 
+def _absolute_path(path: str | os.PathLike[str]) -> Path:
+    """Normalize a path without hiding symlinks from subsequent checks."""
+    return Path(os.path.abspath(os.fspath(path)))
+
+
 def _candidate_wheel_specs(
     manifest_path: Path,
 ) -> tuple[str, tuple[CandidateWheelSpec, ...]]:
-    lexical = Path(os.path.abspath(os.fspath(manifest_path)))
+    lexical = _absolute_path(manifest_path)
     try:
         resolved = lexical.resolve(strict=True)
     except OSError as exc:
@@ -401,7 +406,7 @@ def _candidate_wheel_specs(
         candidate = Path(value)
         if not candidate.is_absolute():
             candidate = resolved.parent / candidate
-        candidate = Path(os.path.abspath(os.fspath(candidate)))
+        candidate = _absolute_path(candidate)
         try:
             candidate_resolved = candidate.resolve(strict=True)
         except OSError as exc:
@@ -1039,7 +1044,7 @@ def _fresh_destination(path: Path, *, label: str) -> Path:
     supplied = Path(path)
     if supplied.name in {"", ".", ".."}:
         raise QualificationError("configuration", f"{label} must name a file")
-    candidate = Path(os.path.abspath(os.fspath(supplied)))
+    candidate = _absolute_path(supplied)
     current = Path(candidate.anchor)
     for part in candidate.parent.parts[1:]:
         current /= part
@@ -1360,7 +1365,7 @@ def _planned_evidence(preflight: dict[str, object], *, request_root: Path) -> Pa
     path = Path(output)
     if not path.is_absolute():
         path = request_root / path
-    return Path(os.path.abspath(os.fspath(path)))
+    return _absolute_path(path)
 
 
 def _qualification_precheck(
@@ -1861,10 +1866,7 @@ def _evaluate_pack(
     published_path = Path(published) if isinstance(published, str) else None
     if published_path is not None and not published_path.is_absolute():
         published_path = inputs.request_root / published_path
-    if (
-        published_path is None
-        or Path(os.path.abspath(os.fspath(published_path))) != inputs.evidence
-    ):
+    if published_path is None or _absolute_path(published_path) != inputs.evidence:
         raise QualificationError(
             "evaluation_binding",
             "evaluation did not publish the exact requested evidence destination",
@@ -2076,6 +2078,25 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _optional_path(path: Path | None) -> Path | None:
+    return _absolute_path(path) if path is not None else None
+
+
+def _check_output_layout(
+    evidence: Path, receipt: Path, report: Path | None, summary: Path | None
+) -> None:
+    outputs = [path for path in (receipt, report, summary) if path is not None]
+    if len(set(outputs)) != len(outputs):
+        raise QualificationError(
+            "configuration", "receipt, report, and summary must be distinct outputs"
+        )
+    if any(path.is_relative_to(evidence) for path in outputs):
+        raise QualificationError(
+            "configuration",
+            "qualification outputs must remain outside the immutable evidence pack",
+        )
+
+
 def _inputs(arguments: argparse.Namespace) -> QualificationInputs:
     if _SOURCE_COMMIT.fullmatch(arguments.source_commit) is None:
         raise QualificationError(
@@ -2087,7 +2108,7 @@ def _inputs(arguments: argparse.Namespace) -> QualificationInputs:
         label="source-bundle digest",
         stage="configuration",
     )
-    source_bundle_path = Path(os.path.abspath(os.fspath(arguments.source_bundle)))
+    source_bundle_path = _absolute_path(arguments.source_bundle)
     source_execution = _authenticate_source_bundle(
         source_bundle_path,
         declared_digest=source_bundle,
@@ -2107,70 +2128,28 @@ def _inputs(arguments: argparse.Namespace) -> QualificationInputs:
             "configuration",
             "runtime image must equal or embed its immutable qualification digest",
         )
-    request = Path(os.path.abspath(os.fspath(arguments.request)))
+    request = _absolute_path(arguments.request)
     try:
         request_root = request.parent.resolve(strict=True)
     except OSError as exc:
         raise QualificationError(
             "configuration", "request parent must be an existing directory"
         ) from exc
-    evidence_candidate = Path(os.path.abspath(os.fspath(arguments.evidence)))
-    trust_profile = Path(os.path.abspath(os.fspath(arguments.trust_profile)))
-    canary_evidence_argument = getattr(arguments, "canary_evidence", None)
-    canary_receipt_argument = getattr(arguments, "canary_receipt", None)
-    canary_trust_profile_argument = getattr(arguments, "canary_trust_profile", None)
-    canary_evidence = (
-        Path(os.path.abspath(os.fspath(canary_evidence_argument)))
-        if canary_evidence_argument is not None
-        else None
+    evidence_candidate = _absolute_path(arguments.evidence)
+    trust_profile = _absolute_path(arguments.trust_profile)
+    canary_evidence = _optional_path(getattr(arguments, "canary_evidence", None))
+    canary_receipt = _optional_path(getattr(arguments, "canary_receipt", None))
+    canary_trust_profile = _optional_path(
+        getattr(arguments, "canary_trust_profile", None)
     )
-    canary_receipt = (
-        Path(os.path.abspath(os.fspath(canary_receipt_argument)))
-        if canary_receipt_argument is not None
-        else None
+    receipt_candidate = _absolute_path(arguments.receipt)
+    report_candidate = _optional_path(arguments.report)
+    summary_candidate = _optional_path(getattr(arguments, "summary", None))
+    _check_output_layout(
+        evidence_candidate, receipt_candidate, report_candidate, summary_candidate
     )
-    canary_trust_profile = (
-        Path(os.path.abspath(os.fspath(canary_trust_profile_argument)))
-        if canary_trust_profile_argument is not None
-        else None
-    )
-    receipt_candidate = Path(os.path.abspath(os.fspath(arguments.receipt)))
-    report_candidate = (
-        Path(os.path.abspath(os.fspath(arguments.report)))
-        if arguments.report is not None
-        else None
-    )
-    summary_argument = getattr(arguments, "summary", None)
-    summary_candidate = (
-        Path(os.path.abspath(os.fspath(summary_argument)))
-        if summary_argument is not None
-        else None
-    )
-    output_candidates = [
-        receipt_candidate,
-        *(path for path in (report_candidate, summary_candidate) if path is not None),
-    ]
-    if len(set(output_candidates)) != len(output_candidates):
-        raise QualificationError(
-            "configuration", "receipt, report, and summary must be distinct outputs"
-        )
-    for output in output_candidates:
-        try:
-            output.relative_to(evidence_candidate)
-        except ValueError:
-            continue
-        raise QualificationError(
-            "configuration",
-            "qualification outputs must remain outside the immutable evidence pack",
-        )
-    evidence = _fresh_destination(
-        evidence_candidate,
-        label="evidence destination",
-    )
-    receipt = _fresh_destination(
-        receipt_candidate,
-        label="verification receipt",
-    )
+    evidence = _fresh_destination(evidence_candidate, label="evidence destination")
+    receipt = _fresh_destination(receipt_candidate, label="verification receipt")
     report = (
         _fresh_destination(report_candidate, label="qualification report")
         if report_candidate is not None
@@ -2197,7 +2176,7 @@ def _inputs(arguments: argparse.Namespace) -> QualificationInputs:
         python=qualification_python(arguments.python),
         request=request,
         request_root=request_root,
-        signing_key=Path(os.path.abspath(os.fspath(arguments.signing_key))),
+        signing_key=_absolute_path(arguments.signing_key),
         runtime_image=arguments.runtime_image,
         runtime_image_digest=runtime_digest,
         evidence=evidence,
@@ -2210,9 +2189,7 @@ def _inputs(arguments: argparse.Namespace) -> QualificationInputs:
         source_bundle=source_bundle_path,
         source_bundle_sha256=source_bundle,
         source_execution_sha256=source_execution,
-        candidate_wheel_manifest=Path(
-            os.path.abspath(os.fspath(arguments.candidate_wheel_manifest))
-        ),
+        candidate_wheel_manifest=_absolute_path(arguments.candidate_wheel_manifest),
         container_engine=arguments.container_engine,
         container_engine_path=container_engine_path,
         container_engine_sha256=container_engine_sha256,
