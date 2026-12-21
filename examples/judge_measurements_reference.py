@@ -487,6 +487,60 @@ def reference_review(
     }
 
 
+def _verified_selection(
+    workflow: str, value: dict, sources: dict
+) -> dict[str, list[str]]:
+    """Select from inventory alone, then verify both roles against that selection."""
+    selection = select(value["inventory"], workflow)
+    inventory_by_id = {row["id"]: row for row in value["inventory"]}
+    selected = set(selection["pilot"] + selection["final"])
+    for role in ("A", "B"):
+        raw = value["raw"][role]
+        if set(value["mappings"][role]) != selected:
+            raise ValueError("raw mapping membership differs from selection")
+        if len(raw) != len(selected) or {r["id"] for r in raw} != selected:
+            raise ValueError("retained raw selection differs from frozen inventory")
+        for row in raw:
+            mapping = value["mappings"][role][row["id"]]
+            if (
+                set(mapping) != {"path", "row_index", "row_sha256", "protocol_path"}
+                or type(mapping["row_index"]) is not int
+                or not 0 <= mapping["row_index"] < 250
+            ):
+                raise ValueError("invalid raw row mapping")
+            job = row["context"]["job_id"]
+            if (
+                mapping["path"] != f"{ASSESSMENT}/blocks/{job}/records.json"
+                or mapping["protocol_path"] != f"{PREPARATION}/{job}/protocol.json"
+            ):
+                raise ValueError("raw block provenance differs from mapping")
+            if not job.startswith(
+                f"k2-32b-{role.lower()}-{workflow.replace('_', '-')}-250-"
+            ):
+                raise ValueError("raw block role differs from mapping")
+            if sha(canonical_payload(row)) != mapping["row_sha256"]:
+                raise ValueError("raw row mapping digest mismatch")
+            if (
+                mapping["path"] not in sources
+                or mapping["protocol_path"] not in value["protocols"]
+            ):
+                raise ValueError("raw row source or protocol missing")
+            snapshot = value["protocols"][mapping["protocol_path"]]
+            if (
+                snapshot["model"]["repo"] != "IFM/K2-Horizon-32B"
+                or snapshot["model"]["revision"] != MODEL_REVISION
+                or snapshot["generation"]["workload_sha256"]
+                != row["context"]["effective_workload_sha256"]
+            ):
+                raise ValueError(
+                    "selected raw workload or checkpoint differs from protocol"
+                )
+            match = inventory_by_id[row["id"]]
+            if row["metadata"] != match["metadata"]:
+                raise ValueError("selected metadata differs from eligible inventory")
+    return selection
+
+
 def derive(campaign: dict, templates: dict | None) -> dict[str, bytes]:
     if templates is not None and set(templates) != set(WORKFLOWS):
         raise ValueError("judge templates must explicitly cover both workflows")
@@ -509,55 +563,7 @@ def derive(campaign: dict, templates: dict | None) -> dict[str, bytes]:
         ),
     }
     for workflow, value in campaign["workflows"].items():
-        selection = select(value["inventory"], workflow)
-        inventory_by_id = {row["id"]: row for row in value["inventory"]}
-        selected = set(selection["pilot"] + selection["final"])
-        for role in ("A", "B"):
-            raw = value["raw"][role]
-            if set(value["mappings"][role]) != selected:
-                raise ValueError("raw mapping membership differs from selection")
-            if len(raw) != len(selected) or {r["id"] for r in raw} != selected:
-                raise ValueError("retained raw selection differs from frozen inventory")
-            for row in raw:
-                mapping = value["mappings"][role][row["id"]]
-                if (
-                    set(mapping) != {"path", "row_index", "row_sha256", "protocol_path"}
-                    or type(mapping["row_index"]) is not int
-                    or not 0 <= mapping["row_index"] < 250
-                ):
-                    raise ValueError("invalid raw row mapping")
-                job = row["context"]["job_id"]
-                if (
-                    mapping["path"] != f"{ASSESSMENT}/blocks/{job}/records.json"
-                    or mapping["protocol_path"] != f"{PREPARATION}/{job}/protocol.json"
-                ):
-                    raise ValueError("raw block provenance differs from mapping")
-                if not job.startswith(
-                    f"k2-32b-{role.lower()}-{workflow.replace('_', '-')}-250-"
-                ):
-                    raise ValueError("raw block role differs from mapping")
-                if sha(canonical_payload(row)) != mapping["row_sha256"]:
-                    raise ValueError("raw row mapping digest mismatch")
-                if (
-                    mapping["path"] not in campaign["sources"]
-                    or mapping["protocol_path"] not in value["protocols"]
-                ):
-                    raise ValueError("raw row source or protocol missing")
-                snapshot = value["protocols"][mapping["protocol_path"]]
-                if (
-                    snapshot["model"]["repo"] != "IFM/K2-Horizon-32B"
-                    or snapshot["model"]["revision"] != MODEL_REVISION
-                    or snapshot["generation"]["workload_sha256"]
-                    != row["context"]["effective_workload_sha256"]
-                ):
-                    raise ValueError(
-                        "selected raw workload or checkpoint differs from protocol"
-                    )
-                match = inventory_by_id[row["id"]]
-                if row["metadata"] != match["metadata"]:
-                    raise ValueError(
-                        "selected metadata differs from eligible inventory"
-                    )
+        selection = _verified_selection(workflow, value, campaign["sources"])
         for name, content in value.items():
             output[f"{workflow}/{name}.json"] = canonical_payload(content)
         output[f"{workflow}/selection.json"] = canonical_payload(selection)
@@ -579,23 +585,19 @@ def derive(campaign: dict, templates: dict | None) -> dict[str, bytes]:
             for side, run in runs.items():
                 name = side if side == "case_set" else side + "_run"
                 output[f"{workflow}/{split}/{name}.json"] = canonical_payload(run)
-            if templates is not None:
-                contracts = bind_contracts(templates[workflow], runs, split)
-                if split == "final":
-                    output[f"{workflow}/{split}/candidate_plan.json"] = (
-                        canonical_payload(
-                            {
-                                "format": "invarlock/judge-candidate-plan-v1",
-                                "status": "candidate_pending_pilot_review",
-                                **contracts,
-                            }
-                        )
-                    )
-                else:
-                    for name, value_ in contracts.items():
-                        output[f"{workflow}/{split}/{name}.json"] = canonical_payload(
-                            value_
-                        )
+            if templates is None:
+                continue
+            contracts = bind_contracts(templates[workflow], runs, split)
+            if split == "final":
+                contracts = {
+                    "candidate_plan": {
+                        "format": "invarlock/judge-candidate-plan-v1",
+                        "status": "candidate_pending_pilot_review",
+                        **contracts,
+                    }
+                }
+            for name, contract in contracts.items():
+                output[f"{workflow}/{split}/{name}.json"] = canonical_payload(contract)
     if templates is not None:
         output["judge_templates.json"] = canonical_payload(templates)
     return output
