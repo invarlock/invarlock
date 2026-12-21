@@ -227,13 +227,11 @@ async def capture(
             os.close(lock)
 
 
-async def _capture_locked(
-    manifest: dict[str, Any],
-    jobs: list[dict[str, Any]],
-    limits: dict[str, int],
-    adapter: Adapter,
-    directory: Path,
-) -> dict[str, str]:
+def _restore_checkpoint(
+    manifest: dict[str, Any], directory: Path
+) -> tuple[str, dict[int, dict[str, Any]]]:
+    jobs = manifest["jobs"]
+    limits = manifest["config"]["limits"]
     allowed = {".lock", "manifest.json", "baseline_run.json", "subject_run.json"}
     allowed |= {
         f"{index:06}.{suffix}.json"
@@ -271,6 +269,17 @@ async def _capture_locked(
         for name in ("baseline_run.json", "subject_run.json")
     ):
         raise ValueError("published run exists without complete retained results")
+    return manifest_digest, completed
+
+
+async def _capture_locked(
+    manifest: dict[str, Any],
+    jobs: list[dict[str, Any]],
+    limits: dict[str, int],
+    adapter: Adapter,
+    directory: Path,
+) -> dict[str, str]:
+    manifest_digest, completed = _restore_checkpoint(manifest, directory)
     if len(completed) != len(jobs) and time.time() >= limits["deadline_unix_seconds"]:
         raise ValueError("fixed campaign deadline has elapsed")
     semaphore = asyncio.Semaphore(limits["concurrency"])
@@ -367,16 +376,18 @@ def main() -> None:
         parser.error("review the frozen inputs and budget, then supply --execute")
     try:
         config = read(args.config)
+        adapter: Adapter
         if args.transport:
             from examples.answer_capture_process import ProcessAdapter
 
             adapter = ProcessAdapter(args.transport, config["limits"])
             adapter_sha256 = adapter.sha256
         else:
-            adapter = importlib.import_module(args.adapter)
-            if not adapter.__file__:
+            module = importlib.import_module(args.adapter)
+            if not module.__file__:
                 parser.error("adapter must have a source file")
-            adapter_sha256 = physical_file_digest(adapter.__file__)
+            adapter_sha256 = physical_file_digest(module.__file__)
+            adapter = module
         result = asyncio.run(
             capture(
                 config=config,
