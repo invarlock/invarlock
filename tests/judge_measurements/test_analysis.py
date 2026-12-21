@@ -127,6 +127,37 @@ def test_omitted_slots_and_unreplayed_parse_fail_contract_validation():
         _analyze(plan, data, _policy())
 
 
+def test_reanalysis_replays_the_retained_trials_before_applying_new_limits():
+    plan, data = _bundle()
+    policy = _policy(plan_sha256=measurement_plan_digest(plan))
+    assert _analyze(plan, data, policy).decision == "pass"
+
+    # Even a self-consistent replacement source must match the frozen answers.
+    data["trials"][0]["answer_sha256"] = "0" * 64
+    _retain(data)
+    with pytest.raises(JudgeMeasurementContractError, match="frozen answer"):
+        _analyze(plan, data, replace(policy, allowed_degradation=D(1)))
+
+
+def test_joint_precision_failures_keep_per_gate_and_combined_reasons():
+    result = _analyze(
+        *_bundle(),
+        _policy(minimum_units=17, maximum_interval_width=D(".01"), subject_bound=D(0)),
+    )
+    assert result.decision == "insufficient_evidence"
+    assert [gate.name for gate in result.gates] == ["paired_effect", "subject_bound"]
+    for gate in result.gates:
+        assert gate.decision == "insufficient_evidence"
+        assert gate.reasons == (
+            "minimum_units_not_met",
+            "maximum_interval_width_exceeded",
+        )
+    assert result.reasons == (
+        "maximum_interval_width_exceeded",
+        "minimum_units_not_met",
+    )
+
+
 def test_analysis_requires_the_approved_frozen_runs():
     plan, data = _bundle()
     baseline, subject = _runs(plan)
