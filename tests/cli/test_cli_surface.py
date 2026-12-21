@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from pathlib import Path
 from typing import cast
 
 from typer.core import TyperArgument, TyperCommand, TyperGroup, TyperOption
@@ -37,26 +38,41 @@ def _options(name: str) -> set[str]:
     }
 
 
-def test_help_and_version_skip_comparison_and_output_modules() -> None:
-    # The test process already has comparison modules loaded by other tests.
+def _command_imports(*args: str) -> set[str]:
+    # Run in a fresh process so previous commands cannot mask eager imports.
     script = """
 import sys
 from invarlock.cli import app
-app(standalone_mode=False)
+status = app(standalone_mode=False)
 print(*sys.modules, file=sys.stderr)
+raise SystemExit(status)
 """
+    result = subprocess.run(
+        [sys.executable, "-c", script, *args],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert result.stdout
+    return set(result.stderr.split())
+
+
+def test_help_and_version_skip_comparison_and_output_modules() -> None:
     for flag in ("--help", "--version"):
-        result = subprocess.run(
-            [sys.executable, "-c", script, flag],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        assert result.stdout
-        imported = set(result.stderr.split())
+        imported = _command_imports(flag)
         assert "invarlock.cli.evaluation_output" not in imported
         assert "invarlock.core.scoring" not in imported
         assert "invarlock.evaluation_comparison.capacity" not in imported
+
+
+def test_keygen_and_native_setup_skip_captured_examples(tmp_path: Path) -> None:
+    for options in (
+        ("--keygen", str(tmp_path / "keys")),
+        ("--init", str(tmp_path / "native"), "--example", "native-judge"),
+    ):
+        imported = _command_imports("evaluate", *options, "--json")
+        assert "invarlock.evaluation_records.templates" not in imported
+        assert "invarlock.evaluation_records.cases" not in imported
 
 
 def test_bootstrap_defaults_match_the_comparison_budget() -> None:

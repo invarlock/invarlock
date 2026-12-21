@@ -85,6 +85,71 @@ def _publish_setup_directory(directory: Path, artifacts: dict[str, bytes]) -> No
         stage.publish(publish_directory_no_replace)
 
 
+def _create_setup_directory(
+    action: str, directory: Path, example: str | None
+) -> dict[str, object]:
+    if directory.exists():
+        raise ValueError(f"{action} directory must not already exist")
+    if action == "init":
+        from invarlock.cli.evaluation_setup import starter_artifacts
+
+        if example is None:
+            example = "review"
+        _publish_setup_directory(directory, starter_artifacts(example))
+        return {
+            "directory": str(directory),
+            "request": str(directory / "request.yaml"),
+            "example": example,
+        }
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from invarlock.evidence_pack_integrity import public_key_fingerprint
+
+    key = Ed25519PrivateKey.generate()
+    private = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    public = key.public_key().public_bytes(
+        serialization.Encoding.PEM,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    _publish_setup_directory(directory, {"private.pem": private, "public.pem": public})
+    return {
+        "private_key": str(directory / "private.pem"),
+        "public_key": str(directory / "public.pem"),
+        "public_key_fingerprint": public_key_fingerprint(key.public_key()),
+    }
+
+
+def _freeze_cases(case_file: Path, case_set_output: Path | None) -> dict[str, object]:
+    from invarlock.captured_contracts import read_file
+    from invarlock.evaluation_record_contracts.contracts import (
+        MAX_INPUT_BYTES,
+        EvaluationRecordsError,
+    )
+    from invarlock.evaluation_records.cases import _canonical_case_set_bytes
+    from invarlock.evidence_pack_contract import sha256_digest
+    from invarlock.evidence_pack_json import parse_json_bytes
+
+    document = parse_json_bytes(read_file(case_file, MAX_INPUT_BYTES), label="case set")
+    if not isinstance(document, dict):
+        raise EvaluationRecordsError("planned case set must be an object")
+    case_bytes = _canonical_case_set_bytes(document)
+    output = None
+    if case_set_output is not None:
+        _write_setup_file(case_set_output, case_bytes)
+        output = str(case_set_output)
+    return {
+        "case_count": len(document["cases"]),
+        "case_set_digest": sha256_digest(case_bytes),
+        "output": output,
+    }
+
+
 def _run_setup_action(
     action: str,
     *,
@@ -94,83 +159,19 @@ def _run_setup_action(
     case_set_output: Path | None,
     json_out: bool,
 ) -> None:
-    from cryptography.hazmat.primitives import serialization
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-    from invarlock.captured_contracts import read_file
-    from invarlock.cli.evaluation_setup import starter_artifacts
-    from invarlock.evaluation_record_contracts.contracts import (
-        MAX_INPUT_BYTES,
-        EvaluationRecordsError,
-    )
-    from invarlock.evaluation_records.cases import _canonical_case_set_bytes
-    from invarlock.evidence_pack_contract import canonical_json_bytes, sha256_digest
-    from invarlock.evidence_pack_integrity import public_key_fingerprint
-    from invarlock.evidence_pack_json import parse_json_bytes
-
-    details: dict[str, object]
     try:
-        if action == "init":
+        if action in {"init", "keygen"}:
             assert directory is not None
-            if directory.exists():
-                raise EvaluationRecordsError("init directory must not already exist")
-            if example is None:
-                example = "review"
-            _publish_setup_directory(directory, starter_artifacts(example))
-            details = {
-                "directory": str(directory),
-                "request": str(directory / "request.yaml"),
-                "example": example,
-            }
-        elif action == "keygen":
-            assert directory is not None
-            if directory.exists():
-                raise EvaluationRecordsError("keygen directory must not already exist")
-            key = Ed25519PrivateKey.generate()
-            private = key.private_bytes(
-                serialization.Encoding.PEM,
-                serialization.PrivateFormat.PKCS8,
-                serialization.NoEncryption(),
-            )
-            public = key.public_key().public_bytes(
-                serialization.Encoding.PEM,
-                serialization.PublicFormat.SubjectPublicKeyInfo,
-            )
-            _publish_setup_directory(
-                directory, {"private.pem": private, "public.pem": public}
-            )
-            details = {
-                "private_key": str(directory / "private.pem"),
-                "public_key": str(directory / "public.pem"),
-                "public_key_fingerprint": public_key_fingerprint(key.public_key()),
-            }
+            details = _create_setup_directory(action, directory, example)
         else:
             assert case_file is not None
-            document = parse_json_bytes(
-                read_file(case_file, MAX_INPUT_BYTES), label="case set"
-            )
-            if not isinstance(document, dict):
-                raise EvaluationRecordsError("planned case set must be an object")
-            case_bytes = _canonical_case_set_bytes(document)
-            output = None
-            if case_set_output is not None:
-                _write_setup_file(case_set_output, case_bytes)
-                output = str(case_set_output)
-            details = {
-                "case_count": len(document["cases"]),
-                "case_set_digest": sha256_digest(case_bytes),
-                "output": output,
-            }
+            details = _freeze_cases(case_file, case_set_output)
         setup_result = _setup_result(action, details=details)
-    except (
-        EvaluationRecordsError,
-        OSError,
-        TypeError,
-        ValueError,
-        RuntimeError,
-    ) as exc:
+    except (OSError, TypeError, ValueError, RuntimeError) as exc:
         setup_result = _setup_result(action, errors=[str(exc)])
     if json_out:
+        from invarlock.evidence_pack_contract import canonical_json_bytes
+
         _echo_json(canonical_json_bytes(setup_result).decode("utf-8"))
     elif setup_result["ok"]:
         assert setup_result["details"] is not None
