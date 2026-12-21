@@ -202,35 +202,8 @@ _DIST_INFO_MUTATIONS = {
 }
 
 
-@pytest.mark.parametrize(
-    "mutation",
-    [
-        "bytes",
-        "missing",
-        "extra",
-        "pyc",
-        "symlink-file",
-        "symlink-root",
-        "symlink-parent",
-        "duplicate",
-        "egg-info",
-        "alternate-module",
-        *_DIST_INFO_MUTATIONS,
-        "missing-distribution",
-        "extra-distribution",
-        "wrong-version",
-        "project-metadata",
-        "lock-sha",
-        "bootstrap-sha",
-        "wheel-sha",
-        "unapproved-source",
-        "absolute-lock",
-        "expired",
-    ],
-)
-def test_binding_mutations_block_before_scanner(surface, mutation, tmp_path) -> None:
+def _mutate_package(surface: SimpleNamespace, mutation: str, tmp_path: Path) -> None:
     target = surface.root / "accelerate/__init__.py"
-    metadata = surface.root / surface.dist
     if mutation == "bytes":
         target.write_bytes(b"tampered\n")
     elif mutation == "missing":
@@ -255,7 +228,13 @@ def test_binding_mutations_block_before_scanner(surface, mutation, tmp_path) -> 
             "--path",
             str(alias if mutation == "symlink-root" else alias / "site"),
         )
-    elif mutation == "duplicate":
+    else:
+        raise ValueError(f"unknown mutation: {mutation}")
+
+
+def _mutate_inventory(surface: SimpleNamespace, mutation: str, tmp_path: Path) -> None:
+    metadata = surface.root / surface.dist
+    if mutation == "duplicate":
         shutil.copytree(metadata, surface.root / "alias-1.14.0.dist-info")
     elif mutation == "egg-info":
         (surface.root / "accelerate.egg-info").mkdir()
@@ -279,7 +258,12 @@ def test_binding_mutations_block_before_scanner(surface, mutation, tmp_path) -> 
     elif mutation == "project-metadata":
         path = surface.root / "invarlock-0.15.0.dist-info/METADATA"
         path.write_bytes(path.read_bytes() + b"Requires-Dist: evil\n")
-    elif mutation in {"lock-sha", "bootstrap-sha"}:
+    else:
+        raise ValueError(f"unknown mutation: {mutation}")
+
+
+def _mutate_audit_inputs(surface: SimpleNamespace, mutation: str) -> None:
+    if mutation in {"lock-sha", "bootstrap-sha"}:
         _set(
             surface,
             "--installed-lock-sha256"
@@ -299,6 +283,51 @@ def test_binding_mutations_block_before_scanner(surface, mutation, tmp_path) -> 
         policy = json.loads(surface.policy.read_text())
         policy["entries"][0]["expires"] = (date.today() - timedelta(days=1)).isoformat()
         surface.policy.write_text(json.dumps(policy))
+    else:
+        raise ValueError(f"unknown mutation: {mutation}")
+
+
+_PACKAGE_MUTATIONS = (
+    "bytes",
+    "missing",
+    "extra",
+    "pyc",
+    "symlink-file",
+    "symlink-root",
+    "symlink-parent",
+)
+_INVENTORY_MUTATIONS = (
+    "duplicate",
+    "egg-info",
+    "alternate-module",
+    *_DIST_INFO_MUTATIONS,
+    "missing-distribution",
+    "extra-distribution",
+    "wrong-version",
+    "project-metadata",
+)
+_AUDIT_INPUT_MUTATIONS = (
+    "lock-sha",
+    "bootstrap-sha",
+    "wheel-sha",
+    "unapproved-source",
+    "absolute-lock",
+    "expired",
+)
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [*_PACKAGE_MUTATIONS, *_INVENTORY_MUTATIONS, *_AUDIT_INPUT_MUTATIONS],
+)
+def test_binding_mutations_block_before_scanner(surface, mutation, tmp_path) -> None:
+    if mutation in _PACKAGE_MUTATIONS:
+        _mutate_package(surface, mutation, tmp_path)
+    elif mutation in _INVENTORY_MUTATIONS:
+        _mutate_inventory(surface, mutation, tmp_path)
+    else:
+        _mutate_audit_inputs(surface, mutation)
+
     assert audit.main(surface.args) == 1
     report = json.loads(surface.report.read_text())
     assert report["status"] == "blocked" and report["error"]
@@ -357,6 +386,32 @@ def test_authenticated_but_invalid_wheels_are_rejected(surface, mutation) -> Non
     assert not surface.calls
 
 
+def _scanner_stdout(raw: dict, mutation: str) -> bytes:
+    finding = raw["dependencies"][0]["vulns"][0]
+    if mutation in {"unknown-advisory", "alias-injection"}:
+        finding["id"] = "GHSA-unapproved"
+        if mutation == "alias-injection":
+            finding["aliases"] = [_ADVISORY]
+    elif mutation == "other-package":
+        raw["dependencies"][0]["vulns"] = []
+        raw["dependencies"][1]["vulns"] = [finding]
+    elif mutation == "wrong-version":
+        raw["dependencies"][0]["version"] = "2"
+    elif mutation == "missing-package":
+        raw["dependencies"].pop()
+    elif mutation == "duplicate-package":
+        raw["dependencies"].append(raw["dependencies"][0])
+    elif mutation == "skipped":
+        raw["dependencies"][0] = {"name": "accelerate", "skip_reason": "unknown"}
+    elif mutation == "no-findings-error":
+        raw["dependencies"][0]["vulns"] = []
+    if mutation == "invalid-json":
+        return b"not JSON"
+    if mutation == "duplicate-json":
+        return b'{"dependencies":[],"dependencies":[]}'
+    return json.dumps(raw).encode()
+
+
 @pytest.mark.parametrize(
     "mutation",
     [
@@ -379,35 +434,8 @@ def test_authenticated_but_invalid_wheels_are_rejected(surface, mutation) -> Non
 def test_scanner_errors_and_unapproved_findings_fail_closed(
     surface, mutation, monkeypatch
 ) -> None:
-    raw = surface.raw
-    finding = raw["dependencies"][0]["vulns"][0]
-    code = 1
-    if mutation in {"unknown-advisory", "alias-injection"}:
-        finding["id"] = "GHSA-unapproved"
-        if mutation == "alias-injection":
-            finding["aliases"] = [_ADVISORY]
-    elif mutation == "other-package":
-        raw["dependencies"][0]["vulns"] = []
-        raw["dependencies"][1]["vulns"] = [finding]
-    elif mutation == "wrong-version":
-        raw["dependencies"][0]["version"] = "2"
-    elif mutation == "missing-package":
-        raw["dependencies"].pop()
-    elif mutation == "duplicate-package":
-        raw["dependencies"].append(raw["dependencies"][0])
-    elif mutation == "skipped":
-        raw["dependencies"][0] = {"name": "accelerate", "skip_reason": "unknown"}
-    elif mutation == "error-exit":
-        code = 2
-    elif mutation == "success-with-findings":
-        code = 0
-    elif mutation == "no-findings-error":
-        raw["dependencies"][0]["vulns"] = []
-    stdout = json.dumps(raw).encode()
-    if mutation == "invalid-json":
-        stdout = b"not JSON"
-    elif mutation == "duplicate-json":
-        stdout = b'{"dependencies":[],"dependencies":[]}'
+    stdout = _scanner_stdout(surface.raw, mutation)
+    code = {"error-exit": 2, "success-with-findings": 0}.get(mutation, 1)
 
     def scanner(*_args, **_kwargs):
         if mutation == "scanner-exception":
