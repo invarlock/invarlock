@@ -294,6 +294,42 @@ def _assert_retained_manifest(artifact, definition):
         ).read_bytes()
 
 
+def _assert_retained_boundaries(artifact, definition):
+    import matrix
+    from maintained.scalar_semantics import validate_result
+
+    provider = definition["historical_profile"]
+    observation = matrix.load(artifact / "boundary-observation.json")
+    assert observation["format"] == "invarlock/scalar-semantic-observation-v1"
+    assert observation["authority"] == "none"
+    assert observation["provider"] == provider
+    assert observation["upstream_version"] == definition["upstream"]["version"]
+    assert observation["source_bindings"] == definition["source_bindings"]
+    assert observation["scorer_configuration"] == definition["scorer_configuration"]
+    assert observation["candidate_dependency"] is False
+    assert observation["semantic_drift"] is False
+    assert observation["problems"] == []
+    cases = matrix.load(MAINTAINED / "scalar-boundaries.json")["cases"]
+    assert len(cases) == 39
+    for case, row in zip(cases, observation["cases"], strict=True):
+        assert row["record_id"] == case["record_id"]
+        supported = provider in case["supported_for"]
+        assert row["supported"] is supported
+        if supported:
+            current = row["current"]
+            assert current["score"] == validate_result(
+                provider, case, current["native"]
+            )
+        else:
+            assert row["current"] is None
+        historical = None
+        if all(isinstance(case[k], str) for k in ("input", "output", "reference")):
+            historical = case["historical_overrides"].get(
+                provider, {"score": float(case["output"] == case["reference"])}
+            )
+        assert row["historical"] == historical
+
+
 @pytest.mark.parametrize(
     "provider",
     [
@@ -334,17 +370,27 @@ def test_retained_current_scalar_proofs_bind_native_calls_and_replay_all_scores(
     assert result["record_count"] == 102
     assert result["scores"] == historical["scores"]
     assert result["records_sha256"] == historical["records_sha256"]
-    cases = matrix.load(artifact / "cases.json")["records"]
-    rows = matrix.load(artifact / "upstream-output.json")["records"]
-    scores = []
-    for case, row in zip(cases, rows, strict=True):
+    cases = matrix.load(artifact / "cases.json")
+    raw = matrix.load(artifact / "upstream-output.json")
+    package = definition["upstream"]
+    assert raw["format"] == "invarlock/upstream-evaluator-execution-v1"
+    assert raw["profile_id"] == definition["profile_id"]
+    assert raw["entrypoint"] == f"current literal {provider} scalar"
+    assert raw["upstream"] == package
+    assert [
+        item["version"]
+        for item in raw["environment"]
+        if item["name"] == package["name"]
+    ] == [package["version"]]
+    assert raw["source_evaluation"] == cases["source_evaluation"]
+    for case, row, score in zip(
+        cases["records"], raw["records"], result["scores"], strict=True
+    ):
         assert row["record_id"] == case["record_id"]
         assert row["detail"]["source_bindings"] == definition["source_bindings"]
-        scores.append(validate_result(provider, case, row["detail"]["native"]))
-    assert scores == result["scores"]
-    observation = matrix.load(artifact / "boundary-observation.json")
-    assert observation["authority"] == "none" and not observation["semantic_drift"]
-    assert len(observation["cases"]) == 39
+        assert row["score"] == score
+        assert validate_result(provider, case, row["detail"]["native"]) == score
+    _assert_retained_boundaries(artifact, definition)
     for path in artifact.iterdir():
         data = path.read_bytes().lower()
         assert b"/users/" not in data and b"/private/tmp/" not in data
