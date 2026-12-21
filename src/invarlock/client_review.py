@@ -243,6 +243,72 @@ def _supporting_files(files: Mapping[str, Path]) -> dict[str, bytes]:
     return result
 
 
+def _authored_review(context: dict[str, Any]) -> AuthoredReview:
+    return AuthoredReview(
+        decision_state=context["decision_state"],
+        label=context.get("label", "Authored client review"),
+        byline=f"{context['byline']} · {context['review_date']}",
+        context=tuple(tuple(row) for row in context["context"]),
+        recommendation=context.get(
+            "recommendation", "No owner recommendation supplied."
+        ),
+        decision=context.get("decision")
+        or (
+            "Pending owner decision"
+            if context["decision_state"] == "pending"
+            else f"Owner decision: {context['decision_state']}."
+        ),
+        basis=tuple(tuple(row) for row in context.get("basis", [])),
+        next_action=context["next_action"],
+        summary=tuple(tuple(row) for row in context.get("summary", [])),
+    )
+
+
+def _technical_report(
+    view: ReportView,
+    context: dict[str, Any],
+    digest: str,
+    links: tuple[tuple[str, str], ...],
+    snapshot: dict[str, Any] | None,
+    snapshot_digest: str,
+) -> ReportView:
+    """Share the same packaged evidence references and recipient facts across pages."""
+    from invarlock.report_facts import generated_facts, owner_context
+
+    bound = bind_report(view, digest, ())
+    owner_rows = owner_context(context, view)
+    facts = generated_facts(view)
+    assurance = bound.assurance
+    if snapshot:
+        from invarlock.report_verification import verification_facts
+
+        receipt_facts = verification_facts(snapshot)
+        facts = (
+            tuple(
+                (k, v)
+                for k, v in facts
+                if k not in {"Recipient verification", "Verification time"}
+            )
+            + receipt_facts
+        )
+        assurance += receipt_facts
+    return replace(
+        bound,
+        handoff_links=links,
+        subjects=tuple(
+            ("Candidate" if key == "Subject" else key, value)
+            for key, value in view.subjects
+        ),
+        metrics=tuple(
+            replace(m, evidence_source="evidence/" + m.evidence_source)
+            for m in view.metrics
+        ),
+        critical_facts=facts + (("Report snapshot identity", snapshot_digest),),
+        owner_facts=owner_rows,
+        assurance=assurance,
+    )
+
+
 def build_client_review(
     evidence: Path,
     *,
@@ -343,40 +409,6 @@ def build_client_review(
                             "verification.receipt.json",
                         ),
                     )
-                technical = replace(
-                    bind_report(view, digest, ()),
-                    handoff_links=links,
-                    subjects=tuple(
-                        ("Candidate" if key == "Subject" else key, value)
-                        for key, value in view.subjects
-                    ),
-                    metrics=tuple(
-                        replace(m, evidence_source="evidence/" + m.evidence_source)
-                        for m in view.metrics
-                    ),
-                )
-                from invarlock.report_facts import generated_facts, owner_context
-
-                owner_rows = owner_context(context, view)
-                technical = replace(
-                    technical,
-                    critical_facts=generated_facts(view),
-                    owner_facts=owner_rows,
-                )
-                if snapshot:
-                    from invarlock.report_verification import verification_facts
-
-                    receipt_facts = verification_facts(snapshot)
-                    technical = replace(
-                        technical,
-                        critical_facts=tuple(
-                            (k, v)
-                            for k, v in technical.critical_facts
-                            if k not in {"Recipient verification", "Verification time"}
-                        )
-                        + receipt_facts,
-                        assurance=technical.assurance + receipt_facts,
-                    )
                 sources = renderer_identity()
                 renderer_digest = identity(sources)
                 snapshot_digest = identity(
@@ -392,37 +424,11 @@ def build_client_review(
                         },
                     }
                 )
-                technical = replace(
-                    technical,
-                    critical_facts=technical.critical_facts
-                    + (("Report snapshot identity", snapshot_digest),),
-                )
-                authored = AuthoredReview(
-                    decision_state=context["decision_state"],
-                    label=context.get("label", "Authored client review"),
-                    byline=f"{context['byline']} · {context['review_date']}",
-                    context=tuple(tuple(row) for row in context["context"]),
-                    recommendation=context.get(
-                        "recommendation", "No owner recommendation supplied."
-                    ),
-                    decision=context.get("decision")
-                    or (
-                        "Pending owner decision"
-                        if context["decision_state"] == "pending"
-                        else f"Owner decision: {context['decision_state']}."
-                    ),
-                    basis=tuple(tuple(row) for row in context.get("basis", [])),
-                    next_action=context["next_action"],
-                    summary=tuple(tuple(row) for row in context.get("summary", [])),
+                technical = _technical_report(
+                    view, context, digest, links, snapshot, snapshot_digest
                 )
                 review = replace(
-                    technical,
-                    title=context["title"],
-                    review=authored,
-                    metrics=tuple(
-                        replace(m, evidence_source="evidence/" + m.evidence_source)
-                        for m in view.metrics
-                    ),
+                    technical, title=context["title"], review=_authored_review(context)
                 )
                 for name, item in (("technical-report", technical), ("review", review)):
                     (root / f"{name}.html").write_text(
