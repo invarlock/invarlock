@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,14 +17,9 @@ from invarlock.core.runtime_provider import (
     RuntimeExecutionSettings,
     RuntimeProvider,
     RuntimeProviderInputPreflight,
-    RuntimeSession,
     build_runtime_behavioral_schedule_from_material,
     evaluation_input_parts_sha256,
 )
-from invarlock.core.runtime_provider.behavioral_observation import (
-    runtime_scoring_records_sha256,
-)
-from invarlock.runtime_provider_evidence import encode_scoring_observation
 from invarlock.runtime_providers import llama_cpp as llama_cpp
 from invarlock.runtime_providers import llama_cpp_session as llama_cpp_session
 from invarlock.runtime_providers.llama_cpp import (
@@ -38,6 +33,10 @@ from tests.runtime._support_llama_cpp import (
     _BACKEND_VERSION,
     _IMAGE_DIGEST,
     _runtime_inputs,
+)
+from tests.runtime._support_scoring import (
+    assert_receipt_binds_records,
+    score_ordered_pair,
 )
 
 _REQUIRES_FD_EXECUTION = pytest.mark.skipif(
@@ -809,25 +808,12 @@ def test_llama_cpp_scores_in_order_and_emits_bound_receipt(tmp_path: Path) -> No
     )
     session = provider.open(spec, context)
 
-    with pytest.raises(RuntimeError, match="unavailable before scoring"):
-        session.runtime_receipt()
-    observation = session.score(_batch(_record("a", "alpha"), _record("b", "beta")))
-    receipt = session.runtime_receipt()
-
-    assert isinstance(session, RuntimeSession)
-    assert tuple(record.record_id for record in observation.records) == ("a", "b")
-    assert tuple(record.output_text for record in observation.records) == (
-        "OUT:alpha",
-        "OUT:beta",
-    )
+    observation, receipt = score_ordered_pair(session, _batch)
     for record in observation.records:
         assert (
             record.output_sha256
             == hashlib.sha256(record.output_text.encode("utf-8")).hexdigest()
         )
-    assert observation.aggregate_source_sha256 == runtime_scoring_records_sha256(
-        [asdict(record) for record in observation.records]
-    )
     assert receipt.backend.name == "llama.cpp"
     assert receipt.backend.version == _BACKEND_VERSION
     assert receipt.backend.binary_sha256 == spec.settings["backend_binary_sha256"]
@@ -837,10 +823,8 @@ def test_llama_cpp_scores_in_order_and_emits_bound_receipt(tmp_path: Path) -> No
     assert receipt.device == _authenticated_test_cpu()
     assert receipt.device.compute_capability is None
     assert receipt.device.driver_version is None
-    assert (
-        receipt.scoring_observation_sha256
-        == hashlib.sha256(encode_scoring_observation(observation)).hexdigest()
-    )
+    assert_receipt_binds_records(receipt, observation)
+
     session.close()
     session.close()
     with pytest.raises(RuntimeError, match="closed"):

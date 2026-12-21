@@ -6,7 +6,7 @@ import os
 import signal
 import threading
 import time
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -18,15 +18,10 @@ from invarlock.core.runtime_provider import (
     RuntimeBehavioralSchedule,
     RuntimeProvider,
     RuntimeProviderInputPreflight,
-    RuntimeSession,
     TensorRTLLMArtifactIdentity,
     build_runtime_behavioral_schedule_from_material,
     evaluation_input_parts_sha256,
 )
-from invarlock.core.runtime_provider.behavioral_observation import (
-    runtime_scoring_records_sha256,
-)
-from invarlock.runtime_provider_evidence import encode_scoring_observation
 from invarlock.runtime_providers import (
     _tensorrt_llm_execution as tensorrt_llm_execution,
 )
@@ -52,6 +47,10 @@ from tests.runtime._support import (
     _record,
     _runtime_inputs,
     _write_fake_runner,
+)
+from tests.runtime._support_scoring import (
+    assert_receipt_binds_records,
+    score_ordered_pair,
 )
 
 
@@ -594,24 +593,11 @@ def test_tensorrt_llm_scores_in_order_and_emits_bound_receipt(
     )
     session = provider.open(spec, context)
 
-    with pytest.raises(RuntimeError, match="unavailable before scoring"):
-        session.runtime_receipt()
-    observation = session.score(_batch(_record("a", "alpha"), _record("b", "beta")))
-    receipt = session.runtime_receipt()
-
-    assert isinstance(session, RuntimeSession)
-    assert tuple(record.record_id for record in observation.records) == ("a", "b")
-    assert tuple(record.output_text for record in observation.records) == (
-        "OUT:alpha",
-        "OUT:beta",
-    )
+    observation, receipt = score_ordered_pair(session, _batch)
     with pytest.raises(ValueError, match="configured batch_size"):
         session.score(
             _batch(*(_record(f"extra/{index}", "prompt") for index in range(5)))
         )
-    assert observation.aggregate_source_sha256 == runtime_scoring_records_sha256(
-        [asdict(record) for record in observation.records]
-    )
     assert receipt.backend.name == "TensorRT-LLM"
     assert receipt.backend.version == _BACKEND_VERSION
     assert receipt.backend.binary_sha256 == spec.settings["runner_binary_sha256"]
@@ -623,10 +609,8 @@ def test_tensorrt_llm_scores_in_order_and_emits_bound_receipt(
     assert receipt.device.compute_capability == "9.0"
     assert receipt.device.driver_version == "570.00"
     assert receipt.device.cuda_runtime_version == "12.8"
-    assert (
-        receipt.scoring_observation_sha256
-        == hashlib.sha256(encode_scoring_observation(observation)).hexdigest()
-    )
+    assert_receipt_binds_records(receipt, observation)
+
     session.close()
     session.close()
     with pytest.raises(RuntimeError, match="closed"):
