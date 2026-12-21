@@ -388,81 +388,105 @@ def test_record_likelihood_and_contextual_token_boundaries_fail_closed(
     assert not material[2].exists()
 
 
+def _tokenizations_by_index(material):
+    # Keep all 400 rows so a length check alone cannot reject the object.
+    handoff, capture, _, _, _ = material
+    path = capture / "baseline" / "tokenizations.json"
+    rows = json.loads(path.read_bytes())
+    by_index = {str(index): row for index, row in enumerate(rows)}
+    path.write_bytes(handoff.canonical_json_bytes(by_index))
+
+
+def _metadata_fault(name, **changes):
+    def mutate(material):
+        change(material, "raw-results", lambda raw: raw["metadata"].update(changes))
+
+    return pytest.param(mutate, "did not complete every planned call", id=name)
+
+
+def _timing_fault(name, **changes):
+    def mutate(material):
+        change(
+            material,
+            "raw-results",
+            lambda raw: raw["metadata"]["timings"].update(changes),
+        )
+
+    return pytest.param(mutate, "invalid capture timing facts", id=name)
+
+
+def _manifest_fault(name, match, mutate):
+    return pytest.param(
+        lambda material: change(material, "manifest", mutate), match, id=name
+    )
+
+
 @pytest.mark.parametrize(
-    "fault",
+    "mutate,match",
     [
-        "status",
-        "count-bool",
-        "calls",
-        "wall",
-        "start",
-        "finish",
-        "tokenizations-count",
-        "tokenizations-type",
-        "format",
-        "declarations",
-        "packages",
-        "package-version",
-        "sources-count",
-        "source-path",
-        "source-hash",
-        "source-size",
-        "runtime-drift",
+        _metadata_fault("status", status="incomplete"),
+        _metadata_fault("count-bool", case_count=True),
+        _metadata_fault("calls", harness_loglikelihood_call_count=399),
+        _timing_fault("wall", wall_seconds=-1),
+        _timing_fault("start", started_unix_ns=False),
+        _timing_fault("finish", finished_unix_ns=0),
+        pytest.param(
+            lambda material: change(material, "tokenizations", list.clear),
+            "missing or extra likelihood records",
+            id="tokenizations-count",
+        ),
+        pytest.param(
+            _tokenizations_by_index,
+            "missing or extra likelihood records",
+            id="tokenizations-type",
+        ),
+        _manifest_fault(
+            "format", "unsupported manifest", lambda m: m.update(format="other")
+        ),
+        _manifest_fault(
+            "declarations",
+            "manifest differs from protocol declarations",
+            lambda m: m.update(configuration_digest="sha256:" + "f" * 64),
+        ),
+        _manifest_fault(
+            "packages",
+            "runtime packages fields differ",
+            lambda m: m["packages"].update(extra="1"),
+        ),
+        _manifest_fault(
+            "package-version",
+            "invalid runtime package declarations",
+            lambda m: m["packages"].update(torch=""),
+        ),
+        _manifest_fault(
+            "sources-count",
+            "incomplete source inventory",
+            lambda m: m["source_implementations"].pop(),
+        ),
+        _manifest_fault(
+            "source-path",
+            "source inventory paths differ",
+            lambda m: m["source_implementations"][0].update(path="../other"),
+        ),
+        _manifest_fault(
+            "source-hash",
+            "expected a lowercase SHA-256 digest",
+            lambda m: m["source_implementations"][0].update(sha256="invalid"),
+        ),
+        _manifest_fault(
+            "source-size",
+            "invalid source byte count",
+            lambda m: m["source_implementations"][0].update(byte_size=True),
+        ),
+        _manifest_fault(
+            "runtime-drift",
+            "declared runtime versions",
+            lambda m: m["packages"].update(torch="other"),
+        ),
     ],
 )
-def test_manifest_completeness_and_timing_failures(material, fault):
-    match = None
-    if fault == "tokenizations-count":
-        change(material, "tokenizations", list.clear)
-    elif fault == "tokenizations-type":
-        handoff, capture, _, _, _ = material
-        path = capture / "baseline" / "tokenizations.json"
-        # Keep all 400 rows so a length check alone cannot reject the object.
-        rows = json.loads(path.read_bytes())
-        by_index = {str(index): row for index, row in enumerate(rows)}
-        path.write_bytes(handoff.canonical_json_bytes(by_index))
-        match = "missing or extra likelihood records"
-    elif fault in {"status", "count-bool", "calls", "wall", "start", "finish"}:
-
-        def modify(raw):
-            value = raw["metadata"]
-            if fault == "status":
-                value["status"] = "incomplete"
-            elif fault == "count-bool":
-                value["case_count"] = True
-            elif fault == "calls":
-                value["harness_loglikelihood_call_count"] = 399
-            elif fault == "wall":
-                value["timings"]["wall_seconds"] = -1
-            elif fault == "start":
-                value["timings"]["started_unix_ns"] = False
-            else:
-                value["timings"]["finished_unix_ns"] = 0
-
-        change(material, "raw-results", modify)
-    else:
-
-        def modify(value):
-            if fault == "format":
-                value["format"] = "other"
-            elif fault == "declarations":
-                value["configuration_digest"] = "sha256:" + "f" * 64
-            elif fault == "packages":
-                value["packages"]["extra"] = "1"
-            elif fault == "package-version":
-                value["packages"]["torch"] = ""
-            elif fault == "sources-count":
-                value["source_implementations"].pop()
-            elif fault == "source-path":
-                value["source_implementations"][0]["path"] = "../other"
-            elif fault == "source-hash":
-                value["source_implementations"][0]["sha256"] = "invalid"
-            elif fault == "source-size":
-                value["source_implementations"][0]["byte_size"] = True
-            else:
-                value["packages"]["torch"] = "other"
-
-        change(material, "manifest", modify)
+def test_manifest_completeness_and_timing_failures(material, mutate, match):
+    mutate(material)
     with pytest.raises(ValueError, match=match):
         project(material)
     assert not material[2].exists()
