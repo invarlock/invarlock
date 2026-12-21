@@ -189,21 +189,41 @@ def _bootstrap_sampler(differences: list[float]) -> Callable[[bytes], list[float
 
     if count < _NUMPY_BOOTSTRAP_MIN_PAIRS:
         return sample
+    # A missing package or incompatible compiled extension must not prevent replay.
+    unavailable = (
+        ImportError,
+        AttributeError,
+        OSError,
+        RuntimeError,
+        TypeError,
+        ValueError,
+    )
     try:
         import numpy as np
-    except ImportError:
+
+        values = np.asarray(differences, dtype=np.float64)
+        word_type = np.dtype(np.uint64).newbyteorder("<")
+        divisor = np.uint64(count)
+        # For powers of two every word is valid and the ceiling exceeds uint64.
+        cutoff = np.uint64(ceiling) if ceiling < 2**64 else None
+    except unavailable:
         return sample
 
-    values = np.asarray(differences, dtype=np.float64)
-    divisor = np.uint64(count)
+    enabled = True
 
     def array_sample(stream: bytes) -> list[float]:
-        words = np.frombuffer(stream, dtype="<u8")
-        # A power-of-two sample accepts every word. Its ceiling does not fit uint64.
-        if ceiling < 2**64 and int(words.max()) >= ceiling:
-            words = words[words < np.uint64(ceiling)]
-        accepted: list[float] = values[words % divisor].tolist()
-        return accepted
+        nonlocal enabled
+        if not enabled:
+            return sample(stream)
+        try:
+            words = np.frombuffer(stream, dtype=word_type)
+            if cutoff is not None and words.max() >= cutoff:
+                words = words[words < cutoff]
+            accepted: list[float] = values[words % divisor].tolist()
+            return accepted
+        except unavailable:
+            enabled = False
+            return sample(stream)
 
     return array_sample
 

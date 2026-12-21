@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import hashlib
 import math
 import struct
@@ -89,3 +90,48 @@ def test_large_scalar_draws_replay_each_sample_with_numpy(
     monkeypatch.setattr(comparison.math, "fsum", check_sample)
     result = comparison._interval([0.0] * count, scores, lambda: _SEED, False)
     assert calls == result["replicates"] == 4
+
+
+@pytest.mark.parametrize("failure", [ImportError, OSError, RuntimeError, ValueError])
+def test_numpy_import_is_optional_and_limited_to_large_varying_samples(
+    monkeypatch: pytest.MonkeyPatch, failure: type[Exception]
+) -> None:
+    original_import = builtins.__import__
+    attempts = 0
+
+    def blocked(name, *args, **kwargs):
+        nonlocal attempts
+        if name == "numpy":
+            attempts += 1
+            raise failure("unavailable array implementation")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", blocked)
+    monkeypatch.setattr(comparison, "_NUMPY_BOOTSTRAP_MIN_PAIRS", 3)
+    comparison._interval([0.0, 0.0], [0.1, 0.2], lambda: _SEED, False)
+    comparison._interval([0.0] * 3, [0.1] * 3, lambda: _SEED, False)
+    assert attempts == 0
+
+    sample = comparison._bootstrap_sampler([0.1, 0.2, 0.3])
+    assert sample(struct.pack("<QQQ", 1, 2**64 - 1, 256)) == [0.2, 0.2]
+    assert attempts == 1
+
+
+def test_incompatible_array_operation_replays_the_same_block(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    np = pytest.importorskip("numpy")
+    monkeypatch.setattr(comparison, "_NUMPY_BOOTSTRAP_MIN_PAIRS", 3)
+    sample = comparison._bootstrap_sampler([0.1, 0.2, 0.3])
+
+    calls = 0
+
+    def incompatible(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        raise TypeError("incompatible unsigned word type")
+
+    monkeypatch.setattr(np, "frombuffer", incompatible)
+    assert sample(struct.pack("<QQQ", 0, 2**64 - 1, 2)) == [0.1, 0.3]
+    assert sample(struct.pack("<QQQ", 2, 1, 0)) == [0.3, 0.2, 0.1]
+    assert calls == 1
