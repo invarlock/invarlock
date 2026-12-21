@@ -22,19 +22,16 @@ from invarlock.runtime_providers import _pinned_file
 from invarlock.runtime_providers import llama_cpp_session as session
 from tests._support_prompt import prompt_record as _record
 from tests._support_prompt import text_parts
+from tests.runtime._support_pinned_files import (
+    assert_hash_rejects_size_drift,
+    assert_pinned_file_cleanup,
+)
 
 
 def test_hash_descriptor_rejects_truncation_and_growth(tmp_path: Path) -> None:
-    candidate = tmp_path / "payload"
-    candidate.write_bytes(b"abc")
-    descriptor = os.open(candidate, os.O_RDONLY)
-    try:
-        with pytest.raises(session.LlamaCppExecutionError, match="changed"):
-            session._PinnedFile._hash_descriptor(descriptor, 4)  # noqa: SLF001
-        with pytest.raises(session.LlamaCppExecutionError, match="grew"):
-            session._PinnedFile._hash_descriptor(descriptor, 2)  # noqa: SLF001
-    finally:
-        os.close(descriptor)
+    assert_hash_rejects_size_drift(
+        tmp_path, session._PinnedFile, session.LlamaCppExecutionError
+    )
 
 
 def test_pinned_file_rejects_unsupported_invalid_and_closed_use(
@@ -658,43 +655,4 @@ def test_session_cleanup_releases_all_resources_after_close_failure(
 def test_pinned_file_cleanup_keeps_ownership_on_failures(
     tmp_path, monkeypatch, failure
 ):
-    source = tmp_path / "pinned"
-    source.write_bytes(b"pinned payload")
-    original_open, original_close = os.open, os.close
-    active = set()
-    failed = False
-    armed = failure == "parent_close"
-
-    def open_tracked(*args, **kwargs):
-        descriptor = original_open(*args, **kwargs)
-        active.add(descriptor)
-        return descriptor
-
-    def close_checked(descriptor):
-        nonlocal failed
-        original_close(descriptor)
-        active.discard(descriptor)
-        if not failed and armed and failure in {"parent_close", "leaf_close"}:
-            failed = True
-            raise OSError("close failed")
-
-    def interrupt_hash(*args):
-        raise KeyboardInterrupt("hash interrupted")
-
-    try:
-        with monkeypatch.context() as patch:
-            patch.setattr(os, "open", open_tracked)
-            patch.setattr(os, "close", close_checked)
-            if failure == "hash_interrupt":
-                patch.setattr(session._PinnedFile, "_hash_descriptor", interrupt_hash)
-            expected = KeyboardInterrupt if failure == "hash_interrupt" else OSError
-            with pytest.raises(expected):
-                pinned = session._PinnedFile.open(
-                    source, expected_sha256=None, require_executable=False
-                )
-                armed = True
-                pinned.close()
-        assert not active, f"leaked descriptors {active}"
-    finally:
-        for descriptor in active:
-            original_close(descriptor)
+    assert_pinned_file_cleanup(tmp_path, monkeypatch, session._PinnedFile, failure)

@@ -21,6 +21,10 @@ from invarlock.runtime_providers import _tensorrt_llm_inspection as inspection
 from invarlock.runtime_providers import tensorrt_llm_runner as runner
 from invarlock.runtime_providers import tensorrt_llm_session as session
 from tests._support_prompt import prompt_record as _runtime_record
+from tests.runtime._support_pinned_files import (
+    assert_hash_rejects_size_drift,
+    assert_pinned_file_cleanup,
+)
 
 
 def test_runtime_resource_budgets_match_static_inspection_for_qwen3_contract() -> None:
@@ -610,16 +614,9 @@ def test_execution_boundary_and_cleanup_reject_named_object_replacement(
 
 
 def test_hash_descriptor_rejects_truncation_and_growth(tmp_path: Path) -> None:
-    candidate = tmp_path / "payload"
-    candidate.write_bytes(b"abc")
-    descriptor = os.open(candidate, os.O_RDONLY)
-    try:
-        with pytest.raises(execution.TensorRTLLMExecutionError, match="changed"):
-            execution._PinnedFile._hash_descriptor(descriptor, 4)  # noqa: SLF001
-        with pytest.raises(execution.TensorRTLLMExecutionError, match="grew"):
-            execution._PinnedFile._hash_descriptor(descriptor, 2)  # noqa: SLF001
-    finally:
-        os.close(descriptor)
+    assert_hash_rejects_size_drift(
+        tmp_path, execution._PinnedFile, execution.TensorRTLLMExecutionError
+    )
 
 
 def test_pinned_file_rejects_unsupported_or_invalid_paths(
@@ -1074,43 +1071,4 @@ def test_inspection_rejects_engine_identity_drift(
 def test_pinned_file_cleanup_keeps_ownership_on_failures(
     tmp_path, monkeypatch, failure
 ):
-    source = tmp_path / "pinned"
-    source.write_bytes(b"pinned payload")
-    original_open, original_close = os.open, os.close
-    active = set()
-    failed = False
-    armed = failure == "parent_close"
-
-    def open_tracked(*args, **kwargs):
-        descriptor = original_open(*args, **kwargs)
-        active.add(descriptor)
-        return descriptor
-
-    def close_checked(descriptor):
-        nonlocal failed
-        original_close(descriptor)
-        active.discard(descriptor)
-        if not failed and armed and failure in {"parent_close", "leaf_close"}:
-            failed = True
-            raise OSError("close failed")
-
-    def interrupt_hash(*args):
-        raise KeyboardInterrupt("hash interrupted")
-
-    try:
-        with monkeypatch.context() as patch:
-            patch.setattr(os, "open", open_tracked)
-            patch.setattr(os, "close", close_checked)
-            if failure == "hash_interrupt":
-                patch.setattr(execution._PinnedFile, "_hash_descriptor", interrupt_hash)
-            expected = KeyboardInterrupt if failure == "hash_interrupt" else OSError
-            with pytest.raises(expected):
-                pinned = execution._PinnedFile.open(
-                    source, expected_sha256=None, require_executable=False
-                )
-                armed = True
-                pinned.close()
-        assert not active, f"leaked descriptors {active}"
-    finally:
-        for descriptor in active:
-            original_close(descriptor)
+    assert_pinned_file_cleanup(tmp_path, monkeypatch, execution._PinnedFile, failure)
