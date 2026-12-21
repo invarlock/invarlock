@@ -7,7 +7,7 @@ import hashlib
 
 import pytest
 
-from invarlock.judge_measurements import _plan_contract
+from invarlock.judge_measurements import _plan_contract, _trial_contract
 from invarlock.judge_measurements import contracts as c
 from invarlock.judge_measurements._contract_support import _bounded_canonical_payload
 from tests.judge_measurements.support import (
@@ -76,15 +76,11 @@ def test_measurement_count_limits_precede_serialization(monkeypatch, kind):
         value["trials"] = [{}] * 200001
     else:
         value["trials"][0]["attempts"] = [{}] * 4
-    original = c._bounded_canonical
-
-    def guard(value, maximum, label):
-        assert label == "judge measurement plan", (
-            "oversized measurements were serialized"
-        )
-        return original(value, maximum, label)
-
-    monkeypatch.setattr(c, "_bounded_canonical", guard)
+    monkeypatch.setattr(
+        _trial_contract,
+        "_bounded_canonical",
+        lambda *args: pytest.fail("oversized measurements were serialized"),
+    )
     with pytest.raises(c.JudgeMeasurementContractError, match="limit"):
         validate(value)
 
@@ -102,11 +98,11 @@ def test_retained_trial_integer_precheck_rejects_malformed_containers(change, me
     trial = _measurements()["trials"][0]
     change(trial)
     with pytest.raises(c.JudgeMeasurementContractError, match=message):
-        c._check_trial_integer_types(trial)
+        _trial_contract._check_trial_integer_types(trial)
 
 
 def check_attempts(trial, plan=None):
-    c._check_attempts(
+    _trial_contract._check_attempts(
         trial,
         plan=plan or _plan(),
         source_ids={"source-1"},

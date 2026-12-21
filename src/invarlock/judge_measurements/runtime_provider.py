@@ -44,13 +44,12 @@ from invarlock.runtime_security_helpers import (
 
 from ._plan_contract import _validate_frozen_answer_bindings
 from ._retained import RetainedTrials, parse_rating, planned_trial
+from ._trial_contract import _check_attempts, _validate_measurement_trial_shape
 from .contracts import (
     JUDGE_REQUEST_MAX_BYTES,
     MEASUREMENTS_MAX_BYTES,
     RUNTIME_PROVIDER_SOURCE_FORMAT,
-    _check_attempts,
     _runtime_provider_source_errors,
-    _validate_measurement_trial_shape,
     canonical_payload,
     measurement_plan_digest,
     render_judge_request,

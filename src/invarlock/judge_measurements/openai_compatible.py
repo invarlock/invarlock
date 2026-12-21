@@ -25,12 +25,11 @@ from invarlock.security import network_policy_allows, temporarily_allow_network
 from ._deadline import request_deadline
 from ._plan_contract import _validate_frozen_answer_bindings
 from ._retained import RetainedTrials, parse_rating, planned_trial
+from ._trial_contract import _check_attempts, _validate_measurement_trial_shape
 from .contracts import (
     JUDGE_REQUEST_MAX_BYTES,
     MEASUREMENTS_MAX_BYTES,
-    _check_attempts,
     _openai_compatible_source_errors,
-    _validate_measurement_trial_shape,
     canonical_payload,
     measurement_plan_digest,
     render_judge_request,

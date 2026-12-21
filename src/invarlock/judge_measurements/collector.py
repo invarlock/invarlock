@@ -27,12 +27,14 @@ from invarlock.judge_measurements._inspect_contract import (
     _validate_inspect_grader,
     _validate_inspect_plan_collection_identity,
 )
+from invarlock.judge_measurements._trial_contract import (
+    _check_attempts,
+    _check_trial_integer_types,
+)
 from invarlock.judge_measurements.contracts import (
     JUDGE_REQUEST_MAX_BYTES,
     MEASUREMENTS_MAX_BYTES,
     JudgeMeasurementContractError,
-    _check_attempts,
-    _check_trial_integer_types,
     canonical_payload,
     expected_trial_id,
     measurement_plan_digest,
