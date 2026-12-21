@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+import invarlock.runtime_providers._hf_transformers_loading as loading
 import invarlock.runtime_providers.hf_transformers as hf
 from invarlock.core.runtime_provider import (
     ModelRuntimeSpec,
@@ -52,7 +53,9 @@ def test_text_generation_loader_prefers_the_native_causal_mapping(
         AutoModelForImageTextToText=_auto_model(image_text_loader, _CausalConfig),
     )
 
-    assert hf._text_generation_model_loader(transformers, tmp_path) is causal_loader
+    assert (
+        loading._text_generation_model_loader(transformers, tmp_path) is causal_loader
+    )
 
 
 def test_text_generation_loader_accepts_a_text_capable_image_model_mapping(
@@ -71,14 +74,17 @@ def test_text_generation_loader_accepts_a_text_capable_image_model_mapping(
         AutoModelForImageTextToText=_auto_model(image_text_loader, _ImageTextConfig),
     )
 
-    assert hf._text_generation_model_loader(transformers, tmp_path) is image_text_loader
+    assert (
+        loading._text_generation_model_loader(transformers, tmp_path)
+        is image_text_loader
+    )
 
 
 def test_text_generation_loader_rejects_unavailable_or_unsupported_mappings(
     tmp_path: Path,
 ) -> None:
     with pytest.raises(RuntimeError, match="AutoConfig"):
-        hf._text_generation_model_loader(SimpleNamespace(), tmp_path)
+        loading._text_generation_model_loader(SimpleNamespace(), tmp_path)
 
     transformers = SimpleNamespace(
         AutoConfig=SimpleNamespace(
@@ -92,7 +98,7 @@ def test_text_generation_loader_rejects_unavailable_or_unsupported_mappings(
         ),
     )
     with pytest.raises(ValueError, match="text generation"):
-        hf._text_generation_model_loader(transformers, tmp_path)
+        loading._text_generation_model_loader(transformers, tmp_path)
 
 
 @pytest.mark.parametrize(
