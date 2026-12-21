@@ -4,10 +4,12 @@ import base64
 import hashlib
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from invarlock import evidence_pack_integrity as integrity
+from invarlock import evidence_reporting as reporting
 from invarlock.evidence_pack_contract import (
     EVIDENCE_PATHS,
     MAX_OBSERVATION_BYTES,
@@ -16,6 +18,42 @@ from invarlock.evidence_pack_contract import (
 )
 from invarlock.evidence_reporting import EvidenceReportError, render_evidence
 from tests.evidence_packs._support_reports import _evidence, _report
+
+
+def test_report_refuses_a_symlink_inside_the_snapshot_source(tmp_path: Path) -> None:
+    evidence, _ = _evidence(tmp_path)
+    (evidence / "link").symlink_to(evidence / "manifest.json")
+    destination = tmp_path / "report.html"
+
+    with pytest.raises(EvidenceReportError, match="must not contain symlinks"):
+        render_evidence(evidence, html_path=destination)
+    assert not destination.exists()
+
+
+@pytest.mark.parametrize("location", ["source", "materialized"])
+def test_report_checks_snapshot_stability_before_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, location: str
+) -> None:
+    evidence, _ = _evidence(tmp_path)
+    destination = tmp_path / "report.html"
+    read_signed = reporting.read_signed_report
+
+    def add_after_read(root: Path) -> tuple[dict[str, Any], str, list[dict[str, Any]]]:
+        signed = read_signed(root)
+        directory = evidence if location == "source" else root
+        if location == "materialized":
+            # Simulate a writer changing the read-only copy after validation.
+            directory.chmod(0o700)
+        (directory / "unexpected.json").write_bytes(b"{}")
+        return signed
+
+    monkeypatch.setattr(reporting, "read_signed_report", add_after_read)
+    reason = (
+        "snapshot changed" if location == "source" else "materialized inventory changed"
+    )
+    with pytest.raises(EvidenceReportError, match=reason):
+        render_evidence(evidence, html_path=destination)
+    assert not destination.exists()
 
 
 def test_render_markdown_from_complete_evidence_signed_pack(
