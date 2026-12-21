@@ -29,6 +29,14 @@ _REAL_DEVICE_FACTS = hf_transformers._observed_device_facts
 _REAL_STRICT_EXECUTION_BINDING = hf_transformers._require_strict_execution_binding
 
 
+def _restore_strict_execution_binding(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        hf_transformers,
+        "_require_strict_execution_binding",
+        _REAL_STRICT_EXECUTION_BINDING,
+    )
+
+
 def _strict_cpu_context(
     identity: str,
     *,

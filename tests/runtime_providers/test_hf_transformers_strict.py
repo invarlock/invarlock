@@ -27,13 +27,13 @@ from invarlock.runtime_providers.hf_transformers import (
 )
 from tests._support_prompt import text_parts
 from tests.runtime_providers._hf_transformers_helpers import (
-    _REAL_STRICT_EXECUTION_BINDING,
     _artifact_sha256,
     _authenticated_test_runtime,  # noqa: F401
     _batch,
     _BindingTokenizer,
     _local_spec,
     _observation,
+    _restore_strict_execution_binding,
     _save_safetensors,
     _spec,
     _strict_cpu_context,
@@ -207,11 +207,7 @@ def test_hf_strict_loader_requires_and_returns_complete_loading_info(
 def test_hf_strict_open_rejects_arbitrary_scorer_callback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        hf_transformers,
-        "_require_strict_execution_binding",
-        _REAL_STRICT_EXECUTION_BINDING,
-    )
+    _restore_strict_execution_binding(monkeypatch)
     spec = _spec()
 
     with pytest.raises(RuntimeError, match="provider-owned.*arbitrary scorer"):
@@ -226,11 +222,7 @@ def test_hf_strict_open_rejects_arbitrary_scorer_callback(
 def test_hf_strict_open_rejects_scorer_bound_to_different_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        hf_transformers,
-        "_require_strict_execution_binding",
-        _REAL_STRICT_EXECUTION_BINDING,
-    )
+    _restore_strict_execution_binding(monkeypatch)
     spec = _spec()
     provider_state = object()
     scorer = HFTransformersCausalScorer(
@@ -251,11 +243,7 @@ def test_hf_strict_open_rejects_scorer_bound_to_different_model(
 def test_hf_strict_open_rejects_remote_identity_without_local_materialization(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        hf_transformers,
-        "_require_strict_execution_binding",
-        _REAL_STRICT_EXECUTION_BINDING,
-    )
+    _restore_strict_execution_binding(monkeypatch)
     spec = _spec()
     model = object()
     scorer = HFTransformersCausalScorer(
@@ -340,11 +328,7 @@ def test_binding_rechecks_checkpoint_after_reading_live_tensors(
 def test_hf_strict_open_rejects_live_tokenizer_identity_mismatch(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(
-        hf_transformers,
-        "_require_strict_execution_binding",
-        _REAL_STRICT_EXECUTION_BINDING,
-    )
+    _restore_strict_execution_binding(monkeypatch)
     checkpoint = tmp_path / "authenticated-hf"
     checkpoint.mkdir()
     checkpoint.joinpath("model.safetensors").write_bytes(b"not-read-before-tokenizer")
@@ -373,11 +357,7 @@ def test_hf_strict_open_rejects_training_mode_submodule(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     torch = pytest.importorskip("torch")
-    monkeypatch.setattr(
-        hf_transformers,
-        "_require_strict_execution_binding",
-        _REAL_STRICT_EXECUTION_BINDING,
-    )
+    _restore_strict_execution_binding(monkeypatch)
     checkpoint = tmp_path / "authenticated-hf"
     checkpoint.mkdir()
     checkpoint.joinpath("model.safetensors").write_bytes(b"not-read-before-eval")
