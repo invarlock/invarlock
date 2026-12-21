@@ -732,6 +732,7 @@ def test_tensorrt_llm_modules_remain_torch_free() -> None:
         root.joinpath(name).read_text(encoding="utf-8")
         for name in (
             "tensorrt_llm.py",
+            "_network_routes.py",
             "_tensorrt_llm_execution.py",
             "_tensorrt_llm_generation.py",
             "_tensorrt_llm_inspection.py",

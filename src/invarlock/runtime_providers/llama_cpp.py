@@ -30,6 +30,7 @@ from invarlock.core.runtime_provider.request_bindings import (
 from invarlock.core.runtime_provider.request_bindings import (
     llama_cpp_execution_profile_errors,
 )
+from invarlock.runtime_providers._network_routes import require_loopback_routes
 from invarlock.runtime_providers._settings import (
     required_digest as _required_digest,
 )
@@ -203,42 +204,9 @@ def _require_isolated_network_namespace(
 ) -> None:
     """Fail closed unless every kernel route is bound to loopback."""
 
-    try:
-        ipv4_lines = ipv4_route_path.read_text(
-            encoding="ascii", errors="strict"
-        ).splitlines()
-        ipv6_lines = ipv6_route_path.read_text(
-            encoding="ascii", errors="strict"
-        ).splitlines()
-    except (OSError, UnicodeError) as exc:
-        raise ValueError("llama_cpp cannot verify the network namespace") from exc
-
-    if (
-        not ipv4_lines
-        or not ipv4_lines[0].split()
-        or ipv4_lines[0].split()[0] != "Iface"
-    ):
-        raise ValueError("llama_cpp cannot verify the IPv4 route table")
-    ipv4_interfaces: set[str] = set()
-    for line in ipv4_lines[1:]:
-        fields = line.split()
-        if not fields:
-            continue
-        if len(fields) < 11:
-            raise ValueError("llama_cpp cannot verify the IPv4 route table")
-        ipv4_interfaces.add(fields[0])
-
-    ipv6_interfaces: set[str] = set()
-    for line in ipv6_lines:
-        fields = line.split()
-        if not fields:
-            continue
-        if len(fields) != 10:
-            raise ValueError("llama_cpp cannot verify the IPv6 route table")
-        ipv6_interfaces.add(fields[-1])
-
-    if (ipv4_interfaces | ipv6_interfaces) - {"lo"}:
-        raise ValueError("llama_cpp requires a network-disabled container")
+    require_loopback_routes(
+        ipv4_route_path, ipv6_route_path, label="llama_cpp", error=ValueError
+    )
 
 
 def _require_strict_container_boundary(context: RuntimeExecutionContext) -> None:

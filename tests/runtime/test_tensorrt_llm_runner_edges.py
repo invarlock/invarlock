@@ -152,6 +152,7 @@ def test_batch_request_rejects_protocol_drift(
     [
         ("", "", "IPv4 route table"),
         ("Iface Destination\neth0 short\n", "", "IPv4 route table"),
+        ("Iface\neth0 0 0 0 0 0 0 0 0 0 0\n", "short", "IPv6 route table"),
         (
             "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n",
             "short ipv6\n",
@@ -180,6 +181,19 @@ def test_runner_rejects_unverifiable_or_routable_network_tables(
             ipv4_route_path=ipv4_path,
             ipv6_route_path=ipv6_path,
         )
+
+
+def test_runner_reads_both_tables_before_validating_routes(tmp_path: Path) -> None:
+    ipv4 = tmp_path / "route"
+    ipv4.write_text("invalid header", encoding="ascii")
+    with pytest.raises(
+        runner.TensorRTLLMRunnerError,
+        match="runner cannot verify the network namespace",
+    ) as failure:
+        runner._require_isolated_network_namespace(
+            ipv4_route_path=ipv4, ipv6_route_path=tmp_path / "missing"
+        )
+    assert isinstance(failure.value.__cause__, FileNotFoundError)
 
 
 def test_runtime_boundary_and_backend_version_fail_closed(
