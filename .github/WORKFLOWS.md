@@ -94,6 +94,30 @@ If a job caches Python dependencies, include every workflow lockfile it
 installs in `cache-dependency-path`. Update that list when adding an
 installation step or locked environment.
 
+## Interpreting conditional test results
+
+A skipped coverage case is not a successful check. Look for the matching
+result on the same revision, including the parameters and interpreter.
+Some checks are deliberately conditional on the host or the installed wheel.
+
+| Prerequisite missing from the coverage job | Where to check the result |
+| --- | --- |
+| Installed evaluator recipient | Both Python parity matrices check generated and supplied captures. |
+| Evaluator SDK or its native runner | The matching job in `evaluator-sdk.yml` exercises SDK capture and installed handoff. Check the selected SDK and test results because the workflow uses path filters. |
+| Accelerate installed from the hardened wheel | `verify-checks` runs the isolated `hardened_accelerate_checks.py` suite. Its default invocation excludes the optional Harness check. |
+| OPA and CUE | `policy-engine-interop` checks the fixture matrix and attempts to expand the recipient's supported contracts. |
+| Gitleaks | `supply-chain-pr.yml` checks the scanner and verifies that broader exclusions break the boundary probe. |
+| Docker or Podman | Both engine jobs require the authenticated tar build and the installed runtime journeys. |
+
+Three host-specific probes need separate evidence. Run the llama.cpp refusal
+test on a non-Linux host, and the MPS log-probability test on a Metal-capable
+Mac. For the optional CPU likelihood check, point
+`INVARLOCK_HARDENED_HARNESS_PYTHON` at an isolated interpreter with the
+hardened Accelerate and cache-free LM Evaluation Harness wheels and run
+`tests/scripts/test_hardened_accelerate_installed.py::test_installed_hardened_accelerate_harness`
+with pytest. A passing SDK capture or standard Accelerate suite does not
+establish this result.
+
 ## Feedback time
 
 Standard CI starts coverage and wheel smoke together. The installed parity
