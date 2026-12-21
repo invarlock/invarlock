@@ -874,7 +874,8 @@ def test_cleanup_finishes_when_cancelled_during_close(inputs, sdk, monkeypatch):
     asyncio.run(run())
 
 
-def test_real_sdk_constructs_a_strict_model_without_http(inputs, monkeypatch):
+@pytest.fixture
+def blocked_sdk_http(monkeypatch):
     required = os.environ.get("INVARLOCK_REQUIRE_INSPECT_SDK") == "1"
     for name, version in configured._SDK_VERSIONS.items():
         try:
@@ -889,6 +890,12 @@ def test_real_sdk_constructs_a_strict_model_without_http(inputs, monkeypatch):
 
     network = AsyncMock(side_effect=AssertionError("real HTTP is forbidden"))
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", network)
+    return network
+
+
+def test_real_sdk_constructs_a_strict_model_without_http(
+    inputs, monkeypatch, blocked_sdk_http
+):
     models = []
 
     async def collect(**kwargs):
@@ -903,7 +910,7 @@ def test_real_sdk_constructs_a_strict_model_without_http(inputs, monkeypatch):
     monkeypatch.setattr(configured, "collect", collect)
     asyncio.run(collect_configured(**inputs, environment={"OPENAI_API_KEY": KEY}))
     assert models[0].api.client.is_closed()
-    network.assert_not_called()
+    blocked_sdk_http.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -915,23 +922,8 @@ def test_real_sdk_constructs_a_strict_model_without_http(inputs, monkeypatch):
     ],
 )
 def test_real_non_openai_sdks_construct_without_http(
-    inputs, monkeypatch, provider, grader, credential
+    inputs, monkeypatch, blocked_sdk_http, provider, grader, credential
 ):
-    required = os.environ.get("INVARLOCK_REQUIRE_INSPECT_SDK") == "1"
-    for name, version in configured._SDK_VERSIONS.items():
-        try:
-            installed = importlib.metadata.version(name)
-        except importlib.metadata.PackageNotFoundError:
-            installed = None
-        if installed != version:
-            if required:
-                pytest.fail(f"required {name}=={version} is not installed")
-            pytest.skip("optional pinned collection SDK is not installed")
-
-    import httpx
-
-    network = AsyncMock(side_effect=AssertionError("real HTTP is forbidden"))
-    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", network)
     inputs["plan"]["judge"].update(
         provider=provider,
         requested_model=grader,
@@ -954,7 +946,7 @@ def test_real_non_openai_sdks_construct_without_http(
     client = getattr(models[0].api, "client", None)
     if client is not None:
         assert client.is_closed()
-    network.assert_not_called()
+    blocked_sdk_http.assert_not_called()
 
 
 def test_provider_without_async_cleanup_is_rejected():
