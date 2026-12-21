@@ -27,7 +27,7 @@
     
     
       
-        <title>Evaluation request - InvarLock Documentation</title>
+        <title>Write an evaluation request - InvarLock Documentation</title>
       
     
     
@@ -78,7 +78,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#evaluation-request" class="md-skip">
+        <a href="#write-an-evaluation-request" class="md-skip">
           Skip to content
         </a>
       
@@ -111,7 +111,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Evaluation request
+              Write an evaluation request
             
           </span>
         </div>
@@ -435,7 +435,7 @@
   <span class="md-ellipsis">
     
   
-    Getting started
+    Compare two local Hugging Face models
   
 
     
@@ -463,7 +463,7 @@
   <span class="md-ellipsis">
     
   
-    Captured results
+    Import and verify captured results
   
 
     
@@ -491,7 +491,7 @@
   <span class="md-ellipsis">
     
   
-    Hosted-service requalification
+    Requalify a hosted service
   
 
     
@@ -519,7 +519,7 @@
   <span class="md-ellipsis">
     
   
-    Client handoff
+    Prepare a client review package
   
 
     
@@ -547,7 +547,7 @@
   <span class="md-ellipsis">
     
   
-    ModelKit recipient handoff
+    Verify a ModelKit at the point of use
   
 
     
@@ -575,7 +575,7 @@
   <span class="md-ellipsis">
     
   
-    Change scenarios
+    Evaluate a model change
   
 
     
@@ -603,7 +603,7 @@
   <span class="md-ellipsis">
     
   
-    Key management
+    Manage signing keys
   
 
     
@@ -631,7 +631,7 @@
   <span class="md-ellipsis">
     
   
-    Runtime providers
+    Configure runtime providers
   
 
     
@@ -668,7 +668,7 @@
   <span class="md-ellipsis">
     
   
-    Evaluation request
+    Write an evaluation request
   
 
     
@@ -686,7 +686,7 @@
   <span class="md-ellipsis">
     
   
-    Evaluation request
+    Write an evaluation request
   
 
     
@@ -723,10 +723,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#request-anatomy" class="md-nav__link">
+  <a href="#request-fields" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Request anatomy
+        Request fields
       
     </span>
   </a>
@@ -734,22 +734,22 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#complete-run-request" class="md-nav__link">
+  <a href="#run-request-example" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Complete run request
+        Run request example
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Complete run request">
+    <nav class="md-nav" aria-label="Run request example">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#run-mode-dataset-object" class="md-nav__link">
+  <a href="#dataset-for-a-run" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Run-mode dataset object
+        Dataset for a run
       
     </span>
   </a>
@@ -762,15 +762,15 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#task-and-structured-input-contract" class="md-nav__link">
+  <a href="#task-and-structured-inputs" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Task and structured-input contract
+        Task and structured inputs
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Task and structured-input contract">
+    <nav class="md-nav" aria-label="Task and structured inputs">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -790,15 +790,15 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#supported-metrics" class="md-nav__link">
+  <a href="#built-in-metrics-and-derived-measurements" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Supported metrics
+        Built-in metrics and derived measurements
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Supported metrics">
+    <nav class="md-nav" aria-label="Built-in metrics and derived measurements">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -835,10 +835,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#derived-perplexity-interpretation" class="md-nav__link">
+  <a href="#derived-perplexity-ratio" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Derived perplexity interpretation
+        Derived perplexity ratio
       
     </span>
   </a>
@@ -851,10 +851,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#deterministic-scorer-extension" class="md-nav__link">
+  <a href="#configure-a-deterministic-scorer-extension" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Deterministic scorer extension
+        Configure a deterministic scorer extension
       
     </span>
   </a>
@@ -862,10 +862,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#authenticated-optional-observations" class="md-nav__link">
+  <a href="#attach-optional-observations" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Authenticated optional observations
+        Attach optional observations
       
     </span>
   </a>
@@ -873,10 +873,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#interval-and-sample-controlled-verdict" class="md-nav__link">
+  <a href="#check-the-interval-and-sample-requirements" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Interval and sample-controlled verdict
+        Check the interval and sample requirements
       
     </span>
   </a>
@@ -884,10 +884,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#oci-delegation-for-run-mode" class="md-nav__link">
+  <a href="#run-workers-in-oci-containers" class="md-nav__link">
     <span class="md-ellipsis">
       
-        OCI delegation for run mode
+        Run workers in OCI containers
       
     </span>
   </a>
@@ -906,10 +906,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#paths-validation-and-recovery" class="md-nav__link">
+  <a href="#validate-paths-and-recover-from-errors" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Paths, validation, and recovery
+        Validate paths and recover from errors
       
     </span>
   </a>
@@ -939,7 +939,7 @@
   <span class="md-ellipsis">
     
   
-    Schedule and policy
+    Set the schedule and policy
   
 
     
@@ -967,7 +967,7 @@
   <span class="md-ellipsis">
     
   
-    Evidence and verification
+    Verify evidence and receipts
   
 
     
@@ -995,7 +995,7 @@
   <span class="md-ellipsis">
     
   
-    Verification failure lab
+    Diagnose verification failures
   
 
     
@@ -1023,7 +1023,7 @@
   <span class="md-ellipsis">
     
   
-    Optional diagnostics
+    Run optional diagnostics
   
 
     
@@ -1051,7 +1051,7 @@
   <span class="md-ellipsis">
     
   
-    CI integration
+    Verify evidence in CI
   
 
     
@@ -1107,7 +1107,7 @@
   <span class="md-ellipsis">
     
   
-    Troubleshooting
+    Troubleshoot a comparison
   
 
     
@@ -1224,7 +1224,7 @@
   <span class="md-ellipsis">
     
   
-    Decision semantics
+    Decision rules and calculations
   
 
     
@@ -1280,7 +1280,7 @@
   <span class="md-ellipsis">
     
   
-    Reproducibility
+    Reproducibility and provenance
   
 
     
@@ -1336,7 +1336,7 @@
   <span class="md-ellipsis">
     
   
-    Glossary
+    Assurance glossary
   
 
     
@@ -1425,7 +1425,7 @@
   <span class="md-ellipsis">
     
   
-    CLI
+    Command-line interface
   
 
     
@@ -1481,7 +1481,7 @@
   <span class="md-ellipsis">
     
   
-    Contracts
+    Public contracts
   
 
     
@@ -1537,7 +1537,7 @@
   <span class="md-ellipsis">
     
   
-    Evaluation capacity
+    Captured evaluation limits
   
 
     
@@ -1565,7 +1565,7 @@
   <span class="md-ellipsis">
     
   
-    Compatibility covenant
+    Supported evidence formats
   
 
     
@@ -1621,7 +1621,7 @@
   <span class="md-ellipsis">
     
   
-    Policy-engine interoperability
+    Policy engine interoperability
   
 
     
@@ -1705,7 +1705,7 @@
   <span class="md-ellipsis">
     
   
-    Artifacts
+    Evidence artifacts
   
 
     
@@ -1733,7 +1733,7 @@
   <span class="md-ellipsis">
     
   
-    Reports
+    Reports and receipts
   
 
     
@@ -1761,7 +1761,7 @@
   <span class="md-ellipsis">
     
   
-    Judge measurements
+    Bounded judge measurements
   
 
     
@@ -1789,7 +1789,7 @@
   <span class="md-ellipsis">
     
   
-    Evidence sets
+    Combined evidence sets
   
 
     
@@ -1845,7 +1845,7 @@
   <span class="md-ellipsis">
     
   
-    Runtime-security API
+    Runtime security API
   
 
     
@@ -1873,7 +1873,7 @@
   <span class="md-ellipsis">
     
   
-    Environment
+    Environment variables
   
 
     
@@ -1901,7 +1901,7 @@
   <span class="md-ellipsis">
     
   
-    Lifecycle
+    Evaluation lifecycle and failures
   
 
     
@@ -1929,7 +1929,7 @@
   <span class="md-ellipsis">
     
   
-    Release verification
+    Release and distribution verification
   
 
     
@@ -1957,7 +1957,7 @@
   <span class="md-ellipsis">
     
   
-    Documentation development
+    Documentation formats and checks
   
 
     
@@ -2130,7 +2130,7 @@
   <span class="md-ellipsis">
     
   
-    Dependency-audit exceptions
+    Dependency audit exceptions
   
 
     
@@ -2189,10 +2189,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#request-anatomy" class="md-nav__link">
+  <a href="#request-fields" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Request anatomy
+        Request fields
       
     </span>
   </a>
@@ -2200,22 +2200,22 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#complete-run-request" class="md-nav__link">
+  <a href="#run-request-example" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Complete run request
+        Run request example
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Complete run request">
+    <nav class="md-nav" aria-label="Run request example">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#run-mode-dataset-object" class="md-nav__link">
+  <a href="#dataset-for-a-run" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Run-mode dataset object
+        Dataset for a run
       
     </span>
   </a>
@@ -2228,15 +2228,15 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#task-and-structured-input-contract" class="md-nav__link">
+  <a href="#task-and-structured-inputs" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Task and structured-input contract
+        Task and structured inputs
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Task and structured-input contract">
+    <nav class="md-nav" aria-label="Task and structured inputs">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -2256,15 +2256,15 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#supported-metrics" class="md-nav__link">
+  <a href="#built-in-metrics-and-derived-measurements" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Supported metrics
+        Built-in metrics and derived measurements
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Supported metrics">
+    <nav class="md-nav" aria-label="Built-in metrics and derived measurements">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -2301,10 +2301,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#derived-perplexity-interpretation" class="md-nav__link">
+  <a href="#derived-perplexity-ratio" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Derived perplexity interpretation
+        Derived perplexity ratio
       
     </span>
   </a>
@@ -2317,10 +2317,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#deterministic-scorer-extension" class="md-nav__link">
+  <a href="#configure-a-deterministic-scorer-extension" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Deterministic scorer extension
+        Configure a deterministic scorer extension
       
     </span>
   </a>
@@ -2328,10 +2328,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#authenticated-optional-observations" class="md-nav__link">
+  <a href="#attach-optional-observations" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Authenticated optional observations
+        Attach optional observations
       
     </span>
   </a>
@@ -2339,10 +2339,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#interval-and-sample-controlled-verdict" class="md-nav__link">
+  <a href="#check-the-interval-and-sample-requirements" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Interval and sample-controlled verdict
+        Check the interval and sample requirements
       
     </span>
   </a>
@@ -2350,10 +2350,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#oci-delegation-for-run-mode" class="md-nav__link">
+  <a href="#run-workers-in-oci-containers" class="md-nav__link">
     <span class="md-ellipsis">
       
-        OCI delegation for run mode
+        Run workers in OCI containers
       
     </span>
   </a>
@@ -2372,10 +2372,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#paths-validation-and-recovery" class="md-nav__link">
+  <a href="#validate-paths-and-recover-from-errors" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Paths, validation, and recovery
+        Validate paths and recover from errors
       
     </span>
   </a>
@@ -2402,23 +2402,22 @@
   
 
 
-<h1 id="evaluation-request">Evaluation request<a class="headerlink" href="#evaluation-request" title="Permanent link">&para;</a></h1>
+<h1 id="write-an-evaluation-request">Write an evaluation request<span id="evaluation-request"></span><a class="headerlink" href="#write-an-evaluation-request" title="Permanent link">&para;</a></h1>
+<blockquote>
+<p><strong>User guide</strong></p>
+<p><strong>Outcome:</strong> Write a native request to run both models or import complete
+provider results.</p>
+<p><strong>Audience:</strong> Evaluation operators and integration engineers.</p>
+<p><strong>Prerequisites:</strong> Pinned inputs, provider settings, a policy for one scorer
+and a new output path relative to the request. Supply a local JSONL source
+for a run or a canonical schedule for an import.</p>
+</blockquote>
 <p>Use a native request to compare one baseline with one subject. The
 <a href="https://github.com/invarlock/invarlock/blob/main/contracts/evaluation_request.schema.json">request schema</a>
 binds the artifacts, data, task, runtime settings, scorer, policy, optional
 observations and a new evidence destination.</p>
 <p>The host controls network access, the OCI engine, executables, secrets and
 approved runtime digests. A request cannot grant itself those permissions.</p>
-<blockquote>
-<p><strong>User guide</strong></p>
-<p><strong>Outcome:</strong> Author a closed run request for a real paired comparison, or a
-closed import request for complete provider material produced elsewhere.</p>
-<p><strong>Audience:</strong> Evaluation operators and integration engineers preparing a
-release-regression decision.</p>
-<p><strong>Prerequisites:</strong> Pinned model inputs, a local JSONL source for run mode or
-a canonical schedule for import mode, a reviewed single-scorer policy,
-provider settings, and a new request-relative evidence destination.</p>
-</blockquote>
 <p>Choose a request by the inputs you have. All three formats use
 <code>invarlock evaluate</code>.</p>
 <ul>
@@ -2436,7 +2435,7 @@ scores both sides in the Docker or Podman image you select.</p>
 OCI engine. Give a safe relative path to the canonical schedule JSON.
 Include ordered observations, identities and runtime bindings so InvarLock
 can reconstruct the paired records. An aggregate score alone is insufficient.</p>
-<h2 id="request-anatomy">Request anatomy<a class="headerlink" href="#request-anatomy" title="Permanent link">&para;</a></h2>
+<h2 id="request-fields">Request fields<span id="request-anatomy"></span><a class="headerlink" href="#request-fields" title="Permanent link">&para;</a></h2>
 <p>The root object has four required fields and one optional field:</p>
 <table>
 <thead>
@@ -2470,7 +2469,7 @@ can reconstruct the paired records. An aggregate score alone is insufficient.</p
 </table>
 <p>Unknown fields are rejected. A misspelling or unsupported setting is therefore
 a request error rather than an ignored option.</p>
-<h2 id="complete-run-request">Complete run request<a class="headerlink" href="#complete-run-request" title="Permanent link">&para;</a></h2>
+<h2 id="run-request-example">Run request example<span id="complete-run-request"></span><a class="headerlink" href="#run-request-example" title="Permanent link">&para;</a></h2>
 <p>Run mode requires request-relative artifact paths and a pinned local JSONL
 dataset object:</p>
 <div class="codehilite"><pre><span></span><code><span class="nt">format_version</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">invarlock/evaluation-request-v1</span>
@@ -2486,7 +2485,7 @@ dataset object:</p>
 <span class="w">        </span><span class="nt">batch_size</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span>
 <span class="w">        </span><span class="nt">checkpoint_tree_sha256</span><span class="p">:</span><span class="w"> </span><span class="s">&quot;1111111111111111111111111111111111111111111111111111111111111111&quot;</span>
 <span class="w">        </span><span class="nt">context_length</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2048</span>
-<span class="w">        </span><span class="nt">immutable_revision</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0123456789abcdef0123456789abcdef01234567</span>
+<span class="w">        </span><span class="nt">immutable_revision</span><span class="p">:</span><span class="w"> </span><span class="s">&quot;0123456789abcdef0123456789abcdef01234567&quot;</span>
 <span class="w">        </span><span class="nt">max_output_tokens</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">64</span>
 <span class="w">        </span><span class="nt">offline</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
 <span class="w">        </span><span class="nt">seed</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">7</span>
@@ -2528,10 +2527,10 @@ dataset object:</p>
 <span class="w">  </span><span class="nt">evidence</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">evidence/release-001</span>
 </code></pre></div>
 
-<p>The digest values are illustrative. HF provider-setting digests are bare
-lowercase 64-character values. Replace them with values derived from the exact
-artifacts and tokenizer contracts before evaluation.</p>
-<h3 id="run-mode-dataset-object">Run-mode dataset object<a class="headerlink" href="#run-mode-dataset-object" title="Permanent link">&para;</a></h3>
+<p>Replace the example digests with values derived from the exact files. HF
+provider settings accept 64 lowercase hexadecimal characters with or without
+<code>sha256:</code>. The dataset digest must omit the prefix.</p>
+<h3 id="dataset-for-a-run">Dataset for a run<span id="run-mode-dataset-object"></span><a class="headerlink" href="#dataset-for-a-run" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
 <tr>
@@ -2588,23 +2587,23 @@ artifacts and tokenizer contracts before evaluation.</p>
 </tr>
 <tr>
 <td><code>content_id_field</code></td>
-<td>No</td>
-<td>Top-level content identifier mapped to a content-addressed input part</td>
+<td>With any content field</td>
+<td>Name of the field holding the content ID</td>
 </tr>
 <tr>
 <td><code>content_sha256_field</code></td>
 <td>With any content field</td>
-<td>Bare lowercase SHA-256 of the content bytes</td>
+<td>Name of the field holding the bare lowercase SHA-256 of the content bytes</td>
 </tr>
 <tr>
 <td><code>content_byte_length_field</code></td>
 <td>With any content field</td>
-<td>Positive byte length of the content object</td>
+<td>Name of the field holding the positive byte length</td>
 </tr>
 <tr>
 <td><code>content_media_type_field</code></td>
 <td>With any content field</td>
-<td>Canonical media type for the content object</td>
+<td>Name of the field holding the canonical media type</td>
 </tr>
 <tr>
 <td><code>limit</code></td>
@@ -2613,28 +2612,32 @@ artifacts and tokenizer contracts before evaluation.</p>
 </tr>
 </tbody>
 </table>
-<p>The transaction verifies <code>sha256</code> before parsing. It reads one JSON object per
-line, preserves source order, selects the exact prefix when <code>limit</code> is present,
-and derives each <code>input_sha256</code>. Without <code>id_field</code>, record IDs are
+<p>InvarLock checks the size and digest of the entire source before parsing
+only the selected lines in order. The source and canonical schedule each
+have a 16 MiB limit. Select at most 10,000 records. With <code>limit: 400</code>, the
+file must contain at least 400 lines. Even edits after line 400 change the
+source digest. InvarLock derives <code>input_sha256</code> for each selected record.
+Without <code>id_field</code>, record IDs are
 <code>record/00000000</code>, <code>record/00000001</code>, and so on. The resulting canonical
 schedule identity binds the source digest, name, fixed config
 <code>evaluation-records-jsonl-v1</code>, split, order, and selected records. The normalized
 request separately preserves the exact source path, digest, field mapping, and
 limit; both objects are bound into the evidence.</p>
-<p>Blank lines, non-object rows, missing or non-text mapped fields, duplicate IDs,
-digest mismatch, and a requested limit larger than the file fail closed. Fields
+<p>In the selected lines, blank lines, non-object rows, missing fields,
+invalid field types and duplicate record IDs cause an error. Fields
 not named by the mapping may remain in the source, but they are not copied into
 the schedule.</p>
 <p><code>content_role</code> and all four content-field mappings are supplied together or
-omitted together. A text-only record becomes one <code>prompt</code> text part. A record
-with content mappings becomes one content part followed by one <code>prompt</code> text
-part. The content part carries the declared role, content ID, media type, byte
-length, and SHA-256. The schedule contains no host path or URI. The selected
-provider resolves content IDs inside its separately authorized content store
-and authenticates the bytes before use. <code>vision_text_generation</code> requires role
-<code>image</code>; another canonical future task may declare its own role through its
-provider contract.</p>
-<h2 id="task-and-structured-input-contract">Task and structured-input contract<a class="headerlink" href="#task-and-structured-input-contract" title="Permanent link">&para;</a></h2>
+omitted together. In run mode, verification checks every selected record
+against the same mapping. Each record must contain exactly one <code>prompt</code>
+text part, preceded by one content part with the declared role when content
+fields are mapped. The content part carries the declared role, content ID,
+media type, byte length, and SHA-256. The schedule contains no host path or
+URI. The selected provider resolves content IDs inside its separately
+authorized content store and authenticates the bytes before use.
+<code>vision_text_generation</code> requires role <code>image</code>. The text tasks reject
+content mappings.</p>
+<h2 id="task-and-structured-inputs">Task and structured inputs<span id="task-and-structured-input-contract"></span><a class="headerlink" href="#task-and-structured-inputs" title="Permanent link">&para;</a></h2>
 <p><code>comparison.task</code> is a canonical provider capability identifier. The request,
 canonical schedule, both provider capability declarations, both evaluation
 batches, and both receipts must agree on it. <code>text_causal</code> is the built-in
@@ -2664,14 +2667,14 @@ authority enters the portable schedule.</p>
 </ul>
 <p>For local HF snapshots, derive <code>checkpoint_tree_sha256</code> and
 <code>tokenizer_metadata_sha256</code> with the public helpers in
-<a href="../runtime-providers/#hugging-face-transformers">Runtime providers</a>. The
+<a href="../runtime-providers/#hugging-face-transformers">Configure runtime providers</a>. The
 provider verifies the declared tree and tokenizer contract against the loaded
 artifact before and after scoring where required.</p>
 <p>The baseline and subject may use different providers only when both declare the
 selected task and built-in or collection metric. A cross-runtime comparison records behavior under two
 authenticated runtime configurations; it does not assert that their generation
 semantics are identical beyond the bound inputs and settings.</p>
-<h2 id="supported-metrics">Supported metrics<a class="headerlink" href="#supported-metrics" title="Permanent link">&para;</a></h2>
+<h2 id="built-in-metrics-and-derived-measurements">Built-in metrics and derived measurements<span id="supported-metrics"></span><a class="headerlink" href="#built-in-metrics-and-derived-measurements" title="Permanent link">&para;</a></h2>
 <h3 id="exact_match"><code>exact_match</code><a class="headerlink" href="#exact_match" title="Permanent link">&para;</a></h3>
 <p>Each side receives score <code>1</code> when its authenticated <code>output_text</code> is exactly the
 scheduled <code>expected_output</code>, otherwise <code>0</code>. Equality does not trim whitespace,
@@ -2744,7 +2747,7 @@ shown for exact match and NLL. Follow the
 <a href="https://github.com/invarlock/invarlock/blob/main/examples/native-judge/README.md">native judge starter</a>
 through collection, independent verification, reporting and recovery, and use the
 <a href="../../reference/judge-measurements/">judge reference</a> for exact contracts.</p>
-<h3 id="derived-perplexity-interpretation">Derived perplexity interpretation<a class="headerlink" href="#derived-perplexity-interpretation" title="Permanent link">&para;</a></h3>
+<h3 id="derived-perplexity-ratio">Derived perplexity ratio<span id="derived-perplexity-interpretation"></span><a class="headerlink" href="#derived-perplexity-ratio" title="Permanent link">&para;</a></h3>
 <p>For a normalized-NLL report, InvarLock derives token-normalized NLL when both
 artifacts bind the same authenticated tokenizer and each pair has the same
 positive target-token count:</p>
@@ -2765,7 +2768,7 @@ provider-specific: both imported provider receipts must declare the selected
 task and collection metric. Judge and deterministic scorer extensions collect authenticated text outputs
 through the exact-match provider surface. Judge then performs separately bounded
 collection against those frozen outputs; deterministic extensions replay locally.</p>
-<h2 id="deterministic-scorer-extension">Deterministic scorer extension<a class="headerlink" href="#deterministic-scorer-extension" title="Permanent link">&para;</a></h2>
+<h2 id="configure-a-deterministic-scorer-extension">Configure a deterministic scorer extension<span id="deterministic-scorer-extension"></span><a class="headerlink" href="#configure-a-deterministic-scorer-extension" title="Permanent link">&para;</a></h2>
 <p><code>comparison</code> selects exactly one built-in <code>metric</code> or one complete
 <code>scorer_extension</code> binding. It cannot contain both. A binding has this closed
 shape:</p>
@@ -2793,8 +2796,9 @@ It returns one deterministic value from <code>0</code> through <code>1</code> pe
 computes both arithmetic means, the subject-minus-baseline percentage-point
 delta, the deterministic paired schedule-resampling interval, and the verdict.</p>
 <p>Strict evaluation and verification require an explicitly authorized scorer.
-The CLI discovers the exact installed entry point only when
-<code>--allow-installed-scorers</code> is supplied to each transaction. The Python API
+Authorize the installed entry point separately for evaluation and verification
+with <code>--allow-installed-scorers</code> or <code>INVARLOCK_ALLOW_INSTALLED_SCORERS=1</code>.
+The Python API
 accepts an explicit <code>ScorerExtensionRegistry</code> containing an installed or
 caller-injected scorer.
 The scorer ID, version, descriptor digest, configuration digest, task, input
@@ -2809,7 +2813,7 @@ or code execution, model-based semantic similarity, network services and externa
 external models, and LLM judges are excluded from the scorer-extension contract.
 Use the built-in <a href="#judge"><code>judge</code> scorer</a> for bounded rubric-based text grading
 with its separate collection and replay contract.</p>
-<h2 id="authenticated-optional-observations">Authenticated optional observations<a class="headerlink" href="#authenticated-optional-observations" title="Permanent link">&para;</a></h2>
+<h2 id="attach-optional-observations">Attach optional observations<span id="authenticated-optional-observations"></span><a class="headerlink" href="#attach-optional-observations" title="Permanent link">&para;</a></h2>
 <p>The optional root <code>observations</code> array attaches canonical JSON context to the
 same signed evidence transaction:</p>
 <div class="codehilite"><pre><span></span><code><span class="nt">observations</span><span class="p">:</span>
@@ -2840,14 +2844,11 @@ variance summaries from <code>invarlock[diagnostics]</code> use this path. The
 <a href="https://github.com/invarlock/invarlock/tree/main/examples/integrations/spdx-ai-observation">SPDX 3.0.1 AI observation example</a>
 shows how to retain an external document, its exact source digest, validation
 status, and an artifact cross-binding without granting it acceptance authority.</p>
-<h2 id="interval-and-sample-controlled-verdict">Interval and sample-controlled verdict<a class="headerlink" href="#interval-and-sample-controlled-verdict" title="Permanent link">&para;</a></h2>
+<h2 id="check-the-interval-and-sample-requirements">Check the interval and sample requirements<span id="interval-and-sample-controlled-verdict"></span><a class="headerlink" href="#check-the-interval-and-sample-requirements" title="Permanent link">&para;</a></h2>
 <p>New exact-match reports use <code>newcombe_hybrid_score_paired_v2</code>, scope
 <code>paired_binary_outcomes</code>, and interval mass <code>0.95</code>. The lower bound controls the
 exact-match policy. Paired regression and improvement counts plus the exact
-McNemar probability provide supporting context but do not override that bound.
-Strict verification continues to reconstruct
-<code>newcombe_hybrid_score_paired_v1</code> for a signed
-<code>invarlock/comparison-report-v1</code> pack.</p>
+McNemar probability provide supporting context but do not override that bound.</p>
 <p>Normalized-NLL reports use <code>paired_percentile_bootstrap_sha256_v1</code> with:</p>
 <ul>
 <li>scope <code>authenticated_schedule</code>;</li>
@@ -2874,7 +2875,7 @@ pending until execution.</p>
 resampling over the authenticated finite schedule. They are not population
 confidence intervals, proof of dataset representativeness, or general
 model-quality claims.</p>
-<h2 id="oci-delegation-for-run-mode">OCI delegation for run mode<a class="headerlink" href="#oci-delegation-for-run-mode" title="Permanent link">&para;</a></h2>
+<h2 id="run-workers-in-oci-containers">Run workers in OCI containers<span id="oci-delegation-for-run-mode"></span><a class="headerlink" href="#run-workers-in-oci-containers" title="Permanent link">&para;</a></h2>
 <p>For host-orchestrated <code>execution.mode: run</code>, the CLI launches workers in Docker
 or Podman. An explicit native local judge instead requires the
 <a href="../../reference/judge-measurements/#native-local-judge-collection">inline container path</a>:
@@ -2989,7 +2990,7 @@ observation, runtime-side report, runtime manifest, and runtime configuration.
 InvarLock re-derives paired records from the schedule and observations and
 requires canonical equality with <code>execution.records</code>. Do not mix sidecars from
 different executions; their digests and identities cross-bind.</p>
-<h2 id="paths-validation-and-recovery">Paths, validation, and recovery<a class="headerlink" href="#paths-validation-and-recovery" title="Permanent link">&para;</a></h2>
+<h2 id="validate-paths-and-recover-from-errors">Validate paths and recover from errors<span id="paths-validation-and-recovery"></span><a class="headerlink" href="#validate-paths-and-recover-from-errors" title="Permanent link">&para;</a></h2>
 <p>Request references are relative to the request file. Absolute paths, traversal,
 URLs in path fields, drive prefixes, backslashes, empty components, and symbolic
 link escapes are rejected. Public <code>model_id</code> and <code>locator</code> values are identities,
@@ -3008,9 +3009,9 @@ not filesystem references.</p>
 <p><code>output.evidence</code> is no-clobber and publication is atomic. If evaluation fails,
 fix the request, input, provider, OCI, or publication boundary and retry with a
 new destination. Never repair a distributed bundle in place.</p>
-<p>Continue with <a href="../schedule-and-policy/">Schedule and policy</a> for decision design,
-<a href="../evidence-and-verification/">Evidence and verification</a> for the resulting
-artifact lifecycle, and <a href="../troubleshooting/">Troubleshooting</a> for fail-closed
+<p>Continue with <a href="../schedule-and-policy/">Set the schedule and policy</a> for decision design,
+<a href="../evidence-and-verification/">Verify evidence and receipts</a> for the resulting
+artifact lifecycle, and <a href="../troubleshooting/">Troubleshoot a comparison</a> for fail-closed
 recovery.</p>
 
 

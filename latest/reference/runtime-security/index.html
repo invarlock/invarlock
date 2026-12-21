@@ -27,7 +27,7 @@
     
     
       
-        <title>Runtime-security API - InvarLock Documentation</title>
+        <title>Runtime security API - InvarLock Documentation</title>
       
     
     
@@ -111,7 +111,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Runtime-security API
+              Runtime security API
             
           </span>
         </div>
@@ -432,7 +432,7 @@
   <span class="md-ellipsis">
     
   
-    Getting started
+    Compare two local Hugging Face models
   
 
     
@@ -460,7 +460,7 @@
   <span class="md-ellipsis">
     
   
-    Captured results
+    Import and verify captured results
   
 
     
@@ -488,7 +488,7 @@
   <span class="md-ellipsis">
     
   
-    Hosted-service requalification
+    Requalify a hosted service
   
 
     
@@ -516,7 +516,7 @@
   <span class="md-ellipsis">
     
   
-    Client handoff
+    Prepare a client review package
   
 
     
@@ -544,7 +544,7 @@
   <span class="md-ellipsis">
     
   
-    ModelKit recipient handoff
+    Verify a ModelKit at the point of use
   
 
     
@@ -572,7 +572,7 @@
   <span class="md-ellipsis">
     
   
-    Change scenarios
+    Evaluate a model change
   
 
     
@@ -600,7 +600,7 @@
   <span class="md-ellipsis">
     
   
-    Key management
+    Manage signing keys
   
 
     
@@ -628,7 +628,7 @@
   <span class="md-ellipsis">
     
   
-    Runtime providers
+    Configure runtime providers
   
 
     
@@ -656,7 +656,7 @@
   <span class="md-ellipsis">
     
   
-    Evaluation request
+    Write an evaluation request
   
 
     
@@ -684,7 +684,7 @@
   <span class="md-ellipsis">
     
   
-    Schedule and policy
+    Set the schedule and policy
   
 
     
@@ -712,7 +712,7 @@
   <span class="md-ellipsis">
     
   
-    Evidence and verification
+    Verify evidence and receipts
   
 
     
@@ -740,7 +740,7 @@
   <span class="md-ellipsis">
     
   
-    Verification failure lab
+    Diagnose verification failures
   
 
     
@@ -768,7 +768,7 @@
   <span class="md-ellipsis">
     
   
-    Optional diagnostics
+    Run optional diagnostics
   
 
     
@@ -796,7 +796,7 @@
   <span class="md-ellipsis">
     
   
-    CI integration
+    Verify evidence in CI
   
 
     
@@ -852,7 +852,7 @@
   <span class="md-ellipsis">
     
   
-    Troubleshooting
+    Troubleshoot a comparison
   
 
     
@@ -969,7 +969,7 @@
   <span class="md-ellipsis">
     
   
-    Decision semantics
+    Decision rules and calculations
   
 
     
@@ -1025,7 +1025,7 @@
   <span class="md-ellipsis">
     
   
-    Reproducibility
+    Reproducibility and provenance
   
 
     
@@ -1081,7 +1081,7 @@
   <span class="md-ellipsis">
     
   
-    Glossary
+    Assurance glossary
   
 
     
@@ -1173,7 +1173,7 @@
   <span class="md-ellipsis">
     
   
-    CLI
+    Command-line interface
   
 
     
@@ -1229,7 +1229,7 @@
   <span class="md-ellipsis">
     
   
-    Contracts
+    Public contracts
   
 
     
@@ -1285,7 +1285,7 @@
   <span class="md-ellipsis">
     
   
-    Evaluation capacity
+    Captured evaluation limits
   
 
     
@@ -1313,7 +1313,7 @@
   <span class="md-ellipsis">
     
   
-    Compatibility covenant
+    Supported evidence formats
   
 
     
@@ -1369,7 +1369,7 @@
   <span class="md-ellipsis">
     
   
-    Policy-engine interoperability
+    Policy engine interoperability
   
 
     
@@ -1453,7 +1453,7 @@
   <span class="md-ellipsis">
     
   
-    Artifacts
+    Evidence artifacts
   
 
     
@@ -1481,7 +1481,7 @@
   <span class="md-ellipsis">
     
   
-    Reports
+    Reports and receipts
   
 
     
@@ -1509,7 +1509,7 @@
   <span class="md-ellipsis">
     
   
-    Judge measurements
+    Bounded judge measurements
   
 
     
@@ -1537,7 +1537,7 @@
   <span class="md-ellipsis">
     
   
-    Evidence sets
+    Combined evidence sets
   
 
     
@@ -1602,7 +1602,7 @@
   <span class="md-ellipsis">
     
   
-    Runtime-security API
+    Runtime security API
   
 
     
@@ -1620,7 +1620,7 @@
   <span class="md-ellipsis">
     
   
-    Runtime-security API
+    Runtime security API
   
 
     
@@ -1740,7 +1740,7 @@
   <span class="md-ellipsis">
     
   
-    Environment
+    Environment variables
   
 
     
@@ -1768,7 +1768,7 @@
   <span class="md-ellipsis">
     
   
-    Lifecycle
+    Evaluation lifecycle and failures
   
 
     
@@ -1796,7 +1796,7 @@
   <span class="md-ellipsis">
     
   
-    Release verification
+    Release and distribution verification
   
 
     
@@ -1824,7 +1824,7 @@
   <span class="md-ellipsis">
     
   
-    Documentation development
+    Documentation formats and checks
   
 
     
@@ -1997,7 +1997,7 @@
   <span class="md-ellipsis">
     
   
-    Dependency-audit exceptions
+    Dependency audit exceptions
   
 
     
@@ -2136,20 +2136,22 @@
   
 
 
-<h1 id="runtime-security-api">Runtime-security API<a class="headerlink" href="#runtime-security-api" title="Permanent link">&para;</a></h1>
-<p>The public runtime-security facades expose the small set of primitives used to
-observe strict execution context and to harden an embedding process. They are
-defense-in-depth tools; they do not turn a Python process or container into a
-trusted execution environment.</p>
+<h1 id="runtime-security-api">Runtime security API<a class="headerlink" href="#runtime-security-api" title="Permanent link">&para;</a></h1>
 <blockquote>
 <p><strong>Reference</strong></p>
-<p><strong>Surface:</strong> <code>invarlock.runtime_security</code> and <code>invarlock.security</code></p>
-<p><strong>Stability:</strong> Documented names are public; kernel, container, and socket behavior remains platform-dependent</p>
-<p><strong>Use this page when:</strong> Embedding the engine, constructing runtime manifests, or applying process-local network and temporary-file controls</p>
+<p><strong>Surface:</strong> <code>invarlock.runtime_security</code> and <code>invarlock.security</code>.</p>
+<p><strong>Stability:</strong> Documented names are public. Behavior depends on the host
+kernel, container and socket support.</p>
+<p><strong>Use this page when:</strong> Embedding the engine, recording the runtime or
+restricting network and temporary file access in a process.</p>
 </blockquote>
+<p>The public runtime security modules record execution context and help
+harden an embedding process. These controls cannot establish a trusted
+execution environment on their own.</p>
 <h2 id="runtime-observation-facade">Runtime observation facade<a class="headerlink" href="#runtime-observation-facade" title="Permanent link">&para;</a></h2>
-<p><code>invarlock.runtime_security</code> exports constants, immutable manifest value types,
-and pure observations over the current environment.</p>
+<p>Use <code>invarlock.runtime_security</code> to inspect environment settings and
+container markers. The Boolean switches recognize <code>1</code>, <code>true</code>, <code>yes</code> and
+<code>on</code> after trimming whitespace and ignoring case.</p>
 <table>
 <thead>
 <tr>
@@ -2230,9 +2232,9 @@ and pure observations over the current environment.</p>
 <td>Explicit intent plus kernel-visible container evidence</td>
 </tr>
 <tr>
-<td><code>resolve_runtime_image_digest()</code></td>
+<td><code>resolve_runtime_image_digest(environment=None)</code></td>
 <td>digest or <code>None</code></td>
-<td>Validated explicit or embedded digest</td>
+<td>Validate an explicit or embedded digest in the supplied mapping or current environment</td>
 </tr>
 <tr>
 <td><code>resolve_runtime_image()</code></td>
@@ -2260,19 +2262,19 @@ scoring observation, and provider receipt files that the manifest binds.</p>
     <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">&quot;strict execution requires a runtime digest&quot;</span><span class="p">)</span>
 </code></pre></div>
 
-<p>When no image input is present, <code>resolve_runtime_image()</code> returns the mutable
-development fallback <code>ghcr.io/invarlock/invarlock-runtime:latest</code>. That value is
-not acceptable for strict evidence. The strict transaction separately requires
-a canonical digest, a digest-bearing reference, and agreement between them.
-Callers must not interpret the fallback as a pinned runtime identity.</p>
+<p>With neither image variable set, <code>resolve_runtime_image()</code> returns
+<code>ghcr.io/invarlock/invarlock-runtime:latest</code>. This mutable development
+default alone cannot identify a strict run. If you supply a separate
+digest, the helper can append it to the image reference. For strict
+evaluation, supply an approved image and validate its digest independently.</p>
 <p><code>running_inside_container()</code> reads explicit intent only.
 <code>strict_container_boundary_present()</code> additionally checks <code>/.dockerenv</code>,
 <code>/run/.containerenv</code>, or bounded cgroup markers. Neither function proves which
 image ran, supplies host attestation, or validates the container engine.</p>
-<p>The host launcher resolves common and per-side image inputs before starting
-workers. Inside each worker, these two common variables identify only that
-side's selected image. The evidence-signing and verifier keys remain in the
-host process and are not part of the worker runtime-security environment.</p>
+<p>The host launcher resolves common and per-side image inputs before it
+starts the workers. Each worker receives its own <code>INVARLOCK_RUNTIME_IMAGE</code>
+and <code>INVARLOCK_RUNTIME_IMAGE_DIGEST</code>. The launcher keeps the evidence key
+outside the worker. The verifier uses a separate key during verification.</p>
 <h2 id="process-security-facade">Process-security facade<a class="headerlink" href="#process-security-facade" title="Permanent link">&para;</a></h2>
 <p><code>invarlock.security</code> exposes a socket guard and secure temporary-directory
 helpers.</p>
@@ -2294,7 +2296,7 @@ helpers.</p>
 </tr>
 <tr>
 <td><code>enforce_default_security()</code></td>
-<td>Reads <code>INVARLOCK_ALLOW_NETWORK</code>; default is deny</td>
+<td>Installs the guard unless <code>INVARLOCK_ALLOW_NETWORK</code> is enabled</td>
 </tr>
 <tr>
 <td><code>network_policy_allows()</code></td>
@@ -2306,11 +2308,11 @@ helpers.</p>
 </tr>
 <tr>
 <td><code>secure_tempdir(prefix, base_dir)</code></td>
-<td>Creates mode <code>0700</code> storage and removes it on exit</td>
+<td>Creates mode <code>0700</code> storage and attempts cleanup on exit</td>
 </tr>
 <tr>
 <td><code>is_secure_path(path)</code></td>
-<td>Checks that a path exists with exact mode <code>0700</code></td>
+<td>Checks only whether the mode of the resolved target is <code>0700</code></td>
 </tr>
 </tbody>
 </table>
@@ -2322,36 +2324,41 @@ helpers.</p>
     <span class="o">...</span>
 </code></pre></div>
 
-<p>The network guard replaces Python's socket constructors in the current
-process. It does not constrain subprocesses, native extensions that bypass
-Python sockets, another process in the same container, or the host. Apply
+<p>The guard wraps <code>socket.socket</code> and <code>socket.create_connection</code> in the
+current Python process. It cannot constrain subprocesses, native code
+that bypasses Python sockets, other processes in the container or the host. Apply
 container or infrastructure egress controls as the authoritative boundary.</p>
 <p><code>temporarily_allow_network()</code> is intended for tightly scoped embedding code.
 Do not use it around provider execution or evidence creation. Context-local
-permission does not authorize a strict evidence path; strict execution observes
-the environment switches independently and requires network disabled.</p>
+permission does not authorize network use in strict execution. The worker
+checks its environment switches independently and requires network access
+turned off.</p>
 <h2 id="failure-and-concurrency-behavior">Failure and concurrency behavior<a class="headerlink" href="#failure-and-concurrency-behavior" title="Permanent link">&para;</a></h2>
 <ul>
-<li>malformed image digests or disagreeing reference/digest inputs raise
-  <code>RuntimeError</code>;</li>
-<li>socket attempts rejected by the guard raise <code>RuntimeError</code>;</li>
-<li>nested temporary network scopes restore the previous context on exit;</li>
-<li>repeated guard installation and restoration are idempotent;</li>
-<li><code>secure_tempdir</code> attempts cleanup even when the body raises; and</li>
-<li>exact <code>0700</code> mode is a local filesystem check, not proof of storage
+<li>Malformed digests and conflicting image inputs raise <code>RuntimeError</code>.</li>
+<li>Socket operations blocked by the guard raise <code>RuntimeError</code>.</li>
+<li>Nested temporary network scopes restore the previous context on exit.</li>
+<li>Repeated installation or restoration of the same guard is idempotent.</li>
+<li><code>secure_tempdir</code> attempts cleanup even if the block raises. Check for
+  leftover files when retention matters.</li>
+<li>A mode check alone cannot establish directory ownership, storage
   encryption or host isolation.</li>
 </ul>
 <h2 id="container-user-and-resource-boundary">Container user and resource boundary<a class="headerlink" href="#container-user-and-resource-boundary" title="Permanent link">&para;</a></h2>
 <p>Repository runtime images inherit the base image's default user, which may be
-root. The automatic <code>invarlock evaluate</code> launcher overrides that default with
-numeric non-root <code>65532:65532</code>, applies four CPUs and 65536 MiB per worker, and
-accepts validated caller-owned overrides through the CLI or environment. It
-also supplies read-only input mounts, one isolated writable output mount, and
-only the selected device access. Submitted request data cannot choose or relax
-these controls.</p>
-<p>For a manual container invocation, apply equivalent controls explicitly:</p>
-<div class="codehilite"><pre><span></span><code>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--network<span class="w"> </span>none<span class="w"> </span>--read-only<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--user<span class="w"> </span><span class="m">10001</span>:10001<span class="w"> </span><span class="se">\</span>
+root. The host launcher defaults to non-root user and group <code>65532:65532</code>,
+four CPUs and 65,536 MiB per worker. The caller can set validated overrides
+through the CLI or environment. The launcher mounts inputs read-only,
+provides a writable output and a temporary filesystem, and sets a process
+limit of 1,024 per worker.</p>
+<p>CPU mode adds no GPU request. A CUDA selection without an index requests all GPUs. Use an indexed
+device to select one. The submitted request cannot relax these controls.</p>
+<p>For a manual invocation, adapt this example to the approved image, command,
+device and mount layout. Replace <code>IMAGE_BY_DIGEST</code> and the trailing ellipsis
+before running it.</p>
+<div class="codehilite"><pre><span></span><code>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--init<span class="w"> </span>--pull<span class="o">=</span>never<span class="w"> </span>--network<span class="w"> </span>none<span class="w"> </span>--read-only<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--cap-drop<span class="o">=</span>ALL<span class="w"> </span>--security-opt<span class="w"> </span>no-new-privileges<span class="w"> </span>--pids-limit<span class="w"> </span><span class="m">1024</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--user<span class="w"> </span><span class="m">65532</span>:65532<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--cpus<span class="w"> </span><span class="m">4</span><span class="w"> </span>--memory<span class="w"> </span>65536m<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--mount<span class="w"> </span><span class="nv">type</span><span class="o">=</span>bind,src<span class="o">=</span><span class="s2">&quot;</span><span class="nv">$PWD</span><span class="s2">/inputs&quot;</span>,dst<span class="o">=</span>/inputs,readonly<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--mount<span class="w"> </span><span class="nv">type</span><span class="o">=</span>bind,src<span class="o">=</span><span class="s2">&quot;</span><span class="nv">$PWD</span><span class="s2">/output&quot;</span>,dst<span class="o">=</span>/output<span class="w"> </span><span class="se">\</span>
@@ -2361,9 +2368,10 @@ these controls.</p>
 <p>Validate the selected image and mounted paths under that identity before the
 real transaction. The automatic launcher also derives a finite process
 deadline from the validated per-record timeout and schedule length, caps it at
-24 hours, and stops or kills the exact engine-issued container ID on expiry.
-TensorRT-LLM images also inherit NVIDIA's entrypoint and need the target GPU
-device; least privilege must preserve only those required capabilities.</p>
+24 hours, and attempts to stop or kill the worker by its engine-issued container ID
+on expiry.</p>
+<p>TensorRT-LLM images inherit NVIDIA's entrypoint and need the target GPU.
+Grant only the device access required for that workload.</p>
 <h2 id="related-documentation">Related documentation<a class="headerlink" href="#related-documentation" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../environment/">Environment variables</a> defines the operator inputs these

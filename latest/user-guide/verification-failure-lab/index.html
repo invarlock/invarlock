@@ -27,7 +27,7 @@
     
     
       
-        <title>Verification failure lab - InvarLock Documentation</title>
+        <title>Diagnose verification failures - InvarLock Documentation</title>
       
     
     
@@ -78,7 +78,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#verification-failure-lab" class="md-skip">
+        <a href="#diagnose-verification-failures" class="md-skip">
           Skip to content
         </a>
       
@@ -111,7 +111,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Verification failure lab
+              Diagnose verification failures
             
           </span>
         </div>
@@ -435,7 +435,7 @@
   <span class="md-ellipsis">
     
   
-    Getting started
+    Compare two local Hugging Face models
   
 
     
@@ -463,7 +463,7 @@
   <span class="md-ellipsis">
     
   
-    Captured results
+    Import and verify captured results
   
 
     
@@ -491,7 +491,7 @@
   <span class="md-ellipsis">
     
   
-    Hosted-service requalification
+    Requalify a hosted service
   
 
     
@@ -519,7 +519,7 @@
   <span class="md-ellipsis">
     
   
-    Client handoff
+    Prepare a client review package
   
 
     
@@ -547,7 +547,7 @@
   <span class="md-ellipsis">
     
   
-    ModelKit recipient handoff
+    Verify a ModelKit at the point of use
   
 
     
@@ -575,7 +575,7 @@
   <span class="md-ellipsis">
     
   
-    Change scenarios
+    Evaluate a model change
   
 
     
@@ -603,7 +603,7 @@
   <span class="md-ellipsis">
     
   
-    Key management
+    Manage signing keys
   
 
     
@@ -631,7 +631,7 @@
   <span class="md-ellipsis">
     
   
-    Runtime providers
+    Configure runtime providers
   
 
     
@@ -659,7 +659,7 @@
   <span class="md-ellipsis">
     
   
-    Evaluation request
+    Write an evaluation request
   
 
     
@@ -687,7 +687,7 @@
   <span class="md-ellipsis">
     
   
-    Schedule and policy
+    Set the schedule and policy
   
 
     
@@ -715,7 +715,7 @@
   <span class="md-ellipsis">
     
   
-    Evidence and verification
+    Verify evidence and receipts
   
 
     
@@ -752,7 +752,7 @@
   <span class="md-ellipsis">
     
   
-    Verification failure lab
+    Diagnose verification failures
   
 
     
@@ -770,7 +770,7 @@
   <span class="md-ellipsis">
     
   
-    Verification failure lab
+    Diagnose verification failures
   
 
     
@@ -796,10 +796,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#create-a-disposable-valid-transaction" class="md-nav__link">
+  <a href="#create-a-test-pack-with-disposable-keys" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Create a disposable valid transaction
+        Create a test pack with disposable keys
       
     </span>
   </a>
@@ -818,17 +818,29 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#authentic-policy-rejection" class="md-nav__link">
+  <a href="#reproduce-each-failure" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Authentic policy rejection
+        Reproduce each failure
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Reproduce each failure">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-verified-policy-rejection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A verified policy rejection
       
     </span>
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="#wrong-evidence-signer-anchor" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -838,8 +850,8 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="#changed-authenticated-bytes" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -849,8 +861,8 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="#extra-file-in-the-closed-bundle" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -860,8 +872,8 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="#wrong-runtime-anchor" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -871,8 +883,8 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="#unauthorized-receipt-signer" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -880,6 +892,11 @@
       
     </span>
   </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -917,7 +934,7 @@
   <span class="md-ellipsis">
     
   
-    Optional diagnostics
+    Run optional diagnostics
   
 
     
@@ -945,7 +962,7 @@
   <span class="md-ellipsis">
     
   
-    CI integration
+    Verify evidence in CI
   
 
     
@@ -1001,7 +1018,7 @@
   <span class="md-ellipsis">
     
   
-    Troubleshooting
+    Troubleshoot a comparison
   
 
     
@@ -1118,7 +1135,7 @@
   <span class="md-ellipsis">
     
   
-    Decision semantics
+    Decision rules and calculations
   
 
     
@@ -1174,7 +1191,7 @@
   <span class="md-ellipsis">
     
   
-    Reproducibility
+    Reproducibility and provenance
   
 
     
@@ -1230,7 +1247,7 @@
   <span class="md-ellipsis">
     
   
-    Glossary
+    Assurance glossary
   
 
     
@@ -1319,7 +1336,7 @@
   <span class="md-ellipsis">
     
   
-    CLI
+    Command-line interface
   
 
     
@@ -1375,7 +1392,7 @@
   <span class="md-ellipsis">
     
   
-    Contracts
+    Public contracts
   
 
     
@@ -1431,7 +1448,7 @@
   <span class="md-ellipsis">
     
   
-    Evaluation capacity
+    Captured evaluation limits
   
 
     
@@ -1459,7 +1476,7 @@
   <span class="md-ellipsis">
     
   
-    Compatibility covenant
+    Supported evidence formats
   
 
     
@@ -1515,7 +1532,7 @@
   <span class="md-ellipsis">
     
   
-    Policy-engine interoperability
+    Policy engine interoperability
   
 
     
@@ -1599,7 +1616,7 @@
   <span class="md-ellipsis">
     
   
-    Artifacts
+    Evidence artifacts
   
 
     
@@ -1627,7 +1644,7 @@
   <span class="md-ellipsis">
     
   
-    Reports
+    Reports and receipts
   
 
     
@@ -1655,7 +1672,7 @@
   <span class="md-ellipsis">
     
   
-    Judge measurements
+    Bounded judge measurements
   
 
     
@@ -1683,7 +1700,7 @@
   <span class="md-ellipsis">
     
   
-    Evidence sets
+    Combined evidence sets
   
 
     
@@ -1739,7 +1756,7 @@
   <span class="md-ellipsis">
     
   
-    Runtime-security API
+    Runtime security API
   
 
     
@@ -1767,7 +1784,7 @@
   <span class="md-ellipsis">
     
   
-    Environment
+    Environment variables
   
 
     
@@ -1795,7 +1812,7 @@
   <span class="md-ellipsis">
     
   
-    Lifecycle
+    Evaluation lifecycle and failures
   
 
     
@@ -1823,7 +1840,7 @@
   <span class="md-ellipsis">
     
   
-    Release verification
+    Release and distribution verification
   
 
     
@@ -1851,7 +1868,7 @@
   <span class="md-ellipsis">
     
   
-    Documentation development
+    Documentation formats and checks
   
 
     
@@ -2024,7 +2041,7 @@
   <span class="md-ellipsis">
     
   
-    Dependency-audit exceptions
+    Dependency audit exceptions
   
 
     
@@ -2072,10 +2089,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#create-a-disposable-valid-transaction" class="md-nav__link">
+  <a href="#create-a-test-pack-with-disposable-keys" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Create a disposable valid transaction
+        Create a test pack with disposable keys
       
     </span>
   </a>
@@ -2094,17 +2111,29 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#authentic-policy-rejection" class="md-nav__link">
+  <a href="#reproduce-each-failure" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Authentic policy rejection
+        Reproduce each failure
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Reproduce each failure">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-verified-policy-rejection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A verified policy rejection
       
     </span>
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="#wrong-evidence-signer-anchor" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2114,8 +2143,8 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="#changed-authenticated-bytes" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2125,8 +2154,8 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="#extra-file-in-the-closed-bundle" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2136,8 +2165,8 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="#wrong-runtime-anchor" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2147,8 +2176,8 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="#unauthorized-receipt-signer" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2156,6 +2185,11 @@
       
     </span>
   </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -2190,24 +2224,24 @@
   
 
 
-<h1 id="verification-failure-lab">Verification failure lab<a class="headerlink" href="#verification-failure-lab" title="Permanent link">&para;</a></h1>
-<p>A failed check can mean the model missed a threshold, the evidence failed
-an integrity check or the command could not run. The exit code <strong>and</strong> the
-JSON result tell you which happened.</p>
+<h1 id="diagnose-verification-failures">Diagnose verification failures<span id="verification-failure-lab"></span><a class="headerlink" href="#diagnose-verification-failures" title="Permanent link">&para;</a></h1>
 <blockquote>
 <p><strong>User guide</strong></p>
-<p><strong>Outcome:</strong> Distinguish a policy rejection from a signer or runtime mismatch,
-changed evidence, unexpected files and an unauthorized receipt signer.</p>
+<p><strong>Outcome:</strong> Reproduce a policy rejection, damaged evidence and trust
+mismatches. Use the exit code and JSON to tell them apart.</p>
 <p><strong>Audience:</strong> Reviewers and CI authors handling failed checks.</p>
-<p><strong>Prerequisites:</strong> A matching source checkout and installed core package,
-Bash, <code>mktemp</code> and a writable temporary directory. No model or network
-access is needed.</p>
+<p><strong>Prerequisites:</strong> A matching checkout and installed core package, Bash,
+<code>mktemp</code> and a writable temporary directory. The lab runs offline without a
+model.</p>
 </blockquote>
-<h2 id="create-a-disposable-valid-transaction">Create a disposable valid transaction<a class="headerlink" href="#create-a-disposable-valid-transaction" title="Permanent link">&para;</a></h2>
+<p>Start with a known passing pack. Then change one input at a time. A policy
+failure means the verifier completed replay. An input or integrity error
+means you have no verified policy result for that attempt.</p>
+<h2 id="create-a-test-pack-with-disposable-keys">Create a test pack with disposable keys<span id="create-a-disposable-valid-transaction"></span><a class="headerlink" href="#create-a-test-pack-with-disposable-keys" title="Permanent link">&para;</a></h2>
 <p>Start a fresh Bash session in the repository root. Run the Bash blocks in order
 in that session. Stop on any unexpected failure. The example uses disposable
-keys and a native evidence pack. In production, obtain the expected identities
-and policy <a href="../evidence-and-verification/#independent-verification-inputs">independently</a>.</p>
+keys and a native pack built from recorded results. It never runs a model.
+In production, obtain the expected identities and policy <a href="../evidence-and-verification/#prepare-independent-verification-inputs">independently</a>.</p>
 <div class="codehilite"><pre><span></span><code><span class="nb">set</span><span class="w"> </span>-eu
 <span class="nv">WORK_DIR</span><span class="o">=</span><span class="s2">&quot;</span><span class="k">$(</span>mktemp<span class="w"> </span>-d<span class="k">)</span><span class="s2">&quot;</span>
 cp<span class="w"> </span>-R<span class="w"> </span>examples/<span class="o">{</span>inputs,import,policy,trusted-inputs<span class="o">}</span><span class="w"> </span><span class="s2">&quot;</span><span class="nv">$WORK_DIR</span><span class="s2">/&quot;</span>
@@ -2240,9 +2274,10 @@ invarlock<span class="w"> </span>verify<span class="w"> </span>artifacts/evidenc
 <span class="w">  </span>--receipt<span class="w"> </span>accepted.receipt.json<span class="w"> </span>--json
 </code></pre></div>
 
-<p>Confirm exit <code>0</code>, <code>ok: true</code> and a new <code>accepted.receipt.json</code> outside the
-evidence. Keep the control pack unchanged. Use a fresh workspace to repeat
-the lab.</p>
+<p>Confirm that verification exits <code>0</code> with <code>ok: true</code>, <code>integrity_ok: true</code>,
+<code>authenticity: pinned</code> and <code>policy_verdict: pass</code>. Check for a new
+<code>accepted.receipt.json</code> outside the evidence directory. Keep this control
+pack unchanged. Use a fresh workspace to repeat the lab.</p>
 <h2 id="check-the-reason-for-rejection">Check the reason for rejection<a class="headerlink" href="#check-the-reason-for-rejection" title="Permanent link">&para;</a></h2>
 <p>Define this helper once. It prints the command's JSON and checks both the
 <a href="../../reference/cli/#exit-and-write-behavior">exit code</a> and the reason.
@@ -2277,7 +2312,8 @@ require successful verification and <a href="../evidence-and-verification/#read-
 <span class="o">}</span>
 </code></pre></div>
 
-<h2 id="authentic-policy-rejection">Authentic policy rejection<a class="headerlink" href="#authentic-policy-rejection" title="Permanent link">&para;</a></h2>
+<h2 id="reproduce-each-failure">Reproduce each failure<a class="headerlink" href="#reproduce-each-failure" title="Permanent link">&para;</a></h2>
+<h3 id="a-verified-policy-rejection">A verified policy rejection<span id="authentic-policy-rejection"></span><a class="headerlink" href="#a-verified-policy-rejection" title="Permanent link">&para;</a></h3>
 <p>The candidate misses one of 50 cases. Its accuracy drops from 100% to 98%.
 The paired interval's lower bound is about −10.4954 percentage points, below
 the allowed −10. The minimum count and interval width checks both pass.</p>
@@ -2289,10 +2325,10 @@ expect_rejection<span class="w"> </span><span class="m">7</span><span class="w">
 <span class="w">  </span>--receipt<span class="w"> </span>policy-rejected.receipt.json
 </code></pre></div>
 
-<p>Evaluation exits <code>0</code> because it published the evidence. Verification exits
-<code>7</code> with <code>integrity_ok: true</code> and <code>policy_verdict: fail</code>. The verifier signs
-a rejection in <code>policy-rejected.receipt.json</code>.</p>
-<h2 id="wrong-evidence-signer-anchor">Wrong evidence signer anchor<a class="headerlink" href="#wrong-evidence-signer-anchor" title="Permanent link">&para;</a></h2>
+<p>Evaluation publishes the evidence and exits <code>0</code>. Verification exits <code>7</code>.
+Check both <code>integrity_ok: true</code> and <code>policy_verdict: fail</code>. The signed
+receipt in <code>policy-rejected.receipt.json</code> records the rejection.</p>
+<h3 id="wrong-evidence-signer-anchor">Wrong evidence signer anchor<a class="headerlink" href="#wrong-evidence-signer-anchor" title="Permanent link">&para;</a></h3>
 <div class="codehilite"><pre><span></span><code><span class="nv">WRONG_SIGNER</span><span class="o">=</span><span class="s1">&#39;sha256:0000000000000000000000000000000000000000000000000000000000000000&#39;</span>
 expect_rejection<span class="w"> </span><span class="m">6</span><span class="w"> </span><span class="s2">&quot;signer mismatch&quot;</span><span class="w"> </span>invarlock<span class="w"> </span>verify<span class="w"> </span>artifacts/evidence<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span><span class="s2">&quot;</span><span class="si">${</span><span class="nv">shared_args</span><span class="p">[@]</span><span class="si">}</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
@@ -2304,7 +2340,7 @@ expect_rejection<span class="w"> </span><span class="m">6</span><span class="w">
 <p>The signer differs from the required fingerprint. Verification exits <code>6</code>
 with <code>authenticity: mismatch</code>, <code>integrity_ok: false</code> and no policy verdict.
 The signed receipt records rejection.</p>
-<h2 id="changed-authenticated-bytes">Changed authenticated bytes<a class="headerlink" href="#changed-authenticated-bytes" title="Permanent link">&para;</a></h2>
+<h3 id="changed-authenticated-bytes">Changed authenticated bytes<a class="headerlink" href="#changed-authenticated-bytes" title="Permanent link">&para;</a></h3>
 <div class="codehilite"><pre><span></span><code>cp<span class="w"> </span>-R<span class="w"> </span>artifacts/evidence<span class="w"> </span>tampered-evidence
 chmod<span class="w"> </span>u+w<span class="w"> </span>tampered-evidence/reports/evaluation.report.json
 <span class="nb">printf</span><span class="w"> </span><span class="s1">&#39;\n&#39;</span><span class="w"> </span>&gt;&gt;<span class="w"> </span>tampered-evidence/reports/evaluation.report.json
@@ -2313,7 +2349,7 @@ expect_rejection<span class="w"> </span><span class="m">2</span><span class="w">
 
 <p>Reporting stops before rendering. The changed report no longer matches
 its recorded digest. Leave the manifest and checksums intact.</p>
-<h2 id="extra-file-in-the-closed-bundle">Extra file in the closed bundle<a class="headerlink" href="#extra-file-in-the-closed-bundle" title="Permanent link">&para;</a></h2>
+<h3 id="extra-file-in-the-closed-bundle">Extra file in the closed bundle<a class="headerlink" href="#extra-file-in-the-closed-bundle" title="Permanent link">&para;</a></h3>
 <div class="codehilite"><pre><span></span><code>cp<span class="w"> </span>-R<span class="w"> </span>artifacts/evidence<span class="w"> </span>extra-file-evidence
 chmod<span class="w"> </span>u+w<span class="w"> </span>extra-file-evidence
 touch<span class="w"> </span>extra-file-evidence/unexpected.txt
@@ -2322,7 +2358,7 @@ expect_rejection<span class="w"> </span><span class="m">2</span><span class="w">
 
 <p>Reporting also exits <code>2</code> here, but the error identifies a file outside the
 signed inventory. Keep receipts and HTML outside the evidence directory.</p>
-<h2 id="wrong-runtime-anchor">Wrong runtime anchor<a class="headerlink" href="#wrong-runtime-anchor" title="Permanent link">&para;</a></h2>
+<h3 id="wrong-runtime-anchor">Wrong runtime anchor<a class="headerlink" href="#wrong-runtime-anchor" title="Permanent link">&para;</a></h3>
 <div class="codehilite"><pre><span></span><code><span class="nv">WRONG_RUNTIME</span><span class="o">=</span><span class="s1">&#39;sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff&#39;</span>
 expect_rejection<span class="w"> </span><span class="m">6</span><span class="w"> </span><span class="s2">&quot;baseline runtime identity does not match caller runtime anchor&quot;</span><span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>invarlock<span class="w"> </span>verify<span class="w"> </span>artifacts/evidence<span class="w"> </span><span class="s2">&quot;</span><span class="si">${</span><span class="nv">shared_args</span><span class="p">[@]</span><span class="si">}</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
@@ -2337,11 +2373,11 @@ exits <code>6</code> with <code>integrity_ok: false</code>, <code>assurance_stat
 <code>policy_verdict: null</code>. The receipt records rejection. Check the independent
 runtime identity before retrying. Never copy the pack's digest into the
 reviewer's configuration to make the check pass.</p>
-<h2 id="unauthorized-receipt-signer">Unauthorized receipt signer<a class="headerlink" href="#unauthorized-receipt-signer" title="Permanent link">&para;</a></h2>
-<p>The accepted receipt embeds a verifier public key, but that key does not
-self-authorize. Verify the receipt through the Python facade with a deliberately
-wrong expected verifier fingerprint. Run this Python block in the same
-working directory.</p>
+<h3 id="unauthorized-receipt-signer">Unauthorized receipt signer<a class="headerlink" href="#unauthorized-receipt-signer" title="Permanent link">&para;</a></h3>
+<p>The accepted receipt includes the verifier's public key. Check it against
+a deliberately incorrect expected fingerprint. Start Python in the same
+working directory and run the block below. It completes silently only if
+the reader detects the expected mismatch.</p>
 <div class="codehilite"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 
@@ -2378,55 +2414,57 @@ verifier fingerprint from a separate trust registry before relying on a receipt.
 <table>
 <thead>
 <tr>
-<th>Failure</th>
-<th>Evidence signature may still be valid?</th>
-<th>Integrity may still be valid?</th>
-<th>Acceptance</th>
+<th>Input</th>
+<th>Check</th>
+<th>Expected result</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Exact-match regression</td>
-<td>Yes</td>
-<td>Yes</td>
-<td>Reject under the independently replayed policy</td>
+<td>Control</td>
+<td><code>verify</code> exits <code>0</code></td>
+<td>Integrity verified and policy passed</td>
 </tr>
 <tr>
-<td>Wrong evidence signer anchor</td>
-<td>Yes, for the embedded key</td>
-<td>No under the verifier's required signer anchor</td>
-<td>Reject</td>
+<td>Exact-match regression</td>
+<td><code>verify</code> exits <code>7</code></td>
+<td>Integrity verified and policy failed</td>
+</tr>
+<tr>
+<td>Wrong signer</td>
+<td><code>verify</code> exits <code>6</code></td>
+<td>Signer mismatch, integrity false, verdict null</td>
+</tr>
+<tr>
+<td>Wrong runtime</td>
+<td><code>verify</code> exits <code>6</code></td>
+<td>Signer pinned, integrity false, verdict null</td>
 </tr>
 <tr>
 <td>Changed report bytes</td>
-<td>Yes, for the original manifest</td>
-<td>No, the report digest differs</td>
-<td>Reject</td>
+<td><code>report</code> exits <code>2</code></td>
+<td>Checksum mismatch and no report output</td>
 </tr>
 <tr>
 <td>Extra file</td>
-<td>Original signed files may be unchanged</td>
-<td>No closed inventory</td>
-<td>Reject</td>
+<td><code>report</code> exits <code>2</code></td>
+<td>File outside the signed inventory and no report output</td>
 </tr>
 <tr>
-<td>Wrong runtime anchor</td>
-<td>Yes, signer still pinned</td>
-<td>No, the expected runtime differs</td>
-<td>Reject</td>
-</tr>
-<tr>
-<td>Wrong verifier authorization</td>
-<td>Receipt signature may be valid</td>
-<td>Pack may be valid</td>
-<td>Reject</td>
+<td>Wrong receipt key</td>
+<td>Python reader returns <code>ok=False</code></td>
+<td>Verifier fingerprint mismatch</td>
 </tr>
 </tbody>
 </table>
+<p>The two <code>report</code> checks exercise the renderer's input checks. They do not
+replay policy. The two <code>verify</code> checks that exit <code>6</code> show why a matching
+signer alone cannot establish integrity. Each signed rejection records a
+failed check and cannot authorize acceptance.</p>
 <p>Delete the disposable <code>WORK_DIR</code> after review. Never run tamper exercises on a
 published pack or overwrite a signed receipt that has been distributed.</p>
-<p>Continue with <a href="../evidence-and-verification/">Evidence and verification</a> for the
-full trust model and <a href="../troubleshooting/">Troubleshooting</a> for production
+<p>Continue with <a href="../evidence-and-verification/">Verify evidence and receipts</a> for the
+full trust model and <a href="../troubleshooting/">Troubleshoot a comparison</a> for production
 recovery.</p>
 
 

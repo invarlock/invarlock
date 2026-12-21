@@ -1,3 +1,5 @@
+// Each page loads its own document. Let MathJax typeset it once at startup.
+// Running a second pass also processes the generated assistive MathML.
 window.MathJax = {
   tex: {
     inlineMath: [["\\(", "\\)"]],
@@ -10,17 +12,3 @@ window.MathJax = {
     processHtmlClass: "arithmatex",
   },
 };
-
-(function () {
-  function typesetMath() {
-    if (window.MathJax && typeof window.MathJax.typesetPromise === "function") {
-      window.MathJax.typesetPromise();
-    }
-  }
-
-  if (window.document$ && typeof window.document$.subscribe === "function") {
-    window.document$.subscribe(typesetMath);
-  } else {
-    window.addEventListener("load", typesetMath);
-  }
-})();

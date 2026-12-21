@@ -27,7 +27,7 @@
     
     
       
-        <title>Evidence sets - InvarLock Documentation</title>
+        <title>Combined evidence sets - InvarLock Documentation</title>
       
     
     
@@ -78,7 +78,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#deterministic-and-judge-evidence-sets" class="md-skip">
+        <a href="#combined-evidence-sets" class="md-skip">
           Skip to content
         </a>
       
@@ -111,7 +111,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Evidence sets
+              Combined evidence sets
             
           </span>
         </div>
@@ -432,7 +432,7 @@
   <span class="md-ellipsis">
     
   
-    Getting started
+    Compare two local Hugging Face models
   
 
     
@@ -460,7 +460,7 @@
   <span class="md-ellipsis">
     
   
-    Captured results
+    Import and verify captured results
   
 
     
@@ -488,7 +488,7 @@
   <span class="md-ellipsis">
     
   
-    Hosted-service requalification
+    Requalify a hosted service
   
 
     
@@ -516,7 +516,7 @@
   <span class="md-ellipsis">
     
   
-    Client handoff
+    Prepare a client review package
   
 
     
@@ -544,7 +544,7 @@
   <span class="md-ellipsis">
     
   
-    ModelKit recipient handoff
+    Verify a ModelKit at the point of use
   
 
     
@@ -572,7 +572,7 @@
   <span class="md-ellipsis">
     
   
-    Change scenarios
+    Evaluate a model change
   
 
     
@@ -600,7 +600,7 @@
   <span class="md-ellipsis">
     
   
-    Key management
+    Manage signing keys
   
 
     
@@ -628,7 +628,7 @@
   <span class="md-ellipsis">
     
   
-    Runtime providers
+    Configure runtime providers
   
 
     
@@ -656,7 +656,7 @@
   <span class="md-ellipsis">
     
   
-    Evaluation request
+    Write an evaluation request
   
 
     
@@ -684,7 +684,7 @@
   <span class="md-ellipsis">
     
   
-    Schedule and policy
+    Set the schedule and policy
   
 
     
@@ -712,7 +712,7 @@
   <span class="md-ellipsis">
     
   
-    Evidence and verification
+    Verify evidence and receipts
   
 
     
@@ -740,7 +740,7 @@
   <span class="md-ellipsis">
     
   
-    Verification failure lab
+    Diagnose verification failures
   
 
     
@@ -768,7 +768,7 @@
   <span class="md-ellipsis">
     
   
-    Optional diagnostics
+    Run optional diagnostics
   
 
     
@@ -796,7 +796,7 @@
   <span class="md-ellipsis">
     
   
-    CI integration
+    Verify evidence in CI
   
 
     
@@ -852,7 +852,7 @@
   <span class="md-ellipsis">
     
   
-    Troubleshooting
+    Troubleshoot a comparison
   
 
     
@@ -969,7 +969,7 @@
   <span class="md-ellipsis">
     
   
-    Decision semantics
+    Decision rules and calculations
   
 
     
@@ -1025,7 +1025,7 @@
   <span class="md-ellipsis">
     
   
-    Reproducibility
+    Reproducibility and provenance
   
 
     
@@ -1081,7 +1081,7 @@
   <span class="md-ellipsis">
     
   
-    Glossary
+    Assurance glossary
   
 
     
@@ -1173,7 +1173,7 @@
   <span class="md-ellipsis">
     
   
-    CLI
+    Command-line interface
   
 
     
@@ -1229,7 +1229,7 @@
   <span class="md-ellipsis">
     
   
-    Contracts
+    Public contracts
   
 
     
@@ -1285,7 +1285,7 @@
   <span class="md-ellipsis">
     
   
-    Evaluation capacity
+    Captured evaluation limits
   
 
     
@@ -1313,7 +1313,7 @@
   <span class="md-ellipsis">
     
   
-    Compatibility covenant
+    Supported evidence formats
   
 
     
@@ -1369,7 +1369,7 @@
   <span class="md-ellipsis">
     
   
-    Policy-engine interoperability
+    Policy engine interoperability
   
 
     
@@ -1453,7 +1453,7 @@
   <span class="md-ellipsis">
     
   
-    Artifacts
+    Evidence artifacts
   
 
     
@@ -1481,7 +1481,7 @@
   <span class="md-ellipsis">
     
   
-    Reports
+    Reports and receipts
   
 
     
@@ -1509,7 +1509,7 @@
   <span class="md-ellipsis">
     
   
-    Judge measurements
+    Bounded judge measurements
   
 
     
@@ -1546,7 +1546,7 @@
   <span class="md-ellipsis">
     
   
-    Evidence sets
+    Combined evidence sets
   
 
     
@@ -1564,7 +1564,7 @@
   <span class="md-ellipsis">
     
   
-    Evidence sets
+    Combined evidence sets
   
 
     
@@ -1590,10 +1590,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#component-boundary" class="md-nav__link">
+  <a href="#eligible-components" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Component boundary
+        Eligible components
       
     </span>
   </a>
@@ -1631,22 +1631,16 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Statistical scope">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#diagnosing-shared-input-mismatches" class="md-nav__link">
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#shared-input-mismatches" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Diagnosing shared-input mismatches
+        Shared input mismatches
       
     </span>
   </a>
-  
-</li>
-        
-      </ul>
-    </nav>
   
 </li>
       
@@ -1701,7 +1695,7 @@
   <span class="md-ellipsis">
     
   
-    Runtime-security API
+    Runtime security API
   
 
     
@@ -1729,7 +1723,7 @@
   <span class="md-ellipsis">
     
   
-    Environment
+    Environment variables
   
 
     
@@ -1757,7 +1751,7 @@
   <span class="md-ellipsis">
     
   
-    Lifecycle
+    Evaluation lifecycle and failures
   
 
     
@@ -1785,7 +1779,7 @@
   <span class="md-ellipsis">
     
   
-    Release verification
+    Release and distribution verification
   
 
     
@@ -1813,7 +1807,7 @@
   <span class="md-ellipsis">
     
   
-    Documentation development
+    Documentation formats and checks
   
 
     
@@ -1986,7 +1980,7 @@
   <span class="md-ellipsis">
     
   
-    Dependency-audit exceptions
+    Dependency audit exceptions
   
 
     
@@ -2034,10 +2028,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#component-boundary" class="md-nav__link">
+  <a href="#eligible-components" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Component boundary
+        Eligible components
       
     </span>
   </a>
@@ -2075,22 +2069,16 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Statistical scope">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#diagnosing-shared-input-mismatches" class="md-nav__link">
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#shared-input-mismatches" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Diagnosing shared-input mismatches
+        Shared input mismatches
       
     </span>
   </a>
-  
-</li>
-        
-      </ul>
-    </nav>
   
 </li>
       
@@ -2114,26 +2102,50 @@
   
 
 
-<h1 id="deterministic-and-judge-evidence-sets">Deterministic and judge evidence sets<a class="headerlink" href="#deterministic-and-judge-evidence-sets" title="Permanent link">&para;</a></h1>
+<h1 id="combined-evidence-sets">Combined evidence sets<span id="deterministic-and-judge-evidence-sets"></span><a class="headerlink" href="#combined-evidence-sets" title="Permanent link">&para;</a></h1>
+<blockquote>
+<p><strong>Reference</strong></p>
+<p><strong>Surface:</strong> The evidence set index, recipient policy, verification and
+reporting.</p>
+<p><strong>Stability:</strong> Each component keeps its own format and meaning. The combined
+formats have closed schemas.</p>
+<p><strong>Use this page when:</strong> Requiring deterministic and repeated judge checks on
+the same frozen answers.</p>
+</blockquote>
 <p>An evidence set combines one captured deterministic comparison and one required
 bounded judge comparison over the same complete baseline and subject runs. Both
 component policies must pass before a recipient accepts the combined result.</p>
-<blockquote>
-<p><strong>Reference</strong></p>
-<p><strong>Surface:</strong> Evidence-set index, recipient policy, verification and reporting</p>
-<p><strong>Stability:</strong> Additive closed formats; existing component formats retain their meanings</p>
-<p><strong>Use this page when:</strong> Requiring deterministic and repeated-judge checks on the same frozen answers</p>
-</blockquote>
-<h2 id="component-boundary">Component boundary<a class="headerlink" href="#component-boundary" title="Permanent link">&para;</a></h2>
-<p>Produce each component with its existing <code>evaluate</code> request. Captured metrics
-must be recomputed by <code>exact_match</code>, <code>normalized_match</code>, <code>numeric_tolerance</code>,
-<code>json_fields</code>, <code>json_exact</code> or <code>token_f1</code>; recorded scores are not accepted as
-the deterministic component. The judge policy must declare <code>required</code>.</p>
+<h2 id="eligible-components">Eligible components<span id="component-boundary"></span><a class="headerlink" href="#eligible-components" title="Permanent link">&para;</a></h2>
+<p>Publish each signed component with its own <code>evaluate</code> request.</p>
+<table>
+<thead>
+<tr>
+<th>Member</th>
+<th>Eligible policy</th>
+<th>Statement pinned by the index</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>deterministic</code></td>
+<td>Captured comparison using only <code>exact_match</code>, <code>normalized_match</code>, <code>numeric_tolerance</code>, <code>json_fields</code>, <code>json_exact</code> or <code>token_f1</code></td>
+<td><code>manifest.json</code></td>
+</tr>
+<tr>
+<td><code>judge</code></td>
+<td>Bounded judge comparison with <code>decision_role: required</code></td>
+<td><code>envelope.json</code></td>
+</tr>
+</tbody>
+</table>
+<p>The deterministic member excludes both recorded scores and normalized NLL.
+An advisory judge cannot satisfy the required role.</p>
 <p>Both components must bind identical complete run digests, original case-set
 digest and evaluated subject identity. Matching case IDs alone is insufficient. Inputs,
 references, metadata and answers must match through those complete bindings.
 Judge repetitions do not create additional deterministic records.</p>
-<p>An index contains exactly the two named members. For existing child directories:</p>
+<p>The index names exactly these two members. Once both child directories
+exist under <code>evidence/</code>, create the index with the following helper.</p>
 <div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.evidence_sets.contracts</span><span class="w"> </span><span class="kn">import</span> <span class="n">write_evidence_set_index</span>
 
@@ -2142,8 +2154,8 @@ Judge repetitions do not create additional deterministic records.</p>
 <span class="p">)</span>
 </code></pre></div>
 
-<p>This writes an unsigned <code>evidence-set.json</code> transport index with the following
-shape. Digest placeholders must be replaced by the helper's actual values:</p>
+<p>The helper writes an unsigned <code>evidence-set.json</code> transport index.
+It calculates actual digests in place of the placeholders shown here.</p>
 <div class="codehilite"><pre><span></span><code><span class="p">{</span>
 <span class="w">  </span><span class="nt">&quot;format&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;invarlock/evidence-set-v1&quot;</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">&quot;members&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
@@ -2161,9 +2173,10 @@ shape. Digest placeholders must be replaced by the helper's actual values:</p>
 <span class="p">}</span>
 </code></pre></div>
 
-<p>The statement pins hash exact child manifest/envelope bytes. The index supplies
-no signer authority or acceptance policy. Nested sets, overlapping member paths,
-traversal, symlinks and conflicting format markers are rejected.</p>
+<p>Each statement pin hashes the exact file bytes, including any final newline.
+Writing the index grants no signer authority and makes no claim about shared
+inputs. Verification rejects nested sets, overlapping member paths, traversal,
+symlinks and conflicting format markers.</p>
 <h2 id="independent-recipient-policy">Independent recipient policy<a class="headerlink" href="#independent-recipient-policy" title="Permanent link">&para;</a></h2>
 <p>The recipient retains its composition policy and both component trust profiles
 outside the entire evidence set. Relative profile paths resolve under the
@@ -2203,18 +2216,25 @@ existing signer, plan, measurement, result and intended-subject pins.</p>
 <code>shared_inputs.subject_artifact_sha256</code> must be <code>null</code> and
 <code>shared_inputs.subject_service_identity_sha256</code> must contain
 <code>invarlock.engine.evaluated_subject_digest(subject_run)</code>. The latter hashes the
-complete service descriptor; it does not identify immutable weights. Local
+complete service descriptor. It cannot identify immutable weights. Local
 artifact policies omit the service field. The judge recipient policy must pin
 the same evaluated subject in <code>intended_subject</code>, and both components still
 require the exact complete-run digests.</p>
-<p>All composition digests use the <code>sha256:</code> prefix. Index and trust-profile pins
-hash exact file bytes; original-run and case-set pins use their canonical public
-contract functions. Approve component policies and shared input identities
-independently before approving the transport index. Copying a submitted
-index's identities does not establish that approval.</p>
-<p>The runnable source example at <code>examples/judge-with-deterministic/demo.py</code>
-constructs independent input expectations before publishing its synthetic
-components. Its generated recipient policy shows every required field.</p>
+<p>All composition digests use the <code>sha256:</code> prefix. Index and trust-profile
+pins hash exact file bytes. Use <code>run_digest</code> on each complete run and
+<code>case_set_digest</code> on the original cases, including <code>id</code>, <code>input</code>, <code>expected</code>
+and <code>metadata</code>. The two runs must yield the same case set. Approve the
+component policies and shared inputs independently before approving the
+transport index. Copying identities from a submission cannot establish approval.</p>
+<p>The composition reader allows 256 KiB each for the index, composition
+policy, component profiles and statement files. Each component's own
+limits also apply.</p>
+<p>The <a href="https://github.com/invarlock/invarlock/blob/main/examples/judge-with-deterministic/demo.py">offline example</a>
+constructs independent expectations before publishing synthetic components.
+Run <code>python examples/judge-with-deterministic/demo.py --output demo</code> from the
+matching checkout. Inspect <code>demo/recipient/composition.json</code> for a complete
+policy. The script exits <code>0</code> when it reproduces the expected inconclusive
+result. Verifying that set with the CLI returns <code>7</code>.</p>
 <h2 id="verification-and-report-commands">Verification and report commands<a class="headerlink" href="#verification-and-report-commands" title="Permanent link">&para;</a></h2>
 <div class="codehilite"><pre><span></span><code>invarlock<span class="w"> </span>verify<span class="w"> </span>evidence<span class="w"> </span>--trust-profile<span class="w"> </span>recipient/composition.json<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--receipt<span class="w"> </span>verification.json<span class="w"> </span>--json
@@ -2223,22 +2243,49 @@ invarlock<span class="w"> </span>report<span class="w"> </span>evidence<span cla
 
 <p><code>verify</code> freshly authenticates and replays each component with its own recipient
 profile, checks common input identity, then requires both accepted results.
-Explicit component signer or policy flags cannot be combined with composition;
-place these controls in the corresponding independent profiles.
+Put component signer and policy settings in the independent profiles.
+The CLI rejects explicit overrides for those settings.
 <code>--max-bootstrap-draws</code> remains the recipient's captured replay work allowance.
 No provider calls or scorer extensions execute.</p>
-<p>Exit 0 means both required components passed and were accepted. Exit 7 means
-both components verified but a required result was adverse or inconclusive.
-Exit 4 means composition could not establish authentication, replay or required
-input identity. Missing CLI trust inputs or invalid output destinations exit 2.</p>
-<p>An optional result retains the complete captured signed receipt and a scoped
-signed judge receipt as bounded JSON text inside the member results. Both member
-receipts use the captured trust profile's independently loaded verifier identity
-and key. The composite result remains local and unsigned; it cannot authorize
-itself. All output destinations must be new and outside the evidence set. Reports
-preserve both methods and show the shared original cases, component outcomes and
-distinct assurance levels; reporting does not perform recipient acceptance.</p>
-<p>The corresponding APIs are:</p>
+<p>Check the verifier's exit status before running <code>report</code>. The example writes
+files to fresh destinations outside the evidence set.</p>
+<table>
+<thead>
+<tr>
+<th>Exit</th>
+<th>Verification result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>0</code></td>
+<td>Both components verified, passed and were accepted.</td>
+</tr>
+<tr>
+<td><code>7</code></td>
+<td>Both verified. At least one required result was adverse or inconclusive.</td>
+</tr>
+<tr>
+<td><code>4</code></td>
+<td>The verifier could not establish the required bindings, authentication or replay. Inspect <code>errors</code> and the member results.</td>
+</tr>
+<tr>
+<td><code>2</code></td>
+<td>The CLI refused the invocation or could not publish the result. Check the trust options and output destination.</td>
+</tr>
+</tbody>
+</table>
+<p>After successful replay, <code>regression</code> takes precedence over
+<code>insufficient_evidence</code>. Otherwise both components must pass. Read
+<code>verified</code> and <code>accepted</code> separately.</p>
+<p>The optional <code>--receipt</code> file stores the unsigned
+<code>invarlock/evidence-set-verification-v1</code> result, bounded to 1 MiB. Each
+member's <code>receipt</code> contains its signed receipt as JSON text when issued,
+or <code>null</code> if unavailable. Both receipts use the verifier identity and key
+from the captured trust profile. Each signature covers only its component.</p>
+<p>Reports show the original cases, component outcomes and distinct assurance
+levels. Rendering cannot establish recipient acceptance. The Python API
+also lets you recheck a stored result against both components.</p>
 <div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.evidence_sets.verification</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">verify_evidence_set</span><span class="p">,</span>
@@ -2259,31 +2306,31 @@ distinct assurance levels; reporting does not perform recipient acceptance.</p>
 <span class="p">)</span>
 </code></pre></div>
 
-<p>Rechecking recomputes the result and requires exact equality. Stored flags or
-component receipts are never substituted for current verification.</p>
+<p>Rechecking verifies both components again and compares the complete results
+as canonical JSON. Check <code>rechecked.accepted</code> before relying on the outcome.
+Stored flags and component receipts alone cannot establish current acceptance.</p>
 <h2 id="statistical-scope">Statistical scope<a class="headerlink" href="#statistical-scope" title="Permanent link">&para;</a></h2>
 <p>The combined policy is a conjunction of component decisions. It provides <strong>no
 joint confidence guarantee</strong>. Captured v1 retains its marginal case-based
 intervals. Judge evidence retains its declared independent-unit weighting and
 family-adjusted bounds. Neither method's confidence level is promoted to a
 confidence claim about the entire set.</p>
-<p>No metric can rescue a failed required component. An advisory judge result
-cannot be promoted into required acceptance. A common confidence family,
-arbitrary member graphs and additional evidence families are outside this
-profile. All existing standalone requests, evidence and receipts remain valid.</p>
-<p>For the individual contracts, see <a href="../../user-guide/captured-results/">captured results</a>
+<p>A stronger metric cannot compensate for a failed required component.
+The profile does not support pooling confidence levels, additional members
+or arbitrary member graphs. Standalone evidence keeps its own acceptance rules.</p>
+<p>For the individual contracts, see <a href="../../user-guide/captured-results/">Import and verify captured results</a>
 and <a href="../judge-measurements/">bounded judge measurements</a>.</p>
-<h3 id="diagnosing-shared-input-mismatches">Diagnosing shared-input mismatches<a class="headerlink" href="#diagnosing-shared-input-mismatches" title="Permanent link">&para;</a></h3>
+<h2 id="shared-input-mismatches">Shared input mismatches<span id="diagnosing-shared-input-mismatches"></span><a class="headerlink" href="#shared-input-mismatches" title="Permanent link">&para;</a></h2>
 <p>A combined report rejects components with different frozen runs, case sets or
 subject identities. Its error names the first mismatched binding and shows its
 expected and observed digest. Here, expected means the identity derived from the
-deterministic component; observed means the identity bound by the judge component.
+deterministic component. Observed means the identity bound by the judge component.
 This comparison does not establish recipient authorization.</p>
 <p>Recipient verification also identifies the first mismatched binding when the
 captured component differs from the shared recipient pins. In that error,
 expected comes from the external recipient policy. Missing fields are reported
 as <code>&lt;missing&gt;</code>, separately from <code>null</code> for a hosted subject's artifact identity.
-Errors report one mismatch at a time; they do not enumerate all inconsistencies.
+Errors identify one mismatch at a time.
 Preserve the rejected evidence and compare the named runs or policies before
 creating a corrected submission. Diagnostic detail does not change acceptance,
 component replay, signatures or the signed evidence formats.</p>

@@ -1,154 +1,45 @@
-<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="1600"
-  height="780"
-  viewBox="0 0 1600 780"
-  role="img"
-  aria-labelledby="pairing-title pairing-desc"
->
-  <title id="pairing-title">InvarLock schedule pairing and decision contract</title>
-  <desc id="pairing-desc">
-    One fixed schedule flows to baseline and subject runtime observations.
-    InvarLock requires identical ordered record IDs and input digests, derives
-    paired records and built-in scores or replays an authorized text scorer,
-    derives the paired interval, then applies the fixed policy threshold and
-    any configured record-count, interval-width and side-accuracy requirements.
-  </desc>
-  <defs>
-    <marker
-      id="pairing-arrow"
-      viewBox="0 0 10 10"
-      refX="8.25"
-      refY="5"
-      markerWidth="6.7"
-      markerHeight="6.7"
-      orient="auto-start-reverse"
-    >
-      <path d="M 0.75 1 L 9.5 5 L 0.75 9 z" fill="#1b2b25" />
-    </marker>
-    <style>
-      .section-label {
-        font: 700 25px Sora, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      }
-      .box-title {
-        fill: #1b2b25;
-        font: 700 24px Sora, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      }
-      .box-text {
-        fill: #1b2b25;
-        font: 18px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-      }
-      .small-text {
-        fill: #5a675f;
-        font: 17px Sora, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      }
-      .band-input {
-        fill: #fff8ea;
-        stroke: #0f7669;
-        stroke-width: 3;
-        stroke-dasharray: 13 10;
-      }
-      .band-output {
-        fill: #fff8ea;
-        stroke: #2d7a5f;
-        stroke-width: 3;
-        stroke-dasharray: 13 10;
-      }
-      .band-decision {
-        fill: #fff8ea;
-        stroke: #b56a3d;
-        stroke-width: 3;
-        stroke-dasharray: 13 10;
-      }
-      .box-input {
-        fill: #f3ecde;
-        stroke: #0f7669;
-        stroke-width: 3;
-      }
-      .box-output {
-        fill: #f3ecde;
-        stroke: #2d7a5f;
-        stroke-width: 3;
-      }
-      .box-decision {
-        fill: #f3ecde;
-        stroke: #b56a3d;
-        stroke-width: 3;
-      }
-      .arrow {
-        fill: none;
-        stroke: #1b2b25;
-        stroke-width: 3;
-        stroke-linecap: round;
-        stroke-linejoin: round;
-        marker-end: url(#pairing-arrow);
-      }
-    </style>
-  </defs>
-
-  <rect width="1600" height="780" fill="#f3ecde" />
-
-  <rect x="70" y="45" width="1460" height="165" rx="22" class="band-input" />
-  <text x="105" y="113" class="section-label" fill="#0f7669">1. Fixed</text>
-  <text x="105" y="147" class="section-label" fill="#0f7669">schedule</text>
-
-  <rect x="405" y="72" width="790" height="110" rx="12" class="box-input" />
-  <text x="800" y="110" text-anchor="middle" class="box-title">
-    runtime-behavioral-schedule-v1
-  </text>
-  <text x="800" y="143" text-anchor="middle" class="box-text">
-    ordered record_id + input_sha256 + expected_output
-  </text>
-  <text x="800" y="169" text-anchor="middle" class="small-text">
-    canonical bytes and schedule digest are shared by both sides
-  </text>
-
-  <rect x="70" y="230" width="1460" height="315" rx="22" class="band-output" />
-  <text x="105" y="350" class="section-label" fill="#2d7a5f">2. Pair and</text>
-  <text x="105" y="384" class="section-label" fill="#2d7a5f">derive</text>
-
-  <rect x="245" y="260" width="410" height="92" rx="12" class="box-output" />
-  <text x="450" y="298" text-anchor="middle" class="box-title">Baseline observation</text>
-  <text x="450" y="328" text-anchor="middle" class="small-text">provider measurements in schedule order</text>
-
-  <rect x="945" y="260" width="410" height="92" rx="12" class="box-output" />
-  <text x="1150" y="298" text-anchor="middle" class="box-title">Subject observation</text>
-  <text x="1150" y="328" text-anchor="middle" class="small-text">provider measurements in schedule order</text>
-
-  <rect x="540" y="382" width="520" height="66" rx="12" class="box-input" />
-  <text x="800" y="409" text-anchor="middle" class="box-title">Exact pairing invariant</text>
-  <text x="800" y="435" text-anchor="middle" class="box-text">same ordered IDs + same input digests</text>
-
-  <rect x="495" y="472" width="610" height="50" rx="10" class="box-output" />
-  <text x="800" y="505" text-anchor="middle" class="box-title">paired-records-v1 · replayable scores</text>
-
-  <path d="M 690 182 C 630 215 520 220 475 260" class="arrow" />
-  <path d="M 910 182 C 970 215 1080 220 1125 260" class="arrow" />
-  <path d="M 655 306 C 700 325 700 350 700 382" class="arrow" />
-  <path d="M 945 306 C 900 325 900 350 900 382" class="arrow" />
-  <path d="M 800 448 L 800 472" class="arrow" />
-
-  <rect x="70" y="565" width="1460" height="170" rx="22" class="band-decision" />
-  <text x="105" y="640" class="section-label" fill="#b56a3d">3. Apply</text>
-  <text x="105" y="674" class="section-label" fill="#b56a3d">policy</text>
-
-  <rect x="245" y="595" width="330" height="100" rx="12" class="box-decision" />
-  <text x="410" y="632" text-anchor="middle" class="box-title">Core arithmetic</text>
-  <text x="410" y="659" text-anchor="middle" class="small-text">built-ins · authorized scorer</text>
-  <text x="410" y="682" text-anchor="middle" class="small-text">paired outcomes · ratio or point delta</text>
-
-  <rect x="635" y="595" width="330" height="100" rx="12" class="box-decision" />
-  <text x="800" y="626" text-anchor="middle" class="box-title">Paired interval</text>
-  <text x="800" y="653" text-anchor="middle" class="small-text">Newcombe v2 · paired resampling</text>
-  <text x="800" y="678" text-anchor="middle" class="small-text">legacy v1 replay by report format</text>
-
-  <rect x="1025" y="595" width="330" height="125" rx="12" class="box-decision" />
-  <text x="1190" y="626" text-anchor="middle" class="box-title">Policy verdict</text>
-  <text x="1190" y="653" text-anchor="middle" class="small-text">metric bound · record count</text>
-  <text x="1190" y="678" text-anchor="middle" class="small-text">interval-width precision</text>
-  <text x="1190" y="702" text-anchor="middle" class="small-text">optional side-accuracy floor</text>
-
-  <path d="M 800 522 C 700 550 520 560 410 595" class="arrow" />
-  <path d="M 575 645 L 635 645" class="arrow" />
-  <path d="M 965 645 L 1025 645" class="arrow" />
+<svg xmlns="http://www.w3.org/2000/svg" width="472" height="565" viewBox="0 0 472 565" role="img" aria-labelledby="title desc">
+  <title id="title">How 400 paired Gemma 4 cases led to a rejection</title>
+  <desc id="desc">Both models use the same ordered IDs and input digests. Eight gains and fourteen losses give a change of minus 1.5 percentage points. The paired 95% Newcombe v2 interval runs from minus 3.84 to plus 0.84 points. Its lower end is below the minus 2 point limit. The count, width and side accuracy checks all pass.</desc>
+  <style>
+    text { font: 18px Arial, Helvetica, sans-serif; fill: #142631; }
+    .title { font: bold 25px Georgia, serif; fill: #fcf9f3; }
+    .key { font-weight: bold; }
+    .file { font: bold 18px monospace; fill: #086350; }
+    .accent { font-weight: bold; fill: #086350; }
+    .rule { stroke: #b8c8c4; stroke-width: 1; }
+  </style>
+  <rect width="472" height="565" rx="12" fill="#fcf9f3"/>
+  <path d="M0 58V12Q0 0 12 0H460Q472 0 472 12V58Z" fill="#203c48"/>
+  <text x="22" y="38" class="title">Gemma 4 · one fixed schedule</text>
+  <text x="22" y="90" class="key">400 cases with matching IDs and inputs</text>
+  <text x="22" y="119">Baseline</text>
+  <text x="22" y="148">Candidate</text>
+  <g text-anchor="end">
+    <text x="282" y="119">176 correct</text>
+    <text x="282" y="148">170 correct</text>
+    <text x="445" y="119" class="key">44%</text>
+    <text x="445" y="148" class="key">42.5%</text>
+  </g>
+  <path d="M22 166H450" class="rule"/>
+  <text x="22" y="197" class="key">8 gains · 14 losses · 378 unchanged</text>
+  <text x="22" y="226">6 fewer matches in 400 pairs</text>
+  <rect x="16" y="246" width="440" height="211" rx="8" fill="#e6efee"/>
+  <text x="34" y="278" class="key">Change in percentage points</text>
+  <text x="34" y="306">Paired 95% interval · Newcombe v2</text>
+  <path d="M44 366H428" stroke="#758b92" stroke-width="1.5"/>
+  <line id="no-change" x1="332" x2="332" y1="324" y2="397" stroke="#435d68" stroke-width="2" stroke-dasharray="4 4"/>
+  <line id="interval" x1="86.54" x2="385.77" y1="366" y2="366" stroke="#086350" stroke-width="8" stroke-linecap="round"/>
+  <line id="limit" x1="204" x2="204" y1="324" y2="397" stroke="#992441" stroke-width="4"/>
+  <circle id="estimate" cx="236" cy="366" r="9" fill="#142631" stroke="#fcf9f3" stroke-width="3"/>
+  <g text-anchor="middle">
+    <text x="86.54" y="348" class="accent">−3.84</text>
+    <text x="385.77" y="348" class="accent">+0.84</text>
+    <text x="236" y="348" class="key">−1.5</text>
+    <text x="204" y="430" style="font-weight:bold;fill:#992441">Limit −2</text>
+    <text x="332" y="430">Zero</text>
+  </g>
+  <text x="22" y="493" style="font-weight:bold;fill:#992441">Rejected · the lower end is below −2.</text>
+  <text x="22" y="522">The case count, interval width and accuracy</text>
+  <text x="22" y="546">of both models met the other requirements.</text>
 </svg>

@@ -27,7 +27,7 @@
     
     
       
-        <title>Environment - InvarLock Documentation</title>
+        <title>Environment variables - InvarLock Documentation</title>
       
     
     
@@ -111,7 +111,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Environment
+              Environment variables
             
           </span>
         </div>
@@ -432,7 +432,7 @@
   <span class="md-ellipsis">
     
   
-    Getting started
+    Compare two local Hugging Face models
   
 
     
@@ -460,7 +460,7 @@
   <span class="md-ellipsis">
     
   
-    Captured results
+    Import and verify captured results
   
 
     
@@ -488,7 +488,7 @@
   <span class="md-ellipsis">
     
   
-    Hosted-service requalification
+    Requalify a hosted service
   
 
     
@@ -516,7 +516,7 @@
   <span class="md-ellipsis">
     
   
-    Client handoff
+    Prepare a client review package
   
 
     
@@ -544,7 +544,7 @@
   <span class="md-ellipsis">
     
   
-    ModelKit recipient handoff
+    Verify a ModelKit at the point of use
   
 
     
@@ -572,7 +572,7 @@
   <span class="md-ellipsis">
     
   
-    Change scenarios
+    Evaluate a model change
   
 
     
@@ -600,7 +600,7 @@
   <span class="md-ellipsis">
     
   
-    Key management
+    Manage signing keys
   
 
     
@@ -628,7 +628,7 @@
   <span class="md-ellipsis">
     
   
-    Runtime providers
+    Configure runtime providers
   
 
     
@@ -656,7 +656,7 @@
   <span class="md-ellipsis">
     
   
-    Evaluation request
+    Write an evaluation request
   
 
     
@@ -684,7 +684,7 @@
   <span class="md-ellipsis">
     
   
-    Schedule and policy
+    Set the schedule and policy
   
 
     
@@ -712,7 +712,7 @@
   <span class="md-ellipsis">
     
   
-    Evidence and verification
+    Verify evidence and receipts
   
 
     
@@ -740,7 +740,7 @@
   <span class="md-ellipsis">
     
   
-    Verification failure lab
+    Diagnose verification failures
   
 
     
@@ -768,7 +768,7 @@
   <span class="md-ellipsis">
     
   
-    Optional diagnostics
+    Run optional diagnostics
   
 
     
@@ -796,7 +796,7 @@
   <span class="md-ellipsis">
     
   
-    CI integration
+    Verify evidence in CI
   
 
     
@@ -852,7 +852,7 @@
   <span class="md-ellipsis">
     
   
-    Troubleshooting
+    Troubleshoot a comparison
   
 
     
@@ -969,7 +969,7 @@
   <span class="md-ellipsis">
     
   
-    Decision semantics
+    Decision rules and calculations
   
 
     
@@ -1025,7 +1025,7 @@
   <span class="md-ellipsis">
     
   
-    Reproducibility
+    Reproducibility and provenance
   
 
     
@@ -1081,7 +1081,7 @@
   <span class="md-ellipsis">
     
   
-    Glossary
+    Assurance glossary
   
 
     
@@ -1173,7 +1173,7 @@
   <span class="md-ellipsis">
     
   
-    CLI
+    Command-line interface
   
 
     
@@ -1229,7 +1229,7 @@
   <span class="md-ellipsis">
     
   
-    Contracts
+    Public contracts
   
 
     
@@ -1285,7 +1285,7 @@
   <span class="md-ellipsis">
     
   
-    Evaluation capacity
+    Captured evaluation limits
   
 
     
@@ -1313,7 +1313,7 @@
   <span class="md-ellipsis">
     
   
-    Compatibility covenant
+    Supported evidence formats
   
 
     
@@ -1369,7 +1369,7 @@
   <span class="md-ellipsis">
     
   
-    Policy-engine interoperability
+    Policy engine interoperability
   
 
     
@@ -1453,7 +1453,7 @@
   <span class="md-ellipsis">
     
   
-    Artifacts
+    Evidence artifacts
   
 
     
@@ -1481,7 +1481,7 @@
   <span class="md-ellipsis">
     
   
-    Reports
+    Reports and receipts
   
 
     
@@ -1509,7 +1509,7 @@
   <span class="md-ellipsis">
     
   
-    Judge measurements
+    Bounded judge measurements
   
 
     
@@ -1537,7 +1537,7 @@
   <span class="md-ellipsis">
     
   
-    Evidence sets
+    Combined evidence sets
   
 
     
@@ -1593,7 +1593,7 @@
   <span class="md-ellipsis">
     
   
-    Runtime-security API
+    Runtime security API
   
 
     
@@ -1630,7 +1630,7 @@
   <span class="md-ellipsis">
     
   
-    Environment
+    Environment variables
   
 
     
@@ -1648,7 +1648,7 @@
   <span class="md-ellipsis">
     
   
-    Environment
+    Environment variables
   
 
     
@@ -1817,7 +1817,7 @@
   <span class="md-ellipsis">
     
   
-    Lifecycle
+    Evaluation lifecycle and failures
   
 
     
@@ -1845,7 +1845,7 @@
   <span class="md-ellipsis">
     
   
-    Release verification
+    Release and distribution verification
   
 
     
@@ -1873,7 +1873,7 @@
   <span class="md-ellipsis">
     
   
-    Documentation development
+    Documentation formats and checks
   
 
     
@@ -2046,7 +2046,7 @@
   <span class="md-ellipsis">
     
   
-    Dependency-audit exceptions
+    Dependency audit exceptions
   
 
     
@@ -2235,19 +2235,19 @@
 
 
 <h1 id="environment-variables">Environment variables<a class="headerlink" href="#environment-variables" title="Permanent link">&para;</a></h1>
+<blockquote>
+<p><strong>Reference</strong></p>
+<p><strong>Surface:</strong> Environment variables for the CLI, OCI launcher, providers and
+security controls.</p>
+<p><strong>Stability:</strong> Only documented operator inputs are public. Test and internal
+variables are private.</p>
+<p><strong>Use this page when:</strong> Configuring keys, trust anchors, runtime images,
+devices or provider resources.</p>
+</blockquote>
 <p>InvarLock keeps environment configuration narrow. Comparison intent belongs in
 <code>request.yaml</code>. Environment variables are alternatives for command options that
 supply secrets, independent verification anchors, OCI launch choices, and
 caller-owned provider resources.</p>
-<blockquote>
-<p><strong>Reference</strong></p>
-<p><strong>Surface:</strong> Public CLI, OCI launcher, provider-resource, and security
-environment variables</p>
-<p><strong>Stability:</strong> Documented variables are public operator inputs;
-repository-test and internal-only variables are excluded</p>
-<p><strong>Use this page when:</strong> Supplying key paths, independent verifier anchors,
-runtime-image identity, device selection, or caller-owned provider support</p>
-</blockquote>
 <p>An explicit command option wins over its environment alternative. Empty values
 do not satisfy required paths, digests, fingerprints, or identities.</p>
 <p>Run-mode <code>evaluate --runtime-profile FILE</code> also accepts explicit host resource
@@ -2342,13 +2342,15 @@ environment values do not override the profile.</p>
 <p>The receipt destination intentionally has no environment alternative. It must
 be an explicit new path outside the immutable evidence pack.</p>
 <p>Variables contain key paths, not private-key bytes. Keep the evidence-signing
-key in a separate, caller-controlled location. Run-mode workers never receive
-that key: the host validates their side results and performs evidence signing
-and publication itself.</p>
+key in a separate, caller-controlled location. For host-launched workers, the key stays on the host. The host validates
+both side results, signs the evidence and publishes the pack. The
+<a href="../judge-measurements/#native-local-judge-collection">inline local judge</a>
+uses a different arrangement. Its signing key is available inside the
+already running container.</p>
 <h2 id="host-oci-worker-launch">Host OCI worker launch<a class="headerlink" href="#host-oci-worker-launch" title="Permanent link">&para;</a></h2>
 <p>When the host CLI receives a valid <code>execution.mode: run</code> request, it
-automatically launches the transaction in Docker or Podman. These variables
-mirror the <code>evaluate</code> options:</p>
+launches a worker for each side in Docker or Podman, except for the inline
+local judge described above. These variables mirror the <code>evaluate</code> options.</p>
 <table>
 <thead>
 <tr>
@@ -2375,7 +2377,7 @@ mirror the <code>evaluate</code> options:</p>
 </tr>
 <tr>
 <td><code>INVARLOCK_BASELINE_RUNTIME_IMAGE_DIGEST</code></td>
-<td>Baseline embedded or common digest</td>
+<td>Common digest, otherwise embedded</td>
 <td>Baseline image-digest override</td>
 </tr>
 <tr>
@@ -2385,7 +2387,7 @@ mirror the <code>evaluate</code> options:</p>
 </tr>
 <tr>
 <td><code>INVARLOCK_SUBJECT_RUNTIME_IMAGE_DIGEST</code></td>
-<td>Subject embedded or common digest</td>
+<td>Common digest, otherwise embedded</td>
 <td>Subject image-digest override</td>
 </tr>
 <tr>
@@ -2426,24 +2428,25 @@ mirror the <code>evaluate</code> options:</p>
 <tr>
 <td><code>INVARLOCK_RUNTIME_CPUS</code></td>
 <td><code>4</code></td>
-<td>Positive decimal CPU ceiling applied to each worker; at most three decimal places</td>
+<td>Per worker, greater than zero and at most 4,096 CPUs, with up to three decimal places</td>
 </tr>
 <tr>
 <td><code>INVARLOCK_RUNTIME_MEMORY_MIB</code></td>
 <td><code>65536</code></td>
-<td>Integer MiB memory ceiling applied to each worker</td>
+<td>Per worker, an integer from 128 through 4,194,304 MiB</td>
 </tr>
 <tr>
 <td><code>INVARLOCK_RUNTIME_USER</code></td>
 <td><code>65532:65532</code></td>
-<td>Numeric non-root <code>UID:GID</code> used by each worker</td>
+<td>Numeric <code>UID:GID</code> with each value from 1 through 4,294,967,294</td>
 </tr>
 </tbody>
 </table>
-<p>If the image reference contains <code>@sha256:...</code>, it must agree with
-<code>INVARLOCK_RUNTIME_IMAGE_DIGEST</code> when both are supplied. If the image reference
-has no embedded digest, the separate digest is required and the launcher forms
-the immutable reference. Mutable tags without a pinned digest are rejected.</p>
+<p>An embedded digest must match any explicit digest for that image. For a
+local build, use the same full <code>sha256:...</code> image ID for both values.
+A tag requires a separate <strong>repository manifest digest</strong>. The selected
+engine must list that repository and digest for the local image. A local
+configuration ID cannot pin a tag.</p>
 <p>Each side image must already exist locally. The launcher uses <code>--pull=never</code>,
 disables networking, sets a read-only container root, drops capabilities,
 enables <code>no-new-privileges</code>, bounds process count, and provides a temporary
@@ -2470,7 +2473,7 @@ subject after applying their per-side overrides.</p>
 attestation and does not prove which physical host executed them.</p>
 <h2 id="canonical-hugging-face-runtime-images">Canonical Hugging Face runtime images<a class="headerlink" href="#canonical-hugging-face-runtime-images" title="Permanent link">&para;</a></h2>
 <p>The repository has distinct CPU and CUDA image definitions. They are not
-interchangeable. Both build targets require the authenticated source commit,
+interchangeable. All build targets require the authenticated source commit,
 bundle path, and bundle digest described in the
 <a href="../../user-guide/runtime-providers/#build-or-obtain-the-runtime-image">runtime-provider guide</a>:</p>
 <table>
@@ -2495,13 +2498,19 @@ bundle path, and bundle digest described in the
 <td><code>make runtime-image-cuda</code></td>
 <td><code>make runtime-smoke-cuda</code></td>
 </tr>
+<tr>
+<td>x86_64 CUDA 12.9</td>
+<td><code>runtime/Dockerfile.cuda</code></td>
+<td><code>make runtime-image-cuda129</code></td>
+<td><code>make runtime-smoke-cuda129</code></td>
+</tr>
 </tbody>
 </table>
 <p><code>--runtime-device cuda</code> and the matching environment variables expose a GPU to
 the selected worker. They do not install CUDA-enabled PyTorch in an image.
 Select an image built from <code>runtime/Dockerfile.cuda</code> for CUDA Hugging Face
-evaluation, and require <code>make runtime-smoke-cuda</code> on the intended NVIDIA host
-before relying on that image/device combination.</p>
+evaluation. Run the matching smoke check on the intended NVIDIA host
+before relying on that image and device.</p>
 <h2 id="example-run-environment">Example run environment<a class="headerlink" href="#example-run-environment" title="Permanent link">&para;</a></h2>
 <div class="codehilite"><pre><span></span><code><span class="nb">export</span><span class="w"> </span><span class="nv">INVARLOCK_RUNTIME_IMAGE</span><span class="o">=</span><span class="s1">&#39;registry.example/invarlock-runtime-cuda@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&#39;</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">INVARLOCK_RUNTIME_IMAGE_DIGEST</span><span class="o">=</span><span class="s1">&#39;sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&#39;</span>
@@ -2714,11 +2723,7 @@ must make its own authorization decision.</p>
 <td>Transaction rejects before key content is loaded</td>
 </tr>
 <tr>
-<td>Signing key is missing, symbolic, or not a regular host file</td>
-<td>Transaction rejects before signing</td>
-</tr>
-<tr>
-<td>Runtime image is mutable, unavailable, or disagrees with its digest</td>
+<td>Runtime image lacks a pinned digest, is unavailable or disagrees with its digest</td>
 <td>OCI launch rejects</td>
 </tr>
 <tr>
@@ -2761,11 +2766,11 @@ internals are not part of this public inventory. Treat this page and
 <h2 id="related-documentation">Related documentation<a class="headerlink" href="#related-documentation" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../cli/">Command-line interface</a> lists the matching command options.</li>
-<li><a href="../../user-guide/evaluation-request/">Evaluation request</a> separates comparison
+<li><a href="../../user-guide/evaluation-request/">Write an evaluation request</a> separates comparison
   intent from host authority.</li>
 <li><a href="../runtime-providers/">Runtime providers</a> defines provider-specific identity
   and resource requirements.</li>
-<li><a href="../lifecycle/">Evaluation lifecycle</a> describes validation and publication
+<li><a href="../lifecycle/">Evaluation lifecycle and failures</a> describes validation and publication
   boundaries.</li>
 </ul>
 

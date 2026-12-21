@@ -432,7 +432,7 @@
   <span class="md-ellipsis">
     
   
-    Getting started
+    Compare two local Hugging Face models
   
 
     
@@ -460,7 +460,7 @@
   <span class="md-ellipsis">
     
   
-    Captured results
+    Import and verify captured results
   
 
     
@@ -488,7 +488,7 @@
   <span class="md-ellipsis">
     
   
-    Hosted-service requalification
+    Requalify a hosted service
   
 
     
@@ -516,7 +516,7 @@
   <span class="md-ellipsis">
     
   
-    Client handoff
+    Prepare a client review package
   
 
     
@@ -544,7 +544,7 @@
   <span class="md-ellipsis">
     
   
-    ModelKit recipient handoff
+    Verify a ModelKit at the point of use
   
 
     
@@ -572,7 +572,7 @@
   <span class="md-ellipsis">
     
   
-    Change scenarios
+    Evaluate a model change
   
 
     
@@ -600,7 +600,7 @@
   <span class="md-ellipsis">
     
   
-    Key management
+    Manage signing keys
   
 
     
@@ -628,7 +628,7 @@
   <span class="md-ellipsis">
     
   
-    Runtime providers
+    Configure runtime providers
   
 
     
@@ -656,7 +656,7 @@
   <span class="md-ellipsis">
     
   
-    Evaluation request
+    Write an evaluation request
   
 
     
@@ -684,7 +684,7 @@
   <span class="md-ellipsis">
     
   
-    Schedule and policy
+    Set the schedule and policy
   
 
     
@@ -712,7 +712,7 @@
   <span class="md-ellipsis">
     
   
-    Evidence and verification
+    Verify evidence and receipts
   
 
     
@@ -740,7 +740,7 @@
   <span class="md-ellipsis">
     
   
-    Verification failure lab
+    Diagnose verification failures
   
 
     
@@ -768,7 +768,7 @@
   <span class="md-ellipsis">
     
   
-    Optional diagnostics
+    Run optional diagnostics
   
 
     
@@ -796,7 +796,7 @@
   <span class="md-ellipsis">
     
   
-    CI integration
+    Verify evidence in CI
   
 
     
@@ -852,7 +852,7 @@
   <span class="md-ellipsis">
     
   
-    Troubleshooting
+    Troubleshoot a comparison
   
 
     
@@ -969,7 +969,7 @@
   <span class="md-ellipsis">
     
   
-    Decision semantics
+    Decision rules and calculations
   
 
     
@@ -1025,7 +1025,7 @@
   <span class="md-ellipsis">
     
   
-    Reproducibility
+    Reproducibility and provenance
   
 
     
@@ -1081,7 +1081,7 @@
   <span class="md-ellipsis">
     
   
-    Glossary
+    Assurance glossary
   
 
     
@@ -1173,7 +1173,7 @@
   <span class="md-ellipsis">
     
   
-    CLI
+    Command-line interface
   
 
     
@@ -1309,10 +1309,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#stable-and-internal-surfaces" class="md-nav__link">
+  <a href="#public-interfaces-and-internal-modules" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Stable and internal surfaces
+        Public interfaces and internal modules
       
     </span>
   </a>
@@ -1353,7 +1353,7 @@
   <span class="md-ellipsis">
     
   
-    Contracts
+    Public contracts
   
 
     
@@ -1409,7 +1409,7 @@
   <span class="md-ellipsis">
     
   
-    Evaluation capacity
+    Captured evaluation limits
   
 
     
@@ -1437,7 +1437,7 @@
   <span class="md-ellipsis">
     
   
-    Compatibility covenant
+    Supported evidence formats
   
 
     
@@ -1493,7 +1493,7 @@
   <span class="md-ellipsis">
     
   
-    Policy-engine interoperability
+    Policy engine interoperability
   
 
     
@@ -1577,7 +1577,7 @@
   <span class="md-ellipsis">
     
   
-    Artifacts
+    Evidence artifacts
   
 
     
@@ -1605,7 +1605,7 @@
   <span class="md-ellipsis">
     
   
-    Reports
+    Reports and receipts
   
 
     
@@ -1633,7 +1633,7 @@
   <span class="md-ellipsis">
     
   
-    Judge measurements
+    Bounded judge measurements
   
 
     
@@ -1661,7 +1661,7 @@
   <span class="md-ellipsis">
     
   
-    Evidence sets
+    Combined evidence sets
   
 
     
@@ -1717,7 +1717,7 @@
   <span class="md-ellipsis">
     
   
-    Runtime-security API
+    Runtime security API
   
 
     
@@ -1745,7 +1745,7 @@
   <span class="md-ellipsis">
     
   
-    Environment
+    Environment variables
   
 
     
@@ -1773,7 +1773,7 @@
   <span class="md-ellipsis">
     
   
-    Lifecycle
+    Evaluation lifecycle and failures
   
 
     
@@ -1801,7 +1801,7 @@
   <span class="md-ellipsis">
     
   
-    Release verification
+    Release and distribution verification
   
 
     
@@ -1829,7 +1829,7 @@
   <span class="md-ellipsis">
     
   
-    Documentation development
+    Documentation formats and checks
   
 
     
@@ -2002,7 +2002,7 @@
   <span class="md-ellipsis">
     
   
-    Dependency-audit exceptions
+    Dependency audit exceptions
   
 
     
@@ -2105,10 +2105,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#stable-and-internal-surfaces" class="md-nav__link">
+  <a href="#public-interfaces-and-internal-modules" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Stable and internal surfaces
+        Public interfaces and internal modules
       
     </span>
   </a>
@@ -2147,82 +2147,88 @@
 
 
 <h1 id="architecture">Architecture<a class="headerlink" href="#architecture" title="Permanent link">&para;</a></h1>
-<p>InvarLock separates paired evaluation, independent verification and reporting.</p>
 <blockquote>
 <p><strong>Reference</strong></p>
-<p><strong>Surface:</strong> Core transaction, package, data-flow, and trust boundaries</p>
-<p><strong>Stability:</strong> Architectural contract for the paired evaluation engine; implementation internals may change behind documented public surfaces</p>
-<p><strong>Use this page when:</strong> Locating responsibilities, selecting an integration boundary, or inspecting where evidence-signing and verifier authority separate</p>
+<p><strong>Surface:</strong> The engine, its packages, data flow and trust boundaries.</p>
+<p><strong>Stability:</strong> Public interfaces define the contract. Internal
+implementation details can change.</p>
+<p><strong>Use this page when:</strong> Choosing where to integrate or checking which
+component signs, verifies or displays a result.</p>
 </blockquote>
-<p>Use <a href="../cli/">the CLI reference</a> to choose inputs for <code>invarlock evaluate</code>,
-<code>invarlock verify</code> and <code>invarlock report</code>. Verification needs independently
-supplied trust inputs. The evidence directory alone cannot establish acceptance.</p>
-<p><img alt="Native, captured and judge evaluation with separate verification and reporting" src="../../assets/evaluation-verification-flow.svg" /></p>
-<p><code>evaluate</code> executes, imports, or compares captured baseline-versus-subject
-records and publishes evidence for the selected workflow. Native exact-match/NLL and
-deterministic-extension execution/import retain pack v1, native
-artifact/schedule/runtime anchors, and receipt v1/v2. Captured built-in and
-recorded-score comparisons use pack v2, complete-run/request/policy/signer anchors,
-trust profile v2, and receipt v3 scoped to <code>captured_comparison</code>.
-The bounded judge workflow collects or imports frozen-answer measurements, validates their
-complete planned schedule, and emits a judge evidence envelope with its own
-recipient policy and verification receipt. It preserves fixed-benchmark judge
-uncertainty separately from deterministic comparison statistics. All three use
-the same CLI; the native and captured SDK facade is <code>invarlock.engine</code>. Native-only acceptance APIs reject
-captured scope. <code>report</code> renders the stored result without changing the pack or
-discovering an adjacent receipt; unsigned captured packs remain local reports.</p>
-<h2 id="transaction-boundaries">Transaction boundaries<a class="headerlink" href="#transaction-boundaries" title="Permanent link">&para;</a></h2>
-<p>For native exact-match/NLL and deterministic-extension execution/import:</p>
+<p>Three <a href="../cli/">CLI commands</a> have different responsibilities. Choose the
+evidence type first. It determines what a recipient can check and which
+inputs the recipient must obtain independently.</p>
+<p><a href="../../assets/evaluation-verification-flow.svg"><img alt="Evaluate produces evidence. Verify checks it against independent inputs. Report presents the result without granting acceptance." src="../../assets/evaluation-verification-flow.svg" /></a></p>
 <table>
 <thead>
 <tr>
-<th>Transaction</th>
-<th>Reads</th>
-<th>Writes</th>
-<th>Independent trust required</th>
-<th>Acceptance authority</th>
+<th>Evidence</th>
+<th>What the reviewer checks</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>evaluate</code></td>
-<td>Closed request, referenced inputs, caller runtime resources or imported sidecars</td>
-<td>One immutable evidence directory</td>
-<td>Evidence-signing private key; authenticated runtime/material inputs</td>
-<td>Creates paired measurements, a finite-schedule policy result, and signed evidence</td>
+<td><a href="../artifacts/">Native pack v1</a></td>
+<td>Exact match, normalized NLL or an authorized deterministic scorer. Check both model and runtime identities, schedule, policy and signer. A request digest selects receipt v2 and is mandatory for GGUF. Otherwise the receipt is v1.</td>
 </tr>
 <tr>
-<td><code>verify</code></td>
-<td>Untrusted evidence directory plus independent artifact/schedule/policy/runtime/signer anchors and the request anchor required for GGUF</td>
-<td>One signed receipt outside the pack</td>
-<td>Expected artifacts, schedule, policy, runtimes, evidence signer, GGUF request when applicable, verifier identity, and private key</td>
-<td>Yes, for the exact bound comparison</td>
+<td><a href="../evaluation-records/">Captured pack v2</a></td>
+<td>Check both complete runs, request, policy and signer. Replay eligible scores from retained facts or check the attribution of recorded scores. Receipt v3 identifies the <code>captured_comparison</code> scope.</td>
 </tr>
 <tr>
-<td><code>report</code></td>
-<td>Signature-authenticated evidence directory</td>
-<td>Console, HTML, Markdown, or JUnit outside the pack</td>
-<td>None beyond embedded evidence signature</td>
-<td>Presents the canonical report; the verification receipt carries acceptance authority</td>
+<td><a href="../judge-measurements/">Judge envelope</a></td>
+<td>Check the frozen answers, admitted ratings and analysis against the recipient policy. A native judge also retains the runtime capture.</td>
+</tr>
+<tr>
+<td><a href="../evidence-sets/">Combined evidence set</a></td>
+<td>Check the shared inputs and both component results. The captured comparison and required judge retain separate decision rules.</td>
 </tr>
 </tbody>
 </table>
-<p>The same pack can be rendered many times and verified by many independent
-authorities without changing a byte in the evidence directory.</p>
-<p>Captured exact-match/NLL comparisons score supplied case facts; other declared
-metrics can use explicitly attributed recorded scores. They do not authenticate
-native model execution. Evaluator profiles qualified as observation-only retain
-that limit. Signed captured verification
-replays the complete comparison under independent pins and a recipient-owned
-work budget. Captured judge requests instead collect or import bounded ratings
-and use the judge envelope and recipient policy. They preserve supplied-answer
-provenance; native judge evidence additionally retains the runtime capture.
-An unsigned pack is not independently authenticated, though an
-attempt to verify it can produce an external signed rejection. A valid receipt
-signature does not mean the technical verdict passes. The
-<a href="../../user-guide/captured-results/">captured-results guide</a> defines both paths.</p>
+<h2 id="transaction-boundaries">Transaction boundaries<a class="headerlink" href="#transaction-boundaries" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Reads</th>
+<th>Produces</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>invarlock evaluate</code></td>
+<td>A request and its inputs</td>
+<td>Measurements and the policy result in the selected evidence format</td>
+</tr>
+<tr>
+<td><code>invarlock verify</code></td>
+<td>Evidence and independent trust inputs</td>
+<td>A verification result and a receipt where required or requested</td>
+</tr>
+<tr>
+<td><code>invarlock report</code></td>
+<td>Retained evidence</td>
+<td>A view of the findings and optional files outside the evidence directory</td>
+</tr>
+</tbody>
+</table>
+<p>For a native or captured pack, rendering checks the inventory and any
+embedded signature, then reads the stored comparison. It does not discover
+a nearby receipt. <a href="../../user-guide/client-handoff/">Client packages</a> can
+include an explicitly supplied receipt snapshot. Judge reporting replays
+the retained measurements.</p>
+<p>Multiple recipients can verify the same signed pack without changing it.
+Each recipient supplies their own expectations. A signed receipt can
+record rejection. The deployment owner still decides whether the result
+covers the intended use.</p>
+<p>An unsigned captured pack can support local review. A verification attempt
+can issue a signed rejection, but it cannot authenticate an absent evidence
+signature. Captured comparisons describe the submitted runs. They cannot
+establish which model executed behind a service. The recipient can limit
+the work spent on replay. See <a href="../../user-guide/captured-results/">captured results</a>
+for the inputs and limits.</p>
 <h2 id="core-layers">Core layers<a class="headerlink" href="#core-layers" title="Permanent link">&para;</a></h2>
-<p>The native runtime layers are:</p>
+<p>For a native pack, each layer owns a different check.</p>
 <table>
 <thead>
 <tr>
@@ -2232,50 +2238,41 @@ signature does not mean the technical verdict passes. The
 </thead>
 <tbody>
 <tr>
-<td>Closed request</td>
-<td>Select exactly two artifacts, one pinned dataset source or canonical schedule, one policy, exactly one built-in metric or scorer-extension binding, one execution mode, and one output directory</td>
+<td>Request</td>
+<td>Select the two artifacts, dataset or schedule, metric or scorer, policy, execution mode and destination.</td>
 </tr>
 <tr>
-<td>Runtime integration ABI</td>
-<td>Identify artifacts and emit typed receipts and ordered scoring observations</td>
+<td>Runtime provider ABI</td>
+<td>Identify each artifact. Emit an ordered scoring observation and a provider receipt.</td>
 </tr>
 <tr>
-<td>Paired transaction</td>
-<td>Prepare or authenticate the schedule, cross-bind both sides, derive built-in scores or replay an authorized scorer, replay the paired interval, and qualify optional count/width and exact-match side-accuracy controls</td>
+<td>Comparison</td>
+<td>Pair both sides with the schedule. Derive the scores, interval and policy checks.</td>
 </tr>
 <tr>
-<td>Canonical bundle</td>
-<td>Bind normalized intent, identities, provider material, paired records, report, checksums, and evidence signature</td>
+<td>Evidence writer</td>
+<td>Bind the request, identities, provider outputs, pairs and report in one signed inventory.</td>
 </tr>
 <tr>
 <td>Independent verifier</td>
-<td>Recompute integrity, identities, pairs, scores, report, and policy verdict under caller-owned trust anchors</td>
+<td>Reconstruct the comparison and check its identities and policy against recipient expectations.</td>
 </tr>
 <tr>
 <td>Report renderer</td>
-<td>Produce console, HTML, Markdown, and JUnit views from the authenticated canonical report</td>
+<td>Present the retained findings and write the requested external outputs.</td>
 </tr>
 </tbody>
 </table>
 <h2 id="trust-boundaries">Trust boundaries<a class="headerlink" href="#trust-boundaries" title="Permanent link">&para;</a></h2>
-<p>The following native pack-v1 anchors are not substitutes for captured run/request
-pins or the <a href="../judge-measurements/#replay-authentication-and-acceptance">judge recipient policy</a>.</p>
-<p>The evidence-signing key authenticates the bundle bytes and identifies the
-signer. It does not make the submitted assertions true. Verification therefore requires inputs that
-are not selected by the bundle:</p>
-<ul>
-<li>the exact policy file;</li>
-<li>the expected baseline and subject artifact-identity digests;</li>
-<li>the expected canonical schedule digest;</li>
-<li>expected baseline and subject runtime image digests;</li>
-<li>the expected evidence-signer fingerprint; and</li>
-<li>for GGUF evidence, the expected normalized-request digest.</li>
-</ul>
-<p>The verifier signs those anchors, the pack-manifest digest, and its verdict
-with a verifier-controlled key. The recipient's process enforces any required
-separation of signing keys. Keeping the receipt outside the bundle lets
-multiple authorities assess the same immutable evidence using independently
-sourced copies of the policy bytes bound into that bundle.</p>
+<p>The evidence signature binds the submitted bytes to a key. The verifier
+must decide independently which key is authorized and what those bytes
+should describe. For a native pack, obtain the exact policy file, the two
+artifact and runtime digests, the schedule digest and the expected
+evidence-signer fingerprint. Pin the normalized request if either side uses
+<code>llama_cpp</code>. These values cannot replace captured run pins or a
+<a href="../judge-measurements/#replay-authentication-and-acceptance">judge recipient policy</a>.</p>
+<p>Use a verifier-controlled key to sign the receipt outside the pack. Keep
+the two roles separate in the recipient's key-management process.</p>
 <table>
 <thead>
 <tr>
@@ -2306,9 +2303,9 @@ sourced copies of the policy bytes bound into that bundle.</p>
 <td>Validate per-record facts and observation digests</td>
 </tr>
 <tr>
-<td>What score and threshold apply</td>
-<td>Paired records, policy, scorer binding when selected, and canonical report</td>
-<td>Re-derive scores, means, comparison, paired interval, threshold, optional count/width and exact-match side-accuracy qualification, and verdict; require independently authorized scorer code when selected</td>
+<td>Which checks passed</td>
+<td>Paired records, policy, scorer binding and report</td>
+<td>Replay the metric and every configured limit. Independently authorize any scorer extension.</td>
 </tr>
 <tr>
 <td>Who signed the pack</td>
@@ -2316,9 +2313,9 @@ sourced copies of the policy bytes bound into that bundle.</p>
 <td>Compare the public-key fingerprint to the caller anchor</td>
 </tr>
 <tr>
-<td>Who accepted or rejected it</td>
+<td>Which verdict the verifier issued</td>
 <td>External receipt</td>
-<td>Verify receipt signature, identity, fingerprint, anchors, and manifest digest</td>
+<td>Verify the signature, identity, fingerprint, anchors and manifest digest. Read the recorded verdict.</td>
 </tr>
 </tbody>
 </table>
@@ -2336,26 +2333,15 @@ is a separate path: baseline, subject and judge run sequentially in one
 operator-started strict container. A signing key mounted there is available to
 the trusted runtime process; that route does not provide host-separated signing.</p>
 <h2 id="package-boundaries">Package boundaries<a class="headerlink" href="#package-boundaries" title="Permanent link">&para;</a></h2>
-<p>The <code>invarlock</code> distribution contains:</p>
-<ul>
-<li>the evaluate, verify, and report transactions;</li>
-<li>the request and evidence contracts;</li>
-<li>the runtime-provider ABI;</li>
-<li>the Hugging Face Transformers provider; and</li>
-<li>the independent verifier and report renderer.</li>
-</ul>
-<p>The GGUF, TensorRT-LLM, and Hugging Face vision-text providers ship in the core
-distribution. They implement the same ABI and register through the
-<code>invarlock.runtime_providers</code> entry-point group. Numeric diagnostics also live
-in core; their optional NumPy dependency is exposed through
-<code>invarlock[diagnostics]</code>, and diagnostics have no acceptance authority.
-The core <code>invarlock.judge_measurements</code> module adapts bounded collection logs to
-judge measurements. The <code>invarlock[judge]</code> extra supplies its pinned provider SDKs.
-Offline import, schedule replay, analysis, signing,
-independent verification, and reporting live in core and do not import or require
-Inspect or OpenAI SDKs. <code>evaluate</code> invokes the core collector when a judge
-request requires new ratings, under its explicit budgets. Preflight, retained-call
-import, verification and reporting make no provider calls.</p>
+<p>The core distribution includes the transactions, public contracts, the
+runtime provider ABI and all four maintained providers. The providers
+register in the <code>invarlock.runtime_providers</code> entry-point group.
+Installing the core package alone does not install all backend runtimes.</p>
+<p>The <code>diagnostics</code> extra supplies NumPy for observation-only diagnostics.
+The <code>vision-text</code> extra supplies Pillow. The <code>judge</code> extra supplies SDKs
+for collecting new ratings. Offline imports, verification and reporting
+do not need the Inspect or OpenAI SDKs. Preflight and replay make no
+provider calls.</p>
 <div class="codehilite"><pre><span></span><code>invarlock
 ├── request + evidence contracts
 ├── evaluate / verify / report transactions
@@ -2388,16 +2374,13 @@ public dependency extras
    bindings, collects bounded ratings through the selected collector,
    and applies its fixed-benchmark analysis. Each scorer preserves its own
    statistical assumptions and conservative policy bound.</li>
-<li>Publication stages a closed inventory, signs its manifest or judge envelope,
-   and renames the directory into place without replacing an existing destination.</li>
-<li>Verification treats the submitted bundle as untrusted and replays the
-   selected contract under independent trust inputs. Native pack-v1 verification
-   writes a signed receipt outside the bundle; judge verification returns a local
-   result and signs a separate receipt when requested.</li>
-<li>Reporting checks retained evidence and writes optional presentation outputs.
-   Native and captured directory-pack reports display the recorded comparison;
-   judge reports additionally replay retained measurements.
-   It reports authentication and policy state separately from recipient acceptance.</li>
+<li>Publication signs the manifest or judge envelope and publishes a
+   complete directory without replacing an existing destination.</li>
+<li>Verification replays the chosen contract under independent inputs.
+   Native pack verification writes a separate signed receipt. Judge
+   verification signs a receipt when requested.</li>
+<li>Reporting explains the retained outcome. A successful render can
+   describe a failed policy.</li>
 </ol>
 <p>For native deterministic evidence, run and import differ before bundle assembly.
 Host-orchestrated run mode asks each
@@ -2412,7 +2395,7 @@ decision and receipt shapes are documented in <a href="../reports/">Reports and 
 <p>The <a href="../judge-measurements/">judge measurement reference</a> defines the separate
 frozen-answer collection and replay flow, missing-measurement handling, fixed
 benchmark statistical scope, and recipient-owned plan, result, and signer pins.</p>
-<h2 id="stable-and-internal-surfaces">Stable and internal surfaces<a class="headerlink" href="#stable-and-internal-surfaces" title="Permanent link">&para;</a></h2>
+<h2 id="public-interfaces-and-internal-modules">Public interfaces and internal modules<span id="stable-and-internal-surfaces"></span><a class="headerlink" href="#public-interfaces-and-internal-modules" title="Permanent link">&para;</a></h2>
 <p>Embedding applications should use <code>invarlock.engine</code>. Provider implementations
 use the runtime-provider ABI in <code>invarlock.core.runtime_provider</code>. An embedding
 that selects a scorer extension supplies an explicitly authorized
@@ -2425,7 +2408,7 @@ safe filesystem traversal, and transaction behavior that cannot be expressed by
 JSON Schema alone.</p>
 <h2 id="related-documentation">Related documentation<a class="headerlink" href="#related-documentation" title="Permanent link">&para;</a></h2>
 <ul>
-<li><a href="../lifecycle/">Evaluation lifecycle</a> follows the transaction boundaries from
+<li><a href="../lifecycle/">Evaluation lifecycle and failures</a> follows the transaction boundaries from
   request loading through publication, verification, and rendering.</li>
 <li><a href="../artifacts/">Evidence artifacts</a> inventories the canonical bundle and its
   dependency chain.</li>

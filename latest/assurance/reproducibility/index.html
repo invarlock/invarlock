@@ -27,7 +27,7 @@
     
     
       
-        <title>Reproducibility - InvarLock Documentation</title>
+        <title>Reproducibility and provenance - InvarLock Documentation</title>
       
     
     
@@ -111,7 +111,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Reproducibility
+              Reproducibility and provenance
             
           </span>
         </div>
@@ -432,7 +432,7 @@
   <span class="md-ellipsis">
     
   
-    Getting started
+    Compare two local Hugging Face models
   
 
     
@@ -460,7 +460,7 @@
   <span class="md-ellipsis">
     
   
-    Captured results
+    Import and verify captured results
   
 
     
@@ -488,7 +488,7 @@
   <span class="md-ellipsis">
     
   
-    Hosted-service requalification
+    Requalify a hosted service
   
 
     
@@ -516,7 +516,7 @@
   <span class="md-ellipsis">
     
   
-    Client handoff
+    Prepare a client review package
   
 
     
@@ -544,7 +544,7 @@
   <span class="md-ellipsis">
     
   
-    ModelKit recipient handoff
+    Verify a ModelKit at the point of use
   
 
     
@@ -572,7 +572,7 @@
   <span class="md-ellipsis">
     
   
-    Change scenarios
+    Evaluate a model change
   
 
     
@@ -600,7 +600,7 @@
   <span class="md-ellipsis">
     
   
-    Key management
+    Manage signing keys
   
 
     
@@ -628,7 +628,7 @@
   <span class="md-ellipsis">
     
   
-    Runtime providers
+    Configure runtime providers
   
 
     
@@ -656,7 +656,7 @@
   <span class="md-ellipsis">
     
   
-    Evaluation request
+    Write an evaluation request
   
 
     
@@ -684,7 +684,7 @@
   <span class="md-ellipsis">
     
   
-    Schedule and policy
+    Set the schedule and policy
   
 
     
@@ -712,7 +712,7 @@
   <span class="md-ellipsis">
     
   
-    Evidence and verification
+    Verify evidence and receipts
   
 
     
@@ -740,7 +740,7 @@
   <span class="md-ellipsis">
     
   
-    Verification failure lab
+    Diagnose verification failures
   
 
     
@@ -768,7 +768,7 @@
   <span class="md-ellipsis">
     
   
-    Optional diagnostics
+    Run optional diagnostics
   
 
     
@@ -796,7 +796,7 @@
   <span class="md-ellipsis">
     
   
-    CI integration
+    Verify evidence in CI
   
 
     
@@ -852,7 +852,7 @@
   <span class="md-ellipsis">
     
   
-    Troubleshooting
+    Troubleshoot a comparison
   
 
     
@@ -972,7 +972,7 @@
   <span class="md-ellipsis">
     
   
-    Decision semantics
+    Decision rules and calculations
   
 
     
@@ -1037,7 +1037,7 @@
   <span class="md-ellipsis">
     
   
-    Reproducibility
+    Reproducibility and provenance
   
 
     
@@ -1055,7 +1055,7 @@
   <span class="md-ellipsis">
     
   
-    Reproducibility
+    Reproducibility and provenance
   
 
     
@@ -1081,10 +1081,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#reproducibility-vocabulary" class="md-nav__link">
+  <a href="#replay-reruns-and-execution-evidence" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Reproducibility vocabulary
+        Replay, reruns and execution evidence
       
     </span>
   </a>
@@ -1092,10 +1092,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#bound-identity-vector" class="md-nav__link">
+  <a href="#what-to-compare-first" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Bound identity vector
+        What to compare first
       
     </span>
   </a>
@@ -1103,10 +1103,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#bound-material" class="md-nav__link">
+  <a href="#what-the-evidence-binds" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Bound material
+        What the evidence binds
       
     </span>
   </a>
@@ -1117,7 +1117,7 @@
   <a href="#identity-declaration-and-attestation" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Identity, declaration, and attestation
+        Identity, declaration and attestation
       
     </span>
   </a>
@@ -1136,10 +1136,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#rerun-control-matrix" class="md-nav__link">
+  <a href="#rerun-controls" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Rerun control matrix
+        Rerun controls
       
     </span>
   </a>
@@ -1155,25 +1155,14 @@
     </span>
   </a>
   
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#captured-hosted-and-judge-reruns" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Captured, hosted and judge reruns
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Captured, hosted and judge reruns">
+    <nav class="md-nav" aria-label="Numerical and output drift">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#collection-capacity-explanations" class="md-nav__link">
+  <a href="#reproduce-optional-diagnostics" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Collection capacity explanations
+        Reproduce optional diagnostics
       
     </span>
   </a>
@@ -1186,10 +1175,38 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#worked-classification" class="md-nav__link">
+  <a href="#reruns-for-captured-hosted-and-judge-evidence" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Worked classification
+        Reruns for captured, hosted and judge evidence
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Reruns for captured, hosted and judge evidence">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#why-judge-collection-stopped" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why judge collection stopped
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#examples-of-differences-between-runs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Examples of differences between runs
       
     </span>
   </a>
@@ -1280,7 +1297,7 @@
   <span class="md-ellipsis">
     
   
-    Glossary
+    Assurance glossary
   
 
     
@@ -1369,7 +1386,7 @@
   <span class="md-ellipsis">
     
   
-    CLI
+    Command-line interface
   
 
     
@@ -1425,7 +1442,7 @@
   <span class="md-ellipsis">
     
   
-    Contracts
+    Public contracts
   
 
     
@@ -1481,7 +1498,7 @@
   <span class="md-ellipsis">
     
   
-    Evaluation capacity
+    Captured evaluation limits
   
 
     
@@ -1509,7 +1526,7 @@
   <span class="md-ellipsis">
     
   
-    Compatibility covenant
+    Supported evidence formats
   
 
     
@@ -1565,7 +1582,7 @@
   <span class="md-ellipsis">
     
   
-    Policy-engine interoperability
+    Policy engine interoperability
   
 
     
@@ -1649,7 +1666,7 @@
   <span class="md-ellipsis">
     
   
-    Artifacts
+    Evidence artifacts
   
 
     
@@ -1677,7 +1694,7 @@
   <span class="md-ellipsis">
     
   
-    Reports
+    Reports and receipts
   
 
     
@@ -1705,7 +1722,7 @@
   <span class="md-ellipsis">
     
   
-    Judge measurements
+    Bounded judge measurements
   
 
     
@@ -1733,7 +1750,7 @@
   <span class="md-ellipsis">
     
   
-    Evidence sets
+    Combined evidence sets
   
 
     
@@ -1789,7 +1806,7 @@
   <span class="md-ellipsis">
     
   
-    Runtime-security API
+    Runtime security API
   
 
     
@@ -1817,7 +1834,7 @@
   <span class="md-ellipsis">
     
   
-    Environment
+    Environment variables
   
 
     
@@ -1845,7 +1862,7 @@
   <span class="md-ellipsis">
     
   
-    Lifecycle
+    Evaluation lifecycle and failures
   
 
     
@@ -1873,7 +1890,7 @@
   <span class="md-ellipsis">
     
   
-    Release verification
+    Release and distribution verification
   
 
     
@@ -1901,7 +1918,7 @@
   <span class="md-ellipsis">
     
   
-    Documentation development
+    Documentation formats and checks
   
 
     
@@ -2074,7 +2091,7 @@
   <span class="md-ellipsis">
     
   
-    Dependency-audit exceptions
+    Dependency audit exceptions
   
 
     
@@ -2122,10 +2139,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#reproducibility-vocabulary" class="md-nav__link">
+  <a href="#replay-reruns-and-execution-evidence" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Reproducibility vocabulary
+        Replay, reruns and execution evidence
       
     </span>
   </a>
@@ -2133,10 +2150,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#bound-identity-vector" class="md-nav__link">
+  <a href="#what-to-compare-first" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Bound identity vector
+        What to compare first
       
     </span>
   </a>
@@ -2144,10 +2161,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#bound-material" class="md-nav__link">
+  <a href="#what-the-evidence-binds" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Bound material
+        What the evidence binds
       
     </span>
   </a>
@@ -2158,7 +2175,7 @@
   <a href="#identity-declaration-and-attestation" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Identity, declaration, and attestation
+        Identity, declaration and attestation
       
     </span>
   </a>
@@ -2177,10 +2194,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#rerun-control-matrix" class="md-nav__link">
+  <a href="#rerun-controls" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Rerun control matrix
+        Rerun controls
       
     </span>
   </a>
@@ -2196,25 +2213,14 @@
     </span>
   </a>
   
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#captured-hosted-and-judge-reruns" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Captured, hosted and judge reruns
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Captured, hosted and judge reruns">
+    <nav class="md-nav" aria-label="Numerical and output drift">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#collection-capacity-explanations" class="md-nav__link">
+  <a href="#reproduce-optional-diagnostics" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Collection capacity explanations
+        Reproduce optional diagnostics
       
     </span>
   </a>
@@ -2227,10 +2233,38 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#worked-classification" class="md-nav__link">
+  <a href="#reruns-for-captured-hosted-and-judge-evidence" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Worked classification
+        Reruns for captured, hosted and judge evidence
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Reruns for captured, hosted and judge evidence">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#why-judge-collection-stopped" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why judge collection stopped
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#examples-of-differences-between-runs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Examples of differences between runs
       
     </span>
   </a>
@@ -2293,382 +2327,269 @@
 <h1 id="reproducibility-and-provenance">Reproducibility and provenance<a class="headerlink" href="#reproducibility-and-provenance" title="Permanent link">&para;</a></h1>
 <blockquote>
 <p><strong>Assurance note</strong></p>
-<p><strong>In plain language:</strong> The pack records what artifacts, inputs, settings,
-and results were declared, so reruns can be compared. It does not by itself
-prove that a particular machine executed them.</p>
-<p><strong>Question:</strong> Which identities and execution facts can be compared across
-transactions, and which reproducibility claims remain external?</p>
-<p><strong>Decision use:</strong> Use this page to design or review a controlled rerun and
-to distinguish byte identity, declared runtime identity, and attestation.</p>
-<p><strong>Evidence:</strong> Artifact, schedule, policy, provider, runtime, device, and
-per-record bindings retained in the pack and its external verification
-receipt.</p>
+<p><strong>In plain language:</strong> Replay checks the arithmetic on saved evidence.
+A rerun collects new observations. Keep the two results separate.</p>
+<p><strong>Question:</strong> What stayed the same, what changed and what can the
+comparison establish?</p>
+<p><strong>Decision use:</strong> Plan a controlled rerun or investigate disagreement
+with a previous result.</p>
+<p><strong>Evidence:</strong> The approved inputs, original and subsequent packs,
+per-case observations, receipts and relevant execution records.</p>
 </blockquote>
-<p>InvarLock records enough identity and execution material to compare a rerun
-with an earlier transaction. That material narrows ambiguity; it is not remote
-execution attestation and does not promise bit-for-bit numerical reproduction
-on every machine.</p>
-<p>The runtime identity vector below describes native pack-v1 provider evidence.
-Captured comparisons retain complete canonical evaluation runs and source
-provenance; bounded judge evidence retains its own plan, measurements and
-analysis, with native runtime capture only when produced through the native
-workflow.</p>
-<h2 id="reproducibility-vocabulary">Reproducibility vocabulary<a class="headerlink" href="#reproducibility-vocabulary" title="Permanent link">&para;</a></h2>
+<h2 id="replay-reruns-and-execution-evidence">Replay, reruns and execution evidence<span id="reproducibility-vocabulary"></span><a class="headerlink" href="#replay-reruns-and-execution-evidence" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
 <tr>
-<th>Term</th>
 <th>Question</th>
-<th>InvarLock support</th>
+<th>What to check</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Artifact identity</td>
-<td>Are these the same authenticated model and support materials?</td>
-<td>Structured provider identity plus SHA-256 bindings</td>
+<td>Did I receive the intended evidence?</td>
+<td>Verify the pack against independently approved identities and policy.</td>
 </tr>
 <tr>
-<td>Input repeatability</td>
-<td>Did both attempts use the same schedule and policy bytes?</td>
-<td>Canonical schedule/policy digests and complete evidence inventory</td>
+<td>Can I reproduce the decision?</td>
+<td>Recompute scores, intervals and checks under the original contract.</td>
 </tr>
 <tr>
-<td>Configuration repeatability</td>
-<td>Did they declare the same provider, settings, runtime image, and device facts?</td>
-<td>Provider receipts and runtime manifests</td>
+<td>Did the outputs repeat?</td>
+<td>Collect a new run and compare paired outputs or scores under controlled settings.</td>
 </tr>
 <tr>
-<td>Result reproducibility</td>
-<td>Did an independently controlled rerun obtain the same outputs or scores?</td>
-<td>Comparable records are retained; rerun execution and comparison are external operations</td>
-</tr>
-<tr>
-<td>Execution attestation</td>
-<td>Did a trusted measured environment execute this workload?</td>
-<td>Not provided; an external attestation may be retained beside the pack</td>
+<td>What actually executed?</td>
+<td>Obtain independent execution attestation tied to the workload and result.</td>
 </tr>
 </tbody>
 </table>
-<p>This separation follows the practical distinction in ML reproducibility work
-between disclosing experimental material and actually reproducing a result.</p>
-<p>Captured scorer equivalence is also separate from input identity. For example,
-case folding can preserve a label score while the retained output bytes and
-complete-run pin change. The <a href="../../reference/evaluation-records/#scoring-equivalence-and-input-identity">transformation table</a>
-distinguishes scoring, complete-run and planned case-set identities; unchanged
-scores do not authorize substitution under old recipient pins.</p>
-<h2 id="bound-identity-vector">Bound identity vector<a class="headerlink" href="#bound-identity-vector" title="Permanent link">&para;</a></h2>
-<p>For one side <span class="arithmatex">\(X \in \{B,S\}\)</span>, define the recorded identity vector:</p>
-<div class="arithmatex">\[
-I_X = (A_X, P_X, V_X, R_X, E_X, D_X),
-\]</div>
-<p>where:</p>
-<table>
-<thead>
-<tr>
-<th>Symbol</th>
-<th>Recorded material</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><span class="arithmatex">\(A_X\)</span></td>
-<td>Provider-specific artifact identity and material digest</td>
-</tr>
-<tr>
-<td><span class="arithmatex">\(P_X\)</span></td>
-<td>Provider name, ABI, distribution, version, and capabilities</td>
-</tr>
-<tr>
-<td><span class="arithmatex">\(V_X\)</span></td>
-<td>Backend implementation and support-file identities</td>
-</tr>
-<tr>
-<td><span class="arithmatex">\(R_X\)</span></td>
-<td>Runtime image digest and execution settings</td>
-</tr>
-<tr>
-<td><span class="arithmatex">\(E_X\)</span></td>
-<td>Device and execution facts recorded in the provider receipt</td>
-</tr>
-<tr>
-<td><span class="arithmatex">\(D_X\)</span></td>
-<td>Per-record scoring observation and its canonical digest</td>
-</tr>
-</tbody>
-</table>
-<p>The comparison additionally binds:</p>
-<div class="arithmatex">\[
-I_C=(I_B,I_S,d_{\mathcal S},d_{\pi},m,c),
-\]</div>
-<p>with schedule digest <span class="arithmatex">\(d_{\mathcal S}\)</span>, policy digest <span class="arithmatex">\(d_{\pi}\)</span>, metric <span class="arithmatex">\(m\)</span>,
-and comparison identifier <span class="arithmatex">\(c\)</span>.</p>
-<p>Compare the input and configuration components when assessing a same-input,
-same-configuration rerun; the observation component may differ because it
-contains the result being compared. Agreement on recorded identities does not
-prove that either declared execution occurred.</p>
-<h2 id="bound-material">Bound material<a class="headerlink" href="#bound-material" title="Permanent link">&para;</a></h2>
-<p>An <code>invarlock/evidence-pack-v1</code> binds:</p>
+<p>A report can change its wording, chart labels or suggested cases while
+the signed comparison stays identical. Compare the underlying results
+before treating a difference in presentation as model drift.</p>
+<h2 id="what-to-compare-first">What to compare first<span id="bound-identity-vector"></span><a class="headerlink" href="#what-to-compare-first" title="Permanent link">&para;</a></h2>
+<p>For each side of a native comparison, distinguish three groups of facts.</p>
+<ol>
+<li><strong>Inputs</strong> include the artifact identity and support files.</li>
+<li><strong>Configuration</strong> includes the provider, backend, runtime image,
+   execution settings and declared device facts.</li>
+<li><strong>Results</strong> include the per-record scoring observations.</li>
+</ol>
+<p>To check a rerun, match the inputs and configuration first. Then compare
+the results, including cases where the overall score did not move.</p>
+<h2 id="what-the-evidence-binds">What the evidence binds<span id="bound-material"></span><a class="headerlink" href="#what-the-evidence-binds" title="Permanent link">&para;</a></h2>
+<p>For native <code>invarlock/evidence-pack-v1</code>, inspect these bindings.</p>
 <table>
 <thead>
 <tr>
 <th>Material</th>
-<th>Recorded binding</th>
+<th>Where to check</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>Baseline and subject</td>
-<td>Provider-specific artifact identity, public locator, model ID, and authenticated material digest</td>
+<td>Provider-specific identity and authenticated material digest for each side.</td>
 </tr>
 <tr>
 <td>Dataset</td>
-<td>Canonical schedule bytes, dataset coordinates, ordered records, input digests, and expected outputs</td>
+<td>Canonical schedule with dataset coordinates, ordered input parts, their digests and expected outputs.</td>
 </tr>
 <tr>
 <td>Provider</td>
-<td>Provider name, ABI, package identity, capabilities, backend facts, and provider receipt</td>
+<td>Name, ABI, distribution, version, capabilities, backend identities and provider receipt.</td>
 </tr>
 <tr>
 <td>Runtime</td>
-<td>Per-side image digest, execution settings, device facts, run configuration, and runtime manifest</td>
+<td>Per-side image digest, device claims, run settings and runtime manifest.</td>
 </tr>
 <tr>
 <td>Decision</td>
-<td>Per-record observations, derived pairs, built-in metric or scorer binding, policy bytes and digest, report arithmetic, selected paired interval, optional sample and exact-match side-accuracy qualification, and verdict</td>
+<td>Paired scores, metric or scorer binding, policy digest, report format, interval, additional checks and verdict.</td>
 </tr>
 <tr>
 <td>Actors</td>
-<td>Evidence-signer fingerprint in the bundle and verifier identity/fingerprint in the external receipt</td>
+<td>Evidence-signer fingerprint in the pack and verifier identity and fingerprint in the external receipt.</td>
 </tr>
 </tbody>
 </table>
-<p>For the built-in Hugging Face provider, strict run mode authenticates a local
-safetensors checkpoint tree and tokenizer metadata, loads local files with
-remote code disabled, records image and device facts, and revalidates the
-loaded-model binding. Optional providers implement the same ABI with their own
+<p>For example, the built-in Hugging Face provider checks the local checkpoint
+tree and tokenizer metadata, disables remote code and revalidates the loaded
+model binding. Other providers implement the same ABI using their own
 artifact and backend identities.</p>
-<h2 id="identity-declaration-and-attestation">Identity, declaration, and attestation<a class="headerlink" href="#identity-declaration-and-attestation" title="Permanent link">&para;</a></h2>
-<p>Keep three claims separate:</p>
-<ol>
-<li><strong>Byte identity:</strong> a digest match says the compared bytes or canonical
-   material have the same SHA-256 digest.</li>
-<li><strong>Declared runtime identity:</strong> a runtime manifest and caller-supplied digest
-   agree about the image expected for a side.</li>
-<li><strong>Execution attestation:</strong> an independently trusted mechanism binds a
-   measured runtime to a particular workload and result.</li>
-</ol>
-<p>InvarLock directly checks the first two. It does not provide the third. A
-matching image digest is not evidence that the image ran, that the host was
-not compromised, or that GPU, driver, firmware, kernel, and container engine
-matched a trusted state.</p>
-<p>This limitation is structural: a compromised evaluation environment can write
-the expected digest into a mutually consistent manifest without running the
-image. An external digest anchor prevents that environment from choosing a
-different <strong>declared</strong> image, but it cannot observe execution.</p>
+<h2 id="identity-declaration-and-attestation">Identity, declaration and attestation<a class="headerlink" href="#identity-declaration-and-attestation" title="Permanent link">&para;</a></h2>
+<p>A digest identifies the bytes being compared. A runtime manifest can name
+the approved image even when an untrusted host ran something else. The
+verifier can check that declaration against a pinned image digest. A claim
+about actual execution needs independent measurements of the relevant
+host, device, software and workload.</p>
 <h2 id="independent-verification-anchors">Independent verification anchors<a class="headerlink" href="#independent-verification-anchors" title="Permanent link">&para;</a></h2>
-<p>During verification, the caller supplies baseline and subject artifact-identity
-digests, the canonical schedule digest, and separate baseline and subject
-runtime digests. GGUF evidence also requires an independently approved
-normalized-request digest. Obtain them from pinned artifact, schedule, build,
-or deployment configuration through a channel the evaluation environment
-cannot rewrite with the evidence.</p>
-<p>The verifier checks each external value against the corresponding:</p>
+<p>Keep these native inputs outside the submission, under the recipient's
+control.</p>
 <ul>
-<li>provider artifact identity and authenticated material binding;</li>
-<li>canonical schedule, runtime observations, and paired-record order;</li>
-<li>the corresponding runtime input identity;</li>
-<li>the runtime manifest image digest;</li>
-<li>the provider receipt's outer image digest; and</li>
-<li>request/evidence cross-bindings.</li>
+<li>Approved policy bytes and the expected evidence-signer fingerprint.</li>
+<li>Baseline and subject artifact-identity digests.</li>
+<li>The canonical schedule digest and both runtime image digests.</li>
+<li>The normalized-request digest when either provider is <code>llama_cpp</code>, or
+  whenever the recipient additionally pins the request.</li>
 </ul>
-<p>Every digest anchor is exact. A different artifact identity, schedule, or image
-digest fails verification even when a displayed locator or source file
-appears equivalent.</p>
-<h2 id="rerun-control-matrix">Rerun control matrix<a class="headerlink" href="#rerun-control-matrix" title="Permanent link">&para;</a></h2>
-<p>A meaningful rerun should preserve or deliberately vary these controls:</p>
+<p>The verifier matches those expectations against the signed bindings and
+uses its own identity and key for a separate receipt. Preserve the exact
+policy bytes. The native receipt records their digest. A locator or the
+name of an image tag cannot replace a digest. See the
+<a href="../acceptance-checklist/#verify-native-evidence">acceptance checklist</a>.</p>
+<h2 id="rerun-controls">Rerun controls<span id="rerun-control-matrix"></span><a class="headerlink" href="#rerun-controls" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
 <tr>
 <th>Control</th>
-<th>Preserve for strict comparison?</th>
-<th>Why</th>
+<th>Keep fixed or record</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Artifact identity</td>
-<td>Yes</td>
-<td>A different model is a different comparison</td>
+<td>Artifact, schedule and policy</td>
+<td>Preserve the approved identities and schedule order for a repeat of the same comparison.</td>
 </tr>
 <tr>
-<td>Schedule bytes and order</td>
-<td>Yes</td>
-<td>Changes sample and pairing basis</td>
+<td>Provider, backend and support files</td>
+<td>Pin versions, model loading, decoding, scoring and seed settings.</td>
 </tr>
 <tr>
-<td>Policy bytes</td>
-<td>Yes</td>
-<td>Changes the acceptance function</td>
+<td>Runtime and device</td>
+<td>Record image digests and device model. Retain driver, firmware, compiler and kernel details separately where needed.</td>
 </tr>
 <tr>
-<td>Provider ABI and implementation</td>
-<td>Prefer yes</td>
-<td>May change loading, decoding, or scoring</td>
+<td>Concurrency and batching</td>
+<td>Record request order, batch size and parallelism when they can affect output.</td>
 </tr>
 <tr>
-<td>Backend and support files</td>
-<td>Prefer yes</td>
-<td>Can change numerical and text output</td>
+<td>Signing roles</td>
+<td>Record identity changes and authorized key rotations. They affect authentication independently of scoring.</td>
 </tr>
 <tr>
-<td>Runtime image digest</td>
-<td>Yes for same-runtime claim</td>
-<td>Binds declared software environment</td>
-</tr>
-<tr>
-<td>Device, driver, and firmware</td>
-<td>Record and compare</td>
-<td>Can affect numerical kernels and determinism</td>
-</tr>
-<tr>
-<td>Seed and decoding settings</td>
-<td>Yes</td>
-<td>Can change generated output</td>
-</tr>
-<tr>
-<td>Concurrency and batch settings</td>
-<td>Record and compare</td>
-<td>Can affect resource use and some kernels</td>
-</tr>
-<tr>
-<td>Evidence signer and verifier keys</td>
-<td>No, if rotations are authorized</td>
-<td>Changes authentication identity, not metric arithmetic</td>
+<td>Attempts</td>
+<td>Retain the selection rule and all relevant attempts, including failures.</td>
 </tr>
 </tbody>
 </table>
-<p>If a material control differs, describe the rerun as a new environment or new
-comparison rather than a strict reproduction.</p>
+<p>Identify intentional changes before running. If the image or device differs,
+state which comparison remains possible. Repeating a run with a new backend
+can test portability while leaving same-backend repeatability unresolved.</p>
 <h2 id="numerical-and-output-drift">Numerical and output drift<a class="headerlink" href="#numerical-and-output-drift" title="Permanent link">&para;</a></h2>
-<p>Verification recomputes the paired interval from the authenticated records,
-built-in metric or scorer binding, report format and algorithm version, and
-requires exact agreement with the stored report. This is a replay requirement,
-not a promise that every numerical environment will satisfy it. A differing
-result fails replay; preserve the package, Python and platform identities and
-investigate rather than relaxing equality. See <a href="../decision-semantics/#arithmetic-and-replay">arithmetic and replay</a>.
-Exact match replays the report-version-specific paired Newcombe 95%
-interval, regression and improvement counts, and exact McNemar probability.
-Normalized NLL also binds the schedule digest used to derive 2,048 resampling
-index sequences without a platform random-number generator. A scorer extension
-also pins its ID, version, descriptor, and configuration and must replay the
-same canonical result twice. Exact replay does not make independently rerun
-model outputs deterministic across all hardware.</p>
-<p>When the policy enables sample qualification, replay also recomputes the
-observed count, interval width, individual checks, and their conjunction with
-the metric-bound decision. When exact-match policy enables side-accuracy
-qualification, replay also checks each side mean and its conjunction with the
-other verdict terms.</p>
-<p>Even with matching recorded controls, floating-point kernels, accelerator
-generations, drivers, compiler choices, thread scheduling, and hidden backend
-state can change scores or generated text. Exact match can change on a single
-character. Teacher-forced normalized NLL can change near a policy boundary.</p>
-<p>For boundary decisions:</p>
 <ol>
-<li>retain the original pack and signed receipt;</li>
-<li>rerun in a separately controlled but equivalently identified environment;</li>
-<li>compare per-record outputs, normalized scores, and the replayed interval,
-   not only the verdict;</li>
-<li>record every material environment difference; and</li>
-<li>investigate disagreement instead of selecting the favorable run.</li>
+<li><strong>Verify the original result.</strong> Use the original policy, report version,
+   interval algorithm and authorized scorer. Record package, Python and
+   platform versions. A disagreement in canonical replay requires investigation.</li>
+<li><strong>Compare the new observation.</strong> Check paired inputs, outputs and
+   per-record scores. A one-character change can flip an exact match.
+   Small likelihood changes can move an interval across a policy boundary.</li>
+<li><strong>Explain the decision.</strong> Compare the relevant endpoint, count, width
+   and any accuracy checks. Keep both packs and receipts even when one
+   result looks preferable. See <a href="../decision-semantics/#arithmetic-and-replay">arithmetic and replay</a>.</li>
 </ol>
-<h2 id="captured-hosted-and-judge-reruns">Captured, hosted and judge reruns<a class="headerlink" href="#captured-hosted-and-judge-reruns" title="Permanent link">&para;</a></h2>
-<p>For captured evidence, preserve the complete source exports, explicit field or
-text projection, canonical run digests, policy and normalized request. Keep
-original evaluator exports beside the evidence when needed for provenance
-review; the captured pack retains normalized runs and source bindings. Offline
-verification repeats the declared score derivation or recorded-score aggregation
-without calling the original evaluator. Replaying retained likelihood facts
-checks their arithmetic and bindings; tokenizer and execution facts remain
-assertions of the capture source.</p>
-<p>A hosted run declares <code>artifact_digest: null</code> and a <code>service_identity</code> containing
-configuration and an observation window. Its descriptor digest identifies those
-declarations, not hidden weights or later service behavior. A fresh service
-capture is a new observation even if the endpoint name is unchanged. Callers
-schedule and collect those observations; InvarLock does not provide a hosted
-runtime or continuous monitoring service. See
+<h3 id="reproduce-optional-diagnostics">Reproduce optional diagnostics<a class="headerlink" href="#reproduce-optional-diagnostics" title="Permanent link">&para;</a></h3>
+<p>A signed <a href="../../user-guide/diagnostics/#attach-an-authenticated-observation">observation</a>
+binds the submitted payload to the comparison. To reproduce it, keep
+the source inputs, preprocessing, method and environment separately.</p>
+<table>
+<thead>
+<tr>
+<th>Observation</th>
+<th>What can change the interpretation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../user-guide/diagnostics/#measure-scalar-variance">Variance and spectra</a></td>
+<td>Preserve array shape, original values, data type, masks, scaling and numerical library versions. Converting flags to integers or removing a mask can destroy information before validation.</td>
+</tr>
+<tr>
+<td><a href="../../user-guide/diagnostics/#bound-the-covariance-allocation">Covariance</a></td>
+<td>Record constant-column handling and the selected method. Rounding near a reference edge can change a count. The distance to the edge is not an error bound.</td>
+</tr>
+<tr>
+<td><a href="../../user-guide/diagnostics/#measure-rounding-error-and-signed-overflow">Rounding and overflow</a></td>
+<td>Retain the specified tie rule, integer width, operation order and intermediate values. A final sum alone can hide an earlier wrap.</td>
+</tr>
+<tr>
+<td><a href="../../user-guide/diagnostics/#measure-capacity-drops">Expert routing</a></td>
+<td>Align requests, token positions, layers and expert identities. Count affected positions once across layers when measuring token coverage. A dropped assignment, an affected token and a wrong answer are different events.</td>
+</tr>
+</tbody>
+</table>
+<p>A changed diagnostic can reflect a corrected calculation on unchanged
+inputs. Recompute on the original arrays before attributing the change to
+a model. Preserve the earlier observation. These diagnostics have no
+acceptance thresholds.</p>
+<h2 id="reruns-for-captured-hosted-and-judge-evidence">Reruns for captured, hosted and judge evidence<span id="captured-hosted-and-judge-reruns"></span><a class="headerlink" href="#reruns-for-captured-hosted-and-judge-evidence" title="Permanent link">&para;</a></h2>
+<p><strong>Captured comparisons.</strong> Preserve complete source exports, field mappings,
+text projections, canonical run digests, policy and normalized request.
+An unchanged score can hide a changed output or export order. See the
+<a href="../../reference/evaluation-records/#scoring-equivalence-and-input-identity">identity table</a>.
+Replaying a <code>recorded</code> score checks its accepted provenance and aggregation.
+Replaying likelihood checks the supplied scoring facts and arithmetic.
+Neither calls the upstream evaluator again.</p>
+<p><strong>Hosted services.</strong> A run with <code>artifact_digest: null</code> uses a
+<code>service_identity</code> descriptor for declared configuration and observation
+window. It cannot identify hidden weights. Collecting new responses from
+the same endpoint creates a new observation. See
 <a href="../../user-guide/hosted-service-requalification/">hosted requalification</a>.</p>
-<p>Correcting a source-mapping error can instead change the assessment without a
-new service execution or observation window. Retain the source export, original
-assessment and receipt, exact mapping error, and independently verified
-replacement. This establishes a correction history, not fresh service behavior
-or proof that every consumer received an authorized correction. The
-<a href="../../user-guide/hosted-service-requalification/#rehearse-a-correction-of-an-actual-error">offline correction rehearsal</a>
-keeps those claims separate.</p>
-<p>Judge verification replays retained requests, responses, attempts, parsing and
-fixed-benchmark analysis offline. A fresh collection can produce different
-ratings under the same model name and configuration. Preserve the plan, frozen
-answers, independent-unit mapping, repetitions, budgets and source provenance
-when comparing collections. Additional repetitions do not create additional
-independent units. Independence across declared units and fixing the benchmark
-and policy before judging are assumptions, not properties established by replay.
-Optional reference-label studies can test judge agreement; they do not change the
-replay claim or become runtime prerequisites.</p>
-<h3 id="collection-capacity-explanations">Collection capacity explanations<a class="headerlink" href="#collection-capacity-explanations" title="Permanent link">&para;</a></h3>
-<p>Inspect collection can return local capacity diagnostics identifying the call,
-reserved token/cost, retained-source or retained-byte allowance that stopped
-admission. These explain the existing conservative resource limits; they do not
-change the frozen plan, measurement selection, replay arithmetic or signed
-judgment evidence. Remaining reservations are not independent evidence, observed
-usage or a guarantee about provider billing. See the
-<a href="../../reference/judge-measurements/">judge measurement reference</a> for fields and
-collector scope.</p>
-<h2 id="worked-classification">Worked classification<a class="headerlink" href="#worked-classification" title="Permanent link">&para;</a></h2>
-<p>Suppose a rerun uses identical artifact, schedule, policy, provider, and image
-digests but moves from one GPU model to another. The pack can establish
-same-byte inputs and same declared image. It cannot support a strict
-same-device claim. If the exact-match outputs agree, the result was reproduced
-for this schedule across the two recorded devices; if they differ, both packs
-remain valid observations and the difference requires investigation.</p>
-<p>Suppose instead that the image digest changes after rebuilding an unchanged
-Dockerfile. That is a different recorded runtime identity. Source similarity
-does not make the digest interchangeable, and the original verifier anchors
-must not be weakened to accept it.</p>
+<p><strong>Corrections.</strong> Fixing a source mapping can change the assessment without
+new model calls. Retain the source export, original evidence, exact error
+and separately verified replacement. The <a href="../../user-guide/hosted-service-requalification/#correct-a-recorded-error">correction example</a>
+explains how to link them. Recipients still need an authorized notice.</p>
+<p><strong>Judges.</strong> Retain frozen answers, plan, attempts, responses, parsing,
+unit mapping, repetitions, budgets and source provenance. Replay uses those
+records offline. A new collection can produce different ratings. Additional
+repetitions within a unit do not increase the number of independent units.</p>
+<h3 id="why-judge-collection-stopped">Why judge collection stopped<span id="collection-capacity-explanations"></span><a class="headerlink" href="#why-judge-collection-stopped" title="Permanent link">&para;</a></h3>
+<p>Inspect collection can identify the call, token, cost or retained-data
+limit that stopped admission. A reservation describes allowed work.
+It cannot establish observed usage, provider billing or measurement quality.
+See the <a href="../../reference/judge-measurements/">judge measurement reference</a>.</p>
+<h2 id="examples-of-differences-between-runs">Examples of differences between runs<span id="worked-classification"></span><a class="headerlink" href="#examples-of-differences-between-runs" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Observation</th>
+<th>Defensible conclusion</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Same inputs and declared image, different GPU models, same answer on every case</td>
+<td>Outputs agreed across the two recorded devices on this schedule.</td>
+</tr>
+<tr>
+<td>Same Dockerfile, different image digest</td>
+<td>The declared runtime changed. Retain the original anchor for historical verification.</td>
+</tr>
+<tr>
+<td>Same number of exact matches, different cases lost</td>
+<td>The aggregate repeated. Individual answers changed. Inspect the paired outcomes.</td>
+</tr>
+<tr>
+<td>A new report highlights a different example from the same saved comparison</td>
+<td>The presentation changed. No new inference occurred.</td>
+</tr>
+</tbody>
+</table>
 <h2 id="external-provenance-and-attestation">External provenance and attestation<a class="headerlink" href="#external-provenance-and-attestation" title="Permanent link">&para;</a></h2>
-<p>For higher-assurance use, retain one or more external records beside the
-bundle:</p>
-<ul>
-<li>independently rebuilt image provenance;</li>
-<li>an in-toto or SLSA provenance statement for an artifact or image;</li>
-<li>measured workload or confidential-computing attestation that binds the
-  workload and evidence digest;</li>
-<li>an independently controlled rerun; or</li>
-<li>a transparency-log or release-policy entry fixing approved inputs before
-  evaluation.</li>
-</ul>
-<p>An authenticated provenance statement is still a statement by its issuer. Its
-value depends on the issuer's isolation, identity, and collection path. The
-in-toto Attestation Framework explicitly separates the subject, predicate, and
-authentication envelope; SLSA similarly makes signing-environment/platform trust part of
-provenance interpretation.</p>
-<p>Keep external records outside the already signed evidence directory and bind
-them to its manifest digest.</p>
-<p>InvarLock's own <a href="../../reference/acceptance-attestations/">acceptance-attestation wrapper</a>
-provides in-toto/DSSE transport for a native technical receipt, not measured
-execution attestation. It preserves the receipt bytes and distinguishes
-receipt-authenticated anchors from envelope-signer context. Its envelope
-issuance time establishes transport metadata, not a new model observation or
-an authoritative issuance time for an undated receipt. Current recipient
-acceptance can change while the original technical result remains unchanged.</p>
+<p>Retain build provenance, independent workload measurements or a
+transparency-log entry beside the evidence. Bind each to the relevant
+artifact or manifest digest. Review what the issuer measured and how its
+identity and collection path were protected.</p>
+<p>An <a href="../../reference/acceptance-attestations/">acceptance attestation</a>
+transports a native receipt in an in-toto/DSSE envelope. Its issue time
+dates the envelope. It cannot establish when an undated measurement was
+taken or which runtime executed it.</p>
 <h2 id="sampling-and-run-selection">Sampling and run selection<a class="headerlink" href="#sampling-and-run-selection" title="Permanent link">&para;</a></h2>
-<p>Reproducible biased evidence remains biased. InvarLock cannot determine whether
-the evaluation operator selected a favorable dataset, seed, baseline, subject
-build, run, or stopping point. Establish those choices before results are
-visible and keep failed or superseded attempts under the applicable retention
-policy.</p>
-<p>The <a href="../pairing-and-replay/#selection-assumptions">pairing guide</a> provides the
-minimum schedule discipline. The <a href="../../security/threat-model/">Threat model</a>
-describes adversarial selection and fabricated-execution scenarios.</p>
+<p>Fix the sample, baseline, policy, retry limits and stopping rule before
+seeing results. A selected retest of failures can confirm a specific repair.
+Use the full approved comparison for a new acceptance claim. Preserve
+failed and superseded attempts under the applicable retention policy.</p>
+<p>See <a href="../pairing-and-replay/#selection-assumptions">selection assumptions</a>
+and the <a href="../../security/threat-model/">threat model</a>.</p>
 <h2 id="references">References<a class="headerlink" href="#references" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="https://www.jmlr.org/papers/v22/20-303.html">Improving Reproducibility in Machine Learning Research</a>,

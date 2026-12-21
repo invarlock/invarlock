@@ -432,7 +432,7 @@
   <span class="md-ellipsis">
     
   
-    Getting started
+    Compare two local Hugging Face models
   
 
     
@@ -460,7 +460,7 @@
   <span class="md-ellipsis">
     
   
-    Captured results
+    Import and verify captured results
   
 
     
@@ -488,7 +488,7 @@
   <span class="md-ellipsis">
     
   
-    Hosted-service requalification
+    Requalify a hosted service
   
 
     
@@ -516,7 +516,7 @@
   <span class="md-ellipsis">
     
   
-    Client handoff
+    Prepare a client review package
   
 
     
@@ -544,7 +544,7 @@
   <span class="md-ellipsis">
     
   
-    ModelKit recipient handoff
+    Verify a ModelKit at the point of use
   
 
     
@@ -572,7 +572,7 @@
   <span class="md-ellipsis">
     
   
-    Change scenarios
+    Evaluate a model change
   
 
     
@@ -600,7 +600,7 @@
   <span class="md-ellipsis">
     
   
-    Key management
+    Manage signing keys
   
 
     
@@ -628,7 +628,7 @@
   <span class="md-ellipsis">
     
   
-    Runtime providers
+    Configure runtime providers
   
 
     
@@ -656,7 +656,7 @@
   <span class="md-ellipsis">
     
   
-    Evaluation request
+    Write an evaluation request
   
 
     
@@ -684,7 +684,7 @@
   <span class="md-ellipsis">
     
   
-    Schedule and policy
+    Set the schedule and policy
   
 
     
@@ -712,7 +712,7 @@
   <span class="md-ellipsis">
     
   
-    Evidence and verification
+    Verify evidence and receipts
   
 
     
@@ -740,7 +740,7 @@
   <span class="md-ellipsis">
     
   
-    Verification failure lab
+    Diagnose verification failures
   
 
     
@@ -768,7 +768,7 @@
   <span class="md-ellipsis">
     
   
-    Optional diagnostics
+    Run optional diagnostics
   
 
     
@@ -796,7 +796,7 @@
   <span class="md-ellipsis">
     
   
-    CI integration
+    Verify evidence in CI
   
 
     
@@ -852,7 +852,7 @@
   <span class="md-ellipsis">
     
   
-    Troubleshooting
+    Troubleshoot a comparison
   
 
     
@@ -972,7 +972,7 @@
   <span class="md-ellipsis">
     
   
-    Decision semantics
+    Decision rules and calculations
   
 
     
@@ -1028,7 +1028,7 @@
   <span class="md-ellipsis">
     
   
-    Reproducibility
+    Reproducibility and provenance
   
 
     
@@ -1109,10 +1109,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#before-evaluation" class="md-nav__link">
+  <a href="#plan-the-evaluation" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Before evaluation
+        Plan the evaluation
       
     </span>
   </a>
@@ -1120,10 +1120,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#verify" class="md-nav__link">
+  <a href="#verify-native-evidence" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Verify
+        Verify native evidence
       
     </span>
   </a>
@@ -1131,10 +1131,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#interpret" class="md-nav__link">
+  <a href="#interpret-the-native-result" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Interpret
+        Interpret the native result
       
     </span>
   </a>
@@ -1142,10 +1142,60 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#captured-and-judge-evidence" class="md-nav__link">
+  <a href="#check-captured-and-judge-evidence" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Captured and judge evidence
+        Check captured and judge evidence
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Check captured and judge evidence">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#captured-comparisons" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Captured comparisons
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#bounded-judges" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Bounded judges
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#combined-evidence-sets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Combined evidence sets
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#check-a-portable-acceptance-attestation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check a portable acceptance attestation
       
     </span>
   </a>
@@ -1153,10 +1203,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#portable-acceptance-attestations" class="md-nav__link">
+  <a href="#share-and-retain-the-evidence" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Portable acceptance attestations
+        Share and retain the evidence
       
     </span>
   </a>
@@ -1164,21 +1214,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#present-and-retain" class="md-nav__link">
+  <a href="#record-the-decision" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Present and retain
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#minimal-decision-record" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Minimal decision record
+        Record the decision
       
     </span>
   </a>
@@ -1208,7 +1247,7 @@
   <span class="md-ellipsis">
     
   
-    Glossary
+    Assurance glossary
   
 
     
@@ -1297,7 +1336,7 @@
   <span class="md-ellipsis">
     
   
-    CLI
+    Command-line interface
   
 
     
@@ -1353,7 +1392,7 @@
   <span class="md-ellipsis">
     
   
-    Contracts
+    Public contracts
   
 
     
@@ -1409,7 +1448,7 @@
   <span class="md-ellipsis">
     
   
-    Evaluation capacity
+    Captured evaluation limits
   
 
     
@@ -1437,7 +1476,7 @@
   <span class="md-ellipsis">
     
   
-    Compatibility covenant
+    Supported evidence formats
   
 
     
@@ -1493,7 +1532,7 @@
   <span class="md-ellipsis">
     
   
-    Policy-engine interoperability
+    Policy engine interoperability
   
 
     
@@ -1577,7 +1616,7 @@
   <span class="md-ellipsis">
     
   
-    Artifacts
+    Evidence artifacts
   
 
     
@@ -1605,7 +1644,7 @@
   <span class="md-ellipsis">
     
   
-    Reports
+    Reports and receipts
   
 
     
@@ -1633,7 +1672,7 @@
   <span class="md-ellipsis">
     
   
-    Judge measurements
+    Bounded judge measurements
   
 
     
@@ -1661,7 +1700,7 @@
   <span class="md-ellipsis">
     
   
-    Evidence sets
+    Combined evidence sets
   
 
     
@@ -1717,7 +1756,7 @@
   <span class="md-ellipsis">
     
   
-    Runtime-security API
+    Runtime security API
   
 
     
@@ -1745,7 +1784,7 @@
   <span class="md-ellipsis">
     
   
-    Environment
+    Environment variables
   
 
     
@@ -1773,7 +1812,7 @@
   <span class="md-ellipsis">
     
   
-    Lifecycle
+    Evaluation lifecycle and failures
   
 
     
@@ -1801,7 +1840,7 @@
   <span class="md-ellipsis">
     
   
-    Release verification
+    Release and distribution verification
   
 
     
@@ -1829,7 +1868,7 @@
   <span class="md-ellipsis">
     
   
-    Documentation development
+    Documentation formats and checks
   
 
     
@@ -2002,7 +2041,7 @@
   <span class="md-ellipsis">
     
   
-    Dependency-audit exceptions
+    Dependency audit exceptions
   
 
     
@@ -2050,10 +2089,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#before-evaluation" class="md-nav__link">
+  <a href="#plan-the-evaluation" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Before evaluation
+        Plan the evaluation
       
     </span>
   </a>
@@ -2061,10 +2100,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#verify" class="md-nav__link">
+  <a href="#verify-native-evidence" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Verify
+        Verify native evidence
       
     </span>
   </a>
@@ -2072,10 +2111,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#interpret" class="md-nav__link">
+  <a href="#interpret-the-native-result" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Interpret
+        Interpret the native result
       
     </span>
   </a>
@@ -2083,10 +2122,60 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#captured-and-judge-evidence" class="md-nav__link">
+  <a href="#check-captured-and-judge-evidence" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Captured and judge evidence
+        Check captured and judge evidence
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Check captured and judge evidence">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#captured-comparisons" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Captured comparisons
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#bounded-judges" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Bounded judges
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#combined-evidence-sets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Combined evidence sets
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#check-a-portable-acceptance-attestation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check a portable acceptance attestation
       
     </span>
   </a>
@@ -2094,10 +2183,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#portable-acceptance-attestations" class="md-nav__link">
+  <a href="#share-and-retain-the-evidence" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Portable acceptance attestations
+        Share and retain the evidence
       
     </span>
   </a>
@@ -2105,21 +2194,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#present-and-retain" class="md-nav__link">
+  <a href="#record-the-decision" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Present and retain
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#minimal-decision-record" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Minimal decision record
+        Record the decision
       
     </span>
   </a>
@@ -2149,233 +2227,209 @@
 <h1 id="acceptance-checklist">Acceptance checklist<a class="headerlink" href="#acceptance-checklist" title="Permanent link">&para;</a></h1>
 <blockquote>
 <p><strong>Assurance note</strong></p>
-<p><strong>In plain language:</strong> Confirm the independent anchors, decision scope, key
-authorization, and known limitations before relying on a signed result.</p>
-<p><strong>Question:</strong> Has a decision owner established every prerequisite needed to rely
-on one signed evidence decision?</p>
-<p><strong>Decision use:</strong> Use this for recipient-owned acceptance after strict
-verification, before an evidence pack supports a downstream decision.</p>
-<p><strong>Evidence:</strong> Independently sourced anchors, a verified immutable pack, a
-signed verifier receipt, and the decision-owner-maintained decision record.</p>
+<p><strong>In plain language:</strong> Verify the evidence, read the verdict and decide
+whether the comparison covers the proposed use.</p>
+<p><strong>Question:</strong> Can I rely on this result for the change under review?</p>
+<p><strong>Decision use:</strong> Complete the checks for your evidence type before
+recording a downstream decision.</p>
+<p><strong>Evidence:</strong> Approved inputs, the unchanged evidence, the verification
+result, any required signed receipt and the owner's decision record.</p>
 </blockquote>
-<p>Use this checklist for one native exact-match, normalized-NLL or deterministic
-extension <code>invarlock/evidence-pack-v1</code> decision. For captured comparisons and
-bounded judge evidence, use the contract-specific checks below.</p>
-<p>Apply conditional items only when relevant and record which operational checks
-your decision requires. Independent expectations can be maintained by the same
-team that evaluates models; their authority comes from approved inputs outside
-the submitted evidence. A checked item means those expectations were established,
-not merely that the bundle contains a matching assertion.</p>
-<p>An unmet verifier requirement or configured policy check prevents acceptance.
-Record organizational exceptions outside the pack; do not modify the pack,
-suppress a verifier error, or reinterpret a failed policy result.</p>
-<h2 id="before-evaluation">Before evaluation<a class="headerlink" href="#before-evaluation" title="Permanent link">&para;</a></h2>
+<p><a href="#plan-the-evaluation">Plan the evaluation</a> first.</p>
 <ul>
-<li>[ ] The baseline and subject are the artifacts intended for comparison.</li>
-<li>[ ] The schedule, expected outputs, built-in metric or scorer binding, and
-      policy were fixed before subject results were inspected.</li>
-<li>[ ] The schedule represents the behavior relevant to this decision; known
-      sampling limits are recorded.</li>
-<li>[ ] Dataset source, split, immutable revision, sampling frame, exclusions,
-      and expected-output review are documented.</li>
-<li>[ ] Artifact revisions, provider resources, and runtime images are immutable
-      and digest-pinned.</li>
-<li>[ ] Network, remote-code, plugin, device, and decoding settings were explicitly approved.</li>
-<li>[ ] If a scorer extension is selected, its implementation, ID, version,
-      descriptor digest, and configuration digest were independently reviewed
-      and authorized for both evaluation and verification.</li>
-<li>[ ] The evidence-signing key is authorized for evidence creation and is not the
-      verifier key.</li>
-<li>[ ] Retry, stopping, and run-selection rules were fixed; failed or superseded
-      attempts will remain reviewable.</li>
+<li>For a native comparison, <a href="#verify-native-evidence">verify the evidence</a>
+  and <a href="#interpret-the-native-result">interpret the result</a>.</li>
+<li>For a captured comparison, judge or combined evidence set, follow
+  <a href="#check-captured-and-judge-evidence">the checks for that evidence type</a>.</li>
 </ul>
-<h2 id="verify">Verify<a class="headerlink" href="#verify" title="Permanent link">&para;</a></h2>
+<p>Then <a href="#share-and-retain-the-evidence">share and retain the evidence</a> and
+<a href="#record-the-decision">record the decision</a>.</p>
+<p>If a required check fails, preserve the result. Record any organizational
+exception separately. An exception cannot turn a failed check into a pass.</p>
+<h2 id="plan-the-evaluation">Plan the evaluation<span id="before-evaluation"></span><a class="headerlink" href="#plan-the-evaluation" title="Permanent link">&para;</a></h2>
 <ul>
-<li>[ ] Obtain the policy bytes, baseline and subject artifact-identity digests,
-      canonical schedule digest, baseline and subject runtime digests, and
-      expected evidence-signer fingerprint from independently maintained sources.</li>
-<li>[ ] When either side uses <code>llama_cpp</code>, obtain the normalized-request digest
-      from an independently maintained source rather than the submitted pack.</li>
-<li>[ ] Run <code>invarlock verify</code> with every required anchor, a distinct verifier
-      key and identity, and a receipt path outside the evidence directory.</li>
-<li>[ ] Confirm exit code <code>0</code>, <code>ok: true</code>, <code>integrity_ok: true</code>,
-      <code>policy_verdict: pass</code>, and evidence-signer authenticity <code>pinned</code> in JSON output.</li>
-<li>[ ] Confirm the receipt names the expected manifest digest, policy digest,
-      baseline and subject artifact-identity digests, canonical schedule digest,
-      runtime digests, evidence-signer fingerprint, the GGUF request digest
-      when applicable, verifier identity, and verifier fingerprint.</li>
-<li>[ ] Confirm evidence signer and verifier fingerprints are currently authorized and
-      not subject to an unresolved compromise or revocation event.</li>
-<li>[ ] Preserve the immutable evidence directory and signed receipt together.</li>
+<li>[ ] Identify the proposed change, suitable baseline, intended use and
+      decision owner. Define which failures would prevent acceptance.</li>
+<li>[ ] Fix the dataset, revision, split, selection rules, expected answers,
+      metric and thresholds before inspecting subject results. Record known
+      coverage gaps and exclusions.</li>
+<li>[ ] Identify the sampling unit. Several questions can share a document
+      or conversation. Retain source IDs and decide how to handle dependence.</li>
+<li>[ ] Specify any required <a href="../../user-guide/captured-results/#catch-regressions-with-joint-slices">joint slices</a>
+      in advance. Check the count and precision needed for each one.</li>
+<li>[ ] Fix retry, stopping and run-selection rules. Retain failed attempts
+      and superseded results.</li>
+<li>[ ] Approve the applicable artifact, provider, runtime, network, plugin,
+      device and decoding settings. Keep the evidence-signing and verifier
+      keys separate.</li>
 </ul>
-<h2 id="interpret">Interpret<a class="headerlink" href="#interpret" title="Permanent link">&para;</a></h2>
+<h2 id="verify-native-evidence">Verify native evidence<span id="verify"></span><a class="headerlink" href="#verify-native-evidence" title="Permanent link">&para;</a></h2>
+<p>For native <code>invarlock/evidence-pack-v1</code>, use the following checks.</p>
 <ul>
-<li>[ ] Confirm the metric and threshold express the intended acceptance rule.</li>
-<li>[ ] For a scorer extension, confirm every replayed score is a
-      higher-is-better value in <code>[0, 1]</code>, the core arithmetic mean and
-      subject-minus-baseline percentage-point delta are used, and the policy
-      pins the exact scorer and configuration digests.</li>
-<li>[ ] For exact match, interpret the result as an absolute percentage-point
-      delta with exact string equality; review paired regressions,
-      improvements, the exact McNemar probability, and the Newcombe interval.</li>
-<li>[ ] For normalized NLL, interpret the result as a ratio of arithmetic means
-      of teacher-forced expected-continuation NLL-per-UTF-8-byte values, not as
-      a general model-quality score.</li>
-<li>[ ] If a perplexity ratio is displayed, confirm it is verifier-derived from
-      comparable tokenizer and token-count facts and treat it as interpretation
-      without policy authority.</li>
-<li>[ ] For exact match, confirm a current v3 report uses
-      <code>newcombe_hybrid_score_paired_v2</code>, interval mass <code>0.95</code>, and the
-      paired-binary-outcomes scope. Historical v2 reports use that same method
-      without side-accuracy qualification. For legacy v1 evidence, require
-      exact replay with <code>newcombe_hybrid_score_paired_v1</code> instead.</li>
-<li>[ ] For normalized NLL, confirm the paired interval uses
-      <code>paired_percentile_bootstrap_sha256_v1</code>, interval mass <code>0.95</code>, <code>2048</code>
-      replicates, and the authenticated-schedule scope.</li>
-<li>[ ] For a scorer extension, confirm the same paired-resampling method and
-      lower-bound <code>delta_min_pp</code> rule are used, and that strict replay used the
-      explicitly authorized scorer registry.</li>
-<li>[ ] Keep LLM judges outside the deterministic scorer-extension boundary.
-      Use the separate bounded judge contract when selecting <code>judge</code>; its
-      acceptance checks are listed below. A captured <code>recorded</code> metric can
-      apply policy to approved externally assigned scores, but replay
-      checks their aggregation and provenance rather than reconstructing the
-      original judgment.</li>
-<li>[ ] Confirm the verdict uses the policy-relevant conservative bound: lower
-      for exact-match delta and upper for normalized NLL.</li>
-<li>[ ] If sample qualification is present, confirm its minimum and maximum match
-      the independently reviewed policy, the units match the selected metric,
-      and the count, width, and combined checks all pass.</li>
-<li>[ ] If exact-match <code>side_accuracy</code> is present, confirm its minimum matches the
-      independently reviewed <code>minimum_side_accuracy</code> and both observed side
-      means and the combined check pass.</li>
-<li>[ ] Treat the result as scoped to the authenticated schedule. NLL and
-      extension bootstrap intervals describe schedule-composition sensitivity;
-      exact match uses its paired Newcombe method. None supplies a sampling
-      design or establishes population representativeness on its own.</li>
-<li>[ ] Review runtime, sampling, run-selection, baseline-trust, and execution-
-      attestation limitations before approving downstream use.</li>
-<li>[ ] If the result lies on or near a policy boundary, independently rerun it
-      or record why one run is sufficient for this decision.</li>
-<li>[ ] If using an <a href="../decision-semantics/#explore-hypothetical-exact-match-edits">exact-match edit advisory</a>,
-      retain its supplied input order, policy and search limits. Distinguish an
-      exact witness from a lower bound; do not treat it as rerun probability or
-      as authentication of the outcomes.</li>
-<li>[ ] If using a <a href="../../reference/evaluation-records/#explain-an-additive-score-change">score contribution explanation</a>,
-      validate the complete source workflow and retain its scope, unit mapping,
-      repetition averaging and numeric units. Reconcile to that report's total;
-      a residual alone does not prove rounding or authenticate the inputs.</li>
-<li>[ ] If using optional diagnostics, retain array provenance, alignment,
-      preprocessing, numerical method and environment. A reference-edge distance
-      is not an error bound, and an observation cannot override a policy verdict.</li>
+<li>[ ] Obtain approved policy bytes, both artifact-identity digests, the
+      canonical schedule digest, both runtime digests and the evidence-signer
+      fingerprint independently of the submission. Check current authorization
+      and revocation status for both signing roles.</li>
+<li>[ ] Obtain the normalized-request digest when either provider is
+      <code>llama_cpp</code>. For other providers this pin is optional. Supplying it
+      selects native receipt v2. Otherwise the receipt is v1.</li>
+<li>[ ] For a scorer extension, authorize its implementation, ID, version,
+      descriptor and configuration independently for evaluation and replay.</li>
+<li>[ ] Run <a href="../assurance-case/#who-creates-verifies-and-reports-evidence"><code>invarlock verify</code></a> using
+      either a recipient-owned <code>invarlock/trust-inputs-v1</code> profile or explicit
+      inputs. Choose a new receipt path outside the pack.</li>
+<li>[ ] For acceptance require exit <code>0</code>, <code>ok: true</code>, <code>integrity_ok: true</code>,
+      <code>assurance_status: verified</code>, <code>authenticity: pinned</code> and
+      <code>policy_verdict: pass</code>. Exit <code>7</code> with intact evidence and a failed
+      verdict is a verified rejection. See <a href="../assurance-case/#result-states">result states</a>.</li>
+<li>[ ] At handoff, <a href="../../reference/reports/#signed-verification-receipt">authenticate the receipt</a>
+      against the pack, approved anchors, verifier identity and key
+      fingerprint. Include the expected trust-profile digest if a profile
+      was used. Confirm both the receipt check's <code>ok</code> and the signed
+      <code>statement["verdict"]["ok"]</code>. A rejection can have a valid signature.</li>
 </ul>
-<h2 id="captured-and-judge-evidence">Captured and judge evidence<a class="headerlink" href="#captured-and-judge-evidence" title="Permanent link">&para;</a></h2>
-<p>For a captured comparison, use <code>invarlock/trust-inputs-v2</code> with independently
-approved complete baseline and subject run digests, normalized-request digest,
-policy bytes and signer fingerprint. Confirm the signed v3 receipt names
-<code>captured_comparison</code> and that every required metric and slice passes. Read each
-row's <code>scoring_assurance</code>: recorded scores retain source judgments; recomputed
-scores derive from retained facts. Hosted-service descriptors identify declared
-configuration and an observation window, not underlying model weights or future
-service behavior. See <a href="../../user-guide/captured-results/#signed-handoff">captured verification</a>.</p>
-<p>For native, captured or frozen-answer judge evidence, use an independently
-maintained <code>invarlock/judge-measurement-recipient-policy-v1</code>. Confirm its
-intended subject, required metric name, trusted signer identity and fingerprint,
-and <code>required_decision: pass</code>. Hosted subjects use the service descriptor
-identity rather than a model-weight digest. Check the exact run, case-set, plan,
-measurement, analysis-policy and analysis-result pins, plus
-<code>native_capture_sha256</code> for native judge evidence.</p>
-<p>Review the case-to-unit mapping against source provenance, including shared
-source documents, sessions or subjects. Unique <code>unit_id</code> values and extra
-repetitions do not establish independent evidence. Fix the grouping before
-inspecting ratings and record unresolved dependence; replay checks the declared
-mapping, not the independence assumption. See <a href="../../reference/judge-measurements/#statistical-scope">statistical scope</a>.</p>
-<p>Confirm <code>authenticated</code>, <code>replayed</code>, <code>verified</code> and <code>accepted</code>, and inspect
-<code>decision</code> separately. Recipient acceptance requires a required judge policy
-and <code>decision: pass</code>. Verified regression, insufficient evidence or an advisory
-pass is not accepted; verified insufficient evidence is not an integrity failure.
-A signed judge
-receipt is optional for local verification and needed when transporting the
-verifier's signed result; its contract differs from native and captured receipts.
-See <a href="../../reference/judge-measurements/">judge verification</a>.</p>
-<p>A judge policy's <code>decision_role: required</code> makes that metric part of the required
-conjunction. Reference-label studies and
-independent reruns can support a broader reliance decision but are not runtime
-prerequisites. Optional per-case references are judge inputs only when the
-plan selects <code>reference_mode: per_case</code>; they are separate from such studies.</p>
-<p>For a combined deterministic and judge evidence set, use an independently
-maintained <code>invarlock/evidence-set-recipient-policy-v1</code>. Confirm the index and
-component trust profiles, identical complete baseline/subject runs, original
-case set and subject identity, and acceptance of both components. The judge
-component must be required; advisory results cannot be promoted into acceptance.
-The composition result is a local computation, not a new signed attestation;
-component receipts keep their separate scopes. The conjunction does not create
-a joint statistical confidence guarantee. See <a href="../../reference/evidence-sets/">evidence sets</a>.</p>
-<h2 id="portable-acceptance-attestations">Portable acceptance attestations<a class="headerlink" href="#portable-acceptance-attestations" title="Permanent link">&para;</a></h2>
-<p>Apply these checks when receiving a native receipt in an
-<a href="../../reference/acceptance-attestations/">acceptance-attestation envelope</a>, in
-addition to the applicable technical-evidence checks above. The wrapper supports
-native receipt v1/v2; captured and judge receipts use their own handoff paths.</p>
+<h2 id="interpret-the-native-result">Interpret the native result<span id="interpret"></span><a class="headerlink" href="#interpret-the-native-result" title="Permanent link">&para;</a></h2>
+<p>Read the <a href="../decision-semantics/">decision rules</a> for the signed report
+version. Use the stored numbers for boundary checks. Rounded labels, charts
+and suggested examples help explain the result.</p>
+<table>
+<thead>
+<tr>
+<th>Native metric</th>
+<th>What to verify</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Exact match</td>
+<td>The lower bound on the change in percentage points must meet <code>delta_min_pp</code>. Check literal equality, gains and losses. The McNemar probability is descriptive.</td>
+</tr>
+<tr>
+<td>Normalized NLL</td>
+<td>The upper bound on the ratio of mean losses per UTF-8 byte must meet <code>ratio_max</code>. Check that both sides scored the same continuations. The derived perplexity ratio has no policy threshold.</td>
+</tr>
+<tr>
+<td>Deterministic extension</td>
+<td>The lower bound on the change in percentage points must meet the pinned scorer policy. Check that the authorized scorer reproduced scores in <code>[0, 1]</code> twice. Higher is better.</td>
+</tr>
+</tbody>
+</table>
 <ul>
-<li>[ ] Supply a recipient-controlled policy and independently trusted envelope
-      public keys, with separate authorization for the embedded receipt verifier.</li>
-<li>[ ] Bind the subject using exactly one independent expected artifact digest or
-      artifact path; a matching name alone is insufficient.</li>
-<li>[ ] Confirm <code>envelope_authenticated</code>, <code>receipt_authenticated</code>, <code>subject_bound</code>
-      and <code>accepted</code>. Inspect <code>historical_technical_verdict</code> separately.</li>
-<li>[ ] Check allowed contract versions, signer status, countersigning and any
-      receipt trust-profile pin. Retain the exact original receipt bytes.</li>
-<li>[ ] Apply envelope-age and evidence-age limits separately. A new envelope or
-      wrapper-supplied evaluation time cannot refresh undated evidence; a missing
-      receipt-authenticated time fails a configured evidence-age requirement.</li>
-<li>[ ] Treat source descriptions and metric context as envelope-signer assertions
-      unless checked against complete evidence. Use <code>invarlock verify</code> for full
-      evidence replay.</li>
+<li>[ ] Check the metric, interval method and threshold against the approved
+      policy and confirm the report uses <code>invarlock/comparison-report-v3</code>.</li>
+<li>[ ] If sample qualification is present, check the minimum count, maximum
+      width and their units. Both must pass. For exact match, any separate
+      accuracy floor (<code>minimum_side_accuracy</code>) applies to <strong>both</strong> sides.</li>
+<li>[ ] Check whether an observed loss, a wide interval or an absolute floor
+      explains a rejection. Record whether the result is close enough to a
+      boundary to warrant an independently controlled rerun.</li>
+<li>[ ] Assess baseline suitability, selection bias and coverage of the
+      intended tasks. A pass applies to the measured schedule.</li>
 </ul>
-<h2 id="present-and-retain">Present and retain<a class="headerlink" href="#present-and-retain" title="Permanent link">&para;</a></h2>
+<h2 id="check-captured-and-judge-evidence">Check captured and judge evidence<span id="captured-and-judge-evidence"></span><a class="headerlink" href="#check-captured-and-judge-evidence" title="Permanent link">&para;</a></h2>
+<h3 id="captured-comparisons">Captured comparisons<a class="headerlink" href="#captured-comparisons" title="Permanent link">&para;</a></h3>
 <ul>
-<li>[ ] Use <code>invarlock report evidence/ --html evidence.html --explain</code> for a
-      readable view, retaining the signed receipt as the acceptance record.</li>
-<li>[ ] Record any external attestation, independent rerun, exception, or decision owner
-      decision beside the bundle without modifying it.</li>
-<li>[ ] Re-evaluate when any artifact, schedule, policy, provider, runtime, or
-      execution setting changes.</li>
-<li>[ ] If correcting an actual error, preserve the original pack and receipt,
-      record the error and affected claim, and link independently verified
-      replacement evidence. Establish correction authority and authenticate the
-      notice separately. Review known dependent decisions and record unknown
-      consumers; a digest link does not revoke their approvals. See the
-      <a href="../../user-guide/hosted-service-requalification/#rehearse-a-correction-of-an-actual-error">correction example</a>.</li>
+<li>[ ] Pin the planned case set before collection when completeness against
+      a plan matters. Both runs can omit the same case. See
+      <a href="../pairing-and-replay/#captured-records-and-judge-trials">pairing checks</a>.</li>
+<li>[ ] Obtain independent digests of both complete runs and the normalized
+      request, the approved policy and the expected evidence-signer
+      fingerprint. Use the <a href="../../user-guide/captured-results/#signed-handoff">captured handoff</a>
+      with <code>invarlock/trust-inputs-v2</code> or the corresponding explicit inputs.</li>
+<li>[ ] Require exit <code>0</code>, <code>ok: true</code>, <code>integrity_ok: true</code>,
+      <code>replay_status: completed</code>, <code>decision: pass</code> and <code>policy_verdict: pass</code>.
+      Authenticate the v3 receipt with scope <code>captured_comparison</code> at handoff.
+      A local replay-budget refusal can leave no receipt. Resolve the refusal
+      before drawing a conclusion.</li>
+<li>[ ] Check every metric and slice. Inspect <code>missing_ids</code> and
+      <code>scoring_assurance</code>. Replay recomputes scores from retained facts or
+      aggregates <code>recorded</code> scores under approved provenance. Check external
+      scoring quality separately.</li>
+<li>[ ] Review <a href="../../reference/reports/#investigate-the-observed-change">shared source warnings</a>.
+      They leave the interval and verdict unchanged. For hosted runs, check
+      the service descriptor and observation window. These do not identify
+      hidden weights or guarantee future service behavior.</li>
 </ul>
-<h2 id="minimal-decision-record">Minimal decision record<a class="headerlink" href="#minimal-decision-record" title="Permanent link">&para;</a></h2>
-<p>Keep this information beside the pack and receipt:</p>
-<div class="codehilite"><pre><span></span><code>evidence manifest digest:
-signed receipt digest:
-comparison ID:
-policy digest and approval reference:
-baseline and subject artifact identities:
-canonical schedule digest and approval reference:
-baseline and subject runtime digests:
-evidence-signer fingerprint and authorization reference:
-verifier identity/fingerprint and authorization reference:
-built-in metric or scorer identity, observed comparison value, paired interval,
-and threshold:
-schedule scope and known limitations:
-external rerun or attestation references:
-decision, decision owner, and decision time:
-exceptions and expiry/re-evaluation trigger:
+<h3 id="bounded-judges">Bounded judges<a class="headerlink" href="#bounded-judges" title="Permanent link">&para;</a></h3>
+<ul>
+<li>[ ] Supply an independent <code>invarlock/judge-measurement-recipient-policy-v1</code>
+      for the intended subject, required metric, signer identity and
+      fingerprint, and <code>required_decision: pass</code>. Check the complete runs,
+      case set, plan, measurements, analysis policy and result pins. Include
+      <code>native_capture_sha256</code> for native judge evidence.</li>
+<li>[ ] Review the case-to-unit mapping against source provenance.
+      Repetitions and unique labels alone cannot establish independence.
+      Check trial coverage and the <a href="../../reference/judge-measurements/#statistical-scope">statistical assumptions</a>.</li>
+<li>[ ] Check <code>authenticated</code>, <code>replayed</code>, <code>verified</code> and <code>accepted</code> separately.
+      Require <code>decision_role: required</code> and <code>decision: pass</code>. An advisory
+      pass, regression or insufficient evidence cannot authorize acceptance.</li>
+<li>[ ] Retain the <a href="../../reference/judge-measurements/">judge verification result</a>.
+      A signed judge receipt is optional locally. Obtain one to transport
+      the verifier's signed result.</li>
+</ul>
+<h3 id="combined-evidence-sets">Combined evidence sets<a class="headerlink" href="#combined-evidence-sets" title="Permanent link">&para;</a></h3>
+<ul>
+<li>[ ] Use the independent <code>invarlock/evidence-set-recipient-policy-v1</code> and
+      the required component trust profiles. Confirm the eligible recomputed
+      captured metrics and a required judge. Recorded scores and likelihood
+      comparisons are outside this combination.</li>
+<li>[ ] Check the index, complete runs, case set and subject binding. Require
+      <code>shared_inputs_verified</code>, acceptance of each component and <code>accepted</code>
+      for the set. Keep both receipts in their own scopes. The
+      <a href="../../reference/evidence-sets/">combined result</a> is a local conjunction
+      without a new signature or joint confidence guarantee.</li>
+</ul>
+<h2 id="check-a-portable-acceptance-attestation">Check a portable acceptance attestation<span id="portable-acceptance-attestations"></span><a class="headerlink" href="#check-a-portable-acceptance-attestation" title="Permanent link">&para;</a></h2>
+<p>When receiving a native receipt v1 or v2 in an
+<a href="../../reference/acceptance-attestations/">acceptance envelope</a>, also check
+the current recipient requirements.</p>
+<ul>
+<li>[ ] Supply the recipient policy and trusted envelope keys. Authorize the
+      embedded receipt verifier separately. Bind the subject by exactly one
+      independently expected artifact digest or artifact path.</li>
+<li>[ ] Require <code>envelope_authenticated</code>, <code>receipt_authenticated</code>,
+      <code>subject_bound</code> and <code>accepted</code>. Read <code>historical_technical_verdict</code>
+      separately. Check allowed versions, countersigning and any profile pin.</li>
+<li>[ ] Check envelope age and evidence age separately. A new envelope cannot
+      refresh an undated receipt. A configured evidence-age requirement
+      fails without a receipt-authenticated time.</li>
+<li>[ ] Preserve the original receipt bytes. Use full pack verification to
+      check the underlying evidence. The envelope signer supplies any
+      additional source and metric context.</li>
+</ul>
+<h2 id="share-and-retain-the-evidence">Share and retain the evidence<span id="present-and-retain"></span><a class="headerlink" href="#share-and-retain-the-evidence" title="Permanent link">&para;</a></h2>
+<ul>
+<li>[ ] Keep the immutable evidence, original receipts and the decision
+      record together, with new files outside the pack. Label reports and
+      CI summaries as views of the result.</li>
+<li>[ ] When using <a href="../assurance-case/#supplementary-review-and-corrections">review tools</a>,
+      retain case selection, scoring assumptions and diagnostic inputs.
+      A targeted retest answers a narrower question than the full comparison.</li>
+<li>[ ] Document any new run, changed policy or correction separately.
+      Preserve original attempts and link replacements. For an actual
+      error, identify affected decisions and consumers and authenticate
+      the <a href="../../user-guide/hosted-service-requalification/#correct-a-recorded-error">correction notice</a>
+      through an authorized channel.</li>
+</ul>
+<h2 id="record-the-decision">Record the decision<span id="minimal-decision-record"></span><a class="headerlink" href="#record-the-decision" title="Permanent link">&para;</a></h2>
+<p>Keep the applicable fields beside the evidence. Use your review system
+to sign this record if needed.</p>
+<div class="codehilite"><pre><span></span><code>Proposed change, intended use and decision owner
+Evidence family, format, manifest digest and receipt digest
+Comparison ID, policy digest and approval reference
+Artifact, runtime, schedule and request identities
+Complete runs, planned cases and service identity for captured inputs
+Judge plan, unit mapping, measurement and analysis identities
+Evidence-set index, policy and component decisions
+Authorized signer and verifier identities and key fingerprints
+Metric, scope, point value, interval, threshold and additional checks
+Verification status, policy decision and failed checks
+Known limitations, independent reruns and external attestations
+Owner decision, time, exceptions and re-evaluation trigger
 </code></pre></div>
 
-<p>These fields describe the native decision record. For captured and judge
-workflows, record their complete-run, request, case-set, service, plan and
-measurement identities where applicable instead of inventing unavailable model
-or runtime identities. For evidence sets, retain the index and composition-policy
-pins alongside both component decisions.</p>
-<p>The record is review metadata, not part of <code>invarlock/evidence-pack-v1</code>. If it requires
-cryptographic authentication, sign it through the review system rather than
-adding it to the immutable pack.</p>
-<p>See the <a href="../assurance-case/">assurance case</a> for what these checks establish and
-<a href="../../security/best-practices/">Security practices</a> for operational handling.</p>
+<p>See the <a href="../assurance-case/">assurance case</a> for the limits of a pass and
+<a href="../../security/best-practices/">security practices</a> for operational handling.</p>
 
 
 
