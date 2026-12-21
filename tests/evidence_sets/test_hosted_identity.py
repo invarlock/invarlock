@@ -11,24 +11,23 @@ from invarlock.judge_measurements.evidence import (
     _validate_native_artifacts,
     replay_judge_evidence,
 )
-from tests.evaluation_records.test_hosted_service_identity import identity
-from tests.evidence_sets.test_verification import fixture, write
-from tests.judge_measurements import test_analysis, test_evidence_acceptance
+from tests._support_captured import hosted_identity
+from tests.evidence_sets.support import fixture, write
+from tests.judge_measurements import support as judge
 
 
 @pytest.fixture
 def hosted_runs(monkeypatch):
-    original = test_analysis._runs
+    original = judge._runs
 
     def make_hosted(plan):
         runs = original(plan)
         for side, run in zip(("baseline", "subject"), runs, strict=True):
-            run.update(artifact_digest=None, service_identity=identity())
+            run.update(artifact_digest=None, service_identity=hosted_identity())
             run["service_identity"]["deployment"] = side
         return runs
 
-    monkeypatch.setattr(test_analysis, "_runs", make_hosted)
-    monkeypatch.setattr(test_evidence_acceptance, "_runs", make_hosted)
+    monkeypatch.setattr(judge, "_runs", make_hosted)
 
 
 def test_hosted_set_replays_both_signed_components_with_service_subject(
@@ -78,11 +77,11 @@ def test_hosted_set_requires_independent_exclusive_service_pin(
 
 def test_hosted_judge_cannot_claim_native_execution_provenance(tmp_path):
     from invarlock.judge_measurements.native_capture import validate_native_capture
-    from tests.judge_measurements.test_native_capture import _capture
+    from tests.judge_measurements._support_native import _capture
 
     capture = _capture(tmp_path)
     baseline, subject = validate_native_capture(capture)
-    subject.update(artifact_digest=None, service_identity=identity())
+    subject.update(artifact_digest=None, service_identity=hosted_identity())
     with pytest.raises(JudgeEvidenceError, match="differs from the frozen"):
         _validate_native_artifacts(
             {
@@ -104,6 +103,6 @@ def test_signed_hosted_envelope_cannot_name_another_service(tmp_path, hosted_run
     baseline = json.loads((root / "judge/baseline_run.json").read_text())
     envelope["intended_subject"] = evaluated_subject_digest(baseline)
     write(envelope_path, envelope)
-    test_evidence_acceptance._resign(root / "judge")
+    judge._resign(root / "judge")
     with pytest.raises(JudgeEvidenceError, match="intended subject"):
         replay_judge_evidence(root / "judge")

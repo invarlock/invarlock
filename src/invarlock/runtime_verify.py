@@ -53,6 +53,7 @@ class _RuntimeProviderEvidence:
     artifact_identity: _BoundJsonObject
 
 
+_REPORT_NAME_FIELDS = ("path", "filename")
 _IMAGE_DIGEST_RE = re.compile(r"^sha256:[a-f0-9]{64}$")
 
 
@@ -123,6 +124,76 @@ def _load_verification_inputs(
     return report_bytes, manifest, []
 
 
+def _image_ref_binds_digest(image_ref: object, image_digest: str) -> bool:
+    if not isinstance(image_ref, str):
+        return False
+    if image_ref == image_digest:
+        return True
+    # A second separator invalidates the reference, regardless of the suffix.
+    parts = image_ref.split("@", 2)
+    return len(parts) == 2 and bool(parts[0]) and parts[1] == image_digest
+
+
+def _outer_container_errors(
+    runtime: dict[str, object], *, require_strict_runtime: bool
+) -> list[str]:
+    errors: list[str] = []
+    if runtime.get("container_execution") is not True:
+        errors.append("outer_container.container_execution must be true")
+    image_digest = runtime.get("image_digest")
+    if not isinstance(image_digest, str) or not image_digest.strip():
+        errors.append("outer_container.image_digest must be present")
+    elif not _image_ref_binds_digest(runtime.get("image_ref"), image_digest):
+        errors.append("outer_container.image_ref must bind image_digest")
+    if require_strict_runtime:
+        for flag in ("allow_network", "allow_remote_code", "allow_third_party_plugins"):
+            if runtime.get(flag) is not False:
+                errors.append(f"strict runtime forbids {flag}=true")
+    return errors
+
+
+def _report_reference_errors(
+    report_bytes: bytes,
+    manifest: dict[str, object],
+    *,
+    report_path: Path,
+    require_strict_runtime: bool,
+) -> list[str]:
+    """Check report and config declarations before opening any sibling file."""
+    errors: list[str] = []
+    report = manifest.get("report")
+    if not isinstance(report, dict):
+        report = {}
+    expected_sha = report.get("sha256")
+    actual_sha = hashlib.sha256(report_bytes).hexdigest()
+    if not isinstance(expected_sha, str) or not expected_sha:
+        errors.append("manifest is missing report.sha256")
+    elif expected_sha != actual_sha:
+        errors.append(
+            f"report digest mismatch: manifest={expected_sha} actual={actual_sha}"
+        )
+
+    if not report_bytes:
+        errors.append("report file is empty")
+
+    config = manifest.get("config")
+    if (
+        require_strict_runtime
+        and isinstance(config, dict)
+        and config.get("source") != "file"
+    ):
+        errors.append("strict runtime manifest requires a verifiable file config")
+    expected_report_name = report_path.name
+    for field in _REPORT_NAME_FIELDS:
+        name = report.get(field)
+        if name != expected_report_name:
+            errors.append(
+                f"report.{field} does not match the verified report filename: "
+                f"manifest={name!r} actual={expected_report_name!r}"
+            )
+    return errors
+
+
 def _verify_loaded_report_manifest(
     report_bytes: bytes,
     manifest: dict[str, object],
@@ -164,97 +235,43 @@ def _verify_loaded_report_manifest(
     runtime = manifest.get("outer_container")
     if not isinstance(runtime, dict):
         runtime = {}
-    if runtime.get("container_execution") is not True:
-        errors.append("outer_container.container_execution must be true")
-    image_digest = runtime.get("image_digest")
-    image_ref = runtime.get("image_ref")
-    if not isinstance(image_digest, str) or not image_digest.strip():
-        errors.append("outer_container.image_digest must be present")
-    elif not isinstance(image_ref, str) or (
-        image_ref != image_digest
-        and (
-            image_ref.count("@") != 1
-            or not image_ref.split("@", 1)[0]
-            or image_ref.rsplit("@", 1)[1] != image_digest
-        )
-    ):
-        errors.append("outer_container.image_ref must bind image_digest")
-    if require_strict_runtime:
-        if runtime.get("allow_network") is not False:
-            errors.append("strict runtime forbids allow_network=true")
-        if runtime.get("allow_remote_code") is not False:
-            errors.append("strict runtime forbids allow_remote_code=true")
-        if runtime.get("allow_third_party_plugins") is not False:
-            errors.append("strict runtime forbids allow_third_party_plugins=true")
+    errors.extend(
+        _outer_container_errors(runtime, require_strict_runtime=require_strict_runtime)
+    )
 
-    report = manifest.get("report")
-    if not isinstance(report, dict):
-        report = {}
-    expected_sha = report.get("sha256")
-    actual_sha = hashlib.sha256(report_bytes).hexdigest()
-    if not isinstance(expected_sha, str) or not expected_sha:
-        errors.append("manifest is missing report.sha256")
-    elif expected_sha != actual_sha:
-        errors.append(
-            f"report digest mismatch: manifest={expected_sha} actual={actual_sha}"
+    errors.extend(
+        _report_reference_errors(
+            report_bytes,
+            manifest,
+            report_path=report_path,
+            require_strict_runtime=require_strict_runtime,
         )
+    )
 
-    if not report_bytes:
-        errors.append("report file is empty")
-
-    config = manifest.get("config")
-    if (
-        require_strict_runtime
-        and isinstance(config, dict)
-        and config.get("source") != "file"
-    ):
-        errors.append("strict runtime manifest requires a verifiable file config")
-    expected_report_name = report_path.name
-    if report.get("path") != expected_report_name:
-        errors.append(
-            "report.path does not match the verified report filename: "
-            f"manifest={report.get('path')!r} actual={expected_report_name!r}"
-        )
-    if report.get("filename") != expected_report_name:
-        errors.append(
-            "report.filename does not match the verified report filename: "
-            f"manifest={report.get('filename')!r} actual={expected_report_name!r}"
-        )
     collision_errors = _reference_collision_errors(
-        manifest,
-        report_path=report_path,
-        manifest_path=manifest_path,
+        manifest, report_path=report_path, manifest_path=manifest_path
     )
     if collision_errors:
-        errors.extend(collision_errors)
-        return errors
-    provider_evidence, provider_errors = _load_runtime_provider_evidence(
-        manifest,
-        manifest_path=manifest_path,
+        return errors + collision_errors
+
+    evidence, provider_errors = _load_runtime_provider_evidence(
+        manifest, manifest_path=manifest_path
     )
     errors.extend(provider_errors)
-    if provider_evidence is not None:
+    if evidence is not None:
         errors.extend(
-            _runtime_provider_cross_binding_errors(
-                provider_evidence,
-                manifest=manifest,
+            _runtime_provider_cross_binding_errors(evidence, manifest=manifest)
+        )
+    errors.extend(_verify_file_config_binding(manifest, manifest_path=manifest_path))
+
+    if expected_image_digest is not None:
+        declared = str(runtime.get("image_digest") or "").strip().lower() or None
+        errors.extend(
+            _expected_image_digest_errors(
+                declared_image_digest=declared,
+                expected_image_digest=expected_image_digest,
             )
         )
-    errors.extend(
-        _verify_file_config_binding(
-            manifest,
-            manifest_path=manifest_path,
-        )
-    )
-
-    errors.extend(
-        _expected_image_digest_errors(
-            declared_image_digest=(
-                str(runtime.get("image_digest") or "").strip().lower() or None
-            ),
-            expected_image_digest=expected_image_digest,
-        )
-    )
 
     return errors
 
@@ -266,13 +283,12 @@ def _reference_collision_errors(
     manifest_path: Path,
 ) -> list[str]:
     report = manifest.get("report")
-    report_names = {report_path.name}
+    reserved_names = {report_path.name, manifest_path.name}
     if isinstance(report, dict):
-        report_names.update(
-            value
-            for value in (report.get("path"), report.get("filename"))
-            if isinstance(value, str)
-        )
+        for field in _REPORT_NAME_FIELDS:
+            name = report.get(field)
+            if isinstance(name, str):
+                reserved_names.add(name)
 
     bindings = manifest.get("runtime_provider")
     if not isinstance(bindings, dict):
@@ -283,11 +299,11 @@ def _reference_collision_errors(
         if isinstance(reference, dict) and isinstance(reference.get("filename"), str):
             provider_names.append(reference["filename"])
     errors: list[str] = []
-    if len(provider_names) != len(set(provider_names)):
+    unique_names = set(provider_names)
+    if len(provider_names) != len(unique_names):
         errors.append("runtime provider binding filenames must be distinct")
 
-    reserved_names = report_names | {manifest_path.name}
-    conflicts = sorted(set(provider_names).intersection(reserved_names))
+    conflicts = sorted(unique_names & reserved_names)
     if conflicts:
         errors.append(
             "runtime provider bindings collide with the report or manifest: "
@@ -303,7 +319,7 @@ def _reference_collision_errors(
     if isinstance(config_name, str):
         if config_name in reserved_names:
             errors.append("file config collides with the report or manifest")
-        if config_name in provider_names:
+        if config_name in unique_names:
             errors.append("file config collides with a runtime provider binding")
     return errors
 
@@ -318,13 +334,10 @@ def _schema_validation_errors(
     return [issue] if issue else []
 
 
-def _read_bound_json_object(
-    reference: object,
-    *,
-    manifest_path: Path,
-    label: str,
-    schema: dict[str, object],
-) -> tuple[_BoundJsonObject | None, list[str]]:
+def _read_bound_sibling(
+    reference: object, *, manifest_path: Path, label: str
+) -> tuple[tuple[bytes, str] | None, list[str]]:
+    """Return the exact bytes and digest checked against a manifest reference."""
     if not isinstance(reference, dict):
         return None, [f"{label} reference is missing"]
     filename = reference.get("filename")
@@ -342,6 +355,22 @@ def _read_bound_json_object(
             f"{label} digest mismatch: manifest={expected_sha256} "
             f"actual={actual_sha256}"
         ]
+    return (payload, actual_sha256), []
+
+
+def _read_bound_json_object(
+    reference: object,
+    *,
+    manifest_path: Path,
+    label: str,
+    schema: dict[str, object],
+) -> tuple[_BoundJsonObject | None, list[str]]:
+    bound, errors = _read_bound_sibling(
+        reference, manifest_path=manifest_path, label=label
+    )
+    if bound is None:
+        return None, errors
+    payload, actual_sha256 = bound
     try:
         decoded = parse_json_bytes(payload, label=label)
     except StrictJsonError as exc:
@@ -360,23 +389,14 @@ def _load_runtime_provider_evidence(
     bindings = manifest.get("runtime_provider")
     if not isinstance(bindings, dict):
         return None, ["runtime_provider bindings are missing"]
-    specifications = (
-        (
-            "receipt",
-            load_runtime_provider_receipt_schema(),
-        ),
-        (
-            "scoring_observation",
-            load_runtime_scoring_observation_schema(),
-        ),
-        (
-            "artifact_identity",
-            load_model_artifact_identity_schema(),
-        ),
-    )
+    schemas = {
+        "receipt": load_runtime_provider_receipt_schema(),
+        "scoring_observation": load_runtime_scoring_observation_schema(),
+        "artifact_identity": load_model_artifact_identity_schema(),
+    }
     loaded: dict[str, _BoundJsonObject] = {}
     errors: list[str] = []
-    for role, schema in specifications:
+    for role, schema in schemas.items():
         sidecar, sidecar_errors = _read_bound_json_object(
             bindings.get(role),
             manifest_path=manifest_path,
@@ -470,24 +490,8 @@ def _verify_sibling_digest_reference(
     manifest_path: Path,
     label: str,
 ) -> list[str]:
-    if not isinstance(reference, dict):
-        return [f"{label} reference is missing"]
-    filename = reference.get("filename")
-    expected_sha256 = reference.get("sha256")
-    if not isinstance(filename, str) or not isinstance(expected_sha256, str):
-        return [f"{label} reference is invalid"]
-    candidate = manifest_path.parent / filename
-    try:
-        payload = read_regular_file_bytes(candidate, label=label)
-    except StrictJsonError as exc:
-        return [f"unable to read {label}: {exc}"]
-    actual_sha256 = hashlib.sha256(payload).hexdigest()
-    if actual_sha256 != expected_sha256:
-        return [
-            f"{label} digest mismatch: "
-            f"manifest={expected_sha256} actual={actual_sha256}"
-        ]
-    return []
+    _, errors = _read_bound_sibling(reference, manifest_path=manifest_path, label=label)
+    return errors
 
 
 def _verify_file_config_binding(

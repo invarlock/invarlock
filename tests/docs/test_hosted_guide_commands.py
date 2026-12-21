@@ -21,7 +21,7 @@ from invarlock.engine import (
     run_digest,
     validate_service_identity,
 )
-from tests.evaluation_records.test_hosted_service_identity import identity
+from tests._support_captured import hosted_identity
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -39,7 +39,7 @@ def test_hosted_guide_public_api_and_signed_commands(tmp_path):
         }
         for i in range(100)
     ]
-    descriptor = identity()
+    descriptor = hosted_identity()
     validate_service_identity(descriptor)
     scope = {"identity": copy.deepcopy(descriptor), "rows": rows}
     hosted_reference = reference.split("## Hosted service identity", 1)[1].split(

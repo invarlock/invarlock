@@ -15,49 +15,17 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 from invarlock import engine
 from invarlock.evidence_pack_support import EvidencePackResult, EvidencePackStatus
 from invarlock.evidence_receipt import write_signed_verification_receipt
-from tests.core.test_captured_sdk_omissions import _bytes, _inputs, _key, _profile
-from tests.evidence_packs.test_evidence_receipt import (
+from tests._support_captured import _bytes, _inputs
+from tests.evidence_packs._support_receipts import (
     _inputs as _native_inputs,
 )
-from tests.evidence_packs.test_evidence_receipt import (
+from tests.evidence_packs._support_receipts import _verify
+from tests.evidence_packs._support_receipts import (
     _write as _native_receipt,
 )
-from tests.evidence_packs.test_evidence_receipt_edges import _verify
-
-
-@pytest.fixture
-def captured_receipt(tmp_path):
-    request, baseline, subject, policy = _inputs(tmp_path)
-    signer = _key(tmp_path / "signer.pem")
-    pack = engine.evaluate_request_file(
-        tmp_path / "request.json", signing_key_path=tmp_path / "signer.pem"
-    ).evidence_path
-    _, verifier = _profile(tmp_path, request, baseline, subject, policy, signer)
-    trust = engine.load_trust_inputs(tmp_path / "trust.json")
-    assert isinstance(trust, engine.CapturedTrustInputs)
-    receipt = tmp_path / "receipt.json"
-    verified = engine.verify_evidence(
-        pack,
-        policy_path=trust.policy_path,
-        expected_baseline_run=trust.expected_run_digests["baseline"],
-        expected_subject_run=trust.expected_run_digests["subject"],
-        expected_signer=signer,
-        expected_request_digest=trust.expected_request_digest,
-        receipt_path=receipt,
-        verifier_signing_key_path=trust.verifier_signing_key_path,
-        verifier_identity=trust.verifier_identity,
-    )
-    assert verified.payload["ok"] is True
-    kwargs: dict[str, Any] = {
-        "policy_path": trust.policy_path,
-        "expected_run_digests": dict(trust.expected_run_digests),
-        "expected_request_digest": trust.expected_request_digest,
-        "expected_pack_signer_fingerprint": signer,
-        "expected_verifier_identity": trust.verifier_identity,
-        "expected_verifier_fingerprint": verifier,
-    }
-    assert engine.verify_signed_verification_receipt(receipt, pack, **kwargs).ok
-    return receipt, pack, kwargs
+from tests.evidence_packs._support_verification import (
+    captured_receipt as captured_receipt,
+)
 
 
 @pytest.mark.parametrize(

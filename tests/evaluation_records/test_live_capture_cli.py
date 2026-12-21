@@ -18,10 +18,11 @@ from unittest.mock import patch
 
 import pytest
 
+from tests._support_scripts import load_script
+from tests.evaluation_records._support_loopback import LoopbackServer
+
 HERE = Path(__file__).resolve().parents[2] / "examples/integrations/evaluator-live"
-SPEC = importlib.util.spec_from_file_location("live_cli_common", HERE / "common.py")
-COMMON = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(COMMON)
+COMMON = load_script("live_cli_common", HERE / "common.py")
 PINS = COMMON.versions()
 HTTP_CAPABILITY = "a" * 64
 
@@ -157,13 +158,14 @@ def _environment(directory):
 
 
 @contextmanager
-def _http_gateway(protocol, address, directory):
+def _http_gateway(protocol, address, directory, listener):
     from invarlock.security import temporarily_allow_network
 
     with patch.dict(sys.modules, {"common": COMMON}):
         http = COMMON.module("http_service")
     with temporarily_allow_network():
-        gateway, _ = http.make_server(
+        gateway, _ = listener.make_server(
+            http,
             protocol,
             "baseline",
             address,
@@ -181,21 +183,20 @@ def _http_gateway(protocol, address, directory):
         except Exception as exc:
             failures.append(exc)
 
-    with gateway:
-        thread = threading.Thread(target=serve, daemon=True)
-        thread.start()
-        try:
-            yield
-        finally:
-            stop.set()
-            thread.join(timeout=15)
-        assert not thread.is_alive(), "HTTP gateway did not stop"
-        assert not failures
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join(timeout=15)
+    assert not thread.is_alive(), "HTTP gateway did not stop"
+    assert not failures
 
 
 @pytest.mark.parametrize("evaluator", PINS)
 def test_actual_capture_cli_sdk_guard_and_installed_recipient(evaluator, tmp_path):
-    _capture_cli(evaluator, tmp_path, http=False)
+    _capture_cli(evaluator, tmp_path, _selected(evaluator))
 
 
 @pytest.mark.parametrize(
@@ -203,11 +204,16 @@ def test_actual_capture_cli_sdk_guard_and_installed_recipient(evaluator, tmp_pat
 )
 def test_actual_http_capture_cli_sdk_guard_and_installed_recipient(evaluator, tmp_path):
     """Real SDK + HTTP transport, synthetic model facts, separate core recipient."""
-    _capture_cli(evaluator, tmp_path, http=True)
+    from invarlock.security import temporarily_allow_network
 
-
-def _capture_cli(evaluator, tmp_path, *, http):
     recipient_python = _selected(evaluator)
+    with temporarily_allow_network():
+        listener = LoopbackServer()
+    with listener:
+        _capture_cli(evaluator, tmp_path, recipient_python, http=listener)
+
+
+def _capture_cli(evaluator, tmp_path, recipient_python, *, http=None):
     directory = tmp_path.resolve()
     case = {
         "id": "synthetic-cli-case",
@@ -230,11 +236,6 @@ def _capture_cli(evaluator, tmp_path, *, http):
         "test_scope": "synthetic task server, no model execution",
     }
     if http:
-        from invarlock.security import temporarily_allow_network
-
-        with temporarily_allow_network(), socket.socket() as channel:
-            channel.bind(("127.0.0.1", 0))
-            port = channel.getsockname()[1]
         model.update(id="synthetic-cli-model", revision="synthetic-revision")
         configuration["max_length"] = 512
         protocol["limits"] = {"max_requests": 1, "max_seconds": 180}
@@ -243,7 +244,7 @@ def _capture_cli(evaluator, tmp_path, *, http):
                 "provider": "local-test",
                 "service": "synthetic-cli-http",
                 "deployment": "baseline",
-                "endpoint": f"http://127.0.0.1:{port}/v1/tasks",
+                "endpoint": http.endpoint,
                 "requested_model": "synthetic-cli-alias",
                 "helper_sha256": "sha256:"
                 + hashlib.sha256((HERE / "http_service.py").read_bytes()).hexdigest(),
@@ -337,7 +338,7 @@ def _capture_cli(evaluator, tmp_path, *, http):
             server.start()
             try:
                 with (
-                    _http_gateway(protocol, address, directory)
+                    _http_gateway(protocol, address, directory, http)
                     if http
                     else nullcontext()
                 ):

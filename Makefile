@@ -1,6 +1,8 @@
 # InvarLock developer and release gates
 
-PYTHON ?= $(shell bash scripts/select_workspace_python.sh)
+ifeq ($(origin PYTHON),undefined)
+PYTHON := $(shell bash scripts/select_workspace_python.sh)
+endif
 QUALIFICATION_DRIVER_PYTHON ?= $(PYTHON)
 PIP := $(PYTHON) -m pip
 PYTEST := $(PYTHON) -m pytest
@@ -28,6 +30,7 @@ RUNTIME_SOURCE_COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null)
 RUNTIME_SOURCE_BUNDLE ?=
 RUNTIME_SOURCE_BUNDLE_SHA256 ?=
 RUNTIME_BUILD_STATEMENT ?=
+RUNTIME_UNCOMPRESSED_DOCKER ?= 0
 SOURCE_BUNDLE_OUTPUT ?=
 QUALIFICATION_DEVICE ?=
 SECURITY_ARTIFACT_DIR ?= artifacts/supply-chain
@@ -46,8 +49,9 @@ COVERAGE_EXAMPLES_FILE ?= $(CURDIR)/.coverage.examples
 COVERAGE_MAINTENANCE_FILE ?= $(CURDIR)/.coverage.maintenance
 COVERAGE_TARGET_JOBS ?= 3
 RUNTIME_TEST_ROOTS := tests/diagnostics tests/runtime tests/runtime_providers tests/judge_measurements
-COVERAGE_SHARDS := core core-capacity examples examples-comparisons examples-parity examples-journeys examples-judge examples-judge-review examples-judge-priority support runtime
+COVERAGE_SHARDS := core runtime support examples core-capacity core-reporting core-evidence judge-offline evidence-replay examples-journeys examples-parity examples-judge examples-judge-review examples-judge-priority examples-comparisons
 VERIFY_TARGET_JOBS ?= 3
+REPOSITORY_CHECKS := public-evidence-audit contracts-check cli-smoke-core lint
 
 MYPY_TYPED_SURFACE := \
 	src/invarlock/engine.py \
@@ -80,9 +84,11 @@ RELEASE_EXAMPLE_COVERAGE_FILES := \
 
 .PHONY: help install dev-install lock-sync test test-fast test-parallel test-integration runtime-test
 .PHONY: coverage coverage-runtime coverage-qualification coverage-release coverage-examples coverage-maintenance coverage-enforce coverage-enforce-parallel
+.PHONY: coverage-examples-summary coverage-examples-thresholds
 .PHONY: coverage-report coverage-core-report coverage-runtime-report coverage-qualification-report coverage-release-report coverage-examples-report coverage-maintenance-report coverage-linux-check
 .PHONY: $(addprefix coverage-collect-,$(COVERAGE_SHARDS)) verify-checks
-.PHONY: compatibility-test trust-smoke example-evidence-handoff example-acceptance-handoff example-quickstart example-hf-transformers example-hf-vision-text example-peft-lora
+.PHONY: verify-ci-checks signed-capacity-test installed-accelerate-test
+.PHONY: trust-smoke example-evidence-handoff example-acceptance-handoff example-quickstart example-hf-transformers example-hf-vision-text example-peft-lora
 .PHONY: evaluator-qualification evaluator-replayable-imports evaluator-upstream-qualification evaluator-replayable-corpus evaluator-docs-matrix-check evaluator-scalar-semantics
 .PHONY: evaluator-inspect-semantics evaluator-batch-semantics
 .PHONY: acceptance-policy-interop
@@ -118,16 +124,16 @@ lock-sync:  ## Check that uv.lock matches pyproject.toml
 	UV_NO_CACHE=1 uv lock --check
 
 ##@ Test
-test: compatibility-test  ## Run the complete test suite
+test:  ## Run the complete test suite
 	$(MAKE) ensure-python
 	PYTHONPATH=src $(PYTEST) $(PYTEST_WORKER_ARGS) -q \
-		--ignore=tests/compatibility $(TEST_EXCLUDES) tests
+		$(TEST_EXCLUDES) tests
 
-test-fast: compatibility-test  ## Run tests that need no network, GPU, or long-lived runtime
+test-fast:  ## Run tests that need no network, GPU, or long-lived runtime
 	$(MAKE) ensure-python
 	PYTHONPATH=src $(PYTEST) $(PYTEST_WORKER_ARGS) -q \
 		-m "not integration and not slow and not manual and not gpu" \
-		--ignore=tests/compatibility $(TEST_EXCLUDES) tests
+		$(TEST_EXCLUDES) tests
 
 test-parallel: PYTEST_WORKERS = auto
 test-parallel:  ## Run the fast suite with pytest-xdist
@@ -156,17 +162,22 @@ coverage:  ## Run the fast suite with statement-and-branch coverage
 		--cov-report=xml:reports/cov.xml --cov-fail-under=95
 	$(MAKE) coverage-core-report
 
+# Keep the terminal and XML reports on the same files and threshold.
+define coverage_reports
+COVERAGE_FILE=$(1) $(PYTHON) -m coverage report $(COVERAGE_REPORT_SCOPE) $(3)
+COVERAGE_FILE=$(1) $(PYTHON) -m coverage xml $(COVERAGE_REPORT_SCOPE) -o $(2) $(3)
+endef
+
+coverage-core-report: override COVERAGE_REPORT_SCOPE := --rcfile=pyproject.toml \
+	--include='src/invarlock/*' \
+	--omit='*/tests/*,*/test_*,*/__init__.py,src/invarlock/diagnostics/*,src/invarlock/runtime_providers/*,src/invarlock/judge_measurements/*'
 coverage-core-report:  ## Enforce retained core coverage measurements
-	COVERAGE_FILE=$(COVERAGE_CORE_FILE) $(PYTHON) -m coverage report --rcfile=pyproject.toml --include='src/invarlock/*' --omit='*/tests/*,*/test_*,*/__init__.py,src/invarlock/diagnostics/*,src/invarlock/runtime_providers/*,src/invarlock/judge_measurements/*' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_CORE_FILE) $(PYTHON) -m coverage xml --rcfile=pyproject.toml --include='src/invarlock/*' --omit='*/tests/*,*/test_*,*/__init__.py,src/invarlock/diagnostics/*,src/invarlock/runtime_providers/*,src/invarlock/judge_measurements/*' -o reports/cov.xml --fail-under=95
+	$(call coverage_reports,$(COVERAGE_CORE_FILE),reports/cov.xml,--fail-under=95)
 	$(MAKE) coverage-check-files
 
 .PHONY: coverage-check-files
 coverage-check-files:  ## Enforce per-file thresholds against collected core coverage
-	@$(PYTHON) -c 'from pathlib import Path; roots = (Path("src/invarlock/diagnostics"), Path("src/invarlock/runtime_providers"), Path("src/invarlock/judge_measurements")); print("\n".join(str(path) for path in sorted(Path("src/invarlock").rglob("*.py")) if path.name != "__init__.py" and not any(path.is_relative_to(root) for root in roots)))' | \
-		while IFS= read -r source; do \
-			COVERAGE_FILE=$(COVERAGE_CORE_FILE) $(PYTHON) -m coverage report --include="$$source" --fail-under=95 || exit $$?; \
-		done
+	COVERAGE_FILE=$(COVERAGE_CORE_FILE) $(PYTHON) scripts/ci/coverage_files.py --rcfile=pyproject.toml --fail-under=95 --group=core
 
 coverage-linux-check:
 	@test "$$(uname -s)" = Linux || { \
@@ -185,24 +196,26 @@ coverage-runtime: coverage-linux-check  ## Enforce branch-aware coverage for con
 		--cov-fail-under=95
 	$(MAKE) coverage-runtime-report
 
+coverage-runtime-report: override COVERAGE_REPORT_SCOPE := --rcfile=scripts/runtime.coveragerc \
+	--include='src/invarlock/diagnostics/*,src/invarlock/runtime_providers/*,src/invarlock/judge_measurements/*' \
+	--omit='*/__init__.py'
 coverage-runtime-report:  ## Enforce retained consolidated runtime coverage measurements
-	COVERAGE_FILE=$(COVERAGE_RUNTIME_FILE) $(PYTHON) -m coverage report --rcfile=scripts/runtime.coveragerc --include='src/invarlock/diagnostics/*,src/invarlock/runtime_providers/*,src/invarlock/judge_measurements/*' --omit='*/__init__.py' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_RUNTIME_FILE) $(PYTHON) -m coverage xml --rcfile=scripts/runtime.coveragerc --include='src/invarlock/diagnostics/*,src/invarlock/runtime_providers/*,src/invarlock/judge_measurements/*' --omit='*/__init__.py' -o reports/runtime-cov.xml --fail-under=95
-	@find src/invarlock/diagnostics src/invarlock/runtime_providers src/invarlock/judge_measurements -name '*.py' -not -name '__init__.py' -print | \
-		while IFS= read -r source; do \
-			COVERAGE_FILE=$(COVERAGE_RUNTIME_FILE) $(PYTHON) -m coverage report --rcfile=scripts/runtime.coveragerc --include="$$source" --fail-under=95 || exit $$?; \
-		done
+	$(call coverage_reports,$(COVERAGE_RUNTIME_FILE),reports/runtime-cov.xml,--fail-under=95)
+	COVERAGE_FILE=$(COVERAGE_RUNTIME_FILE) $(PYTHON) scripts/ci/coverage_files.py --rcfile=scripts/runtime.coveragerc --fail-under=95 --group=runtime
 
 coverage-qualification:  ## Enforce branch-aware coverage for qualification tooling
 	COVERAGE_FILE=$(COVERAGE_QUALIFICATION_FILE) $(PYTHON) -m coverage erase
 	COVERAGE_FILE=$(COVERAGE_QUALIFICATION_FILE) PYTHONPATH=src $(PYTEST) $(PYTEST_WORKER_ARGS) -q \
 		tests/scripts/test_runtime_qualification.py \
+		tests/scripts/test_runtime_qualification_inputs.py \
 		tests/scripts/test_runtime_qualification_edges.py \
 		tests/scripts/test_runtime_qualification_security.py \
 		tests/ci/test_qualification_precheck.py \
 		tests/scripts/test_qualification_candidate_wheels.py \
 		tests/scripts/test_qualification_receipt_check.py \
 		tests/scripts/test_qualification_render_preflight.py \
+		tests/scripts/test_qualification_render_gguf.py \
+		tests/scripts/test_qualification_render_multimodal.py \
 		tests/scripts/test_qualification_source.py \
 		tests/scripts/test_authenticated_runtime_build.py \
 		tests/runtime/test_tensorrt_llm_canary_preflight.py \
@@ -212,25 +225,19 @@ coverage-qualification:  ## Enforce branch-aware coverage for qualification tool
 		--cov-fail-under=95
 	$(MAKE) coverage-qualification-report
 
+coverage-qualification-report: override COVERAGE_REPORT_SCOPE := --rcfile=scripts/qualification.coveragerc \
+	--include='scripts/authenticated_runtime_build.py,scripts/qualification_precheck.py,scripts/qualification_candidate_wheels.py,scripts/qualification_receipt_check.py,scripts/qualification_render_preflight.py,scripts/qualification_source.py,scripts/runtime_qualification.py,scripts/tensorrt_llm_canary_preflight.py'
 coverage-qualification-report:  ## Enforce retained qualification coverage measurements
-	COVERAGE_FILE=$(COVERAGE_QUALIFICATION_FILE) $(PYTHON) -m coverage report --rcfile=scripts/qualification.coveragerc --include='scripts/authenticated_runtime_build.py,scripts/qualification_precheck.py,scripts/qualification_candidate_wheels.py,scripts/qualification_receipt_check.py,scripts/qualification_render_preflight.py,scripts/qualification_source.py,scripts/runtime_qualification.py,scripts/tensorrt_llm_canary_preflight.py' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_QUALIFICATION_FILE) $(PYTHON) -m coverage xml --rcfile=scripts/qualification.coveragerc --include='scripts/authenticated_runtime_build.py,scripts/qualification_precheck.py,scripts/qualification_candidate_wheels.py,scripts/qualification_receipt_check.py,scripts/qualification_render_preflight.py,scripts/qualification_source.py,scripts/runtime_qualification.py,scripts/tensorrt_llm_canary_preflight.py' -o reports/qualification-cov.xml --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_QUALIFICATION_FILE) $(PYTHON) -m coverage report --rcfile=scripts/qualification.coveragerc \
-		--include='scripts/authenticated_runtime_build.py' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_QUALIFICATION_FILE) $(PYTHON) -m coverage report --rcfile=scripts/qualification.coveragerc \
-		--include='scripts/qualification_precheck.py' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_QUALIFICATION_FILE) $(PYTHON) -m coverage report --rcfile=scripts/qualification.coveragerc \
-		--include='scripts/qualification_candidate_wheels.py' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_QUALIFICATION_FILE) $(PYTHON) -m coverage report --rcfile=scripts/qualification.coveragerc \
-		--include='scripts/qualification_receipt_check.py' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_QUALIFICATION_FILE) $(PYTHON) -m coverage report --rcfile=scripts/qualification.coveragerc \
-		--include='scripts/qualification_render_preflight.py' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_QUALIFICATION_FILE) $(PYTHON) -m coverage report --rcfile=scripts/qualification.coveragerc \
-		--include='scripts/qualification_source.py' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_QUALIFICATION_FILE) $(PYTHON) -m coverage report --rcfile=scripts/qualification.coveragerc \
-		--include='scripts/runtime_qualification.py' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_QUALIFICATION_FILE) $(PYTHON) -m coverage report --rcfile=scripts/qualification.coveragerc \
-		--include='scripts/tensorrt_llm_canary_preflight.py' --fail-under=95
+	$(call coverage_reports,$(COVERAGE_QUALIFICATION_FILE),reports/qualification-cov.xml,--fail-under=95)
+	COVERAGE_FILE=$(COVERAGE_QUALIFICATION_FILE) $(PYTHON) scripts/ci/coverage_files.py --rcfile=scripts/qualification.coveragerc --fail-under=95 \
+		scripts/authenticated_runtime_build.py \
+		scripts/qualification_precheck.py \
+		scripts/qualification_candidate_wheels.py \
+		scripts/qualification_receipt_check.py \
+		scripts/qualification_render_preflight.py \
+		scripts/qualification_source.py \
+		scripts/runtime_qualification.py \
+		scripts/tensorrt_llm_canary_preflight.py
 
 coverage-release:  ## Enforce branch-aware coverage for release helpers
 	COVERAGE_FILE=$(COVERAGE_RELEASE_FILE) $(PYTHON) -m coverage erase
@@ -253,25 +260,20 @@ coverage-release:  ## Enforce branch-aware coverage for release helpers
 		--cov-fail-under=95
 	$(MAKE) coverage-release-report
 
+coverage-release-report: override COVERAGE_REPORT_SCOPE := --rcfile=scripts/release.coveragerc \
+	--include='scripts/release/*.py'
 coverage-release-report:  ## Enforce retained release coverage measurements
-	COVERAGE_FILE=$(COVERAGE_RELEASE_FILE) $(PYTHON) -m coverage report --rcfile=scripts/release.coveragerc --include='scripts/release/*.py' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_RELEASE_FILE) $(PYTHON) -m coverage xml --rcfile=scripts/release.coveragerc --include='scripts/release/*.py' -o reports/release-cov.xml --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_RELEASE_FILE) $(PYTHON) -m coverage report --rcfile=scripts/release.coveragerc \
-		--include='scripts/release/core_wheel_consumers.py' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_RELEASE_FILE) $(PYTHON) -m coverage report --rcfile=scripts/release.coveragerc \
-		--include='scripts/release/first_party_distribution_validation.py' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_RELEASE_FILE) $(PYTHON) -m coverage report --rcfile=scripts/release.coveragerc \
-		--include='scripts/release/package_rendering.py' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_RELEASE_FILE) $(PYTHON) -m coverage report --rcfile=scripts/release.coveragerc \
-		--include='scripts/release/release_distribution_validation.py' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_RELEASE_FILE) $(PYTHON) -m coverage report --rcfile=scripts/release.coveragerc \
-		--include='scripts/release/release_preflight.py' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_RELEASE_FILE) $(PYTHON) -m coverage report --rcfile=scripts/release.coveragerc \
-		--include='scripts/release/release_reference_journey.py' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_RELEASE_FILE) $(PYTHON) -m coverage report --rcfile=scripts/release.coveragerc \
-		--include='scripts/release/tagged_release_candidate.py' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_RELEASE_FILE) $(PYTHON) -m coverage report --rcfile=scripts/release.coveragerc \
-		--include='scripts/release/verify_hosted_distributions.py' --fail-under=95
+	$(call coverage_reports,$(COVERAGE_RELEASE_FILE),reports/release-cov.xml,--fail-under=95)
+	COVERAGE_FILE=$(COVERAGE_RELEASE_FILE) $(PYTHON) scripts/ci/coverage_files.py --rcfile=scripts/release.coveragerc --fail-under=95 \
+		scripts/release/core_wheel_consumers.py \
+		scripts/release/distribution_metadata.py \
+		scripts/release/first_party_distribution_validation.py \
+		scripts/release/package_rendering.py \
+		scripts/release/release_distribution_validation.py \
+		scripts/release/release_preflight.py \
+		scripts/release/release_reference_journey.py \
+		scripts/release/tagged_release_candidate.py \
+		scripts/release/verify_hosted_distributions.py
 
 coverage-examples:  ## Enforce branch-aware coverage for example launchers
 	COVERAGE_FILE=$(COVERAGE_EXAMPLES_FILE) $(PYTHON) -m coverage erase
@@ -285,34 +287,40 @@ coverage-examples:  ## Enforce branch-aware coverage for example launchers
 		--cov-report=xml:reports/examples-cov.xml
 	$(MAKE) coverage-examples-report
 
-coverage-examples-report:  ## Enforce retained examples coverage measurements
-	COVERAGE_FILE=$(COVERAGE_EXAMPLES_FILE) $(PYTHON) -m coverage report --rcfile=scripts/examples.coveragerc --include='examples/*' --fail-under=0
-	COVERAGE_FILE=$(COVERAGE_EXAMPLES_FILE) $(PYTHON) -m coverage xml --rcfile=scripts/examples.coveragerc --include='examples/*' -o reports/examples-cov.xml --fail-under=0
+# Examples share read-only inputs. Run the full summary, scoped thresholds and
+# evaluator checks independently within the report job's existing make limit.
+coverage-examples-report: coverage-examples-summary coverage-examples-thresholds evaluator-qualification  ## Enforce retained examples coverage measurements
+
+coverage-examples-summary: override COVERAGE_REPORT_SCOPE := --rcfile=scripts/examples.coveragerc \
+	--include='examples/*'
+coverage-examples-summary:
+	$(call coverage_reports,$(COVERAGE_EXAMPLES_FILE),reports/examples-cov.xml,--fail-under=0)
+
+coverage-examples-thresholds:
 	@exemptions="$$(grep -Ev '^(#|$$)' examples/coverage-exemptions.txt | paste -sd, -)"; \
 		test -n "$$exemptions"; \
 		COVERAGE_FILE=$(COVERAGE_EXAMPLES_FILE) $(PYTHON) -m coverage report \
 			--include='examples/*' --omit="$$exemptions" --fail-under=95
-	@find examples -type f -name '*.py' \
-		! -name '__init__.py' | sort | \
-		while IFS= read -r source; do \
-			if grep -Fqx "$$source" examples/coverage-exemptions.txt; then continue; fi; \
-			COVERAGE_FILE=$(COVERAGE_EXAMPLES_FILE) $(PYTHON) -m coverage report --include="$$source" --fail-under=95 || exit $$?; \
-		done
-	@for source in $(RELEASE_EXAMPLE_COVERAGE_FILES); do \
-		COVERAGE_FILE=$(COVERAGE_EXAMPLES_FILE) $(PYTHON) -m coverage report --include="$$source" --fail-under=95 || exit $$?; \
-	done
-	PYTHONPATH=src $(PYTHON) examples/evaluator-qualification/matrix.py verify
-	PYTHONPATH=src $(PYTHON) examples/evaluator-qualification/matrix.py verify-replayable
+	COVERAGE_FILE=$(COVERAGE_EXAMPLES_FILE) $(PYTHON) scripts/ci/coverage_files.py --rcfile=pyproject.toml --fail-under=95 --group=examples $(RELEASE_EXAMPLE_COVERAGE_FILES)
 
 coverage-maintenance:  ## Measure maintained repository checks and security tooling
 	COVERAGE_FILE=$(COVERAGE_MAINTENANCE_FILE) $(PYTHON) -m coverage erase
 	COVERAGE_FILE=$(COVERAGE_MAINTENANCE_FILE) PYTHONPATH=src:. $(PYTEST) $(PYTEST_WORKER_ARGS) -q \
 		tests/docs/test_external_links.py \
+		tests/ci/test_ci_dependency_installer.py \
+		tests/ci/test_combined_coverage_reports.py \
+		tests/ci/test_composite_action.py \
+		tests/ci/test_oci_isolation_workflow.py \
 		tests/ci/test_coverage_branch_rate.py \
+		tests/ci/test_coverage_files.py \
 		tests/ci/test_coverage_shards.py \
+		tests/ci/test_installed_parity.py \
+		tests/ci/test_pr_timings.py \
 		tests/ci/test_public_evidence_audit.py \
+		tests/ci/test_public_evidence_receipts.py \
 		tests/ci/test_public_text_check.py \
 		tests/judge_measurements/test_statistics_calibration.py \
+		tests/scripts/test_benchmarks.py \
 		tests/scripts/test_check_repo_cruft.py \
 		tests/scripts/test_sync_packaged_contracts.py \
 		tests/scripts/test_sync_packaged_public_evidence.py \
@@ -334,14 +342,11 @@ coverage-maintenance:  ## Measure maintained repository checks and security tool
 		--cov-fail-under=95
 	$(MAKE) coverage-maintenance-report
 
+coverage-maintenance-report: override COVERAGE_REPORT_SCOPE := --rcfile=scripts/maintenance.coveragerc \
+	--include='scripts/checks/*.py,scripts/security/*.py,scripts/ci/*.py,scripts/prepare_qualification_suites.py'
 coverage-maintenance-report:  ## Enforce retained maintenance coverage measurements
-	COVERAGE_FILE=$(COVERAGE_MAINTENANCE_FILE) $(PYTHON) -m coverage report --rcfile=scripts/maintenance.coveragerc --include='scripts/checks/*.py,scripts/security/*.py,scripts/ci/*.py,scripts/prepare_qualification_suites.py' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_MAINTENANCE_FILE) $(PYTHON) -m coverage xml --rcfile=scripts/maintenance.coveragerc --include='scripts/checks/*.py,scripts/security/*.py,scripts/ci/*.py,scripts/prepare_qualification_suites.py' -o reports/maintenance-cov.xml --fail-under=95
-	@git ls-files 'scripts/checks/*.py' 'scripts/security/*.py' 'scripts/ci/*.py' \
-		'scripts/prepare_qualification_suites.py' | \
-		while IFS= read -r source; do \
-			COVERAGE_FILE=$(COVERAGE_MAINTENANCE_FILE) $(PYTHON) -m coverage report --rcfile=scripts/maintenance.coveragerc --include="$$source" --fail-under=95 || exit $$?; \
-		done
+	$(call coverage_reports,$(COVERAGE_MAINTENANCE_FILE),reports/maintenance-cov.xml,--fail-under=95)
+	COVERAGE_FILE=$(COVERAGE_MAINTENANCE_FILE) $(PYTHON) scripts/ci/coverage_files.py --rcfile=scripts/maintenance.coveragerc --fail-under=95 --group=maintenance
 
 coverage-enforce: PYTEST_WORKERS = 2
 coverage-enforce: coverage-linux-check  ## Run disjoint coverage suites and enforce every domain
@@ -353,7 +358,9 @@ $(addprefix coverage-collect-,$(COVERAGE_SHARDS)): coverage-collect-%: coverage-
 
 coverage-report: coverage-linux-check  ## Combine all successful shards and enforce unchanged coverage requirements
 	$(PYTHON) scripts/ci/coverage_runner.py combine "$(COVERAGE_ARTIFACT_DIR)" --output "$(COVERAGE_COMBINED_FILE)"
-	$(MAKE) coverage-core-report coverage-runtime-report coverage-qualification-report coverage-release-report coverage-examples-report coverage-maintenance-report \
+	$(MAKE) $(if $(filter output-sync,$(.FEATURES)),-j $(COVERAGE_TARGET_JOBS) --output-sync=target) \
+		coverage-core-report coverage-examples-report coverage-runtime-report \
+		coverage-maintenance-report coverage-qualification-report coverage-release-report \
 		COVERAGE_CORE_FILE="$(COVERAGE_COMBINED_FILE)" COVERAGE_RUNTIME_FILE="$(COVERAGE_COMBINED_FILE)" \
 		COVERAGE_QUALIFICATION_FILE="$(COVERAGE_COMBINED_FILE)" COVERAGE_RELEASE_FILE="$(COVERAGE_COMBINED_FILE)" \
 		COVERAGE_EXAMPLES_FILE="$(COVERAGE_COMBINED_FILE)" COVERAGE_MAINTENANCE_FILE="$(COVERAGE_COMBINED_FILE)"
@@ -370,9 +377,6 @@ coverage-enforce-parallel:  ## Enforce coverage with pytest-xdist
 
 trust-smoke:  ## Exercise pack tamper rejection and signed receipt verification
 	PYTHONPATH=src $(PYTEST) -q tests/evidence_packs
-
-compatibility-test:  ## Replay the permanent v0.13 compatibility corpus
-	PYTHONPATH=src $(PYTEST) -q tests/compatibility
 
 example-evidence-handoff:  ## Run signed acceptance, rejection, and tamper handoff
 	PYTHONPATH=src $(PYTHON) examples/run_trust_boundary_demo.py
@@ -395,8 +399,8 @@ evaluator-inspect-semantics:  ## Check the pinned Inspect scorer's literal-pair 
 	@set -eu; \
 		audit_dir="$$(mktemp -d)"; \
 		trap 'rm -rf "$$audit_dir"' EXIT; \
-		uv run --no-project --python "$(PYTHON)" \
-			--with-requirements examples/evaluator-qualification/locks/inspect-ai.txt \
+		uv run --isolated --no-project --python "$(PYTHON)" \
+			--with-requirements examples/evaluator-qualification/maintained/locks/inspect-ai.txt \
 			python examples/evaluator-qualification/maintained/inspect_differential.py \
 			--output "$$audit_dir/observation.json"
 
@@ -407,9 +411,9 @@ evaluator-batch-semantics:  ## Check the five pinned batch scorers against liter
 		for provider in evidently langfuse azure-ai-evaluation pydantic-evals; do \
 			sdk_lock="examples/evaluator-qualification/locks/$$provider.txt"; \
 			if [ "$$provider" = evidently ]; then \
-				sdk_lock="examples/integrations/evaluator-live/locks/evidently.txt"; \
+				sdk_lock="examples/evaluator-qualification/maintained/locks/evidently.txt"; \
 			fi; \
-			uv run --no-project --python "$(PYTHON)" \
+			uv run --isolated --no-project --python "$(PYTHON)" \
 				--with-requirements "$$sdk_lock" \
 				python examples/evaluator-qualification/maintained/batch_differential.py \
 				--provider "$$provider" --output "$$audit_dir/$$provider.json"; \
@@ -425,7 +429,7 @@ evaluator-scalar-semantics:  ## Check the eleven pinned scalar scorers against l
 		trap 'rm -rf "$$audit_dir"' EXIT; \
 		cd "$$audit_dir"; \
 		for provider in lm-evaluation-harness deepeval ragas lighteval hugging-face-evaluate autoevals openevals openai-evals arize-phoenix-evals opik trulens; do \
-			uv run --no-project --python "$$qualification_python" \
+			uv run --isolated --no-project --python "$$qualification_python" \
 				--with-requirements "$$repo_root/examples/evaluator-qualification/locks/$$provider.txt" \
 				python "$$repo_root/examples/evaluator-qualification/maintained/scalar_differential.py" \
 				--provider "$$provider" --output "$$audit_dir/$$provider.json"; \
@@ -493,30 +497,23 @@ example-tensorrt-llm-prepared:  ## Compare caller-prepared TensorRT-LLM engines
 		echo 'set EXAMPLE_ARGS to the immutable image, prepared inputs, and locators' >&2; \
 		exit 2; \
 	}
-	PYTHONPATH=src uv run --isolated --locked --with . python \
+	PYTHONPATH=src:. uv run --isolated --locked --with . python \
 		examples/integrations/tensorrt-llm/run.py $(EXAMPLE_ARGS)
 
 ##@ Static analysis
 lint: verify-ruff typecheck  ## Run Ruff and mypy
 
-verify-ruff:  ## Check Python lint and formatting
-	$(MAKE) ensure-ruff
+verify-ruff: ensure-ruff  ## Check Python lint and formatting
 	$(RUFF) check src tests scripts examples
 	$(RUFF) format --check src tests scripts examples
 
-typecheck:  ## Type-check the core package
-	$(MAKE) ensure-mypy
+typecheck: ensure-mypy  ## Type-check the core package
 	$(MYPY) src/invarlock
-	PYTHONPATH=src $(MYPY) -p invarlock.diagnostics
-	PYTHONPATH=src $(MYPY) -p invarlock.runtime_providers
-	PYTHONPATH=src $(MYPY) -p invarlock.judge_measurements
 
-mypy-typed-surface:  ## Type-check the public transaction and evidence surface
-	$(MAKE) ensure-mypy
+mypy-typed-surface: ensure-mypy  ## Type-check the public transaction and evidence surface
 	PYTHONPATH=src $(MYPY) $(MYPY_TYPED_SURFACE)
 
-format:  ## Format Python sources and tests
-	$(MAKE) ensure-ruff
+format: ensure-ruff  ## Format Python sources and tests
 	$(RUFF) format src tests scripts examples
 	$(RUFF) check --fix src tests scripts examples
 
@@ -532,7 +529,9 @@ hf-provider-smoke:  ## Exercise the canonical built-in Hugging Face provider
 	INVARLOCK_ALLOW_NETWORK=0 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false \
 		PYTHONPATH=src $(PYTEST) -q tests/runtime_providers/test_hf_transformers.py \
 		tests/runtime_providers/test_hf_transformers_strict.py \
-		tests/cli/test_import_journey.py
+		tests/cli/test_import_journey.py \
+		tests/cli/test_import_validation.py \
+		tests/cli/test_import_scorer.py
 
 hf-provider-smoke-locked: runtime-wheelhouse  ## Run the built-in provider smoke in the locked environment
 	uv run --isolated --locked --group runtime-test --group ci $(MAKE) hf-provider-smoke
@@ -551,78 +550,44 @@ qualification-source-bundle:  ## Create the exact Git archive used by runtime qu
 		--commit "$(RUNTIME_SOURCE_COMMIT)" \
 		--output "$(SOURCE_BUNDLE_OUTPUT)"
 
+# Check mode-specific inputs before source bindings, in command order.
+override require_qualification_inputs = $(foreach variable,\
+	REQUEST SIGNING_KEY IMAGE IMAGE_DIGEST EVIDENCE TRUST_PROFILE RECEIPT $(1) \
+	SOURCE_COMMIT SOURCE_BUNDLE SOURCE_BUNDLE_SHA256 CANDIDATE_WHEEL_MANIFEST QUALIFICATION_DEVICE,\
+	$(if $(strip $($(variable))),,$(error $(variable) is required)))
+
+override qualification_driver = "$(QUALIFICATION_DRIVER_PYTHON)" -I -S scripts/runtime_qualification.py
+override qualification_inputs = --python "$(PYTHON)" \
+	--request "$(REQUEST)" --signing-key "$(SIGNING_KEY)" \
+	--runtime-image "$(IMAGE)" --runtime-image-digest "$(IMAGE_DIGEST)" \
+	--evidence "$(EVIDENCE)" --trust-profile "$(TRUST_PROFILE)" --receipt "$(RECEIPT)"
+override qualification_canary = --canary-evidence "$(CANARY_EVIDENCE)" \
+	--canary-receipt "$(CANARY_RECEIPT)" --canary-trust-profile "$(CANARY_TRUST_PROFILE)"
+override qualification_runtime = --source-commit "$(SOURCE_COMMIT)" \
+	--source-bundle "$(SOURCE_BUNDLE)" --source-bundle-sha256 "$(SOURCE_BUNDLE_SHA256)" \
+	--candidate-wheel-manifest "$(CANDIDATE_WHEEL_MANIFEST)" \
+	--container-engine "$(CONTAINER_ENGINE)" --runtime-device "$(QUALIFICATION_DEVICE)" \
+	$(if $(strip $(QUALIFICATION_CPUS)),--runtime-cpus "$(QUALIFICATION_CPUS)") \
+	$(if $(strip $(QUALIFICATION_MEMORY_MIB)),--runtime-memory-mib "$(QUALIFICATION_MEMORY_MIB)") \
+	$(if $(strip $(QUALIFICATION_USER)),--runtime-user "$(QUALIFICATION_USER)")
+override qualification_report = $(if $(strip $(REPORT)),--report "$(REPORT)")
+unexport require_qualification_inputs qualification_driver qualification_inputs
+unexport qualification_canary qualification_runtime qualification_report
+
 runtime-qualification-canary:  ## Bootstrap one signed exact-image canary qualification
-	$(foreach variable,REQUEST SIGNING_KEY IMAGE IMAGE_DIGEST EVIDENCE TRUST_PROFILE RECEIPT SUMMARY SOURCE_COMMIT SOURCE_BUNDLE SOURCE_BUNDLE_SHA256 CANDIDATE_WHEEL_MANIFEST QUALIFICATION_DEVICE,$(if $(strip $($(variable))),,$(error $(variable) is required)))
-	"$(QUALIFICATION_DRIVER_PYTHON)" -I -S scripts/runtime_qualification.py canary \
-		--python "$(PYTHON)" \
-		--request "$(REQUEST)" \
-		--signing-key "$(SIGNING_KEY)" \
-		--runtime-image "$(IMAGE)" \
-		--runtime-image-digest "$(IMAGE_DIGEST)" \
-		--evidence "$(EVIDENCE)" \
-		--trust-profile "$(TRUST_PROFILE)" \
-		--receipt "$(RECEIPT)" \
-		--summary "$(SUMMARY)" \
-		--source-commit "$(SOURCE_COMMIT)" \
-		--source-bundle "$(SOURCE_BUNDLE)" \
-		--source-bundle-sha256 "$(SOURCE_BUNDLE_SHA256)" \
-		--candidate-wheel-manifest "$(CANDIDATE_WHEEL_MANIFEST)" \
-		--container-engine "$(CONTAINER_ENGINE)" \
-		--runtime-device "$(QUALIFICATION_DEVICE)" \
-		$(if $(strip $(QUALIFICATION_CPUS)),--runtime-cpus "$(QUALIFICATION_CPUS)") \
-		$(if $(strip $(QUALIFICATION_MEMORY_MIB)),--runtime-memory-mib "$(QUALIFICATION_MEMORY_MIB)") \
-		$(if $(strip $(QUALIFICATION_USER)),--runtime-user "$(QUALIFICATION_USER)") \
-		$(if $(strip $(REPORT)),--report "$(REPORT)")
+	$(call require_qualification_inputs,SUMMARY)
+	$(qualification_driver) canary $(qualification_inputs) --summary "$(SUMMARY)" \
+		$(qualification_runtime) $(qualification_report)
 
 runtime-qualification-readiness:  ## Validate one frozen runtime qualification without execution
-	$(foreach variable,REQUEST SIGNING_KEY IMAGE IMAGE_DIGEST EVIDENCE TRUST_PROFILE RECEIPT CANARY_EVIDENCE CANARY_RECEIPT CANARY_TRUST_PROFILE SOURCE_COMMIT SOURCE_BUNDLE SOURCE_BUNDLE_SHA256 CANDIDATE_WHEEL_MANIFEST QUALIFICATION_DEVICE,$(if $(strip $($(variable))),,$(error $(variable) is required)))
-	"$(QUALIFICATION_DRIVER_PYTHON)" -I -S scripts/runtime_qualification.py readiness \
-		--python "$(PYTHON)" \
-		--request "$(REQUEST)" \
-		--signing-key "$(SIGNING_KEY)" \
-		--runtime-image "$(IMAGE)" \
-		--runtime-image-digest "$(IMAGE_DIGEST)" \
-		--evidence "$(EVIDENCE)" \
-		--trust-profile "$(TRUST_PROFILE)" \
-		--receipt "$(RECEIPT)" \
-		--canary-evidence "$(CANARY_EVIDENCE)" \
-		--canary-receipt "$(CANARY_RECEIPT)" \
-		--canary-trust-profile "$(CANARY_TRUST_PROFILE)" \
-		--source-commit "$(SOURCE_COMMIT)" \
-		--source-bundle "$(SOURCE_BUNDLE)" \
-		--source-bundle-sha256 "$(SOURCE_BUNDLE_SHA256)" \
-		--candidate-wheel-manifest "$(CANDIDATE_WHEEL_MANIFEST)" \
-		--container-engine "$(CONTAINER_ENGINE)" \
-		--runtime-device "$(QUALIFICATION_DEVICE)" \
-		$(if $(strip $(QUALIFICATION_CPUS)),--runtime-cpus "$(QUALIFICATION_CPUS)") \
-		$(if $(strip $(QUALIFICATION_MEMORY_MIB)),--runtime-memory-mib "$(QUALIFICATION_MEMORY_MIB)") \
-		$(if $(strip $(QUALIFICATION_USER)),--runtime-user "$(QUALIFICATION_USER)")
+	$(call require_qualification_inputs,CANARY_EVIDENCE CANARY_RECEIPT CANARY_TRUST_PROFILE)
+	$(qualification_driver) readiness $(qualification_inputs) $(qualification_canary) \
+		$(qualification_runtime)
 
 runtime-qualification-evidence:  ## Evaluate, verify, report, and summarize one frozen runtime qualification
-	$(foreach variable,REQUEST SIGNING_KEY IMAGE IMAGE_DIGEST EVIDENCE TRUST_PROFILE RECEIPT CANARY_EVIDENCE CANARY_RECEIPT CANARY_TRUST_PROFILE SUMMARY SOURCE_COMMIT SOURCE_BUNDLE SOURCE_BUNDLE_SHA256 CANDIDATE_WHEEL_MANIFEST QUALIFICATION_DEVICE,$(if $(strip $($(variable))),,$(error $(variable) is required)))
-	"$(QUALIFICATION_DRIVER_PYTHON)" -I -S scripts/runtime_qualification.py run \
-		--python "$(PYTHON)" \
-		--request "$(REQUEST)" \
-		--signing-key "$(SIGNING_KEY)" \
-		--runtime-image "$(IMAGE)" \
-		--runtime-image-digest "$(IMAGE_DIGEST)" \
-		--evidence "$(EVIDENCE)" \
-		--trust-profile "$(TRUST_PROFILE)" \
-		--receipt "$(RECEIPT)" \
-		--canary-evidence "$(CANARY_EVIDENCE)" \
-		--canary-receipt "$(CANARY_RECEIPT)" \
-		--canary-trust-profile "$(CANARY_TRUST_PROFILE)" \
-		--summary "$(SUMMARY)" \
-		--source-commit "$(SOURCE_COMMIT)" \
-		--source-bundle "$(SOURCE_BUNDLE)" \
-		--source-bundle-sha256 "$(SOURCE_BUNDLE_SHA256)" \
-		--candidate-wheel-manifest "$(CANDIDATE_WHEEL_MANIFEST)" \
-		--container-engine "$(CONTAINER_ENGINE)" \
-		--runtime-device "$(QUALIFICATION_DEVICE)" \
-		$(if $(strip $(QUALIFICATION_CPUS)),--runtime-cpus "$(QUALIFICATION_CPUS)") \
-		$(if $(strip $(QUALIFICATION_MEMORY_MIB)),--runtime-memory-mib "$(QUALIFICATION_MEMORY_MIB)") \
-		$(if $(strip $(QUALIFICATION_USER)),--runtime-user "$(QUALIFICATION_USER)") \
-		$(if $(strip $(REPORT)),--report "$(REPORT)")
+	$(call require_qualification_inputs,CANARY_EVIDENCE CANARY_RECEIPT CANARY_TRUST_PROFILE SUMMARY)
+	$(qualification_driver) run $(qualification_inputs) $(qualification_canary) \
+		--summary "$(SUMMARY)" $(qualification_runtime) $(qualification_report)
 
 ##@ Verification
 verify: PYTEST_WORKERS = 2
@@ -643,9 +608,17 @@ verify-fast:  ## Run local gates in parallel without network, GPU, or downloads
 		PYTEST_WORKERS=$(PYTEST_WORKERS) TEST_EXCLUDES="--ignore=tests/examples $(addprefix --ignore=,$(LIVE_EXAMPLE_TESTS) $(RUNTIME_TEST_ROOTS))"
 	$(MAKE) examples-check PYTEST_WORKERS=$(PYTEST_WORKERS)
 
-verify-checks:  ## Run non-test repository gates; CI behavioral coverage runs separately
-	$(MAKE) repo-cruft-check
-	$(MAKE) -j $(VERIFY_TARGET_JOBS) public-evidence-audit contracts-check cli-smoke-core lint
+verify-checks: repo-cruft-check  ## Run non-test repository gates
+	$(MAKE) -j $(VERIFY_TARGET_JOBS) $(REPOSITORY_CHECKS)
+
+verify-ci-checks: repo-cruft-check  ## Run independent checks against the installed CI wheel
+	$(MAKE) -j $(VERIFY_TARGET_JOBS) signed-capacity-test installed-accelerate-test $(REPOSITORY_CHECKS)
+
+signed-capacity-test:
+	$(PYTEST) -q 'tests/evaluation_comparison/test_capacity.py::test_full_capacity_signed_independent_recipient[50000]'
+
+installed-accelerate-test:
+	$(PYTHON) -I tests/scripts/hardened_accelerate_checks.py
 
 contracts-check: package-readmes-check  ## Check that packaged contracts match repository contracts
 	PYTHONPATH=src $(PYTHON) scripts/checks/sync_packaged_contracts.py --check
@@ -703,7 +676,9 @@ docs-lint-public-text:  ## Reject private operational details and process-only w
 ##@ Packaging and security
 workflow-lint:  ## Lint GitHub Actions workflows
 	@command -v actionlint >/dev/null 2>&1 || { echo "actionlint is required" >&2; exit 1; }
+	@command -v shellcheck >/dev/null 2>&1 || { echo "shellcheck is required" >&2; exit 1; }
 	actionlint .github/workflows/*.yml
+	shellcheck scripts/ci/*.sh
 
 security: supply-chain-security cve-audit  ## Run supply-chain security gates
 
@@ -799,6 +774,7 @@ runtime-image:  ## Build the canonical Hugging Face runtime image
 		--container-engine "$(CONTAINER_ENGINE)" \
 		--dockerfile runtime/Dockerfile \
 		--image "$(RUNTIME_IMAGE)" \
+		$(if $(filter 1,$(RUNTIME_UNCOMPRESSED_DOCKER)),--uncompressed-docker-export) \
 		--build-arg "SOURCE_DATE_EPOCH=$(RUNTIME_SOURCE_DATE_EPOCH)" $(if $(strip $(RUNTIME_BUILD_STATEMENT)),--statement "$(RUNTIME_BUILD_STATEMENT)")
 
 runtime-image-podman: CONTAINER_ENGINE=podman

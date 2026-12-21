@@ -5,250 +5,58 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import tarfile
-from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from scripts import authenticated_runtime_build
-
-ROOT = Path(__file__).resolve().parents[2]
-BUILD_SCRIPT = ROOT / "scripts" / "authenticated_runtime_build.py"
-SOURCE_SCRIPT = ROOT / "scripts" / "qualification_source.py"
-
-
-def _repository(tmp_path: Path) -> tuple[Path, str]:
-    repository = tmp_path / "repository"
-    repository.joinpath("runtime").mkdir(parents=True)
-    subprocess.run(["git", "init", "-q", str(repository)], check=True)
-    subprocess.run(
-        ["git", "-C", str(repository), "config", "user.email", "test@example.invalid"],
-        check=True,
-    )
-    subprocess.run(
-        ["git", "-C", str(repository), "config", "user.name", "Test"],
-        check=True,
-    )
-    repository.joinpath("source.txt").write_text("authenticated\n", encoding="utf-8")
-    repository.joinpath("runtime", "Dockerfile").write_text(
-        "FROM scratch\nARG INVARLOCK_SOURCE_COMMIT\n"
-        "ARG INVARLOCK_SOURCE_BUNDLE_SHA256\n"
-        'LABEL org.opencontainers.image.revision="${INVARLOCK_SOURCE_COMMIT}" \\\n'
-        '  dev.invarlock.source-bundle-sha256="${INVARLOCK_SOURCE_BUNDLE_SHA256}"\n',
-        encoding="utf-8",
-    )
-    subprocess.run(["git", "-C", str(repository), "add", "."], check=True)
-    subprocess.run(
-        ["git", "-C", str(repository), "commit", "-q", "-m", "fixture"],
-        check=True,
-    )
-    commit = subprocess.run(
-        ["git", "-C", str(repository), "rev-parse", "HEAD"],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
-    return repository, commit
-
-
-def _bundle(
-    tmp_path: Path, repository: Path, commit: str, name: str
-) -> tuple[Path, str]:
-    bundle = tmp_path / name
-    completed = subprocess.run(
-        [
-            sys.executable,
-            str(SOURCE_SCRIPT),
-            "create",
-            "--repository",
-            str(repository),
-            "--commit",
-            commit,
-            "--output",
-            str(bundle),
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return bundle, json.loads(completed.stdout)["source_bundle_sha256"]
-
-
-def _fake_engine(tmp_path: Path, name: str = "fake-container-engine") -> Path:
-    engine = tmp_path / name
-    engine.write_text(
-        """#!/usr/bin/env python3
-import json
-import os
-import pathlib
-import sys
-
-arguments = sys.argv[1:]
-calls = os.environ.get("FAKE_CALLS")
-if calls:
-    with pathlib.Path(calls).open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(arguments) + "\\n")
-if arguments[:2] == ["image", "inspect"]:
-    image = arguments[2]
-    if os.environ.get("FAKE_INSPECT_EXIT") or image == os.environ.get(
-        "FAKE_INSPECT_EXIT_IMAGE"
-    ):
-        print("inspection failed", file=sys.stderr)
-        raise SystemExit(int(os.environ.get("FAKE_INSPECT_EXIT", "17")))
-    output_image = os.environ.get("FAKE_OUTPUT_IMAGE", "candidate:local")
-    commit = os.environ["FAKE_SOURCE_COMMIT"]
-    digest = os.environ["FAKE_SOURCE_DIGEST"]
-    base_layer = "sha256:" + "a" * 64
-    layers = [base_layer]
-    identity = "sha256:" + "a" * 64
-    if image == output_image:
-        identity = os.environ.get("FAKE_INSPECT_IMAGE_ID", os.environ["FAKE_IMAGE_ID"])
-        layers.append("sha256:" + "c" * 64)
-        if os.environ.get("FAKE_FINAL_BASE_MISMATCH"):
-            layers[0] = "sha256:" + "b" * 64
-    if image == os.environ.get("FAKE_MISMATCH_IMAGE"):
-        commit = "0" * 40
-    payload = {"Config": {"Labels": {
-        "org.opencontainers.image.revision": commit,
-        "dev.invarlock.source-bundle-sha256": digest,
-    }}, "RootFS": {"Layers": layers}}
-    if not os.environ.get("FAKE_OMIT_INSPECT_IMAGE_ID"):
-        payload["Id"] = identity
-    if image == output_image and os.environ.get("FAKE_CONTAINERD_IMAGE_ID"):
-        manifest = os.environ["FAKE_CONTAINERD_IMAGE_ID"]
-        payload["Id"] = manifest
-        payload["Descriptor"] = {
-            "digest": manifest,
-            "annotations": {"config.digest": os.environ["FAKE_IMAGE_ID"]},
-        }
-    print(json.dumps([payload]))
-    raise SystemExit(0)
-if arguments and arguments[0] == "build":
-    pathlib.Path(os.environ["FAKE_CONTEXT"]).write_bytes(sys.stdin.buffer.read())
-    pathlib.Path(os.environ["FAKE_ARGUMENTS"]).write_text(
-        json.dumps(arguments), encoding="utf-8"
-    )
-    image_identity = os.environ.get("FAKE_IMAGE_ID", "sha256:" + "c" * 64)
-    pathlib.Path(arguments[arguments.index("--iidfile") + 1]).write_text(
-        image_identity, encoding="ascii"
-    )
-    raise SystemExit(int(os.environ.get("FAKE_BUILD_EXIT", "0")))
-raise SystemExit(91)
-""",
-        encoding="utf-8",
-    )
-    engine.chmod(0o700)
-    return engine
-
-
-def _command(
-    *,
-    repository: Path,
-    commit: str,
-    bundle: Path,
-    digest: str,
-    engine: Path,
-) -> list[str]:
-    return [
-        sys.executable,
-        str(BUILD_SCRIPT),
-        "--repository",
-        str(repository),
-        "--source-commit",
-        commit,
-        "--source-bundle",
-        str(bundle),
-        "--source-bundle-sha256",
-        digest,
-        "--container-engine",
-        str(engine),
-        "--dockerfile",
-        "runtime/Dockerfile",
-        "--image",
-        "candidate:local",
-        "--build-arg",
-        "SOURCE_DATE_EPOCH=1",
-    ]
-
-
-def _environment(tmp_path: Path, *, commit: str, digest: str) -> dict[str, str]:
-    return {
-        **os.environ,
-        "FAKE_SOURCE_COMMIT": commit,
-        "FAKE_SOURCE_DIGEST": digest,
-        "FAKE_CONTEXT": str(tmp_path / "context.tar"),
-        "FAKE_ARGUMENTS": str(tmp_path / "arguments.json"),
-        "FAKE_CALLS": str(tmp_path / "container-engine-calls.jsonl"),
-        "FAKE_IMAGE_ID": "sha256:" + "c" * 64,
-    }
-
-
-@dataclass(frozen=True)
-class BuildHarness:
-    root: Path
-    repository: Path
-    commit: str
-    bundle: Path
-    digest: str
-    engine: Path
-
-    @classmethod
-    def create(cls, tmp_path: Path) -> BuildHarness:
-        repository, commit = _repository(tmp_path)
-        bundle, digest = _bundle(tmp_path, repository, commit, "source.tar")
-        return cls(tmp_path, repository, commit, bundle, digest, _fake_engine(tmp_path))
-
-    def command(
-        self,
-        *,
-        commit: str | None = None,
-        bundle: Path | None = None,
-        digest: str | None = None,
-    ) -> list[str]:
-        return _command(
-            repository=self.repository,
-            commit=commit or self.commit,
-            bundle=bundle or self.bundle,
-            digest=digest or self.digest,
-            engine=self.engine,
-        )
-
-    def environment(
-        self,
-        *,
-        commit: str | None = None,
-        digest: str | None = None,
-        overrides: dict[str, str] | None = None,
-    ) -> dict[str, str]:
-        environment = _environment(
-            self.root,
-            commit=commit or self.commit,
-            digest=digest or self.digest,
-        )
-        environment.update(overrides or {})
-        return environment
-
-    def run(
-        self,
-        command: list[str] | None = None,
-        *,
-        environment: dict[str, str] | None = None,
-    ) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            command or self.command(),
-            check=False,
-            capture_output=True,
-            text=True,
-            env=environment or self.environment(),
-        )
+from tests.scripts._support_runtime_build import (
+    BuildHarness,
+    _bundle,
+    _command,
+    _fake_engine,
+    _repository,
+)
 
 
 @pytest.fixture
 def harness(tmp_path: Path) -> BuildHarness:
     return BuildHarness.create(tmp_path)
+
+
+def test_podman_reads_the_authenticated_dockerfile_even_with_a_local_copy(
+    harness: BuildHarness,
+) -> None:
+    command = harness.command()
+    command[command.index("--container-engine") + 1] = str(
+        _fake_engine(harness.root, "podman")
+    )
+    observed = harness.root / "observed"
+    working = harness.repository / "runtime/Dockerfile"
+    original = working.read_bytes()
+    working.write_bytes(b"FROM scratch\n")
+    statement = harness.root / "build-statement.json"
+    completed = subprocess.run(
+        [*command, "--statement", str(statement)],
+        cwd=harness.repository,
+        env=harness.environment(overrides={"FAKE_OBSERVED_DOCKERFILE": str(observed)}),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert observed.read_bytes() == original
+    assert working.read_bytes() == b"FROM scratch\n"
+    assert (harness.root / "context.tar").read_bytes() == harness.bundle.read_bytes()
+    arguments = json.loads((harness.root / "arguments.json").read_bytes())
+    selected = Path(arguments[arguments.index("--file") + 1])
+    assert selected.is_absolute() and not selected.exists()
+    assert json.loads(statement.read_bytes())["dockerfile"] == {
+        "path": "runtime/Dockerfile",
+        "sha256": "sha256:" + hashlib.sha256(original).hexdigest(),
+    }
 
 
 def test_build_consumes_the_authenticated_archive_not_the_dirty_checkout(
@@ -263,6 +71,11 @@ def test_build_consumes_the_authenticated_archive_not_the_dirty_checkout(
 
     assert completed.returncode == 0, completed.stderr
     with tarfile.open(harness.root / "context.tar", mode="r:") as archive:
+        assert set(archive.getnames()) == {
+            "runtime",
+            "runtime/Dockerfile",
+            "source.txt",
+        }
         source = archive.extractfile("source.txt")
         assert source is not None
         assert source.read() == b"authenticated\n"
@@ -292,33 +105,47 @@ def test_build_consumes_the_authenticated_archive_not_the_dirty_checkout(
     }
 
 
-def test_docker_build_disables_nondeterministic_default_provenance(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("engine", "uncompressed", "options"),
+    [
+        ("docker", False, ["--provenance=false"]),
+        (
+            "docker",
+            True,
+            ["--provenance=false", "--output=type=image,compression=uncompressed"],
+        ),
+        ("podman", False, []),
+        ("podman", True, []),
+    ],
+)
+def test_authenticated_build_uses_only_the_selected_engine_options(
+    harness: BuildHarness, engine: str, uncompressed: bool, options: list[str]
 ) -> None:
-    repository, commit = _repository(tmp_path)
-    bundle, digest = _bundle(tmp_path, repository, commit, "source.tar")
-    engine = _fake_engine(tmp_path, "docker")
-
-    command = _command(
-        repository=repository,
-        commit=commit,
-        bundle=bundle,
-        digest=digest,
-        engine=engine,
+    command = harness.command()
+    command[command.index("--container-engine") + 1] = str(
+        _fake_engine(harness.root, engine)
     )
+    if uncompressed:
+        command.append("--uncompressed-docker-export")
     command.extend(("--platform", "linux/amd64"))
-    completed = subprocess.run(
-        command,
-        check=False,
-        capture_output=True,
-        text=True,
-        env=_environment(tmp_path, commit=commit, digest=digest),
-    )
+    completed = harness.run(command)
 
     assert completed.returncode == 0, completed.stderr
-    arguments = json.loads((tmp_path / "arguments.json").read_text(encoding="utf-8"))
-    assert arguments[:3] == ["build", "--provenance=false", "--iidfile"]
+    arguments, inspection = [
+        json.loads(line)
+        for line in (harness.root / "container-engine-calls.jsonl")
+        .read_text()
+        .splitlines()
+    ]
+    # The build already provides a single reproducible source date. Podman
+    # refuses to combine this argument with a separate timestamp option.
+    assert arguments.count("SOURCE_DATE_EPOCH=1") == 1
+    assert not any(arg.startswith("--timestamp") for arg in arguments)
+    if engine == "docker":
+        assert arguments[arguments.index("--file") + 1] == "runtime/Dockerfile"
+    assert arguments[: arguments.index("--iidfile")] == ["build", *options]
     assert arguments[arguments.index("--platform") + 1] == "linux/amd64"
+    assert inspection == ["image", "inspect", "candidate:local"]
 
 
 def test_containerd_manifest_identity_is_bound_to_the_recorded_config_digest(
@@ -443,19 +270,8 @@ def test_build_rejects_a_bundle_from_a_different_commit(tmp_path: Path) -> None:
     bundle, digest = _bundle(tmp_path, repository, second_commit, "second.tar")
     engine = _fake_engine(tmp_path)
 
-    completed = subprocess.run(
-        _command(
-            repository=repository,
-            commit=first_commit,
-            bundle=bundle,
-            digest=digest,
-            engine=engine,
-        ),
-        check=False,
-        capture_output=True,
-        text=True,
-        env=_environment(tmp_path, commit=first_commit, digest=digest),
-    )
+    build = BuildHarness(tmp_path, repository, first_commit, bundle, digest, engine)
+    completed = build.run()
 
     assert completed.returncode != 0
     assert "source bundle does not bind the selected commit" in completed.stderr
@@ -725,30 +541,13 @@ def test_build_rejects_non_tag_output_images_before_engine(
 
 
 def test_build_propagates_engine_failure_without_inspecting_a_candidate(
-    tmp_path: Path,
+    harness: BuildHarness,
 ) -> None:
-    repository, commit = _repository(tmp_path)
-    bundle, digest = _bundle(tmp_path, repository, commit, "source.tar")
-    engine = _fake_engine(tmp_path)
-    environment = _environment(tmp_path, commit=commit, digest=digest)
-    environment["FAKE_BUILD_EXIT"] = "23"
-
-    completed = subprocess.run(
-        _command(
-            repository=repository,
-            commit=commit,
-            bundle=bundle,
-            digest=digest,
-            engine=engine,
-        ),
-        check=False,
-        capture_output=True,
-        text=True,
-        env=environment,
-    )
+    environment = harness.environment(overrides={"FAKE_BUILD_EXIT": "23"})
+    completed = harness.run(environment=environment)
 
     assert completed.returncode == 23
-    assert (tmp_path / "arguments.json").exists()
+    assert (harness.root / "arguments.json").exists()
 
 
 @pytest.mark.parametrize("value", ("", " docker", "docker\n"))

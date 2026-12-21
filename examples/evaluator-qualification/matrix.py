@@ -7,7 +7,6 @@ import argparse
 import hashlib
 import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -25,10 +24,16 @@ REPLAYABLE_ARTIFACTS = REPLAYABLE_CORPUS / "artifacts"
 SIGNED_TRANSACTIONS = ROOT / "signed-transactions"
 FLAGSHIP_COMPARISON = SIGNED_TRANSACTIONS / "flagship-comparison.json"
 
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPLAYABLE_CORPUS))
 from replay import replay as replay_import  # noqa: E402
+from retained_metadata import (  # noqa: E402
+    load_retained_transaction,
+    positive_count,
+    retained_transactions,
+)
 
 from examples.integrations.evaluator_transaction.build_attestation import (  # noqa: E402
     load_evaluator_build_attestation,
@@ -39,8 +44,6 @@ from invarlock.evaluator_qualification import (  # noqa: E402
 )
 from invarlock.evidence_pack_contract import canonical_json_bytes  # noqa: E402
 from invarlock.evidence_pack_json import (  # noqa: E402
-    StrictJsonError,
-    parse_json_bytes,
     read_regular_file_bytes,
 )
 from invarlock.evidence_pack_verification import (  # noqa: E402
@@ -49,36 +52,6 @@ from invarlock.evidence_pack_verification import (  # noqa: E402
 from invarlock.evidence_receipt import (  # noqa: E402
     verify_signed_verification_receipt,
 )
-
-_DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
-_COMMIT = re.compile(r"^[0-9a-f]{40}$")
-_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_PACKAGE_ID = re.compile(r"^[a-z0-9][a-z0-9-]*$")
-_TRANSACTION_FIELDS = {
-    "base_image_id",
-    "entrypoint",
-    "evaluator_version",
-    "executed_on",
-    "format",
-    "lock_sha256",
-    "profile_id",
-    "runtime_image_id",
-    "source_bundle_sha256",
-    "source_commit",
-    "verification",
-}
-_VERIFICATION_FIELDS = {
-    "artifact_digests",
-    "evidence_signer_fingerprint",
-    "policy_verdict",
-    "runtime_digests",
-    "schedule_digest",
-    "trust_profile_digest",
-    "verifier_fingerprint",
-    "verifier_identity",
-}
-_RETAINED_CLAIM_FIELDS = {"dataset_name", "package_id", "record_count", "role"}
-_RETAINED_ROLES = {"deployment_approval", "flagship", "portability"}
 
 
 def load(path: Path) -> dict[str, Any]:
@@ -184,144 +157,12 @@ def demonstration_levels() -> dict[str, dict[str, object]]:
     return values
 
 
-def retained_transactions(value: object, *, profile_id: str) -> list[dict[str, object]]:
-    """Validate every explicitly retained signed transaction for one adapter."""
-
-    if not isinstance(value, list):
-        raise ValueError(f"{profile_id}: demonstration status is invalid")
-    retained: list[dict[str, object]] = []
-    package_ids: set[str] = set()
-    roles: set[str] = set()
-    for claim in value:
-        if not isinstance(claim, dict) or set(claim) != _RETAINED_CLAIM_FIELDS:
-            raise ValueError(f"{profile_id}: demonstration status is invalid")
-        dataset_name = claim.get("dataset_name")
-        package_id = claim.get("package_id")
-        record_count = claim.get("record_count")
-        role = claim.get("role")
-        if (
-            not isinstance(dataset_name, str)
-            or not dataset_name.strip()
-            or not isinstance(package_id, str)
-            or _PACKAGE_ID.fullmatch(package_id) is None
-            or package_id in package_ids
-            or not isinstance(record_count, int)
-            or isinstance(record_count, bool)
-            or record_count < 1
-            or role not in _RETAINED_ROLES
-            or role in roles
-        ):
-            raise ValueError(f"{profile_id}: demonstration status is invalid")
-        package_ids.add(package_id)
-        assert isinstance(role, str)
-        roles.add(role)
-        retained.append(
-            {
-                "dataset_name": dataset_name,
-                "package_id": package_id,
-                "record_count": record_count,
-                "role": role,
-            }
-        )
-    return retained
-
-
 def replayable_profiles() -> list[dict[str, Any]]:
     return [
         profile
         for profile in profiles()
         if profile["authority"]["mode"] == "deterministic_per_record"
     ]
-
-
-def _sha256(value: object, *, label: str) -> str:
-    if not isinstance(value, str) or _DIGEST.fullmatch(value) is None:
-        raise ValueError(f"{label} must be a sha256 digest")
-    return value
-
-
-def _side_digests(value: object, *, label: str) -> dict[str, str]:
-    if not isinstance(value, dict) or set(value) != {"baseline", "subject"}:
-        raise ValueError(f"{label} must contain exactly baseline and subject")
-    return {
-        side: _sha256(value[side], label=f"{label}.{side}")
-        for side in ("baseline", "subject")
-    }
-
-
-def load_retained_transaction(path: Path, *, profile_id: str) -> dict[str, Any]:
-    """Load strict, bounded metadata that selects retained trust inputs."""
-
-    try:
-        payload = read_regular_file_bytes(
-            path,
-            label=f"{profile_id} retained transaction metadata",
-            max_bytes=1024 * 1024,
-        )
-        value = parse_json_bytes(
-            payload, label=f"{profile_id} retained transaction metadata"
-        )
-    except StrictJsonError as exc:
-        raise ValueError(str(exc)) from exc
-    if not isinstance(value, dict) or set(value) != _TRANSACTION_FIELDS:
-        raise ValueError(f"{profile_id}: retained transaction fields are invalid")
-    if (
-        value.get("format") != "invarlock/retained-evaluator-transaction-v1"
-        or value.get("profile_id") != profile_id
-    ):
-        raise ValueError(f"{profile_id}: retained transaction metadata is invalid")
-    for field in (
-        "base_image_id",
-        "lock_sha256",
-        "runtime_image_id",
-        "source_bundle_sha256",
-    ):
-        _sha256(value.get(field), label=f"{profile_id} {field}")
-    if (
-        not isinstance(value.get("source_commit"), str)
-        or _COMMIT.fullmatch(value["source_commit"]) is None
-    ):
-        raise ValueError(f"{profile_id}: source commit is invalid")
-    if (
-        not isinstance(value.get("executed_on"), str)
-        or _DATE.fullmatch(value["executed_on"]) is None
-    ):
-        raise ValueError(f"{profile_id}: execution date is invalid")
-    if (
-        not isinstance(value.get("evaluator_version"), str)
-        or not value["evaluator_version"]
-    ):
-        raise ValueError(f"{profile_id}: evaluator version is invalid")
-    entrypoint = value.get("entrypoint")
-    if (
-        not isinstance(entrypoint, list)
-        or not entrypoint
-        or any(
-            not isinstance(part, str) or not part or "\x00" in part
-            for part in entrypoint
-        )
-    ):
-        raise ValueError(f"{profile_id}: entrypoint is invalid")
-    verification = value.get("verification")
-    if not isinstance(verification, dict) or set(verification) != _VERIFICATION_FIELDS:
-        raise ValueError(f"{profile_id}: retained verification fields are invalid")
-    _side_digests(verification.get("artifact_digests"), label="artifact digests")
-    _side_digests(verification.get("runtime_digests"), label="runtime digests")
-    for field in (
-        "evidence_signer_fingerprint",
-        "schedule_digest",
-        "trust_profile_digest",
-        "verifier_fingerprint",
-    ):
-        _sha256(verification.get(field), label=f"{profile_id} {field}")
-    if (
-        not isinstance(verification.get("verifier_identity"), str)
-        or not verification["verifier_identity"].strip()
-    ):
-        raise ValueError(f"{profile_id}: verifier identity is invalid")
-    if verification.get("policy_verdict") not in {"pass", "fail"}:
-        raise ValueError(f"{profile_id}: policy verdict is invalid")
-    return value
 
 
 def verify_signed_transaction(profile_id: str, retained: dict[str, object]) -> None:
@@ -401,12 +242,16 @@ def verify_signed_transaction(profile_id: str, retained: dict[str, object]) -> N
     schedule = load(root / "evidence/schedule/runtime-behavioral-schedule.json")
     dataset_identity = schedule.get("dataset_identity")
     records = schedule.get("records")
+    declared_count = retained["record_count"]
+    reported_count = report.get("record_count")
     if (
-        report.get("record_count") != retained["record_count"]
+        not positive_count(declared_count)
+        or not positive_count(reported_count)
+        or reported_count != declared_count
         or not isinstance(dataset_identity, dict)
         or dataset_identity.get("dataset_name") != retained["dataset_name"]
         or not isinstance(records, list)
-        or len(records) != retained["record_count"]
+        or len(records) != declared_count
     ):
         raise ValueError(
             f"{profile_id}: retained signed transaction does not match its "
@@ -443,7 +288,7 @@ def _signed_result(package_id: str) -> dict[str, object]:
     )
     if (
         report.get("verdict") not in {"pass", "fail"}
-        or not isinstance(report.get("record_count"), int)
+        or not positive_count(report.get("record_count"))
         or not isinstance(report.get("baseline"), dict)
         or not isinstance(report.get("subject"), dict)
         or not isinstance(paired, dict)
@@ -538,7 +383,7 @@ def write_profile(
     *,
     artifacts: Path = ARTIFACTS,
 ) -> Path:
-    artifact = artifacts / profile["profile_id"]
+    artifact = artifacts.joinpath(profile["profile_id"])
     artifact.mkdir(parents=True, exist_ok=True)
     destination = artifact / "profile.json"
     destination.write_bytes(canonical_json_bytes(qualification_profile(profile)))
@@ -657,7 +502,7 @@ def qualify(
     artifacts: Path = ARTIFACTS,
     schedule: Path = ROOT / "schedule.json",
 ):
-    artifact = artifacts / profile["profile_id"]
+    artifact = artifacts.joinpath(profile["profile_id"])
     return qualify_evaluator_export(
         profile_path=artifact / "profile.json",
         schedule_path=schedule,
@@ -666,10 +511,39 @@ def qualify(
     )
 
 
-def verify() -> None:
-    matrix_profiles = profiles()
-    identifiers = [profile["profile_id"] for profile in matrix_profiles]
-    if not identifiers or len(set(identifiers)) != len(identifiers):
+def _flagship_claim(
+    profile_id: str, claims: list[dict[str, object]]
+) -> dict[str, object]:
+    flagship = [claim for claim in claims if claim["role"] == "flagship"]
+    if len(flagship) != 1:
+        raise ValueError(
+            "release-focus profile must have exactly one retained flagship "
+            f"transaction: {profile_id}"
+        )
+    return flagship[0]
+
+
+def _verify_profile_artifacts(profile: dict[str, Any]) -> None:
+    profile_id = profile["profile_id"]
+    artifact = ARTIFACTS.joinpath(profile_id)
+    expected_profile = canonical_json_bytes(qualification_profile(profile))
+    if (artifact / "profile.json").read_bytes() != expected_profile:
+        raise ValueError(f"{profile_id}: profile is stale")
+    result = qualify(profile)
+    retained = (artifact / "qualification-result.json").read_bytes()
+    if retained != canonical_json_bytes(result.as_dict()):
+        raise ValueError(f"{profile_id}: qualification result is stale")
+    raw = load(artifact / "upstream-output.json")
+    if raw.get("format") != "invarlock/upstream-evaluator-execution-v1":
+        raise ValueError(f"{profile_id}: raw output format is invalid")
+    if raw.get("upstream") != profile["upstream"]:
+        raise ValueError(f"{profile_id}: upstream identity is invalid")
+    print(f"verified {profile_id}: {result.outcome}", flush=True)
+
+
+def _check_catalog(matrix_profiles: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    profiles_by_id = {profile["profile_id"]: profile for profile in matrix_profiles}
+    if not profiles_by_id or len(profiles_by_id) != len(matrix_profiles):
         raise ValueError("the matrix must contain unique profile identifiers")
     category_ids = categories()
     for profile in matrix_profiles:
@@ -679,10 +553,8 @@ def verify() -> None:
         if profile.get("support_status") != "maintained_adapter":
             raise ValueError(f"{profile['profile_id']}: support status is invalid")
     selection = selection_policy()
-    if (
-        not isinstance(selection.get("reviewed_on"), str)
-        or not isinstance(selection.get("minimum_activity_window_months"), int)
-        or selection["minimum_activity_window_months"] < 1
+    if not isinstance(selection.get("reviewed_on"), str) or not positive_count(
+        selection.get("minimum_activity_window_months")
     ):
         raise ValueError("matrix selection review metadata is invalid")
     authority_modes = {profile["authority"]["mode"] for profile in matrix_profiles}
@@ -690,8 +562,14 @@ def verify() -> None:
         raise ValueError(
             "the catalog must demonstrate replayable and observation-only authority"
         )
+    return profiles_by_id
+
+
+def _retained_claims(
+    profiles_by_id: dict[str, dict[str, Any]],
+) -> dict[str, list[dict[str, object]]]:
     levels = demonstration_levels()
-    if set(levels) != set(identifiers):
+    if levels.keys() != profiles_by_id.keys():
         raise ValueError("demonstration levels must cover exactly the matrix profiles")
     retained_claims: dict[str, list[dict[str, object]]] = {}
     for profile_id, status in levels.items():
@@ -700,42 +578,33 @@ def verify() -> None:
         retained_claims[profile_id] = retained_transactions(
             status["retained_signed_transactions"], profile_id=profile_id
         )
-    profiles_by_id = {profile["profile_id"]: profile for profile in matrix_profiles}
-    focus = release_focus()
-    for profile_id in focus:
-        profile = profiles_by_id.get(profile_id)
-        if profile is None:
+    return retained_claims
+
+
+def _flagship_claims(
+    profiles_by_id: dict[str, dict[str, Any]],
+    retained_claims: dict[str, list[dict[str, object]]],
+) -> list[dict[str, object]]:
+    flagship_claims = []
+    for profile_id in release_focus():
+        focused_profile = profiles_by_id.get(profile_id)
+        if focused_profile is None:
             raise ValueError(f"release-focus profile is missing: {profile_id}")
-        if profile["authority"]["mode"] != "deterministic_per_record":
+        if focused_profile["authority"]["mode"] != "deterministic_per_record":
             raise ValueError(f"release-focus profile is not replayable: {profile_id}")
-        flagship_claims = [
-            claim
-            for claim in retained_claims[profile_id]
-            if claim["role"] == "flagship"
-        ]
-        if len(flagship_claims) != 1:
-            raise ValueError(
-                "release-focus profile must have exactly one retained flagship "
-                f"transaction: {profile_id}"
-            )
+        flagship_claims.append(_flagship_claim(profile_id, retained_claims[profile_id]))
+
+    return flagship_claims
+
+
+def verify() -> None:
+    matrix_profiles = profiles()
+    profiles_by_id = _check_catalog(matrix_profiles)
+    retained_claims = _retained_claims(profiles_by_id)
+    flagship_claims = _flagship_claims(profiles_by_id, retained_claims)
+
     for profile in matrix_profiles:
-        artifact = ARTIFACTS / profile["profile_id"]
-        expected_profile = canonical_json_bytes(qualification_profile(profile))
-        if (artifact / "profile.json").read_bytes() != expected_profile:
-            raise ValueError(f"{profile['profile_id']}: profile is stale")
-        result = qualify(profile)
-        retained = (artifact / "qualification-result.json").read_bytes()
-        if retained != canonical_json_bytes(result.as_dict()):
-            raise ValueError(f"{profile['profile_id']}: qualification result is stale")
-        raw = load(artifact / "upstream-output.json")
-        if raw.get("format") != "invarlock/upstream-evaluator-execution-v1":
-            raise ValueError(f"{profile['profile_id']}: raw output format is invalid")
-        if raw.get("upstream") != profile["upstream"]:
-            raise ValueError(f"{profile['profile_id']}: upstream identity is invalid")
-        print(
-            f"verified {profile['profile_id']}: {result.outcome}",
-            flush=True,
-        )
+        _verify_profile_artifacts(profile)
     retained_packages = {
         str(claim["package_id"])
         for claims in retained_claims.values()
@@ -751,17 +620,8 @@ def verify() -> None:
     for profile_id, claims in sorted(retained_claims.items()):
         for claim in claims:
             verify_signed_transaction(profile_id, claim)
-    if len(focus) == 2:
-        flagship_packages = [
-            str(
-                next(
-                    claim["package_id"]
-                    for claim in retained_claims[profile_id]
-                    if claim["role"] == "flagship"
-                )
-            )
-            for profile_id in focus
-        ]
+    if len(flagship_claims) == 2:
+        flagship_packages = [str(claim["package_id"]) for claim in flagship_claims]
         expected_comparison = canonical_json_bytes(
             flagship_comparison_document(flagship_packages)
         )
@@ -790,7 +650,7 @@ def verify_replayable() -> None:
     if not matrix_profiles:
         raise ValueError("at least one independently replayable profile is required")
     for profile in matrix_profiles:
-        artifact = REPLAYABLE_ARTIFACTS / profile["profile_id"]
+        artifact = REPLAYABLE_ARTIFACTS.joinpath(profile["profile_id"])
         expected_profile = canonical_json_bytes(qualification_profile(profile))
         if (artifact / "profile.json").read_bytes() != expected_profile:
             raise ValueError(f"{profile['profile_id']}: replayable profile is stale")
@@ -848,15 +708,9 @@ def main() -> None:
                 levels[profile_id]["retained_signed_transactions"],
                 profile_id=profile_id,
             )
-            flagship = [claim for claim in claims if claim["role"] == "flagship"]
-            if len(flagship) != 1:
-                raise ValueError(
-                    "release-focus profile must have exactly one retained flagship "
-                    "transaction: "
-                    f"{profile_id}"
-                )
-            verify_signed_transaction(profile_id, flagship[0])
-            packages.append(str(flagship[0]["package_id"]))
+            flagship = _flagship_claim(profile_id, claims)
+            verify_signed_transaction(profile_id, flagship)
+            packages.append(str(flagship["package_id"]))
         FLAGSHIP_COMPARISON.write_bytes(
             canonical_json_bytes(flagship_comparison_document(packages))
         )

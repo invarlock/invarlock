@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import re
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -112,17 +113,28 @@ def canonicalize_checksum_path(rel_path: str) -> str:
     return canonical
 
 
+def _read_checksums(pack_dir: Path) -> bytes:
+    return evidence_pack_json_mod.read_regular_file_bytes(
+        pack_dir / "checksums.sha256",
+        label="checksums.sha256",
+        max_bytes=1024 * 1024,
+    )
+
+
 def parse_checksums(pack_dir: Path) -> tuple[list[tuple[str, str]], list[str]]:
+    try:
+        raw = _read_checksums(pack_dir)
+    except (OSError, evidence_pack_json_mod.StrictJsonError) as exc:
+        return [], [f"checksums.sha256 could not be read safely: {exc}"]
+    return _parse_checksum_entries(raw)
+
+
+def _parse_checksum_entries(raw: bytes) -> tuple[list[tuple[str, str]], list[str]]:
     entries: list[tuple[str, str]] = []
     errors: list[str] = []
     try:
-        raw = evidence_pack_json_mod.read_regular_file_bytes(
-            pack_dir / "checksums.sha256",
-            label="checksums.sha256",
-            max_bytes=1024 * 1024,
-        )
         text = raw.decode("utf-8")
-    except (OSError, UnicodeDecodeError, evidence_pack_json_mod.StrictJsonError) as exc:
+    except UnicodeDecodeError as exc:
         return [], [f"checksums.sha256 could not be read safely: {exc}"]
     seen_paths: set[str] = set()
     for index, raw_line in enumerate(text.splitlines(), start=1):
@@ -144,7 +156,13 @@ def parse_checksums(pack_dir: Path) -> tuple[list[tuple[str, str]], list[str]]:
 
 
 def verify_checksums(pack_dir: Path) -> tuple[list[str], set[str]]:
-    entries, errors = parse_checksums(pack_dir)
+    return _verify_entries(pack_dir, *parse_checksums(pack_dir))
+
+
+def _verify_entries(
+    pack_dir: Path, entries: list[tuple[str, str]], parse_errors: list[str]
+) -> tuple[list[str], set[str]]:
+    errors = parse_errors.copy()
     covered_paths: set[str] = set()
     for digest, rel_path in entries:
         canonical_rel_path = canonicalize_checksum_path(rel_path)
@@ -162,6 +180,28 @@ def verify_checksums(pack_dir: Path) -> tuple[list[str], set[str]]:
                 f"checksum mismatch for {rel_path} (expected {digest}, got {actual})"
             )
     return errors, covered_paths
+
+
+def _verify_bound_inventory(
+    pack_dir: Path, manifest: Mapping[str, Any]
+) -> tuple[list[str], set[str]]:
+    """Bind and parse the same ledger bytes, then verify every covered file."""
+    try:
+        raw = _read_checksums(pack_dir)
+    except evidence_pack_json_mod.StrictJsonError as exc:
+        # Keep both the missing binding and the unreadable ledger diagnostics.
+        errors = [str(exc), *verify_manifest_binds_checksums_payload(manifest, b"")]
+        errors.append(f"checksums.sha256 could not be read safely: {exc}")
+        covered: set[str] = set()
+    else:
+        errors = verify_manifest_binds_checksums_payload(manifest, raw)
+        entry_errors, covered = _verify_entries(pack_dir, *_parse_checksum_entries(raw))
+        errors.extend(entry_errors)
+    extra_errors, _warnings = verify_no_extra_files(
+        pack_dir, covered_paths=covered, strict=True
+    )
+    errors.extend(extra_errors)
+    return errors, covered
 
 
 def verify_no_extra_files(

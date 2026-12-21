@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import copy
-import importlib.util
+import hashlib
 import json
 import signal
 import sys
@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from invarlock.engine import capture_evaluator_run, case_set_digest, freeze_case_set
+from tests._support_scripts import load_script
 
 SCRIPT = (
     Path(__file__).resolve().parents[2]
@@ -23,10 +24,7 @@ SCRIPT = (
 
 @pytest.fixture
 def helper():
-    spec = importlib.util.spec_from_file_location("harness_model_comparison", SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("harness_model_comparison", SCRIPT)
 
 
 class Tokenizer:
@@ -345,6 +343,27 @@ def test_independent_protocol_rejects_changed_contracts(
             helper, protocol
         )  # Order is independently pinned, membership is ID-sorted.
     assert not FakeLM.calls
+
+
+def test_a_new_capture_binds_its_own_script_and_the_complete_reference_schedule(helper):
+    reference = SCRIPT.parent / "references" / "mistral-7b-likelihood"
+    archived, original = helper.read_json(reference / "capture/baseline/protocol.json")
+    pin = json.loads((reference / "reference.json").read_bytes())["capture_pins"][
+        "protocol_sha256"
+    ]
+    assert helper.bytes_digest(original) == pin
+    # A reviewed runner change needs its own protocol, even for the same 400 cases.
+    current = archived | {
+        "capture_script_sha256": "sha256:"
+        + hashlib.sha256(SCRIPT.read_bytes()).hexdigest()
+    }
+    raw = helper.canonical_bytes(current)
+    approved = "sha256:" + hashlib.sha256(raw).hexdigest()
+    helper.validate_protocol(current, raw, approved)
+    with pytest.raises(ValueError, match="capture script differs"):
+        helper.validate_protocol(archived, original, pin)
+    with pytest.raises(ValueError, match="independent byte pin"):
+        helper.validate_protocol(current, raw, pin)
 
 
 def test_protocol_byte_pin_and_distinct_artifacts(helper, material):

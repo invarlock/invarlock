@@ -308,7 +308,7 @@ def synthetic_measurements(plan, runs):
         side: {r["id"]: r for r in run["records"]}
         for side, run in zip(("baseline", "subject"), runs, strict=True)
     }
-    trials = []
+    trials: list[dict[str, object]] = []
     for binding in plan["answer_bindings"]:
         for side in ("baseline", "subject"):
             for repetition in range(1, plan["schedule"]["repetitions"] + 1):
@@ -377,11 +377,35 @@ def synthetic_measurements(plan, runs):
     }
 
 
+def judge_trust(
+    signer, fingerprint, subject, plan, measurements, analysis_policy, analysis_result
+):
+    """Bind the recipient to the source plan validated before publication."""
+    from invarlock.judge_measurements.evidence import DECISION_SCOPE, object_sha256
+
+    return {
+        "format": "invarlock/judge-measurement-recipient-policy-v1",
+        "decision_scope": DECISION_SCOPE,
+        "intended_subject": subject["artifact_digest"],
+        "required_metric_name": analysis_policy["metric_name"],
+        "trusted_signer": {"identity": signer, "public_key_sha256": fingerprint},
+        "bindings": {
+            "baseline_run_sha256": plan["baseline_run_sha256"],
+            "subject_run_sha256": plan["subject_run_sha256"],
+            "case_set_sha256": plan["case_set_sha256"],
+            "plan_sha256": object_sha256(plan),
+            "measurements_sha256": object_sha256(measurements),
+            "analysis_policy_sha256": object_sha256(analysis_policy),
+            "analysis_result_sha256": object_sha256(analysis_result),
+        },
+        "required_decision": "pass",
+    }
+
+
 def prepare(
     output, evaluator, scorer, *, input_format="envelope", native_captures=None
 ):
     from invarlock.engine import captured_request_digest, normalize_captured_request
-    from invarlock.evaluation_records.io import run_digest
 
     sources, runs, policy, origin = export_pair(
         output,
@@ -392,14 +416,15 @@ def prepare(
     )
     fingerprint = _key(output / "signer.pem")
     _key(output / "verifier.pem")
+    comparison = {
+        "baseline": sources[0],
+        "subject": sources[1],
+        "policy": "policy.json",
+    }
     request = {
         "format_version": "invarlock/evaluation-request-v2",
         "execution": {"mode": "captured"},
-        "comparison": {
-            "baseline": sources[0],
-            "subject": sources[1],
-            "policy": "policy.json",
-        },
+        "comparison": comparison,
         "output": {"evidence": "evidence"},
     }
     if scorer == "judge":
@@ -410,7 +435,6 @@ def prepare(
         from invarlock.judge_measurements.captured_workflow import (
             prepare_evaluator_judge,
         )
-        from invarlock.judge_measurements.evidence import DECISION_SCOPE, object_sha256
 
         recipe = read(HERE / "synthetic-judge.json")["recipe"]
         recipe["plan"]["sampling"]["case_units"] = [
@@ -430,7 +454,7 @@ def prepare(
             "synthetic judge contract did not produce its expected decision",
         )
         write(output / "measurements.json", measurements)
-        request["comparison"].update(
+        comparison.update(
             metric="judge",
             judge={
                 "workspace": "unused-judge-work",
@@ -438,40 +462,29 @@ def prepare(
                 "measurements": "measurements.json",
             },
         )
-        trust = {
-            "format": "invarlock/judge-measurement-recipient-policy-v1",
-            "decision_scope": DECISION_SCOPE,
-            "intended_subject": runs[1]["artifact_digest"],
-            "required_metric_name": analysis_policy["metric_name"],
-            "trusted_signer": {
-                "identity": "synthetic-parity-signer",
-                "public_key_sha256": fingerprint,
-            },
-            "bindings": {
-                "baseline_run_sha256": run_digest(runs[0]),
-                "subject_run_sha256": run_digest(runs[1]),
-                "case_set_sha256": plan["case_set_sha256"],
-                "plan_sha256": object_sha256(plan),
-                "measurements_sha256": object_sha256(measurements),
-                "analysis_policy_sha256": object_sha256(analysis_policy),
-                "analysis_result_sha256": object_sha256(analysis),
-            },
-            "required_decision": "pass",
-        }
+        trust = judge_trust(
+            "synthetic-parity-signer",
+            fingerprint,
+            runs[1],
+            plan,
+            measurements,
+            analysis_policy,
+            analysis,
+        )
         policy = recipe
     else:
+        normalized = normalize_captured_request(
+            request, baseline=runs[0], subject=runs[1], policy=policy
+        )
+        pins = normalized["comparison"]
         trust = {
             "format": "invarlock/trust-inputs-v2",
             "kind": "captured",
             "policy": {"path": "policy.json"},
             "anchors": {
-                "baseline_run_digest": run_digest(runs[0]),
-                "subject_run_digest": run_digest(runs[1]),
-                "request_digest": captured_request_digest(
-                    normalize_captured_request(
-                        request, baseline=runs[0], subject=runs[1], policy=policy
-                    )
-                ),
+                "baseline_run_digest": pins["baseline"]["run_digest"],
+                "subject_run_digest": pins["subject"]["run_digest"],
+                "request_digest": captured_request_digest(normalized),
                 "evidence_signer_fingerprint": fingerprint,
             },
             "verifier": {
@@ -512,6 +525,41 @@ print(json.dumps({'invarlock':invarlock.__file__,'sdk_modules_absent':absent}))"
     )
 
 
+def offline_cli(output, python, run, *, timeout, scope, error_type):
+    """Keep a command log while running each CLI step in a fresh offline process."""
+    environment = dict(os.environ)
+    environment.pop("PYTHONPATH", None)
+    environment.pop("INVARLOCK_SIGNING_KEY", None)
+    environment.pop("INVARLOCK_ALLOW_NETWORK", None)
+    environment.pop("INVARLOCK_ALLOW_JUDGE_NETWORK", None)
+    message = f"{scope} forbids network calls"
+    bootstrap = (
+        "import runpy,socket,sys\n"
+        f"def blocked(*args,**kwargs): raise RuntimeError({message!r})\n"
+        "socket.socket.connect=blocked; socket.create_connection=blocked\n"
+        "sys.argv=['invarlock',*sys.argv[1:]]\n"
+        "runpy.run_module('invarlock',run_name='__main__')"
+    )
+    commands = []
+
+    def command(*args, allowed=(0,)):
+        arguments = list(map(str, args))
+        result = run(
+            [str(python), "-I", "-c", bootstrap, *arguments],
+            cwd=output,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+        commands.append({"command": arguments, "exit_code": result.returncode})
+        if result.returncode not in allowed:
+            raise error_type(result.stdout + result.stderr)
+        return json.loads(result.stdout)
+
+    return command, commands
+
+
 def journey(
     output, evaluator, scorer, python, *, input_format="envelope", native_captures=None
 ):
@@ -522,38 +570,14 @@ def journey(
         input_format=input_format,
         native_captures=native_captures,
     )
-    environment = dict(os.environ)
-    environment.pop("PYTHONPATH", None)
-    environment.pop("INVARLOCK_SIGNING_KEY", None)
-    environment.pop("INVARLOCK_ALLOW_NETWORK", None)
-    environment.pop("INVARLOCK_ALLOW_JUDGE_NETWORK", None)
-    commands = []
-
-    def command(*args, allowed=(0,)):
-        bootstrap = (
-            "import runpy,socket,sys\n"
-            "def blocked(*args,**kwargs): raise RuntimeError('evaluator parity forbids network calls')\n"
-            "socket.socket.connect=blocked; socket.create_connection=blocked\n"
-            "sys.argv=['invarlock',*sys.argv[1:]]\n"
-            "runpy.run_module('invarlock',run_name='__main__')"
-        )
-        result = subprocess.run(
-            [str(python), "-I", "-c", bootstrap, *map(str, args)],
-            cwd=output,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-        commands.append(
-            {"command": list(map(str, args)), "exit_code": result.returncode}
-        )
-        require(
-            result.returncode in allowed,
-            result.stdout + result.stderr,
-        )
-        return json.loads(result.stdout)
-
+    command, commands = offline_cli(
+        output,
+        python,
+        subprocess.run,
+        timeout=120,
+        scope="evaluator parity",
+        error_type=ValueError,
+    )
     status = 7 if scorer == "normalized_nll" else 0
     decision = "regression" if status else "pass"
     preflight = command(

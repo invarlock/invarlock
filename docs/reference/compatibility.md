@@ -1,68 +1,56 @@
-# Compatibility covenant
-
-InvarLock treats the v0.13 technical decision contract as a permanent
-verification boundary:
-
-- **Verification support: permanent.**
-- **Dossier ingestion support: permanent.**
-- **Acceptance outcome: current recipient policy.**
+# Supported evidence formats
 
 > **Reference**
 >
-> **Surface:** v0.13 evidence packs and signed verification receipts
+> **Surface:** Native comparison reports, signed receipts and acceptance attestations.
 >
-> **Stability:** Original parsing, binding, replay, and decision semantics
+> **Stability:** Each format identifier fixes the meaning of its fields.
 >
-> **Use this page when:** Retaining historical receipts or deciding whether
-> an older result is acceptable now
+> **Use this page when:** Checking a native pack or rebuilding a comparison
+> from recorded observations.
 
-## What remains stable
+## What the verifier accepts
 
-A v0.13 receipt remains parseable and independently verifiable under its
-original semantics. Verification continues to bind the exact baseline and
-subject artifact identities, canonical paired schedule, per-record evidence,
-metric or authorized scorer, evaluated policy, runtime identities, evidence
-signer, and verifier signer. The verifier recomputes the recorded comparison
-and rejects tampering or semantic contradictions.
+A native `invarlock/evidence-pack-v1` must contain
+`invarlock/comparison-report-v3` at `reports/evaluation.report.json`.
+The pack, report and receipt have independent version numbers. For exact
+match, evaluation and verification both use `newcombe_hybrid_score_paired_v2`.
 
-The historical result recorded by those authenticated bytes is immutable.
-Later software does not reinterpret, upgrade, or silently relabel a v0.13
-evidence pack, report, or receipt as a newer contract. A new representation may
-embed or reference the historical object, but it must retain the original
-format identifier and bytes. Acceptance predicate v2 embeds the exact supplied
-receipt-file bytes in `receipt.raw_base64`; `receipt.digest` authenticates
-those decoded bytes rather than a new serialization.
+| Native receipt | When to use it |
+| --- | --- |
+| `invarlock/evidence-verification-receipt-v1` | The recipient checks the required anchors without a separate request digest. |
+| `invarlock/evidence-verification-receipt-v2` | The recipient supplies an independently approved normalized request digest with `--expected-request-digest`. This is required for GGUF. |
 
-Future dossier implementations may ingest v0.13 receipts as explicitly
-versioned, first-class inputs. This covenant makes them **ingestible**; it does
-not require a current recipient to accept them.
+An [acceptance attestation](acceptance-attestations.md) uses contract
+label `0.15.0` for either receipt. This label is independent of the
+installed package version. The recipient still checks the signers, trust
+inputs and technical decision against their own policy.
 
-## What remains a current decision
+[Captured comparisons](evaluation-records.md) and
+[judge measurements](judge-measurements.md) have separate formats.
 
-A recipient applies its current policy after authenticating the historical
-technical result. That decision may depend on:
+## Regenerate a comparison
 
-- independently configured envelope-signer and receipt-verifier trust anchors;
-- active or revoked signer status;
-- separate envelope-age and authoritative evidence-age limits, plus clock skew;
-- supported InvarLock contract versions and signature or digest algorithms;
-- exact binding to the artifact supplied by the recipient; and
-- the technical verdict required by the recipient.
+Native verification, reporting and acceptance require report v3. Keep
+packs with report v1 or v2 and their original receipts intact for audit.
+A new import has its own request, manifest and signature. A recipient
+must approve the new inputs independently before relying on the result.
 
-An authentic historical pass can therefore be rejected today. This does not
-change the recorded result; it distinguishes historical technical verification
-from present-day acceptability.
+If the report format is unsupported, native verification returns exit
+code `4` without a verdict or a new receipt. Editing the format field would
+invalidate the signed evidence. A receipt or summary alone cannot reconstruct
+the comparison.
 
-## Release-blocking evidence
+1. Obtain the original paired records, schedule and complete provider files
+   for both sides. Check their source before using them. If the inputs are
+   incomplete, collect a new evaluation.
+2. Create a separate [import request](../user-guide/evaluation-request.md#import-mode)
+   with the approved policy and a fresh output directory. Run
+   `invarlock evaluate` on the request. An import checks the recorded
+   observations and rebuilds the comparison without running either model.
+3. Give the recipient the new pack and arrange independent access to its
+   trust inputs. The recipient [verifies the comparison](../user-guide/evidence-and-verification.md)
+   and signs a new receipt. Check integrity and the policy verdict separately.
 
-The committed v0.13 corpus lives at
-`tests/fixtures/compatibility/v0.13.0/corpus.json` and points only to the
-immutable package beside it. Current public examples have their own generated
-fixtures and cannot silently rewrite this historical corpus. `make compatibility-test`
-checks immutable fixture digests, original-semantic replay, signed-receipt
-verification, tamper rejection, semantic inconsistency rejection, and
-protection against contract relabeling.
-
-This covenant is deliberately limited to the tested v0.13 atomic
-baseline-versus-subject contract. It does not promise that every historical
-algorithm or artifact will satisfy every future recipient policy.
+See the [public examples](../user-guide/public-evidence.md#published-evidence)
+for comparisons that identify both the imported observations and their source.

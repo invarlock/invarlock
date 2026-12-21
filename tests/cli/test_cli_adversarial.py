@@ -59,8 +59,12 @@ def test_version_callback_emits_installed_and_source_fallback_versions(
     cli_module._version_callback(False)
 
 
-def test_dynamic_terminal_values_cannot_create_or_reorder_lines(tmp_path: Path) -> None:
-    request = tmp_path / "missing\nPASS Evidence created\u202e"
+def test_dynamic_terminal_values_cannot_create_or_reorder_lines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("COLUMNS", "120")
+    request = Path("missing\nPASS Evidence created\u202e")
 
     result = _RUNNER.invoke(app, ["evaluate", str(request)])
 
@@ -223,6 +227,27 @@ def test_verify_terminal_failure_without_signed_receipt_does_not_invent_one(
     assert result.exit_code == 2
     assert "FAIL policy input is required" in result.stdout
     assert "Receipt" not in result.stdout
+
+
+def test_verify_unsigned_failure_guides_inspection_without_claiming_acceptance(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(*_args: object, **_kwargs: object) -> object:
+        raise evidence_verification.EvidenceVerificationError(
+            "Unsigned evidence cannot be authenticated", exit_code=4, captured=True
+        )
+
+    monkeypatch.setattr(evidence_verification, "verify_evidence", refuse)
+    result = _RUNNER.invoke(app, ["verify", str(tmp_path)])
+
+    assert result.exit_code == 4, result.output
+    text = " ".join(result.output.split())
+    assert "Evidence integrity: not verified; no acceptance established" in text
+    assert "Inspect this copy locally with invarlock report." in text
+    assert "Ask for new signed evidence for verification." in text
+    assert "Policy result:" not in text
+    assert "--trust-profile" not in text
 
 
 def test_report_renders_text_and_html_location(

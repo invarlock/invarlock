@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -238,69 +239,46 @@ def test_bound_json_reader_rejects_missing_tampered_and_malformed_sidecars(
         "additionalProperties": False,
     }
 
-    assert runtime_verify._read_bound_json_object(
-        None, manifest_path=manifest, label="sidecar", schema=schema
-    )[1] == ["sidecar reference is missing"]
-    assert runtime_verify._read_bound_json_object(
-        {"filename": 7}, manifest_path=manifest, label="sidecar", schema=schema
-    )[1] == ["sidecar reference is invalid"]
-    assert runtime_verify._read_bound_json_object(
-        {"filename": "missing.json", "sha256": "0" * 64},
+    read = partial(
+        runtime_verify._read_bound_json_object,
         manifest_path=manifest,
         label="sidecar",
         schema=schema,
-    )[1][0].startswith("unable to read sidecar")
+    )
+    assert read(None)[1] == ["sidecar reference is missing"]
+    assert read({"filename": 7})[1] == ["sidecar reference is invalid"]
+    assert read({"filename": "missing.json", "sha256": "0" * 64})[1][0].startswith(
+        "unable to read sidecar"
+    )
 
     sidecar = tmp_path / "sidecar.json"
     sidecar.write_text('{"ok":true}\n', encoding="utf-8")
     assert (
-        "digest mismatch"
-        in runtime_verify._read_bound_json_object(
-            {"filename": sidecar.name, "sha256": "0" * 64},
-            manifest_path=manifest,
-            label="sidecar",
-            schema=schema,
-        )[1][0]
+        "digest mismatch" in read({"filename": sidecar.name, "sha256": "0" * 64})[1][0]
     )
 
     sidecar.write_text("not-json\n", encoding="utf-8")
     digest = hashlib.sha256(sidecar.read_bytes()).hexdigest()
-    assert runtime_verify._read_bound_json_object(
-        {"filename": sidecar.name, "sha256": digest},
-        manifest_path=manifest,
-        label="sidecar",
-        schema=schema,
-    )[1][0].startswith("unable to parse sidecar")
+    assert read({"filename": sidecar.name, "sha256": digest})[1][0].startswith(
+        "unable to parse sidecar"
+    )
 
     sidecar.write_text("[]\n", encoding="utf-8")
     digest = hashlib.sha256(sidecar.read_bytes()).hexdigest()
-    assert runtime_verify._read_bound_json_object(
-        {"filename": sidecar.name, "sha256": digest},
-        manifest_path=manifest,
-        label="sidecar",
-        schema=schema,
-    )[1] == ["sidecar must decode to a JSON object"]
+    assert read({"filename": sidecar.name, "sha256": digest})[1] == [
+        "sidecar must decode to a JSON object"
+    ]
 
     sidecar.write_text('{"ok":false}\n', encoding="utf-8")
     digest = hashlib.sha256(sidecar.read_bytes()).hexdigest()
     assert (
         "schema validation failed"
-        in runtime_verify._read_bound_json_object(
-            {"filename": sidecar.name, "sha256": digest},
-            manifest_path=manifest,
-            label="sidecar",
-            schema=schema,
-        )[1][0]
+        in read({"filename": sidecar.name, "sha256": digest})[1][0]
     )
 
     sidecar.write_text('{"ok":true}\n', encoding="utf-8")
     digest = hashlib.sha256(sidecar.read_bytes()).hexdigest()
-    bound, errors = runtime_verify._read_bound_json_object(
-        {"filename": sidecar.name, "sha256": digest},
-        manifest_path=manifest,
-        label="sidecar",
-        schema=schema,
-    )
+    bound, errors = read({"filename": sidecar.name, "sha256": digest})
     assert errors == []
     assert bound is not None
     assert bound.value == {"ok": True}
@@ -350,7 +328,7 @@ def test_file_config_binding_authenticates_exact_sibling_bytes(tmp_path: Path) -
 
 
 def test_provider_cross_bindings_report_all_disagreements() -> None:
-    artifact = {"artifact_format": "hf_snapshot"}
+    artifact: dict[str, object] = {"artifact_format": "hf_snapshot"}
     evidence = runtime_verify._RuntimeProviderEvidence(
         receipt=runtime_verify._BoundJsonObject(
             b"{}",

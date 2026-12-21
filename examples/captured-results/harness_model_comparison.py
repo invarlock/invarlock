@@ -144,6 +144,128 @@ def exact(value, fields, label):
         raise ValueError(f"{label} must contain exactly the declared fields")
 
 
+def _validate_models(models):
+    """Check each pinned model and its ordered file and tokenizer inventories."""
+    exact(models, MODELS, "models")
+    allowed_names = TOKENIZER_FILES | {
+        "config.json",
+        "generation_config.json",
+        "model.safetensors.index.json",
+    }
+    for role, model in models.items():
+        exact(
+            model,
+            {"id", "revision", "files", "artifact_digest", "tokenizer_digest"},
+            "model",
+        )
+        if (model["id"], model["revision"]) != MODELS[role]:
+            raise ValueError(
+                "model identity differs from the fixed distinct checkpoints"
+            )
+        files = model["files"]
+        if not isinstance(files, list) or not files:
+            raise ValueError("model requires a complete file inventory")
+        names = []
+        tokenizer_files = []
+        for fact in files:
+            exact(fact, {"path", "byte_size", "sha256"}, "file fact")
+            name = fact["path"]
+            if not isinstance(name, str) or (
+                name not in allowed_names
+                and not re.fullmatch(
+                    r"model(?:-[0-9]{5}-of-[0-9]{5})?\.safetensors", name
+                )
+            ):
+                raise ValueError(
+                    "only pinned model configuration, tokenizer and safetensors files are allowed"
+                )
+            if type(fact["byte_size"]) is not int or fact["byte_size"] <= 0:
+                raise ValueError("model file byte count must be a positive integer")
+            if not isinstance(fact["sha256"], str) or not re.fullmatch(
+                r"sha256:[0-9a-f]{64}", fact["sha256"]
+            ):
+                raise ValueError("model file requires a SHA-256 byte pin")
+            names.append(name)
+            if name in TOKENIZER_FILES:
+                tokenizer_files.append(fact)
+        if (
+            names != sorted(set(names))
+            or "config.json" not in names
+            or not any(name.endswith(".safetensors") for name in names)
+        ):
+            raise ValueError(
+                "model inventory must be sorted, unique and contain config and safetensors"
+            )
+        if (
+            not tokenizer_files
+            or model["artifact_digest"] != digest(files)
+            or model["tokenizer_digest"] != digest(tokenizer_files)
+        ):
+            raise ValueError("model or tokenizer inventory digest mismatch")
+    if models["baseline"]["artifact_digest"] == models["subject"]["artifact_digest"]:
+        raise ValueError("comparison requires distinct model artifacts")
+
+
+def _validated_case_set_digest(cases):
+    if not isinstance(cases, list) or len(cases) != 400:
+        raise ValueError("comparison requires the complete 400-case protocol")
+    ids = set()
+    for case in cases:
+        exact(case, {"id", "input", "expected", "metadata"}, "case")
+        if not isinstance(case["id"], str) or not case["id"] or case["id"] in ids:
+            raise ValueError("case identities must be nonempty and unique")
+        ids.add(case["id"])
+        context, reference = case["input"], case["expected"]
+        if not isinstance(context, str) or not context or context != context.rstrip():
+            raise ValueError("context must be nonempty without trailing whitespace")
+        if (
+            not isinstance(reference, str)
+            or not reference
+            or not isinstance(case["metadata"], dict)
+        ):
+            raise ValueError("case requires original string reference and metadata")
+        if len((context + reference).encode("utf-8")) > 65536:
+            raise ValueError("case exceeds the fixed text allowance")
+
+    # Sort for the membership digest only. Execution follows the pinned order.
+    return digest(
+        {
+            "format": "invarlock/evaluation-case-set-v1",
+            "cases": sorted(cases, key=lambda case: case["id"]),
+        }
+    )
+
+
+def _validate_policy(protocol, case_set_digest):
+    models = protocol["models"]
+    expected_policy = {
+        "format": "invarlock/comparison-policy-v1",
+        "expected_case_set_digest": case_set_digest,
+        "metrics": [
+            {
+                "name": "reference_nll",
+                "kind": "normalized_nll_per_utf8_byte",
+                "direction": "lower",
+                "unit": "nats_per_utf8_byte",
+                "aggregation": "mean",
+                "minimum_count": 400,
+                "ratio_max": 1.05,
+                "maximum_interval_width": 0.10,
+                "configuration": {
+                    "configuration_digest": digest(protocol["configuration"]),
+                    "baseline_tokenizer_digest": models["baseline"]["tokenizer_digest"],
+                    "subject_tokenizer_digest": models["subject"]["tokenizer_digest"],
+                },
+            }
+        ],
+        "slices": [],
+    }
+    if canonical_bytes(protocol["policy"]) != canonical_bytes(expected_policy):
+        raise ValueError(
+            "policy differs from the predeclared case/configuration/ratio bindings"
+        )
+
+
 def validate_protocol(protocol, raw, expected_hash):
     if bytes_digest(raw) != expected_hash:
         raise ValueError("protocol differs from its independent byte pin")
@@ -176,120 +298,9 @@ def validate_protocol(protocol, raw, expected_hash):
     for name in ("policy", "dataset"):
         if not isinstance(protocol[name], dict) or not protocol[name]:
             raise ValueError(f"protocol requires explicit {name}")
-    exact(protocol["models"], MODELS, "models")
-    for role, model in protocol["models"].items():
-        exact(
-            model,
-            {"id", "revision", "files", "artifact_digest", "tokenizer_digest"},
-            "model",
-        )
-        if (model["id"], model["revision"]) != MODELS[role]:
-            raise ValueError(
-                "model identity differs from the fixed distinct checkpoints"
-            )
-        files = model["files"]
-        if not isinstance(files, list) or not files:
-            raise ValueError("model requires a complete file inventory")
-        names = []
-        for fact in files:
-            exact(fact, {"path", "byte_size", "sha256"}, "file fact")
-            name = fact["path"]
-            if not isinstance(name, str) or not (
-                name
-                in TOKENIZER_FILES
-                | {
-                    "config.json",
-                    "generation_config.json",
-                    "model.safetensors.index.json",
-                }
-                or re.fullmatch(r"model(?:-[0-9]{5}-of-[0-9]{5})?\.safetensors", name)
-            ):
-                raise ValueError(
-                    "only pinned model configuration, tokenizer and safetensors files are allowed"
-                )
-            if type(fact["byte_size"]) is not int or fact["byte_size"] <= 0:
-                raise ValueError("model file byte count must be a positive integer")
-            if not isinstance(fact["sha256"], str) or not re.fullmatch(
-                r"sha256:[0-9a-f]{64}", fact["sha256"]
-            ):
-                raise ValueError("model file requires a SHA-256 byte pin")
-            names.append(name)
-        if (
-            names != sorted(set(names))
-            or "config.json" not in names
-            or not any(name.endswith(".safetensors") for name in names)
-        ):
-            raise ValueError(
-                "model inventory must be sorted, unique and contain config and safetensors"
-            )
-        tokenizer_files = [fact for fact in files if fact["path"] in TOKENIZER_FILES]
-        if (
-            not tokenizer_files
-            or model["artifact_digest"] != digest(files)
-            or model["tokenizer_digest"] != digest(tokenizer_files)
-        ):
-            raise ValueError("model or tokenizer inventory digest mismatch")
-    if (
-        protocol["models"]["baseline"]["artifact_digest"]
-        == protocol["models"]["subject"]["artifact_digest"]
-    ):
-        raise ValueError("comparison requires distinct model artifacts")
-    cases = protocol["cases"]
-    if not isinstance(cases, list) or len(cases) != 400:
-        raise ValueError("comparison requires the complete 400-case protocol")
-    ids = set()
-    for case in cases:
-        exact(case, {"id", "input", "expected", "metadata"}, "case")
-        if not isinstance(case["id"], str) or not case["id"] or case["id"] in ids:
-            raise ValueError("case identities must be nonempty and unique")
-        ids.add(case["id"])
-        context, reference = case["input"], case["expected"]
-        if not isinstance(context, str) or not context or context != context.rstrip():
-            raise ValueError("context must be nonempty without trailing whitespace")
-        if (
-            not isinstance(reference, str)
-            or not reference
-            or not isinstance(case["metadata"], dict)
-        ):
-            raise ValueError("case requires original string reference and metadata")
-        if len((context + reference).encode("utf-8")) > 65536:
-            raise ValueError("case exceeds the fixed text allowance")
-
-    expected_policy = {
-        "format": "invarlock/comparison-policy-v1",
-        "expected_case_set_digest": digest(
-            {
-                "format": "invarlock/evaluation-case-set-v1",
-                "cases": sorted(cases, key=lambda case: case["id"]),
-            }
-        ),
-        "metrics": [
-            {
-                "name": "reference_nll",
-                "kind": "normalized_nll_per_utf8_byte",
-                "direction": "lower",
-                "unit": "nats_per_utf8_byte",
-                "aggregation": "mean",
-                "minimum_count": 400,
-                "ratio_max": 1.05,
-                "maximum_interval_width": 0.10,
-                "configuration": {
-                    "configuration_digest": digest(protocol["configuration"]),
-                    "baseline_tokenizer_digest": protocol["models"]["baseline"][
-                        "tokenizer_digest"
-                    ],
-                    "subject_tokenizer_digest": protocol["models"]["subject"][
-                        "tokenizer_digest"
-                    ],
-                },
-            }
-        ],
-        "slices": [],
-    }
-    if canonical_bytes(protocol["policy"]) != canonical_bytes(expected_policy):
-        raise ValueError(
-            "policy differs from the predeclared case/configuration/ratio bindings"
-        )
+    _validate_models(protocol["models"])
+    case_set_digest = _validated_case_set_digest(protocol["cases"])
+    _validate_policy(protocol, case_set_digest)
 
 
 def inventory(model_path, model):

@@ -7,27 +7,10 @@ import pytest
 
 from invarlock.judge_measurements.reporting import _snapshot, _view
 from invarlock.report_presentation import render_html, render_markdown
-from tests.judge_measurements.test_evidence_acceptance import _publish
+from tests.judge_measurements.support import _publish
 
 
-@pytest.mark.parametrize("direction", ["higher", "lower"])
-@pytest.mark.parametrize("role", ["required", "advisory"])
-@pytest.mark.parametrize(
-    "outcome",
-    [
-        "pass",
-        "paired_regression",
-        "subject_regression",
-        "missing",
-        "units",
-        "precision",
-        "paired_crossing",
-        "subject_crossing",
-    ],
-)
-def test_description_explains_recorded_cause_and_keeps_exact_evidence(
-    tmp_path, direction, role, outcome
-):
+def _publish_outcome(tmp_path, direction, role, outcome):
     good = int(direction == "higher")
     bad = 1 - good
     options = {"role": role, "baseline": good, "subject": good}
@@ -52,15 +35,41 @@ def test_description_explains_recorded_cause_and_keeps_exact_evidence(
     elif outcome == "subject_crossing":
         policy["subject_bound"] = "0.731" if direction == "higher" else "0.269"
     publication, _ = _publish(tmp_path, policy_changes=policy, **options)
-    before = {
-        p.relative_to(publication.path): hashlib.sha256(p.read_bytes()).hexdigest()
-        for p in publication.path.rglob("*")
+    return publication
+
+
+def _evidence_hashes(directory):
+    return {
+        p.relative_to(directory): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in directory.rglob("*")
         if p.is_file()
     }
+
+
+@pytest.mark.parametrize("direction", ["higher", "lower"])
+@pytest.mark.parametrize("role", ["required", "advisory"])
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        "pass",
+        "paired_regression",
+        "subject_regression",
+        "missing",
+        "units",
+        "precision",
+        "paired_crossing",
+        "subject_crossing",
+    ],
+)
+def test_description_explains_recorded_cause_and_keeps_exact_evidence(
+    tmp_path, direction, role, outcome
+):
+    publication = _publish_outcome(tmp_path, direction, role, outcome)
+    before = _evidence_hashes(publication.path)
     retained, artifacts = _snapshot(publication.path)
     view, facts = _view(retained, artifacts)
     metric = view.metrics[0]
-    description = metric.explanation
+    description = metric.display_explanation
     if role == "advisory":
         assert description.startswith("This metric is advisory")
         assert view.summary.startswith("This metric is advisory")
@@ -77,7 +86,7 @@ def test_description_explains_recorded_cause_and_keeps_exact_evidence(
     elif outcome == "paired_regression":
         assert view.decision == "regression"
         assert "loss beyond the allowance of 0 score points" in description
-        assert "subject's score interval" not in description
+        assert "candidate's score interval" not in description
     elif outcome == "subject_regression":
         assert view.decision == "regression"
         assert (
@@ -118,8 +127,4 @@ def test_description_explains_recorded_cause_and_keeps_exact_evidence(
         for reason in facts["analysis"]["reasons"]:
             assert reason not in check.explanation
     assert facts["analysis"] == publication.analysis_result.to_dict()
-    assert before == {
-        p.relative_to(publication.path): hashlib.sha256(p.read_bytes()).hexdigest()
-        for p in publication.path.rglob("*")
-        if p.is_file()
-    }
+    assert before == _evidence_hashes(publication.path)

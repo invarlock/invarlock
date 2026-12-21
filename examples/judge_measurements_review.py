@@ -24,7 +24,6 @@ from invarlock.judge_measurements.contracts import (
 )
 
 MAX_NOTES = 4096
-# Newly produced records use neutral terminology, including for legacy inputs.
 PROTOCOL = {
     "id": "single-reviewer-exact-label-v2",
     "unit": "frozen answer",
@@ -188,10 +187,7 @@ def complete_review(
         "final_validation",
     }:
         raise ValueError("unsupported review workflow or stage")
-    template = decode(
-        files,
-        ref.review_path(stage, workflow, reference_format=ref.reference_format(files)),
-    )
+    template = decode(files, ref.review_path(stage, workflow))
     validate_review(sheet, template)
     if activate and (stage != "rubric_development" or outcome != "rubric_confirmed"):
         raise ValueError("activation requires a complete rubric-confirmed pilot review")

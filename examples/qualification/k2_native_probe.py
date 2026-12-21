@@ -117,17 +117,7 @@ def host_compiler_probe():
         )
 
 
-def inspect_native(root=Path("/usr/share/invarlock-k2")):
-    if sys.platform != "linux" or platform.machine() != "x86_64":
-        raise ValueError("probe requires the declared Linux x86_64 image")
-    inputs = json.loads((root / "build-inputs.json").read_text())
-    packages = package_inventory(importlib.metadata.distributions())
-    if "orjson" in packages or importlib.util.find_spec("orjson") is not None:
-        raise ValueError("excluded orjson is installed")
-    if {"outlines", "outlines-core", "diskcache"} & packages.keys():
-        raise ValueError("excluded grammar/cache distribution is installed")
-    if packages.get("sglang") != inputs["derived_distribution_version"]:
-        raise ValueError("installed derived distribution identity differs")
+def _check_native_modules(inputs):
     modules = [
         "sglang",
         "sglang.srt.configs.k2_horizon",
@@ -145,6 +135,10 @@ def inspect_native(root=Path("/usr/share/invarlock-k2")):
             ).hexdigest()
             if actual != expected:
                 raise ValueError(f"installed native source identity differs: {name}")
+    return modules
+
+
+def _check_excluded_grammar():
     disabled = [
         "sglang.srt.constrained.outlines_backend",
         "sglang.srt.constrained.outlines_jump_forward",
@@ -173,6 +167,22 @@ def inspect_native(root=Path("/usr/share/invarlock-k2")):
             raise ValueError("excluded grammar selection did not fail closed")
     finally:
         override.restore()
+    return disabled
+
+
+def inspect_native(root=Path("/usr/share/invarlock-k2")):
+    if sys.platform != "linux" or platform.machine() != "x86_64":
+        raise ValueError("probe requires the declared Linux x86_64 image")
+    inputs = json.loads((root / "build-inputs.json").read_text())
+    packages = package_inventory(importlib.metadata.distributions())
+    if "orjson" in packages or importlib.util.find_spec("orjson") is not None:
+        raise ValueError("excluded orjson is installed")
+    if {"outlines", "outlines-core", "diskcache"} & packages.keys():
+        raise ValueError("excluded grammar/cache distribution is installed")
+    if packages.get("sglang") != inputs["derived_distribution_version"]:
+        raise ValueError("installed derived distribution identity differs")
+    modules = _check_native_modules(inputs)
+    disabled = _check_excluded_grammar()
     help_result = subprocess.run(
         [sys.executable, "-m", "sglang.launch_server", "--help"],
         capture_output=True,

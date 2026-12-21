@@ -211,6 +211,20 @@ def test_main_reports_release_validation_errors(
         )
 
 
+def test_direct_script_reports_invalid_checkout_metadata(tmp_path: Path) -> None:
+    (tmp_path / "dist").mkdir()
+    (tmp_path / "pyproject.toml").write_text("[project\n", encoding="utf-8")
+    result = subprocess.run(
+        [sys.executable, "-E", validation_module.__file__],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert "checkout project metadata is unreadable" in result.stderr
+
+
 def test_direct_script_entry_point_delegates_to_main(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

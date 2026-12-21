@@ -20,6 +20,7 @@ from transformers import AutoTokenizer
 from examples.integrations.bounded_command import run_bounded_command
 from examples.integrations.launch import _require_committed_checkout, _runtime_image
 from examples.integrations.trust_material import (
+    add_external_trust_options,
     load_external_key,
     validate_new_trust_root,
 )
@@ -307,9 +308,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--baseline-device", default="0")
     parser.add_argument("--subject-device", default="1")
-    parser.add_argument("--evidence-signing-key", type=Path)
-    parser.add_argument("--verifier-signing-key", type=Path)
-    parser.add_argument("--trust-root", type=Path)
+    add_external_trust_options(parser)
     arguments = parser.parse_args(argv)
     try:
         if arguments.container_engine not in {"docker", "podman"}:

@@ -9,8 +9,13 @@ import json
 import re
 import tempfile
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor, wait
+from contextlib import nullcontext
+from itertools import repeat
+from multiprocessing import get_context
 from pathlib import Path
 
+WORKERS = 4
 HERE = Path(__file__).resolve().parent
 CATALOG_SHA256 = "acf24e0284ee078d0a4eaabd8fef659b873569b873d7f7a7dc278edccb2ad298"
 
@@ -254,10 +259,51 @@ def verify_pack(entry: Path, pack: dict, report_root: Path | None = None) -> dic
     return {"id": pack["id"], "verification": result, "current_report": rendered}
 
 
+def _workers(parallel: bool):
+    if not parallel:
+        return nullcontext()
+    from invarlock.security import enforce_network_policy
+
+    return ProcessPoolExecutor(
+        max_workers=WORKERS,
+        mp_context=get_context("spawn"),
+        initializer=enforce_network_policy,
+        initargs=(False,),
+    )
+
+
 def verify_capture_bindings(
-    output: Path, reference: dict, companions: dict, root: Path
+    output: Path,
+    reference: dict,
+    companions: dict,
+    root: Path,
+    pool: ProcessPoolExecutor | None = None,
 ) -> None:
     """Re-import complete original captures and compare every frozen judge run."""
+    with tempfile.TemporaryDirectory(prefix="judge-capture-replay-") as temporary:
+        staging = Path(temporary).resolve()
+        for companion, files in companions.items():
+            for name, raw in files.items():
+                path = staging / companion / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(raw)
+        packs = reference["packs"]
+        if pool is None:
+            _verify_sources(output, staging, root, packs)
+            return
+        # Protocols and captures are read-only. Each group writes to its own
+        # pack directories and must finish before any receipt can be reported.
+        tasks = [
+            pool.submit(_verify_sources, output, staging, root, packs[i::WORKERS])
+            for i in range(min(WORKERS, len(packs)))
+        ]
+        # Finish all writers before a failed task can trigger directory cleanup.
+        wait(tasks)
+        for task in tasks:
+            task.result()
+
+
+def _verify_sources(output: Path, staging: Path, root: Path, packs: list[dict]) -> None:
     spec = importlib.util.spec_from_file_location(
         "judge_capture_recipient", root.parent / "recipient.py"
     )
@@ -268,44 +314,35 @@ def verify_capture_bindings(
     )
     source_replay = importlib.util.module_from_spec(source_spec)
     source_spec.loader.exec_module(source_replay)
-    with tempfile.TemporaryDirectory(prefix="judge-capture-replay-") as temporary:
-        staging = Path(temporary).resolve()
-        for companion, files in companions.items():
-            for name, raw in files.items():
-                path = staging / companion / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(raw)
-        for pack in reference["packs"]:
-            entry = output / pack["directory"]
-            protocol_path = entry / "frozen/protocol.json"
-            protocol = json.loads(protocol_path.read_bytes())
-            links = {
-                link["role"]: staging / link["companion"] / link["directory"]
-                for link in pack["capture_links"]
-            }
-            for role, path in links.items():
-                source_protocol = json.loads((path / "protocol.json").read_bytes())
-                if "http_services" in source_protocol:
-                    source_replay.verify_historical_http_helper(source_protocol, role)
-            _, runs = recipient.prepare(
-                protocol_path,
-                recipient.common.digest(protocol),
-                links["baseline"],
-                links["subject"],
-                pack["evaluator"],
-                pack["route"],
-                staging / "rebuilt" / pack["id"],
+    for pack in packs:
+        entry = output / pack["directory"]
+        protocol_path = entry / "frozen/protocol.json"
+        protocol = json.loads(protocol_path.read_bytes())
+        links = {
+            link["role"]: staging / link["companion"] / link["directory"]
+            for link in pack["capture_links"]
+        }
+        for role, path in links.items():
+            source_protocol = json.loads((path / "protocol.json").read_bytes())
+            if "http_services" in source_protocol:
+                source_replay.verify_historical_http_helper(source_protocol, role)
+        _, runs = recipient.prepare(
+            protocol_path,
+            recipient.common.digest(protocol),
+            links["baseline"],
+            links["subject"],
+            pack["evaluator"],
+            pack["route"],
+            staging / "rebuilt" / pack["id"],
+        )
+        for role, run in zip(("baseline", "subject"), runs, strict=True):
+            require(
+                recipient.same(
+                    run,
+                    json.loads((entry / "frozen" / (role + "_run.json")).read_bytes()),
+                ),
+                "Original SDK/task source does not reproduce frozen judge run.",
             )
-            for role, run in zip(("baseline", "subject"), runs, strict=True):
-                require(
-                    recipient.same(
-                        run,
-                        json.loads(
-                            (entry / "frozen" / (role + "_run.json")).read_bytes()
-                        ),
-                    ),
-                    "Original SDK/task source does not reproduce frozen judge run.",
-                )
 
 
 def replay(
@@ -314,6 +351,7 @@ def replay(
     directory: Path = HERE,
     reference_root: Path | None = None,
     require_installed: bool = True,
+    parallel: bool = False,
 ) -> dict:
     """Verify physical archives, original receipts, source events and lifecycle facts."""
     root = reference_root or directory.parent
@@ -356,13 +394,20 @@ def replay(
         target = output / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(raw)
-    verify_capture_bindings(output, reference, companions, root)
-    report_root = output / "current-reports"
-    report_root.mkdir()
-    results = [
-        verify_pack(output / pack["directory"], pack, report_root)
-        for pack in reference["packs"]
-    ]
+    with _workers(parallel) as pool:
+        verify_capture_bindings(output, reference, companions, root, pool)
+        report_root = output / "current-reports"
+        report_root.mkdir()
+        # Both map implementations retain catalog order and propagate errors.
+        ordered_map = pool.map if pool is not None else map
+        results = list(
+            ordered_map(
+                verify_pack,
+                (output / pack["directory"] for pack in reference["packs"]),
+                reference["packs"],
+                repeat(report_root),
+            )
+        )
     require(
         dict(Counter(row["verification"]["decision"] for row in results))
         == counts["decisions"],

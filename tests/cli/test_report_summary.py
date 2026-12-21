@@ -3,12 +3,15 @@
 from io import StringIO
 from pathlib import Path
 
+import pytest
 from rich.console import Console
 from typer.testing import CliRunner
 
 from invarlock.cli import app
+from invarlock.cli.evaluation_output import print_captured_metrics
 from invarlock.cli.report_summary import print_summary
-from invarlock.report_presentation import MetricView, ReportView
+from invarlock.report_insights import CaseReview, Concentration
+from invarlock.report_presentation import CaseComparison, MetricView, ReportView
 
 PACK = (
     Path(__file__).resolve().parents[2] / "examples/acceptance-handoff/golden/evidence"
@@ -81,6 +84,34 @@ def test_terminal_shows_the_comparison_once_and_keeps_the_reason_on_failure():
         assert detail in " ".join(full.stdout.split())
 
 
+def test_summary_selects_linked_change_counts_by_path_in_display_order():
+    linked = CaseComparison(
+        "linked",
+        "Earlier and current exact matches",
+        "Earlier losses recovered.",
+        "Keep each decision separate.",
+        5,
+        groups=(
+            ("New gain", ()),
+            ("Matched throughout", ("a",)),
+            ("Earlier gain persisted", ("b", "c")),
+            ("New loss", ("d",)),
+            ("Earlier gain reversed", ("e",)),
+        ),
+        previous_digest="earlier",
+    )
+    view = ReportView(
+        "Title", "Family", "pass", "Summary", (), (), case_comparisons=(linked,)
+    )
+    out = StringIO()
+    print_summary(Console(file=out, width=120), view)
+    assert (
+        "Earlier gain reversed 1 · Earlier gain persisted 2 · New loss 1 · New gain 0"
+        in out.getvalue()
+    )
+    assert "Matched throughout" not in out.getvalue()
+
+
 def test_narrow_terminal_keeps_each_label_with_its_score():
     metric = MetricView("Quality", "all", "pass", "80%", "88%", "+8 pp", "50", "OK")
     view = ReportView("Title", "Family", "pass", "Summary", (metric,), ())
@@ -89,12 +120,46 @@ def test_narrow_terminal_keeps_each_label_with_its_score():
     assert "Baseline 80%\nCandidate 88%\nChange +8 pp" in out.getvalue()
 
 
-def test_captured_terminal_sorts_unresolved_first_without_mutating_records(monkeypatch):
-    from importlib import import_module
-
-    cli = import_module("invarlock.cli.app")
+@pytest.mark.parametrize(
+    "lost,total,short,opening",
+    [
+        (2, 4001, "0.05%", "0.05%"),
+        (2000, 2001, "99.95%", "99.95%"),
+        (2001, 2001, "100.0%", "100.00%"),
+    ],
+)
+@pytest.mark.parametrize(
+    "highlight", ["", "Ignoring trailing punctuation reverses the observed change."]
+)
+def test_summary_reserves_group_rate_endpoints_for_exact_counts(
+    lost, total, short, opening, highlight
+):
+    group = Concentration("category=A", lost, 0, total, (), "Largest net loss")
+    review = CaseReview(
+        "Cases",
+        2 * total,
+        (),
+        concentrations=(group,),
+        overall_rate=lost / (2 * total),
+        highlight=highlight,
+    )
+    metric = MetricView(
+        "Quality", "all", "pass", "1", "1", "0", str(review.total), "OK", cases=review
+    )
+    view = ReportView("Title", "Family", "pass", "Summary", (metric,), ())
     out = StringIO()
-    monkeypatch.setattr(cli, "console", Console(file=out, width=80, color_system=None))
+    print_summary(Console(file=out, width=160), view)
+    text = out.getvalue()
+    assert text.count(group.description) == 1
+    before, _, after = text.partition("Next step:")
+    if highlight:
+        assert f"{group.description} ({short})" in after
+    else:
+        assert f"{group.description} ({opening} vs " in before
+
+
+def test_captured_terminal_sorts_unresolved_first_without_mutating_records():
+    out = StringIO()
     metrics = tuple(
         {
             "name": name,
@@ -110,7 +175,7 @@ def test_captured_terminal_sorts_unresolved_first_without_mutating_records(monke
             ("Sparse", "insufficient_evidence"),
         )
     )
-    cli._print_captured_metrics(metrics)
+    print_captured_metrics(Console(file=out, width=80, color_system=None), metrics)
     result = out.getvalue()
     assert result.index("Adverse") < result.index("Sparse") < result.index("Steady")
     assert metrics[0]["name"] == "Steady"

@@ -17,16 +17,18 @@ from invarlock import (
 )
 from invarlock.captured_evaluation import evaluate_captured_request
 from invarlock.evidence_pack_contract import canonical_json_bytes
-from tests.core.test_captured_contract_freeze import (
+from tests._support_captured import _inputs
+from tests.core._support_captured_corpus import (
     CORPUS,
+    _canonical,
     _digest,
     _pack,
     _pem,
     _rebind,
+    _sha,
     _value,
 )
-from tests.core.test_captured_evaluation import _request
-from tests.core.test_captured_sdk_omissions import _inputs
+from tests.core._support_captured_transactions import _request
 
 
 @pytest.fixture
@@ -35,8 +37,8 @@ def no_replay(monkeypatch):
         side_effect=AssertionError("report performed replay or native fallback")
     )
     for name in (
-        "invarlock.captured_verification.compare_runs",
-        "invarlock.captured_evaluation.compare_runs",
+        "invarlock.captured_verification._score_plan",
+        "invarlock.captured_evaluation._score_plan",
         "invarlock.evaluation_comparison.comparison.score",
         "invarlock.core.scoring.score",
         "invarlock.evidence_reporting._render_native_evidence",
@@ -73,10 +75,19 @@ def test_shared_render_preserves_frozen_values_labels_and_outputs(
     with captured_contracts.captured_snapshot(pack) as snapshot:
         sdk_view = record_reporting._view(stored, snapshot)
     assert view == sdk_view
-    assert dict(view.identity)["Manifest"] == _digest(
+    identity = dict(view.identity)
+    assert view.captured_runs == (
+        _sha(raw["records/baseline.json"]),
+        _sha(raw["records/subject.json"]),
+    )
+    assert (
+        identity["Baseline run digest"],
+        identity["Subject run digest"],
+    ) == view.captured_runs
+    assert identity["Manifest"] == _digest(
         f"manifest-{name}{'-unsigned' if unsigned else ''}.json"
     )
-    assert dict(view.identity)["Evidence signer"] == signer
+    assert identity["Evidence signer"] == signer
     by_scope = {(m["name"], m["slice"]): m for m in stored["metrics"]}
     for rendered in view.metrics:
         metric = by_scope[(rendered.name, rendered.scope)]
@@ -164,9 +175,45 @@ def test_junit_escapes_terminal_controls_and_xml_forbidden_characters(tmp_path):
     assert b"\xc2\x9b" not in destination.read_bytes()
 
 
-def test_captured_report_includes_mandatory_run_identities(tmp_path):
+def test_sdk_checks_canonical_comparison_bytes_without_reencoding_the_snapshot(
+    tmp_path, monkeypatch
+):
+    supplied = _value("comparison-pass.json")
+    supplied["metrics"][0]["delta"] = 1  # Equal to 1.0 in Python, different JSON.
+    assert supplied == _value("comparison-pass.json")
+    encode = Mock(wraps=canonical_json_bytes)
+    monkeypatch.setattr(record_reporting, "canonical_json_bytes", encode)
+    with captured_contracts.captured_snapshot(_pack(tmp_path)) as snapshot:
+        with pytest.raises(
+            record_reporting.EvaluationRecordsError,
+            match="differs from supplied evidence",
+        ):
+            record_reporting._view(supplied, snapshot)
+    encode.assert_called_once_with(supplied)
+
+
+def test_standalone_and_judge_identities_follow_the_supplied_runs():
+    from invarlock.judge_measurements._report_sources import _captured_comparison
+
+    runs = {"baseline": _value("baseline.json"), "subject": _value("subject-pass.json")}
+    runs["subject"]["run_id"] = "different-subject"
+    judge = _captured_comparison(runs)
+    direct = dict(record_reporting._captured_identities(runs))
+    for side, run in runs.items():
+        label = f"{side.title()} run digest"
+        expected = _sha(_canonical(run))
+        assert direct[label] == dict(judge.identity)[label] == expected
+        assert judge.sides[side]["run_digest"] == expected
+
+
+def test_captured_report_includes_mandatory_run_identities(tmp_path, monkeypatch):
     pack = _pack(tmp_path)
     manifest, payloads, signer, _ = captured_reporting._load(pack)
+    # A validated snapshot already binds each canonical run to its file digest.
+    monkeypatch.setattr(
+        "invarlock._report.captured_context.digest",
+        Mock(side_effect=AssertionError("presentation re-encoded a checked run")),
+    )
     view = captured_reporting._view(manifest, payloads, signer)
     identities = dict(view.identity)
     for role in ("Baseline", "Subject"):
@@ -325,7 +372,8 @@ def test_view_defensive_checks_refuse_invalid_in_memory_values(mutation, message
 
 
 @pytest.mark.parametrize(
-    "mutation", ["signature", "ledger", "inventory", "request", "binding"]
+    "mutation",
+    ["signature", "ledger", "inventory", "request", "binding", "run", "noncanonical"],
 )
 def test_invalid_snapshot_never_reaches_view_or_output(tmp_path, monkeypatch, mutation):
     pack = _pack(tmp_path)
@@ -336,6 +384,14 @@ def test_invalid_snapshot_never_reaches_view_or_output(tmp_path, monkeypatch, mu
         signature[0] ^= 1
         value["signature"]["value"] = base64.b64encode(signature).decode()
         path.write_bytes(canonical_json_bytes(value))
+    elif mutation == "run":
+        (pack / "records/subject.json").write_bytes(
+            (pack / "records/baseline.json").read_bytes()
+        )
+    elif mutation == "noncanonical":
+        path = pack / "records/subject.json"
+        path.write_bytes(path.read_bytes() + b"\n")
+        _rebind(pack)
     elif mutation == "ledger":
         (pack / "checksums.sha256").write_bytes(b"invalid ledger\n")
     elif mutation == "inventory":

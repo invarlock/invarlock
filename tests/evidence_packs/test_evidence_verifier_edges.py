@@ -15,7 +15,7 @@ from invarlock.evidence_pack_contract import (
     sha256_digest,
 )
 from invarlock.evidence_pack_support import EvidencePackStatus
-from tests.reporting.schema.test_evidence_pack_contract import _manifest
+from tests.reporting.schema._support_contracts import _manifest
 
 
 def test_manifest_validator_reports_closed_field_and_binding_failures() -> None:

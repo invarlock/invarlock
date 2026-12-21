@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
+import sys
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -10,7 +12,7 @@ import pytest
 import yaml
 from PIL import Image
 
-from examples.integrations import hf_vision_text, launch
+from examples.integrations import hf_vision_text, launch, trust_material
 from invarlock.core.runtime_provider.behavioral_schedule import (
     load_runtime_behavioral_schedule,
 )
@@ -34,6 +36,49 @@ def test_fixture_is_deterministic_single_frame_png(tmp_path: Path) -> None:
         assert image.getpixel((84, 12)) == (38, 92, 220)
         assert image.getpixel((12, 84)) == (34, 160, 78)
         assert image.getpixel((84, 84)) == (244, 196, 38)
+
+
+def test_vision_launcher_prepares_external_trust_with_source_pythonpath(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "vision"
+    evidence_key = tmp_path / "evidence.pem"
+    verifier_key = tmp_path / "verifier.pem"
+    fingerprint = trust_material.write_ephemeral_key(evidence_key)
+    trust_material.write_ephemeral_key(verifier_key)
+    trust_root = tmp_path / "trust"
+
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "examples.integrations.launch",
+            "hf-vision-text",
+            "--prepare-only",
+            "--workspace",
+            str(workspace),
+            "--evidence-signing-key",
+            str(evidence_key),
+            "--verifier-signing-key",
+            str(verifier_key),
+            "--trust-root",
+            str(trust_root),
+        ],
+        cwd=Path(__file__).resolve().parents[2],
+        env={**os.environ, "PYTHONPATH": "src", "HF_HUB_OFFLINE": "1"},
+        text=True,
+        capture_output=True,
+        timeout=60,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    transaction = workspace / "transaction"
+    assert (transaction / "evaluation/request.yaml").is_file()
+    assert not (transaction / "keys").exists()
+    assert not (transaction / "verifier").exists()
+    trust = json.loads((trust_root / "trusted-inputs.json").read_bytes())
+    assert trust["anchors"]["evidence_signer_fingerprint"] == fingerprint
+    assert (trust_root / "verifier.pem").read_bytes() == verifier_key.read_bytes()
 
 
 def test_prepare_only_writes_closed_authenticated_tutorial(tmp_path: Path) -> None:

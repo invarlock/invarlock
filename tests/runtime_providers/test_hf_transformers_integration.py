@@ -12,9 +12,7 @@ from invarlock.core.runtime_provider import (
     EvaluationBatch,
     EvaluationRecord,
     HFSnapshotArtifactIdentity,
-    ModelRuntimeSpec,
     RuntimeArtifactResources,
-    RuntimeExecutionContext,
     artifact_identity_sha256,
     evaluation_input_parts_sha256,
 )
@@ -33,11 +31,51 @@ from tests.runtime_providers._hf_transformers_helpers import (
     _IMAGE_DIGEST,
     _REAL_BACKEND_IDENTITY,
     _REAL_DEVICE_FACTS,
-    _REAL_STRICT_EXECUTION_BINDING,
     _artifact_sha256,
     _authenticated_test_runtime,  # noqa: F401
     _BindingTokenizer,
+    _local_spec,
+    _restore_strict_execution_binding,
+    _strict_cpu_context,
 )
+
+
+def _restore_real_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        hf_transformers, "_installed_backend_identity", _REAL_BACKEND_IDENTITY
+    )
+    monkeypatch.setattr(hf_transformers, "_observed_device_facts", _REAL_DEVICE_FACTS)
+    _restore_strict_execution_binding(monkeypatch)
+
+
+def _save_tokenizer(
+    checkpoint: Path, vocab: dict[str, int], pre_tokenizer: object
+) -> object:
+    transformers = pytest.importorskip("transformers")
+    tokenizers = pytest.importorskip("tokenizers")
+    tokenizer_backend = tokenizers.Tokenizer(
+        tokenizers.models.WordLevel(vocab, unk_token="<unk>")
+    )
+    tokenizer_backend.pre_tokenizer = pre_tokenizer
+    tokenizer = transformers.PreTrainedTokenizerFast(
+        tokenizer_object=tokenizer_backend,
+        bos_token="<bos>",
+        eos_token="<eos>",
+        pad_token="<pad>",
+        unk_token="<unk>",
+    )
+    tokenizer.save_pretrained(checkpoint)
+    return tokenizer
+
+
+def _cpu_resources(checkpoint: Path) -> RuntimeArtifactResources:
+    return RuntimeArtifactResources(
+        root=checkpoint.parent,
+        primary_artifact=checkpoint.name,
+        support_resources={},
+        device_kind="cpu",
+        container_image_digest=_IMAGE_DIGEST,
+    )
 
 
 @pytest.mark.parametrize("max_shard_size", ["5GB", "1KB"])
@@ -47,15 +85,7 @@ def test_hf_provider_receipts_a_real_tiny_local_transformers_journey(
     torch = pytest.importorskip("torch")
     transformers = pytest.importorskip("transformers")
     tokenizers = pytest.importorskip("tokenizers")
-    monkeypatch.setattr(
-        hf_transformers, "_installed_backend_identity", _REAL_BACKEND_IDENTITY
-    )
-    monkeypatch.setattr(hf_transformers, "_observed_device_facts", _REAL_DEVICE_FACTS)
-    monkeypatch.setattr(
-        hf_transformers,
-        "_require_strict_execution_binding",
-        _REAL_STRICT_EXECUTION_BINDING,
-    )
+    _restore_real_backend(monkeypatch)
     torch.manual_seed(17)
     model = transformers.GPT2LMHeadModel(
         transformers.GPT2Config(
@@ -85,34 +115,12 @@ def test_hf_provider_receipts_a_real_tiny_local_transformers_journey(
         **{f"token-{index}": index + 4 for index in range(27)},
         "target": 31,
     }
-    tokenizer_backend = tokenizers.Tokenizer(
-        tokenizers.models.WordLevel(vocab, unk_token="<unk>")
+    tokenizer = _save_tokenizer(
+        checkpoint, vocab, tokenizers.pre_tokenizers.Whitespace()
     )
-    tokenizer_backend.pre_tokenizer = tokenizers.pre_tokenizers.Whitespace()
-    tokenizer = transformers.PreTrainedTokenizerFast(
-        tokenizer_object=tokenizer_backend,
-        bos_token="<bos>",
-        eos_token="<eos>",
-        pad_token="<pad>",
-        unk_token="<unk>",
-    )
-    tokenizer.save_pretrained(checkpoint)
     tree_sha256 = checkpoint_tree_sha256(checkpoint)
     tokenizer_sha256 = hf_tokenizer_contract_sha256(tokenizer)
-    spec = ModelRuntimeSpec(
-        provider_name="hf_transformers",
-        model_id=str(checkpoint),
-        settings={
-            "batch_size": 1,
-            "checkpoint_tree_sha256": tree_sha256,
-            "context_length": 8,
-            "max_output_tokens": 1,
-            "offline": True,
-            "seed": 17,
-            "timeout_seconds": 30,
-            "tokenizer_metadata_sha256": tokenizer_sha256,
-        },
-    )
+    spec = _local_spec(checkpoint, tree_sha256, tokenizer_sha256, seed=17)
     provider = HFTransformersProvider()
     identity = provider.identify_artifact(spec)
     input_text = "token-1 token-2"
@@ -132,16 +140,7 @@ def test_hf_provider_receipts_a_real_tiny_local_transformers_journey(
         ),
     )
 
-    context = provider.prepare_execution(
-        spec,
-        RuntimeArtifactResources(
-            root=tmp_path,
-            primary_artifact=checkpoint.name,
-            support_resources={},
-            device_kind="cpu",
-            container_image_digest=_IMAGE_DIGEST,
-        ),
-    )
+    context = provider.prepare_execution(spec, _cpu_resources(checkpoint))
     session = provider.open(spec, context)
     observation = session.score(batch)
     receipt = session.runtime_receipt()
@@ -222,15 +221,7 @@ def test_hf_provider_executes_text_through_a_real_tiny_image_text_model(
     torch = pytest.importorskip("torch")
     transformers = pytest.importorskip("transformers")
     tokenizers = pytest.importorskip("tokenizers")
-    monkeypatch.setattr(
-        hf_transformers, "_installed_backend_identity", _REAL_BACKEND_IDENTITY
-    )
-    monkeypatch.setattr(hf_transformers, "_observed_device_facts", _REAL_DEVICE_FACTS)
-    monkeypatch.setattr(
-        hf_transformers,
-        "_require_strict_execution_binding",
-        _REAL_STRICT_EXECUTION_BINDING,
-    )
+    _restore_real_backend(monkeypatch)
     torch.manual_seed(23)
     rope = {
         "beta_fast": 32.0,
@@ -282,34 +273,12 @@ def test_hf_provider_executes_text_through_a_real_tiny_image_text_model(
         "<unk>": 3,
         **{f"token-{index}": index + 4 for index in range(28)},
     }
-    tokenizer_backend = tokenizers.Tokenizer(
-        tokenizers.models.WordLevel(vocab, unk_token="<unk>")
+    tokenizer = _save_tokenizer(
+        checkpoint, vocab, tokenizers.pre_tokenizers.WhitespaceSplit()
     )
-    tokenizer_backend.pre_tokenizer = tokenizers.pre_tokenizers.WhitespaceSplit()
-    tokenizer = transformers.PreTrainedTokenizerFast(
-        tokenizer_object=tokenizer_backend,
-        bos_token="<bos>",
-        eos_token="<eos>",
-        pad_token="<pad>",
-        unk_token="<unk>",
-    )
-    tokenizer.save_pretrained(checkpoint)
     tree_sha256 = checkpoint_tree_sha256(checkpoint)
     tokenizer_sha256 = hf_tokenizer_contract_sha256(tokenizer)
-    spec = ModelRuntimeSpec(
-        provider_name="hf_transformers",
-        model_id=str(checkpoint),
-        settings={
-            "batch_size": 1,
-            "checkpoint_tree_sha256": tree_sha256,
-            "context_length": 8,
-            "max_output_tokens": 1,
-            "offline": True,
-            "seed": 23,
-            "timeout_seconds": 30,
-            "tokenizer_metadata_sha256": tokenizer_sha256,
-        },
-    )
+    spec = _local_spec(checkpoint, tree_sha256, tokenizer_sha256, seed=23)
     input_text = "token-1 token-2 token-3"
     batch = EvaluationBatch(
         schedule_sha256=hashlib.sha256(b"tiny-image-text-schedule").hexdigest(),
@@ -325,14 +294,7 @@ def test_hf_provider_executes_text_through_a_real_tiny_image_text_model(
     )
 
     context = HFTransformersProvider().prepare_execution(
-        spec,
-        RuntimeArtifactResources(
-            root=tmp_path,
-            primary_artifact=checkpoint.name,
-            support_resources={},
-            device_kind="cpu",
-            container_image_digest=_IMAGE_DIGEST,
-        ),
+        spec, _cpu_resources(checkpoint)
     )
     observation = HFTransformersProvider().open(spec, context).score(batch)
 
@@ -345,11 +307,7 @@ def test_hf_strict_open_rejects_loaded_weights_from_another_checkpoint(
 ) -> None:
     torch = pytest.importorskip("torch")
     safetensors_torch = pytest.importorskip("safetensors.torch")
-    monkeypatch.setattr(
-        hf_transformers,
-        "_require_strict_execution_binding",
-        _REAL_STRICT_EXECUTION_BINDING,
-    )
+    _restore_strict_execution_binding(monkeypatch)
     monkeypatch.setattr(
         hf_transformers,
         "_require_model_config_match",
@@ -371,19 +329,11 @@ def test_hf_strict_open_rejects_loaded_weights_from_another_checkpoint(
         checkpoint / "model.safetensors",
     )
     tokenizer = _BindingTokenizer()
-    spec = ModelRuntimeSpec(
-        provider_name="hf_transformers",
-        model_id=str(checkpoint),
-        settings={
-            "batch_size": 1,
-            "checkpoint_tree_sha256": checkpoint_tree_sha256(checkpoint),
-            "context_length": 8,
-            "max_output_tokens": 1,
-            "offline": True,
-            "seed": 17,
-            "timeout_seconds": 30,
-            "tokenizer_metadata_sha256": hf_tokenizer_contract_sha256(tokenizer),
-        },
+    spec = _local_spec(
+        checkpoint,
+        checkpoint_tree_sha256(checkpoint),
+        hf_tokenizer_contract_sha256(tokenizer),
+        seed=17,
     )
     identity_sha256 = _artifact_sha256(spec)
     scorer = HFTransformersCausalScorer(
@@ -395,14 +345,8 @@ def test_hf_strict_open_rejects_loaded_weights_from_another_checkpoint(
     with pytest.raises(ValueError, match="tensors do not match"):
         HFTransformersProvider().open(
             spec,
-            RuntimeExecutionContext(
-                strict=True,
-                allow_network=False,
-                container_image_digest=_IMAGE_DIGEST,
-                device_kind="cpu",
-                artifact_identity_sha256=identity_sha256,
-                provider_state=unrelated_model,
-                scorer=scorer,
+            _strict_cpu_context(
+                identity_sha256, provider_state=unrelated_model, scorer=scorer
             ),
         )
 

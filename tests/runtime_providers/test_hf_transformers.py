@@ -3,7 +3,9 @@ from __future__ import annotations
 import hashlib
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -30,6 +32,7 @@ from tests.runtime_providers._hf_transformers_helpers import (
     _batch,
     _observation,
     _spec,
+    _strict_cpu_context,
 )
 
 
@@ -95,15 +98,8 @@ def test_hf_provider_reuses_bound_provider_state_and_scorer_without_loading() ->
         scored.append(candidate)
         return observation
 
-    context = RuntimeExecutionContext(
-        strict=True,
-        allow_network=False,
-        container_image_digest=_IMAGE_DIGEST,
-        device_kind="cpu",
-        artifact_identity_sha256=artifact_sha256,
-        provider_state=provider_state,
-        scorer=scorer,
-        close_callback=None,
+    context = _strict_cpu_context(
+        artifact_sha256, provider_state=provider_state, scorer=scorer
     )
 
     session = HFTransformersProvider().open(spec, context)
@@ -137,14 +133,8 @@ def test_hf_receipt_is_unavailable_before_complete_scoring() -> None:
     spec = _spec()
     session = HFTransformersProvider().open(
         spec,
-        RuntimeExecutionContext(
-            strict=True,
-            allow_network=False,
-            container_image_digest=_IMAGE_DIGEST,
-            device_kind="cpu",
-            artifact_identity_sha256=_artifact_sha256(spec),
-            provider_state=object(),
-            scorer=_observation,
+        _strict_cpu_context(
+            _artifact_sha256(spec), provider_state=object(), scorer=_observation
         ),
     )
 
@@ -169,14 +159,8 @@ def test_hf_strict_scorer_receives_exact_provider_settings_object() -> None:
 
     session = HFTransformersProvider().open(
         spec,
-        RuntimeExecutionContext(
-            strict=True,
-            allow_network=False,
-            container_image_digest=_IMAGE_DIGEST,
-            device_kind="cpu",
-            artifact_identity_sha256=_artifact_sha256(spec),
-            provider_state=object(),
-            scorer=settings_observer,
+        _strict_cpu_context(
+            _artifact_sha256(spec), provider_state=object(), scorer=settings_observer
         ),
     )
 
@@ -196,12 +180,8 @@ def test_hf_strict_scorer_rejects_legacy_one_argument_contract() -> None:
 
     session = HFTransformersProvider().open(
         spec,
-        RuntimeExecutionContext(
-            strict=True,
-            allow_network=False,
-            container_image_digest=_IMAGE_DIGEST,
-            device_kind="cpu",
-            artifact_identity_sha256=_artifact_sha256(spec),
+        _strict_cpu_context(
+            _artifact_sha256(spec),
             provider_state=object(),
             scorer=legacy_scorer,  # type: ignore[arg-type]
         ),
@@ -214,12 +194,8 @@ def test_hf_strict_scorer_rejects_legacy_one_argument_contract() -> None:
 def test_hf_session_closes_bound_resources_exactly_once() -> None:
     calls: list[str] = []
     batch = _batch()
-    context = RuntimeExecutionContext(
-        strict=True,
-        allow_network=False,
-        container_image_digest=_IMAGE_DIGEST,
-        device_kind="cpu",
-        artifact_identity_sha256=_artifact_sha256(),
+    context = _strict_cpu_context(
+        _artifact_sha256(),
         provider_state=object(),
         scorer=_observation,
         close_callback=lambda: calls.append("closed"),
@@ -277,29 +253,53 @@ def test_hf_provider_rejects_network_enabled_strict_context() -> None:
         HFTransformersProvider().open(_spec(), context)
 
 
-def test_hf_session_rejects_scorer_pairing_drift() -> None:
+def test_hf_session_rejects_unbound_observations() -> None:
     batch = _batch()
-    mismatched = ScoringObservation(
-        provider_name="hf_transformers",
-        artifact_identity_sha256=_artifact_sha256(),
-        schedule_sha256="9" * 64,
-        records=_observation(batch).records,
-        aggregate_source_sha256="1" * 64,
-    )
-    context = RuntimeExecutionContext(
-        strict=True,
-        allow_network=False,
-        container_image_digest=_IMAGE_DIGEST,
-        device_kind="cpu",
-        artifact_identity_sha256=_artifact_sha256(),
-        provider_state=object(),
-        scorer=lambda _batch, _settings: mismatched,
-        close_callback=None,
+    valid = _observation(batch, artifact_sha256=_artifact_sha256())
+    record = valid.records[0]
+    scorer = Mock()
+    context = _strict_cpu_context(
+        _artifact_sha256(), provider_state=object(), scorer=scorer
     )
     session = HFTransformersProvider().open(_spec(), context)
 
+    scorer.return_value = object()
+    with pytest.raises(TypeError, match="ScoringObservation"):
+        session.score(batch)
+    scorer.return_value = replace(valid, provider_name="llama_cpp")
+    with pytest.raises(ValueError, match="provider"):
+        session.score(batch)
+    scorer.return_value = replace(valid, schedule_sha256="9" * 64)
     with pytest.raises(ValueError, match="schedule"):
         session.score(batch)
+    for mismatch in (
+        replace(record, record_id="other"),
+        replace(record, input_sha256="9" * 64),
+    ):
+        scorer.return_value = replace(valid, records=(mismatch,))
+        with pytest.raises(ValueError, match="pairing"):
+            session.score(batch)
+    session.close()
+
+
+def test_hf_session_stays_closed_when_cleanup_raises() -> None:
+    cleanup = Mock(side_effect=OSError("cleanup failed"))
+    context = RuntimeExecutionContext(
+        strict=False,
+        allow_network=False,
+        container_image_digest=None,
+        device_kind="cpu",
+        provider_state=object(),
+        scorer=_observation,
+        close_callback=cleanup,
+    )
+    session = HFTransformersProvider().open(_spec(), context)
+    with pytest.raises(OSError, match="cleanup failed"):
+        session.close()
+    session.close()
+    cleanup.assert_called_once_with()
+    with pytest.raises(RuntimeError, match="closed"):
+        session.score(_batch())
 
 
 def test_hf_failed_rescore_invalidates_previous_observation_receipt() -> None:
@@ -316,12 +316,8 @@ def test_hf_failed_rescore_invalidates_previous_observation_receipt() -> None:
     observations = iter((valid, invalid))
     session = HFTransformersProvider().open(
         _spec(),
-        RuntimeExecutionContext(
-            strict=True,
-            allow_network=False,
-            container_image_digest=_IMAGE_DIGEST,
-            device_kind="cpu",
-            artifact_identity_sha256=artifact_sha256,
+        _strict_cpu_context(
+            artifact_sha256,
             provider_state=object(),
             scorer=lambda _batch, _settings: next(observations),
         ),
@@ -338,15 +334,10 @@ def test_hf_failed_rescore_invalidates_previous_observation_receipt() -> None:
 def test_hf_session_rejects_scorer_artifact_identity_drift() -> None:
     batch = _batch()
     mismatched = _observation(batch, artifact_sha256="9" * 64)
-    context = RuntimeExecutionContext(
-        strict=True,
-        allow_network=False,
-        container_image_digest=_IMAGE_DIGEST,
-        device_kind="cpu",
-        artifact_identity_sha256=_artifact_sha256(),
+    context = _strict_cpu_context(
+        _artifact_sha256(),
         provider_state=object(),
         scorer=lambda _batch, _settings: mismatched,
-        close_callback=None,
     )
     session = HFTransformersProvider().open(_spec(), context)
 
@@ -355,15 +346,8 @@ def test_hf_session_rejects_scorer_artifact_identity_drift() -> None:
 
 
 def test_hf_provider_rejects_context_artifact_identity_drift() -> None:
-    context = RuntimeExecutionContext(
-        strict=True,
-        allow_network=False,
-        container_image_digest=_IMAGE_DIGEST,
-        device_kind="cpu",
-        artifact_identity_sha256="9" * 64,
-        provider_state=object(),
-        scorer=_observation,
-        close_callback=None,
+    context = _strict_cpu_context(
+        "9" * 64, provider_state=object(), scorer=_observation
     )
 
     with pytest.raises(ValueError, match="context artifact identity"):

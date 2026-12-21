@@ -1,116 +1,73 @@
-# Decision semantics
+# Decision rules and calculations<span id="decision-semantics"></span>
 
 > **Assurance note**
 >
-> **In plain language:** For native exact match and NLL, InvarLock recomputes
-> scores from authenticated paired records, derives the paired interval, and
-> applies the policy to the conservative bound. When the policy qualifies sample size,
-> precision, or exact-match side accuracy, those checks must pass too.
+> **In plain language:** A comparison can miss its policy even if the
+> average looks acceptable. Check which end of the interval matters.
 >
-> **Question:** How does each scoring contract turn its measurements and
-> uncertainty into a replayable policy decision?
+> **Question:** How do the retained measurements produce this verdict?
 >
-> **Decision use:** Use these definitions to review thresholds, reproduce
-> canonical report arithmetic, and interpret a pass or fail at the boundary.
+> **Decision use:** Identify the rule that passed or failed and reproduce
+> the calculation under the original contract.
 >
-> **Evidence:** Pinned local source identity, canonical schedule, provider
-> observations, verifier-derived paired scores, exact policy bytes,
-> independent artifact and schedule anchors, and the metric-specific paired
-> interval recorded in the report.
+> **Evidence:** The approved policy, paired records, scorer facts,
+> report version, interval and results of the required checks.
 
 ## Choose the decision contract
 
-The selected evidence family determines the arithmetic and the meaning of its
-result labels. Native `judge` selection uses the bounded judge contract, even
-though it shares the main commands with native exact match and NLL.
+| Workflow | How to read the result |
+| --- | --- |
+| Native exact match, normalized NLL or deterministic extension | `fail` means at least one requirement failed. Check the interval endpoint and any count, width and accuracy limits. |
+| [Captured comparison](#captured-scores-and-slices) | Check every metric overall and in every declared slice. A failed comparison or subject bound gives `regression`. Missing results, low counts or excessive width alone give `insufficient_evidence`. |
+| [Bounded judge](#bounded-judge-decisions), including native judge | Check trial completeness, unit count and interval width first. Only an entirely adverse interval can establish `regression`. An interval crossing the boundary is inconclusive. |
 
-| Evidence family | Decision basis | Meaning when the result does not pass |
-| --- | --- | --- |
-| Native exact match, NLL or deterministic extension | Authenticated provider records, the metric-specific paired interval and configured qualification checks | `fail` means the policy was not met; it does not by itself establish degradation |
-| Captured deterministic, likelihood or recorded scores | Every declared metric and slice, with conservative comparison bounds and optional subject-mean bounds | `regression` means a bound check failed; missing facts, too few records or excessive width alone yield `insufficient_evidence` |
-| Bounded judge, including native judge | Complete planned trials, declared units, bounded-score intervals and the judge analysis policy | `regression` requires an entirely adverse interval after count and precision checks; a boundary-straddling interval is inconclusive |
+For example, suppose a higher-is-better metric allows a drop of 2 percentage
+points and the paired interval runs from −3 to +1 points. With all other
+requirements met, native exact match fails its lower-bound check. Captured
+exact match reports `regression` under the equivalent score-unit threshold.
+A judge interval that crosses its own boundary yields `insufficient_evidence`.
+These labels describe different rules.
 
-A [combined evidence set](../reference/evidence-sets.md) requires both component
-acceptances and preserves their statistical scopes. It does not create a new
-joint confidence guarantee. The detailed native derivation follows; captured
-and judge rules appear under [Captured comparison and bounded judge decisions](#captured-comparison-and-bounded-judge-decisions).
+An [evidence set](../reference/evidence-sets.md) requires acceptance of both
+the eligible captured comparison and the required judge. Each keeps its own
+statistical scope.
 
-The native exact-match, normalized-NLL and deterministic extension contract
-makes one decision over one authenticated, ordered, finite schedule.
-It reports a point comparison and a verifier-replayed paired interval. Exact
-match uses a paired Newcombe 95% effect-size interval. Normalized NLL and an
-authorized scorer extension use deterministic paired resampling over the
-authenticated schedule.
-
-The notation, preconditions and equations through the deterministic-extension
-section apply to that native contract, including its 10,000-record limit.
-Captured comparison capacity and judge plan limits are separate.
-
-New evaluations under that contract emit `invarlock/comparison-report-v3`.
-Strict verification continues to replay v2 reports without side-accuracy qualification and v1
-reports with their original exact-match interval method, so signed historical
-evidence keeps its original meaning.
+The native derivations below apply to one ordered schedule of at most 10,000
+records. Evaluation and verification use `invarlock/comparison-report-v3`.
+Captured comparisons and judge plans have separate limits.
 
 ## Arithmetic and replay
 
-Native and captured numerical comparisons use Python `float` arithmetic for
-means, intervals and policy comparisons. On the supported conventional Python
-builds this is binary64 arithmetic. The exact operation order, interval method,
-resampling stream, interpolation and whether threshold equality passes are part of replay;
-an algebraically equivalent expression need not round identically.
+Native and captured comparisons use Python `float`, normally binary64.
+Operation order, summation, interpolation and threshold equality matter.
+Use the original report builder to reproduce stored values.
 
-Native NLL and deterministic-extension resampling use their schedule-bound
-SHA-256 index generation. Captured continuous-score comparisons use a separate
-SHAKE-256 stream with rejection sampling. Both use `math.fsum` for relevant
-sums and linear interpolation between ordered bootstrap draws. These methods
-are distinct; substituting one stream, summation algorithm or percentile rule
-would change the numerical contract. Exact match uses the versioned paired
-Newcombe method described below, not either bootstrap.
+| Quantity | Calculation |
+| --- | --- |
+| Native exact-match and extension delta | Sum paired subject-minus-baseline differences with `math.fsum`, divide by the number of pairs, then multiply by `100.0`. |
+| Captured point delta | Subtract the separately computed side means in score units. |
+| Normalized NLL ratio | Divide the subject mean loss per byte by the baseline mean loss per byte. |
+| Bounded judge | Use exact rational aggregation and controlled decimal arithmetic with outward-rounded interval endpoints. |
 
-For native exact-match and scorer-extension point deltas, the implementation
-sums per-pair `subject - baseline` differences with `math.fsum`, divides by the
-record count, then multiplies by `100.0`. Subtracting the separately computed
-side means is algebraically equivalent but can round differently. Use the
-native report builder when reproducing canonical values.
+For example, baseline `[2**54, 0]` and subject `[2**54, 1]` have an exact
+mean change of `0.5`. The captured point delta is `0.0` because the two
+rounded means coincide. The captured continuous delta interval uses
+within-pair differences. Its endpoint still controls the comparison check.
 
-Captured point deltas subtract the separately rounded side means. For large
-common scores, that subtraction can lose a small paired change: baseline
-`[2**54, 0]` and subject `[2**54, 1]` have an exact mean change of `0.5`, while the
-captured point delta is `0.0`. Captured continuous intervals already use paired
-differences; the point delta does not override their policy checks. Moving the
-subtraction inside the sum is not universally exact either, so an arithmetic
-change must preserve the historical replay contract.
+The [score contribution recipe](../reference/evaluation-records.md#explain-an-additive-score-change)
+reconciles a supplied additive total, visible contributions and the remainder.
+Check completeness, weights and units before attributing a residual to rounding.
 
-The optional [contribution recipe](../reference/evaluation-records.md#explain-an-additive-score-change)
-can separately reconcile exact retained-score contributions, the omitted
-remainder and the gap to the original report's total. Its `rounding_residual`
-field is that arithmetic gap; reconciliation alone does not prove rounding was
-its cause. First validate the complete source workflow, metric scope, weights
-and numeric units. The recipe neither replaces canonical values nor grants
-acceptance or verification authority.
-
-A fixed seed or binary64 dtype alone does not promise identical results across
-all Python builds, math libraries or numerical backends. Preserve the package,
-Python and platform identities when investigating a replay discrepancy near a
-threshold. Do not relax comparison tolerances or round a report until it passes.
-The optional NumPy diagnostics have their own numerical method identifiers and
-remain outside these acceptance calculations. Switching from covariance to the
-explicit smaller-Gram method can change a strict reference-edge count through
-rounding. Preserve the method and environment; the reported edge distance is
-not a numerical error bound. See [diagnostic limits](../user-guide/diagnostics.md#bound-the-covariance-allocation).
-
-Bounded judge measurements use a different arithmetic path: exact rational
-aggregation and controlled Decimal calculations with outward-rounded interval
-endpoints. Their wire numbers and method are documented in the
-[judge reference](../reference/judge-measurements.md#statistical-scope).
-This distinction matters when auditing rounding; a float-based reconstruction
-is not a replacement for judge replay.
+Keep the original package, Python and platform identities when investigating
+a discrepancy. Compare the stored numbers before rounding for display.
+Optional [array diagnostics](../user-guide/diagnostics.md#bound-the-covariance-allocation)
+have separate numerical methods and never change the decision.
 
 ## Explore hypothetical exact-match edits
 
 The optional Python helper below asks how many subject outcomes would need to
 flip to change a current native v3 exact-match verdict, with the baseline,
-policy and record count fixed:
+policy and record count fixed.
 
 ```python
 from invarlock.exact_match_sensitivity import exact_match_sensitivity
@@ -131,23 +88,23 @@ improved subject outcome can widen an interval enough to fail a width gate.
 `exact` means all smaller edit distances were ruled out and a witness was
 replayed through the native report builder. `subject_flip_indices` are zero-based
 positions in the supplied input order. `lower_bound` means only distances through
-`checked_through_changes` were completely searched; `minimum_changes` stays
+`checked_through_changes` were completely searched. `minimum_changes` stays
 `null`. If all possible distances were checked without a witness,
 `no_flip_possible` applies to this fixed edit model. A search stopped partway
 through a distance does not claim that distance was ruled out.
 
 The default search examines at most 2,048 candidate tables through eight edits.
 The supported upper bounds are 5,000 tables, 32 edits and 10,000 paired records.
-The input digest binds the supplied outcomes and policy, not their provenance.
+The input digest binds the supplied outcomes and policy. Establish provenance separately.
 Keep this advisory separate from signed evidence and the official decision.
-It does not authenticate outcomes, estimate rerun risk, support historical v1/v2
-arithmetic, or apply to captured multi-slice, continuous or judge comparisons.
+It does not authenticate outcomes, estimate rerun risk or apply to captured
+multi-slice, continuous or judge comparisons.
 
 ## Notation
 
 | Symbol | Meaning |
 | --- | --- |
-| $n$ | Number of scheduled records; $1 \le n \le 10{,}000$ |
+| $n$ | Number of scheduled records, $1 \le n \le 10{,}000$ |
 | $i$ | Schedule position, $i \in \{1, \ldots, n\}$ |
 | $B$, $S$ | Baseline and subject sides |
 | $y_i$ | Scheduled expected output for record $i$ |
@@ -159,58 +116,61 @@ arithmetic, or apply to captured multi-slice, continuous or judge comparisons.
 | $\bar{x}_X$ | Arithmetic mean of side $X$ record scores |
 | $\tau_{\Delta}$ | Policy floor `exact_match.delta_min_pp` |
 | $\tau_A$ | Optional exact-match floor `minimum_side_accuracy` for each side mean |
-| $\tau_{N}$ | Policy ceiling `normalized_nll_per_utf8_byte.ratio_max` |
+| $\tau_{N}$ | Policy ceiling `ratio_max` for `normalized_nll_per_utf8_byte` |
 | $\tau_{S}$ | Policy floor `scorer_extension.delta_min_pp` |
 | $[q_L,q_U]$ | Metric-specific paired interval |
 | $n_{\min}$ | Optional policy minimum `minimum_record_count` |
 | $w_{\max}$ | Optional policy maximum interval width in percentage points or ratio units |
 
-## Shared preconditions
+## Requirements for native comparisons<span id="shared-preconditions"></span>
 
-Replay proceeds only when:
+For native pack v1, verify the signed manifest and independently approved
+policy bytes, signer fingerprint, artifact identities, canonical schedule
+digest and runtime digests. Match the normalized-request digest if supplied.
+It is mandatory when either side uses `llama_cpp`.
 
-1. the normalized request, source identity, and canonical schedule are bounded
-   and digest-authenticated;
-2. record IDs are unique and both observations have exactly the schedule IDs
-   in schedule order;
-3. each observed `input_sha256` matches the corresponding scheduled input;
-4. every selected observation record has `status: ok`;
-5. provider, artifact, observation, schedule, runtime, report, and request
-   bindings are internally consistent;
-6. the schedule and both providers declare the selected task and provider
-   collection metric;
-7. the verifier's independently supplied baseline artifact, subject artifact,
-   canonical schedule and both runtime digests match the bound identities;
-8. the evidence signature authenticates against the independently supplied
-   evidence-signer fingerprint, and any request-digest anchor matches; that
-   request anchor is required when either provider is `llama_cpp`; and
-9. the verifier's policy bytes have the same digest as the policy bound into
-   the signed evidence.
+Check the task, provider collection metric, runtime and report bindings.
+Each provider must report the scheduled IDs in order, matching input digests
+and `status: ok` throughout. A failed [pairing check](pairing-and-replay.md)
+prevents verification. The verifier cannot assign a low score or drop the
+record to continue.
 
-Failure of a precondition is a verification error, not a poor metric score.
-InvarLock does not impute, discard, reorder, or average around an invalid record.
+The native policy can require a minimum record count and a maximum interval
+width. Supply these fields together or omit both.
 
-## Exact-match percentage-point delta
+- `minimum_record_count` is an integer from 1 through 10,000.
+- Exact match and scorer extensions use `maximum_interval_width_pp`,
+  greater than zero and at most 200 percentage points.
+- Normalized NLL uses a positive `maximum_interval_width_ratio` in ratio units.
 
-For each side and scheduled record:
+The interval width is $q_U-q_L$. The count and width tests are inclusive.
+When configured, both must pass. `sample_qualification` records the individual
+checks, their units and their combined result. Only apply controls present in the policy.
+
+## Exact-match change in percentage points<span id="exact-match-percentage-point-delta"></span>
+
+A match requires literal Unicode string equality. Whitespace, capitalization
+and punctuation count. For each side $X$ and record $i$ the score is
 
 $$
 x_{X,i} = \mathbf{1}\!\left[\hat{y}_{X,i}=y_i\right].
 $$
 
-Equality is literal Unicode string equality. It does not trim whitespace,
-case-fold, normalize, parse an answer, or compare token sequences.
-
-The side means and point comparison are:
+The side means describe accuracy, $\bar{x}_X = \sum_i x_{X,i}/n$.
+For the native change, sum the paired differences with `math.fsum` before
+dividing and converting to percentage points.
 
 $$
-\bar{x}_X = \frac{1}{n}\sum_{i=1}^{n}x_{X,i},
-\qquad
 \Delta_{\mathrm{pp}} =
-100\left(\bar{x}_S-\bar{x}_B\right).
+\frac{\sum_i (x_{S,i}-x_{B,i})}{n}\times 100.
 $$
 
-The report records `comparison.value =` $\Delta_{\mathrm{pp}}$. The policy is:
+With $g$ gains and $r$ losses, `comparison.value` equals
+`(g - r) / n * 100.0`.
+
+The following example policy permits a drop of
+2 percentage points. It also requires 400 pairs, a width of at most 10
+points and at least 50% accuracy on **each** side.
 
 ```json
 {
@@ -227,43 +187,32 @@ The report records `comparison.value =` $\Delta_{\mathrm{pp}}$. The policy is:
 }
 ```
 
-The verdict uses the interval lower bound:
+The lower endpoint must meet the floor, $q_L \ge \tau_{\Delta}$.
+Equality passes. `delta_min_pp` is an absolute percentage-point floor.
 
-$$
-\operatorname{pass}_{\mathrm{EM}}
-\iff q_L \ge \tau_{\Delta}
-\land n \ge n_{\min}
-\land (q_U-q_L) \le w_{\max}
-\land \bar{x}_B \ge \tau_A
-\land \bar{x}_S \ge \tau_A.
-$$
+When the policy requires count and precision, also check $n \ge n_{\min}$
+and $q_U-q_L \le w_{\max}$. If it sets `minimum_side_accuracy`, both
+$\bar{x}_B$ and $\bar{x}_S$ must meet $\tau_A$. That optional floor lies
+between 0 and 1 inclusive and can apply independently of count and width.
 
-The boundary is inclusive. `delta_min_pp` is an absolute percentage-point floor,
-not a relative percentage and not a floor applied only to the point estimate.
-The count and width terms apply only when the policy supplies both coupled
-fields; without them, the threshold-only policy remains valid.
-The two side-accuracy terms apply only when `minimum_side_accuracy` is present.
-That optional finite value lies from 0 through 1 and prevents a passing
-relative comparison between two sides whose absolute exact-match accuracy is
-below the policy floor.
+### Gains, losses and the McNemar probability
 
-For every pair, InvarLock also classifies the two binary outcomes:
+The report counts gains, losses, cases both sides matched and cases both
+missed. McNemar's exact two-sided test uses the $r+g$ discordant pairs.
+It describes the imbalance between gains and losses. The policy never
+compares its probability with a threshold.
 
-- baseline pass and subject fail: a regression;
-- baseline fail and subject pass: an improvement;
-- both pass; or
-- both fail.
+The calculation uses an exact fraction, then stores a binary64 value. With
+1,076 losses and no gains the two-sided probability is $2^{-1075}$. It is
+positive even though it rounds to `0.0`. Check the direction in the counts.
+See the [report reference](../reference/reports.md).
 
-If $r$ is the regression count and $g$ is the improvement count, then
-$\Delta_{\mathrm{pp}}=100(g-r)/n$. The report records all four counts, the
-number of discordant pairs $r+g$, and the exact two-sided McNemar probability
-conditional on those discordant pairs. The McNemar result describes evidence
-of asymmetry between regressions and improvements; it does not control the
-acceptance verdict.
+### Paired interval
 
-The exact-match interval is a paired Newcombe hybrid-score 95% interval for
-the subject-minus-baseline effect. Current v3 reports use the
-continuity-corrected method:
+Native exact-match reports use the paired Newcombe hybrid-score
+95% interval with method `newcombe_hybrid_score_paired_v2`. The following
+example lower bound of −1.8 clears a floor of −2 points. The other configured
+checks still apply.
 
 ```json
 {
@@ -275,39 +224,30 @@ continuity-corrected method:
 }
 ```
 
-The policy reads `lower`; the point delta and McNemar probability cannot
-override a lower bound below `delta_min_pp`.
-
-For a signed v1 report, strict replay instead requires
-`newcombe_hybrid_score_paired_v1` and reconstructs the legacy result exactly.
-It does not apply the v2 calculation to old evidence.
-
 ## Normalized NLL per UTF-8 byte
 
-For each side and record, the provider performs teacher-forced scoring of the
-authenticated expected continuation and supplies finite $L_{X,i}$ and positive
-byte count $u_i$. Prompt tokens are excluded from the target loss. The verifier
-requires the byte count to equal the UTF-8 length of the authenticated scheduled
-target, then derives:
+The provider scores the scheduled continuation under teacher forcing.
+It excludes prompt tokens from the target loss. The verifier checks the
+finite log-probability sum $L_{X,i}$ and requires the positive byte count
+$u_i$ to match the target's UTF-8 length.
 
 $$
-x_{X,i} = -\frac{L_{X,i}}{u_i}.
+x_{X,i} = -\frac{L_{X,i}}{u_i},
+\qquad
+\bar{x}_X = \frac{\sum_i x_{X,i}}{n}.
 $$
 
-Every derived value must be finite and nonnegative. The side means use equal
-record weight:
-
-$$
-\bar{x}_X = \frac{1}{n}\sum_{i=1}^{n}x_{X,i}.
-$$
-
-The baseline mean must be positive. The point ratio is:
+Divide the subject mean by the baseline mean.
 
 $$
 R_{\mathrm{NLL}} = \frac{\bar{x}_S}{\bar{x}_B}.
 $$
 
-The policy is:
+Every score must be finite and nonnegative. Each record gets the same
+weight regardless of target length. The baseline mean must be positive
+for the full sample **and every resample**. The ratio must be finite.
+
+This policy sets a ceiling of 1.05 on the upper bound of the loss ratio.
 
 ```json
 {
@@ -323,79 +263,60 @@ The policy is:
 }
 ```
 
-The verdict uses the interval upper bound:
+Require $q_U \le \tau_N$ for the upper endpoint. Apply any configured
+count and width checks too.
 
-$$
-\operatorname{pass}_{\mathrm{NLL}}
-\iff q_U \le \tau_N
-\land n \ge n_{\min}
-\land (q_U-q_L) \le w_{\max}.
-$$
-
-This statistic is a ratio of arithmetic means of per-record normalized scores.
-It is not pooled NLL, a byte-weighted mean, token-weighted mean, or perplexity.
-Each selected record contributes one score regardless of target length.
-It measures expected-continuation likelihood regression under the authenticated
-prompt, target, provider, and runtime; it is not a general model-quality score.
-
-The count and ratio-width terms apply only when their coupled policy fields are
-present. Their pass does not establish that the schedule represents a broader
-population.
+A ratio above 1 means higher mean loss for the subject. This comparison
+measures the likelihood of the specified continuations. Pooling all bytes
+or weighting by token count answers a different question.
 
 ### Worked normalized-NLL example
 
-Suppose two authenticated records yield:
+The two targets contain 10 and 20 bytes. Each cell shows the negative
+log probability divided by the byte count.
 
-| Record | Baseline $x_{B,i}$ | Subject $x_{S,i}$ |
+| Record | Baseline | Subject |
 | --- | ---: | ---: |
-| 1 | $-(-5)/10 = 0.5$ | $-(-5.5)/10 = 0.55$ |
-| 2 | $-(-20)/20 = 1.0$ | $-(-22)/20 = 1.1$ |
+| 1 | 5 / 10 = 0.5 | 5.5 / 10 = 0.55 |
+| 2 | 20 / 20 = 1.0 | 22 / 20 = 1.1 |
 
-Then $\bar{x}_B=0.75$, $\bar{x}_S=0.825$, and the point ratio is $1.1$.
-That point fails a `ratio_max` of `1.05`; even when a point ratio is below the
-ceiling, the canonical verdict still fails if its interval upper bound exceeds
-`1.05`.
+The baseline mean is 0.75 and the subject mean is approximately 0.825.
+Every possible paired resample has a ratio of about 1.1. Its upper bound
+exceeds 1.05, so the ratio check fails. These two records illustrate the
+arithmetic only. The example policy above also requires 400 records.
 
-## Derived perplexity interpretation
+### Derived perplexity ratio<span id="derived-perplexity-interpretation"></span>
 
-For a normalized-NLL comparison, the verifier may also derive a token-weighted
-perplexity ratio when both sides bind one matching authenticated tokenizer
-contract and report the same positive target token count $w_i$ for every pair.
-It derives token-normalized record NLL:
+Native normalized-NLL pairs include `derived_measurements.perplexity_ratio`.
+A value requires matching authenticated tokenizer contracts and equal positive
+target token counts $w_i$ for both sides of each pair.
 
-$$
-x_{X,i} = -\frac{L_{X,i}}{w_i}.
-$$
-
-The token-weighted mean NLL and side perplexity are:
+For each side, sum the log probabilities with `math.fsum` before dividing
+by the total token count. Compute the ratio by exponentiating the difference
+between the two token losses.
 
 $$
-\mu_X^{(w)} =
-\frac{\sum_{i=1}^{n}w_i x_{X,i}}{\sum_{i=1}^{n}w_i},
+\mu_X = -\frac{\sum_i L_{X,i}}{\sum_i w_i},
 \qquad
-P_X = \exp\!\left(\mu_X^{(w)}\right).
+P_X=\exp(\mu_X).
 $$
 
-The derived ratio is:
-
 $$
-R_{\mathrm{PPL}} = \frac{P_S}{P_B}
-= \exp\!\left(\mu_S^{(w)}-\mu_B^{(w)}\right).
+R_{\mathrm{PPL}}=\exp(\mu_S-\mu_B).
 $$
 
-The canonical `derived_measurements.perplexity_ratio` object records the
-authenticated likelihood basis, method, tokenizer digest, total target-token
-count, both side perplexities, and the ratio. If tokenizer contracts differ,
-token counts are unavailable or unequal, or exponentiation is non-finite, the
-object records a deterministic unavailable reason instead.
+Dividing two rounded perplexities can produce a different last digit.
+When available, the object records the method, basis, tokenizer digest,
+total target tokens, both perplexities and the ratio. All three
+values must be finite and positive. If a requirement fails, the object
+records `unavailable` and a reason.
 
-This interpretation is not a selectable metric. It has no policy threshold,
-confidence interval, or verdict authority. Acceptance continues to use the
-normalized-NLL ratio and its schedule-resampling interval.
+Perplexity is explanatory. Only the normalized-NLL ratio has a policy
+threshold and paired interval.
 
-## Normalized-NLL paired resampling
+### Paired resampling for normalized NLL<span id="normalized-nll-paired-resampling"></span>
 
-The report's uncertainty object is fixed:
+The method and replicate count are fixed. The endpoints here are illustrative.
 
 ```json
 {
@@ -408,59 +329,37 @@ The report's uncertainty object is fixed:
 }
 ```
 
-Let $d$ be the 32 bytes represented by the canonical schedule's lowercase
-SHA-256. For replicate $r \in \{0,\ldots,2047\}$ and draw
-$j \in \{0,\ldots,n-1\}$, InvarLock computes:
+Decode the canonical schedule digest into 32 bytes $d$. For each replicate
+$r$ from 0 to 2,047 and draw $j$ from 0 to $n-1$, append $r$ and $j$ to
+$d$ in that order. Encode each index as an unsigned 64-bit big-endian integer.
 
-$$
-h_{r,j} = \operatorname{SHA256}
-\left(d\,\|\,\operatorname{u64be}(r)\,\|\,\operatorname{u64be}(j)\right),
-$$
+Hash those 48 bytes with SHA-256. Read the first eight digest bytes as
+an unsigned big-endian integer $v$. Use $k_{r,j} = v \bmod n$ as the
+record index.
 
-and selects index:
+Draw both scores at $k_{r,j}$ together. Recompute the ratio for each
+replicate and sort all 2,048 values. Linearly interpolate the percentiles
+at 0.025 and 0.975. With a single pair the interval equals the point value.
 
-$$
-k_{r,j} = \operatorname{u64be}\!\left(h_{r,j}[0:8]\right) \bmod n.
-$$
-
-The baseline and subject normalized-NLL scores at $k_{r,j}$ are drawn together.
-InvarLock recomputes the complete ratio for each replicate, sorts the 2,048 values, and
-uses linearly interpolated percentiles at $0.025$ and $0.975$. When $n=1$, the
-interval is the point value.
-
-This construction provides:
-
-- deterministic replay without a platform PRNG;
-- pairing preservation under every draw;
-- a versioned algorithm and fixed replicate count; and
-- a conservative bound that directly controls the policy verdict.
-
-It does not provide random-sample provenance. The SHA-256-derived index stream
-makes replay deterministic; it does not make the original selected schedule a
-probability sample.
+Even identical baseline and subject scores `[0, 1]` can produce a resample
+containing only zeroes. Its denominator is zero. The comparison stops
+without discarding or retrying the draw. A deterministic stream makes the
+calculation replayable. It says nothing about how the original cases were
+sampled.
 
 ## Authorized deterministic scorer extension
 
-A request may select one closed `scorer_extension` binding instead of a
-built-in metric. For every side and record, the provider authenticates exactly
-the scheduled expected output, output text, and output digest. The explicitly
-authorized scorer replays those facts and returns:
+An explicitly authorized scorer receives the authenticated expected and
+observed text for each record. It returns a score $x_{X,i}$ in $[0,1]$,
+where higher is better. The core computes the native point delta.
 
 $$
-0 \le x_{X,i} \le 1,
-$$
-
-where larger values are always better. The scorer does not own aggregation or
-policy arithmetic. The core computes:
-
-$$
-\bar{x}_X = \frac{1}{n}\sum_{i=1}^{n}x_{X,i},
-\qquad
 \Delta_{S,\mathrm{pp}} =
-100\left(\bar{x}_S-\bar{x}_B\right).
+\frac{\sum_i (x_{S,i}-x_{B,i})}{n}\times 100.
 $$
 
-The independent policy pins the exact scorer identity and configuration:
+The following policy illustrates the scorer identity and configuration
+pins. Replace the example digests with approved values.
 
 ```json
 {
@@ -480,145 +379,131 @@ The independent policy pins the exact scorer identity and configuration:
 }
 ```
 
-The scorer runs twice during replay and both canonical results must match. The
-core then applies the fixed 2,048-replicate paired schedule-resampling method
-defined above to the paired unit-interval values. The verdict is:
+The scorer runs twice during replay. Both canonical results must match.
+The core uses the same paired schedule draws as native NLL, computing
+a percentage-point delta on each draw. The lower endpoint must meet
+$q_L \ge \tau_S$. Apply any configured count and width checks as well.
 
-$$
-\operatorname{pass}_{S}
-\iff q_L \ge \tau_S
-\land n \ge n_{\min}
-\land (q_U-q_L) \le w_{\max}.
-$$
+The [scorer contract](../reference/reports.md#authorized-deterministic-scorer-extension)
+includes `invarlock.normalized_match`, `invarlock.numeric_tolerance`,
+`invarlock.json_fields`, `invarlock.json_exact` and `invarlock.token_f1`.
+Independently review and authorize any additional scorer. This contract
+excludes SQL and code execution as scoring tasks, network services, external
+models, externally assigned ratings and LLM judges.
 
-The core already ships `invarlock.normalized_match`,
-`invarlock.numeric_tolerance`, `invarlock.json_fields`, `invarlock.json_exact`
-and `invarlock.token_f1` through this extension contract. A separately supplied
-scorer, such as VQA answer normalization, needs explicit authorization. See the
-[scorer reference](../reference/reports.md#authorized-deterministic-scorer-extension). The scorer-extension v1 contract
-does not admit SQL or code execution, model-based semantic similarity, network
-services, externally assigned ratings, external models, or LLM judges. Those sources do not
-execute through the deterministic extension contract.
+## Captured and judge decisions<span id="captured-comparison-and-bounded-judge-decisions"></span>
 
-The native `judge` scorer uses a separate bounded measurement decision contract. It
-retains and replays the declared judge requests, responses, attempts, parsing,
-independent-unit aggregation, interval, and recipient policy. It also accepts
-captured evaluator answers and retained judge calls. See
-[judge measurements](../reference/judge-measurements.md) for those acceptance
-rules; no live judge calls occur inside deterministic-extension replay.
+### Captured scores and slices
 
-For the native exact-match, NLL and extension metrics above, the sample controls
-are optional but indivisible. Exact
-match and scorer extensions use `maximum_interval_width_pp`, whose value must
-be positive and no greater than 200. Normalized NLL uses positive
-`maximum_interval_width_ratio`. `minimum_record_count` is an integer from 1
-through 10,000. The canonical v3 report records the minimum, maximum, observed
-values, units, individual results, and combined `sample_qualification.passed`.
+The `invarlock/multi-metric-comparison-v1` report evaluates each declared
+metric overall and within each requested slice. Check `scoring_assurance`.
+A `recomputed` score uses retained facts. A `recorded` score comes from the
+named source with approved provenance and a rubric binding. Replay checks
+the aggregation without repeating the original judgment.
 
-## Captured comparison and bounded judge decisions
+- **Binary scores** use paired Newcombe intervals in score units. A change
+  of `0.02` equals 2 percentage points. This rule applies to `exact_match`,
+  `normalized_match`, `numeric_tolerance` and `json_exact`.
+- **Mean changes** for `json_fields`, `token_f1` and `recorded` use
+  `paired_mean_shake256_percentile_v1` on within-pair differences, even
+  when all observed scores happen to be binary.
+- **Normalized NLL** uses `paired_percentile_bootstrap_sha256_v1` for
+  ratios of means. The seed comes from the sorted cases in the scope.
 
-Captured exact-match and normalized-NLL requests use the
-`invarlock/multi-metric-comparison-v1` contract. Its binary metrics use paired
-Newcombe intervals in score units; continuous delta metrics use
-`paired_mean_shake256_percentile_v1`, which differs from the native SHA-256
-resampling method. Captured NLL reuses the native mean-ratio arithmetic and
-`paired_percentile_bootstrap_sha256_v1`, seeded from the sorted scope's retained
-case facts rather than a native provider schedule. Captured policy evaluates
-every metric and slice; its marginal intervals do not provide simultaneous
-family-wide coverage.
+Each slice uses its own cases. Captured delta resampling uses a SHAKE-256
+stream with rejection sampling. Native resampling and captured likelihood
+use the SHA-256 method described above. These streams are part of replay.
 
-Captured `recorded` metrics can apply policy to upstream scores, including judge
-or other externally assigned ratings with explicit approved provenance and rubric binding. Replay
-recomputes aggregation and decision arithmetic, not the upstream judgment.
-Missing facts or insufficient count produce `insufficient_evidence`; a violated
-regression or subject bound produces `regression`; an otherwise acceptable but
-overly wide interval produces `insufficient_evidence`. The captured
-`regression` label is a policy-gate result: its conservative bound can fail even
-when the interval straddles the allowed-degradation boundary. It does not claim
-that the entire interval demonstrates adverse change. Absolute subject bounds
-apply to the observed subject mean, not a confidence bound on that mean.
-A bound violation takes precedence over excessive width; missing measurements
-or an unmet minimum count are checked before either. Across metric/slice rows,
-any `regression` takes precedence over `insufficient_evidence`. All rows must
-pass for the comparison to pass. See the
-[captured policy contract](../reference/evaluation-records.md).
+For a `json_fields` policy selecting `/amount` and `/currency` equally,
+suppose the reference is `{"amount":10,"currency":"USD"}`.
 
-Selecting `judge` instead uses `fixed-benchmark-hoeffding-v1` over bounded,
-declared units under an assumption of independence across those units. Replay
-checks grouping and arithmetic; it cannot establish that independence. Replay
-averages repetitions within cases and cases within
-units before calculating equal-unit means. Repetitions and additional cases in
-one unit do not increase the inference sample size. The Hoeffding bound targets
-the fixed benchmark's average expected score under the declared independence
-assumption; it is not the schedule-composition bootstrap described above.
-Bonferroni adjustment uses the declared family size and error budget, including
-published advisory intervals. Constant observed ratings still have positive
-interval width unless the declared support itself is constant.
+- **1.0** if both values match.
+- **0.5** for `{"amount":10}`. The currency field is missing.
+- **0.5** for `{"amount":10,"currency":"\ud83d"}`. The currency parses
+  but cannot be encoded as a valid UTF-8 string. The amount matches.
+- **0** for `{"amount":10` because the answer is malformed JSON.
 
-Judge preflight also reports an advisory precision forecast from the declared
-scale, error budget, comparison-family size and independent-unit count. It
-assumes complete trials and independent units; it does not predict acceptance
-or change execution readiness. Additional repetitions in the same units do not
-improve this forecast. See [judge preflight](../reference/judge-measurements.md#frozen-answer-requests-and-preflight)
-for guaranteed-width counts and unattainable-width limits.
+An errored record is a missing measurement, even when the payload contains
+text. Validate every selected **reference** field before scoring. If the
+answer omits a field, the scorer can skip the corresponding reference
+comparison. See [policy and identity](../reference/evaluation-records.md#policy-and-identity).
 
-Judge gates distinguish `pass`, `regression` and `insufficient_evidence`.
-Within each judge gate, minimum-unit and maximum-width checks take precedence:
-a failure yields `insufficient_evidence`. Once those checks pass, an interval
-entirely beyond tolerated degradation establishes regression; an interval that
-straddles the decision boundary remains inconclusive. An optional absolute
-subject bound uses the subject interval with the same decision rules, unlike
-the captured subject-mean check above. Incomplete scheduled trials yield
-`insufficient_evidence` without complete-case inference. Across required judge
-gates, regression takes precedence over insufficient evidence.
-`decision_role: required` controls the conjunction of metrics;
-advisory metrics cannot independently authorize recipient acceptance.
-Optional reference-label studies assess the judge's usefulness but are not
-inputs required by runtime replay.
-See [judge statistics](../reference/judge-measurements.md#statistical-scope).
+### Captured decision order
 
-## Verifier-owned replay
+After validation and [pairing](pairing-and-replay.md#captured-records-and-judge-trials),
+apply these rules to each metric and scope in order.
 
-For native pack-v1 evidence, the evidence signer cannot supply an accepted
-aggregate directly. Verification:
+1. A missing measurement or unmet minimum count yields
+   `insufficient_evidence`. Means and interval remain unset.
+2. For higher-is-better scores the lower endpoint must be at least
+   `-maximum_regression`. For lower-is-better scores the upper endpoint
+   must be at most `maximum_regression`, or `ratio_max` for likelihood.
+   Optional absolute bounds apply to the **observed subject mean**.
+   Any violation yields `regression`, even if the interval is too wide.
+3. If those bounds hold but the interval exceeds `maximum_interval_width`,
+   the result is `insufficient_evidence`.
+4. Otherwise the row passes.
 
-- reconstructs the canonical schedule and record order;
-- derives exact-match or normalized-NLL record scores from authenticated facts,
-  or requires an explicitly authorized scorer and replays it twice;
-- derives paired exact-match counts, exact McNemar probability, and the
-  Newcombe interval, or the normalized-NLL or scorer-extension
-  schedule-resampling interval;
-- derives a perplexity interpretation only when tokenizer and token-count facts
-  are comparable;
-- reconstructs canonical paired records;
-- recomputes side means, point comparison, the selected interval, threshold
-  application, optional count/width and exact-match side-accuracy
-  qualification, and verdict; and
-- requires canonical equality with the stored report.
+Any regression takes precedence across rows. If none regresses, the
+comparison passes only when every row passes.
 
-The implementation is in
-[`build_comparison_report`](https://github.com/invarlock/invarlock/blob/main/src/invarlock/evidence_pack_contract.py),
-and independent replay is in
-[`verify_comparison_evidence`](https://github.com/invarlock/invarlock/blob/main/src/invarlock/evidence_pack_verification.py).
+The [joint-slice example](../user-guide/captured-results.md#catch-regressions-with-joint-slices)
+shows why the policy matters. The overall result and each individual
+language and channel pass, yet two language–channel combinations lose
+20 percentage points each. Only requested slices enter the decision.
+Overlapping slices reuse cases. Do not add their counts or claim simultaneous
+coverage from separate intervals. Report suggestions and shared source
+warnings cannot add a gate or change the sampling unit.
 
-## Finite-schedule interpretation
+### Bounded judge decisions
 
-For the native comparisons derived above, a pass means that the policy's
-conservative bound cleared its threshold and
-any configured count, width, and exact-match side-accuracy requirements passed
-for the authenticated records and runtime configuration. It does not establish:
+The `judge` contract uses `fixed-benchmark-hoeffding-v1`. Replay averages
+repetitions within each case, then cases within each declared unit. Each
+unit has equal weight. The interval concerns expected performance on the
+fixed benchmark under the assumption of independent units. Replay checks
+the grouping and arithmetic. The study design must justify independence.
 
-- equality, equivalence, or non-inferiority in a broader population;
-- representativeness of the selected prompts or targets;
-- statistical power for a separately defined hypothesis;
-- safety, robustness, fairness, or general model quality;
-- execution attestation from a runtime-image digest; or
-- immunity to repeated tuning or best-run selection bias.
+The method applies a Bonferroni adjustment using the declared family size
+and error budget, including published advisory intervals. Constant ratings
+can still have positive interval width. The
+[preflight forecast](../reference/judge-measurements.md#frozen-answer-requests-and-preflight)
+assumes complete trials and independent units. More repetitions within
+the same units do not improve that forecast.
 
-Where population inference is necessary, define and precommit a sampling and
-statistical protocol outside InvarLock and retain that evidence separately. Do
-not extend either paired interval beyond the authenticated schedule without
-those assumptions.
+1. Correctly retained incomplete trials yield `insufficient_evidence` with
+   no interval. Missing slots or inconsistent parses fail validation.
+2. For each gate, an unmet minimum unit count or excessive interval width
+   yields `insufficient_evidence` before the threshold check.
+3. With sufficient precision, an interval wholly on the acceptable side
+   passes. One wholly beyond tolerated degradation gives `regression`.
+   An interval spanning both sides yields `insufficient_evidence`.
+   Any absolute subject gate uses the subject **interval**.
+
+Among required gates, regression takes precedence over insufficient evidence.
+Only a required judge pass can support recipient acceptance. Advisory
+metrics remain visible. Optional reference-label studies can assess judge
+quality separately. See [judge statistics](../reference/judge-measurements.md#statistical-scope).
+
+## What the verifier recomputes<span id="verifier-owned-replay"></span>
+
+For native pack v1, the verifier rebuilds the pairs, scores, comparison,
+interval and policy checks from the authenticated facts. It also reconstructs
+the exact-match counts and McNemar value, or the normalized-NLL perplexity
+object where applicable. A mismatch with the canonical report fails replay.
+
+See [`build_comparison_report`](https://github.com/invarlock/invarlock/blob/main/src/invarlock/evidence_pack_contract.py)
+and [`verify_comparison_evidence`](https://github.com/invarlock/invarlock/blob/main/src/invarlock/evidence_pack_verification.py).
+
+## What the tested cases establish<span id="finite-schedule-interpretation"></span>
+
+A pass covers the measured cases and configured checks. It cannot establish
+general model quality, safety, fairness, robustness, statistical power,
+equivalence across a population or proof of execution. Selecting the best
+run after seeing results can bias even a fully replayable comparison.
+
+For population inference, define the sampling frame, independent units
+and statistical protocol in advance. Retain that evidence alongside the
+comparison. See [selection assumptions](pairing-and-replay.md#selection-assumptions).
 
 ## References
 

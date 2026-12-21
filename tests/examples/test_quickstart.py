@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib.util
 import json
 import shutil
 import subprocess
@@ -9,17 +8,15 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
+from tests._support_scripts import load_script
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "examples/quickstart/run.py"
 FIXTURE = ROOT / "examples/acceptance-handoff/golden"
 
 
 def _module() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("quickstart_example", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("quickstart_example", SCRIPT)
 
 
 def test_quickstart_issues_a_fresh_receipt_and_report_outside_checkout(

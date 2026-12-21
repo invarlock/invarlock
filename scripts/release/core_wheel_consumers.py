@@ -41,6 +41,40 @@ DIRECTORIES = (
 )
 
 
+def _check_scalar_interval() -> None:
+    """Replay the same 4,097 nonbinary pairs with and without NumPy."""
+    from invarlock.evaluation_comparison.comparison import _interval
+
+    scores = [0.0, 0.25, 0.5, 1.0] * 1024 + [0.625]
+    interval = _interval(
+        [0.375] * len(scores), scores, lambda: "sha256:" + "35" * 32, binary=False
+    )
+    # Portable replay sums, in eighths, bracket the percentiles at
+    # (1678, 1679) and (2429, 2432) before interpolation.
+    assert interval == {
+        "lower": 0.051201336343666096,
+        "upper": 0.0741846167927752,
+        "method": "paired_mean_shake256_percentile_v1",
+        "mass": 0.95,
+        "replicates": 2048,
+    }, interval
+
+
+def check_optional_install() -> None:
+    import sysconfig
+
+    import numpy
+    import PIL
+
+    import invarlock
+
+    site = Path(sysconfig.get_path("purelib")).resolve()
+    for package in (invarlock, PIL, numpy):
+        assert package.__file__ is not None
+        assert Path(package.__file__).resolve().is_relative_to(site)
+    _check_scalar_interval()
+
+
 def check_core_install(cli: str) -> None:
     """Check the minimal installed package before exercising its consumers."""
     import sysconfig
@@ -80,8 +114,9 @@ def check_core_install(cli: str) -> None:
         assert info["package"] == "invarlock"
         assert info["version"] == invarlock.__version__
         assert info["entry_point"] is None
-        module = import_module(provider.__class__.__module__)
-        assert Path(module.__file__).resolve().is_relative_to(site)
+        provider_module = import_module(provider.__class__.__module__)
+        assert provider_module.__file__ is not None
+        assert Path(provider_module.__file__).resolve().is_relative_to(site)
     for optional in (
         "torch",
         "transformers",
@@ -91,12 +126,25 @@ def check_core_install(cli: str) -> None:
         "openai",
     ):
         assert optional not in sys.modules, f"optional backend imported: {optional}"
+    _check_scalar_interval()
     subprocess.run([cli, "--help"], check=True)
     for module in ("llama_cpp_conformance", "tensorrt_llm_conformance"):
         subprocess.run(
             [sys.executable, "-I", "-m", f"invarlock.runtime_providers.{module}"],
             check=True,
         )
+
+
+def _install_check(mode: str, executable: str) -> list[str]:
+    return [
+        sys.executable,
+        "-I",
+        str(Path(__file__).resolve()),
+        "--mode",
+        mode,
+        "--cli",
+        executable,
+    ]
 
 
 def run_consumers(cli: str) -> None:
@@ -145,15 +193,7 @@ def run_consumers(cli: str) -> None:
         )
         # Reject source imports before any consumer can produce misleading evidence.
         subprocess.run(
-            [
-                sys.executable,
-                "-I",
-                str(Path(__file__).resolve()),
-                "--mode",
-                "check-core",
-                "--cli",
-                executable,
-            ],
+            _install_check("check-core", executable),
             cwd=root,
             env=environment,
             check=True,
@@ -186,31 +226,32 @@ def run_optional_consumers(cli: str) -> None:
                 "Wheel consumers require a temporary directory outside the checkout"
             )
         commands = (
-            (
-                sys.executable,
-                "-c",
-                "from pathlib import Path; from sysconfig import get_path; "
-                "import PIL, numpy, invarlock; "
-                "site = Path(get_path('purelib')).resolve(); "
-                "assert Path(invarlock.__file__).resolve().is_relative_to(site); "
-                "assert Path(PIL.__file__).resolve().is_relative_to(site); "
-                "assert Path(numpy.__file__).resolve().is_relative_to(site)",
-            ),
+            _install_check("check-optional", executable),
             (
                 sys.executable,
                 "-c",
                 "from invarlock.diagnostics import (DiagnosticInputError, "
                 "canonical_observation_bytes, spectral_observation, "
-                "rmt_observation, variance_observation)\n"
+                "rmt_observation, variance_observation, rounding_observation, "
+                "overflow_observation, moe_routing_observation, moe_drop_observation)\n"
                 "matrix = [[1.0, 0.0], [0.0, 1.0]]\n"
                 "observations = [spectral_observation(matrix), "
-                "rmt_observation(matrix), variance_observation([1.0, 3.0])]\n"
+                "rmt_observation(matrix), variance_observation([1.0, 3.0]), "
+                "rounding_observation([0.25], [0.0]), "
+                "overflow_observation([127, 1, -1], bits=8), "
+                "moe_routing_observation([[0]], [[1]], [[-1]], [[0]], num_experts=2), "
+                "moe_drop_observation([[0.5]], [[0]], expert_output_l2=[[2]])]\n"
                 "assert [o['kind'] for o in observations] == "
-                "['spectral', 'rmt', 'variance']\n"
+                "['spectral', 'rmt', 'variance', 'rounding', 'overflow', 'moe_routing', 'moe_drop']\n"
                 "assert all(o['status'] == 'observation' for o in observations)\n"
                 "assert observations[0]['rank'] == 2\n"
                 "assert observations[1]['varying_feature_count'] == 2\n"
                 "assert observations[2]['population_variance'] == 1.0\n"
+                "assert observations[3]['rmse'] == 0.25\n"
+                "assert observations[4]['overflow_additions'] == 2\n"
+                "assert observations[4]['net_wrapped'] == 0\n"
+                "assert observations[6]['weighted_output_l2']['total'] == 1.0\n"
+                "assert observations[5]['newly_unrouted_tokens'] == 1\n"
                 "for observation in observations:\n"
                 "    assert canonical_observation_bytes(observation) == "
                 "canonical_observation_bytes(dict(reversed(list(observation.items()))))\n"
@@ -241,13 +282,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli", required=True)
     parser.add_argument(
-        "--mode", choices=("core", "optional", "check-core"), default="core"
+        "--mode",
+        choices=("core", "optional", "check-core", "check-optional"),
+        default="core",
     )
     args = parser.parse_args()
     for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, exit_on_signal)
     if args.mode == "check-core":
         check_core_install(args.cli)
+    elif args.mode == "check-optional":
+        check_optional_install()
     elif args.mode == "optional":
         run_optional_consumers(args.cli)
     else:

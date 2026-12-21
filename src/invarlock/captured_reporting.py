@@ -2,7 +2,8 @@
 
 This module is deliberately a presentation boundary.  It authenticates the
 small captured pack envelope and displays the recorded comparison; it does not
-discover receipts, replay runs, or recompute scores.
+discover receipts, replay runs, or alter recorded scores. Descriptive case
+counts and formatting checks are separate from policy evaluation.
 """
 
 from __future__ import annotations
@@ -37,6 +38,20 @@ class CapturedReportError(ValueError):
     def __init__(self, message: str, *, exit_code: int = 2) -> None:
         super().__init__(message)
         self.exit_code = exit_code
+
+
+def declares_unsigned(path: Path) -> bool:
+    """Untrusted routing hint for a failed CLI invocation, never a verification input."""
+    try:
+        manifest = parse_json_bytes(
+            read_file(path / "manifest.json", DETECTOR_LIMIT), label="evidence manifest"
+        )
+    except (OSError, StrictJsonError, CapturedContractError):
+        return False
+    return (
+        isinstance(manifest, dict)
+        and manifest.get("authentication") == "unsigned_local"
+    )
 
 
 def is_captured_manifest(path: Path) -> bool:

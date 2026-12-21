@@ -6,22 +6,24 @@ import hashlib
 import os
 import secrets
 from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from invarlock.captured_contracts import (
+    PAYLOADS,
     CapturedContractError,
     CapturedSnapshot,
+    _checksum_ledger,
     check_sizes,
-    checksums,
     load_payloads,
     manifest_signature,
     read_file,
     secure_directory,
+    sha,
     validate_contract,
 )
 from invarlock.captured_normalization import captured_comparison_id
@@ -32,35 +34,19 @@ from invarlock.filesystem import (
     AtomicDirectoryPublicationError,
     publish_directory_no_replace,
 )
+from invarlock.filesystem.paths import entry_identity
 
 
-@contextmanager
-def _opened_directory(parent: int, name: str) -> Iterator[int]:
-    """Own one descriptor for the complete surrounding publication scope."""
-    descriptor = os.open(
-        name,
-        os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
-        dir_fd=parent,
-    )
-    try:
-        yield descriptor
-    finally:
-        try:
-            os.close(descriptor)
-        except OSError:
-            # Never retry an uncertain close; the descriptor may be reused.
-            pass
+def _close_descriptor(descriptor: int) -> None:
+    # Never retry an uncertain close. The descriptor may already be reused.
+    with suppress(OSError):
+        os.close(descriptor)
 
 
-@contextmanager
-def _opened_directories(parent: int) -> Iterator[dict[str, int]]:
-    """Retain the fixed captured-evidence directories through publication."""
-    with (
-        _opened_directory(parent, "inputs") as inputs,
-        _opened_directory(parent, "records") as records,
-        _opened_directory(parent, "reports") as reports,
-    ):
-        yield {"inputs": inputs, "records": records, "reports": reports}
+def _own(opened: ExitStack, descriptor: int) -> int:
+    """Close each staging descriptor once, after publication or rollback."""
+    opened.callback(_close_descriptor, descriptor)
+    return descriptor
 
 
 class CapturedEvidenceError(ValueError):
@@ -80,14 +66,6 @@ def _private_key(path: Path) -> ed25519.Ed25519PrivateKey:
     return key
 
 
-def _checksums(files: dict[str, bytes]) -> bytes:
-    return checksums(files)
-
-
-def _digest_bytes(payload: bytes) -> str:
-    return f"sha256:{hashlib.sha256(payload).hexdigest()}"
-
-
 def _remove_empty_bound_directory(parent: int, name: str, descriptor: int) -> None:
     """Check retained identity before best-effort removal of an empty entry."""
     named = os.stat(name, dir_fd=parent, follow_symlinks=False)
@@ -96,36 +74,71 @@ def _remove_empty_bound_directory(parent: int, name: str, descriptor: int) -> No
         os.rmdir(name, dir_fd=parent)
 
 
-def _cleanup_staging(
-    parent: int,
-    name: str,
-    stage: int,
+def _file_parent(stage: int, directories: dict[str, int], path: Path) -> int:
+    return stage if path.parent == Path(".") else directories[str(path.parent)]
+
+
+class _Stage(NamedTuple):
+    parent: int
+    name: str
+    descriptor: int
+
+    def bound(self) -> bool:
+        """A moved stage may already be published after a failed rename check."""
+        named = os.stat(self.name, dir_fd=self.parent, follow_symlinks=False)
+        retained = os.fstat(self.descriptor)
+        return (named.st_dev, named.st_ino) == (retained.st_dev, retained.st_ino)
+
+    @contextmanager
+    def child(self, name: str) -> Iterator[int]:
+        """Own one new child through the write and any rollback."""
+        os.mkdir(name, mode=0o700, dir_fd=self.descriptor)
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+        try:
+            child = os.open(name, flags, dir_fd=self.descriptor)
+        except OSError:
+            # Reacquire an empty directory only to clean up a failed first open.
+            with suppress(OSError):
+                retry = os.open(name, flags, dir_fd=self.descriptor)
+                try:
+                    self.remove_child(name, retry)
+                finally:
+                    os.close(retry)
+            raise
+        try:
+            yield child
+        except BaseException:
+            self.remove_child(name, child)
+            raise
+        finally:
+            with suppress(OSError):
+                os.close(child)
+
+    def remove_child(self, name: str, child: int) -> None:
+        with suppress(OSError):
+            if self.bound():
+                _remove_empty_bound_directory(self.descriptor, name, child)
+
+
+def _discard_payloads(
+    stage: _Stage,
     directories: dict[str, int],
-    files: dict[str, bytes],
+    created: dict[str, int],
 ) -> None:
     """Best-effort bounded cleanup through descriptors owned by this attempt.
 
     Never recursively traverse a staged pathname: it may now name another tree.
     Same-user mutation within the retained directories remains a trust boundary.
     """
-    # A moved stage may already be published when a post-rename check fails.
-    # Leave such trees intact; cleanup only uses the retained descriptors below.
-    named = os.stat(name, dir_fd=parent, follow_symlinks=False)
-    opened = os.fstat(stage)
-    if (named.st_dev, named.st_ino) != (opened.st_dev, opened.st_ino):
+    if not stage.bound():
         return
-    for filename in files:
+    for filename, payload_fd in created.items():
         path = Path(filename)
-        descriptor = (
-            stage if path.parent == Path(".") else directories[str(path.parent)]
-        )
+        descriptor = _file_parent(stage.descriptor, directories, path)
         with suppress(OSError):
-            os.unlink(path.name, dir_fd=descriptor)
-    for directory, descriptor in directories.items():
-        with suppress(OSError):
-            _remove_empty_bound_directory(stage, directory, descriptor)
-    with suppress(OSError):
-        _remove_empty_bound_directory(parent, name, stage)
+            current = os.stat(path.name, dir_fd=descriptor, follow_symlinks=False)
+            if entry_identity(current) == entry_identity(os.fstat(payload_fd)):
+                os.unlink(path.name, dir_fd=descriptor)
 
 
 def publish_captured_evidence(
@@ -148,155 +161,153 @@ def publish_captured_evidence(
             "captured evaluation requires a signing key unless unsigned mode is explicit"
         )
 
-    baseline_bytes = canonical_json_bytes(baseline)
-    subject_bytes = canonical_json_bytes(subject)
-    policy_bytes = canonical_json_bytes(policy)
-    comparison_bytes = canonical_json_bytes(comparison)
+    payloads = {
+        "baseline": canonical_json_bytes(baseline),
+        "subject": canonical_json_bytes(subject),
+        "policy": canonical_json_bytes(policy),
+        "report": canonical_json_bytes(comparison),
+    }
+    digests = {role: sha(raw) for role, raw in payloads.items()}
     request = normalized_request or {
         "format": "invarlock/evaluation-request-v2-normalized",
         "execution": {"mode": "captured"},
-        "comparison": {"policy_digest": hashlib.sha256(policy_bytes).hexdigest()},
+        "comparison": {"policy_digest": digests["policy"].removeprefix("sha256:")},
     }
-    request_bytes = canonical_json_bytes(request)
-    if request_digest != _digest_bytes(request_bytes):
+    payloads["request"] = canonical_json_bytes(request)
+    digests["request"] = sha(payloads["request"])
+    if request_digest != digests["request"]:
         raise CapturedEvidenceError("request digest does not match normalized request")
+    files = {name: payloads[role] for role, name in PAYLOADS.items()}
+    checksums = _checksum_ledger(
+        {name: digests[role] for role, name in PAYLOADS.items()}
+    )
     manifest: dict[str, Any] = {
         "format": "invarlock/evidence-pack-v2",
         "kind": "captured",
         "authentication": "unsigned_local" if unsigned else "signed",
         "comparison_id": captured_comparison_id(
             request_digest=request_digest,
-            baseline_run_digest=_digest_bytes(baseline_bytes),
-            subject_run_digest=_digest_bytes(subject_bytes),
-            policy_digest=_digest_bytes(policy_bytes),
+            baseline_run_digest=digests["baseline"],
+            subject_run_digest=digests["subject"],
+            policy_digest=digests["policy"],
         ),
         "request_digest": request_digest,
         "signing_key_fingerprint": None,
         "files": {
-            "request": {"path": "request.json", "digest": _digest_bytes(request_bytes)},
-            "policy": {
-                "path": "inputs/policy.json",
-                "digest": _digest_bytes(policy_bytes),
-            },
-            "baseline": {
-                "path": "records/baseline.json",
-                "digest": _digest_bytes(baseline_bytes),
-            },
-            "subject": {
-                "path": "records/subject.json",
-                "digest": _digest_bytes(subject_bytes),
-            },
-            "report": {
-                "path": "reports/evaluation.report.json",
-                "digest": _digest_bytes(comparison_bytes),
-            },
+            role: {"path": name, "digest": digests[role]}
+            for role, name in PAYLOADS.items()
         },
         "checksums": "checksums.sha256",
+        "checksums_sha256_digest": hashlib.sha256(checksums).hexdigest(),
     }
-    files = {
-        "request.json": request_bytes,
-        "inputs/policy.json": policy_bytes,
-        "records/baseline.json": baseline_bytes,
-        "records/subject.json": subject_bytes,
-        "reports/evaluation.report.json": comparison_bytes,
-    }
-    checksums = _checksums(files)
-    manifest["checksums_sha256_digest"] = hashlib.sha256(checksums).hexdigest()
-    manifest_bytes = canonical_json_bytes(manifest)
-    signature: bytes | None = None
+    key = None
     if not unsigned:
         assert signing_key_path is not None
         key = _private_key(signing_key_path)
         manifest["signing_key_fingerprint"] = public_key_fingerprint(key.public_key())
         manifest["signature"] = "manifest.signature.json"
-        manifest_bytes = canonical_json_bytes(manifest)
-        signature = canonical_json_bytes(manifest_signature(manifest_bytes, key))
+    manifest_bytes = canonical_json_bytes(manifest)
     files["checksums.sha256"] = checksums
     files["manifest.json"] = manifest_bytes
-    if signature is not None:
-        files["manifest.signature.json"] = signature
+    if key is not None:
+        files["manifest.signature.json"] = canonical_json_bytes(
+            manifest_signature(manifest_bytes, key)
+        )
 
     destination = Path(destination).absolute()
-    staging: Path | None = None
-    cleanup: int | None = None
-    retained_stage: int | None = None
-    directories: dict[str, int] = {}
-    cleanup_attempted = False
-    published = False
+    return _stage_and_publish(destination, files, manifest)
+
+
+def _write_staged_files(
+    stage: int,
+    directories: dict[str, int],
+    files: dict[str, bytes],
+    created: dict[str, int],
+    resources: ExitStack,
+) -> None:
+    """Write through retained descriptors and check directory bindings before rename."""
+    for name, payload in files.items():
+        path = Path(name)
+        output_parent = _file_parent(stage, directories, path)
+        descriptor = os.open(
+            path.name,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+            0o600,
+            dir_fd=output_parent,
+        )
+        created[name] = _own(resources, descriptor)
+        with os.fdopen(descriptor, "wb", closefd=False) as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fchmod(handle.fileno(), 0o444)
+            os.fsync(handle.fileno())
+        os.fsync(output_parent)
+    for directory, descriptor in directories.items():
+        named = os.stat(directory, dir_fd=stage, follow_symlinks=False)
+        if entry_identity(named) != entry_identity(os.fstat(descriptor)):
+            raise CapturedEvidenceError("captured staging directory identity changed")
+
+
+def _populate_and_publish(
+    stage: _Stage, destination: Path, files: dict[str, bytes], opened: ExitStack
+) -> None:
+    created: dict[str, int] = {}
+    with (
+        stage.child("inputs") as inputs,
+        stage.child("records") as records,
+        stage.child("reports") as reports,
+    ):
+        directories = {"inputs": inputs, "records": records, "reports": reports}
+        try:
+            _write_staged_files(stage.descriptor, directories, files, created, opened)
+            publish_directory_no_replace(
+                destination.parent / stage.name,
+                destination,
+                expected_source_fd=stage.descriptor,
+                expected_source_parent_fd=stage.parent,
+            )
+        except BaseException:
+            with suppress(OSError):
+                _discard_payloads(stage, directories, created)
+            raise
+
+
+def _publish_files(
+    destination: Path, files: dict[str, bytes], opened: ExitStack
+) -> None:
+    """Verify both original names before renaming through retained descriptors."""
+    name = ".captured-evidence-" + secrets.token_hex(16)
+    stage: _Stage | None = None
+    try:
+        with secure_directory(destination.parent, create=True) as parent:
+            retained_parent = _own(opened, os.dup(parent))
+            os.mkdir(name, mode=0o700, dir_fd=parent)
+            with secure_directory(destination.parent / name) as directory:
+                try:
+                    stage = _Stage(
+                        retained_parent, name, _own(opened, os.dup(directory))
+                    )
+                except OSError:
+                    with suppress(OSError):
+                        _remove_empty_bound_directory(parent, name, directory)
+                    raise
+        _populate_and_publish(stage, destination, files, opened)
+    except BaseException:
+        if stage is not None:
+            with suppress(OSError):
+                _remove_empty_bound_directory(stage.parent, name, stage.descriptor)
+        raise
+
+
+def _stage_and_publish(
+    destination: Path, files: dict[str, bytes], manifest: dict[str, Any]
+) -> Path:
     try:
         check_sizes(files)
         validate_contract(manifest)
         load_payloads(CapturedSnapshot(files))
-        with secure_directory(destination.parent, create=True) as parent:
-            stage_name = ".captured-evidence-" + secrets.token_hex(16)
-            cleanup = os.dup(parent)
-            os.mkdir(stage_name, mode=0o700, dir_fd=parent)
-            staging = destination.parent / stage_name
-            with secure_directory(staging) as stage:
-                # The secure context verifies the original name on exit, before
-                # publication renames it. Keep its opened inode through rename.
-                retained_stage = os.dup(stage)
-                for directory in ("inputs", "records", "reports"):
-                    os.mkdir(directory, mode=0o700, dir_fd=stage)
-        assert retained_stage is not None
-        with _opened_directories(retained_stage) as directories:
-            try:
-                for name, payload in files.items():
-                    path = Path(name)
-                    output_parent = (
-                        retained_stage
-                        if path.parent == Path(".")
-                        else directories[str(path.parent)]
-                    )
-                    descriptor = os.open(
-                        path.name,
-                        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                        0o600,
-                        dir_fd=output_parent,
-                    )
-                    try:
-                        handle = os.fdopen(descriptor, "wb")
-                    except BaseException:
-                        os.close(descriptor)
-                        raise
-                    with handle:
-                        handle.write(payload)
-                        handle.flush()
-                        os.fchmod(handle.fileno(), 0o444)
-                        os.fsync(handle.fileno())
-                    os.fsync(output_parent)
-                for directory, descriptor in directories.items():
-                    named = os.stat(
-                        directory, dir_fd=retained_stage, follow_symlinks=False
-                    )
-                    opened = os.fstat(descriptor)
-                    if (named.st_dev, named.st_ino, named.st_mode) != (
-                        opened.st_dev,
-                        opened.st_ino,
-                        opened.st_mode,
-                    ):
-                        raise CapturedEvidenceError(
-                            "captured staging directory identity changed"
-                        )
-                publish_directory_no_replace(
-                    staging,
-                    destination,
-                    expected_source_fd=retained_stage,
-                    expected_source_parent_fd=cleanup,
-                )
-                published = True
-            finally:
-                cleanup_attempted = True
-                if not published and cleanup is not None:
-                    assert staging is not None
-                    with suppress(OSError):
-                        _cleanup_staging(
-                            cleanup,
-                            staging.name,
-                            retained_stage,
-                            directories,
-                            files,
-                        )
+        with ExitStack() as opened:
+            _publish_files(destination, files, opened)
     except AtomicDirectoryExistsError as exc:
         raise CapturedEvidenceError(
             f"captured evidence destination already exists: {destination}"
@@ -311,23 +322,6 @@ def publish_captured_evidence(
         raise CapturedEvidenceError(
             f"could not publish captured evidence: {exc}"
         ) from exc
-    finally:
-        if (
-            not published
-            and not cleanup_attempted
-            and cleanup is not None
-            and retained_stage is not None
-        ):
-            assert staging is not None
-            with suppress(OSError):
-                with _opened_directories(retained_stage) as directories:
-                    _cleanup_staging(
-                        cleanup, staging.name, retained_stage, directories, files
-                    )
-        for retained_descriptor in (retained_stage, cleanup):
-            if retained_descriptor is not None:
-                with suppress(OSError):
-                    os.close(retained_descriptor)
     return destination
 
 

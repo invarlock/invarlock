@@ -22,15 +22,25 @@ from huggingface_hub import snapshot_download
 
 try:
     from examples.integrations.bounded_command import run_bounded_command
-except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibility
+    from examples.integrations.integration_workspace import create_workspace
+    from examples.integrations.trust_material import (
+        add_ephemeral_trust_option,
+        add_external_trust_options,
+        create_trust_material,
+        validate_trust_options,
+    )
+except ModuleNotFoundError as exc:
     if exc.name != "examples":
         raise
+    # The launcher runs this file with the integration helpers beside it.
     from bounded_command import run_bounded_command  # type: ignore[no-redef]
-from examples.integrations.trust_material import (
-    create_trust_material,
-    load_external_key,
-    validate_new_trust_root,
-)
+    from integration_workspace import create_workspace
+    from trust_material import (  # type: ignore[no-redef]
+        add_ephemeral_trust_option,
+        add_external_trust_options,
+        create_trust_material,
+        validate_trust_options,
+    )
 from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
 from invarlock.core.runtime_provider import (
     HFSnapshotArtifactIdentity,
@@ -287,68 +297,22 @@ def prepare_workspace(
 ) -> tuple[VisionExamplePaths, dict[str, str]]:
     """Author the complete tutorial closure, optionally materializing models."""
 
-    external_trust = any(
-        value is not None
-        for value in (evidence_signing_key, verifier_signing_key, trust_root)
-    )
-    if external_trust and not all(
-        value is not None
-        for value in (evidence_signing_key, verifier_signing_key, trust_root)
-    ):
-        raise ValueError(
-            "evidence key, verifier key, and trust root must be supplied together"
-        )
-    if external_trust and ephemeral_trust_root:
-        raise ValueError("external trust material cannot use ephemeral mode")
-    if not external_trust and not ephemeral_trust_root:
-        raise ValueError(
-            "caller-owned evidence/verifier keys and trust root are required"
-        )
-    root = Path(os.path.abspath(root.expanduser()))
-    if root.exists() or root.is_symlink():
-        raise FileExistsError(
-            f"workspace already exists: {root}; choose a new disposable path"
-        )
-    root.parent.mkdir(parents=True, exist_ok=True)
-    root.mkdir()
-    paths = _paths(
+    workspace = create_workspace(
         root,
-        evidence_key=(
-            Path(os.path.abspath(evidence_signing_key.expanduser()))
-            if external_trust
-            else None
-        ),
-        trust_root=(
-            Path(os.path.abspath(trust_root.expanduser())) if external_trust else None
-        ),
+        evidence_signing_key=evidence_signing_key,
+        verifier_signing_key=verifier_signing_key,
+        trust_root=trust_root,
+        ephemeral_trust_root=ephemeral_trust_root,
     )
+    paths = _paths(workspace.root, **workspace.initial_trust_paths())
     try:
         paths.content.mkdir(parents=True)
-        evidence_key_bytes: bytes | None = None
-        verifier_key_bytes: bytes | None = None
-        if external_trust:
-            assert evidence_signing_key is not None
-            assert verifier_signing_key is not None
-            assert trust_root is not None
-            trust_root = validate_new_trust_root(trust_root, transaction_root=root)
-            evidence_key_path, evidence_key_bytes, evidence_signer = load_external_key(
-                evidence_signing_key,
-                transaction_root=root,
-                label="evidence signing key",
-            )
-            _verifier_key_path, verifier_key_bytes, verifier_signer = load_external_key(
-                verifier_signing_key,
-                transaction_root=root,
-                label="verifier signing key",
-            )
-            if evidence_signer == verifier_signer:
-                raise ValueError("evidence and verifier signing keys must be distinct")
+        caller = workspace.authenticate_caller()
+        if caller is not None:
             paths = _paths(
-                root,
-                evidence_key=evidence_key_path,
-                trust_root=Path(os.path.abspath(trust_root.expanduser()))
-                if trust_root is not None
-                else None,
+                workspace.root,
+                evidence_key=caller.evidence_key,
+                trust_root=caller.trust_root,
             )
         else:
             paths.evidence_key.parent.mkdir(parents=True)
@@ -399,7 +363,7 @@ def prepare_workspace(
         }
         policy_bytes = canonical_json_bytes(policy)
         paths.policy.write_bytes(policy_bytes)
-        if not external_trust:
+        if caller is None:
             paths.trusted_inputs.parent.joinpath("policy/acceptance.json").write_bytes(
                 policy_bytes
             )
@@ -463,7 +427,10 @@ def prepare_workspace(
             )
             for role, profile in MODEL_PROFILES.items()
         }
-        if not external_trust:
+        if caller is not None:
+            evidence_signer = caller.evidence_signer
+            verifier_signer = caller.verifier_signer
+        else:
             evidence_signer = _write_private_key(paths.evidence_key)
             verifier_signer = _write_private_key(paths.verifier_key)
         image_digest = normalize_digest(
@@ -476,16 +443,16 @@ def prepare_workspace(
             "subject_runtime_digest": image_digest,
             "evidence_signer_fingerprint": evidence_signer,
         }
-        if external_trust:
-            assert trust_root is not None
-            assert verifier_key_bytes is not None
+        if caller is not None:
+            assert caller.trust_root is not None
+            assert caller.verifier_key_bytes is not None
             material = create_trust_material(
-                transaction_root=root,
+                transaction_root=workspace.root,
                 evidence_key=paths.evidence_key,
-                verifier_key_bytes=verifier_key_bytes,
+                verifier_key_bytes=caller.verifier_key_bytes,
                 evidence_fingerprint=evidence_signer,
                 verifier_fingerprint=verifier_signer,
-                trust_root=trust_root,
+                trust_root=caller.trust_root,
                 policy_bytes=policy_bytes,
                 verifier_identity="invarlock-example/hf-vision-text-verifier",
                 anchors=anchors,
@@ -517,7 +484,7 @@ def prepare_workspace(
             )
         return paths, anchors
     except Exception:
-        shutil.rmtree(root)
+        shutil.rmtree(workspace.root)
         raise
 
 
@@ -618,41 +585,17 @@ def _parser() -> argparse.ArgumentParser:
         "--container-engine", choices=("docker", "podman"), default="docker"
     )
     parser.add_argument("--prepare-only", action="store_true")
-    parser.add_argument("--evidence-signing-key", type=Path)
-    parser.add_argument("--verifier-signing-key", type=Path)
-    parser.add_argument("--trust-root", type=Path)
-    parser.add_argument(
-        "--ephemeral-trust-root",
-        action="store_true",
-        help="Use disposable generated keys; never use this mode for acceptance.",
-    )
+    add_external_trust_options(parser)
+    add_ephemeral_trust_option(parser)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     arguments = _parser().parse_args(argv)
-    trust_values = (
-        arguments.evidence_signing_key,
-        arguments.verifier_signing_key,
-        arguments.trust_root,
-    )
-    provided_trust = any(value is not None for value in trust_values)
-    external_trust = all(value is not None for value in trust_values)
-    if provided_trust and not external_trust:
-        raise SystemExit(
-            "--evidence-signing-key, --verifier-signing-key, and --trust-root "
-            "must be supplied together"
-        )
-    if not external_trust and not arguments.ephemeral_trust_root:
-        raise SystemExit(
-            "caller-owned --evidence-signing-key, --verifier-signing-key, and "
-            "--trust-root are required; use --ephemeral-trust-root only for a "
-            "disposable non-acceptance demo"
-        )
-    if external_trust and arguments.ephemeral_trust_root:
-        raise SystemExit(
-            "--ephemeral-trust-root cannot be combined with caller-owned trust"
-        )
+    try:
+        validate_trust_options(arguments)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
     if not arguments.prepare_only and not arguments.runtime_image:
         raise SystemExit("full execution requires --runtime-image")
     try:

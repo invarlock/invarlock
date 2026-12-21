@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -199,9 +200,7 @@ def test_source_derivation_rejects_inconsistent_retained_records(alter):
         ref.derive(campaign, None)
 
 
-@pytest.fixture
-def bundle(tmp_path, monkeypatch):
-    campaign = campaign_fixture()
+def _install_campaign(monkeypatch):
     notice_data = dict.fromkeys(ref.NOTICE_FILES, b"Retained source notice\n")
     notice_data.update(
         {
@@ -217,17 +216,32 @@ def bundle(tmp_path, monkeypatch):
         }
         for name, source in ref.NOTICE_FILES.items()
     }
-    monkeypatch.setattr(ref, "capture_campaign", lambda root: copy.deepcopy(campaign))
+    monkeypatch.setattr(ref, "capture_campaign", lambda root: campaign_fixture())
     monkeypatch.setattr(
         ref, "notices", lambda root: (copy.deepcopy(notice_data), copy.deepcopy(pins))
     )
-    output = tmp_path / "bundle"
+
+
+@pytest.fixture(scope="module")
+def bundle_template(tmp_path_factory):
+    root = tmp_path_factory.mktemp("reference-template")
+    output = root / "bundle"
     templates = ref.obj(
         Path(__file__).parents[2]
         / "examples/judge-measurements/k2-judge-templates.json"
     )
-    result = ref.build(tmp_path, output, templates)
+    with pytest.MonkeyPatch.context() as patch:
+        _install_campaign(patch)
+        result = ref.build(root, output, templates)
     return output, result
+
+
+@pytest.fixture
+def bundle(tmp_path, monkeypatch, bundle_template):
+    # Each test can rewrite pins, remove files or replace its own campaign.
+    _install_campaign(monkeypatch)
+    source, result = bundle_template
+    return shutil.copytree(source, tmp_path / "bundle"), copy.deepcopy(result)
 
 
 def test_self_contained_validation_never_needs_campaign(bundle, monkeypatch):
@@ -757,10 +771,8 @@ def test_archive_transport_is_deterministic_and_self_contained(
     path, result = bundle
     a, b = tmp_path / "a.zip", tmp_path / "b.zip"
     packed = ref.pack_bundle(path, a)
-    ref.pack_bundle(path, b)
-    assert a.read_bytes() == b.read_bytes()
     assert packed["archive_sha256"] == ref.sha(a.read_bytes())
-    assert not packed["independently_pinned"]
+    assert packed["ok"] and not packed["independently_pinned"]
     assert ref.validate_reference(a, expected_sha256=result["manifest_sha256"])["ok"]
     monkeypatch.setattr(
         "sys.argv",
@@ -770,11 +782,12 @@ def test_archive_transport_is_deterministic_and_self_contained(
             "--bundle",
             str(path),
             "--output",
-            str(tmp_path / "c.zip"),
+            str(b),
         ],
     )
     ref.main()
-    assert json.loads(capsys.readouterr().out)["ok"]
+    assert json.loads(capsys.readouterr().out) == packed
+    assert a.read_bytes() == b.read_bytes()
     with pytest.raises(FileExistsError):
         ref.pack_bundle(path, a)
 
@@ -861,6 +874,11 @@ def test_retained_public_reference_archive_replays_offline():
     assert verified["counts"]["grounded_qa"]["final"]["cases"] == 422
     assert verified["counts"]["extraction"]["final"]["cases"] == 1288
     with zipfile.ZipFile(archive) as source:
+        manifest = json.loads(source.read("reference.json"))
+        assert manifest["format"] == ref.FORMAT
+        for workflow in ref.WORKFLOWS:
+            for stage in ("rubric_development", "final_validation"):
+                assert ref.review_path(stage, workflow) in manifest["files"]
         status = json.loads(source.read("study_status.json"))
         assert (
             status["final_plan_status"]
@@ -872,88 +890,36 @@ def test_retained_public_reference_archive_replays_offline():
             assert source.read("attribution/" + name) == (package / name).read_bytes()
 
 
-@pytest.fixture(scope="module")
-def legacy_reference():
-    import zipfile
-
-    package = (
-        Path(__file__).parents[2] / "examples/judge-measurements/references/k2-32b"
-    )
-    archive = package / "reference.zip"
-    pin = ref.obj(package / "archive.json")["reference_manifest_sha256"]
-    with zipfile.ZipFile(archive) as packed:
-        files = {name: packed.read(name) for name in packed.namelist()}
-    return archive, pin, files
-
-
-def test_upgrade_preserves_every_study_byte_and_original_archive(
-    legacy_reference, tmp_path, monkeypatch, capsys
+@pytest.mark.parametrize("symlink", [True, False])
+def test_rebind_checks_existing_destination_before_reading_the_study(
+    tmp_path, symlink, monkeypatch
 ):
-    archive, pin, original = legacy_reference
-    archive_digest = ref.sha(archive.read_bytes())
-    upgraded = tmp_path / "current"
-    monkeypatch.setattr(
-        "sys.argv",
-        [
-            "reference",
-            "upgrade",
-            "--bundle",
-            str(archive),
-            "--output",
-            str(upgraded),
-            "--expected-sha256",
-            pin,
-        ],
-    )
-    ref.main()
-    result = json.loads(capsys.readouterr().out)
-    assert result["ok"] and result["new_model_calls"] == 0
-    current = ref.authenticated_bundle_files(upgraded, result["manifest_sha256"])
-    assert ref.reference_format(current) == ref.FORMAT
-    expected_names = set()
-    for name, data in original.items():
-        if name.startswith("human_review/"):
-            name = name.replace("human_review/", "reference_review/", 1)
-        expected_names.add(name)
-        if name in {"reference.json", "README.md"}:
-            continue
-        if name.endswith("/selection.json"):
-            selected = json.loads(data)
-            selected["reference_review"] = selected.pop("human_review")
-            data = ref.canonical_payload(selected)
-        assert current[name] == data, name
-    assert set(current) == expected_names
-    assert current["README.md"] == ref.README.encode()
-    assert "human" not in ref.README.lower()
-    assert all("human" not in name for name in current)
-    assert "human" not in ref.canonical_payload(result).decode()
-    assert ref.sha(archive.read_bytes()) == archive_digest
-    # Directory upgrades use the same pinned snapshot path and are idempotent.
-    again = tmp_path / "again"
-    repeated = ref.upgrade_bundle(upgraded, again, result["manifest_sha256"])
-    assert repeated["manifest_sha256"] == result["manifest_sha256"]
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("existing destinations must stop before reading the study")
+
+    existing = tmp_path / "existing"
+    if symlink:
+        existing.symlink_to(tmp_path / "missing")
+    else:
+        existing.mkdir()
+    monkeypatch.setattr(ref, "authenticated_bundle_files", unexpected)
     with pytest.raises(ValueError, match="must be new"):
-        ref.upgrade_bundle(upgraded, again, result["manifest_sha256"])
+        ref.rebind_bundle(tmp_path, existing, {}, "a" * 64)
 
 
-@pytest.mark.parametrize("pin", [None, "", "a" * 63, "A" * 64, "z" * 64, "0" * 64])
-def test_upgrade_requires_an_independent_manifest_pin(legacy_reference, tmp_path, pin):
-    archive, _, _ = legacy_reference
+@pytest.mark.parametrize("pin", [None, "", "a" * 63, "A" * 64, "z" * 64])
+def test_rebind_requires_an_independent_manifest_pin(tmp_path, pin):
     output = tmp_path / "rejected"
     with pytest.raises(ValueError, match="pin|SHA-256"):
-        ref.upgrade_bundle(archive, output, pin)
+        ref.rebind_bundle(tmp_path, output, {}, pin)
     assert not output.exists()
 
 
-@pytest.mark.parametrize("alter", ["readme", "format", "mixed_selection", "mixed_path"])
+@pytest.mark.parametrize("alter", ["readme", "mixed_selection", "mixed_path"])
 def test_current_format_rejects_rehashed_semantic_substitutions(bundle, alter):
     path, _ = bundle
     if alter == "readme":
         repin(path, "README.md", b"A different explanation\n")
-    elif alter == "format":
-        manifest = ref.obj(path / "reference.json")
-        manifest["format"] = ref.LEGACY_FORMAT
-        (path / "reference.json").write_bytes(ref.canonical_payload(manifest))
     elif alter == "mixed_selection":
         selection = ref.obj(path / "grounded_qa/selection.json")
         selection["human_review"] = selection["reference_review"]
@@ -967,38 +933,23 @@ def test_current_format_rejects_rehashed_semantic_substitutions(bundle, alter):
         ref.validate_bundle(path)
 
 
-def test_legacy_explanation_remains_strictly_authenticated(legacy_reference, tmp_path):
-    _, _, files = legacy_reference
-    bundle = tmp_path / "legacy"
-    for name, data in files.items():
-        path = bundle / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-    repin(bundle, "README.md", ref.README.encode())
-    with pytest.raises(ValueError, match="explanation"):
-        ref.validate_bundle(bundle)
-
-
-def test_upgrade_without_judge_templates_preserves_the_frozen_inputs(bundle, tmp_path):
-    path, _ = bundle
-    no_plans = tmp_path / "inputs"
-    original = ref.build(tmp_path, no_plans)
-    output = tmp_path / "upgraded-inputs"
-    upgraded = ref.upgrade_bundle(no_plans, output, original["manifest_sha256"])
-    assert upgraded["manifest_sha256"] == original["manifest_sha256"]
-    assert not (output / "judge_templates.json").exists()
-    assert (output / "grounded_qa/raw.json").read_bytes() == (
-        path / "grounded_qa/raw.json"
-    ).read_bytes()
-
-
 @pytest.mark.parametrize(
-    "version", [None, 2, [], "invarlock/k2-judge-answer-reference-v3"]
+    "version",
+    [
+        None,
+        2,
+        [],
+        "invarlock/k2-judge-answer-reference-v1",
+        "invarlock/k2-judge-answer-reference-v3",
+    ],
 )
-def test_reference_format_rejects_unknown_versions(version):
-    files = {"reference.json": ref.canonical_payload({"format": version})}
-    with pytest.raises(ValueError, match="unsupported reference format"):
-        ref.reference_format(files)
+def test_reference_rejects_unsupported_formats(bundle, version):
+    path, _ = bundle
+    manifest = ref.obj(path / "reference.json")
+    manifest["format"] = version
+    (path / "reference.json").write_bytes(ref.canonical_payload(manifest))
+    with pytest.raises(ValueError, match="unsupported reference manifest"):
+        ref.validate_bundle(path)
 
 
 @pytest.mark.parametrize("ids", [None, [], ["same", "same"], [123], [""]])

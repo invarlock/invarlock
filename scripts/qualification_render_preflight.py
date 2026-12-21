@@ -177,6 +177,30 @@ def _decode(
     return value
 
 
+def _check_output_bound(
+    record_id: str, expected_ids: Sequence[int], max_output_tokens: int
+) -> None:
+    if not expected_ids or len(expected_ids) > max_output_tokens:
+        raise QualificationRenderPreflightError(
+            f"record {record_id!r} expected output exceeds the token bound"
+        )
+
+
+def _check_exact_output(
+    tokenizer: object, record_id: str, expected_ids: Sequence[int], expected: str
+) -> None:
+    decoded_expected = _decode(
+        tokenizer,
+        expected_ids,
+        skip_special_tokens=True,
+        label=f"record {record_id!r} expected output",
+    )
+    if decoded_expected != expected:
+        raise QualificationRenderPreflightError(
+            f"record {record_id!r} exact output does not round-trip"
+        )
+
+
 def _text_record(record: EvaluationRecord, *, profile: str) -> tuple[str, str, str]:
     parts = record.input_parts
     if len(parts) != 1 or parts[0].kind != "text" or parts[0].role != "prompt":
@@ -289,10 +313,7 @@ def preflight_hf_text(
             add_special_tokens=False,
             label=f"record {record_id!r} expected output",
         )
-        if not expected_ids or len(expected_ids) > max_output_tokens:
-            raise QualificationRenderPreflightError(
-                f"record {record_id!r} expected output exceeds the token bound"
-            )
+        _check_output_bound(record_id, expected_ids, max_output_tokens)
         if metric == "normalized_nll_per_utf8_byte":
             decoded_prompt = _decode(
                 tokenizer,
@@ -312,16 +333,7 @@ def preflight_hf_text(
                     "continuation"
                 )
         else:
-            decoded_expected = _decode(
-                tokenizer,
-                expected_ids,
-                skip_special_tokens=True,
-                label=f"record {record_id!r} expected output",
-            )
-            if decoded_expected != expected:
-                raise QualificationRenderPreflightError(
-                    f"record {record_id!r} exact output does not round-trip"
-                )
+            _check_exact_output(tokenizer, record_id, expected_ids, expected)
         results.append(
             {
                 "record_id": record_id,
@@ -427,22 +439,8 @@ def preflight_tensorrt(
             raise QualificationRenderPreflightError(
                 f"record {record_id!r} prompt exceeds the TensorRT context"
             )
-        if not expected_ids or len(expected_ids) > max_output_tokens:
-            raise QualificationRenderPreflightError(
-                f"record {record_id!r} expected output exceeds the token bound"
-            )
-        if (
-            _decode(
-                tokenizer,
-                expected_ids,
-                skip_special_tokens=True,
-                label=f"record {record_id!r} expected output",
-            )
-            != expected
-        ):
-            raise QualificationRenderPreflightError(
-                f"record {record_id!r} exact output does not round-trip"
-            )
+        _check_output_bound(record_id, expected_ids, max_output_tokens)
+        _check_exact_output(tokenizer, record_id, expected_ids, expected)
         results.append(
             {
                 "record_id": record_id,
@@ -463,6 +461,80 @@ def preflight_tensorrt(
             "engine_max_seq_len": maximum_sequence,
         },
         record_results=results,
+    )
+
+
+def _render_multimodal_prompt(
+    record: EvaluationRecord, apply_template: Callable[..., object]
+) -> tuple[str, str]:
+    parts = record.input_parts
+    prompts = [part for part in parts if part.kind == "text" and part.role == "prompt"]
+    images = [part for part in parts if part.kind == "content" and part.role == "image"]
+    if len(parts) != 2 or len(prompts) != 1 or len(images) != 1:
+        raise QualificationRenderPreflightError(
+            "multimodal record requires exactly one prompt and one image"
+        )
+    prompt = prompts[0].text
+    expected = record.expected_output
+    if not isinstance(prompt, str) or not isinstance(expected, str) or not expected:
+        raise QualificationRenderPreflightError(
+            "multimodal record requires prompt text and expected output"
+        )
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "image"},
+                {"type": "text", "text": prompt},
+            ],
+        }
+    ]
+    try:
+        rendered = apply_template(
+            messages,
+            tokenize=False,
+            add_generation_prompt=True,
+            enable_thinking=False,
+        )
+    except Exception as exc:
+        raise QualificationRenderPreflightError(
+            f"record {record.record_id!r} chat rendering failed"
+        ) from exc
+    if not isinstance(rendered, str) or not rendered:
+        raise QualificationRenderPreflightError(
+            f"record {record.record_id!r} chat rendering returned no text"
+        )
+    return rendered, expected
+
+
+def _encode_multimodal_prompt(
+    record: EvaluationRecord,
+    rendered: str,
+    processor: Callable[..., object],
+    image_resolver: Callable[[EvaluationRecord], object],
+) -> list[int]:
+    image = image_resolver(record)
+    try:
+        encoded = processor(
+            text=rendered,
+            images=image,
+            return_tensors="pt",
+            truncation=False,
+        )
+    except Exception as exc:
+        raise QualificationRenderPreflightError(
+            f"record {record.record_id!r} processor encoding failed"
+        ) from exc
+    finally:
+        close = getattr(image, "close", None)
+        if callable(close):
+            close()
+    if not isinstance(encoded, Mapping) or "input_ids" not in encoded:
+        raise QualificationRenderPreflightError(
+            f"record {record.record_id!r} processor returned no input_ids"
+        )
+    return _single_token_ids(
+        encoded["input_ids"], label=f"record {record.record_id!r} multimodal input"
     )
 
 
@@ -506,69 +578,9 @@ def preflight_multimodal(
     tokenizer = getattr(processor, "tokenizer", None)
     results: list[dict[str, object]] = []
     for record in schedule.records:
-        parts = record.input_parts
-        prompts = [
-            part for part in parts if part.kind == "text" and part.role == "prompt"
-        ]
-        images = [
-            part for part in parts if part.kind == "content" and part.role == "image"
-        ]
-        if len(parts) != 2 or len(prompts) != 1 or len(images) != 1:
-            raise QualificationRenderPreflightError(
-                "multimodal record requires exactly one prompt and one image"
-            )
-        prompt = prompts[0].text
-        expected = record.expected_output
-        if not isinstance(prompt, str) or not isinstance(expected, str) or not expected:
-            raise QualificationRenderPreflightError(
-                "multimodal record requires prompt text and expected output"
-            )
-        messages = [
-            {
-                "role": "user",
-                "content": [
-                    {"type": "image"},
-                    {"type": "text", "text": prompt},
-                ],
-            }
-        ]
-        try:
-            rendered = apply_template(
-                messages,
-                tokenize=False,
-                add_generation_prompt=True,
-                enable_thinking=False,
-            )
-        except Exception as exc:
-            raise QualificationRenderPreflightError(
-                f"record {record.record_id!r} chat rendering failed"
-            ) from exc
-        if not isinstance(rendered, str) or not rendered:
-            raise QualificationRenderPreflightError(
-                f"record {record.record_id!r} chat rendering returned no text"
-            )
-        image = image_resolver(record)
-        try:
-            encoded = processor(
-                text=rendered,
-                images=image,
-                return_tensors="pt",
-                truncation=False,
-            )
-        except Exception as exc:
-            raise QualificationRenderPreflightError(
-                f"record {record.record_id!r} processor encoding failed"
-            ) from exc
-        finally:
-            close = getattr(image, "close", None)
-            if callable(close):
-                close()
-        if not isinstance(encoded, Mapping) or "input_ids" not in encoded:
-            raise QualificationRenderPreflightError(
-                f"record {record.record_id!r} processor returned no input_ids"
-            )
-        prompt_ids = _single_token_ids(
-            encoded["input_ids"], label=f"record {record.record_id!r} multimodal input"
+        rendered, expected = _render_multimodal_prompt(record, apply_template)
+        prompt_ids = _encode_multimodal_prompt(
+            record, rendered, processor, image_resolver
         )
         if not prompt_ids or len(prompt_ids) > context_length:
             raise QualificationRenderPreflightError(
@@ -580,22 +592,8 @@ def preflight_multimodal(
             add_special_tokens=False,
             label=f"record {record.record_id!r} expected output",
         )
-        if not expected_ids or len(expected_ids) > max_output_tokens:
-            raise QualificationRenderPreflightError(
-                f"record {record.record_id!r} expected output exceeds the token bound"
-            )
-        if (
-            _decode(
-                tokenizer,
-                expected_ids,
-                skip_special_tokens=True,
-                label=f"record {record.record_id!r} expected output",
-            )
-            != expected
-        ):
-            raise QualificationRenderPreflightError(
-                f"record {record.record_id!r} exact output does not round-trip"
-            )
+        _check_output_bound(record.record_id, expected_ids, max_output_tokens)
+        _check_exact_output(tokenizer, record.record_id, expected_ids, expected)
         results.append(
             {
                 "record_id": record.record_id,

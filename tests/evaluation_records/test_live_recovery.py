@@ -7,9 +7,9 @@ import sys
 
 import pytest
 
-from tests.evaluation_records.test_live_campaign_helpers import exchange as exchange
-from tests.evaluation_records.test_live_campaign_helpers import modules as modules
-from tests.evaluation_records.test_live_campaign_helpers import planned
+from tests.evaluation_records._support_campaign import exchange as exchange
+from tests.evaluation_records._support_campaign import modules as modules
+from tests.evaluation_records._support_campaign import planned
 
 
 def partial(modules, tmp_path):
@@ -343,7 +343,7 @@ def test_capture_recovery_orchestration_retains_old_sdk_failures_and_calls_only_
 def recipient_fixture(tmp_path):
     import shutil
 
-    from tests.evaluation_records.test_live_recipient import LIVE, fixture
+    from tests.evaluation_records._support_recipient import LIVE, fixture
 
     protocol, args = fixture(tmp_path)
     args.extend(["envelope", tmp_path / "recipient"])

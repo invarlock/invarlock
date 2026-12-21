@@ -122,7 +122,12 @@ Input is capped at 1 MiB per operation. Stdout is capped at six times the
 configured answer byte cap plus 4 KiB for JSON escaping and response fields;
 stderr is capped at 64 KiB. Every operation shares the fixed capture deadline and
 per-call timeout. Cancellation terminates the process group, including ordinary
-child processes. Trusted executables must not detach children. Neither this
+child processes. If cleanup reports a permission error, check for remaining
+processes before starting another capture. The helper clears this error only
+after confirming the group has exited. Keep the original transport code for
+resuming an existing run because its identity includes a digest of the helper.
+
+Trusted executables must not detach children. Neither this
 transport nor local cancellation can stop already dispatched remote billing.
 Retained completed answers are never regenerated; an expired process transport
 requires offline inspection rather than invoking its tokenizer after deadline.
@@ -232,16 +237,19 @@ Set input and output rates to conservative upper bounds across both deployments,
 any billed reasoning tokens or provider minimums. These are caller-supplied
 prices, not a pricing lookup.
 
-The concurrency limit controls simultaneous adapter calls. Each call has a
-local timeout and shares a fixed campaign deadline; resuming cannot extend that
-deadline or change membership, models, adapter source, prices or limits. The
+The concurrency limit bounds scheduled calls. Each call has a local timeout
+and shares a fixed campaign deadline. Resuming cannot extend that deadline
+or change membership, models, adapter source, prices or limits. The
 provider must enforce its token cap. Local cancellation cannot guarantee that a
 remote server stops computing or billing, and reported usage is checked only
 after a response. Do not describe this helper as a provider-side spending limit.
 
-A durable attempt is written before dispatch. A completed answer, including a
-poor or empty answer, is retained once. An interrupted or invalid response leaves
-an unresolved attempt, which blocks automatic resume before any further calls.
+A durable attempt is written before dispatch. The example retains each timely
+answer once, including poor or empty answers. If a call fails, queued calls stop.
+An in-flight call that completes within its limits can still be retained. A late,
+interrupted or invalid response leaves an unresolved attempt, which blocks
+automatic resume before any further calls. Neither run is published until all
+scheduled answers are accounted for.
 Inspect the provider logs and retain the incident; this example has no command
 to delete an attempt, select a better answer, or retry an ambiguous call. A new
 capture is a new study and requires an explicit decision about its validity and

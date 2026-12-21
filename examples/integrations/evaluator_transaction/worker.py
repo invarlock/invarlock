@@ -2,16 +2,15 @@
 
 The production OCI executor owns InvarLock's paired runtime workers. This
 module owns only the extra result-transfer protocol required by the maintained
-external-evaluator demonstrations. It reuses the production worker process
-deadline/log handling, but is deliberately not installed as an InvarLock API.
+external-evaluator demonstrations. It reuses the core mount checks, container
+ID file handling and bounded worker process. The detached worker and result
+transfer protocol are specific to these examples.
 """
 
 from __future__ import annotations
 
 import io
-import os
 import re
-import shutil
 import stat
 import subprocess
 import tarfile
@@ -20,7 +19,6 @@ import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType
-from typing import Literal
 
 try:
     from examples.integrations.bounded_command import run_bounded_command
@@ -31,6 +29,9 @@ except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibili
 from invarlock.evaluation_oci import (
     OciEvaluationError,
     OciWorkerLimits,
+    _artifact_mount_source,
+    _assert_worker_readable,
+    _read_worker_container_id,
     run_side_worker,
 )
 
@@ -48,80 +49,6 @@ _EVALUATOR_DEFAULT_OUTPUT_BYTES = 64 * 1024 * 1024
 _EVALUATOR_MAX_OUTPUT_BYTES = 1024 * 1024 * 1024
 _EVALUATOR_STATUS_RESERVE_BYTES = 64 * 1024
 _EVALUATOR_STATUS_PATH = "/outputs/.invarlock-evaluator-status"
-
-
-def _artifact_mount_source(path: Path, *, label: str) -> Path:
-    try:
-        entry = path.lstat()
-    except OSError as exc:
-        raise OciEvaluationError(f"{label} is unavailable") from exc
-    if stat.S_ISLNK(entry.st_mode) or not (
-        stat.S_ISREG(entry.st_mode) or stat.S_ISDIR(entry.st_mode)
-    ):
-        raise OciEvaluationError(
-            f"{label} must be a regular file or directory, not a symlink"
-        )
-    resolved = path.resolve(strict=True)
-    if "," in str(resolved) or any(ord(character) < 32 for character in str(resolved)):
-        raise OciEvaluationError(f"{label} path cannot be represented as an OCI mount")
-    return resolved
-
-
-def _worker_grants_read(
-    entry: os.stat_result, *, uid: int, gid: int, directory: bool
-) -> bool:
-    if entry.st_uid == uid:
-        read, search = stat.S_IRUSR, stat.S_IXUSR
-    elif entry.st_gid == gid:
-        read, search = stat.S_IRGRP, stat.S_IXGRP
-    else:
-        read, search = stat.S_IROTH, stat.S_IXOTH
-    if not entry.st_mode & read:
-        return False
-    return not directory or bool(entry.st_mode & search)
-
-
-def _assert_worker_readable(source: Path, *, user: str, label: str) -> None:
-    """Reject mount sources the non-root worker user cannot read."""
-
-    uid, _, gid = user.partition(":")
-    worker_uid, worker_gid = int(uid), int(gid)
-    unreadable: list[str] = []
-
-    def visit(path: Path, *, directory: bool) -> None:
-        try:
-            entry = path.lstat()
-        except OSError:
-            unreadable.append(str(path.relative_to(source) if path != source else "."))
-            return
-        if stat.S_ISLNK(entry.st_mode):
-            unreadable.append(str(path.relative_to(source) if path != source else "."))
-            return
-        if not _worker_grants_read(
-            entry, uid=worker_uid, gid=worker_gid, directory=directory
-        ):
-            unreadable.append(str(path.relative_to(source) if path != source else "."))
-
-    if source.is_dir():
-        visit(source, directory=True)
-        for root, directories, files in os.walk(source):
-            for name in directories:
-                visit(Path(root) / name, directory=True)
-            for name in files:
-                visit(Path(root) / name, directory=False)
-    else:
-        visit(source, directory=False)
-
-    if unreadable:
-        shown = ", ".join(sorted(unreadable)[:3])
-        remainder = len(unreadable) - min(len(unreadable), 3)
-        if remainder:
-            shown = f"{shown} and {remainder} more"
-        raise OciEvaluationError(
-            f"{label} is not readable by the runtime worker user {user}: {shown}; "
-            "grant world-readable permissions (for example "
-            f"chmod -R a+rX {source}) or select a runtime user able to read it"
-        )
 
 
 def _worker_readable_artifact_mount_source(
@@ -334,6 +261,26 @@ def compose_evaluator_worker_command(
     return command
 
 
+def _open_output_archive(payload: bytes | Path, max_bytes: int) -> io.BufferedIOBase:
+    """Apply the transport limit before handing either input form to tarfile."""
+    limit = max_bytes + _EVALUATOR_STATUS_RESERVE_BYTES
+    if isinstance(payload, bytes):
+        if len(payload) > limit:
+            raise OciEvaluationError("evaluator worker output exceeds its size limit")
+        return io.BytesIO(payload)
+    try:
+        facts = payload.lstat()
+        if payload.is_symlink() or not stat.S_ISREG(facts.st_mode):
+            raise OciEvaluationError("evaluator worker output archive is unsafe")
+        if facts.st_size > limit:
+            raise OciEvaluationError("evaluator worker output exceeds its size limit")
+        return payload.open("rb")
+    except OSError as exc:
+        raise OciEvaluationError(
+            "evaluator worker output archive is unavailable"
+        ) from exc
+
+
 def _extract_output_archive(
     payload: bytes | Path,
     *,
@@ -343,24 +290,7 @@ def _extract_output_archive(
 ) -> Path:
     """Extract one worker-owned tar stream without accepting links or devices."""
 
-    if isinstance(payload, bytes):
-        if len(payload) > max_bytes + _EVALUATOR_STATUS_RESERVE_BYTES:
-            raise OciEvaluationError("evaluator worker output exceeds its size limit")
-        payload_stream: io.BufferedIOBase = io.BytesIO(payload)
-    else:
-        try:
-            facts = payload.lstat()
-            if payload.is_symlink() or not stat.S_ISREG(facts.st_mode):
-                raise OciEvaluationError("evaluator worker output archive is unsafe")
-            if facts.st_size > max_bytes + _EVALUATOR_STATUS_RESERVE_BYTES:
-                raise OciEvaluationError(
-                    "evaluator worker output exceeds its size limit"
-                )
-            payload_stream = payload.open("rb")
-        except OSError as exc:
-            raise OciEvaluationError(
-                "evaluator worker output archive is unavailable"
-            ) from exc
+    payload_stream = _open_output_archive(payload, max_bytes)
     staged_output = staging_root / output_name
     total_output_bytes = 0
     try:
@@ -425,16 +355,6 @@ def _worker_cidfile(command: Sequence[str]) -> Path | None:
     return Path(command[indexes[0] + 1])
 
 
-def _read_worker_container_id(cidfile: Path | None) -> str | None:
-    if cidfile is None or not cidfile.is_file() or cidfile.is_symlink():
-        return None
-    try:
-        value = cidfile.read_text(encoding="ascii").strip()
-    except (OSError, UnicodeError):
-        return None
-    return value if _CONTAINER_ID_RE.fullmatch(value) is not None else None
-
-
 def _worker_container_handle(
     command: Sequence[str],
     cidfile: Path | None,
@@ -454,25 +374,6 @@ def _worker_container_handle(
         return None
     value = detached_output.strip()
     return value if _CONTAINER_ID_RE.fullmatch(value) is not None else None
-
-
-def _container_control(
-    engine_path: str,
-    action: Literal["stop", "kill"],
-    container_handle: str,
-) -> None:
-    command = [engine_path, action]
-    if action == "stop":
-        command.extend(["--time", str(_CONTAINER_STOP_SECONDS)])
-    command.append(container_handle)
-    try:
-        _run_bounded_command(
-            command,
-            timeout_seconds=_CONTAINER_CONTROL_TIMEOUT_SECONDS,
-            stdout_limit=_MAX_WORKER_DIAGNOSTIC_BYTES,
-        )
-    except OciEvaluationError:
-        return
 
 
 def _remove_worker_container(engine_path: str, container_handle: str) -> None:
@@ -512,14 +413,17 @@ def run_evaluator_worker(
     """Run an evaluator worker and safely transfer its bounded tmpfs result."""
 
     output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(
-        prefix="invarlock-evaluator-control-"
-    ) as raw_control:
+    with (
+        tempfile.TemporaryDirectory(
+            prefix="invarlock-evaluator-control-"
+        ) as raw_control,
+        tempfile.TemporaryDirectory(
+            prefix=".invarlock-evaluator-transfer-", dir=output.parent
+        ) as raw_staging,
+    ):
         control_root = Path(raw_control)
         control_root.chmod(0o700)
-        staging_root = Path(
-            tempfile.mkdtemp(prefix=".invarlock-evaluator-transfer-", dir=output.parent)
-        )
+        staging_root = Path(raw_staging)
         command = compose_evaluator_worker_command(
             engine=engine,
             image=image,
@@ -649,14 +553,7 @@ def run_evaluator_worker(
                     completed.stdout if completed is not None else None,
                 )
             if container_handle is not None:
-                try:
-                    _remove_worker_container(command[0], container_handle)
-                finally:
-                    if cidfile is not None:
-                        cidfile.unlink(missing_ok=True)
-            elif cidfile is not None:
-                cidfile.unlink(missing_ok=True)
-            shutil.rmtree(staging_root, ignore_errors=True)
+                _remove_worker_container(command[0], container_handle)
 
 
 __all__ = [

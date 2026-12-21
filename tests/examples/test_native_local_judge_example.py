@@ -1,6 +1,5 @@
 """Local-judge setup authenticates synthetic fixture files without inference."""
 
-import importlib.util
 import json
 import shutil
 import sys
@@ -13,14 +12,13 @@ from invarlock.engine import checkpoint_tree_sha256
 from invarlock.judge_measurements.contracts import validate_measurement_plan
 from invarlock.judge_measurements.workflow import load_judge_request
 from invarlock.runtime_providers.gguf_identity import read_gguf_artifact_identity
-from tests.runtime_providers.test_gguf_identity import _fixture
+from tests._support_scripts import load_script
+from tests.runtime_providers._support_gguf import _fixture
 
 ROOT = Path(__file__).resolve().parents[2]
-SPEC = importlib.util.spec_from_file_location(
+EXAMPLE = load_script(
     "native_local_judge_example", ROOT / "examples/native-local-judge/prepare.py"
 )
-EXAMPLE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(EXAMPLE)
 
 
 def model_fixture(workspace, provider):

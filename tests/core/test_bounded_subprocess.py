@@ -80,6 +80,7 @@ def _communicate(
     payload: bytes = b"request",
     timeout_seconds: int = 2,
     stdout_limit: int = 1024,
+    stdout_destination: BytesIO | None = None,
     terminate: Callable[[subprocess.Popen[bytes]], None] = _terminate,
     terminate_after: bool = False,
 ) -> tuple[int, bytes, bytes]:
@@ -89,6 +90,7 @@ def _communicate(
         timeout_seconds=timeout_seconds,
         stdout_limit=stdout_limit,
         stderr_limit=1024,
+        stdout_destination=stdout_destination,
         error_type=BoundedProcessError,
         timeout_label="test process",
         output_label="test process",
@@ -129,6 +131,40 @@ def test_communicate_bounded_rejects_output_over_limit() -> None:
         _communicate(process, stdout_limit=8)
 
     assert process.poll() is not None
+
+
+@pytest.mark.parametrize("limit", [3, 65536])
+def test_streamed_stdout_never_exceeds_limit(limit: int) -> None:
+    destination = BytesIO()
+    process = _process("import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())")
+
+    with pytest.raises(BoundedProcessError, match="test process stdout limit exceeded"):
+        _communicate(
+            process,
+            payload=b"x" * (limit + 1),
+            stdout_limit=limit,
+            stdout_destination=destination,
+        )
+
+    assert len(destination.getvalue()) <= limit
+    assert process.poll() is not None
+    assert all(
+        pipe is not None and pipe.closed
+        for pipe in (process.stdin, process.stdout, process.stderr)
+    )
+
+
+def test_streamed_stdout_at_limit_preserves_stderr_and_exit_status() -> None:
+    destination = BytesIO()
+    process = _process(
+        "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read()); "
+        "sys.stderr.buffer.write(b'x' * 1024); sys.exit(7)"
+    )
+
+    result = _communicate(process, stdout_limit=7, stdout_destination=destination)
+
+    assert result == (7, b"", b"x" * 1024)
+    assert destination.getvalue() == b"request"
 
 
 def test_communicate_bounded_rejects_stderr_over_limit() -> None:

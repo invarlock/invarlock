@@ -29,6 +29,7 @@ from invarlock.evidence_sets.verification import (
 )
 from invarlock.judge_measurements.reporting import _snapshot as judge_snapshot
 from invarlock.judge_measurements.reporting import _view as judge_view
+from invarlock.report_data import bind_report
 from invarlock.report_presentation import (
     ReportView,
     decision_label,
@@ -37,10 +38,12 @@ from invarlock.report_presentation import (
     xml_text,
 )
 from invarlock.report_publication import (
-    ReportPublicationError,
-    publish_report_outputs,
+    _publish_report_view,
+    _requested_report_outputs,
     validate_report_destinations,
 )
+
+_REPORT_FORMAT = "invarlock/evidence-set-report-v1"
 
 
 @dataclass(frozen=True)
@@ -50,7 +53,7 @@ class EvidenceSetReport(EvidenceReportV2):
     def as_json(self) -> str:
         return canonical_json_bytes(
             {
-                "format_version": "invarlock/evidence-set-report-v1",
+                "format_version": _REPORT_FORMAT,
                 "kind": "evidence_set",
                 "ok": not self.errors,
                 "index_sha256": self.pack_manifest_digest,
@@ -161,7 +164,7 @@ def build_evidence_set_view(
         ("Judge measurement replay", "Recomputed offline from retained measurements."),
         (
             "Shared inputs",
-            "Same complete baseline and subject runs, original case set, and evaluated subject identity.",
+            "Same complete baseline and candidate runs, original case set, and evaluated candidate identity.",
         ),
         ("Recipient acceptance", "Not performed by report."),
     )
@@ -190,10 +193,12 @@ def build_evidence_set_view(
         )
         if affected is not None and affected.explanation:
             causes.append(
-                f"{label} finding for {affected.display_name} ({affected.display_scope}): {affected.explanation}"
+                f"{label} finding for {affected.display_name} ({affected.display_scope}): {affected.display_explanation}"
             )
     findings = " ".join(causes)
+    unsigned = first.unsigned or second.unsigned
     view = ReportView(
+        unsigned=unsigned,
         title="InvarLock combined comparison report",
         family="Deterministic and bounded judge evidence",
         decision=decision,
@@ -207,7 +212,7 @@ def build_evidence_set_view(
             f"Judge comparison: {decision_label(second.decision).lower()}. "
             + (findings + " " if findings else "")
             + "Both components must satisfy their recorded policies for the combined result to pass. "
-            "They compare the same frozen baseline and subject answers using separate statistical methods."
+            "They compare the same frozen baseline and candidate answers using separate statistical methods."
         ),
         metrics=metrics,
         assurance=assurance,
@@ -229,7 +234,9 @@ def build_evidence_set_view(
             ),
         ),
         next_steps=(
-            "Before accepting the combined result, verify both components with your own evidence-set recipient policy and trust inputs.",
+            "Request a new evidence set with every component signed using --signing-key and the original inputs. Keep this set unchanged."
+            if unsigned
+            else "Before accepting the combined result, verify both components with your own evidence-set recipient policy and trust inputs.",
         ),
         limitations=(
             "Both required components must pass. Their separate intervals provide no joint confidence guarantee.",
@@ -237,6 +244,8 @@ def build_evidence_set_view(
             *first.limitations,
             *second.limitations,
         ),
+        resources=first.resources,
+        captured_runs=first.captured_runs,
         explanations=first.explanations + second.explanations,
         details=tuple(
             (f"Deterministic · {name}", detail) for name, detail in first.details
@@ -251,69 +260,58 @@ def build_evidence_set_view(
     return view, facts, sha(raw)
 
 
+def _render_junit(view: ReportView) -> bytes:
+    suite = Element(
+        "testsuite",
+        name="InvarLock combined component policy",
+        tests=str(len(view.metrics)),
+        failures=str(sum(m.decision == "regression" for m in view.metrics)),
+        errors=str(sum(m.decision == "insufficient_evidence" for m in view.metrics)),
+    )
+    for metric in view.metrics:
+        case = SubElement(
+            suite,
+            "testcase",
+            name=xml_text(metric.name),
+            classname="same-answer-component-conjunction-v1",
+        )
+        if metric.decision != "pass":
+            SubElement(
+                case,
+                "failure" if metric.decision == "regression" else "error",
+                message=xml_text(metric.explanation),
+            )
+        SubElement(
+            case, "system-out"
+        ).text = "Component policy result only; recipient acceptance not performed. No joint confidence guarantee."
+    return cast(bytes, tostring(suite, encoding="utf-8", xml_declaration=True))
+
+
 def render_evidence_set(
     evidence: Path,
     *,
     html_path: Path | None = None,
     markdown_path: Path | None = None,
     junit_path: Path | None = None,
+    insights_path: Path | None = None,
     explain: bool = False,
     case_ids: tuple[str, ...] = (),
 ) -> EvidenceSetReport:
-    requested = {
-        name: str(path)
-        for name, path in (
-            ("html", html_path),
-            ("markdown", markdown_path),
-            ("junit", junit_path),
-        )
-        if path is not None
-    }
-    written: dict[str, str] = {}
-    failed = None
+    requested = _requested_report_outputs(
+        html=html_path, markdown=markdown_path, junit=junit_path, insights=insights_path
+    )
     try:
         validate_report_destinations(requested, evidence=evidence)
         view, facts, digest = build_evidence_set_view(evidence, case_ids=case_ids)
+        view = bind_report(view, digest, case_ids)
         text = render_markdown(view, include_details=explain)
-
-        def render_junit() -> bytes:
-            suite = Element(
-                "testsuite",
-                name="InvarLock combined component policy",
-                tests=str(len(view.metrics)),
-                failures=str(sum(m.decision == "regression" for m in view.metrics)),
-                errors=str(
-                    sum(m.decision == "insufficient_evidence" for m in view.metrics)
-                ),
-            )
-            for metric in view.metrics:
-                case = SubElement(
-                    suite,
-                    "testcase",
-                    name=xml_text(metric.name),
-                    classname="same-answer-component-conjunction-v1",
-                )
-                if metric.decision != "pass":
-                    SubElement(
-                        case,
-                        "failure" if metric.decision == "regression" else "error",
-                        message=xml_text(metric.explanation),
-                    )
-                SubElement(
-                    case, "system-out"
-                ).text = "Component policy result only; recipient acceptance not performed. No joint confidence guarantee."
-            return cast(bytes, tostring(suite, encoding="utf-8", xml_declaration=True))
-
-        written.update(
-            publish_report_outputs(
-                requested,
-                {
-                    "html": lambda: render_html(view).encode(),
-                    "markdown": lambda: text.encode(),
-                    "junit": render_junit,
-                },
-                evidence=evidence,
-            )
+        written = _publish_report_view(
+            requested,
+            evidence=evidence,
+            view=view,
+            text=text,
+            html=render_html,
+            junit=lambda: _render_junit(view),
         )
         return EvidenceSetReport(
             text=text,
@@ -324,31 +322,10 @@ def render_evidence_set(
             written_outputs=written,
             facts=facts,
         )
-    except ReportPublicationError as exc:
-        written.update(exc.written_outputs)
-        failed = exc.failed_output
-        raise EvidenceReportError(
-            str(exc),
-            payload={
-                "format_version": "invarlock/evidence-set-report-v1",
-                "kind": "evidence_set",
-                "ok": False,
-                "errors": [str(exc)[:1024]],
-                "requested_outputs": requested,
-                "written_outputs": written,
-                "failed_output": failed,
-            },
-        ) from exc
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        raise EvidenceReportError(
-            str(exc),
-            payload={
-                "format_version": "invarlock/evidence-set-report-v1",
-                "kind": "evidence_set",
-                "ok": False,
-                "errors": [str(exc)[:1024]],
-                "requested_outputs": requested,
-                "written_outputs": written,
-                "failed_output": failed,
-            },
+        raise EvidenceReportError._from_render_failure(
+            exc,
+            format_version=_REPORT_FORMAT,
+            kind="evidence_set",
+            requested=requested,
         ) from exc

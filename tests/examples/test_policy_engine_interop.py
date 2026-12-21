@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import base64
 import copy
-import importlib.util
 import json
 import shutil
 import subprocess
@@ -14,28 +13,23 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 
-ROOT = Path(__file__).resolve().parents[2]
-EXAMPLE = ROOT / "examples" / "policy-engine-interop"
+from tests._support_scripts import load_script, run_standalone_verifier
+from tests.examples._support_policy_engine import EXAMPLE, ROOT, _verifier_module
+
 GOLDEN = ROOT / "examples" / "acceptance-handoff" / "golden"
 SUBJECT_SHA256 = "a9fcf5a7cb042b0f4db67dead3d64fad8c3775d7ea25c91ee6759b019b5603cb"
+UNSUPPORTED_CONTRACTS = [
+    ("invarlock_release", "0.13.0"),
+    ("evidence_pack", "invarlock/evidence-pack-v2"),
+    ("comparison_report", "invarlock/comparison-report-v1"),
+    ("comparison_report", "invarlock/comparison-report-v2"),
+    ("receipt", "invarlock/evidence-verification-receipt-v2"),  # signed receipt is v1
+]
 
 
 def _runner_module() -> ModuleType:
     script = EXAMPLE / "run.py"
-    spec = importlib.util.spec_from_file_location("policy_engine_runner", script)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def _verifier_module() -> ModuleType:
-    script = EXAMPLE / "verify_envelope.py"
-    spec = importlib.util.spec_from_file_location("policy_envelope_verifier", script)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("policy_engine_runner", script)
 
 
 def _fixture_builder_module() -> ModuleType:
@@ -44,11 +38,7 @@ def _fixture_builder_module() -> ModuleType:
     sys.modules["verify_envelope"] = verifier
     try:
         script = EXAMPLE / "build_fixtures.py"
-        spec = importlib.util.spec_from_file_location("policy_fixture_builder", script)
-        assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        return module
+        return load_script("policy_fixture_builder", script)
     finally:
         if previous is None:
             sys.modules.pop("verify_envelope", None)
@@ -56,29 +46,33 @@ def _fixture_builder_module() -> ModuleType:
             sys.modules["verify_envelope"] = previous
 
 
-def test_standalone_verifier_reproduces_positive_fixture() -> None:
-    completed = subprocess.run(
-        [
-            sys.executable,
-            str(EXAMPLE / "verify_envelope.py"),
-            "--envelope",
-            str(GOLDEN / "acceptance.dsse.json"),
-            "--envelope-key",
-            str(GOLDEN / "envelope-signer.public.pem"),
-            "--recipient-policy",
-            str(GOLDEN / "recipient-policy.json"),
-            "--expected-subject-name",
-            "artifact.example/subject",
-            "--expected-subject-sha256",
-            SUBJECT_SHA256,
-            "--now",
-            "2026-07-25T12:30:00Z",
-        ],
-        check=True,
-        capture_output=True,
+def test_standalone_verifier_reproduces_fresh_and_stale_fixtures(
+    tmp_path: Path,
+) -> None:
+    script = EXAMPLE / "verify_envelope.py"
+    arguments = (
+        "--envelope",
+        str(GOLDEN / "acceptance.dsse.json"),
+        "--envelope-key",
+        str(GOLDEN / "envelope-signer.public.pem"),
+        "--recipient-policy",
+        str(GOLDEN / "recipient-policy.json"),
+        "--expected-subject-name",
+        "artifact.example/subject",
+        "--expected-subject-sha256",
+        SUBJECT_SHA256,
+        "--now",
     )
+    fresh = run_standalone_verifier(
+        script, tmp_path, *arguments, "2026-07-25T12:30:00Z"
+    )
+    assert fresh == (EXAMPLE / "fixtures" / "positive.json").read_bytes()
 
-    assert completed.stdout == (EXAMPLE / "fixtures" / "positive.json").read_bytes()
+    # Authentic evidence still yields a policy input one second after expiry.
+    stale = subprocess.check_output(
+        [sys.executable, str(script), *arguments, "2026-07-26T12:00:01Z"]
+    )
+    assert stale == (EXAMPLE / "fixtures" / "stale-evidence.json").read_bytes()
 
 
 def test_standalone_verifier_rejects_tampered_subject(tmp_path: Path) -> None:
@@ -242,15 +236,19 @@ def test_standalone_verifier_rejects_malformed_envelope_structures(
 
 
 @pytest.mark.parametrize(
-    ("version", "scope"),
+    ("version", "scope", "allowed"),
     [
-        ("v3", "captured_comparison"),
-        ("v1", "captured_comparison"),
-        ("v2", "captured_comparison"),
-        ("unknown", None),
+        ("v1", None, True),
+        ("v2", None, True),
+        ("v3", "captured_comparison", False),
+        ("v1", "captured_comparison", False),
+        ("v2", "captured_comparison", False),
+        ("unknown", None, False),
     ],
 )
-def test_standalone_verifier_rejects_signed_non_native_receipt_scope(version, scope):
+def test_standalone_verifier_checks_signed_native_receipt_scope(
+    version, scope, allowed
+):
     import hashlib
 
     module = _verifier_module()
@@ -258,14 +256,20 @@ def test_standalone_verifier_rejects_signed_non_native_receipt_scope(version, sc
         envelope_path=GOLDEN / "acceptance.dsse.json",
         envelope_key_path=GOLDEN / "envelope-signer.public.pem",
     )
-    receipt = statement["predicate"]["receipt"]
+    predicate = statement["predicate"]
+    receipt = predicate["receipt"]
     content = receipt["content"]
-    content["statement"]["format"] = (
-        f"invarlock/evidence-verification-receipt-{version}"
-    )
+    receipt_format = f"invarlock/evidence-verification-receipt-{version}"
+    predicate["contracts"]["receipt"] = receipt_format
+    content["statement"]["format"] = receipt_format
+    if version == "v2":
+        content["statement"]["anchors"]["request_digest"] = "sha256:" + "a" * 64
     if scope is not None:
         content["statement"]["verification_scope"] = scope
     key = ed25519.Ed25519PrivateKey.generate()
+    fingerprint = module.fingerprint(key.public_key())
+    content["statement"]["verifier"]["signing_key_fingerprint"] = fingerprint
+    predicate["signers"]["receipt"]["fingerprint"] = fingerprint
     content["signature"]["public_key"]["value"] = (
         key.public_key()
         .public_bytes(
@@ -279,7 +283,22 @@ def test_standalone_verifier_rejects_signed_non_native_receipt_scope(version, sc
     raw = module.canonical_bytes(content)
     receipt["raw_base64"] = base64.b64encode(raw).decode()
     receipt["digest"] = "sha256:" + hashlib.sha256(raw).hexdigest()
-    with pytest.raises(ValueError, match="native receipt"):
+    if allowed:
+        assert module.verify_receipt(statement)["receipt_signature"] is True
+    else:
+        with pytest.raises(ValueError, match="native receipt"):
+            module.verify_receipt(statement)
+
+
+@pytest.mark.parametrize(("field", "value"), UNSUPPORTED_CONTRACTS)
+def test_signed_receipt_requires_consistent_native_contracts(field, value):
+    module = _verifier_module()
+    statement, _ = module.verify_envelope(
+        envelope_path=GOLDEN / "acceptance.dsse.json",
+        envelope_key_path=GOLDEN / "envelope-signer.public.pem",
+    )
+    statement["predicate"]["contracts"][field] = value
+    with pytest.raises(ValueError, match="native contract"):
         module.verify_receipt(statement)
 
 
@@ -511,6 +530,27 @@ def test_policy_runner_parses_default_and_explicit_engine_paths(
     )
     explicit = module.parse_args()
     assert (explicit.opa, explicit.cue) == ("/tools/opa", "/tools/cue")
+
+
+@pytest.mark.parametrize(("field", "value"), UNSUPPORTED_CONTRACTS)
+def test_recipient_cannot_expand_native_contract_support(tmp_path, field, value):
+    opa = shutil.which("opa")
+    cue = shutil.which("cue")
+    if opa is None or cue is None:
+        pytest.skip("requires the pinned policy engines")
+    # Exercise the policy rules in isolation. Never publish edited projections.
+    projection = json.loads((EXAMPLE / "fixtures/positive.json").read_bytes())
+    projection["recipient"]["allowed_contract_versions"].append("0.13.0")
+    projection["statement"]["predicate"]["contracts"][field] = value
+    path = tmp_path / "input.json"
+    path.write_text(json.dumps(projection))
+    runner = _runner_module()
+    decision = runner.run_opa(opa, path)
+    valid = runner.cue_accepts(cue, path)
+    assert (decision, valid) == (
+        {"allow": False, "reasons": ["unsupported_contract"]},
+        False,
+    )
 
 
 def test_pinned_opa_and_cue_conformance_when_available() -> None:

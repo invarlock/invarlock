@@ -14,7 +14,7 @@ from invarlock.captured_evaluation import evaluate_captured_request
 from invarlock.cli.app import app
 from invarlock.evaluation_records.templates import example_project
 from invarlock.evidence_pack_contract import canonical_json_bytes
-from tests.core.test_captured_evaluation import _key, _request
+from tests.core._support_captured_transactions import _key, _request
 
 RUNNER = CliRunner()
 
@@ -158,7 +158,7 @@ def test_captured_report_renders_all_formats_and_explicit_assurance(
         "errors": [],
     }
     assert (
-        "Scoring and replay were not performed by report."
+        "This report checked built-in agreement against the recorded means for exploration. The policy was not replayed."
         in (tmp_path / "report.md").read_text()
     )
 

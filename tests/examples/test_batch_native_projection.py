@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import copy
-import importlib.util
 from pathlib import Path
 
 import pytest
+
+from tests._support_scripts import load_script
+from tests.examples._support_qualification import native, rows_for
 
 ROOT = Path(__file__).resolve().parents[2]
 MODULE = ROOT / "examples/evaluator-qualification/maintained/batch_semantics.py"
@@ -21,11 +23,7 @@ PROVIDERS = (
 
 @pytest.fixture
 def semantics():
-    spec = importlib.util.spec_from_file_location("batch_semantics_test", MODULE)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("batch_semantics_test", MODULE)
 
 
 @pytest.fixture
@@ -43,120 +41,6 @@ def cases():
             "output": "blue",
             "reference": "red",
         },
-    ]
-
-
-def native(provider, cases):
-    rows = []
-    for position, case in enumerate(cases):
-        correct = case["output"] == case["reference"]
-        if provider == "promptfoo":
-            rows.append(
-                {
-                    "testCase": {
-                        "description": case["record_id"],
-                        "vars": {"output": case["output"]},
-                        "assert": [{"type": "equals", "value": case["reference"]}],
-                        "options": {},
-                    },
-                    "vars": {"output": case["output"]},
-                    "provider": {"id": "echo"},
-                    "prompt": {
-                        "raw": case["output"],
-                        "label": "{{output}}",
-                        "config": {},
-                    },
-                    "testIdx": position,
-                    "promptIdx": 0,
-                    "response": {"output": case["output"]},
-                    "score": float(correct),
-                    "success": correct,
-                    "gradingResult": {
-                        "pass": correct,
-                        "score": float(correct),
-                        "componentResults": [
-                            {
-                                "pass": correct,
-                                "score": float(correct),
-                                "assertion": {
-                                    "type": "equals",
-                                    "value": case["reference"],
-                                },
-                            }
-                        ],
-                    },
-                }
-            )
-        elif provider == "evidently":
-            rows.append(
-                {
-                    "record_id": case["record_id"],
-                    "output": case["output"],
-                    "reference": case["reference"],
-                    "exact_match": correct,
-                }
-            )
-        elif provider == "langfuse":
-            rows.append(
-                {
-                    "item": {
-                        "input": case["input"],
-                        "expected_output": case["reference"],
-                        "metadata": {
-                            "record_id": case["record_id"],
-                            "output": case["output"],
-                        },
-                    },
-                    "output": case["output"],
-                    "evaluations": [
-                        {
-                            "name": "exact_match",
-                            "value": correct,
-                            "data_type": "BOOLEAN",
-                        }
-                    ],
-                }
-            )
-        elif provider == "azure-ai-evaluation":
-            rows.append(
-                {
-                    "inputs.record_id": case["record_id"],
-                    "inputs.response": case["output"],
-                    "inputs.ground_truth": case["reference"],
-                    "outputs.exact_match.exact_match": float(correct),
-                }
-            )
-        else:
-            rows.append(
-                {
-                    "name": case["record_id"],
-                    "inputs": {
-                        "record_id": case["record_id"],
-                        "input": case["input"],
-                        "output": case["output"],
-                    },
-                    "expected_output": case["reference"],
-                    "output": case["output"],
-                    "assertions": {"exact_match": {"value": correct}},
-                    "evaluator_failures": [],
-                    "scores": {},
-                    "labels": {},
-                }
-            )
-    if provider == "promptfoo":
-        return {"results": {"results": rows}}
-    if provider == "langfuse":
-        return {"item_results": rows, "run_evaluations": []}
-    if provider == "pydantic-evals":
-        return {"cases": rows, "failures": [], "report_evaluator_failures": []}
-    return {"rows": rows}
-
-
-def rows_for(provider, document):
-    if provider == "promptfoo":
-        return document["results"]["results"]
-    return document[
-        {"langfuse": "item_results", "pydantic-evals": "cases"}.get(provider, "rows")
     ]
 
 

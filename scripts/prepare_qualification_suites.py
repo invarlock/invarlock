@@ -122,6 +122,64 @@ def _balanced_quotas(values: Sequence[str], count: int) -> dict[str, int]:
     return {value: base + (index < remainder) for index, value in enumerate(unique)}
 
 
+def _quota_conflict(
+    reachable: Mapping[str, str | None],
+    group_quotas: Mapping[str, int],
+    answer_quotas: Mapping[str, int],
+    capacities: Mapping[tuple[str, str], int],
+    *,
+    count: int,
+    flow: int,
+) -> QualificationQuotaError:
+    # Reachability after the last augmenting search gives a min-cut.
+    # Its group side needs more rows than the answer quotas can admit.
+    blocked = sorted(group for group in group_quotas if f"g:{group}" in reachable)
+    blocked_set = set(blocked)
+    available_by_answer: dict[str, int] = defaultdict(int)
+    for (group, answer), capacity in capacities.items():
+        if group in blocked_set:
+            available_by_answer[answer] += capacity
+    usable = {
+        answer: min(quota, available_by_answer[answer])
+        for answer, quota in answer_quotas.items()
+    }
+    required = sum(group_quotas[group] for group in blocked)
+    available = sum(usable.values())
+    assert required - available == count - flow > 0
+    return QualificationQuotaError(
+        {
+            "group_quotas": {group: group_quotas[group] for group in blocked},
+            "usable_by_answer": usable,
+            "required": required,
+            "available": available,
+            "shortfall": required - available,
+            "requested": count,
+            "maximum_feasible": flow,
+        },
+        groups=blocked,
+    )
+
+
+def _augment_path(
+    residual: dict[str, dict[str, int]],
+    parent: Mapping[str, str | None],
+    sink: str,
+    remaining: int,
+) -> int:
+    """Send as much of the remaining quota as this path permits."""
+    edges = []
+    amount = remaining
+    cursor = sink
+    while (prior := parent[cursor]) is not None:
+        edges.append((prior, cursor))
+        amount = min(amount, residual[prior][cursor])
+        cursor = prior
+    for left, right in edges:
+        residual[left][right] -= amount
+        residual[right][left] += amount
+    return amount
+
+
 def _cell_allocation(
     rows: Sequence[Mapping[str, object]],
     *,
@@ -162,48 +220,10 @@ def _cell_allocation(
                     parent[target] = current
                     queue.append(target)
         if sink not in parent:
-            # Reachability after the last augmenting search gives a min-cut.
-            # Its group side needs more rows than the answer quotas can admit.
-            blocked = sorted(group for group in group_quotas if f"g:{group}" in parent)
-            blocked_set = set(blocked)
-            available_by_answer: dict[str, int] = defaultdict(int)
-            for (group, answer), capacity in capacities.items():
-                if group in blocked_set:
-                    available_by_answer[answer] += capacity
-            usable = {
-                answer: min(quota, available_by_answer[answer])
-                for answer, quota in answer_quotas.items()
-            }
-            required = sum(group_quotas[group] for group in blocked)
-            available = sum(usable.values())
-            assert required - available == count - flow > 0
-            raise QualificationQuotaError(
-                {
-                    "group_quotas": {group: group_quotas[group] for group in blocked},
-                    "usable_by_answer": usable,
-                    "required": required,
-                    "available": available,
-                    "shortfall": required - available,
-                    "requested": count,
-                    "maximum_feasible": flow,
-                },
-                groups=blocked,
+            raise _quota_conflict(
+                parent, group_quotas, answer_quotas, capacities, count=count, flow=flow
             )
-        cursor = sink
-        path_capacity = count - flow
-        while parent[cursor] is not None:
-            prior = parent[cursor]
-            assert prior is not None
-            path_capacity = min(path_capacity, residual[prior][cursor])
-            cursor = prior
-        cursor = sink
-        while parent[cursor] is not None:
-            prior = parent[cursor]
-            assert prior is not None
-            residual[prior][cursor] -= path_capacity
-            residual[cursor][prior] += path_capacity
-            cursor = prior
-        flow += path_capacity
+        flow += _augment_path(residual, parent, sink, count - flow)
 
     allocation: dict[tuple[str, str], int] = {}
     for cell, capacity in capacities.items():

@@ -10,7 +10,9 @@ import os
 import re
 import shutil
 import time
+from collections.abc import Callable
 from pathlib import Path
+from subprocess import CompletedProcess
 
 from examples.integrations.bounded_command import run_bounded_command
 from invarlock.core.checkpoint_identity import checkpoint_tree_observation
@@ -35,6 +37,12 @@ def digest(path: Path) -> str:
 def command(
     argv: list[str], log: Path, cwd: Path, *, expected: int | tuple[int, ...] = 0
 ) -> str:
+    return _logged_command(argv, log, cwd, expected=expected).stdout
+
+
+def _logged_command(
+    argv: list[str], log: Path, cwd: Path, *, expected: int | tuple[int, ...]
+) -> CompletedProcess[str]:
     started = time.monotonic()
     result = run_bounded_command(
         argv,
@@ -58,7 +66,7 @@ def command(
         raise RuntimeError(
             f"{log.name}: expected exit {expected}, got exit {result.returncode}"
         )
-    return result.stdout
+    return result
 
 
 def check_kit(binary: Path, expected: str, workspace: Path) -> str:
@@ -242,178 +250,48 @@ def inference_smoke(
     }
 
 
-def run(args) -> dict:
-    workspace = args.output.absolute()
-    workspace.mkdir(parents=True, exist_ok=False)
-    workspace.chmod(0o700)
-    logs = workspace / "logs"
-    logs.mkdir()
-    kit = args.kit.resolve()
-    original = read_json(args.request)
-    source_root = args.request.absolute().parent
-    inputs = {
-        "evidence": _selected_source(source_root, original["evidence"], directory=True),
-        "technical_policy": _selected_source(
-            source_root, original["technical_policy"], directory=False
-        ),
-        "envelope": _selected_source(
-            source_root, original["envelope"], directory=False
-        ),
-        "recipient_policy": _selected_source(
-            source_root, original["recipient_policy"], directory=False
-        ),
-    }
-    keys = _selected_keys(source_root, original["trusted_public_keys"])
-    candidates = {
-        role: _selected_source(
-            source_root, original["sides"][role]["candidate"], directory=True
+def _pack_versions(
+    role: str, context: Path, publisher: Path, kit_command: Callable[..., str]
+) -> dict[str, str]:
+    """Repack under the same tag and retain both immutable package identities."""
+    tag = f"example.invalid/modelkit/{role}:review"
+    digests = {}
+    for label in ("original", "repacked"):
+        (context / "Kitfile").write_text(
+            "manifestVersion: 1.0.0\npackage:\n  name: " + role + "\n"
+            "  description: " + label + " evaluated model\nmodel:\n  path: model\n"
         )
-        for role in ("baseline", "subject")
-    }
-    from examples.integrations.modelkit_handoff import _relative
-
-    selected_files = {}
-    for role in ("baseline", "subject"):
-        selected = original["sides"][role].get("artifact_file")
-        if selected is not None:
-            member = _relative(selected)
-            if member.suffix != ".gguf":
-                raise ValueError("artifact_file must select a GGUF file")
-            selected_files[role] = member
-    check_kit(kit, args.kit_sha256, logs)
-    recipient = workspace / "recipient"
-    recipient.mkdir()
-    publisher = workspace / "publisher-store"
-    transferred = recipient / "kit-store"
-    helper = recipient / "modelkit_handoff.py"
-    shutil.copy2(HELPER, helper)
-    request = copy.deepcopy(original)
-    # Technical choices come from the caller's independent input, never the pack.
-    for key in ("evidence", "technical_policy", "envelope", "recipient_policy"):
-        source = inputs[key]
-        target = recipient / key
-        if source.is_dir():
-            transfer(source, target)
-        else:
-            shutil.copy2(source, target)
-        request[key] = key
-    request["trusted_public_keys"] = {}
-    (recipient / "trust").mkdir()
-    for fingerprint, source in keys.items():
-        name = "trust/" + fingerprint.removeprefix("sha256:") + ".pem"
-        shutil.copy2(source, recipient / name)
-        request["trusted_public_keys"][fingerprint] = name
-    packages = {}
-
-    def kit_command(actor: Path, label: str, *values: str) -> str:
-        return command(
-            [str(kit), "--config", str(actor), "--progress", "none", *values],
-            logs / label,
-            workspace,
-        )
-
-    for role in ("baseline", "subject"):
-        side = original["sides"][role]
-        source = candidates[role]
-        observation = checkpoint_tree_observation(source.absolute())
-        member = selected_files.get(role)
-        if member is not None:
-            actual = digest(source.joinpath(*member.parts))
-        else:
-            actual = observation.digest
-        if actual != side["content_digest"]:
-            raise ValueError(
-                f"{role} model differs from independently selected content"
-            )
-        context = workspace / (role + "-context")
-        context.mkdir()
-        transfer(source, context / "model")
-        tag = f"example.invalid/modelkit/{role}:review"
-        digests = []
-        for label in ("original", "repacked"):
-            (context / "Kitfile").write_text(
-                "manifestVersion: 1.0.0\npackage:\n  name: " + role + "\n"
-                "  description: " + label + " evaluated model\nmodel:\n  path: model\n"
-            )
-            kit_command(
-                publisher,
-                f"{role}-{label}-pack",
-                "pack",
-                str(context),
-                "--tag",
-                tag,
-                "--compression",
-                "none",
-            )
-            inspected = json.loads(
-                kit_command(publisher, f"{role}-{label}-inspect", "inspect", tag)
-            )
-            digests.append(inspected["digest"])
-        if digests[0] == digests[1]:
-            raise RuntimeError("repack did not change the package identity")
-        packages[role] = {"original": digests[0], "repacked": digests[1], "tag": tag}
-        # The chosen original digest is frozen before delivery. The tag already
-        # points elsewhere, so recipient selection cannot silently follow it.
-        request["sides"][role].update(
-            {
-                "blobs": "kit-store/storage/blobs/sha256",
-                "package_digest": digests[0],
-                "candidate": role + "/model",
-            }
-        )
-        shutil.rmtree(context)
-    write_json(workspace / "selected-packages.json", packages)
-    transfer(publisher / "storage", transferred / "storage")
-    for role, package in packages.items():
         kit_command(
-            transferred,
-            role + "-unpack",
-            "unpack",
-            package["tag"].rsplit(":", 1)[0] + "@" + package["original"],
-            "--filter",
-            "model",
-            "--dir",
-            str(recipient / role),
+            publisher,
+            f"{role}-{label}-pack",
+            "pack",
+            str(context),
+            "--tag",
+            tag,
+            "--compression",
+            "none",
         )
-    request_path = recipient / "recipient.json"
-    write_json(request_path, request)
+        inspected = json.loads(
+            kit_command(publisher, f"{role}-{label}-inspect", "inspect", tag)
+        )
+        digests[label] = inspected["digest"]
+    if digests["original"] == digests["repacked"]:
+        raise RuntimeError("repack did not change the package identity")
+    return {**digests, "tag": tag}
 
-    def verify(name: str, value: dict, expected: int | tuple[int, ...]) -> dict:
-        path = recipient / (name + ".json")
-        write_json(path, value)
-        result = json.loads(
-            command(
-                [
-                    str(args.python.absolute()),
-                    "-I",
-                    str(helper),
-                    "--request",
-                    str(path),
-                ],
-                logs / name,
-                recipient,
-                expected=expected,
-            )
-        )
-        allowed = (expected,) if isinstance(expected, int) else expected
-        if result["exit_code"] not in allowed or bool(result["accepted"]) != (
-            result["exit_code"] == 0
-        ):
-            raise RuntimeError("recipient decision contradicts process result")
-        return result
 
-    accepted = verify("recipient-decision", request, (0, 1))
-    if not accepted.get("technical_integrity_ok") or not accepted.get(
-        "envelope_evidence_bound"
-    ):
-        raise RuntimeError(
-            "authentic bound evidence is required even for policy rejection"
-        )
-    expected_decision = accepted["exit_code"]
+def _recipient_scenarios(
+    recipient: Path,
+    request: dict,
+    packages: dict[str, dict[str, str]],
+    expected_decision: int,
+    verify: Callable[[str, dict, int], dict],
+) -> dict:
+    """Check the repack and adverse inputs, restoring delivered bytes after each probe."""
     variants = {}
     repacked = copy.deepcopy(request)
-    for role in packages:
-        repacked["sides"][role]["package_digest"] = packages[role]["repacked"]
+    for role, package in packages.items():
+        repacked["sides"][role]["package_digest"] = package["repacked"]
     variants["repacked_same_contents"] = verify("repacked", repacked, expected_decision)
     wrong_runtime = copy.deepcopy(request)
     wrong_runtime["technical_anchors"]["runtime_digests"]["subject"] = (
@@ -463,9 +341,153 @@ def run(args) -> dict:
             stream.write(original_byte)
             if not original_byte:
                 stream.truncate(0)
+    return variants
+
+
+def run(args) -> dict:
+    workspace = args.output.absolute()
+    workspace.mkdir(parents=True, exist_ok=False)
+    workspace.chmod(0o700)
+    logs = workspace / "logs"
+    logs.mkdir()
+    kit = args.kit.resolve()
+    original = read_json(args.request)
+    source_root = args.request.absolute().parent
+    inputs = {
+        name: _selected_source(
+            source_root, original[name], directory=name == "evidence"
+        )
+        for name in ("evidence", "technical_policy", "envelope", "recipient_policy")
+    }
+    keys = _selected_keys(source_root, original["trusted_public_keys"])
+    candidates = {
+        role: _selected_source(
+            source_root, original["sides"][role]["candidate"], directory=True
+        )
+        for role in ("baseline", "subject")
+    }
+    from examples.integrations.modelkit_handoff import _relative
+
+    selected_files = {}
+    for role in candidates:
+        selected = original["sides"][role].get("artifact_file")
+        if selected is not None:
+            member = _relative(selected)
+            if member.suffix != ".gguf":
+                raise ValueError("artifact_file must select a GGUF file")
+            selected_files[role] = member
+    check_kit(kit, args.kit_sha256, logs)
+    recipient = workspace / "recipient"
+    recipient.mkdir()
+    publisher = workspace / "publisher-store"
+    transferred = recipient / "kit-store"
+    helper = recipient / "modelkit_handoff.py"
+    shutil.copy2(HELPER, helper)
+    request = copy.deepcopy(original)
+    # Technical choices come from the caller's independent input, never the pack.
+    for key, source in inputs.items():
+        target = recipient / key
+        if source.is_dir():
+            transfer(source, target)
+        else:
+            shutil.copy2(source, target)
+        request[key] = key
+    request["trusted_public_keys"] = {}
+    (recipient / "trust").mkdir()
+    for fingerprint, source in keys.items():
+        name = "trust/" + fingerprint.removeprefix("sha256:") + ".pem"
+        shutil.copy2(source, recipient / name)
+        request["trusted_public_keys"][fingerprint] = name
+    packages = {}
+
+    def kit_command(actor: Path, label: str, *values: str) -> str:
+        return command(
+            [str(kit), "--config", str(actor), "--progress", "none", *values],
+            logs / label,
+            workspace,
+        )
+
+    for role, source in candidates.items():
+        side = original["sides"][role]
+        observation = checkpoint_tree_observation(source.absolute())
+        artifact = selected_files.get(role)
+        actual = (
+            digest(source.joinpath(*artifact.parts))
+            if artifact is not None
+            else observation.digest
+        )
+        if actual != side["content_digest"]:
+            raise ValueError(
+                f"{role} model differs from independently selected content"
+            )
+        context = workspace / (role + "-context")
+        context.mkdir()
+        transfer(source, context / "model")
+        packages[role] = _pack_versions(role, context, publisher, kit_command)
+        # The chosen original digest is frozen before delivery. The tag already
+        # points elsewhere, so recipient selection cannot silently follow it.
+        request["sides"][role].update(
+            {
+                "blobs": "kit-store/storage/blobs/sha256",
+                "package_digest": packages[role]["original"],
+                "candidate": role + "/model",
+            }
+        )
+        shutil.rmtree(context)
+    write_json(workspace / "selected-packages.json", packages)
+    transfer(publisher / "storage", transferred / "storage")
+    for role, package in packages.items():
+        kit_command(
+            transferred,
+            role + "-unpack",
+            "unpack",
+            package["tag"].rsplit(":", 1)[0] + "@" + package["original"],
+            "--filter",
+            "model",
+            "--dir",
+            str(recipient / role),
+        )
+    request_path = recipient / "recipient.json"
+    write_json(request_path, request)
+
+    def verify(name: str, value: dict, expected: int | tuple[int, ...]) -> dict:
+        path = recipient / (name + ".json")
+        write_json(path, value)
+        process = _logged_command(
+            [
+                str(args.python.absolute()),
+                "-I",
+                str(helper),
+                "--request",
+                str(path),
+            ],
+            logs / name,
+            recipient,
+            expected=expected,
+        )
+        result = json.loads(process.stdout)
+        if (
+            not isinstance(result, dict)
+            or type(result.get("exit_code")) is not int
+            or result["exit_code"] != process.returncode
+            or result.get("accepted") is not (process.returncode == 0)
+        ):
+            raise RuntimeError("recipient decision contradicts process result")
+        return result
+
+    accepted = verify("recipient-decision", request, (0, 1))
+    if not accepted.get("technical_integrity_ok") or not accepted.get(
+        "envelope_evidence_bound"
+    ):
+        raise RuntimeError(
+            "authentic bound evidence is required even for policy rejection"
+        )
+    expected_decision = accepted["exit_code"]
+    variants = _recipient_scenarios(
+        recipient, request, packages, expected_decision, verify
+    )
     # Recheck current acceptance immediately before the actual recipient load.
     final = verify("before-inference", request, expected_decision)
-    smoke = None
     if not final["accepted"] and not args.smoke_on_policy_rejection:
         smoke = {"executed": False, "reason": "recipient policy rejected"}
     else:

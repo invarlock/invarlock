@@ -16,11 +16,13 @@ def test_test_directories_use_one_pattern_target() -> None:
     assert "TEST_DIR_TARGETS" not in MAKEFILE
 
 
-def test_v013_compatibility_corpus_is_release_blocking() -> None:
-    assert "compatibility-test:" in MAKEFILE
-    assert "tests/compatibility" in MAKEFILE
-    assert "test: compatibility-test" in MAKEFILE
-    assert "test-fast: compatibility-test" in MAKEFILE
+def test_full_and_fast_suites_collect_the_test_tree_once() -> None:
+    for name in ("test", "test-fast"):
+        target = MAKE.target(name)
+        assert target.prerequisites == ()
+        assert target.text.count("$(PYTEST)") == 1
+        assert "$(TEST_EXCLUDES) tests" in target.text
+        assert "--ignore=" not in target.text
 
 
 def test_root_tooling_has_no_legacy_product_workflows() -> None:
@@ -144,6 +146,7 @@ def test_standard_tools_own_general_repository_gates() -> None:
         "markdownlint",
         "cspell",
         "actionlint",
+        "shellcheck",
         "python -m build",
         "python -m twine",
     ):

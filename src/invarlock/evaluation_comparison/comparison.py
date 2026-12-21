@@ -5,10 +5,13 @@ from __future__ import annotations
 import hashlib
 import math
 import struct
-from collections.abc import Mapping
+import sys
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from functools import cache, partial
 from typing import Any, cast
 
-from invarlock.core.scoring import MetricError, score, validate_configuration
+from invarlock.core.scoring import MetricError, score
 from invarlock.evaluation_comparison.capacity import (
     DEFAULT_MAX_BOOTSTRAP_DRAWS,
     check_missing_id_capacity,
@@ -19,8 +22,11 @@ from invarlock.evaluation_comparison.likelihood import (
     likelihood_statistics,
     likelihood_value,
     validate_likelihood_bindings,
-    validate_likelihood_policy,
     validate_likelihood_record,
+)
+from invarlock.evaluation_comparison.policy import (
+    validate_policy,
+    validate_recorded_provenance,
 )
 from invarlock.evaluation_record_contracts import contracts
 from invarlock.evaluation_record_contracts.contracts import (
@@ -28,11 +34,14 @@ from invarlock.evaluation_record_contracts.contracts import (
     digest,
     validate,
 )
-from invarlock.evaluation_records.cases import validate_run_case_set
+from invarlock.evaluation_records.cases import _check_case_membership
 from invarlock.evidence_pack_contract import canonical_json_bytes
 from invarlock.paired_exact_match import paired_exact_match_statistics
 
+_Pair = tuple[dict[str, Any], dict[str, Any]]
 BOOTSTRAP_REPLICATES = 2048
+_NUMPY_BOOTSTRAP_MIN_PAIRS = 4096
+_NATIVE_LITTLE_ENDIAN_UINT64 = sys.byteorder == "little" and struct.calcsize("Q") == 8
 _BINARY_METRICS = frozenset(
     ("exact_match", "normalized_match", "numeric_tolerance", "json_exact")
 )
@@ -125,9 +134,14 @@ def make_run(
 
 
 def _check_run(value: dict[str, Any]) -> None:
+    validate(value, "run")
+    _check_run_contents(value)
+
+
+def _check_run_contents(value: dict[str, Any]) -> None:
+    """Check record identities, projections and scores after schema validation."""
     from invarlock.evaluator_capture import verify_input_projection
 
-    validate(value, "run")
     service_identity_digest = None
     if "service_identity" in value:
         from invarlock.evaluation_records.identity import evaluated_subject_digest
@@ -145,63 +159,104 @@ def _check_run(value: dict[str, Any]) -> None:
         )
 
 
-def _check_policy(policy: dict[str, Any]) -> None:
-    validate(policy, "policy")
-    names = [m["name"] for m in policy["metrics"]]
-    slices = [s["name"] for s in policy["slices"]]
-    if (
-        len(names) != len(set(names))
-        or len(slices) != len(set(slices))
-        or "overall" in slices
-    ):
-        raise EvaluationRecordsError(
-            "metric and slice names must be unique; overall is reserved"
+def _bootstrap_seed(pairs: list[_Pair]) -> str:
+    return digest(
+        [
+            {key: left[key] for key in ("id", "input", "expected", "metadata")}
+            for left, _ in pairs
+        ]
+    )
+
+
+def _bootstrap_words(stream: bytes) -> Iterable[int]:
+    """Read unsigned little-endian words directly when the native layout matches."""
+    if _NATIVE_LITTLE_ENDIAN_UINT64:
+        return memoryview(stream).cast("Q")
+    return (word for (word,) in struct.iter_unpack("<Q", stream))
+
+
+def _bootstrap_sampler(differences: list[float]) -> Callable[[bytes], list[float]]:
+    """Map each SHAKE block to paired differences without modulo bias."""
+    count = len(differences)
+    ceiling = (2**64 // count) * count
+
+    def sample(stream: bytes) -> list[float]:
+        # Bind once per block to avoid three closure lookups on every draw.
+        scores, size, limit = differences, count, ceiling
+        return [
+            scores[word % size] for word in _bootstrap_words(stream) if word < limit
+        ]
+
+    if count < _NUMPY_BOOTSTRAP_MIN_PAIRS:
+        return sample
+    # A missing package or incompatible compiled extension must not prevent replay.
+    unavailable = (
+        ImportError,
+        AttributeError,
+        OSError,
+        RuntimeError,
+        TypeError,
+        ValueError,
+    )
+    try:
+        import numpy as np
+
+        values = np.asarray(differences, dtype=np.float64)
+        word_type = np.dtype(np.uint64).newbyteorder("<")
+        divisor = np.uint64(count)
+        # For powers of two every word is valid and the ceiling exceeds uint64.
+        cutoff = np.uint64(ceiling) if ceiling < 2**64 else None
+    except unavailable:
+        return sample
+
+    enabled = True
+
+    def array_sample(stream: bytes) -> list[float]:
+        nonlocal enabled
+        if not enabled:
+            return sample(stream)
+        try:
+            words = np.frombuffer(stream, dtype=word_type)
+            if cutoff is not None and words.max() >= cutoff:
+                words = words[words < cutoff]
+            accepted: list[float] = values[words % divisor].tolist()
+            return accepted
+        except unavailable:
+            enabled = False
+            return sample(stream)
+
+    return array_sample
+
+
+def _bootstrap_mean(
+    sample_block: Callable[[bytes], list[float]], count: int, seed: str, replicate: int
+) -> float:
+    sample: list[float] = []
+    block = 0
+    while len(sample) < count:
+        stream = hashlib.shake_256(f"{seed}:{replicate}:{block}".encode()).digest(
+            count * 8
         )
-    for metric in policy["metrics"]:
-        if metric["kind"] == "recorded":
-            if not metric.get("accepted_provenance") or not metric.get("score_key"):
-                raise EvaluationRecordsError(
-                    "recorded metric requires explicit accepted_provenance and score_key"
-                )
-            if metric["configuration"]:
-                raise EvaluationRecordsError(
-                    "recorded metric cannot redefine the recorded scorer"
-                )
-            provenance = metric["accepted_provenance"]
-            if provenance["unit"] != metric["unit"]:
-                raise EvaluationRecordsError(
-                    "recorded metric unit differs from approved provenance"
-                )
-            if (
-                provenance["kind"] in ("judge", "human")
-                and provenance["rubric_digest"] is None
-            ):
-                raise EvaluationRecordsError(
-                    "recorded rating provenance requires an approved rubric digest"
-                )
-        elif metric["kind"] == LIKELIHOOD_METRIC:
-            validate_likelihood_policy(metric)
+        accepted = sample_block(stream)
+        if sample:
+            # A rejected word requires a fresh block, but only fill the shortfall.
+            sample.extend(accepted[: count - len(sample)])
         else:
-            if "score_key" in metric or "accepted_provenance" in metric:
-                raise EvaluationRecordsError(
-                    "recomputed metrics cannot accept recorded provenance"
-                )
-            if metric["direction"] != "higher" or metric["unit"] != "score":
-                raise EvaluationRecordsError(
-                    "deterministic scorers use higher-is-better scores in [0,1]"
-                )
-            try:
-                validate_configuration(metric["kind"], metric["configuration"])
-            except MetricError as exc:
-                raise EvaluationRecordsError(str(exc)) from exc
-        if metric.get("subject_minimum", -math.inf) > metric.get(
-            "subject_maximum", math.inf
-        ):
-            raise EvaluationRecordsError("subject minimum exceeds maximum")
+            sample = accepted
+        block += 1
+    try:
+        return math.fsum(sample) / count
+    except OverflowError as exc:
+        raise EvaluationRecordsError(
+            "metric arithmetic exceeded finite numeric range"
+        ) from exc
 
 
 def _interval(
-    baseline: list[float], candidate: list[float], seed: str, binary: bool
+    baseline: list[float],
+    candidate: list[float],
+    bootstrap_seed: Callable[[], str],
+    binary: bool,
 ) -> dict[str, Any]:
     if binary:
         interval = paired_exact_match_statistics(
@@ -221,30 +276,12 @@ def _interval(
     if min(differences) == max(differences):
         lower = upper = differences[0]
     else:
-        draws = []
-        # Fixed SHAKE stream and little-endian uint64 mapping make replay independent
-        # of Python's random module. Rejection sampling avoids modulo bias.
-        ceiling = (2**64 // count) * count
-        for replicate in range(BOOTSTRAP_REPLICATES):
-            values: list[float] = []
-            block = 0
-            while len(values) < count:
-                stream = hashlib.shake_256(
-                    f"{seed}:{replicate}:{block}".encode()
-                ).digest(count * 8)
-                values.extend(
-                    differences[v % count]
-                    for (v,) in struct.iter_unpack("<Q", stream)
-                    if v < ceiling
-                )
-                block += 1
-            try:
-                draws.append(math.fsum(values[:count]) / count)
-            except OverflowError as exc:
-                raise EvaluationRecordsError(
-                    "metric arithmetic exceeded finite numeric range"
-                ) from exc
-        draws.sort()
+        seed = bootstrap_seed()
+        sample_block = _bootstrap_sampler(differences)
+        draws = sorted(
+            _bootstrap_mean(sample_block, count, seed, replicate)
+            for replicate in range(BOOTSTRAP_REPLICATES)
+        )
 
         def percentile(q: float) -> float:
             position = (len(draws) - 1) * q
@@ -263,53 +300,77 @@ def _interval(
     }
 
 
+def _record_score(row: dict[str, Any], metric: dict[str, Any]) -> float:
+    try:
+        if metric["kind"] == "recorded":
+            value = float(row["scores"][metric["score_key"]])
+        elif metric["kind"] == LIKELIHOOD_METRIC:
+            value = likelihood_value(row)
+        else:
+            value = score(
+                metric["kind"], row["expected"], row["output"], metric["configuration"]
+            )
+    except (MetricError, ValueError, OverflowError) as exc:
+        raise EvaluationRecordsError(
+            f"metric {metric['name']}, record {row['id']}: {exc}"
+        ) from exc
+    if not math.isfinite(value):
+        raise EvaluationRecordsError("record score must be finite")
+    return value
+
+
+def _metric_decision(
+    metric: dict[str, Any], subject_mean: float, interval: dict[str, Any]
+) -> tuple[str, list[str]]:
+    likelihood = metric["kind"] == LIKELIHOOD_METRIC
+    reasons = []
+    if (
+        metric["direction"] == "higher"
+        and interval["lower"] < -metric["maximum_regression"]
+    ):
+        reasons.append("lower interval bound exceeds allowed regression")
+    if metric["direction"] == "lower" and interval["upper"] > (
+        metric["ratio_max"] if likelihood else metric["maximum_regression"]
+    ):
+        reasons.append(
+            "upper ratio interval bound exceeds ratio_max"
+            if likelihood
+            else "upper interval bound exceeds allowed regression"
+        )
+    if subject_mean < metric.get(
+        "subject_minimum", -math.inf
+    ) or subject_mean > metric.get("subject_maximum", math.inf):
+        reasons.append("subject mean fails absolute bounds")
+    if reasons:
+        return "regression", reasons
+    if interval["upper"] - interval["lower"] > metric["maximum_interval_width"]:
+        return "insufficient_evidence", ["interval is too wide"]
+    return "pass", []
+
+
 def _metric_result(
     baseline: dict[str, Any],
     candidate: dict[str, Any],
     metric: dict[str, Any],
     slice_name: str,
-    pairs: list[tuple[dict[str, Any], dict[str, Any]]],
+    pairs: list[_Pair],
+    bootstrap_seed: Callable[[], str],
 ) -> dict[str, Any]:
     recorded = metric["kind"] == "recorded"
     likelihood = metric["kind"] == LIKELIHOOD_METRIC
     if likelihood:
         validate_likelihood_bindings(pairs, metric)
     if recorded:
-        for run in (baseline, candidate):
-            if (
-                run["score_provenance"].get(metric["score_key"])
-                != metric["accepted_provenance"]
-            ):
-                raise EvaluationRecordsError(
-                    f"metric {metric['name']}: scorer provenance differs from approved policy"
-                )
-    values: list[list[float]] = [[], []]
+        validate_recorded_provenance(metric, baseline, candidate)
+    left_values: list[float] = []
+    right_values: list[float] = []
     missing = []
     for left, right in pairs:
         if missing_pair(left, right, metric):
             missing.append(left["id"])
             continue
-        for side, row in enumerate((left, right)):
-            try:
-                value = (
-                    float(row["scores"][metric["score_key"]])
-                    if recorded
-                    else likelihood_value(row)
-                    if likelihood
-                    else score(
-                        metric["kind"],
-                        row["expected"],
-                        row["output"],
-                        metric["configuration"],
-                    )
-                )
-            except (MetricError, ValueError, OverflowError) as exc:
-                raise EvaluationRecordsError(
-                    f"metric {metric['name']}, record {row['id']}: {exc}"
-                ) from exc
-            if not math.isfinite(value):
-                raise EvaluationRecordsError("record score must be finite")
-            values[side].append(value)
+        left_values.append(_record_score(left, metric))
+        right_values.append(_record_score(right, metric))
     result: dict[str, Any] = {
         "name": metric["name"],
         "slice": slice_name,
@@ -338,7 +399,6 @@ def _metric_result(
             else "minimum record count not met"
         ]
         return result
-    left_values, right_values = values
     try:
         b = math.fsum(left_values) / len(left_values)
         c = math.fsum(right_values) / len(right_values)
@@ -346,20 +406,16 @@ def _metric_result(
         raise EvaluationRecordsError(
             "metric arithmetic exceeded finite numeric range"
         ) from exc
-    seed = digest(
-        [
-            {key: left[key] for key in ("id", "input", "expected", "metadata")}
-            for left, _ in pairs
-        ]
-    )
     if likelihood:
-        ratio, interval = likelihood_statistics(left_values, right_values, seed)
+        ratio, interval = likelihood_statistics(
+            left_values, right_values, bootstrap_seed()
+        )
         result["ratio"] = ratio
     else:
         interval = _interval(
             left_values,
             right_values,
-            seed,
+            bootstrap_seed,
             metric["kind"] in _BINARY_METRICS,
         )
     if not all(
@@ -367,31 +423,91 @@ def _metric_result(
     ):
         raise EvaluationRecordsError("metric arithmetic exceeded finite numeric range")
     result.update(baseline_mean=b, subject_mean=c, delta=c - b, interval=interval)
-    reasons = []
-    if (
-        metric["direction"] == "higher"
-        and interval["lower"] < -metric["maximum_regression"]
-    ):
-        reasons.append("lower interval bound exceeds allowed regression")
-    if metric["direction"] == "lower" and interval["upper"] > (
-        metric["ratio_max"] if likelihood else metric["maximum_regression"]
-    ):
-        reasons.append(
-            "upper ratio interval bound exceeds ratio_max"
-            if likelihood
-            else "upper interval bound exceeds allowed regression"
-        )
-    if c < metric.get("subject_minimum", -math.inf) or c > metric.get(
-        "subject_maximum", math.inf
-    ):
-        reasons.append("subject mean fails absolute bounds")
-    if reasons:
-        result.update(decision="regression", reasons=reasons)
-    elif interval["upper"] - interval["lower"] > metric["maximum_interval_width"]:
-        result["reasons"] = ["interval is too wide"]
-    else:
-        result["decision"] = "pass"
+    result["decision"], result["reasons"] = _metric_decision(metric, c, interval)
     return result
+
+
+@dataclass(frozen=True)
+class ComparisonPlan:
+    """Pairings and work limits for these inputs within one operation."""
+
+    baseline: dict[str, Any]
+    subject: dict[str, Any]
+    policy: dict[str, Any]
+    scopes: list[tuple[str, list[_Pair]]]
+    required_bootstrap_draws: int
+    missing_id_bytes: int
+
+
+def _same_paired_value(left: object, right: object) -> bool:
+    """Compare validated JSON values without conflating numbers and booleans."""
+    # JSON escaping preserves validated text, and canonical object keys are sorted.
+    if type(left) is str and type(right) is str:
+        return left == right
+    if (
+        type(left) is dict
+        and type(right) is dict
+        and all(
+            type(key) is str and type(value) is str
+            for fields in (left, right)
+            for key, value in fields.items()
+        )
+    ):
+        return left == right
+    return canonical_json_bytes(left) == canonical_json_bytes(right)
+
+
+def plan_comparison(
+    baseline: dict[str, Any],
+    subject: dict[str, Any],
+    policy: dict[str, Any],
+    *,
+    max_bootstrap_draws: int | None,
+) -> ComparisonPlan:
+    """Pair validated records and charge every slice without invoking a scorer."""
+    baseline_rows = {r["id"]: r for r in baseline["records"]}
+    candidate_rows = {r["id"]: r for r in subject["records"]}
+    if baseline_rows.keys() != candidate_rows.keys():
+        raise EvaluationRecordsError(
+            "baseline/subject record IDs differ; export the complete paired schedule"
+        )
+    from invarlock.evaluator_capture import verify_input_pair
+
+    pairs = []
+    for record_id in sorted(baseline_rows):
+        left, right = baseline_rows[record_id], candidate_rows[record_id]
+        verify_input_pair(left, right)
+        for key in ("input", "expected", "metadata"):
+            if not _same_paired_value(left[key], right[key]):
+                raise EvaluationRecordsError(
+                    f"record {record_id}: {key} changed between runs"
+                )
+        pairs.append((left, right))
+    scopes = [("overall", pairs)]
+    for subset in policy["slices"]:
+        selected = [
+            pair
+            for pair in pairs
+            if all(pair[0]["metadata"].get(k) == v for k, v in subset["where"].items())
+        ]
+        scopes.append((subset["name"], selected))
+    # Charge the complete planned policy before evaluating even its first metric.
+    # This conservative bound includes overlapping scopes and does not depend on
+    # favorable scores, constant differences, or missing observations.
+    draws = check_bootstrap_budget(
+        policy, sum(len(selected) for _, selected in scopes), max_bootstrap_draws
+    )
+    missing_bytes = check_missing_id_capacity(
+        scopes, policy["metrics"], byte_limit=contracts.MAX_INPUT_BYTES
+    )
+    return ComparisonPlan(
+        baseline=baseline,
+        subject=subject,
+        policy=policy,
+        scopes=scopes,
+        required_bootstrap_draws=draws,
+        missing_id_bytes=missing_bytes,
+    )
 
 
 def compare_runs(
@@ -410,50 +526,29 @@ def compare_runs(
         )
     _check_run(baseline)
     _check_run(subject)
-    _check_policy(policy)
+    validate_policy(policy, portable=False)
     if "expected_case_set_digest" in policy:
         for run in (baseline, subject):
-            validate_run_case_set(run, policy["expected_case_set_digest"])
-    baseline_rows = {r["id"]: r for r in baseline["records"]}
-    candidate_rows = {r["id"]: r for r in subject["records"]}
-    if baseline_rows.keys() != candidate_rows.keys():
-        raise EvaluationRecordsError(
-            "baseline/subject record IDs differ; export the complete paired schedule"
-        )
-    from invarlock.evaluator_capture import verify_input_pair
+            _check_case_membership(run, policy["expected_case_set_digest"])
+    plan = plan_comparison(
+        baseline, subject, policy, max_bootstrap_draws=max_bootstrap_draws
+    )
+    return _score_plan(plan)
 
-    pairs = []
-    for record_id in sorted(baseline_rows):
-        left, right = baseline_rows[record_id], candidate_rows[record_id]
-        verify_input_pair(left, right)
-        for key in ("input", "expected", "metadata"):
-            if canonical_json_bytes(left[key]) != canonical_json_bytes(right[key]):
-                raise EvaluationRecordsError(
-                    f"record {record_id}: {key} changed between runs"
-                )
-        pairs.append((left, right))
-    scopes = []
-    for subset in [{"name": "overall", "where": {}}, *policy["slices"]]:
-        selected = [
-            (b, c)
-            for b, c in pairs
-            if all(b["metadata"].get(k) == v for k, v in subset["where"].items())
-        ]
-        scopes.append((subset["name"], selected))
-    # Charge the complete planned policy before evaluating even its first metric.
-    # This conservative bound includes overlapping scopes and does not depend on
-    # favorable scores, constant differences, or missing observations.
-    check_bootstrap_budget(
-        policy, sum(len(selected) for _, selected in scopes), max_bootstrap_draws
-    )
-    check_missing_id_capacity(
-        scopes, policy["metrics"], byte_limit=contracts.MAX_INPUT_BYTES
-    )
+
+def _score_plan(plan: ComparisonPlan) -> dict[str, Any]:
+    """Compute each metric and its bindings from the current validated inputs."""
+    baseline, subject, policy = plan.baseline, plan.subject, plan.policy
     results = []
-    for slice_name, selected in scopes:
+    for slice_name, selected in plan.scopes:
+        # All metrics in this scope use the same ordered cases. Only hash
+        # that schedule if an interval needs it, once per scope.
+        bootstrap_seed = cache(partial(_bootstrap_seed, selected))
         for metric in policy["metrics"]:
             results.append(
-                _metric_result(baseline, subject, metric, slice_name, selected)
+                _metric_result(
+                    baseline, subject, metric, slice_name, selected, bootstrap_seed
+                )
             )
     decisions = {r["decision"] for r in results}
     decision = (

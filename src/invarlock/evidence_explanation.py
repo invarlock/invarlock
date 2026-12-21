@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any, TypedDict
 
-from invarlock.report_reading import exact_number
+from invarlock.report_reading import can_display_percent, exact_number
 
 
 class PolicyCheck(TypedDict):
@@ -17,10 +17,6 @@ class PolicyCheck(TypedDict):
     required: str
     passed: bool
     explanation: str
-
-
-def _number(value: int | float) -> str:
-    return exact_number(value)
 
 
 def core_policy_checks(report: dict[str, Any]) -> list[PolicyCheck]:
@@ -38,8 +34,8 @@ def core_policy_checks(report: dict[str, Any]) -> list[PolicyCheck]:
         checks: list[PolicyCheck] = [
             {
                 "name": label,
-                "observed": f"{_number(observed)} pp",
-                "required": f">= {_number(required)} pp",
+                "observed": f"{exact_number(observed)} pp",
+                "required": f">= {exact_number(required)} pp",
                 "passed": observed >= required,
                 "explanation": "The lower bound must meet the allowed change, not just the point estimate.",
             }
@@ -49,8 +45,8 @@ def core_policy_checks(report: dict[str, Any]) -> list[PolicyCheck]:
         checks = [
             {
                 "name": "Finite-schedule upper ratio bound",
-                "observed": _number(observed),
-                "required": f"<= {_number(required)}",
+                "observed": exact_number(observed),
+                "required": f"<= {exact_number(required)}",
                 "passed": observed <= required,
                 "explanation": "The upper ratio bound must stay within the allowed loss increase.",
             }
@@ -72,8 +68,8 @@ def core_policy_checks(report: dict[str, Any]) -> list[PolicyCheck]:
                 },
                 {
                     "name": "Interval width",
-                    "observed": f"{_number(width['observed'])}{unit}",
-                    "required": f"<= {_number(width['maximum'])}{unit}",
+                    "observed": f"{exact_number(width['observed'])}{unit}",
+                    "required": f"<= {exact_number(width['maximum'])}{unit}",
                     "passed": width["passed"],
                     "explanation": "The interval must be narrow enough for the configured precision requirement.",
                 },
@@ -81,12 +77,24 @@ def core_policy_checks(report: dict[str, Any]) -> list[PolicyCheck]:
         )
     accuracy = report.get("side_accuracy")
     if accuracy is not None:
+        percent = can_display_percent(
+            (
+                accuracy["minimum"],
+                accuracy["baseline"]["observed"],
+                accuracy["subject"]["observed"],
+            )
+        )
+        suffix = "%" if percent else " (fraction)"
+        minimum = exact_number(accuracy["minimum"], percentage=percent)
         for side in ("baseline", "subject"):
             checks.append(
                 {
                     "name": f"{'Baseline' if side == 'baseline' else 'Candidate'} accuracy",
-                    "observed": f"{_number(accuracy[side]['observed'] * 100)}%",
-                    "required": f">= {_number(accuracy['minimum'] * 100)}%",
+                    "observed": exact_number(
+                        accuracy[side]["observed"], percentage=percent
+                    )
+                    + suffix,
+                    "required": f">= {minimum}{suffix}",
                     "passed": accuracy[side]["passed"],
                     "explanation": "Each side must meet the configured absolute accuracy floor.",
                 }

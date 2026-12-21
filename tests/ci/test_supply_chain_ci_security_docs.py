@@ -62,7 +62,7 @@ def test_gitleaks_allowlists_require_the_complete_detected_field_match() -> None
     for path in (
         "examples/evaluator-qualification/signed-transactions/qwen35-inspect-ai/"
         "evidence/request.json",
-        "tests/fixtures/compatibility/v0.13.0/package/evidence/request.json",
+        "examples/acceptance-handoff/golden/evidence/request.json",
     ):
         assert any(re.fullmatch(pattern, path) for pattern in digest_rule["paths"])
     assert not any(
@@ -96,7 +96,7 @@ def test_end_of_file_hook_preserves_canonical_signed_evidence_bytes() -> None:
         "examples/captured-results/references/harness-likelihood/capture/raw-results.json",
         "examples/captured-results/references/harness-likelihood/evidence/manifest.json",
         "examples/captured-results/references/harness-likelihood/verification.receipt.json",
-        "tests/fixtures/compatibility/v0.13.0/package/verification.receipt.json",
+        "examples/acceptance-handoff/golden/verification.receipt.json",
     ):
         assert excluded.search(path)
     assert not excluded.search(

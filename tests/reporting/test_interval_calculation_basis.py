@@ -10,10 +10,10 @@ from invarlock.evidence_reporting import _report_view
 from invarlock.judge_measurements.reporting import _snapshot, _view
 from invarlock.record_reporting import _metric_views
 from invarlock.report_presentation import render_html, render_markdown
-from tests.evidence_packs.test_evidence_reporting import _report
-from tests.judge_measurements import test_evidence_acceptance as support
-from tests.reporting.schema.test_evidence_contract_edges import _pairs
-from tests.reporting.test_captured_summary import binary_comparison
+from tests.evidence_packs._support_reports import _report
+from tests.judge_measurements import support
+from tests.reporting._support_evidence import binary_comparison
+from tests.reporting.schema._support_contracts import _pairs
 
 
 def test_native_exact_basis_describes_paired_counts_and_percentage_points():
@@ -24,13 +24,46 @@ def test_native_exact_basis_describes_paired_counts_and_percentage_points():
     assert interval.method == "Newcombe hybrid score"
     assert "same 2 cases" in interval.basis[0]
     assert interval.basis[1] == (
-        "Both matched: 1; baseline only: 0; subject only: 1; neither matched: 0."
+        "Both matched: 1; baseline only: 0; candidate only: 1; neither matched: 0."
     )
     for rendered in (render_html(view), render_markdown(view)):
         assert "How this interval was calculated" in rendered
         assert "nominal 95% confidence interval" in rendered
         assert "not relative percent change" in rendered
         assert "not the share of correct answers" in rendered
+    assert report == before
+
+
+@pytest.mark.parametrize("count", [1075, 1076])
+@pytest.mark.parametrize("baseline", [0, 1])
+def test_native_mcnemar_note_only_for_a_recorded_zero_in_details(count, baseline):
+    pairs = _pairs(baseline=baseline, subject=1 - baseline)
+    first = pairs["records"][0]
+    pairs["records"] = [{**first, "record_id": str(i)} for i in range(count)]
+    report = build_comparison_report(
+        comparison_id="one-direction",
+        paired_records=pairs,
+        policy={"resolved_policy": {"metrics": {"exact_match": {"delta_min_pp": -10}}}},
+        policy_digest="sha256:" + "a" * 64,
+    )
+    before = deepcopy(report)
+    field = "mcnemar_exact_two_sided_p_value"
+    # With all changes in one direction the probability is 2 ** (1 - count).
+    assert report["paired_binary"][field] == (5e-324 if count == 1075 else 0.0)
+    view = _report_view(report, evidence_signer="example", observations=[])
+    assert view.decision == ("fail" if baseline else "pass")
+    summary = render_markdown(view)
+    assert field not in summary and "McNemar" not in summary
+    for text in (render_html(view), render_markdown(view, include_details=True)):
+        assert field in text
+        if count == 1076:
+            assert "McNemar p-value is positive" in text
+            assert "can round to 0.0" in text
+            assert "uses the lower bound of the paired interval" in text
+            assert text.index("McNemar") < text.index(field)
+            assert "0.0" in text.split(field, 1)[1].splitlines()[0]
+        else:
+            assert "McNemar" not in text
     assert report == before
 
 
@@ -73,7 +106,7 @@ def test_captured_binary_basis_uses_paired_method_without_inventing_counts():
 
 def test_captured_resampling_basis_uses_retained_count_and_mass():
     from invarlock.evaluation_comparison.comparison import compare_runs
-    from tests.evaluation_comparison.test_likelihood import policy, row, run
+    from tests._support_likelihood import policy, row, run
 
     configured = policy()
     comparison = compare_runs(run([row()]), run([row(logprob=-3)]), configured)

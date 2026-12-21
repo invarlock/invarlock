@@ -14,113 +14,13 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from invarlock import captured_evaluation, engine
-from invarlock.evidence_pack_integrity import public_key_fingerprint
-
-
-def _bytes(value):
-    return (
-        json.dumps(
-            value,
-            ensure_ascii=False,
-            allow_nan=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-        + "\n"
-    ).encode()
-
-
-def _digest(value):
-    return "sha256:" + hashlib.sha256(_bytes(value)).hexdigest()
-
-
-def _key(path):
-    key = Ed25519PrivateKey.generate()
-    path.write_bytes(
-        key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
-    return public_key_fingerprint(key.public_key())
-
-
-def _inputs(root):
-    baseline = engine.make_run(
-        [
-            {"id": str(i), "input": "question", "expected": "yes", "output": "yes"}
-            for i in range(4)
-        ],
-        source={"name": "test", "version": "1"},
-        run_id="baseline",
-        artifact_digest="sha256:" + "a" * 64,
-    )
-    subject = {**baseline, "run_id": "subject"}
-    policy = {
-        "format": "invarlock/comparison-policy-v1",
-        "metrics": [
-            {
-                "name": "accuracy",
-                "kind": "exact_match",
-                "configuration": {},
-                "direction": "higher",
-                "unit": "score",
-                "aggregation": "mean",
-                "minimum_count": 2,
-                "maximum_regression": 1,
-                "maximum_interval_width": 2,
-            }
-        ],
-        "slices": [],
-    }
-    request = {
-        "format_version": "invarlock/evaluation-request-v2",
-        "execution": {"mode": "captured"},
-        "comparison": {
-            "baseline": {
-                "path": "baseline.json",
-                "adapter": "invarlock",
-                "expected_run_digest": _digest(baseline),
-            },
-            "subject": {
-                "path": "subject.json",
-                "adapter": "invarlock",
-                "expected_run_digest": _digest(subject),
-            },
-            "policy": "policy.json",
-        },
-        "output": {"evidence": "artifacts/evidence"},
-    }
-    for name, value in (
-        ("baseline", baseline),
-        ("subject", subject),
-        ("policy", policy),
-        ("request", request),
-    ):
-        (root / f"{name}.json").write_bytes(_bytes(value))
-    return request, baseline, subject, policy
-
-
-def _profile(root, request, baseline, subject, policy, signer):
-    verifier = _key(root / "verifier.pem")
-    normalized = engine.normalize_captured_request(
-        request, baseline=baseline, subject=subject, policy=policy
-    )
-    profile = {
-        "format": "invarlock/trust-inputs-v2",
-        "kind": "captured",
-        "policy": {"path": "policy.json"},
-        "anchors": {
-            "baseline_run_digest": _digest(baseline),
-            "subject_run_digest": _digest(subject),
-            "request_digest": _digest(normalized),
-            "evidence_signer_fingerprint": signer,
-        },
-        "verifier": {"identity": "test-verifier", "signing_key_path": "verifier.pem"},
-    }
-    (root / "trust.json").write_bytes(_bytes(profile))
-    return profile, verifier
+from tests._support_captured import (
+    _bytes,
+    _digest,
+    _inputs,
+    _key,
+    _profile,
+)
 
 
 def test_normalization_matches_independent_path_free_projection(tmp_path):
@@ -269,7 +169,7 @@ def test_sdk_preflight_and_signed_publication_share_bindings_without_runtime(
     )
     with monkeypatch.context() as context:
         context.setattr("invarlock.evaluation_transaction.CoreRegistry", forbidden)
-        context.setattr(captured_evaluation, "compare_runs", forbidden)
+        context.setattr(captured_evaluation, "_score_plan", forbidden)
         context.setattr(
             "invarlock.captured_evidence_publication.manifest_signature", forbidden
         )
@@ -507,7 +407,7 @@ def test_profile_digest_anchors_reject_newline_suffixes(tmp_path, field):
 def test_native_output_override_does_not_require_superseded_destination(tmp_path):
     import yaml
 
-    from tests.core.test_evaluation_request_contract import _valid_request
+    from tests.core._support_requests import _valid_request
 
     path = _valid_request(tmp_path)
     request = yaml.safe_load(path.read_text())

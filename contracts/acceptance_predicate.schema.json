@@ -35,21 +35,14 @@
         "receipt"
       ],
       "properties": {
-        "invarlock_release": {
-          "type": "string",
-          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?![\\s\\S])"
-        },
-        "evidence_pack": {
-          "type": "string",
-          "pattern": "^invarlock/evidence-pack-v[1-9][0-9]*(?![\\s\\S])"
-        },
-        "comparison_report": {
-          "type": "string",
-          "pattern": "^invarlock/comparison-report-v[1-9][0-9]*(?![\\s\\S])"
-        },
+        "invarlock_release": {"const": "0.15.0"},
+        "evidence_pack": {"const": "invarlock/evidence-pack-v1"},
+        "comparison_report": {"const": "invarlock/comparison-report-v3"},
         "receipt": {
-          "type": "string",
-          "pattern": "^invarlock/evidence-verification-receipt-v[1-9][0-9]*(?![\\s\\S])"
+          "enum": [
+            "invarlock/evidence-verification-receipt-v1",
+            "invarlock/evidence-verification-receipt-v2"
+          ]
         }
       },
       "additionalProperties": false

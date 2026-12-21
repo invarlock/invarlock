@@ -8,46 +8,9 @@ import pytest
 from invarlock import captured_reporting, record_reporting
 from invarlock.captured_contracts import load_payloads
 from invarlock.evaluation_record_contracts.contracts import digest
-from invarlock.evaluation_records.templates import example_project
 from invarlock.report_presentation import render_html, render_markdown
 from tests._evaluation_support import build_pack, pack_json
-
-
-def service_identity(**changes):
-    configuration = {"temperature": 0, "instructions": "<script>unsafe()</script>"}
-    return {
-        "kind": "hosted_service",
-        "provider": "example-provider",
-        "service": "text-service",
-        "deployment": "production",
-        "requested_model": "example-8b",
-        "observed_model": None,
-        "exposed_revision": None,
-        "configuration": configuration,
-        "configuration_digest": digest(configuration),
-        "harness": {
-            "name": "existing-harness",
-            "version": "1",
-            "source_digest": digest({"code": 1}),
-        },
-        "observation_window": {
-            "started_at": "2026-01-01T00:00:00Z",
-            "ended_at": "2026-01-01T00:01:00Z",
-        },
-        **changes,
-    }
-
-
-def runs():
-    baseline, subject, policy = example_project("classification")
-    for run in (baseline, subject):
-        run["artifact_digest"] = None
-        run["service_identity"] = service_identity()
-    subject["service_identity"]["observation_window"] = {
-        "started_at": "2026-01-02T00:00:00Z",
-        "ended_at": "2026-01-02T00:01:00Z",
-    }
-    return baseline, subject, policy
+from tests.reporting._support_evidence import runs
 
 
 def test_hosted_report_forms_show_windows_configuration_and_unknown_weights():
@@ -61,6 +24,11 @@ def test_hosted_report_forms_show_windows_configuration_and_unknown_weights():
     ):
         assert "example-8b" in str(view.subjects)
         assert "service identity" in str(view.identity)
+        for label, run in (("Baseline", baseline), ("Subject", subject)):
+            assert dict(view.identity)[label + " run digest"] == digest(run)
+            assert dict(view.identity)[label + " service identity"] == digest(
+                run["service_identity"]
+            )
         assert "attributed artifact" not in str(view.identity)
         for rendered in (
             render_html(view),

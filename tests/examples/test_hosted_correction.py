@@ -2,22 +2,19 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 from pathlib import Path
 
 import pytest
 
 from invarlock.engine import verify_signed_verification_receipt
+from tests._support_scripts import load_script
 
 SCRIPT = Path(__file__).resolve().parents[2] / "examples/hosted-service/reassessment.py"
 
 
 def module():
-    spec = importlib.util.spec_from_file_location("correction_fixture", SCRIPT)
-    value = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(value)
-    return value
+    return load_script("correction_fixture", SCRIPT)
 
 
 def test_correction_retains_error_and_authenticates_replacement(tmp_path):
@@ -73,6 +70,32 @@ def test_dependency_impact_follows_transitive_edges_only():
         helper.correction_impact({"a": ["absent"]}, "a")
     with pytest.raises(ValueError, match="cycle"):
         helper.correction_impact({"a": ["b"], "b": ["a"]}, "a")
+
+
+def test_impact_handles_out_of_order_shared_dependencies():
+    graph = {
+        "deploy": ["review", "audit"],
+        "review": ["source"],
+        "audit": ["source"],
+        "source": [],
+        "other": [],
+    }
+    impact = module().correction_impact
+    assert impact(graph, "source") == ["audit", "deploy", "review"]
+    assert impact(graph, "review") == ["deploy"]
+
+
+def test_impact_checks_all_dependencies_and_disconnected_components():
+    impact = module().correction_impact
+    graph = {"source": [], "review": ["source", "review"]}
+    with pytest.raises(ValueError, match="cycle"):
+        impact(graph, "source")
+    graph["review"] = ["review"]
+    with pytest.raises(ValueError, match="cycle"):
+        impact(graph, "source")
+    graph["other"] = ["missing"]
+    with pytest.raises(ValueError, match="unknown"):
+        impact(graph, "source")
 
 
 def test_correction_detects_historical_mutation(tmp_path, monkeypatch):

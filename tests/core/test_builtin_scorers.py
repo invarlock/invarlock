@@ -22,6 +22,13 @@ from invarlock.core.scoring import UNICODE_VERSION
         ("numeric_tolerance", {"absolute": 0.1}, "10", "10.01", 1),
         ("token_f1", {"unicode_version": UNICODE_VERSION}, "a b", "a", 2 / 3),
         ("json_fields", {"fields": ["/x"]}, '{"x":1}', '{"x":1}', 1),
+        (
+            "json_fields",
+            {"fields": ["/x", "/y"]},
+            '{"x":"ok","y":1}',
+            r'{"x":"\ud83d","y":1}',
+            0.5,
+        ),
         ("json_exact", {}, '{"x":1}', '{ "x": 1 }', 1),
         ("json_exact", {}, '{"x":1}', '{"x":1,"extra":0}', 0),
     ],
@@ -72,7 +79,11 @@ def test_shipped_scorer_completes_existing_signed_evaluate_verify_report(tmp_pat
     from invarlock.evaluation_transaction import evaluate_request_file
     from invarlock.evidence_reporting import render_evidence
     from invarlock.evidence_verification import verify_evidence
-    from tests.cli.test_import_journey import _input_anchors, _key, _materialize_request
+    from tests._support_evidence_pack_signing import write_signing_key as _key
+    from tests._support_native import (
+        _input_anchors,
+        _materialize_request,
+    )
 
     registry = ScorerExtensionRegistry(allow_installed=False)
     binding = build_scorer_binding(

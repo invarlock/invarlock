@@ -16,24 +16,25 @@ from invarlock.captured_evidence_publication import (
     publish_captured_evidence,
 )
 from invarlock.captured_normalization import (
+    _normalize_request,
     captured_comparison_id,
     captured_request_digest,
-    normalize_captured_request,
 )
 from invarlock.core.evaluation_request import (
     CapturedEvaluationRequest,
     _reference_parts,
     _resolve_output_reference,
 )
-from invarlock.evaluation_comparison.capacity import (
-    DEFAULT_MAX_BOOTSTRAP_DRAWS,
-    check_missing_id_capacity,
-)
+from invarlock.evaluation_comparison.capacity import DEFAULT_MAX_BOOTSTRAP_DRAWS
 from invarlock.evaluation_comparison.comparison import (
-    _check_policy,
-    check_bootstrap_budget,
-    compare_runs,
+    ComparisonPlan,
+    _score_plan,
     metric_summaries,
+    plan_comparison,
+)
+from invarlock.evaluation_comparison.policy import (
+    validate_policy,
+    validate_recorded_provenance,
 )
 from invarlock.evaluation_record_contracts import contracts
 from invarlock.evaluation_record_contracts.contracts import (
@@ -174,19 +175,63 @@ def _run(
         raise CapturedEvaluationError(f"{side} run could not be loaded: {exc}") from exc
 
 
+@dataclass(frozen=True)
+class _PreparedCapture:
+    plan: ComparisonPlan
+    normalized_request: dict[str, Any]
+    preflight: CapturedEvaluationPreflightResult
+
+
+def _authored_request(request: CapturedEvaluationRequest) -> dict[str, Any]:
+    """Reconstruct request-relative intent before binding detached run digests."""
+    authored: dict[str, Any] = {
+        "format_version": request.format_version,
+        "execution": {"mode": request.execution_mode},
+        "comparison": {"policy": request.policy.relative_to(request.root).as_posix()},
+        "output": {"evidence": request.evidence.relative_to(request.root).as_posix()},
+    }
+    for side in ("baseline", "subject"):
+        source = getattr(request, side)
+        spec = {
+            "path": source.path.relative_to(request.root).as_posix(),
+            "adapter": source.adapter,
+        }
+        for name in (
+            "source",
+            "run_id",
+            "artifact_digest",
+            "service_identity",
+            "score_provenance",
+            "expected_run_digest",
+            "input_projection",
+        ):
+            value = getattr(source, name)
+            # A service has an explicit null artifact digest in the authored request.
+            if value is None and not (
+                name == "artifact_digest" and source.service_identity is not None
+            ):
+                continue
+            if name in {
+                "source",
+                "score_provenance",
+                "input_projection",
+                "service_identity",
+            }:
+                value = dict(value)
+            spec[name] = value
+        authored["comparison"][side] = spec
+    if request.metric is not None:
+        authored["comparison"]["metric"] = request.metric
+    return authored
+
+
 def _prepare_captured_request(
     request: CapturedEvaluationRequest,
     *,
     signing_key_path: Path | None,
     unsigned: bool = False,
     max_bootstrap_draws: int | None = DEFAULT_MAX_BOOTSTRAP_DRAWS,
-) -> tuple[
-    dict[str, Any],
-    dict[str, Any],
-    dict[str, Any],
-    dict[str, Any],
-    CapturedEvaluationPreflightResult,
-]:
+) -> _PreparedCapture:
     """Check captured bindings and capacity without scoring, signing, or output."""
     if type(unsigned) is not bool:
         raise CapturedEvaluationError("unsigned must be a boolean")
@@ -216,95 +261,23 @@ def _prepare_captured_request(
     baseline = _run(request, "baseline")
     subject = _run(request, "subject")
     policy = _json(_read_input(request, request.policy), label="captured policy")
-    authored: dict[str, Any] = {
-        "format_version": request.format_version,
-        "execution": {"mode": request.execution_mode},
-        "comparison": {"policy": request.policy.relative_to(request.root).as_posix()},
-        "output": {"evidence": request.evidence.relative_to(request.root).as_posix()},
-    }
-    for side in ("baseline", "subject"):
-        source = getattr(request, side)
-        spec = {
-            "path": source.path.relative_to(request.root).as_posix(),
-            "adapter": source.adapter,
-        }
-        for name in (
-            "source",
-            "run_id",
-            "artifact_digest",
-            "service_identity",
-            "score_provenance",
-            "expected_run_digest",
-            "input_projection",
-        ):
-            value = getattr(source, name)
-            if value is not None or (
-                name == "artifact_digest" and source.service_identity is not None
-            ):
-                spec[name] = (
-                    dict(value)
-                    if name
-                    in {
-                        "source",
-                        "score_provenance",
-                        "input_projection",
-                        "service_identity",
-                    }
-                    else value
-                )
-        authored["comparison"][side] = spec
-    if request.metric is not None:
-        authored["comparison"]["metric"] = request.metric
+    authored = _authored_request(request)
+
+    def resolve_run(side: str) -> tuple[dict[str, Any], str]:
+        # Each adapter has validated its detached records, including projections.
+        run = baseline if side == "baseline" else subject
+        return run, digest(run)
+
     try:
-        normalized = normalize_captured_request(
-            authored, baseline=baseline, subject=subject, policy=policy
+        normalized = _normalize_request(
+            authored, policy=policy, resolve_run=resolve_run
         )
-        _check_policy(policy)
+        validate_policy(policy, portable=False)
         for metric in policy["metrics"]:
             if metric["kind"] == "recorded":
-                for run in (baseline, subject):
-                    if (
-                        run["score_provenance"].get(metric["score_key"])
-                        != metric["accepted_provenance"]
-                    ):
-                        raise EvaluationRecordsError(
-                            f"metric {metric['name']}: scorer provenance differs from approved policy"
-                        )
-        baseline_rows = {row["id"]: row for row in baseline["records"]}
-        subject_rows = {row["id"]: row for row in subject["records"]}
-        if baseline_rows.keys() != subject_rows.keys():
-            raise EvaluationRecordsError(
-                "baseline/subject record IDs differ; export the complete paired schedule"
-            )
-        pairs = []
-        for record_id in sorted(baseline_rows):
-            left, right = baseline_rows[record_id], subject_rows[record_id]
-            for key in ("input", "expected", "metadata"):
-                if canonical_json_bytes(left[key]) != canonical_json_bytes(right[key]):
-                    raise EvaluationRecordsError(
-                        f"record {record_id}: {key} changed between runs"
-                    )
-            pairs.append((left, right))
-        scopes = []
-        for subset in [{"where": {}}, *policy["slices"]]:
-            selected = [
-                pair
-                for pair in pairs
-                if all(
-                    pair[0]["metadata"].get(k) == v for k, v in subset["where"].items()
-                )
-            ]
-            scopes.append((selected,))
-        required_draws = check_bootstrap_budget(
-            policy,
-            sum(len(selected[0]) for selected in scopes),
-            max_bootstrap_draws,
-        )
-        capacity_scopes = [
-            (str(index), selected[0]) for index, selected in enumerate(scopes)
-        ]
-        missing_id_bytes = check_missing_id_capacity(
-            capacity_scopes, policy["metrics"], byte_limit=contracts.MAX_INPUT_BYTES
+                validate_recorded_provenance(metric, baseline, subject)
+        plan = plan_comparison(
+            baseline, subject, policy, max_bootstrap_draws=max_bootstrap_draws
         )
     except (
         EvaluationRecordsError,
@@ -331,8 +304,8 @@ def _prepare_captured_request(
         subject_run_digest=run_digests["subject"],
         policy_digest=normalized["comparison"]["policy_digest"],
         record_count=len(baseline["records"]),
-        required_bootstrap_draws=required_draws,
-        missing_id_bytes=missing_id_bytes,
+        required_bootstrap_draws=plan.required_bootstrap_draws,
+        missing_id_bytes=plan.missing_id_bytes,
         checks=(
             "request",
             "run_bindings",
@@ -344,9 +317,9 @@ def _prepare_captured_request(
         request_digest=captured_request_digest(normalized),
         output=str(request.evidence),
         max_bootstrap_draws=max_bootstrap_draws,
-        scope_count=len(scopes),
+        scope_count=len(plan.scopes),
     )
-    return baseline, subject, policy, normalized, result
+    return _PreparedCapture(plan, normalized, result)
 
 
 def preflight_captured_request(
@@ -375,7 +348,7 @@ def preflight_captured_request(
         signing_key_path=signing_key_path,
         unsigned=unsigned,
         max_bootstrap_draws=max_bootstrap_draws,
-    )[4]
+    ).preflight
 
 
 def evaluate_captured_request(
@@ -400,16 +373,15 @@ def evaluate_captured_request(
         return evaluate_captured_judge(
             request, signing_key_path=signing_key_path, unsigned=unsigned
         )
-    baseline, subject, policy, normalized_request, prepared = _prepare_captured_request(
+    capture = _prepare_captured_request(
         request,
         signing_key_path=signing_key_path,
         unsigned=unsigned,
         max_bootstrap_draws=max_bootstrap_draws,
     )
+    prepared = capture.preflight
     try:
-        comparison = compare_runs(
-            baseline, subject, policy, max_bootstrap_draws=max_bootstrap_draws
-        )
+        comparison = _score_plan(capture.plan)
     except (
         EvaluationRecordsError,
         ValueError,
@@ -422,12 +394,12 @@ def evaluate_captured_request(
     try:
         publish_captured_evidence(
             request.evidence,
-            baseline=baseline,
-            subject=subject,
-            policy=policy,
+            baseline=capture.plan.baseline,
+            subject=capture.plan.subject,
+            policy=capture.plan.policy,
             comparison=comparison,
             request_digest=request_digest,
-            normalized_request=normalized_request,
+            normalized_request=capture.normalized_request,
             signing_key_path=signing_key_path,
             unsigned=unsigned,
         )
@@ -443,7 +415,7 @@ def evaluate_captured_request(
         ),
         baseline_run_digest=prepared.baseline_run_digest,
         subject_run_digest=prepared.subject_run_digest,
-        policy_digest=digest(policy),
+        policy_digest=prepared.policy_digest,
         authentication="unsigned_local" if unsigned else "signed",
         policy_verdict=comparison["decision"],
         pack_manifest_digest=sha(

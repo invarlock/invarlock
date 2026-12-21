@@ -1,6 +1,8 @@
 name: CI
 
 on:
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main, staging/next]
     tags: ['v*']
@@ -22,6 +24,33 @@ permissions:
   contents: read
 
 jobs:
+  quick-feedback:
+    name: "Installed wheel smoke"
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.full) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Use disk-backed temporary storage
+        run: printf 'TMPDIR=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: "0.13.4"
+          enable-cache: false
+      - name: Install dependencies
+        run: |
+          bash scripts/ci/install_dependencies.sh report py313
+          bash scripts/ci/install_local_wheel.sh
+          python -m pip check
+      - name: Exercise installed captured evaluation workflows
+        run: python -I examples/captured-results/wheel_smoke.py
+
   policy-engine-interop:
     name: "policy-engine-interop"
     runs-on: ubuntu-26.04
@@ -39,7 +68,9 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install core dependencies
-        run: python -m pip install --require-hashes -r requirements/workflows/core-py312.txt
+        run: |
+          python scripts/ci/parity.py --tools requirements/workflows/ci-hf-py312.txt > "$RUNNER_TEMP/test-tools.txt"
+          python -m pip install --require-hashes -r requirements/workflows/core-py312.txt -r "$RUNNER_TEMP/test-tools.txt"
       - name: Install pinned policy engines
         run: |
           install_pinned_engine() {
@@ -63,6 +94,9 @@ jobs:
         run: |
           gopath="$(go env GOPATH)"
           make acceptance-policy-interop OPA="${gopath}/bin/opa" CUE="${gopath}/bin/cue"
+          PATH="$gopath/bin:$PATH" python -m pytest -q \
+            tests/examples/test_policy_engine_interop.py::test_recipient_cannot_expand_native_contract_support \
+            tests/examples/test_policy_engine_interop.py::test_pinned_opa_and_cue_conformance_when_available
 
   verify-checks:
     name: "verify-checks"
@@ -89,16 +123,10 @@ jobs:
           enable-cache: false
       - name: Install dependencies
         run: |
-          python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
-      - name: Check installed hardened Accelerate APIs
-        run: python -I tests/scripts/hardened_accelerate_checks.py
+          bash scripts/ci/install_dependencies.sh full py313
+          bash scripts/ci/install_local_wheel.sh
       - name: Install actionlint
         run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
-      - name: Exercise installed captured evaluation workflows
-        run: python examples/captured-results/wheel_smoke.py
       - name: Verify real ModelKit package handoff
         shell: bash
         run: |
@@ -114,10 +142,8 @@ jobs:
           INVARLOCK_KIT_BINARY_SHA256="$(sha256sum "$INVARLOCK_KIT_BINARY" | cut -d ' ' -f1)"
           export INVARLOCK_KIT_BINARY_SHA256
           python -m pytest -q tests/integration/test_modelkit_cli.py
-      - name: Run repository checks
-        run: make verify-checks
-      - name: Check full-capacity signed verification
-        run: python -m pytest -q 'tests/evaluation_comparison/test_capacity.py::test_full_capacity_signed_independent_recipient[50000]'
+      - name: Run repository, Accelerate and capacity checks
+        run: make verify-ci-checks
       - name: Lint workflows
         run: |
           gopath="$(go env GOPATH)"
@@ -149,21 +175,27 @@ jobs:
           enable-cache: false
       - name: Install dependencies
         run: |
-          python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_dependencies.sh full py313
+          bash scripts/ci/install_local_wheel.sh
       - name: Build, install, and validate distributions
-        run: make install-smoke inspect-judge-sdk-test langfuse-sdk-test
+        run: make -j 3 install-smoke inspect-judge-sdk-test langfuse-sdk-test
 
+  # Give coverage the first available runners. The installed parity and 3.12
+  # jobs wait for smoke to finish and still run if it fails.
   evaluator-parity:
-    name: "evaluator-parity"
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.full) }}
+    name: "evaluator-parity (${{ matrix.part }})"
+    needs: quick-feedback
+    if: ${{ !cancelled() && !(github.event_name == 'workflow_dispatch' && inputs.full) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging/next' && 2 || 4 }}
+      matrix:
+        part: [1, 2, 3, 4]
     env:
+      INVARLOCK_PARITY_PART: ${{ matrix.part }}
       PYTHON: python
-      PYTHONPATH: ${{ github.workspace }}/src
       PYTHONWARNINGS: default
     steps:
       - name: Use disk-backed temporary storage
@@ -181,10 +213,9 @@ jobs:
           enable-cache: false
       - name: Install dependencies
         run: |
-          python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_dependencies.sh parity py313
+          bash scripts/ci/install_local_wheel.sh
+          python -m pip check
       - name: Check all dedicated evaluator profiles with an installed recipient
         run: >-
           INVARLOCK_REPLAY_RETAINED_CAMPAIGNS=0
@@ -194,7 +225,7 @@ jobs:
   verify-fast:
     name: "verify-fast"
     if: ${{ always() && !(github.event_name == 'workflow_dispatch' && inputs.full) }}
-    needs: [verify-checks, verify-packages, evaluator-parity]
+    needs: [quick-feedback, verify-checks, verify-packages, evaluator-parity]
     runs-on: ubuntu-26.04
     timeout-minutes: 2
     steps:
@@ -202,14 +233,16 @@ jobs:
         run: printf 'TMPDIR=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Require every verification check
         env:
+          SMOKE_RESULT: ${{ needs.quick-feedback.result }}
           CHECK_RESULT: ${{ needs.verify-checks.result }}
           PACKAGE_RESULT: ${{ needs.verify-packages.result }}
           PARITY_RESULT: ${{ needs.evaluator-parity.result }}
-        run: test "$CHECK_RESULT" = success && test "$PACKAGE_RESULT" = success && test "$PARITY_RESULT" = success
+        run: test "$SMOKE_RESULT" = success && test "$CHECK_RESULT" = success && test "$PACKAGE_RESULT" = success && test "$PARITY_RESULT" = success
 
   minimum-python-packages:
     name: "minimum-python-packages"
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.full) }}
+    needs: quick-feedback
+    if: ${{ !cancelled() && !(github.event_name == 'workflow_dispatch' && inputs.full) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 35
     env:
@@ -232,23 +265,27 @@ jobs:
           enable-cache: false
       - name: Install dependencies
         run: |
-          python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py312.txt
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_dependencies.sh full py312
+          bash scripts/ci/install_local_wheel.sh
       - name: Check command surface
         run: make cli-smoke-core
       - name: Build, install, and validate distributions
-        run: make install-smoke inspect-judge-sdk-test langfuse-sdk-test
+        run: make -j 3 install-smoke inspect-judge-sdk-test langfuse-sdk-test
 
   minimum-python-parity:
-    name: "minimum-python-parity"
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.full) }}
+    name: "minimum-python-parity (${{ matrix.part }})"
+    needs: quick-feedback
+    if: ${{ !cancelled() && !(github.event_name == 'workflow_dispatch' && inputs.full) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging/next' && 2 || 4 }}
+      matrix:
+        part: [1, 2, 3, 4]
     env:
+      INVARLOCK_PARITY_PART: ${{ matrix.part }}
       PYTHON: python
-      PYTHONPATH: ${{ github.workspace }}/src
       PYTHONWARNINGS: default
     steps:
       - name: Use disk-backed temporary storage
@@ -266,10 +303,9 @@ jobs:
           enable-cache: false
       - name: Install dependencies
         run: |
-          python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py312.txt
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_dependencies.sh parity py312
+          bash scripts/ci/install_local_wheel.sh
+          python -m pip check
       - name: Check all dedicated evaluator profiles with an installed recipient
         run: >-
           INVARLOCK_REPLAY_RETAINED_CAMPAIGNS=0
@@ -278,7 +314,8 @@ jobs:
 
   minimum-python-tests:
     name: "minimum-python-tests (${{ matrix.shard }})"
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.full) }}
+    needs: quick-feedback
+    if: ${{ !cancelled() && !(github.event_name == 'workflow_dispatch' && inputs.full) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     env:
@@ -287,8 +324,9 @@ jobs:
       PYTHONWARNINGS: default
     strategy:
       fail-fast: false
+      max-parallel: ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging/next' && 4 || 13 }}
       matrix:
-        shard: [core, core-capacity, examples, examples-comparisons, examples-journeys, examples-judge, examples-judge-review, examples-judge-priority, support, runtime]
+        shard: [core, runtime, support, examples, core-capacity, core-reporting, core-evidence, judge-offline, examples-journeys, examples-judge, examples-judge-review, examples-judge-priority, examples-comparisons]
     steps:
       - name: Use disk-backed temporary storage
         run: printf 'TMPDIR=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
@@ -304,13 +342,16 @@ jobs:
           version: "0.13.4"
           enable-cache: false
       - name: Install dependencies
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
-          python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py312.txt
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_dependencies.sh shard py312
+          bash scripts/ci/install_local_wheel.sh
+          python -m pip check
       - name: Run disjoint minimum-Python tests
-        run: python scripts/ci/coverage_runner.py test ${{ matrix.shard }} --workers 2
+        env:
+          PYTEST_WORKERS: ${{ matrix.shard == 'examples-judge-priority' && 2 || 4 }}
+        run: python scripts/ci/coverage_runner.py test ${{ matrix.shard }} --workers "$PYTEST_WORKERS"
 
   minimum-python:
     name: "minimum-python"
@@ -335,8 +376,9 @@ jobs:
     timeout-minutes: 35
     strategy:
       fail-fast: false
+      max-parallel: ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging/next' && 6 || 15 }}
       matrix:
-        shard: [core, core-capacity, examples, examples-comparisons, examples-parity, examples-journeys, examples-judge, examples-judge-review, examples-judge-priority, support, runtime]
+        shard: [core, runtime, support, examples, core-capacity, core-reporting, core-evidence, judge-offline, evidence-replay, examples-journeys, examples-parity, examples-judge, examples-judge-review, examples-judge-priority, examples-comparisons]
     env:
       PYTHON: python
       PYTHONPATH: ${{ github.workspace }}/src
@@ -356,27 +398,29 @@ jobs:
           version: "0.13.4"
           enable-cache: false
       - name: Install dependencies
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
-          python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
-      - name: Install runtime coverage SDK dependencies
-        if: ${{ matrix.shard == 'runtime' }}
+          bash scripts/ci/install_dependencies.sh shard py313
+          bash scripts/ci/install_local_wheel.sh
+          python -m pip check
+      - name: Install runtime and judge review SDK dependencies
+        if: ${{ matrix.shard == 'runtime' || matrix.shard == 'examples-judge-review' }}
         run: |
           uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/inspect-judge-tests-py313.txt
           python -m pip check
       - name: Install examples coverage SDK dependencies
-        if: ${{ startsWith(matrix.shard, 'examples') }}
+        if: ${{ matrix.shard == 'examples' }}
         run: |
           uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/inspect-judge-tests-py313.txt
           uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/langfuse-sdk-tests-py313.txt
           python -m pip check
       - name: Collect disjoint test coverage
         env:
-          INVARLOCK_REQUIRE_LANGFUSE_SDK: ${{ startsWith(matrix.shard, 'examples') && '1' || '0' }}
-          INVARLOCK_REQUIRE_INSPECT_SDK: ${{ (matrix.shard == 'runtime' || startsWith(matrix.shard, 'examples')) && '1' || '0' }}
-        run: make coverage-collect-${{ matrix.shard }} PYTEST_WORKERS=2
+          PYTEST_WORKERS: ${{ matrix.shard == 'examples-judge-priority' && 2 || 4 }}
+          INVARLOCK_REQUIRE_LANGFUSE_SDK: ${{ matrix.shard == 'examples' && '1' || '0' }}
+          INVARLOCK_REQUIRE_INSPECT_SDK: ${{ (matrix.shard == 'runtime' || matrix.shard == 'examples-judge-review' || matrix.shard == 'examples') && '1' || '0' }}
+        run: make coverage-collect-${{ matrix.shard }} PYTEST_WORKERS="$PYTEST_WORKERS"
       - name: Retain coverage and test timings
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -410,11 +454,16 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.13'
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: "0.13.4"
+          enable-cache: false
       - name: Install dependencies
         run: |
-          python -m pip install --require-hashes -r requirements/workflows/coverage-report-py313.txt
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_dependencies.sh report py313
+          bash scripts/ci/install_local_wheel.sh
+          python -m pip check
       - name: Download coverage measurements
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -464,8 +513,7 @@ jobs:
           python scripts/security/build_hardened_accelerate_wheel.py bootstrap
           python -m pip install --require-hashes --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
           python -m pip install --require-hashes -r requirements/workflows/docs-ci-py313.txt
-          python -m build --wheel --no-isolation
-          python -m pip install --no-deps --force-reinstall dist/*.whl
+          bash scripts/ci/install_local_wheel.sh
       - name: Check installed hardened Accelerate APIs
         run: python -I tests/scripts/hardened_accelerate_checks.py
       - name: Install documentation linters
@@ -498,7 +546,7 @@ jobs:
           export PATH="${gopath}/bin:$PATH"
           make workflow-lint
       - name: Build, install, and validate distributions
-        run: make install-smoke inspect-judge-sdk-test langfuse-sdk-test
+        run: make -j 3 install-smoke inspect-judge-sdk-test langfuse-sdk-test
       - name: Check all dedicated evaluator profiles with an installed recipient
         run: make evaluator-parity-test
       - name: Report temporary storage after full verification

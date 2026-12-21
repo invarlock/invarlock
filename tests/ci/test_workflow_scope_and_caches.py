@@ -19,6 +19,23 @@ def _load(path: Path) -> dict:
     return document
 
 
+def test_only_staging_pushes_limit_simultaneous_matrix_jobs() -> None:
+    jobs = _load(WORKFLOWS / "ci.yml")["jobs"]
+    for name, limit in {
+        "evaluator-parity": 2,
+        "minimum-python-parity": 2,
+        "minimum-python-tests": 4,
+        "coverage-tests": 6,
+    }.items():
+        strategy = jobs[name]["strategy"]
+        assert strategy["fail-fast"] is False
+        (parts,) = strategy["matrix"].values()
+        assert strategy["max-parallel"] == (
+            "${{ github.event_name == 'push' && github.ref == 'refs/heads/staging/next'"
+            f" && {limit} || {len(parts)} }}}}"
+        )
+
+
 @pytest.mark.parametrize("path", sorted(WORKFLOWS.glob("*.yml")), ids=lambda p: p.name)
 def test_pip_cache_tracks_each_jobs_installed_locks(path: Path) -> None:
     for name, job in _load(path)["jobs"].items():
@@ -39,7 +56,10 @@ def test_pip_cache_tracks_each_jobs_installed_locks(path: Path) -> None:
             tag = options["python-version"].replace(".", "")
             # These gates install additional locked environments through Make
             # and a shell helper; their downloads share the job's pip cache.
-            if "install-smoke" in commands:
+            if (
+                "install-smoke" in commands
+                or "scripts/ci/smoke_release_wheel.sh" in commands
+            ):
                 installed.update(
                     (
                         f"requirements/workflows/release-install-py{tag}.txt",
@@ -162,7 +182,7 @@ def test_hygiene_cancels_obsolete_runs_and_retains_delta_history() -> None:
         assert depth == (1 if name == "lockfile-sync" else 0)
 
 
-def test_runtime_coverage_requires_pinned_sdk_tests_in_its_measured_interpreter():
+def test_coverage_requires_the_pinned_sdk_in_each_measured_interpreter():
     jobs = _load(WORKFLOWS / "ci.yml")["jobs"]
     job = jobs["coverage-tests"]
     steps = job["steps"]
@@ -174,19 +194,20 @@ def test_runtime_coverage_requires_pinned_sdk_tests_in_its_measured_interpreter(
     ]
     assert len(sdk_steps) == 2
     install = next(
-        step for step in sdk_steps if step["if"] == "${{ matrix.shard == 'runtime' }}"
+        step for step in sdk_steps if "langfuse-sdk-tests" not in step["run"]
     )
     examples = next(
-        step
-        for step in sdk_steps
-        if step["if"] == "${{ startsWith(matrix.shard, 'examples') }}"
+        step for step in sdk_steps if step["if"] == "${{ matrix.shard == 'examples' }}"
     )
     assert (
         "--require-hashes --no-config -r requirements/workflows/langfuse-sdk-tests-py313.txt"
         in examples["run"]
     )
     assert examples["run"].strip().endswith("python -m pip check")
-    assert install["if"] == "${{ matrix.shard == 'runtime' }}"
+    assert (
+        install["if"]
+        == "${{ matrix.shard == 'runtime' || matrix.shard == 'examples-judge-review' }}"
+    )
     assert "--require-hashes --no-config -r " in install["run"]
     assert install["run"].strip().endswith("python -m pip check")
     collect = next(
@@ -195,7 +216,8 @@ def test_runtime_coverage_requires_pinned_sdk_tests_in_its_measured_interpreter(
     assert steps.index(install) < steps.index(collect)
     assert steps.index(examples) < steps.index(collect)
     assert collect["env"]["INVARLOCK_REQUIRE_INSPECT_SDK"] == (
-        "${{ (matrix.shard == 'runtime' || startsWith(matrix.shard, 'examples')) && '1' || '0' }}"
+        "${{ (matrix.shard == 'runtime' || matrix.shard == 'examples-judge-review' "
+        "|| matrix.shard == 'examples') && '1' || '0' }}"
     )
     assert "INVARLOCK_REQUIRE_INSPECT_SDK" not in jobs["coverage"].get("env", {})
 

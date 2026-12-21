@@ -38,6 +38,71 @@ def profiles() -> dict[str, dict[str, Any]]:
     }
 
 
+def _qualified_inputs(
+    sources: dict[str, Path],
+) -> tuple[dict[str, dict[str, Any]], dict[str, bytes]]:
+    """Qualify a frozen copy of exactly the bytes used for the case join."""
+    documents, bodies = {}, {}
+    for name, path in sources.items():
+        documents[name], bodies[name] = load(path)
+        if not isinstance(documents[name], dict):
+            raise ValueError("qualification capture inputs must be JSON objects")
+    with tempfile.TemporaryDirectory(prefix="evaluator-capture-") as temporary:
+        frozen = {}
+        for name, body in bodies.items():
+            frozen[name] = Path(temporary) / name
+            frozen[name].write_bytes(body)
+        result = qualify_evaluator_export(
+            profile_path=frozen["profile"],
+            schedule_path=frozen["schedule"],
+            export_path=frozen["export"],
+            raw_output_path=frozen["raw"],
+        )
+    if result.authority != "verdict_authority":
+        raise ValueError(
+            "aggregate or detector summaries cannot manufacture per-case capture rows"
+        )
+    return documents, bodies
+
+
+def _check_case(
+    case: Any,
+    scheduled_row: dict[str, Any],
+    row: dict[str, Any],
+    native_row: dict[str, Any],
+    seen: set[str],
+) -> None:
+    if not isinstance(case, dict) or any(
+        not isinstance(case.get(key), str)
+        for key in ("record_id", "input", "reference", "output")
+    ):
+        raise ValueError("original case fields must be strings")
+    identifier = case["record_id"]
+    if not identifier or identifier in seen:
+        raise ValueError("case IDs must be nonempty and unique")
+    seen.add(identifier)
+    if any(
+        value.get("record_id") != identifier
+        for value in (scheduled_row, row, native_row)
+    ):
+        raise ValueError("all case identities and order must agree")
+    input_digest = digest(case["input"].encode())
+    if (
+        input_digest != scheduled_row["input_sha256"]
+        or case.get("input_sha256", input_digest) != input_digest
+    ):
+        raise ValueError("original input text differs from its schedule digest")
+    if digest(case["reference"].encode()) != scheduled_row["reference_output_sha256"]:
+        raise ValueError("original reference text differs from its schedule digest")
+    if case["output"] != row["output_text"]:
+        raise ValueError("original output text differs from its exported output")
+    if (
+        type(native_row.get("score")) not in (int, float)
+        or native_row["score"] != row["reported_score"]
+    ):
+        raise ValueError("raw and exported scores disagree")
+
+
 def capture_qualification(
     *,
     ecosystem: str,
@@ -63,26 +128,7 @@ def capture_qualification(
         "export": export_path,
         "raw": raw_output_path,
     }
-    documents, bodies = {}, {}
-    for name, path in sources.items():
-        documents[name], bodies[name] = load(path)
-        if not isinstance(documents[name], dict):
-            raise ValueError("qualification capture inputs must be JSON objects")
-    with tempfile.TemporaryDirectory(prefix="evaluator-capture-") as temporary:
-        frozen = {}
-        for name, body in bodies.items():
-            frozen[name] = Path(temporary) / name
-            frozen[name].write_bytes(body)
-        result = qualify_evaluator_export(
-            profile_path=frozen["profile"],
-            schedule_path=frozen["schedule"],
-            export_path=frozen["export"],
-            raw_output_path=frozen["raw"],
-        )
-    if result.authority != "verdict_authority":
-        raise ValueError(
-            "aggregate or detector summaries cannot manufacture per-case capture rows"
-        )
+    documents, bodies = _qualified_inputs(sources)
     profile, raw = (documents[key] for key in ("profile", "raw"))
     package = profile["upstream"]["package"]
     if package != definition["upstream"]:
@@ -102,45 +148,15 @@ def capture_qualification(
         raise ValueError("original cases and raw per-case records are required")
     if len(cases) != len(scheduled) or len(native) != len(rows):
         raise ValueError("all sources must contain the same ordered cases")
+    source_digests = {name + "_sha256": digest(body) for name, body in bodies.items()}
     records, seen = [], set()
     for case, scheduled_row, row, native_row in zip(
         cases, scheduled, rows, native, strict=True
     ):
-        if not isinstance(case, dict) or any(
-            not isinstance(case.get(key), str)
-            for key in ("record_id", "input", "reference", "output")
-        ):
-            raise ValueError("original case fields must be strings")
-        identifier = case["record_id"]
-        if not identifier or identifier in seen:
-            raise ValueError("case IDs must be nonempty and unique")
-        seen.add(identifier)
-        if any(
-            value.get("record_id") != identifier
-            for value in (scheduled_row, row, native_row)
-        ):
-            raise ValueError("all case identities and order must agree")
-        input_digest = digest(case["input"].encode())
-        if (
-            input_digest != scheduled_row["input_sha256"]
-            or case.get("input_sha256", input_digest) != input_digest
-        ):
-            raise ValueError("original input text differs from its schedule digest")
-        if (
-            digest(case["reference"].encode())
-            != scheduled_row["reference_output_sha256"]
-        ):
-            raise ValueError("original reference text differs from its schedule digest")
-        if case["output"] != row["output_text"]:
-            raise ValueError("original output text differs from its exported output")
-        if (
-            type(native_row.get("score")) not in (int, float)
-            or native_row["score"] != row["reported_score"]
-        ):
-            raise ValueError("raw and exported scores disagree")
+        _check_case(case, scheduled_row, row, native_row, seen)
         records.append(
             {
-                "id": identifier,
+                "id": case["record_id"],
                 "input": case["input"],
                 "expected": case["reference"],
                 "output": case["output"],
@@ -149,10 +165,7 @@ def capture_qualification(
                         "capture_kind": "qualification-case-capture",
                         "ecosystem": ecosystem,
                         "original_profile_id": profile["profile_id"],
-                        **{
-                            name + "_sha256": digest(body)
-                            for name, body in bodies.items()
-                        },
+                        **source_digests,
                     }
                 },
             }
@@ -162,7 +175,7 @@ def capture_qualification(
         source={"name": package["name"], "version": package["version"]},
         run_id=run_id,
         artifact_digest=artifact_digest,
-        source_digest=digest(bodies["export"]),
+        source_digest=source_digests["export_sha256"],
     )
 
 

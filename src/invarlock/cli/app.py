@@ -5,75 +5,37 @@ from __future__ import annotations
 import json
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any
 
 import typer
 from rich.console import Console
-from rich.markdown import Markdown
-from typer.core import TyperGroup
 
-from invarlock.evaluation_comparison.capacity import DEFAULT_MAX_BOOTSTRAP_DRAWS
+from invarlock.cli.guidance import (
+    LOCAL_EXAMPLE,
+    CoreCommandGroup,
+    WorkflowCommand,
+    evaluation_hint,
+    report_hint,
+    terminal_value,
+)
+from invarlock.evaluation_comparison.defaults import DEFAULT_MAX_BOOTSTRAP_DRAWS
 from invarlock.security import enforce_default_security
 
-
-class CoreCommandGroup(TyperGroup):
-    """Keep the public journey in semantic order."""
-
-    def list_commands(self, ctx: object) -> list[str]:
-        del ctx
-        return ["evaluate", "verify", "report"]
-
+if TYPE_CHECKING:
+    from invarlock.cli.evaluation_workflow import EvaluationOptions
 
 app = typer.Typer(
     name="invarlock",
     cls=CoreCommandGroup,
     add_completion=False,
-    no_args_is_help=True,
+    no_args_is_help=False,
+    invoke_without_command=True,
     help=(
         "Check a model change against your release policy.\n"
-        "\n"
-        "  invarlock evaluate request.yaml\n"
-        "  invarlock verify evidence/ --trust-profile PROFILE\n"
-        "  invarlock report evidence/ --html review.html"
+        "\n" + LOCAL_EXAMPLE + "\n\nFor a signed handoff, see invarlock verify --help."
     ),
 )
 console = Console(markup=False, highlight=False)
-
-
-def _print_judge_precision(precision: dict[str, Any] | None) -> None:
-    if precision is None:
-        return
-    if not precision["minimum_units_met"]:
-        console.print(
-            f"Sample count: {precision['independent_units']} independent units; "
-            f"policy requires at least {precision['minimum_units']}."
-        )
-    for key, label in (
-        ("paired_effect", "Paired effect"),
-        ("subject_score", "Subject score"),
-    ):
-        row = precision[key]
-        if row.get("role") == "descriptive":
-            continue
-        status = {
-            "within_limit": "meets the width limit for all scores",
-            "unattainable": "cannot meet the width limit",
-            "not_guaranteed": "width limit is not guaranteed",
-        }[row["status"]]
-        console.print(
-            f"{label} precision: {status}; width <= {row['maximum_width_upper_bound']}; "
-            f"policy limit {precision['maximum_interval_width']}."
-        )
-        needed = row["units_for_guaranteed_width"]
-        if needed is None:
-            console.print(
-                f"No guarantee within the {precision['unit_search_limit']}-unit plan limit."
-            )
-        else:
-            console.print(f"Independent units for guaranteed width: {needed}.")
-    console.print(
-        "Precision assumes complete collection and independent units; it does not predict acceptance."
-    )
 
 
 def _setup_result(
@@ -95,6 +57,12 @@ def _setup_result(
     }
     Draft202012Validator(load_evaluation_setup_result_schema()).validate(result)
     return result
+
+
+def _echo_setup_json(result: dict[str, Any]) -> None:
+    from invarlock.evidence_pack_contract import canonical_json_bytes
+
+    _echo_json(canonical_json_bytes(result).decode("utf-8"))
 
 
 def _write_setup_file(path: Path, payload: bytes) -> None:
@@ -122,98 +90,96 @@ def _publish_setup_directory(directory: Path, artifacts: dict[str, bytes]) -> No
         stage.publish(publish_directory_no_replace)
 
 
-def _run_setup_action(
-    action: str,
-    *,
-    directory: Path | None,
-    example: str,
-    case_file: Path | None,
-    case_set_output: Path | None,
-    json_out: bool,
-) -> None:
+def _create_setup_directory(
+    action: str, directory: Path, example: str | None
+) -> dict[str, object]:
+    if directory.exists():
+        raise ValueError(f"{action} directory must not already exist")
+    if action == "init":
+        from invarlock.cli.evaluation_setup import starter_artifacts
+
+        if example is None:
+            example = "review"
+        _publish_setup_directory(directory, starter_artifacts(example))
+        return {
+            "directory": str(directory),
+            "request": str(directory / "request.yaml"),
+            "example": example,
+        }
+
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+    from invarlock.evidence_pack_integrity import public_key_fingerprint
+
+    key = Ed25519PrivateKey.generate()
+    private = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    public = key.public_key().public_bytes(
+        serialization.Encoding.PEM,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    _publish_setup_directory(directory, {"private.pem": private, "public.pem": public})
+    return {
+        "private_key": str(directory / "private.pem"),
+        "public_key": str(directory / "public.pem"),
+        "public_key_fingerprint": public_key_fingerprint(key.public_key()),
+    }
+
+
+def _freeze_cases(case_file: Path, case_set_output: Path | None) -> dict[str, object]:
     from invarlock.captured_contracts import read_file
-    from invarlock.cli.evaluation_setup import starter_artifacts
     from invarlock.evaluation_record_contracts.contracts import (
         MAX_INPUT_BYTES,
         EvaluationRecordsError,
     )
-    from invarlock.evaluation_records.cases import canonical_case_set, case_set_digest
-    from invarlock.evidence_pack_contract import canonical_json_bytes
-    from invarlock.evidence_pack_integrity import public_key_fingerprint
+    from invarlock.evaluation_records.cases import _canonical_case_set_bytes
+    from invarlock.evidence_pack_contract import sha256_digest
     from invarlock.evidence_pack_json import parse_json_bytes
 
-    details: dict[str, object]
+    document = parse_json_bytes(read_file(case_file, MAX_INPUT_BYTES), label="case set")
+    if not isinstance(document, dict):
+        raise EvaluationRecordsError("planned case set must be an object")
+    case_bytes = _canonical_case_set_bytes(document)
+    output = None
+    if case_set_output is not None:
+        _write_setup_file(case_set_output, case_bytes)
+        output = str(case_set_output)
+    return {
+        "case_count": len(document["cases"]),
+        "case_set_digest": sha256_digest(case_bytes),
+        "output": output,
+    }
+
+
+def _run_setup_action(
+    action: str,
+    *,
+    directory: Path | None,
+    example: str | None,
+    case_file: Path | None,
+    case_set_output: Path | None,
+    json_out: bool,
+) -> None:
     try:
-        if action == "init":
+        if action in {"init", "keygen"}:
             assert directory is not None
-            if directory.exists():
-                raise EvaluationRecordsError("init directory must not already exist")
-            _publish_setup_directory(directory, starter_artifacts(example))
-            details = {
-                "directory": str(directory),
-                "request": str(directory / "request.yaml"),
-                "example": example,
-            }
-        elif action == "keygen":
-            assert directory is not None
-            if directory.exists():
-                raise EvaluationRecordsError("keygen directory must not already exist")
-            key = Ed25519PrivateKey.generate()
-            private = key.private_bytes(
-                serialization.Encoding.PEM,
-                serialization.PrivateFormat.PKCS8,
-                serialization.NoEncryption(),
-            )
-            public = key.public_key().public_bytes(
-                serialization.Encoding.PEM,
-                serialization.PublicFormat.SubjectPublicKeyInfo,
-            )
-            _publish_setup_directory(
-                directory, {"private.pem": private, "public.pem": public}
-            )
-            details = {
-                "private_key": str(directory / "private.pem"),
-                "public_key": str(directory / "public.pem"),
-                "public_key_fingerprint": public_key_fingerprint(key.public_key()),
-            }
+            details = _create_setup_directory(action, directory, example)
         else:
             assert case_file is not None
-            document = parse_json_bytes(
-                read_file(case_file, MAX_INPUT_BYTES), label="case set"
-            )
-            if not isinstance(document, dict):
-                raise EvaluationRecordsError("planned case set must be an object")
-            cases = canonical_case_set(document)
-            output = None
-            if case_set_output is not None:
-                _write_setup_file(case_set_output, canonical_json_bytes(cases))
-                output = str(case_set_output)
-            details = {
-                "case_count": len(cases["cases"]),
-                "case_set_digest": case_set_digest(cases),
-                "output": output,
-            }
+            details = _freeze_cases(case_file, case_set_output)
         setup_result = _setup_result(action, details=details)
-    except (
-        EvaluationRecordsError,
-        OSError,
-        TypeError,
-        ValueError,
-        RuntimeError,
-    ) as exc:
+    except (OSError, TypeError, ValueError, RuntimeError) as exc:
         setup_result = _setup_result(action, errors=[str(exc)])
     if json_out:
-        _echo_json(canonical_json_bytes(setup_result).decode("utf-8"))
-    elif setup_result["ok"]:
-        assert setup_result["details"] is not None
-        for key, value in setup_result["details"].items():
-            console.print(f"{_terminal_text(key)}: {_terminal_text(value)}")
+        _echo_setup_json(setup_result)
     else:
-        for error in setup_result["errors"]:
-            console.print(f"FAIL {_terminal_text(error)}")
+        from invarlock.cli.evaluation_output import print_setup_result
+
+        print_setup_result(console, setup_result)
     if not setup_result["ok"]:
         raise typer.Exit(2)
 
@@ -226,7 +192,7 @@ def _emit_version() -> None:
             from invarlock import __version__ as resolved
         except (ImportError, ModuleNotFoundError):
             resolved = "unknown"
-    console.print(f"InvarLock {_terminal_text(resolved)}")
+    console.print(f"InvarLock {terminal_value(resolved)}")
 
 
 def _version_callback(value: bool) -> None:
@@ -247,37 +213,24 @@ def _finish_policy_gate(verdict: str | None) -> None:
     raise typer.Exit(2)
 
 
-def _terminal_text(value: object) -> str:
-    """Render untrusted dynamic text without active terminal controls."""
-    from invarlock.report_presentation import terminal_text
-
-    return terminal_text(str(value))
+def _command_line_options(ctx: typer.Context) -> frozenset[str]:
+    """Distinguish explicit options from defaults and environment settings."""
+    return frozenset(
+        name
+        for name in ctx.params
+        if getattr(ctx.get_parameter_source(name), "name", None) == "COMMANDLINE"
+    )
 
 
 def _echo_json(value: str) -> None:
     """Escape terminal controls while preserving parsed JSON string values."""
     body = value.rstrip("\r\n")
-    typer.echo(_terminal_text(body) + value[len(body) :])
-
-
-def _print_captured_metrics(metrics: tuple[dict[str, Any], ...]) -> None:
-    # Keep the recorded order within each group. Show unresolved results first.
-    for metric in sorted(metrics, key=lambda item: item["decision"] == "pass"):
-        name = _terminal_text(metric["name"])
-        scope = _terminal_text(metric["slice"])
-        decision = _terminal_text(metric["decision"])
-        console.print(
-            f"{name} / {scope}: {decision}\n"
-            f"  {metric['usable_count']} usable pairs · "
-            f"{metric['missing_count']} missing results"
-        )
-        if metric["reasons"]:
-            reasons = "; ".join(_terminal_text(v) for v in metric["reasons"])
-            console.print(f"  Recorded reasons: {reasons}")
+    typer.echo(terminal_value(body) + value[len(body) :])
 
 
 @app.callback()
 def _root(
+    ctx: typer.Context,
     version_requested: bool = typer.Option(
         False,
         "--version",
@@ -289,19 +242,26 @@ def _root(
     """Apply the fail-closed process defaults shared by all commands."""
 
     del version_requested
+    if ctx.invoked_subcommand is None:
+        # Custom help is returned by Click, rather than printed by Rich.
+        typer.echo(ctx.get_help(), color=ctx.color)
+        raise typer.Exit(2)
     enforce_default_security()
 
 
 @app.command(
+    cls=WorkflowCommand,
     name="evaluate",
     short_help="Run or import a comparison and create evidence.",
     help=(
-        "Run a comparison or import captured results or retained judge measurements. Check the request first with --preflight.\n\n"
+        LOCAL_EXAMPLE
+        + "\n\nRun a comparison or import captured results or retained judge measurements. "
+        "Check your own request first with --preflight.\n\n"
         "Signed handoff: evaluate REQUEST → verify EVIDENCE → report EVIDENCE.\n\n"
         "Unsigned local use: evaluate REQUEST --unsigned → report EVIDENCE (captured or judge)."
     ),
 )
-def evaluate(  # noqa: C901
+def evaluate(
     ctx: typer.Context,
     request: Path | None = typer.Argument(
         None,
@@ -317,7 +277,7 @@ def evaluate(  # noqa: C901
         None,
         "--signing-key",
         envvar="INVARLOCK_SIGNING_KEY",
-        help="Ed25519 evidence-signing key; may also be supplied by INVARLOCK_SIGNING_KEY.",
+        help="Ed25519 evidence-signing key for a signed handoff.",
         rich_help_panel="Signing and execution authorization",
     ),
     allow_installed_scorers: bool = typer.Option(
@@ -380,7 +340,7 @@ def evaluate(  # noqa: C901
     subject_run: Path | None = typer.Option(
         None,
         "--subject-run",
-        help="Captured or judge subject run override, caller-relative and confined to request root.",
+        help="Captured or judge subject run override (candidate), relative to the caller and confined to the request root.",
         rich_help_panel="Output and workflow",
     ),
     output: Path | None = typer.Option(
@@ -396,10 +356,14 @@ def evaluate(  # noqa: C901
         help="Create a captured example or native judge starter without a request.",
         rich_help_panel="Evaluation setup",
     ),
-    example: str = typer.Option(
-        "classification",
+    example: str | None = typer.Option(
+        None,
         "--example",
-        help="Starter for --init: classification, extraction, judge (recorded ratings), or native-judge (model generation and judging).",
+        help=(
+            "Choose an --init starter. Defaults to review. "
+            "Also accepts classification, extraction, judge "
+            "(recorded ratings) and native-judge (model generation and judging)."
+        ),
         rich_help_panel="Evaluation setup",
     ),
     keygen_directory: Path | None = typer.Option(
@@ -544,95 +508,30 @@ def evaluate(  # noqa: C901
 ) -> None:
     """Produce the canonical evidence pack described by REQUEST."""
 
-    setup_values = (init_directory, keygen_directory, freeze_cases)
-    selected = [value is not None for value in setup_values]
-    action = (
-        "init"
-        if init_directory is not None
-        else "keygen"
-        if keygen_directory is not None
-        else "freeze_cases"
-        if freeze_cases is not None
-        else None
+    from invarlock.cli.evaluation_workflow import (
+        EvaluationOptions,
+        select_setup_action,
     )
-    setup_option_names = {
-        "baseline_run",
-        "subject_run",
-        "output",
-        "signing_key",
-        "allow_installed_scorers",
-        "preflight",
-        "fail_on_policy",
-        "unsigned",
-        "max_bootstrap_draws",
-        "request_root",
-        "runtime_profile",
-        "runtime_image",
-        "runtime_image_digest",
-        "baseline_runtime_image",
-        "baseline_runtime_image_digest",
-        "subject_runtime_image",
-        "subject_runtime_image_digest",
-        "container_engine",
-        "runtime_device",
-        "baseline_runtime_device",
-        "subject_runtime_device",
-        "runtime_entrypoint",
-        "baseline_runtime_entrypoint",
-        "subject_runtime_entrypoint",
-        "runtime_cpus",
-        "runtime_memory_mib",
-        "runtime_user",
-    }
-    explicit_setup_controls = [
-        name
-        for name in setup_option_names
-        if getattr(ctx.get_parameter_source(name), "name", None) == "COMMANDLINE"
-    ]
-    setup_error: str | None = None
-    if sum(selected) > 1:
-        setup_error = "setup actions are mutually exclusive"
-    elif action is not None:
-        if request is not None:
-            setup_error = "setup actions do not accept a positional request"
-        elif explicit_setup_controls:
-            setup_error = (
-                "setup actions cannot be combined with evaluation options: "
-                + ", ".join(sorted(explicit_setup_controls))
-            )
-        elif action == "init" and (
-            case_set_output is not None
-            or freeze_cases is not None
-            or keygen_directory is not None
-        ):
-            setup_error = "--init cannot be combined with other setup actions"
-        elif action == "keygen" and (
-            getattr(ctx.get_parameter_source("example"), "name", None) == "COMMANDLINE"
-            or case_set_output is not None
-        ):
-            setup_error = "--keygen accepts no setup options"
-        elif (
-            action == "freeze_cases"
-            and getattr(ctx.get_parameter_source("example"), "name", None)
-            == "COMMANDLINE"
-        ):
-            setup_error = "--freeze-cases cannot use --example"
-    elif request is None:
-        setup_error = "a request or exactly one setup action is required"
-    elif (
-        case_set_output is not None
-        or getattr(ctx.get_parameter_source("example"), "name", None) == "COMMANDLINE"
-    ):
-        setup_error = "--example and --case-set-output require a setup action"
-    if setup_error is not None:
-        result = _setup_result(None, errors=[setup_error]) if json_out else None
-        if json_out:
-            from invarlock.evidence_pack_contract import canonical_json_bytes
 
-            _echo_json(canonical_json_bytes(result).decode("utf-8"))
+    command_line = _command_line_options(ctx)
+    try:
+        action = select_setup_action(
+            request=request,
+            init_directory=init_directory,
+            keygen_directory=keygen_directory,
+            freeze_cases=freeze_cases,
+            case_set_output=case_set_output,
+            command_line=command_line,
+        )
+    except ValueError as exc:
+        if json_out:
+            _echo_setup_json(_setup_result(None, errors=[str(exc)]))
         else:
-            console.print(f"FAIL {_terminal_text(setup_error)}")
-        raise typer.Exit(2)
+            console.print(f"FAIL {terminal_value(exc)}")
+            console.print(
+                "Supply a request file or start with invarlock evaluate --init demo."
+            )
+        raise typer.Exit(2) from exc
     if preflight and fail_on_policy:
         raise typer.BadParameter("--fail-on-policy cannot be used with --preflight")
     if action is not None:
@@ -646,25 +545,60 @@ def evaluate(  # noqa: C901
         )
         return
 
+    assert request is not None
+    _run_evaluation(
+        EvaluationOptions(
+            request=request,
+            signing_key=signing_key,
+            allow_installed_scorers=allow_installed_scorers,
+            preflight=preflight,
+            unsigned=unsigned,
+            max_bootstrap_draws=max_bootstrap_draws,
+            request_root=request_root,
+            baseline_run=baseline_run,
+            subject_run=subject_run,
+            output=output,
+            runtime_profile=runtime_profile,
+            runtime_image=runtime_image,
+            runtime_image_digest=runtime_image_digest,
+            baseline_runtime_image=baseline_runtime_image,
+            baseline_runtime_image_digest=baseline_runtime_image_digest,
+            subject_runtime_image=subject_runtime_image,
+            subject_runtime_image_digest=subject_runtime_image_digest,
+            container_engine=container_engine,
+            runtime_device=runtime_device,
+            baseline_runtime_device=baseline_runtime_device,
+            subject_runtime_device=subject_runtime_device,
+            runtime_entrypoint=runtime_entrypoint,
+            baseline_runtime_entrypoint=baseline_runtime_entrypoint,
+            subject_runtime_entrypoint=subject_runtime_entrypoint,
+            runtime_cpus=runtime_cpus,
+            runtime_memory_mib=runtime_memory_mib,
+            runtime_user=runtime_user,
+        ),
+        command_line=command_line,
+        json_out=json_out,
+        fail_on_policy=fail_on_policy,
+    )
+
+
+def _run_evaluation(
+    options: EvaluationOptions,
+    *,
+    command_line: frozenset[str],
+    json_out: bool,
+    fail_on_policy: bool,
+) -> None:
+    """Preserve the original request family for error messages and exit handling."""
     from invarlock.captured_evaluation import (
         CapturedEvaluationError,
-        CapturedEvaluationPreflightResult,
         CapturedEvaluationTransactionResult,
     )
-    from invarlock.cli.evaluation_workflow import (
-        EvaluationOptions,
-        execute_evaluation,
-    )
-    from invarlock.core.evaluation_request import (
-        EvaluationRequestError,
-        evaluation_request_mode,
-    )
-    from invarlock.evaluation_oci import (
-        OciEvaluationError,
-    )
+    from invarlock.cli.evaluation_workflow import execute_evaluation, probe_request_mode
+    from invarlock.core.evaluation_request import EvaluationRequestError
+    from invarlock.evaluation_oci import OciEvaluationError
     from invarlock.evaluation_transaction import (
         EvaluationPreflightError,
-        EvaluationPreflightResult,
         EvaluationTransactionError,
         EvaluationTransactionResult,
     )
@@ -674,74 +608,14 @@ def evaluate(  # noqa: C901
         JudgeWorkflowResult,
     )
 
-    evaluation_result: (
-        JudgeWorkflowResult
-        | CapturedEvaluationPreflightResult
-        | CapturedEvaluationTransactionResult
-        | EvaluationPreflightResult
-        | EvaluationTransactionResult
-    )
-    assert request is not None
-    request_mode: Literal[
-        "captured", "runtime", "run", "import", "judge_import", "judge_collect"
-    ] = "runtime"
-    command_line = frozenset(
-        name
-        for name in ctx.params
-        if getattr(ctx.get_parameter_source(name), "name", None) == "COMMANDLINE"
-    )
-    initial_mode: (
-        Literal["captured", "runtime", "run", "import", "judge_import", "judge_collect"]
-        | None
-    ) = None
+    initial_mode = None
     try:
-        try:
-            request_mode = evaluation_request_mode(request)
-            initial_mode = request_mode
-        except EvaluationRequestError:
-            pass
+        initial_mode = probe_request_mode(options.request)
         outcome = execute_evaluation(
-            EvaluationOptions(
-                request=request,
-                signing_key=signing_key,
-                allow_installed_scorers=allow_installed_scorers,
-                preflight=preflight,
-                unsigned=unsigned,
-                max_bootstrap_draws=max_bootstrap_draws,
-                request_root=request_root,
-                baseline_run=baseline_run,
-                subject_run=subject_run,
-                output=output,
-                runtime_profile=runtime_profile,
-                runtime_image=runtime_image,
-                runtime_image_digest=runtime_image_digest,
-                baseline_runtime_image=baseline_runtime_image,
-                baseline_runtime_image_digest=baseline_runtime_image_digest,
-                subject_runtime_image=subject_runtime_image,
-                subject_runtime_image_digest=subject_runtime_image_digest,
-                container_engine=container_engine,
-                runtime_device=runtime_device,
-                baseline_runtime_device=baseline_runtime_device,
-                subject_runtime_device=subject_runtime_device,
-                runtime_entrypoint=runtime_entrypoint,
-                baseline_runtime_entrypoint=baseline_runtime_entrypoint,
-                subject_runtime_entrypoint=subject_runtime_entrypoint,
-                runtime_cpus=runtime_cpus,
-                runtime_memory_mib=runtime_memory_mib,
-                runtime_user=runtime_user,
-            ),
-            command_line=command_line,
-            initial_mode=initial_mode,
+            options, command_line=command_line, initial_mode=initial_mode
         )
-        evaluation_result = outcome.result
-        request_mode = outcome.request_mode
-    except JudgeWorkflowError as exc:
-        if json_out:
-            _echo_json(exc.as_json())
-        else:
-            console.print(f"FAIL {_terminal_text(exc)}", markup=False)
-        raise typer.Exit(exc.exit_code) from exc
     except (
+        JudgeWorkflowError,
         EvaluationPreflightError,
         EvaluationRequestError,
         EvaluationTransactionError,
@@ -749,185 +623,59 @@ def evaluate(  # noqa: C901
         OciEvaluationError,
         StrictJsonError,
     ) as exc:
-        failure: EvaluationPreflightError | EvaluationTransactionError
-        if preflight:
-            failure = (
-                exc
-                if isinstance(exc, EvaluationPreflightError)
-                else EvaluationPreflightError(str(exc))
-            )
+        failure: (
+            JudgeWorkflowError | EvaluationPreflightError | EvaluationTransactionError
+        )
+        if isinstance(exc, JudgeWorkflowError):
+            failure = exc
         else:
-            failure = (
-                exc
-                if isinstance(exc, EvaluationTransactionError)
-                else EvaluationTransactionError(str(exc))
+            error_type = (
+                EvaluationPreflightError
+                if options.preflight
+                else EvaluationTransactionError
             )
-        if request_mode == "captured" or isinstance(exc, CapturedEvaluationError):
-            failure.captured = True
-            if isinstance(failure, EvaluationPreflightError):
-                failure.unsigned = unsigned
+            failure = exc if isinstance(exc, error_type) else error_type(str(exc))
+            if initial_mode == "captured" or isinstance(exc, CapturedEvaluationError):
+                failure.captured = True
+                if isinstance(failure, EvaluationPreflightError):
+                    failure.unsigned = options.unsigned
         if json_out:
             _echo_json(failure.as_json())
         else:
-            console.print(f"FAIL {_terminal_text(failure)}", markup=False)
+            console.print(f"FAIL {terminal_value(failure)}", markup=False)
+            evaluation_hint(console, str(failure), mode=initial_mode or "runtime")
         raise typer.Exit(failure.exit_code) from exc
-    if isinstance(evaluation_result, JudgeWorkflowResult):
-        payload = evaluation_result.payload
-        if json_out:
-            _echo_json(evaluation_result.as_json())
-        elif preflight:
-            console.print(
-                "Judge preflight complete"
-                if payload["ready"]
-                else "Judge preflight needs inputs"
-            )
-            console.print(
-                f"Cases: {payload['cases']}; independent units: {payload['independent_units']}; planned trials: {payload['planned_trials']}; maximum attempts: {payload['maximum_attempts']}"
-            )
-            judge = payload.get("judge")
-            if isinstance(judge, dict):
-                console.print(
-                    f"Judge: {_terminal_text(judge['requested_model'])}", markup=False
-                )
-            if payload.get("budgets") is not None:
-                console.print(
-                    f"Collection budgets: {_terminal_text(str(payload['budgets']))}",
-                    markup=False,
-                )
-            capacity = payload.get("budget_capacity")
-            if isinstance(capacity, dict):
-                console.print(
-                    f"Maximum admitted calls: {capacity['maximum_admitted_calls']}; "
-                    f"full plan reserved: {'yes' if capacity['full_plan_reserved'] else 'no'}"
-                )
-            _print_judge_precision(payload.get("precision"))
-            for error in payload["errors"]:
-                console.print(_terminal_text(error), markup=False)
-            console.print("No model calls, signing, or publication were performed.")
-            if payload.get("next_action"):
-                console.print(
-                    f"Next: {_terminal_text(payload['next_action'])}", markup=False
-                )
-        else:
-            console.print("Bounded judge evidence created", style="bold")
-            console.print(f"Recorded policy result: {payload['decision']}")
-            console.print(f"Authentication: {payload['authentication']}")
-            console.print("Independent verification: not performed")
-            console.print(
-                f"Evidence: {_terminal_text(payload['evidence'])}", markup=False
-            )
-        if preflight and not payload["ready"]:
-            raise typer.Exit(2)
-        if fail_on_policy:
-            _finish_policy_gate(evaluation_result.policy_verdict)
-        return
-    if request_mode == "captured":
-        if json_out:
-            _echo_json(evaluation_result.as_json())
-        elif preflight:
-            assert isinstance(evaluation_result, CapturedEvaluationPreflightResult)
-            console.print("Preflight complete", style="bold")
-            console.print(
-                f"Mode: {evaluation_result.execution_mode}; paired records: "
-                f"{evaluation_result.record_count}"
-            )
-            console.print(
-                "Requested authentication: "
-                f"{evaluation_result.requested_authentication}"
-            )
-            console.print(
-                "No execution, signing, scoring, or publication was performed"
-            )
-        else:
-            assert isinstance(evaluation_result, CapturedEvaluationTransactionResult)
-            console.print("Captured evidence created", style="bold")
-            console.print(f"Recorded policy result: {evaluation_result.policy_verdict}")
-            console.print(
-                "Signing: Signed evidence"
-                if evaluation_result.authentication == "signed"
-                else "Signing: Unsigned local evidence"
-            )
-            console.print("Independent verification: not performed")
-            _print_captured_metrics(evaluation_result.metric_summaries)
-            console.print(
-                f"Evidence: {_terminal_text(evaluation_result.evidence_path)}"
-            )
-        if fail_on_policy:
-            assert isinstance(evaluation_result, CapturedEvaluationTransactionResult)
-            _finish_policy_gate(evaluation_result.policy_verdict)
-        return
+
+    result = outcome.result
     if json_out:
-        _echo_json(evaluation_result.as_json())
-    elif preflight:
-        console.print("Preflight complete", style="bold")
-        assert isinstance(evaluation_result, EvaluationPreflightResult)
-        console.print(
-            f"Mode: {evaluation_result.execution_mode}; paired records: {evaluation_result.record_count}"
-        )
-        console.print(
-            f"Evidence destination: {_terminal_text(evaluation_result.output)}",
-            soft_wrap=True,
-        )
-        console.print(f"Validated checks: {len(evaluation_result.checks)}")
-        if evaluation_result.judge is not None:
-            judge = evaluation_result.judge
-            console.print(
-                f"Judge: {_terminal_text(judge['judge']['requested_model'])}",
-                markup=False,
-            )
-            console.print(
-                f"Independent units: {judge['independent_units']}; planned judge trials: {judge['planned_trials']}"
-            )
-            console.print(
-                f"Collection budgets: {_terminal_text(str(judge['budgets']))}",
-                markup=False,
-            )
-            _print_judge_precision(judge.get("precision"))
-        if outcome.profile_context is not None and outcome.launch is not None:
-            if outcome.profile is not None:
-                console.print(
-                    f"Runtime profile: {_terminal_text(outcome.profile.digest)}"
-                )
-            else:
-                console.print("Runtime configuration: resolved")
-            console.print(f"Container engine: {_terminal_text(outcome.launch.engine)}")
-            for side in ("baseline", "subject"):
-                resolved_side = getattr(outcome.launch, side)
-                console.print(
-                    f"{side.capitalize()}: {_terminal_text(resolved_side.image_ref)}; "
-                    f"device {_terminal_text(resolved_side.device)}; "
-                    f"entrypoint {_terminal_text(resolved_side.entrypoint)}"
-                )
-            limits = outcome.launch.worker_limits
-            console.print(
-                f"Each worker: {limits.cpus} CPUs; {limits.memory_mib} MiB; "
-                f"user {_terminal_text(limits.user)}"
-            )
-            for field, source in outcome.profile_context.sources.items():
-                console.print(f"  {_terminal_text(field)}: {_terminal_text(source)}")
-        console.print("No execution or publication was performed")
-        console.print("Next: run the same evaluate command without --preflight.")
+        _echo_json(result.as_json())
     else:
-        assert isinstance(evaluation_result, EvaluationTransactionResult)
-        console.print("Evidence created", style="bold")
-        console.print(
-            f"Recorded policy result: {evaluation_result.policy_verdict or 'unavailable'}"
-        )
-        console.print("Recipient verification: not performed")
-        console.print(
-            f"Evidence: {_terminal_text(evaluation_result.evidence_path)}",
-            soft_wrap=True,
-        )
-        console.print("Next: verify with independently approved trust inputs.")
+        from invarlock.cli.evaluation_output import print_evaluation
+
+        print_evaluation(console, outcome, preflight=options.preflight)
+    if (
+        options.preflight
+        and isinstance(result, JudgeWorkflowResult)
+        and not result.payload["ready"]
+    ):
+        raise typer.Exit(2)
     if fail_on_policy:
-        assert isinstance(evaluation_result, EvaluationTransactionResult)
-        _finish_policy_gate(evaluation_result.policy_verdict)
+        assert isinstance(
+            result,
+            (
+                JudgeWorkflowResult,
+                CapturedEvaluationTransactionResult,
+                EvaluationTransactionResult,
+            ),
+        )
+        _finish_policy_gate(result.policy_verdict)
 
 
 @app.command(
+    cls=WorkflowCommand,
     name="verify",
     short_help="Check evidence against your own trusted inputs.",
-    help="Independently verify retained evidence offline. Supply --trust-profile or individual trust anchors. This does not collect new model outputs or remeasure a service.",
+    help="Verify signed evidence offline with your own --trust-profile or individual trust anchors. Inspect unsigned evidence with invarlock report. Verification makes no model calls.",
 )
 def verify(
     ctx: typer.Context,
@@ -1069,14 +817,17 @@ def verify(
 ) -> None:
     """Verify EVIDENCE without trusting its own policy or runtime declarations."""
 
-    from invarlock.captured_reporting import CapturedReportError, is_captured_manifest
+    from invarlock.captured_reporting import (
+        CapturedReportError,
+        is_captured_manifest,
+    )
+    from invarlock.cli.verification_summary import append_job_summary
     from invarlock.cli.verification_workflow import (
         VerificationOptions,
         execute_verification,
     )
-    from invarlock.evidence_sets.contracts import is_evidence_set
+    from invarlock.evidence_sets.contracts import is_evidence_set, is_judge_evidence
     from invarlock.evidence_verification import EvidenceVerificationError
-    from invarlock.judge_measurements.reporting import is_judge_evidence
 
     captured = False
     try:
@@ -1090,11 +841,7 @@ def verify(
             )
         except CapturedReportError as exc:
             raise EvidenceVerificationError(str(exc), exit_code=4) from exc
-        command_line = frozenset(
-            name
-            for name in ctx.params
-            if getattr(ctx.get_parameter_source(name), "name", None) == "COMMANDLINE"
-        )
+        command_line = _command_line_options(ctx)
         result = execute_verification(
             VerificationOptions(
                 evidence=evidence,
@@ -1119,25 +866,10 @@ def verify(
             command_line=command_line,
         )
     except EvidenceVerificationError as exc:
-        if exc.payload.get("kind") in {"judge", "evidence_set"}:
-            if json_out:
-                _echo_json(exc.as_json())
-            else:
-                console.print(
-                    "Evidence set verification did not establish acceptance"
-                    if exc.payload.get("kind") == "evidence_set"
-                    else "Judge verification did not establish acceptance"
-                )
-                console.print(
-                    f"Authenticated: {exc.payload.get('authenticated', False)}; replayed: {exc.payload.get('replayed', False)}; accepted: {exc.payload.get('accepted', False)}"
-                )
-                if exc.payload.get("decision") is not None:
-                    console.print(f"Policy result: {exc.payload['decision']}")
-                for error in exc.payload.get("errors", []):
-                    console.print(_terminal_text(error), markup=False)
-            raise typer.Exit(exc.exit_code) from exc
+        append_job_summary(evidence, exc.payload, captured=captured)
         if (
             captured
+            and exc.payload.get("kind") not in {"judge", "evidence_set"}
             and exc.payload.get("format_version")
             == "invarlock/evidence-verification-error-v1"
         ):
@@ -1147,73 +879,27 @@ def verify(
         if json_out:
             _echo_json(exc.as_json())
         else:
-            console.print(f"FAIL {_terminal_text(exc)}")
-            if exc.payload.get("integrity_ok") is True:
-                console.print("Evidence integrity: verified", style="bold")
-                verdict = exc.payload.get("policy_verdict")
-                if verdict in {"pass", "fail"}:
-                    console.print(f"Policy result: {verdict}")
-                if exc.payload.get("kind") == "captured":
-                    console.print("Independent captured replay complete")
-                    console.print(f"Recorded decision: {exc.payload['decision']}")
-                    _print_captured_metrics(exc.payload["metric_summaries"])
-            elif "integrity_ok" in exc.payload:
-                console.print(
-                    "Evidence integrity: not verified; no acceptance established",
-                    style="bold red",
-                )
-            elif exc.exit_code == 2 and policy is None and trust_profile is None:
-                console.print(
-                    "Use an independently approved --trust-profile or supply --policy "
-                    "and the expected identities.\nSee invarlock verify --help.",
-                    style="bold",
-                )
-            else:
-                console.print(
-                    "Verification could not complete. Check the required inputs and receipt destination."
-                )
-            for detail in exc.details:
-                console.print(_terminal_text(detail))
-            signed_receipt = exc.payload.get("signed_receipt")
-            if isinstance(signed_receipt, str):
-                console.print(
-                    f"Receipt {_terminal_text(exc.receipt_path or signed_receipt)}",
-                    soft_wrap=True,
-                )
+            from invarlock.cli.verification_output import print_verification_error
+
+            print_verification_error(
+                console,
+                exc,
+                evidence=evidence,
+                captured=captured,
+                missing_trust=policy is None and trust_profile is None,
+            )
         raise typer.Exit(exc.exit_code) from exc
-    if result.payload.get("kind") in {"judge", "evidence_set"}:
-        if json_out:
-            _echo_json(result.as_json())
-        else:
-            console.print(
-                "PASS Evidence set recipient verification complete"
-                if result.payload.get("kind") == "evidence_set"
-                else "PASS Bounded judge recipient verification complete"
-            )
-            console.print(
-                f"Authenticated: {result.payload['authenticated']}; replayed: {result.payload['replayed']}; accepted: {result.payload['accepted']}"
-            )
-            console.print(f"Policy result: {result.payload['decision']}")
-            console.print(result.summary, markup=False)
-        return
+    append_job_summary(evidence, result.payload, captured=captured)
     if json_out:
         _echo_json(result.as_json())
     else:
-        console.print(
-            "PASS Independent captured verification complete"
-            if result.payload.get("kind") == "captured"
-            else "PASS Independent verification complete"
-        )
-        console.print("Evidence integrity: verified", style="bold")
-        if result.payload.get("policy_verdict") in {"pass", "fail"}:
-            console.print(f"Policy result: {result.payload['policy_verdict']}")
-        console.print(result.summary, soft_wrap=True)
-        if result.payload.get("kind") == "captured":
-            console.print(f"Recorded decision: {result.payload['decision']}")
-            _print_captured_metrics(result.payload["metric_summaries"])
+        from invarlock.cli.verification_output import print_verification
+
+        print_verification(console, result)
 
 
 @app.command(
+    cls=WorkflowCommand,
     name="report",
     short_help="Read the result or prepare a review package.",
     help="Read the recorded policy result and checks. Use --explain for full details or --html to share a report.",
@@ -1236,12 +922,22 @@ def report(
         rich_help_panel="Output and workflow",
     ),
     markdown: Path | None = typer.Option(
-        None, "--markdown", help="Write the report as Markdown outside evidence."
+        None,
+        "--markdown",
+        help="Write the report as Markdown outside evidence.",
+        rich_help_panel="Output and workflow",
+    ),
+    insights: Path | None = typer.Option(
+        None,
+        "--insights",
+        help="Save local findings, all retained case outcomes and retest IDs as JSON outside evidence.",
+        rich_help_panel="Output and workflow",
     ),
     junit: Path | None = typer.Option(
         None,
         "--junit",
         help="Write recorded policy checks as JUnit XML outside evidence.",
+        rich_help_panel="Output and workflow",
     ),
     explain: bool = typer.Option(
         False,
@@ -1253,9 +949,15 @@ def report(
         None,
         "--case-id",
         help=(
-            "Include one retained judge case in report details; repeat to select up "
-            "to 50 cases. Applies to judge evidence and evidence sets."
+            "Show a retained case from any evidence family. Select up to 50 unique IDs."
         ),
+        rich_help_panel="Output and workflow",
+    ),
+    compare_with: Path | None = typer.Option(
+        None,
+        "--compare-with",
+        metavar="EARLIER_EVIDENCE",
+        help="Check for repeated observations or follow exact matches across two signed evidence packs.",
         rich_help_panel="Output and workflow",
     ),
     review_context: Path | None = typer.Option(
@@ -1313,12 +1015,13 @@ def report(
                     "--review-context and --package must be supplied together"
                 )
             if (
-                any(value is not None for value in (html, markdown, junit))
+                any(value is not None for value in (html, markdown, junit, insights))
                 or explain
                 or case_id
+                or compare_with is not None
             ):
                 raise ClientReviewError(
-                    "--package cannot be combined with individual report outputs, --explain or --case-id"
+                    "--package cannot be combined with individual report outputs, --explain, --case-id or --compare-with"
                 )
             handoff = build_client_review(
                 evidence,
@@ -1340,21 +1043,15 @@ def report(
                     )
                 )
             else:
-                console.print(f"FAIL {_terminal_text(exc)}")
+                console.print(f"FAIL {terminal_value(exc)}")
+                report_hint(console, str(exc))
             raise typer.Exit(2) from exc
         if json_out:
             _echo_json(json.dumps(handoff))
         else:
-            console.print(
-                f"Client handoff: {_terminal_text(handoff['output'])}", style="bold"
-            )
-            console.print(
-                f"Recipient verification: {handoff['recipient_verification']}"
-            )
-            console.print(
-                "Open brief.html for the decision or verification.html to check the evidence."
-            )
-            console.print(SHARING_NOTICE, style="bold")
+            from invarlock.cli.report_output import print_handoff
+
+            print_handoff(console, handoff, SHARING_NOTICE)
         return
 
     from invarlock.evidence_reporting import (
@@ -1363,70 +1060,36 @@ def report(
     )
 
     try:
-        destinations = {
-            name: value
-            for name, value in (("markdown_path", markdown), ("junit_path", junit))
-            if value is not None
-        }
         result = render_evidence(
             evidence,
             html_path=html,
             explain=explain,
             case_ids=tuple(case_id or ()),
-            **destinations,
+            compare_with=compare_with,
+            markdown_path=markdown,
+            junit_path=junit,
+            insights_path=insights,
         )
     except EvidenceReportError as exc:
         if json_out:
+            from invarlock.cli.report_output import report_error_json
+
             _echo_json(
-                json.dumps(
-                    exc.payload
-                    or {
-                        "format_version": "invarlock/evidence-report-v2",
-                        "kind": None,
-                        "ok": False,
-                        "pack_manifest_digest": None,
-                        "requested_outputs": {
-                            name: str(path)
-                            for name, path in (
-                                ("html", html),
-                                ("markdown", markdown),
-                                ("junit", junit),
-                            )
-                            if path is not None
-                        },
-                        "written_outputs": {},
-                        "failed_output": None,
-                        "errors": [str(exc)],
-                    },
-                    allow_nan=False,
-                    separators=(",", ":"),
-                    sort_keys=True,
+                report_error_json(
+                    exc, html=html, markdown=markdown, junit=junit, insights=insights
                 )
             )
         else:
-            console.print(f"FAIL {_terminal_text(exc)}")
-            for name, destination in exc.written_outputs.items():
-                console.print(
-                    f"Written {_terminal_text(name)}: {_terminal_text(destination)}",
-                    soft_wrap=True,
-                )
-            if exc.failed_output is not None:
-                console.print(f"Failed output: {_terminal_text(exc.failed_output)}")
+            from invarlock.cli.report_output import print_report_error
+
+            print_report_error(console, exc)
         raise typer.Exit(exc.exit_code) from exc
     if json_out:
         _echo_json(result.as_json())
     else:
-        if explain or case_id or result._terminal_view is None:
-            console.print(Markdown(result.text))
-        else:
-            from invarlock.cli.report_summary import print_summary
+        from invarlock.cli.report_output import print_report
 
-            print_summary(console, result._terminal_view)
-        for name, destination in result.written_outputs.items():
-            console.print(
-                f"{_terminal_text(name.upper())} {_terminal_text(destination)}",
-                soft_wrap=True,
-            )
+        print_report(console, result, detailed=explain or bool(case_id))
 
 
 def main() -> None:

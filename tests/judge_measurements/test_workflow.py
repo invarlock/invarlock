@@ -19,6 +19,7 @@ from typer.testing import CliRunner
 
 from invarlock.cli.app import app
 from invarlock.core.evaluation_request import evaluation_request_mode
+from invarlock.judge_measurement_types import JudgeMeasurementPlan
 from invarlock.judge_measurements.contracts import (
     measurement_plan_digest,
     render_judge_request,
@@ -28,40 +29,11 @@ from invarlock.judge_measurements.workflow import (
     load_judge_request,
     preflight_judge_request,
 )
-from tests.judge_measurements.test_evidence_acceptance import _publish
+from tests.judge_measurements._support_workflow import FIXTURES, stage_collection
+from tests.judge_measurements._support_workflow import staged as staged
+from tests.judge_measurements.support import _publish
 
 RUNNER = CliRunner()
-FIXTURES = Path(__file__).parents[1] / "fixtures" / "judge_measurements"
-
-
-@pytest.fixture
-def staged(tmp_path):
-    for name in (
-        "plan",
-        "measurements",
-        "baseline_run",
-        "subject_run",
-        "analysis_policy",
-    ):
-        shutil.copyfile(FIXTURES / f"{name}.json", tmp_path / f"{name}.json")
-    value = {
-        "format_version": "invarlock/evaluation-request-v3",
-        "execution": {"mode": "judge_import", "collection": None},
-        "comparison": {
-            "plan": "plan.json",
-            "measurements": "measurements.json",
-            "baseline_run": "baseline_run.json",
-            "subject_run": "subject_run.json",
-            "policy": "analysis_policy.json",
-        },
-        "output": {
-            "evidence": "evidence",
-            "signer_identity": "example-signer",
-        },
-    }
-    path = tmp_path / "request.json"
-    path.write_text(json.dumps(value))
-    return path, value
 
 
 def test_judge_request_rejects_unknown_execution_settings(tmp_path: Path) -> None:
@@ -164,32 +136,8 @@ def test_preflight_explains_count_and_capacity_limits_for_descriptive_subject(st
     assert "Subject score precision" not in text
 
 
-def test_collect_preflight_shows_explicit_budgets_and_installed_runner(
-    staged, monkeypatch
-):
-    from invarlock.judge_measurements import native_workflow
-
-    monkeypatch.setattr(
-        native_workflow,
-        "collection_preflight",
-        lambda *_: {"credential_available": True},
-    )
-
-    def unavailable(**_):
-        raise JudgeWorkflowError("test collector unavailable")
-
-    monkeypatch.setattr(native_workflow, "collect_frozen", unavailable)
-    path, value = staged
-    value["execution"] = {
-        "mode": "judge_collect",
-        "collection": {
-            "integration": "inspect-judge",
-            "configuration": "collection.json",
-        },
-    }
-    value["comparison"]["measurements"] = None
-    path.write_text(json.dumps(value))
-    budget = {
+def _collection_settings() -> dict[str, object]:
+    return {
         "grader": "example-judge",
         "inspect_version": "0.3.263",
         "profile": "inspect-text-frozen-answer-v1",
@@ -208,6 +156,25 @@ def test_collect_preflight_shows_explicit_budgets_and_installed_runner(
         "requests_per_minute": 10,
         "request_timeout_seconds": 30,
     }
+
+
+def test_collect_preflight_shows_explicit_budgets_and_installed_runner(
+    staged, monkeypatch
+):
+    from invarlock.judge_measurements import native_workflow
+
+    monkeypatch.setattr(
+        native_workflow,
+        "collection_preflight",
+        lambda *_: {"credential_available": True},
+    )
+
+    def unavailable(**_):
+        raise JudgeWorkflowError("test collector unavailable")
+
+    monkeypatch.setattr(native_workflow, "collect_frozen", unavailable)
+    path = stage_collection(staged)
+    budget = _collection_settings()
     (path.parent / "collection.json").write_text(json.dumps(budget))
     result = RUNNER.invoke(app, ["evaluate", str(path), "--preflight", "--json"])
     assert result.exit_code == 0
@@ -249,6 +216,14 @@ def test_collect_preflight_shows_explicit_budgets_and_installed_runner(
     assert "exactly the supported" in result.stdout
 
 
+def _write_plan_and_policy(plan_path: Path, plan: JudgeMeasurementPlan) -> None:
+    plan_path.write_text(json.dumps(plan))
+    policy_path = plan_path.parent / "analysis_policy.json"
+    policy = json.loads(policy_path.read_text())
+    policy["plan_sha256"] = measurement_plan_digest(plan)
+    policy_path.write_text(json.dumps(policy))
+
+
 def _rebind_plan_requests(root: Path, plan: dict) -> None:
     runs = {
         side: json.loads((root / f"{side}_run.json").read_text())
@@ -272,35 +247,8 @@ def _rebind_plan_requests(root: Path, plan: dict) -> None:
 def test_collect_preflight_rejects_profiles_the_integration_cannot_run(
     staged, unsupported
 ):
-    path, value = staged
-    value["execution"] = {
-        "mode": "judge_collect",
-        "collection": {
-            "integration": "inspect-judge",
-            "configuration": "collection.json",
-        },
-    }
-    value["comparison"]["measurements"] = None
-    path.write_text(json.dumps(value))
-    collection = {
-        "grader": "example-judge",
-        "inspect_version": "0.3.263",
-        "profile": "inspect-text-frozen-answer-v1",
-        "epochs": 1,
-        "log_model_api": True,
-        "log_samples": True,
-        "sdk_max_retries": 0,
-        "tools": False,
-        "max_calls": 2,
-        "max_input_tokens": 2000,
-        "max_output_tokens": 256,
-        "max_cost_microusd": 1000000,
-        "input_tokens_per_call": 1000,
-        "cost_microusd_per_call": 500000,
-        "concurrency": 1,
-        "requests_per_minute": 10,
-        "request_timeout_seconds": 30,
-    }
+    path = stage_collection(staged)
+    collection = _collection_settings()
     plan_path = path.parent / "plan.json"
     plan = json.loads(plan_path.read_text())
     expected = "local weight execution"
@@ -325,11 +273,7 @@ def test_collect_preflight_rejects_profiles_the_integration_cannot_run(
             collection["grader"] = "openai/gpt-5.6-sol "
             expected = "without URL credentials"
         _rebind_plan_requests(path.parent, plan)
-    plan_path.write_text(json.dumps(plan))
-    policy_path = path.parent / "analysis_policy.json"
-    policy = json.loads(policy_path.read_text())
-    policy["plan_sha256"] = measurement_plan_digest(plan)
-    policy_path.write_text(json.dumps(policy))
+    _write_plan_and_policy(plan_path, plan)
     (path.parent / "collection.json").write_text(json.dumps(collection))
 
     result = RUNNER.invoke(app, ["evaluate", str(path), "--preflight", "--json"])
@@ -338,43 +282,12 @@ def test_collect_preflight_rejects_profiles_the_integration_cannot_run(
 
 
 def test_collect_preflight_validates_frozen_answer_bindings(staged):
-    path, value = staged
-    value["execution"] = {
-        "mode": "judge_collect",
-        "collection": {
-            "integration": "inspect-judge",
-            "configuration": "collection.json",
-        },
-    }
-    value["comparison"]["measurements"] = None
-    path.write_text(json.dumps(value))
+    path = stage_collection(staged)
     plan_path = path.parent / "plan.json"
     plan = json.loads(plan_path.read_text())
     plan["answer_bindings"][0]["baseline_answer_sha256"] = "0" * 64
-    plan_path.write_text(json.dumps(plan))
-    policy_path = path.parent / "analysis_policy.json"
-    policy = json.loads(policy_path.read_text())
-    policy["plan_sha256"] = measurement_plan_digest(plan)
-    policy_path.write_text(json.dumps(policy))
-    collection = {
-        "grader": "example-judge",
-        "inspect_version": "0.3.263",
-        "profile": "inspect-text-frozen-answer-v1",
-        "epochs": 1,
-        "log_model_api": True,
-        "log_samples": True,
-        "sdk_max_retries": 0,
-        "tools": False,
-        "max_calls": 2,
-        "max_input_tokens": 2000,
-        "max_output_tokens": 256,
-        "max_cost_microusd": 1000000,
-        "input_tokens_per_call": 1000,
-        "cost_microusd_per_call": 500000,
-        "concurrency": 1,
-        "requests_per_minute": 10,
-        "request_timeout_seconds": 30,
-    }
+    _write_plan_and_policy(plan_path, plan)
+    collection = _collection_settings()
     (path.parent / "collection.json").write_text(json.dumps(collection))
 
     result = RUNNER.invoke(app, ["evaluate", str(path), "--preflight", "--json"])
@@ -690,16 +603,7 @@ def test_standalone_request_rejects_native_answers_before_collector(
 ):
     from invarlock.judge_measurements import native_workflow
 
-    path, value = staged
-    value["execution"] = {
-        "mode": "judge_collect",
-        "collection": {
-            "integration": "inspect-judge",
-            "configuration": "collection.json",
-        },
-    }
-    value["comparison"]["measurements"] = None
-    path.write_text(json.dumps(value))
+    path = stage_collection(staged)
     (path.parent / "collection.json").write_text("{}")
     run_path = path.parent / "baseline_run.json"
     run = json.loads(run_path.read_text())

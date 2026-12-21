@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 from invarlock.engine import EvaluationRecordsError, export_evaluator_result, load_run
-from tests.examples.test_langfuse_export import experiment
-from tests.examples.test_langfuse_export import sdk as sdk
+from tests.examples._support_langfuse import experiment
+from tests.examples._support_langfuse import sdk as sdk
 
 
 def capture(evaluator, value, path, version, run_id, ids):

@@ -62,10 +62,16 @@ calls. The optional Inspect SDK also has a pinned-SDK gate with mocked HTTP
 transport. Retained model measurements and hosted judge qualification remain
 separate evidence, with their original scopes and decisions.
 
-Keep new tests with the production surface that owns the behavior. Shared
-helpers should use an explicit support name such as `_support_*.py`. Stable,
-maintainer-reviewed public fixtures belong under `examples/`; test-specific
-material should normally be constructed under `tmp_path`.
+Keep tests with the production surface that owns the behavior. When several
+files need the same setup, import it from a nearby `_support_*.py` module.
+This lets each test file run independently and keeps collection from running
+another test file's setup. For example, the CLI and judge workflows both use
+`tests/core/_support_native_judge.py` to build offline measurements.
+
+Use `tests._support_scripts.load_script` to run a fresh copy of a repository
+script without registering it in `sys.modules`. Build test-specific inputs and
+fresh signing keys under `tmp_path`. Stable, maintainer-reviewed public fixtures
+belong under `examples/`.
 
 ## Boundary and accounting regressions
 
@@ -96,7 +102,7 @@ Choose the suite that matches your change.
 | --- | --- |
 | `make test-integration` | Integration tests under `tests/integration/` |
 | `make runtime-test` | Diagnostics, runtime, runtime providers and judge measurements |
-| `make compatibility-test` | The permanent v0.13 verification corpus |
+| `make release-retained-evidence-compatibility` | Replay the published native comparisons and signed evaluator transactions |
 
 Useful trust and release checks include:
 

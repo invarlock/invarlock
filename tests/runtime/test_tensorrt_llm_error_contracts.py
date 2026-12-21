@@ -5,23 +5,19 @@ import io
 import json
 import os
 import stat
-import threading
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from invarlock.core.runtime_provider import (
-    EvaluationBatch,
-    EvaluationInputPart,
-    EvaluationRecord,
-    RuntimeExecutionSettings,
-    evaluation_input_parts_sha256,
-)
+from invarlock.runtime_providers import _pinned_file
 from invarlock.runtime_providers import _tensorrt_llm_execution as execution
 from invarlock.runtime_providers import _tensorrt_llm_inspection as inspection
 from invarlock.runtime_providers import tensorrt_llm_runner as runner
-from invarlock.runtime_providers import tensorrt_llm_session as session
+from tests.runtime._support_pinned_files import (
+    assert_hash_rejects_size_drift,
+    assert_pinned_file_cleanup,
+)
 
 
 def test_runtime_resource_budgets_match_static_inspection_for_qwen3_contract() -> None:
@@ -203,7 +199,9 @@ def test_pinned_file_rejects_untrusted_parent_and_open_race(
         )
 
     monkeypatch.setattr(execution.os, "open", real_open)
-    monkeypatch.setattr(execution, "_parent_entry_is_protected", lambda *_args: False)
+    monkeypatch.setattr(
+        _pinned_file, "_parent_entry_is_protected", lambda *_args: False
+    )
     with pytest.raises(execution.TensorRTLLMExecutionError, match="writable parent"):
         execution._PinnedFile.open(  # noqa: SLF001
             candidate,
@@ -229,7 +227,7 @@ def test_pinned_file_rejects_untrusted_parent_and_open_race(
         )
 
     identities = iter(((1, 2, 3), (1, 2, 4)))
-    monkeypatch.setattr(execution, "_stat_identity", lambda _value: next(identities))
+    monkeypatch.setattr(_pinned_file, "stat_identity", lambda _value: next(identities))
     with pytest.raises(execution.TensorRTLLMExecutionError, match="changed while"):
         execution._PinnedFile.open(  # noqa: SLF001
             candidate,
@@ -259,6 +257,30 @@ def test_proc_fact_reader_rejects_missing_oversized_and_non_ascii_files(
     monkeypatch.setattr(execution, "_MAX_PROC_FACT_BYTES", 128)
     with pytest.raises(execution.TensorRTLLMExecutionError, match="canonical ASCII"):
         execution._read_bounded_proc_text(non_ascii, label="process fact")  # noqa: SLF001
+
+
+def test_proc_read_failure_closes_the_open_descriptor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fact = tmp_path / "status"
+    fact.write_bytes(b"status")
+    opened = []
+
+    def fail_read(descriptor: int, _size: int) -> bytes:
+        opened.append(descriptor)
+        raise OSError("read interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(execution.os, "read", fail_read)
+        with pytest.raises(
+            execution.TensorRTLLMExecutionError, match="process fact cannot be read"
+        ) as caught:
+            execution._read_bounded_proc_text(fact, label="process fact")
+
+    assert isinstance(caught.value.__cause__, OSError)
+    (descriptor,) = opened
+    with pytest.raises(OSError):
+        os.fstat(descriptor)
 
 
 def test_process_status_and_vendor_interpreter_contracts_fail_closed(
@@ -296,6 +318,38 @@ def test_run_directory_rejects_use_after_cleanup() -> None:
         run_directory.recheck()
 
 
+@pytest.mark.parametrize("blocked", [False, True])
+def test_run_directory_does_not_report_success_when_files_remain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, blocked: bool
+) -> None:
+    root = tmp_path.resolve() / "run"
+    root.mkdir()
+    monkeypatch.setattr(execution.tempfile, "mkdtemp", lambda **kwargs: str(root))
+    directory = execution._RunDirectory.create()
+    payload = root / "payload"
+    payload.write_bytes(b"pending")
+
+    def incomplete_removal(path: Path) -> None:
+        assert path == root
+        if blocked:
+            raise PermissionError("removal denied")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(execution.shutil, "rmtree", incomplete_removal)
+        with pytest.raises(
+            execution.TensorRTLLMExecutionError, match="directory cleanup failed"
+        ) as caught:
+            directory.close()
+
+    assert payload.read_bytes() == b"pending"
+    if blocked:
+        assert isinstance(caught.value.__cause__, PermissionError)
+    else:
+        assert "cleanup left files behind" in str(caught.value.__cause__)
+    with pytest.raises(OSError):
+        os.fstat(directory.descriptor)
+
+
 def test_finite_float_parser_rejects_nonfinite_values() -> None:
     assert runner._finite_float("1.25") == 1.25  # noqa: SLF001
     with pytest.raises(runner.TensorRTLLMRunnerError, match="non-finite number"):
@@ -313,88 +367,13 @@ def test_strict_json_accepts_canonical_finite_object() -> None:
     }
 
 
-def test_static_inspection_detects_short_and_growing_pinned_reads(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    pinned = SimpleNamespace(
-        descriptor=7,
-        initial_stat=SimpleNamespace(st_size=3),
-        recheck=lambda: None,
-    )
-    monkeypatch.setattr(inspection.os, "lseek", lambda *_args: 0)
-
-    reads = iter((b"",))
-    monkeypatch.setattr(inspection.os, "read", lambda *_args: next(reads))
-    with pytest.raises(execution.TensorRTLLMExecutionError, match="changed while"):
-        inspection._read_pinned_bytes(pinned, label="contract")  # type: ignore[arg-type]  # noqa: SLF001
-
-    reads = iter((b"abc", b"x"))
-    monkeypatch.setattr(inspection.os, "read", lambda *_args: next(reads))
-    with pytest.raises(execution.TensorRTLLMExecutionError, match="grew while"):
-        inspection._read_pinned_bytes(pinned, label="contract")  # type: ignore[arg-type]  # noqa: SLF001
-
-
-def test_static_inspection_cleanup_is_complete_and_fail_closed(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    closed: list[str] = []
-
-    class Resource:
-        def __init__(self, name: str, *, fail: bool = False) -> None:
-            self.name = name
-            self.fail = fail
-            self.sha256 = "expected"
-
-        def close(self) -> None:
-            closed.append(self.name)
-            if self.fail:
-                raise OSError("close failed")
-
-    resources = inspection._ValidatedTensorRTLLMStaticInputs(  # noqa: SLF001
-        tokenizer=Resource("tokenizer", fail=True),  # type: ignore[arg-type]
-        engine_config=Resource("engine"),  # type: ignore[arg-type]
-        engine_max_batch_size=1,
-        engine_max_input_len=8,
-        engine_max_seq_len=16,
-    )
-    with pytest.raises(execution.TensorRTLLMExecutionError, match="cleanup"):
-        resources.close()
-    assert closed == ["engine", "tokenizer"]
-
-    tokenizer = Resource("opened-tokenizer")
-    engine = Resource("opened-engine")
-    opened = iter((tokenizer, engine))
-    monkeypatch.setattr(
-        inspection._PinnedFile,
-        "open",
-        lambda *_args, **_kwargs: next(opened),
-    )
-    monkeypatch.setattr(
-        inspection,
-        "_read_pinned_bytes",
-        lambda *_args, label: b"tokenizer" if label == "tokenizer contract" else b"{}",
-    )
-    monkeypatch.setattr(
-        inspection,
-        "authenticate_tensorrt_llm_tokenizer_contract",
-        lambda _payload: "changed",
-    )
-
-    with pytest.raises(execution.TensorRTLLMExecutionError, match="changed while"):
-        inspection._open_validated_tensorrt_llm_static_inputs(  # noqa: SLF001
-            engine_bundle_path=Path("/engine"),
-            tokenizer_contract_path=Path("/tokenizer"),
-        )
-    assert closed[-2:] == ["opened-engine", "opened-tokenizer"]
-
-
 def test_execution_identity_helpers_cover_protected_and_rejected_entries() -> None:
     protected = SimpleNamespace(st_mode=stat.S_IFDIR | 0o755, st_uid=os.geteuid())
     entry = SimpleNamespace(st_uid=os.geteuid())
-    assert execution._parent_entry_is_protected(protected, entry) is True  # noqa: SLF001
+    assert _pinned_file._parent_entry_is_protected(protected, entry) is True  # noqa: SLF001
 
     writable = SimpleNamespace(st_mode=stat.S_IFDIR | 0o777, st_uid=99999)
-    assert execution._parent_entry_is_protected(writable, entry) is False  # noqa: SLF001
+    assert _pinned_file._parent_entry_is_protected(writable, entry) is False  # noqa: SLF001
 
     assert execution._parse_mount_id("mnt_id:\t42\n") == 42  # noqa: SLF001
     for payload in ("", "mnt_id: 0\n", "mnt_id: 1\nmnt_id: 2\n"):
@@ -497,15 +476,20 @@ def test_immutable_boundary_and_run_directory_reject_changed_state(
     original = run_directory.path
     moved = original.with_name(original.name + "-moved")
     original.rename(moved)
-    original.mkdir()
     try:
         with pytest.raises(
-            execution.TensorRTLLMExecutionError,
-            match="runtime directory changed",
+            execution.TensorRTLLMExecutionError, match="directory became unavailable"
         ):
             run_directory.recheck()
+        original.mkdir()
+        try:
+            with pytest.raises(
+                execution.TensorRTLLMExecutionError, match="runtime directory changed"
+            ):
+                run_directory.recheck()
+        finally:
+            original.rmdir()
     finally:
-        original.rmdir()
         moved.rename(original)
         run_directory.close()
 
@@ -548,16 +532,9 @@ def test_execution_boundary_and_cleanup_reject_named_object_replacement(
 
 
 def test_hash_descriptor_rejects_truncation_and_growth(tmp_path: Path) -> None:
-    candidate = tmp_path / "payload"
-    candidate.write_bytes(b"abc")
-    descriptor = os.open(candidate, os.O_RDONLY)
-    try:
-        with pytest.raises(execution.TensorRTLLMExecutionError, match="changed"):
-            execution._hash_descriptor(descriptor, 4)  # noqa: SLF001
-        with pytest.raises(execution.TensorRTLLMExecutionError, match="grew"):
-            execution._hash_descriptor(descriptor, 2)  # noqa: SLF001
-    finally:
-        os.close(descriptor)
+    assert_hash_rejects_size_drift(
+        tmp_path, execution._PinnedFile, execution.TensorRTLLMExecutionError
+    )
 
 
 def test_pinned_file_rejects_unsupported_or_invalid_paths(
@@ -598,8 +575,8 @@ def test_pinned_file_recheck_detects_content_drift(
     try:
         candidate.write_bytes(b"two")
         monkeypatch.setattr(
-            execution,
-            "_stat_identity",
+            _pinned_file,
+            "stat_identity",
             lambda value: (value.st_dev, value.st_ino, value.st_size),
         )
         with pytest.raises(execution.TensorRTLLMExecutionError, match="digest changed"):
@@ -690,383 +667,8 @@ def test_execution_boundary_create_and_recheck_report_filesystem_failures(
         boundary.close()
 
 
-def test_runner_info_probe_rejects_exit_and_stderr(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    resources = (SimpleNamespace(),) * 4
-    monkeypatch.setattr(
-        session,
-        "_run_bounded_process",
-        lambda **_kwargs: (7, b"{}", b""),
-    )
-    with pytest.raises(execution.TensorRTLLMExecutionError, match="status 7"):
-        session._probe_runner_info_object(*resources)  # type: ignore[arg-type]  # noqa: SLF001
-
-    monkeypatch.setattr(
-        session,
-        "_run_bounded_process",
-        lambda **_kwargs: (0, b"{}", b"warning"),
-    )
-    with pytest.raises(execution.TensorRTLLMExecutionError, match="emitted stderr"):
-        session._probe_runner_info_object(*resources)  # type: ignore[arg-type]  # noqa: SLF001
-
-
-@pytest.mark.parametrize(
-    ("mutation", "message"),
-    [
-        (lambda info: info.update({"extra": "value"}), "unexpected fields"),
-        (
-            lambda info: info.update({"backend_build_sha256": "not-a-digest"}),
-            "build identity",
-        ),
-        (lambda info: info.update({"cuda_device_name": " GPU"}), "device name"),
-        (
-            lambda info: info.update({"cuda_runtime_version": "unknown"}),
-            "runtime version",
-        ),
-    ],
-)
-def test_runner_probe_rejects_ambiguous_device_identity(
-    monkeypatch: pytest.MonkeyPatch,
-    mutation,  # noqa: ANN001
-    message: str,
-) -> None:
-    info: dict[str, object] = {
-        "backend_build_sha256": "b" * 64,
-        "backend_name": "TensorRT-LLM",
-        "backend_version": "1.2.1",
-        "cuda_compute_capability": "9.0",
-        "cuda_device_name": "NVIDIA H200",
-        "cuda_driver_version": "570.00",
-        "cuda_runtime_version": "12.8",
-        "device_kind": "cuda",
-        "format_version": "invarlock/tensorrt-llm-runner-info-v1",
-        "protocol_version": "invarlock/tensorrt-llm-runner-v1",
-    }
-    mutation(info)
-    monkeypatch.setattr(session, "_probe_runner_info_object", lambda *_args: info)
-
-    with pytest.raises(execution.TensorRTLLMExecutionError, match=message):
-        session._probe_runner(  # type: ignore[arg-type]  # noqa: SLF001
-            SimpleNamespace(),
-            SimpleNamespace(),
-            SimpleNamespace(),
-            SimpleNamespace(),
-            expected_version="1.2.1",
-            expected_build_sha256=str(info["backend_build_sha256"]),
-            expected_compute_capability="9.0",
-        )
-
-
-@pytest.mark.parametrize(
-    ("payload", "message"),
-    [
-        (
-            {"format_version": "wrong", "outputs": []},
-            "format is unsupported",
-        ),
-        (
-            {
-                "format_version": "invarlock/tensorrt-llm-runner-batch-response-v1",
-                "outputs": "wrong",
-            },
-            "outputs must be a list",
-        ),
-        (
-            {
-                "format_version": "invarlock/tensorrt-llm-runner-batch-response-v1",
-                "outputs": [{"record_id": 1, "output_text": "answer"}],
-            },
-            "record_id must be text",
-        ),
-    ],
-)
-def test_batch_response_rejects_invalid_protocol_fields(
-    payload: dict[str, object], message: str
-) -> None:
-    with pytest.raises(execution.TensorRTLLMExecutionError, match=message):
-        session._validated_batch_response(  # noqa: SLF001
-            json.dumps(payload).encode(),
-            expected_record_ids=("record",) if payload.get("outputs") else (),
-        )
-
-
-def test_tensorrt_inspection_rejects_non_bindings() -> None:
-    with pytest.raises(ValueError, match="native runtime bindings"):
-        session.inspect_tensorrt_llm_inputs(object())  # type: ignore[arg-type]
-
-
-def test_snapshot_copy_rejects_truncated_and_growing_sources(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(session, "_fcntl", None)
-    source = tmp_path / "source"
-    source.write_bytes(b"abc")
-    descriptor = os.open(source, os.O_RDONLY)
-    try:
-        with pytest.raises(execution.TensorRTLLMExecutionError, match="changed"):
-            session._copy_from_descriptor(  # noqa: SLF001
-                descriptor,
-                tmp_path / "truncated",
-                4,
-            )
-        with pytest.raises(execution.TensorRTLLMExecutionError, match="changed"):
-            session._copy_from_descriptor(  # noqa: SLF001
-                descriptor,
-                tmp_path / "growing",
-                2,
-            )
-    finally:
-        os.close(descriptor)
-
-
-@pytest.mark.parametrize("entries", [(), ("unexpected",)])
-def test_snapshot_bundle_rejects_invalid_layouts(
-    tmp_path: Path, entries: tuple[str, ...]
-) -> None:
-    source = tmp_path / "source"
-    source.mkdir()
-    for name in entries:
-        source.joinpath(name).write_bytes(b"value")
-    with pytest.raises(execution.TensorRTLLMExecutionError, match="count|single-rank"):
-        session._snapshot_bundle(source, tmp_path / "snapshot")  # noqa: SLF001
-
-
-@pytest.mark.skipif(
-    not hasattr(os, "mkfifo") or not hasattr(os, "O_NONBLOCK"),
-    reason="nonblocking named pipes unavailable",
-)
-def test_snapshot_bundle_rejects_named_pipe_without_blocking(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    source = tmp_path / "source"
-    source.mkdir()
-    source.joinpath("config.json").write_bytes(b"{}")
-    pipe = source / "rank0.engine"
-    os.mkfifo(pipe)
-    real_open = os.open
-
-    def checked_open(path, flags, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003
-        if path == pipe:
-            assert flags & os.O_NONBLOCK
-        return real_open(path, flags, *args, **kwargs)
-
-    monkeypatch.setattr(session.os, "open", checked_open)
-    with pytest.raises(execution.TensorRTLLMExecutionError, match="non-regular"):
-        session._snapshot_bundle(source, tmp_path / "snapshot")  # noqa: SLF001
-
-
-def test_tensorrt_network_namespace_requires_loopback_only(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def route_text(path: Path, **_kwargs: object) -> str:
-        if path.name == "route":
-            return "Iface Destination\nlo 00000000\n"
-        return "prefix values lo\n"
-
-    monkeypatch.setattr(Path, "read_text", route_text)
-    session._require_isolated_network_namespace()  # noqa: SLF001
-
-    def routable(path: Path, **_kwargs: object) -> str:
-        if path.name == "route":
-            return "Iface Destination\neth0 00000000\n"
-        return ""
-
-    monkeypatch.setattr(Path, "read_text", routable)
-    with pytest.raises(execution.TensorRTLLMExecutionError, match="network-disabled"):
-        session._require_isolated_network_namespace()  # noqa: SLF001
-
-
-def _runtime_record(
-    *, role: str = "prompt", digest: str | None = None
-) -> EvaluationRecord:
-    text = "prompt"
-    part = EvaluationInputPart(
-        kind="text",
-        role=role,
-        text=text,
-        sha256=hashlib.sha256(text.encode()).hexdigest(),
-    )
-    return EvaluationRecord(
-        record_id="record",
-        input_text=text,
-        input_sha256=digest or evaluation_input_parts_sha256((part,)),
-        input_parts=(part,),
-    )
-
-
-def _bare_tensorrt_session() -> session.TensorRTLLMSession:
-    candidate = object.__new__(session.TensorRTLLMSession)
-    candidate._closed = False  # noqa: SLF001
-    candidate._runner = SimpleNamespace()  # noqa: SLF001
-    candidate._vendor_python = SimpleNamespace()  # noqa: SLF001
-    candidate._execution_boundary = SimpleNamespace()  # noqa: SLF001
-    candidate._run_directory = SimpleNamespace()  # noqa: SLF001
-    candidate._engine_snapshot = Path("/engine")  # noqa: SLF001
-    candidate._tokenizer_snapshot = Path("/tokenizer")  # noqa: SLF001
-    candidate._config = SimpleNamespace(  # noqa: SLF001
-        execution_settings=RuntimeExecutionSettings(
-            seed=1,
-            context_length=32,
-            batch_size=1,
-            max_output_tokens=8,
-            timeout_seconds=2,
-        )
-    )
-    return candidate
-
-
-def test_batch_request_and_score_reject_unbounded_or_malformed_inputs(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    candidate = _bare_tensorrt_session()
-    record = _runtime_record()
-    monkeypatch.setattr(session, "_MAX_INPUT_BYTES", 0)
-    with pytest.raises(ValueError, match="batch input exceeds"):
-        candidate._batch_request((record,))  # noqa: SLF001
-
-    monkeypatch.setattr(session, "_MAX_INPUT_BYTES", 1024 * 1024)
-    candidate._score_lock = threading.Lock()  # noqa: SLF001
-    candidate._latest_observation_sha256 = None  # noqa: SLF001
-    with pytest.raises(TypeError, match="EvaluationBatch"):
-        candidate.score(object())  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="text_causal"):
-        candidate.score(
-            EvaluationBatch(
-                schedule_sha256="a" * 64,
-                records=(record,),
-                task="vision_text_generation",
-            )
-        )
-    monkeypatch.setattr(session, "_MAX_BATCH_RECORDS", 0)
-    with pytest.raises(ValueError, match="record limit"):
-        candidate.score(EvaluationBatch("a" * 64, (record,)))
-    monkeypatch.setattr(session, "_MAX_BATCH_RECORDS", 1024)
-    with pytest.raises(ValueError, match="one prompt text input part"):
-        candidate.score(EvaluationBatch("a" * 64, (_runtime_record(role="context"),)))
-
-
-def test_runtime_receipt_requires_observed_device() -> None:
-    candidate = _bare_tensorrt_session()
-    candidate._score_lock = threading.Lock()  # noqa: SLF001
-    candidate._latest_observation_sha256 = "a" * 64  # noqa: SLF001
-    candidate._device = None  # noqa: SLF001
-    with pytest.raises(RuntimeError, match="device facts are unavailable"):
-        candidate.runtime_receipt()
-
-
-def test_snapshot_bundle_reports_listing_open_and_file_type_failures(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    source = tmp_path / "source"
-    source.mkdir()
-    destination = tmp_path / "destination"
-    monkeypatch.setattr(
-        Path,
-        "iterdir",
-        lambda _self: (_ for _ in ()).throw(OSError("unavailable")),
-    )
-    with pytest.raises(execution.TensorRTLLMExecutionError, match="cannot be listed"):
-        session._snapshot_bundle(source, destination)  # noqa: SLF001
-
-    monkeypatch.undo()
-    source.joinpath("config.json").write_bytes(b"{}")
-    source.joinpath("rank0.engine").mkdir()
-    with pytest.raises(execution.TensorRTLLMExecutionError, match="non-regular"):
-        session._snapshot_bundle(source, tmp_path / "second")  # noqa: SLF001
-
-
-def test_inspection_rejects_engine_identity_drift(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    static = SimpleNamespace(
-        tokenizer_sha256="a" * 64,
-        engine_max_batch_size=1,
-        engine_max_input_len=8,
-        engine_max_seq_len=9,
-        recheck=lambda: None,
-        close=lambda: None,
-    )
-    first = SimpleNamespace(name="first")
-    second = SimpleNamespace(name="second")
-    identities = iter((first, second))
-    monkeypatch.setattr(
-        session, "_open_validated_tensorrt_llm_static_inputs", lambda **_kwargs: static
-    )
-    monkeypatch.setattr(
-        session,
-        "_authenticated_official_runner_info",
-        lambda _runner: (
-            {
-                "backend_build_sha256": "b" * 64,
-                "backend_name": "TensorRT-LLM",
-                "backend_version": "1.2.1",
-                "cuda_compute_capability": "9.0",
-                "cuda_device_name": "GPU",
-                "cuda_driver_version": "1",
-                "cuda_runtime_version": "12.8",
-                "device_kind": "cuda",
-                "format_version": "invarlock/tensorrt-llm-runner-info-v1",
-                "protocol_version": "invarlock/tensorrt-llm-runner-v1",
-            },
-            "c" * 64,
-        ),
-    )
-    monkeypatch.setattr(
-        session,
-        "read_tensorrt_llm_artifact_identity",
-        lambda *_args, **_kwargs: next(identities),
-    )
-    bindings = session.TensorRTLLMRuntimeBindings(
-        Path("/engine"), Path("/tokenizer"), Path("/runner")
-    )
-    with pytest.raises(
-        execution.TensorRTLLMExecutionError, match="changed during runtime inspection"
-    ):
-        session.inspect_tensorrt_llm_inputs(bindings)
-
-
 @pytest.mark.parametrize("failure", ["parent_close", "leaf_close", "hash_interrupt"])
 def test_pinned_file_cleanup_keeps_ownership_on_failures(
     tmp_path, monkeypatch, failure
 ):
-    source = tmp_path / "pinned"
-    source.write_bytes(b"pinned payload")
-    original_open, original_close = os.open, os.close
-    active = set()
-    failed = False
-    armed = failure == "parent_close"
-
-    def open_tracked(*args, **kwargs):
-        descriptor = original_open(*args, **kwargs)
-        active.add(descriptor)
-        return descriptor
-
-    def close_checked(descriptor):
-        nonlocal failed
-        original_close(descriptor)
-        active.discard(descriptor)
-        if not failed and armed and failure in {"parent_close", "leaf_close"}:
-            failed = True
-            raise OSError("close failed")
-
-    def interrupt_hash(*args):
-        raise KeyboardInterrupt("hash interrupted")
-
-    try:
-        with monkeypatch.context() as patch:
-            patch.setattr(os, "open", open_tracked)
-            patch.setattr(os, "close", close_checked)
-            if failure == "hash_interrupt":
-                patch.setattr(execution, "_hash_descriptor", interrupt_hash)
-            expected = KeyboardInterrupt if failure == "hash_interrupt" else OSError
-            with pytest.raises(expected):
-                pinned = execution._PinnedFile.open(
-                    source, expected_sha256=None, require_executable=False
-                )
-                armed = True
-                pinned.close()
-        assert not active, f"leaked descriptors {active}"
-    finally:
-        for descriptor in active:
-            original_close(descriptor)
+    assert_pinned_file_cleanup(tmp_path, monkeypatch, execution._PinnedFile, failure)

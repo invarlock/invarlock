@@ -21,8 +21,11 @@ from invarlock.runtime_providers.hf_transformers import hf_tokenizer_contract_sh
 
 
 def test_engine_exports_only_supported_transactions_and_provider_contracts() -> None:
+    assert (
+        engine.CLIENT_REVIEW_CONTEXT_FORMAT_V2 == "invarlock/client-review-context-v2"
+    )
+    assert not hasattr(engine, "CLIENT_REVIEW_CONTEXT_FORMAT")
     assert set(engine.__all__) == {
-        "CLIENT_REVIEW_CONTEXT_FORMAT",
         "CLIENT_REVIEW_CONTEXT_FORMAT_V2",
         "export_client_review",
         "ClientReviewError",

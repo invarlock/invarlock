@@ -2,58 +2,25 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import hashlib
-import importlib.util
 import json
 import subprocess
-import sys
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
-EXAMPLE = ROOT / "examples/evaluator-qualification"
+from tests._support_scripts import load_script
+from tests.examples._support_qualification import (
+    EXAMPLE,
+    _upstream,
+    assert_retained_qualification,
+)
+
 MAINTAINED = EXAMPLE / "maintained"
 
 
 def _load(name, filename):
-    spec = importlib.util.spec_from_file_location(name, MAINTAINED / filename)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def _upstream(monkeypatch, score):
-    calls = []
-
-    def match(**configuration):
-        calls.append(configuration)
-        return score
-
-    modules = {
-        name: ModuleType(name)
-        for name in (
-            "inspect_ai",
-            "inspect_ai.model",
-            "inspect_ai.scorer",
-            "inspect_ai.solver",
-        )
-    }
-    modules["inspect_ai.model"].ChatMessageUser = lambda **kwargs: SimpleNamespace(
-        **kwargs
-    )
-    modules["inspect_ai.model"].ModelOutput = SimpleNamespace(
-        from_content=lambda **kwargs: SimpleNamespace(completion=kwargs["content"])
-    )
-    modules["inspect_ai.scorer"].Target = lambda value: value
-    modules["inspect_ai.scorer"].match = match
-    modules["inspect_ai.solver"].TaskState = lambda **kwargs: SimpleNamespace(**kwargs)
-    for name, module in modules.items():
-        monkeypatch.setitem(sys.modules, name, module)
-    monkeypatch.syspath_prepend(str(EXAMPLE))
-    return calls
+    return load_script(name, MAINTAINED / filename)
 
 
 def test_versioned_runner_uses_native_results_and_rejects_other_profiles(monkeypatch):
@@ -252,36 +219,5 @@ def test_retained_literal_profile_replays_without_changing_historical_outputs():
     artifacts = MAINTAINED / "artifacts"
     artifact = artifacts / "inspect-ai-literal-pairs-v1"
     definition = module.matrix.load(MAINTAINED / "inspect-profile.json")
-    expected_profile = module.matrix.canonical_json_bytes(
-        module.matrix.qualification_profile(definition)
-    )
-    assert (artifact / "profile.json").read_bytes() == expected_profile
-    replayed = module.matrix.qualify(
-        definition, artifacts=artifacts, schedule=artifact / "schedule.json"
-    ).as_dict()
-    assert (
-        artifact / "qualification-result.json"
-    ).read_bytes() == module.matrix.canonical_json_bytes(replayed)
-    historical = module.matrix.load(
-        EXAMPLE / "authoritative/artifacts/inspect-ai/qualification-result.json"
-    )
-    assert replayed["record_count"] == 102
-    assert replayed["scores"] == historical["scores"]
-    assert replayed["records_sha256"] == historical["records_sha256"]
-    manifest = module.matrix.load(artifact / "execution-manifest.json")
-    for name, digest in manifest["sources_sha256"].items():
-        assert (
-            "sha256:" + hashlib.sha256((MAINTAINED / name).read_bytes()).hexdigest()
-            == digest
-        )
-    for name, digest in manifest["artifacts_sha256"].items():
-        assert (
-            "sha256:" + hashlib.sha256((artifact / name).read_bytes()).hexdigest()
-            == digest
-        )
-    observation = module.matrix.load(artifact / "boundary-observation.json")
-    assert observation["authority"] == "none" and not observation["semantic_drift"]
-    assert len(observation["cases"]) == 28
-    for path in artifact.iterdir():
-        data = path.read_bytes().lower()
-        assert b"/users/" not in data and b"/private/tmp/" not in data
+    assert definition["historical_profile"] == "inspect-ai"
+    assert_retained_qualification(artifact, definition, kind="inspect-literal")

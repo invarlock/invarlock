@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import json
 import tracemalloc
 from pathlib import Path
 from typing import Any, cast
@@ -11,79 +10,27 @@ import pytest
 
 from invarlock.evaluation_records.cases import case_set_digest
 from invarlock.evaluation_records.io import run_digest
-from invarlock.judge_measurement_types import (
-    JudgeMeasurementPlan,
-    JudgeMeasurements,
-)
+from invarlock.judge_measurement_types import JudgeMeasurementPlan
 from invarlock.judge_measurements import contracts
+from invarlock.judge_measurements._plan_contract import _validate_frozen_answer_bindings
 from invarlock.judge_measurements.contracts import JudgeMeasurementContractError
-from tests.judge_measurements.test_analysis import _bundle, _runs
-
-FIXTURES = Path(__file__).parents[1] / "fixtures" / "judge_measurements"
-
-
-def _fixture(name: str) -> dict[str, Any]:
-    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
-
-
-def _plan() -> JudgeMeasurementPlan:
-    return cast(JudgeMeasurementPlan, _fixture("plan.json"))
-
-
-def _measurements() -> JudgeMeasurements:
-    return cast(JudgeMeasurements, _fixture("measurements.json"))
-
-
-def _run(side: str) -> dict[str, Any]:
-    return _fixture(f"{side}_run.json")
-
-
-def _retain_trials(value: JudgeMeasurements) -> None:
-    source = value["sources"][0]
-    payload = contracts.canonical_payload(
-        {"format": contracts.SOURCE_FORMAT, "trials": value["trials"]}
-    )
-    source["content"] = payload.decode("utf-8")
-    source["byte_size"] = len(payload)
-    source["sha256"] = hashlib.sha256(payload).hexdigest()
-
-
-def _replace_source(value: JudgeMeasurements, payload_value: object) -> None:
-    source = value["sources"][0]
-    payload = contracts.canonical_payload(payload_value)
-    source["content"] = payload.decode("utf-8")
-    source["byte_size"] = len(payload)
-    source["sha256"] = hashlib.sha256(payload).hexdigest()
-
-
-def _bind_plan(value: JudgeMeasurements, plan: JudgeMeasurementPlan) -> None:
-    digest = contracts.measurement_plan_digest(plan)
-    value["plan_sha256"] = digest
-    for trial in value["trials"]:
-        trial["plan_sha256"] = digest
-        trial["trial_id"] = contracts.expected_trial_id(
-            digest, trial["case_id"], trial["side"], trial["repetition"]
-        )
-    _retain_trials(value)
+from tests.judge_measurements.support import (
+    FIXTURES,
+    _assert_measurement_error,
+    _bind_plan,
+    _bundle,
+    _measurements,
+    _plan,
+    _replace_source,
+    _retain_trials,
+    _run,
+    _runs,
+)
 
 
 def _assert_plan_error(plan: JudgeMeasurementPlan, message: str) -> None:
     with pytest.raises(JudgeMeasurementContractError, match=message):
         contracts.validate_measurement_plan(plan)
-
-
-def _assert_measurement_error(
-    value: JudgeMeasurements, message: str, *, retain: bool = True
-) -> None:
-    if retain:
-        _retain_trials(value)
-    with pytest.raises(JudgeMeasurementContractError, match=message):
-        contracts.validate_measurements(
-            value,
-            _plan(),
-            baseline_run=_run("baseline"),
-            subject_run=_run("subject"),
-        )
 
 
 def test_golden_plan_and_measurements_replay() -> None:
@@ -516,9 +463,7 @@ def test_frozen_binding_validation_streams_expanded_requests() -> None:
 
     tracemalloc.start()
     try:
-        assert (
-            contracts._validate_frozen_answer_bindings(plan, baseline, subject) is None
-        )
+        assert _validate_frozen_answer_bindings(plan, baseline, subject) is None
         _, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
@@ -616,7 +561,7 @@ def test_missing_or_extra_source_trials_never_become_survivor_analysis() -> None
 
 
 def test_schema_diagnostics_are_bounded() -> None:
-    plan = cast(JudgeMeasurementPlan, _fixture("plan.json"))
+    plan = _plan()
     cast(dict[str, Any], plan)["unexpected"] = "x" * 1000
     with pytest.raises(JudgeMeasurementContractError) as caught:
         contracts.validate_measurement_plan(plan)

@@ -8,79 +8,32 @@ actual tensors to the requested device and retains independently checked facts.
 from __future__ import annotations
 
 import hashlib
-import importlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
-from types import ModuleType
 from typing import cast
 
 import pytest
-import yaml
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519
 
-from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
 from invarlock.evaluation_oci import _normalized_config_id
-from invarlock.evidence_pack_contract import canonical_json_bytes
-from invarlock.evidence_pack_integrity import public_key_fingerprint
+from invarlock.evidence_pack_support import EvidencePackStatus
+from tests._support_evidence_pack_signing import write_signing_key
+from tests.integration._support_container import (
+    _assert_runtime_device,
+    _module,
+    _request,
+    _run_host,
+    _runtime_device,
+    _tiny_checkpoint,
+)
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("INVARLOCK_RUN_CONTAINER_SMOKE") != "1",
     reason="set INVARLOCK_RUN_CONTAINER_SMOKE=1 to run the container front-door journey",
 )
-
-
-def _module(name: str) -> ModuleType:
-    try:
-        return importlib.import_module(name)
-    except ImportError as exc:  # pragma: no cover - exercised by the opt-in target
-        pytest.fail(f"container smoke fixture requires {name}: {exc}")
-
-
-def _runtime_device() -> str:
-    device = os.environ.get("INVARLOCK_RUNTIME_DEVICE", "cpu")
-    if re.fullmatch(r"cpu|cuda(?::[0-9]+)?", device) is None:
-        raise ValueError("INVARLOCK_RUNTIME_DEVICE must be cpu, cuda, or cuda:index")
-    return device
-
-
-def _assert_runtime_device(
-    manifest_bytes: bytes, receipt_bytes: bytes, *, device: str, image_digest: str
-) -> dict[str, object]:
-    """Check original provider observations, bound by the runtime manifest."""
-    manifest = json.loads(manifest_bytes)
-    receipt = json.loads(receipt_bytes)
-    assert manifest["execution_mode"] == "container"
-    assert manifest["outer_container"]["image_digest"] == image_digest
-    assert manifest["runtime_provider"]["receipt"]["sha256"] == (
-        hashlib.sha256(receipt_bytes).hexdigest()
-    )
-    assert receipt["plugin"]["name"] == "hf_transformers"
-    facts = receipt["device"]
-    assert facts["device_kind"] == device.split(":", 1)[0]
-    assert facts["device_name"]
-    if device.startswith("cuda"):
-        assert re.fullmatch(r"[0-9]+\.[0-9]+", facts["compute_capability"] or "")
-        assert "CPU" not in facts["device_name"]
-    return facts
-
-
-def _private_key(path: Path) -> tuple[Path, str]:
-    key = ed25519.Ed25519PrivateKey.generate()
-    path.write_bytes(
-        key.private_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PrivateFormat.PKCS8,
-            encryption_algorithm=serialization.NoEncryption(),
-        )
-    )
-    path.chmod(0o600)
-    return path, public_key_fingerprint(key.public_key())
 
 
 def _run_child(
@@ -121,189 +74,6 @@ def _run_child(
         text=True,
         timeout=180,
     )
-
-
-def _run_host(
-    arguments: list[str],
-    *,
-    timeout: int = 180,
-) -> subprocess.CompletedProcess[str]:
-    environment = dict(os.environ)
-    for variable in (
-        "INVARLOCK_CONTAINER_EXECUTION",
-        "INVARLOCK_RUNTIME_IMAGE_DIGEST",
-        "INVARLOCK_ALLOW_NETWORK",
-        "INVARLOCK_ALLOW_REMOTE_CODE",
-        "INVARLOCK_ALLOW_THIRD_PARTY_PLUGINS",
-    ):
-        environment.pop(variable, None)
-    if os.environ.get("INVARLOCK_CONTAINER_SMOKE_INSTALLED_WHEEL") == "1":
-        environment.pop("PYTHONPATH", None)
-    else:
-        environment["PYTHONPATH"] = str(Path(__file__).resolve().parents[2] / "src")
-    return subprocess.run(
-        [sys.executable, "-m", "invarlock", *arguments],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        env=environment,
-    )
-
-
-def _tiny_checkpoint(
-    workspace: Path, *, metric: str = "exact_match"
-) -> tuple[Path, str, str]:
-    torch = _module("torch")
-    tokenizers = _module("tokenizers")
-    transformers = _module("transformers")
-    from invarlock.runtime_providers.hf_transformers import (
-        hf_tokenizer_contract_sha256,
-    )
-
-    torch.manual_seed(19)
-    model = transformers.GPT2LMHeadModel(
-        transformers.GPT2Config(
-            vocab_size=32,
-            n_positions=16,
-            n_embd=8,
-            n_layer=1,
-            n_head=1,
-            bos_token_id=1,
-            eos_token_id=2,
-            pad_token_id=0,
-        )
-    )
-    model.eval()
-    checkpoint = workspace / "models" / "tiny-hf"
-    checkpoint.mkdir(parents=True)
-    model.save_pretrained(checkpoint, safe_serialization=True)
-    # safetensors >= 0.8.0 writes checkpoints mode 0600, which the non-root
-    # container worker cannot read through the read-only artifact mount.
-    for artifact_file in checkpoint.iterdir():
-        artifact_file.chmod(0o644)
-    vocabulary = {
-        "<pad>": 0,
-        "<bos>": 1,
-        "<eos>": 2,
-        "<unk>": 3,
-        **{f"token-{index}": index + 4 for index in range(28)},
-    }
-    backend = tokenizers.Tokenizer(
-        tokenizers.models.WordLevel(vocabulary, unk_token="<unk>")
-    )
-    backend.pre_tokenizer = (
-        tokenizers.pre_tokenizers.WhitespaceSplit()
-        if metric == "normalized_nll_per_utf8_byte"
-        else tokenizers.pre_tokenizers.Whitespace()
-    )
-    tokenizer = transformers.PreTrainedTokenizerFast(
-        tokenizer_object=backend,
-        bos_token="<bos>",
-        eos_token="<eos>",
-        pad_token="<pad>",
-        unk_token="<unk>",
-    )
-    tokenizer.save_pretrained(checkpoint)
-    return (
-        checkpoint,
-        checkpoint_tree_sha256(checkpoint),
-        hf_tokenizer_contract_sha256(tokenizer),
-    )
-
-
-def _request(
-    workspace: Path,
-    *,
-    checkpoint_digest: str,
-    tokenizer_digest: str,
-    output: str,
-    provider: str = "hf_transformers",
-    metric: str = "exact_match",
-) -> Path:
-    inputs = workspace / "inputs"
-    inputs.mkdir(exist_ok=True)
-    expected = (
-        " token-4 token-5"
-        if metric == "normalized_nll_per_utf8_byte"
-        else "not-the-random-model-output"
-    )
-    dataset_bytes = (
-        json.dumps(
-            {"id": "tiny-1", "prompt": "token-1 token-2 token-3", "expected": expected},
-            separators=(",", ":"),
-        )
-        + "\n"
-    ).encode("utf-8")
-    inputs.joinpath("records.jsonl").write_bytes(dataset_bytes)
-    inputs.joinpath("policy.json").write_bytes(
-        canonical_json_bytes(
-            {
-                "resolved_policy": {
-                    # This one-record fixture qualifies transaction plumbing,
-                    # not an effect-size claim. Real published qualification
-                    # uses the authenticated 400-record suites.
-                    "metrics": {
-                        metric: (
-                            {"delta_min_pp": -100.0}
-                            if metric == "exact_match"
-                            else {"ratio_max": 1.1}
-                        )
-                    }
-                }
-            }
-        )
-    )
-
-    def side() -> dict[str, object]:
-        return {
-            "artifact": {
-                "path": "models/tiny-hf",
-                "model_id": "tiny/reference",
-                "locator": f"hf://tiny/reference@{'b' * 40}",
-            },
-            "runtime": {
-                "provider": provider,
-                "settings": {
-                    "batch_size": 1,
-                    "checkpoint_tree_sha256": checkpoint_digest,
-                    "context_length": 12,
-                    "max_output_tokens": 2
-                    if metric == "normalized_nll_per_utf8_byte"
-                    else 1,
-                    "offline": True,
-                    "seed": 19,
-                    "timeout_seconds": 30,
-                    "tokenizer_metadata_sha256": tokenizer_digest,
-                },
-            },
-        }
-
-    payload = {
-        "format_version": "invarlock/evaluation-request-v1",
-        "comparison": {
-            "baseline": side(),
-            "subject": side(),
-            "dataset": {
-                "path": "inputs/records.jsonl",
-                "sha256": hashlib.sha256(dataset_bytes).hexdigest(),
-                "format": "jsonl",
-                "name": "container-front-door-smoke",
-                "split": "validation",
-                "input_field": "prompt",
-                "expected_output_field": "expected",
-                "id_field": "id",
-            },
-            "policy": "inputs/policy.json",
-            "task": "text_causal",
-            "metric": metric,
-        },
-        "execution": {"mode": "run"},
-        "output": {"evidence": output},
-    }
-    request = workspace / f"request-{output.replace('/', '-')}.yaml"
-    request.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
-    return request
 
 
 def _assert_ok(result: subprocess.CompletedProcess[str]) -> dict[str, object]:
@@ -353,10 +123,10 @@ def test_runtime_image_host_front_door_evaluate_verify_report_and_fail_closed(
     _checkpoint, checkpoint_digest, tokenizer_digest = _tiny_checkpoint(
         workspace, metric=metric
     )
-    evidence_signer_key, evidence_signer_fingerprint = _private_key(
+    evidence_signer_key, evidence_signer_fingerprint = write_signing_key(
         key_root / "evidence-signer.pem"
     )
-    verifier_key, _verifier_fingerprint = _private_key(key_root / "verifier.pem")
+    verifier_key, _verifier_fingerprint = write_signing_key(key_root / "verifier.pem")
     request = _request(
         workspace,
         checkpoint_digest=checkpoint_digest,
@@ -364,41 +134,32 @@ def test_runtime_image_host_front_door_evaluate_verify_report_and_fail_closed(
         output="evidence",
         metric=metric,
     )
-    evaluated = _run_host(
-        [
-            "evaluate",
-            str(request),
-            "--signing-key",
-            str(evidence_signer_key),
-            "--container-engine",
-            engine,
-            "--runtime-image",
-            image_digest,
-            "--runtime-device",
-            device,
-            "--json",
-        ],
-    )
-    evaluated_payload = _assert_ok(evaluated)
+    arguments = [
+        "evaluate",
+        str(request),
+        "--signing-key",
+        str(evidence_signer_key),
+        "--container-engine",
+        engine,
+        "--runtime-image",
+        image_digest,
+        "--runtime-device",
+        device,
+        "--json",
+    ]
+    # Pin the verifier's inputs before the worker can publish any evidence.
     evidence = workspace / "evidence"
-    assert evaluated_payload["evidence"] == str(evidence)
-    assert evidence.is_dir()
-    for role in ("baseline", "subject"):
-        _assert_runtime_device(
-            (evidence / "providers" / role / "runtime.manifest.json").read_bytes(),
-            (
-                evidence / "providers" / role / "runtime-provider.receipt.json"
-            ).read_bytes(),
-            device=device,
-            image_digest=image_digest,
-        )
-    input_anchors = {
-        role: json.loads(
-            (evidence / "inputs" / f"{role}.json").read_text(encoding="utf-8")
-        )["digest"]
-        for role in ("baseline", "subject", "dataset")
+    preflight = _assert_ok(_run_host([*arguments, "--preflight"]))
+    assert not evidence.exists()
+    assert preflight["evidence_signer_fingerprint"] == evidence_signer_fingerprint
+    assert preflight["runtime_image_digests"] == {
+        "baseline": image_digest,
+        "subject": image_digest,
     }
-
+    artifacts = preflight["artifact_digests"]
+    assert isinstance(artifacts, dict)
+    schedule = preflight["schedule_digest"]
+    assert isinstance(schedule, str)
     trust_root = tmp_path / "canary-trust"
     trust_root.mkdir()
     shutil.copy2(workspace / "inputs/policy.json", trust_root / "policy.json")
@@ -410,9 +171,9 @@ def test_runtime_image_host_front_door_evaluate_verify_report_and_fail_closed(
                 "format": "invarlock/trust-inputs-v1",
                 "policy": {"path": "policy.json"},
                 "anchors": {
-                    "baseline_artifact_digest": input_anchors["baseline"],
-                    "subject_artifact_digest": input_anchors["subject"],
-                    "schedule_digest": input_anchors["dataset"],
+                    "baseline_artifact_digest": artifacts["baseline"],
+                    "subject_artifact_digest": artifacts["subject"],
+                    "schedule_digest": schedule,
                     "baseline_runtime_digest": image_digest,
                     "subject_runtime_digest": image_digest,
                     "evidence_signer_fingerprint": evidence_signer_fingerprint,
@@ -428,6 +189,23 @@ def test_runtime_image_host_front_door_evaluate_verify_report_and_fail_closed(
         + "\n",
         encoding="utf-8",
     )
+
+    evaluated_payload = _assert_ok(_run_host(arguments))
+    assert evaluated_payload["evidence"] == str(evidence)
+    assert evidence.is_dir()
+    for role in ("baseline", "subject"):
+        _assert_runtime_device(
+            (evidence / "providers" / role / "runtime.manifest.json").read_bytes(),
+            (
+                evidence / "providers" / role / "runtime-provider.receipt.json"
+            ).read_bytes(),
+            device=device,
+            image_digest=image_digest,
+        )
+    recorded = json.loads((evidence / "reports/evaluation.report.json").read_bytes())
+    assert recorded["metric"] == metric
+    assert recorded["verdict"] == "pass"
+
     canary_receipt = tmp_path / "canary-verification-receipt.json"
     canary_verified = _run_host(
         [
@@ -440,7 +218,11 @@ def test_runtime_image_host_front_door_evaluate_verify_report_and_fail_closed(
             "--json",
         ]
     )
-    _assert_ok(canary_verified)
+    verified = _assert_ok(canary_verified)
+    assert verified["format_version"] == "invarlock/evidence-pack-verify-v1"
+    assert verified["integrity_ok"] is True
+    assert verified["policy_verdict"] == "pass"
+    assert canary_receipt.is_file()
 
     if os.environ.get("INVARLOCK_CONTAINER_SMOKE_INSTALLED_WHEEL") == "1":
         candidate_wheel = next(
@@ -569,6 +351,7 @@ def test_runtime_image_host_front_door_evaluate_verify_report_and_fail_closed(
     assert "Not performed by report" in report_text
     assert report_path.is_file()
     report_html = report_path.read_text(encoding="utf-8")
+    assert "<html" in report_html.lower()
     assert "Recorded policy result" in report_html
     assert '<h2 id="decision">Policy satisfied</h2>' in report_html
     assert "Independent recipient acceptance" in report_html
@@ -611,11 +394,11 @@ def test_runtime_image_host_front_door_evaluate_verify_report_and_fail_closed(
             "--policy",
             str(workspace / "inputs/policy.json"),
             "--expected-baseline-artifact",
-            input_anchors["baseline"],
+            artifacts["baseline"],
             "--expected-subject-artifact",
-            input_anchors["subject"],
+            artifacts["subject"],
             "--expected-schedule",
-            input_anchors["dataset"],
+            schedule,
             "--expected-baseline-runtime",
             "sha256:" + "0" * 64,
             "--expected-subject-runtime",
@@ -631,9 +414,14 @@ def test_runtime_image_host_front_door_evaluate_verify_report_and_fail_closed(
             "--json",
         ],
     )
-    assert wrong_runtime.returncode != 0
+    assert wrong_runtime.returncode == int(EvidencePackStatus.INTEGRITY)
     wrong_payload = json.loads(wrong_runtime.stdout)
     assert wrong_payload["ok"] is False
+    assert wrong_payload["integrity_ok"] is False
+    assert wrong_payload["policy_verdict"] is None
+    assert any(
+        "baseline runtime identity" in error for error in wrong_payload["errors"]
+    )
     assert wrong_receipt.is_file()
 
     unavailable_request = _request(

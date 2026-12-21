@@ -24,10 +24,10 @@ def test_coverage_uses_pytest_cov_with_an_individual_file_ratchet() -> None:
     assert "--cov-fail-under=95" in block
     assert "$(MAKE) coverage-core-report" in block
     file_gate = MAKE.target("coverage-check-files").text
-    assert 'Path("src/invarlock").rglob("*.py")' in file_gate
-    assert 'path.name != "__init__.py"' in file_gate
-    assert "git ls-files" not in file_gate
-    assert '--include="$$source" --fail-under=95' in file_gate
+    assert (
+        "scripts/ci/coverage_files.py --rcfile=pyproject.toml --fail-under=95 --group=core"
+        in file_gate
+    )
     assert "check_coverage_thresholds.py" not in MAKEFILE
     assert "scripts/evidence_packs" not in MAKEFILE
     assert "--fail-under=80" not in MAKEFILE
@@ -46,7 +46,7 @@ def test_runtime_coverage_has_a_separate_parallel_ratchet() -> None:
     assert "--cov-fail-under=95" in block
     assert "--fail-under=95" in MAKE.target("coverage-runtime-report").text
     assert (
-        '--include="$$source" --fail-under=95'
+        "scripts/ci/coverage_files.py --rcfile=scripts/runtime.coveragerc --fail-under=95 --group=runtime"
         in MAKE.target("coverage-runtime-report").text
     )
     assert "COVERAGE_RUNTIME_MIN" not in MAKEFILE
@@ -59,6 +59,10 @@ def test_runtime_coverage_has_a_separate_parallel_ratchet() -> None:
 def test_qualification_scripts_have_an_individual_branch_coverage_ratchet() -> None:
     block = MAKE.target("coverage-qualification").text
     report = MAKE.target("coverage-qualification-report").text
+    files = report.split(
+        "scripts/ci/coverage_files.py --rcfile=scripts/qualification.coveragerc --fail-under=95",
+        1,
+    )[1].split()
     for script in (
         "authenticated_runtime_build.py",
         "qualification_candidate_wheels.py",
@@ -69,7 +73,7 @@ def test_qualification_scripts_have_an_individual_branch_coverage_ratchet() -> N
         "runtime_qualification.py",
         "tensorrt_llm_canary_preflight.py",
     ):
-        assert f"--include='scripts/{script}' --fail-under=95" in report
+        assert f"scripts/{script}" in files
         assert f"scripts/{script}" in QUALIFICATION_COVERAGE_CONFIG
     assert "tests/runtime/test_tensorrt_llm_canary_preflight.py" in block
     assert "PYTHONPATH=src" in block
@@ -83,7 +87,12 @@ def test_qualification_scripts_have_an_individual_branch_coverage_ratchet() -> N
 def test_release_helpers_have_an_individual_branch_coverage_ratchet() -> None:
     block = MAKE.target("coverage-release").text
     report = MAKE.target("coverage-release-report").text
+    files = report.split(
+        "scripts/ci/coverage_files.py --rcfile=scripts/release.coveragerc --fail-under=95",
+        1,
+    )[1].split()
     for script in (
+        "distribution_metadata.py",
         "first_party_distribution_validation.py",
         "release_distribution_validation.py",
         "release_preflight.py",
@@ -91,7 +100,7 @@ def test_release_helpers_have_an_individual_branch_coverage_ratchet() -> None:
         "tagged_release_candidate.py",
         "verify_hosted_distributions.py",
     ):
-        assert f"--include='scripts/release/{script}' --fail-under=95" in report
+        assert f"scripts/release/{script}" in files
     assert "--cov-config=scripts/release.coveragerc" in block
     assert "--cov-branch" in block
     assert "--cov-fail-under=95" in block
@@ -101,7 +110,19 @@ def test_release_helpers_have_an_individual_branch_coverage_ratchet() -> None:
 
 def test_example_launchers_have_an_individual_branch_coverage_ratchet() -> None:
     block = MAKE.target("coverage-examples").text
-    report = MAKE.target("coverage-examples-report").text
+    assert set(MAKE.target("coverage-examples-report").prerequisites) == {
+        "coverage-examples-summary",
+        "coverage-examples-thresholds",
+        "evaluator-qualification",
+    }
+    qualification = MAKE.target("evaluator-qualification").text
+    assert "matrix.py verify\n" in qualification
+    assert "$(MAKE) evaluator-replayable-imports" in qualification
+    assert (
+        "matrix.py verify-replayable"
+        in MAKE.target("evaluator-replayable-imports").text
+    )
+    report = MAKE.target("coverage-examples-thresholds").text
     assert "tests/examples" in block
     # The worked report launchers are exercised outside tests/examples.
     assert "$(WORKED_REVIEW_TESTS)" in block
@@ -116,12 +137,12 @@ def test_example_launchers_have_an_individual_branch_coverage_ratchet() -> None:
     assert "--cov-fail-under" not in block
     assert "grep -Ev '^(#|$$)' examples/coverage-exemptions.txt" in report
     assert '--omit="$$exemptions" --fail-under=95' in report
-    assert "find examples -type f -name '*.py'" in report
-    assert '--include="$$source" --fail-under=95' in report
+    assert (
+        "scripts/ci/coverage_files.py --rcfile=pyproject.toml --fail-under=95 --group=examples $(RELEASE_EXAMPLE_COVERAGE_FILES)"
+        in report
+    )
     assert "$(PYTEST_WORKER_ARGS)" in block
     assert "COVERAGE_FILE=$(COVERAGE_EXAMPLES_FILE)" in block
-    assert "RELEASE_EXAMPLE_COVERAGE_FILES" in report
-    assert '--include="$$source" --fail-under=95' in report
     for source in (
         "examples/ci/standalone-consumer/review/verify_deployment_receipt.py",
         "examples/evaluator-qualification/measure_signed_transactions.py",
@@ -137,6 +158,7 @@ def test_maintenance_scripts_participate_in_repo_branch_coverage() -> None:
     for test_file in (
         "test_coverage_branch_rate.py",
         "test_public_evidence_audit.py",
+        "test_public_evidence_receipts.py",
         "test_public_text_check.py",
         "test_statistics_calibration.py",
         "test_check_repo_cruft.py",
@@ -151,8 +173,10 @@ def test_maintenance_scripts_participate_in_repo_branch_coverage() -> None:
     assert "--cov-config=scripts/maintenance.coveragerc" in block
     assert "--cov-fail-under=95" in block
     assert "COVERAGE_FILE=$(COVERAGE_MAINTENANCE_FILE)" in block
-    assert "git ls-files 'scripts/checks/*.py' 'scripts/security/*.py'" in report
-    assert '--include="$$source" --fail-under=95' in report
+    assert (
+        "scripts/ci/coverage_files.py --rcfile=scripts/maintenance.coveragerc --fail-under=95 --group=maintenance"
+        in report
+    )
     assert "scripts/checks/*.py" in config
     assert "scripts/prepare_qualification_suites.py" in config
     assert "scripts/security/*.py" in config
@@ -231,6 +255,42 @@ def test_fast_and_parallel_lanes_share_the_same_selector() -> None:
     assert "$(MAKE) test-fast PYTEST_WORKERS=$(PYTEST_WORKERS)" in MAKEFILE
     assert "not integration and not slow and not manual and not gpu" in MAKEFILE
     assert "coverage-enforce-parallel: PYTEST_WORKERS = 2" in MAKEFILE
+
+
+def test_combined_branch_check_requires_all_six_reports(tmp_path: Path) -> None:
+    domains = "core runtime qualification release examples maintenance".split()
+    recipe = MAKE.target("coverage-report").text
+    # Exercise the actual ordering, with small stand-ins for collection and reporting.
+    targets = "".join(
+        f"coverage-{domain}-report:\n"
+        "\ttest -f combined\n"
+        f'\ttest "$(FAIL)" != {domain}\n'
+        f'\ttest "$(COVERAGE_{domain.upper()}_FILE)" = combined\n'
+        f"\ttouch {domain}\n"
+        for domain in domains
+    )
+    (tmp_path / "Makefile").write_text("coverage-linux-check:\n" + recipe + targets)
+    (tmp_path / "probe.sh").write_text(
+        'case "$1" in\n'
+        "scripts/ci/coverage_runner.py) touch combined ;;\n"
+        "scripts/checks/check_coverage_branch_rate.py) "
+        f"cat {' '.join(domains)} && touch checked ;;\n"
+        "*) exit 1 ;;\nesac\n"
+    )
+    command = [
+        "make",
+        "coverage-report",
+        "PYTHON=sh probe.sh",
+        "COVERAGE_TARGET_JOBS=3",
+        "COVERAGE_COMBINED_FILE=combined",
+    ]
+    failed = subprocess.run([*command, "FAIL=runtime"], cwd=tmp_path, check=False)
+    assert failed.returncode != 0
+    assert not (tmp_path / "checked").exists()
+    for name in ["combined", *domains]:
+        (tmp_path / name).unlink(missing_ok=True)
+    subprocess.run(command, cwd=tmp_path, check=True)
+    assert (tmp_path / "checked").exists()
 
 
 def test_primary_verification_and_coverage_targets_default_to_parallel() -> None:

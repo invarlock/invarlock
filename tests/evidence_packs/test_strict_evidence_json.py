@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import os
 import stat
 import subprocess
@@ -239,12 +240,7 @@ def test_regular_file_reader_rejects_named_pipe_without_opening_it(
         read_regular_file_bytes(fifo, label="input")
 
 
-def test_regular_file_reader_rejects_metadata_drift_during_read(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    source = tmp_path / "mutable.json"
-    source.write_bytes(b'{"status":"observation"}\n')
+def _simulate_metadata_drift_after_open(monkeypatch: pytest.MonkeyPatch) -> None:
     real_fstat = strict_json.os.fstat
     calls = 0
 
@@ -254,11 +250,20 @@ def test_regular_file_reader_rejects_metadata_drift_during_read(
         file_stat = real_fstat(descriptor)
         if calls >= 2:
             values = list(file_stat)
-            values[9] = file_stat.st_ctime + 1
+            values[stat.ST_CTIME] = file_stat.st_ctime + 1
             return os.stat_result(values)
         return file_stat
 
     monkeypatch.setattr(strict_json.os, "fstat", drifting_fstat)
+
+
+def test_regular_file_reader_rejects_metadata_drift_during_read(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = tmp_path / "mutable.json"
+    source.write_bytes(b'{"status":"observation"}\n')
+    _simulate_metadata_drift_after_open(monkeypatch)
 
     with pytest.raises(StrictJsonError, match="changed while being read"):
         read_regular_file_bytes(source, label="observation")
@@ -271,25 +276,47 @@ def test_snapshot_copy_removes_partial_destination_when_source_changes(
     source = tmp_path / "mutable.bin"
     source.write_bytes(b"authenticated observation bytes")
     destination = tmp_path / "snapshot.bin"
-    real_fstat = strict_json.os.fstat
-    calls = 0
-
-    def drifting_fstat(descriptor: int) -> os.stat_result:
-        nonlocal calls
-        calls += 1
-        file_stat = real_fstat(descriptor)
-        if calls >= 2:
-            values = list(file_stat)
-            values[9] = file_stat.st_ctime + 1
-            return os.stat_result(values)
-        return file_stat
-
-    monkeypatch.setattr(strict_json.os, "fstat", drifting_fstat)
+    _simulate_metadata_drift_after_open(monkeypatch)
 
     with pytest.raises(StrictJsonError, match="changed while being copied"):
         copy_regular_file_snapshot(source, destination, label="observation")
 
     assert not destination.exists()
+
+
+@pytest.mark.parametrize("fail_on", [1, 2], ids=["before-copy", "after-copy"])
+def test_snapshot_stat_failure_removes_only_the_new_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fail_on: int
+) -> None:
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"source")
+    destination = tmp_path / "snapshot.bin"
+    if fail_on == 1:
+        destination.write_bytes(b"other writer")
+
+    real_fstat = os.fstat
+    failure = OSError("source metadata unavailable")
+    checks: list[int] = []
+
+    def fail_check(descriptor: int) -> os.stat_result:
+        checks.append(descriptor)
+        if len(checks) == fail_on:
+            raise failure
+        return real_fstat(descriptor)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(strict_json.os, "fstat", fail_check)
+        with pytest.raises(
+            StrictJsonError, match="source could not be copied safely"
+        ) as exc:
+            copy_regular_file_snapshot(source, destination, label="source")
+    assert exc.value.__cause__ is failure
+    with pytest.raises(OSError):
+        real_fstat(checks[-1])
+    if fail_on == 1:
+        assert destination.read_bytes() == b"other writer"
+    else:
+        assert not destination.exists()
 
 
 def test_regular_reader_rejects_open_and_initial_identity_failures(
@@ -440,6 +467,57 @@ def test_regular_reader_rejects_nonregular_open_descriptor(
 
     with pytest.raises(StrictJsonError, match="must be a regular file"):
         read_regular_file_bytes(source, label="input")
+
+
+@pytest.mark.parametrize(
+    ("size", "limit"), [(4, sys.maxsize), (8, 1024), (150_000, 2**24)]
+)
+def test_bounded_reader_sizes_first_read_to_file_and_preserves_extra_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, size: int, limit: int
+) -> None:
+    payload = b"x" * size
+    source = tmp_path / "input.json"
+    source.write_bytes(payload[:4])
+    requests = []
+
+    class Reader(io.BytesIO):
+        def read(self, size: int = -1) -> bytes:
+            requests.append(size)
+            return super().read(size)
+
+    monkeypatch.setattr(strict_json.os, "fdopen", lambda *a, **kw: Reader(payload))
+    assert read_regular_file_bytes(source, label="input", max_bytes=limit) == payload
+    assert requests[0] == 5
+    assert max(requests) <= 64 * 1024
+    assert sum(requests) <= limit + 1
+
+
+def test_small_file_with_large_limit_does_not_reserve_limit(tmp_path: Path) -> None:
+    source = tmp_path / "input.json"
+    source.write_bytes(b"1234")
+    assert (
+        read_regular_file_bytes(source, label="input", max_bytes=sys.maxsize) == b"1234"
+    )
+
+
+@pytest.mark.parametrize(
+    ("grown", "message"),
+    [(b"123456", "changed while being read"), (b"123456789", "8-byte size limit")],
+)
+def test_bounded_reader_distinguishes_changes_from_growth_past_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, grown: bytes, message: str
+) -> None:
+    source = tmp_path / "input.json"
+    source.write_bytes(b"1234")
+    real_fdopen = strict_json.os.fdopen
+
+    def grow(descriptor: int, mode: str, *, closefd: bool):
+        source.write_bytes(grown)
+        return real_fdopen(descriptor, mode, closefd=closefd)
+
+    monkeypatch.setattr(strict_json.os, "fdopen", grow)
+    with pytest.raises(StrictJsonError, match=message):
+        read_regular_file_bytes(source, label="input", max_bytes=8)
 
 
 def test_regular_reader_enforces_bound_against_post_open_growth(

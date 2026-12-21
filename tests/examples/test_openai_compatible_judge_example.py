@@ -1,7 +1,6 @@
 """Endpoint setup freezes real contracts without server or inference calls."""
 
 import hashlib
-import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -10,14 +9,13 @@ import pytest
 
 from invarlock.judge_measurements.contracts import render_judge_request
 from invarlock.judge_measurements.workflow import load_judge_request
+from tests._support_scripts import load_script
 
 ROOT = Path(__file__).resolve().parents[2]
-SPEC = importlib.util.spec_from_file_location(
+EXAMPLE = load_script(
     "openai_compatible_judge_example",
     ROOT / "examples/openai-compatible-judge/prepare.py",
 )
-EXAMPLE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(EXAMPLE)
 FIXTURE = ROOT / "examples/native-local-judge"
 
 

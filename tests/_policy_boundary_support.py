@@ -4,14 +4,23 @@ from __future__ import annotations
 
 import itertools
 import math
+from collections.abc import Callable, Mapping
 from decimal import Decimal
 
 import pytest
 
+type Boundary = int | float | Decimal
 
-def check_boundaries(centers, accepts, *, relaxing_down):
+
+def check_boundaries(
+    centers: Mapping[str, Boundary],
+    accepts: Callable[[dict[str, Boundary]], bool],
+    *,
+    relaxing_down: set[str],
+) -> None:
     single = {}
     for key, center in centers.items():
+        points: list[Boundary]
         if isinstance(center, Decimal):
             quantum = Decimal("0.000000000000001")
             points = [center - quantum, center, center + quantum]

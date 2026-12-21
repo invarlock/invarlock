@@ -27,15 +27,8 @@ def public_key_fingerprint(public_key: ed25519.Ed25519PublicKey) -> str:
     return f"sha256:{hashlib.sha256(raw).hexdigest()}"
 
 
-def generate_signing_keypair(
-    private_key_path: Path,
-    *,
-    public_key_path: Path,
-) -> str:
+def _write_private_key(private_key_path: Path) -> ed25519.Ed25519PrivateKey:
     private_key = ed25519.Ed25519PrivateKey.generate()
-    public_key = private_key.public_key()
-    private_key_path.parent.mkdir(parents=True, exist_ok=True)
-    public_key_path.parent.mkdir(parents=True, exist_ok=True)
     private_key_path.write_bytes(
         private_key.private_bytes(
             encoding=serialization.Encoding.PEM,
@@ -44,6 +37,23 @@ def generate_signing_keypair(
         )
     )
     private_key_path.chmod(0o600)
+    return private_key
+
+
+def write_signing_key(path: Path) -> tuple[Path, str]:
+    """Write a fresh test signing key and return its path and public fingerprint."""
+    key = _write_private_key(path)
+    return path, public_key_fingerprint(key.public_key())
+
+
+def generate_signing_keypair(
+    private_key_path: Path,
+    *,
+    public_key_path: Path,
+) -> str:
+    private_key_path.parent.mkdir(parents=True, exist_ok=True)
+    public_key_path.parent.mkdir(parents=True, exist_ok=True)
+    public_key = _write_private_key(private_key_path).public_key()
     public_key_path.write_bytes(
         public_key.public_bytes(
             encoding=serialization.Encoding.PEM,

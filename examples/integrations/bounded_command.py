@@ -6,6 +6,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -17,17 +18,59 @@ DEFAULT_STDERR_LIMIT = 4 * 1024 * 1024
 _STOP_SECONDS = 5
 
 
+def process_group_exited(process_id: int) -> bool:
+    """Confirm a missing group after the leader exited and a signal was denied."""
+    try:
+        try:
+            os.killpg(process_id, 0)
+        except PermissionError:
+            # Descendants can still be exiting. Retry only the existence probe.
+            time.sleep(0.05)
+            os.killpg(process_id, 0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
+def _kill_hung_process(process: subprocess.Popen[bytes], group_id: int | None) -> None:
+    if group_id is None:
+        process.kill()
+        return
+    try:
+        os.killpg(group_id, signal.SIGKILL)
+    except ProcessLookupError:
+        if process.poll() is None:
+            process.kill()
+    except OSError:
+        process.kill()
+
+
+def _kill_descendants(group_id: int) -> None:
+    # The leader can exit before descendants that inherited its pipes.
+    try:
+        os.killpg(group_id, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        if not process_group_exited(group_id):
+            raise
+
+
 def _terminate(process: subprocess.Popen[bytes]) -> None:
     """Stop one example subprocess and escalate if it ignores termination."""
-
     running = process.poll() is None
     process_id = getattr(process, "pid", None)
     if not running and not isinstance(process_id, int):
         return
+    group_id = (
+        process_id
+        if os.name == "posix" and isinstance(process_id, int) and process_id > 0
+        else None
+    )
     group_signaled = False
-    if os.name == "posix" and isinstance(process_id, int) and process_id > 0:
+    if group_id is not None:
         try:
-            os.killpg(process_id, signal.SIGTERM)
+            os.killpg(group_id, signal.SIGTERM)
             group_signaled = True
         except ProcessLookupError:
             if not running:
@@ -39,36 +82,12 @@ def _terminate(process: subprocess.Popen[bytes]) -> None:
     try:
         process.wait(timeout=_STOP_SECONDS)
     except subprocess.TimeoutExpired:
-        if os.name == "posix" and isinstance(process_id, int) and process_id > 0:
-            try:
-                os.killpg(process_id, signal.SIGKILL)
-            except ProcessLookupError:
-                if process.poll() is None:
-                    process.kill()
-            except OSError:
-                process.kill()
-        else:
-            process.kill()
+        _kill_hung_process(process, group_id)
         process.wait(timeout=_STOP_SECONDS)
     else:
-        # The session leader can exit before descendants that inherited its
-        # pipes. Escalate the isolated group so timeout/output-limit cleanup
-        # cannot leave those descendants running.
         if group_signaled:
-            try:
-                assert isinstance(process_id, int)
-                os.killpg(process_id, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            except PermissionError:
-                # A group can disappear while the final signal is delivered.
-                # Suppress a late denial only after confirming it no longer exists.
-                try:
-                    os.killpg(process_id, 0)
-                except ProcessLookupError:
-                    pass
-                else:
-                    raise
+            assert group_id is not None
+            _kill_descendants(group_id)
 
 
 def run_bounded_command(

@@ -13,8 +13,7 @@ import pytest
 
 from examples.qualification import k2_campaign as campaign
 from examples.qualification import k2_producer as capture_worker
-from tests.examples.test_k2_campaign import _ready_plan
-from tests.examples.test_k2_producer import _transport
+from tests.examples._support_campaign import _ready_plan, _transport
 
 
 @pytest.fixture(autouse=True)

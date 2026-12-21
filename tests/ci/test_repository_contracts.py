@@ -108,7 +108,11 @@ def test_make_target_parser_rejects_an_absent_target() -> None:
         MakefileContract("test:\n\tpytest\n").target("missing")
 
 
-def test_coverage_checks_untracked_runtime_files_without_requiring_staging(tmp_path):
+def test_coverage_checks_untracked_runtime_files_without_requiring_staging(
+    tmp_path, monkeypatch
+):
+    from scripts.ci.coverage_files import sources
+
     root = Path(__file__).resolve().parents[2]
     makefile = MakefileContract((root / "Makefile").read_text())
     collection = makefile.target("coverage").text
@@ -120,32 +124,28 @@ def test_coverage_checks_untracked_runtime_files_without_requiring_staging(tmp_p
     )
     assert "--fail-under=95" in recipe
     assert "git ls-files" not in recipe
-    program = recipe.split("-c '", 1)[1].split("' |", 1)[0]
+    assert "--group=core" in recipe
+    monkeypatch.chdir(tmp_path)
     source = tmp_path / "src/invarlock"
     source.mkdir(parents=True)
     (source / "__init__.py").write_text("")
     (source / "existing.py").write_text("pass\n")
     (source / "new_untracked.py").write_text("pass\n")
-    result = subprocess.run(
-        [sys.executable, "-c", program],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert result.stdout.splitlines() == [
+    assert [path.as_posix() for path in sources("core")] == [
         "src/invarlock/existing.py",
         "src/invarlock/new_untracked.py",
     ]
 
 
-def test_batch_semantics_selects_the_compatible_evidently_environment(
-    tmp_path, monkeypatch
+@pytest.mark.parametrize("kind", ["inspect", "batch", "scalar"])
+def test_semantics_checks_use_the_current_qualification_environments(
+    kind, tmp_path, monkeypatch
 ):
     import os
-    import shlex
 
     root = Path(__file__).resolve().parents[2]
+    example = root / "examples/evaluator-qualification"
+    maintained = example / "maintained"
     launcher = tmp_path / "uv"
     launcher.write_text(
         f"#!{sys.executable}\nimport json, sys\nprint(json.dumps(sys.argv[1:]))\n"
@@ -153,7 +153,7 @@ def test_batch_semantics_selects_the_compatible_evidently_environment(
     launcher.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
     result = subprocess.run(
-        ["make", "--silent", "evaluator-batch-semantics", "PYTHON=true"],
+        ["make", "--silent", f"evaluator-{kind}-semantics", "PYTHON=true"],
         cwd=root,
         check=True,
         capture_output=True,
@@ -162,23 +162,33 @@ def test_batch_semantics_selects_the_compatible_evidently_environment(
     calls = [
         json.loads(line) for line in result.stdout.splitlines() if line.startswith("[")
     ]
-    by_provider = {args[args.index("--provider") + 1]: args for args in calls}
-    assert set(by_provider) == {
-        "evidently",
-        "langfuse",
-        "azure-ai-evaluation",
-        "pydantic-evals",
+    if kind == "inspect":
+        definitions = [json.loads((maintained / "inspect-profile.json").read_bytes())]
+    else:
+        definitions = json.loads((maintained / f"{kind}-profiles.json").read_bytes())[
+            "profiles"
+        ]
+    expected = {
+        item["historical_profile"]: example / item["lock"]
+        for item in definitions
+        if item["upstream"]["ecosystem"] == "pypi"
     }
-    for provider, args in by_provider.items():
-        lock = root / args[args.index("--with-requirements") + 1]
-        if provider == "evidently":
-            constraints = [shlex.split(line) for line in lock.read_text().splitlines()]
-            assert ["pandas==3.0.6"] in constraints
-            include = next(fields[1] for fields in constraints if fields[:1] == ["-r"])
-            assert (
-                lock.parent / include
-            ).resolve() == root / "examples/evaluator-qualification/locks/evidently.txt"
-        else:
-            assert (
-                lock == root / f"examples/evaluator-qualification/locks/{provider}.txt"
-            )
+    observed = {}
+    for args in calls:
+        provider = (
+            "inspect-ai" if kind == "inspect" else args[args.index("--provider") + 1]
+        )
+        assert provider not in observed
+        assert "--isolated" in args
+        observed[provider] = root / args[args.index("--with-requirements") + 1]
+    assert observed == expected
+    for name, pin in {
+        "inspect-ai": "agent-client-protocol==0.12.1",
+        "evidently": "pandas==3.0.6",
+    }.items():
+        if name in observed:
+            original = example / "locks" / f"{name}.txt"
+            assert observed[name].read_text().splitlines() == [
+                original.read_text().strip(),
+                pin,
+            ]

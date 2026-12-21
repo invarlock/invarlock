@@ -26,9 +26,13 @@ from examples.integrations.evaluator_transaction.image_cleanup import (
 )
 from examples.integrations.run import ExamplePaths, _paths, _write_private_key
 from examples.integrations.trust_material import (
+    add_ephemeral_trust_option,
+    add_external_trust_options,
     create_trust_material,
     load_external_key,
+    uses_external_trust,
     validate_new_trust_root,
+    validate_trust_options,
 )
 from invarlock.core.runtime_provider import artifact_identity_sha256
 from invarlock.core.schedule_preparation import (
@@ -481,23 +485,12 @@ def _prepare_transaction(
     trust_root: Path | None = None,
     ephemeral_trust_root: bool = True,
 ) -> tuple[ExamplePaths, PendingTrust]:
-    external_trust = any(
-        value is not None
-        for value in (evidence_signing_key, verifier_signing_key, trust_root)
+    external_trust = uses_external_trust(
+        evidence_signing_key,
+        verifier_signing_key,
+        trust_root,
+        ephemeral_trust_root=ephemeral_trust_root,
     )
-    if external_trust and not all(
-        value is not None
-        for value in (evidence_signing_key, verifier_signing_key, trust_root)
-    ):
-        raise ValueError(
-            "evidence key, verifier key, and trust root must be supplied together"
-        )
-    if external_trust and ephemeral_trust_root:
-        raise ValueError("external trust material cannot use ephemeral mode")
-    if not external_trust and not ephemeral_trust_root:
-        raise ValueError(
-            "caller-owned evidence/verifier keys and trust root are required"
-        )
     paths = _paths(
         root,
         evidence_key=(
@@ -873,14 +866,8 @@ def _parser() -> argparse.ArgumentParser:
         "--runtime-image",
         help="Reuse a locally available GGUF runtime image; default builds current source.",
     )
-    parser.add_argument("--evidence-signing-key", type=Path)
-    parser.add_argument("--verifier-signing-key", type=Path)
-    parser.add_argument("--trust-root", type=Path)
-    parser.add_argument(
-        "--ephemeral-trust-root",
-        action="store_true",
-        help="Use disposable generated keys; never use this mode for acceptance.",
-    )
+    add_external_trust_options(parser)
+    add_ephemeral_trust_option(parser)
     return parser
 
 
@@ -891,33 +878,10 @@ def _image_runner(command: list[str], *, cwd: Path) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     arguments = _parser().parse_args(argv)
-    trust_values = (
-        arguments.evidence_signing_key,
-        arguments.verifier_signing_key,
-        arguments.trust_root,
-    )
-    provided_trust = any(value is not None for value in trust_values)
-    external_trust = all(value is not None for value in trust_values)
-    if provided_trust and not external_trust:
-        print(
-            "FAIL --evidence-signing-key, --verifier-signing-key, and "
-            "--trust-root must be supplied together",
-            file=sys.stderr,
-        )
-        return 2
-    if not external_trust and not arguments.ephemeral_trust_root:
-        print(
-            "FAIL caller-owned --evidence-signing-key, --verifier-signing-key, "
-            "and --trust-root are required; use --ephemeral-trust-root only for "
-            "a disposable non-acceptance demo",
-            file=sys.stderr,
-        )
-        return 2
-    if external_trust and arguments.ephemeral_trust_root:
-        print(
-            "FAIL --ephemeral-trust-root cannot be combined with caller-owned trust",
-            file=sys.stderr,
-        )
+    try:
+        validate_trust_options(arguments)
+    except ValueError as exc:
+        print(f"FAIL {exc}", file=sys.stderr)
         return 2
     repository = Path(__file__).resolve().parents[2]
     if arguments.workspace is None:

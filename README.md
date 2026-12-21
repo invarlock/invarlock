@@ -152,8 +152,8 @@ the evaluator and reviewer use separate keys.
 <p align="center">
   <img
     src="docs/assets/evaluation-verification-flow.svg"
-    alt="Native comparisons, captured records and frozen answers feed evaluation, followed by independent verification and reporting"
-    width="100%"
+    alt="Native comparisons, captured records and frozen answers feed evaluation. Reviewers verify the evidence independently and can render a report."
+    width="472"
   />
 </p>
 
@@ -163,8 +163,8 @@ the evaluator and reviewer use separate keys.
 
 [Choose a scorer](docs/user-guide/captured-results.md#use-the-three-built-in-scorers)
 for expected answers, reference log probabilities or saved answers with a rubric.
-For complete provider sidecars, see the [offline import example](docs/user-guide/getting-started.md#secondary-offline-import-smoke)
-and its [import request](examples/request.yaml).
+For complete provider sidecars, [try an offline import](docs/user-guide/getting-started.md#secondary-offline-import-smoke)
+with the [import request](examples/request.yaml).
 
 </details>
 
@@ -178,9 +178,12 @@ For hosted models, reviewers can inspect saved requests and responses and
 replay the scoring. Those records cannot establish the provider's hidden
 weights, internal instructions or overall model safety.
 
-Under the [compatibility policy](docs/reference/compatibility.md),
-v0.13 evidence and receipts remain verifiable and ingestible.
-Acceptance uses the recipient's current policy.
+Native verification requires `invarlock/comparison-report-v3`. See
+[supported formats and how to regenerate evidence](docs/reference/compatibility.md).
+Acceptance follows the recipient's current policy. Keep earlier signed packs
+intact. To rebuild a comparison, import the original paired records and
+provider observations or run a new evaluation. Verify the new pack using
+independently approved inputs.
 
 ## Documentation and contributing
 

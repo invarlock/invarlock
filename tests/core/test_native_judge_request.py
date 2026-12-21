@@ -4,28 +4,26 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from invarlock.captured_evaluation import CapturedEvaluationError
 from invarlock.core.evaluation_request import (
     EvaluationRequestError,
+    _validate_judge_workspace_inputs,
     load_evaluation_request,
 )
-from invarlock.evaluation_transaction import _normalized_request
-from tests.core.test_evaluation_request_contract import (
+from invarlock.evaluation_transaction import _captured_request, _normalized_request
+from tests.core._support_requests import (
     _materialize_import_inputs,
     _materialize_run_inputs,
     _request_payload,
     _write_request,
+    collected,
+    model,
 )
-
-
-def model(tmp_path):
-    (tmp_path / "judge-model").mkdir(exist_ok=True)
-    value = deepcopy(_request_payload()["comparison"]["baseline"])
-    value["artifact"].update(path="judge-model", model_id="org/judge")
-    return value
 
 
 def native(tmp_path, *, mode="run"):
@@ -42,28 +40,6 @@ def native(tmp_path, *, mode="run"):
         },
     )
     return value
-
-
-def collected(tmp_path):
-    return {
-        "format_version": "invarlock/evaluation-request-v3",
-        "execution": {
-            "mode": "judge_collect",
-            "collection": {
-                "integration": "runtime-provider-judge",
-                "configuration": "collection.json",
-                "model": model(tmp_path),
-            },
-        },
-        "comparison": {
-            "baseline_run": "baseline.json",
-            "subject_run": "subject.json",
-            "plan": "plan.json",
-            "measurements": None,
-            "policy": "policy.json",
-        },
-        "output": {"evidence": "evidence", "signer_identity": "release"},
-    }
 
 
 @pytest.mark.parametrize("mode", ["run", "import"])
@@ -140,7 +116,7 @@ def test_packaged_local_judge_schema_matches_source(filename):
 
 
 def captured(tmp_path):
-    from tests.core.test_evaluation_request_contract import _captured_payload
+    from tests.core._support_requests import _captured_payload
 
     value = _captured_payload()
     (tmp_path / "inputs").mkdir()
@@ -158,11 +134,15 @@ def captured(tmp_path):
     return value
 
 
-def test_captured_model_binding_is_not_dropped(tmp_path):
+@pytest.fixture
+def captured_request(tmp_path):
     value = captured(tmp_path)
-    request = load_evaluation_request(_write_request(tmp_path / "request.yaml", value))
-    assert request.judge.model.artifact.path == tmp_path / "judge-model"
-    assert request.judge.model.runtime.provider == "hf_transformers"
+    return load_evaluation_request(_write_request(tmp_path / "request.yaml", value))
+
+
+def test_captured_model_binding_is_not_dropped(tmp_path, captured_request):
+    assert captured_request.judge.model.artifact.path == tmp_path / "judge-model"
+    assert captured_request.judge.model.runtime.provider == "hf_transformers"
 
 
 @pytest.mark.parametrize(
@@ -199,7 +179,7 @@ def test_cli_local_model_uses_installed_llama_cpp_registry(
     import invarlock.evaluation_transaction as transaction
     from invarlock.cli.evaluation_workflow import EvaluationOptions, execute_evaluation
     from invarlock.judge_measurements import workflow
-    from tests.runtime.test_llama_cpp import _runtime_inputs
+    from tests.runtime._support_llama_cpp import _runtime_inputs
 
     spec, bindings, _ = _runtime_inputs(tmp_path)
     value = collected(tmp_path) if route == "v3" else captured(tmp_path)
@@ -287,10 +267,6 @@ def test_cli_local_judge_rejects_bootstrap_override_before_execution(tmp_path, r
     ["untyped", "no_path", "escape", "nonfinite", "invalid_locator", "symlink"],
 )
 def test_programmatic_native_model_revalidates_structure_and_paths(tmp_path, mutation):
-    from dataclasses import replace
-
-    from invarlock.core.evaluation_request import _validate_judge_workspace_inputs
-
     request = load_evaluation_request(
         _write_request(tmp_path / "request.yaml", native(tmp_path))
     )
@@ -324,26 +300,17 @@ def test_programmatic_native_model_revalidates_structure_and_paths(tmp_path, mut
         _validate_judge_workspace_inputs(request)
 
 
-def test_programmatic_captured_model_cannot_be_ignored_with_measurements(tmp_path):
-    from dataclasses import replace
-
-    from invarlock.captured_evaluation import CapturedEvaluationError
-    from invarlock.evaluation_transaction import _captured_request
-
-    request = load_evaluation_request(
-        _write_request(tmp_path / "request.yaml", captured(tmp_path))
-    )
-    request = replace(
-        request,
-        judge=replace(request.judge, measurements=tmp_path / "measurements.json"),
-    )
+def test_programmatic_captured_model_cannot_be_ignored_with_measurements(
+    tmp_path, captured_request
+):
+    judge = replace(captured_request.judge, measurements=tmp_path / "measurements.json")
+    request = replace(captured_request, judge=judge)
     with pytest.raises(CapturedEvaluationError, match="cannot accompany"):
         _captured_request(request)
 
 
 def test_public_captured_file_loader_resolves_llama_cpp(tmp_path):
-    from invarlock.evaluation_transaction import _captured_request
-    from tests.runtime.test_llama_cpp import _runtime_inputs
+    from tests.runtime._support_llama_cpp import _runtime_inputs
 
     spec, bindings, _ = _runtime_inputs(tmp_path)
     value = captured(tmp_path)
@@ -360,8 +327,6 @@ def test_public_captured_file_loader_resolves_llama_cpp(tmp_path):
 
 
 def test_normalized_request_binds_judge_identity_and_settings(tmp_path):
-    from dataclasses import replace
-
     from invarlock.judge_measurements.evidence import object_sha256
 
     value = native(tmp_path, mode="import")
@@ -387,10 +352,6 @@ def test_normalized_request_binds_judge_identity_and_settings(tmp_path):
 
 
 def test_programmatic_native_cannot_ignore_judge_model_under_another_metric(tmp_path):
-    from dataclasses import replace
-
-    from invarlock.core.evaluation_request import _validate_judge_workspace_inputs
-
     request = load_evaluation_request(
         _write_request(tmp_path / "request.yaml", native(tmp_path))
     )
@@ -401,17 +362,11 @@ def test_programmatic_native_cannot_ignore_judge_model_under_another_metric(tmp_
         _validate_judge_workspace_inputs(request)
 
 
-def test_programmatic_captured_cannot_ignore_judge_model_under_another_metric(tmp_path):
-    from dataclasses import replace
-
-    from invarlock.captured_evaluation import CapturedEvaluationError
-    from invarlock.evaluation_transaction import _captured_request
-
-    request = load_evaluation_request(
-        _write_request(tmp_path / "request.yaml", captured(tmp_path))
-    )
+def test_programmatic_captured_cannot_ignore_judge_model_under_another_metric(
+    captured_request,
+):
     with pytest.raises(CapturedEvaluationError, match="must accompany"):
-        _captured_request(replace(request, metric=None))
+        _captured_request(replace(captured_request, metric=None))
 
 
 def test_all_request_formats_share_the_existing_model_binding_contract():

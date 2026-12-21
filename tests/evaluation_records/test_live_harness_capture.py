@@ -12,12 +12,12 @@ from pathlib import Path
 
 import pytest
 
+from tests._support_scripts import load_script
+
 ROOT = Path(__file__).resolve().parents[2]
-SPEC = importlib.util.spec_from_file_location(
+LIVE = load_script(
     "live_harness_test", ROOT / "examples/integrations/evaluator-live/harness.py"
 )
-LIVE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(LIVE)
 PINS = {
     "inspect-ai": ("inspect-ai", "0.3.254", "inspect_ai"),
     "lm-evaluation-harness": ("lm-eval", "0.4.12", "lm_eval"),

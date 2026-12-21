@@ -8,10 +8,8 @@ import pytest
 from invarlock.client_review import _view
 from invarlock.client_review_presentation import _score_chart, brief
 from invarlock.report_presentation import (
-    AuthoredReview,
     CheckView,
     IntervalView,
-    MetricView,
     ReportView,
     ScoreView,
 )
@@ -22,26 +20,10 @@ from invarlock.report_reading import (
     score_scale,
     suggested_action,
 )
+from tests.reporting._support_review import metric
+from tests.reporting.handoff import pending_review
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-def metric(**changes):
-    value = MetricView(
-        name="Word match",
-        scope="overall",
-        decision="pass",
-        baseline="5%",
-        candidate="6%",
-        change="+1 pp",
-        count="400",
-        explanation="Recorded comparison",
-        scores=ScoreView("accuracy", 0.05, 0.06, "higher"),
-        interval=IntervalView(
-            -1.444, 3.526, 1, -2, "Paired interval", "pp", "minimum", 0
-        ),
-    )
-    return replace(value, **changes)
 
 
 def test_low_accuracy_uses_full_scale_without_invented_match_counts():
@@ -54,6 +36,35 @@ def test_low_accuracy_uses_full_scale_without_invented_match_counts():
     assert "includes no change" in range_reading(value)
     assert "does not establish an improvement" in range_reading(value)
     assert observed_change(value) == "+1 percentage point"
+
+
+@pytest.mark.parametrize(
+    "kind, unit, percent, expected",
+    [
+        ("accuracy", "score", True, ("99.999%", "100%")),
+        ("rubric", "score", False, ("0.99999 score", "1 score")),
+        ("loss", "nats / byte", False, ("0.99999 nats / byte", "1 nats / byte")),
+    ],
+)
+def test_score_labels_do_not_round_away_a_change(kind, unit, percent, expected):
+    scores = ScoreView(kind, 0.99999, 1, "lower" if kind == "loss" else "higher")
+    assert scores.labels(unit, percentage=percent) == expected
+
+
+def test_narrow_change_range_stays_distinct_from_the_policy_limit():
+    interval = IntervalView(
+        0.90001, 0.90003, 0.90002, 0.90004, "Paired interval", "score", "minimum", 0
+    )
+    value = metric(interval=interval, scores=ScoreView("score", 0, 0.90002, "higher"))
+    assert interval.display(interval.lower) == "0.90001"
+    assert interval.display(interval.upper) == "0.90003"
+    for concise in (True, False):
+        text = range_reading(value, concise=concise)
+        assert "+0.90001 to +0.90003 score" in text
+        assert "+0.90004 score" in text
+    assert "+0.90001 to +0.90003 score" in range_reading(
+        value, include_requirement=False
+    )
 
 
 @pytest.mark.parametrize(
@@ -158,29 +169,18 @@ def test_validated_families_supply_semantics_and_fallback_links(tmp_path, family
         )
         expected = {"loss"}
     elif family == "judge":
-        from tests.judge_measurements.test_evidence_acceptance import _publish
+        from tests.judge_measurements.support import _publish
 
         path = _publish(tmp_path)[0].path
         expected = {"rubric"}
     else:
-        from tests.evidence_sets.test_verification import fixture
+        from tests.evidence_sets.support import fixture
 
         path = fixture(tmp_path)[0]
         expected = {"accuracy", "rubric"}
     view, _, digest = _view(path)
     assert {m.scores.kind for m in view.metrics} == expected
-    view = replace(
-        view,
-        review=AuthoredReview(
-            "Authored review",
-            "Owner",
-            (),
-            "Review the result",
-            "Pending owner decision",
-            (),
-            "Review the checks",
-        ),
-    )
+    view = pending_review(view)
     for html in (True, False):
         result = brief(view, digest=digest, html=html)
         assert "An application-specific interpretation was not supplied" in result
@@ -191,16 +191,8 @@ def test_validated_families_supply_semantics_and_fallback_links(tmp_path, family
 
 
 def test_bounded_brief_does_not_silently_hide_additional_results():
-    view = ReportView(
-        "Review",
-        "Custom",
-        "pass",
-        "summary",
-        (metric(),) * 7,
-        (),
-        review=AuthoredReview(
-            "Authored", "Owner", (), "Review", "Pending", (), "Review"
-        ),
+    view = pending_review(
+        ReportView("Review", "Custom", "pass", "summary", (metric(),) * 7, ())
     )
     for html in (True, False):
         result = brief(view, digest="sha256:abc", html=html)
@@ -250,7 +242,7 @@ def test_change_limit_is_not_the_whole_decision():
     view = ReportView("Review", "Captured", "fail", "Minimum missed", (value,), ())
     for output in (render_html(view), render_markdown(view)):
         assert "Policy not met" in output and "Inside limit" in output
-        assert "Subject minimum" in output
+        assert "Candidate minimum" in output
     assert "The interval includes no change" in render_html(view)
 
 
@@ -471,6 +463,7 @@ def test_match_bars_use_one_scale_for_both_sides(lost, gained, widths):
 
 def test_limit_without_a_neutral_reference_and_zero_span():
     from invarlock.client_review_presentation import _quick_result
+    from invarlock.report_presentation import render_html
 
     value = metric(
         interval=IntervalView(1, 2, 1, 1, "Paired interval", "pp", "minimum"),
@@ -481,6 +474,11 @@ def test_limit_without_a_neutral_reference_and_zero_span():
     assert 'class="origin"' not in result
     assert "Minimum +1 pp" in result
 
+    html = render_html(ReportView("Review", "Captured", "pass", "", (value,), ()))
+    assert 'class="boundary-track"' in html
+    assert 'class="zero"' not in html
+    assert "Limit equals no change" not in html
+
     tied = replace(value, interval=replace(value.interval, upper=1))
     result = _quick_result(tied, multiple=False)
     assert 'class="plot ' not in result
@@ -490,18 +488,15 @@ def test_limit_without_a_neutral_reference_and_zero_span():
 
 
 def test_empty_review_and_missing_check_details_preserve_uncertainty_and_scope():
-    review = AuthoredReview(
-        "Review", "Owner", (), "Wait", "Pending", (), "Check the inputs"
-    )
-    view = ReportView(
-        "Comparison",
-        "captured",
-        "insufficient_evidence",
-        "Incomplete inputs",
-        (),
-        (),
-        review=review,
-        owner_facts=(("Intended use", "Internal only"),),
+    view = pending_review(
+        ReportView(
+            "Comparison",
+            "captured",
+            "insufficient_evidence",
+            "Incomplete inputs",
+            (),
+            (),
+        )
     )
     empty = brief(view, digest="sha256:abc", html=True)
     assert "No metric results supplied." in empty

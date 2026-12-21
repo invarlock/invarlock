@@ -51,7 +51,7 @@ def write_snapshot(root: Path, snapshot: CapturedSnapshot) -> None:
 
 def rebind_pack(snapshot, key, **payloads):
     """Author adversarial pack bytes with the existing real pack-signing fixture."""
-    from tests.core.test_captured_security_contracts import _rebind
+    from tests.core._support_captured_transactions import _rebind
 
     with TemporaryDirectory() as temporary:
         root = Path(temporary).resolve()
@@ -75,13 +75,16 @@ def build_pack(
     report = compare_runs(
         baseline, subject, policy, max_bootstrap_draws=max_bootstrap_draws
     )
+    # Publication checks these bindings against the serialized inputs.
+    # Recipients still supply their own expected digests.
+    bindings = report["bindings"]
     normalized = {
         "format": "invarlock/evaluation-request-v2",
         "execution": {"mode": "captured"},
         "comparison": {
-            "baseline": {"adapter": "invarlock", "run_digest": digest(baseline)},
-            "subject": {"adapter": "invarlock", "run_digest": digest(subject)},
-            "policy_digest": digest(policy),
+            "baseline": {"adapter": "invarlock", "run_digest": bindings["baseline"]},
+            "subject": {"adapter": "invarlock", "run_digest": bindings["subject"]},
+            "policy_digest": bindings["policy"],
         },
     }
     with TemporaryDirectory() as temporary:

@@ -18,7 +18,10 @@ from invarlock.evaluation_runtime import RuntimeResourceResolver, RuntimeSideRol
 from invarlock.evidence_pack import RuntimeSideEvidence
 from invarlock.evidence_pack_contract import MAX_EVIDENCE_BYTES
 from invarlock.evidence_pack_json import StrictJsonError, read_regular_file_bytes
-from invarlock.runtime_behavior.transaction import run_evidence_side
+from invarlock.runtime_behavior.transaction import (
+    RuntimeEvidenceSideBundle,
+    run_evidence_side,
+)
 from invarlock.runtime_provider_evidence import RuntimeProviderEvidencePaths
 
 
@@ -45,7 +48,7 @@ class RuntimeComparisonExecutor(Protocol):
     ) -> EvaluationRunResult: ...
 
 
-def _runtime_side_evidence(bundle) -> RuntimeSideEvidence:
+def _runtime_side_evidence(bundle: RuntimeEvidenceSideBundle) -> RuntimeSideEvidence:
     def read(path: Path, label: str) -> bytes:
         try:
             return read_regular_file_bytes(

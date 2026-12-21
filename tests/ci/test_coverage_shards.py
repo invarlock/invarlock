@@ -214,6 +214,18 @@ def test_source_identity_includes_content_deletions_links_and_commit(
     assert len(set(identities)) == len(identities)
 
 
+def test_inventory_labels_limit_large_parameters_only(pytestconfig):
+    def label(value):
+        return pytestconfig.hook.pytest_make_parametrize_id(
+            config=pytestconfig, val=value, argname="payload"
+        )
+
+    assert label(b"x" * 65_535) is None
+    assert label("example") is None
+    assert label(b"x" * 65_536) == "payload-65536-bytes"
+    assert label("é" * 65_537) == "payload-65537-chars"
+
+
 def test_inventory_plugin_handles_empty_master_and_atomic_worker_collection(
     tmp_path, monkeypatch
 ):
@@ -320,12 +332,54 @@ def test_support_inventory_matches_existing_specialized_targets():
         selected.update(
             re.findall(r"(?<![\w/])tests/[\w/]+\.py", make.target(target).text)
         )
-    assert set(runner.SUPPORT_TESTS) == selected
-    assert len(runner.SUPPORT_TESTS) == len(selected)
+    assigned = (*runner.SUPPORT_TESTS, *runner.RUNTIME_SUPPORT_TESTS)
+    assert set(assigned) == selected
+    assert len(assigned) == len(selected)
     canary = "tests/runtime/test_tensorrt_llm_canary_preflight.py"
     assert canary in make.target("coverage-qualification").text
     assert any(canary.startswith(path + "/") for path in runner.selection("runtime"))
     assert f"--ignore={canary}" in runner.selection("runtime")
+
+
+@pytest.mark.parametrize("select", [runner.selection, runner.test_selection])
+def test_checks_requiring_optional_dependencies_run_only_in_full_runtime(select):
+    for path in (
+        "tests/docs/offline/test_python.py",
+        "tests/docs/test_external_links.py",
+        "tests/scripts/test_core_wheel_consumers.py",
+        "tests/scripts/test_package_rendering.py",
+        "tests/scripts/test_qualification_render_preflight.py",
+        "tests/scripts/test_qualification_render_gguf.py",
+        "tests/scripts/test_qualification_render_multimodal.py",
+    ):
+        assert select("runtime").count(path) == 1
+        assert path not in select("examples")
+        assert path not in select("support")
+        assert f"--ignore={path}" in select("core")
+
+
+@pytest.mark.parametrize("select", [runner.selection, runner.test_selection])
+def test_documented_examples_with_optional_dependencies_use_full_example_job(select):
+    path = "tests/docs/test_documentation.py"
+    assert select("examples").count(path) == 1
+    assert path not in select("runtime")
+    assert f"--ignore={path}" in select("core")
+
+
+def test_harness_examples_keep_the_minimum_python_marker_policy():
+    for path in (
+        "tests/examples/test_lm_evaluation_harness_example.py",
+        "tests/examples/test_lm_evaluation_harness_completion.py",
+        "tests/examples/test_lm_evaluation_harness_launcher.py",
+        "tests/examples/test_lm_evaluation_harness_model_inputs.py",
+        "tests/examples/test_integration_entrypoints.py",
+    ):
+        assert runner.selection("runtime").count(path) == 1
+        assert f"--ignore={path}" in runner.selection("examples")
+        assert path not in runner.test_selection("runtime")
+        assert f"--ignore={path}" not in runner.test_selection("examples")
+    assert "tests/examples" in runner.test_selection("examples")
+    assert runner.test_selection("examples")[-2:] == ["-m", runner.FAST_MARKERS]
 
 
 def isolated_env() -> dict[str, str]:
@@ -337,31 +391,76 @@ def isolated_env() -> dict[str, str]:
     }
 
 
+def _collect_inventory(
+    directory: Path, name: str, arguments: list[str], *, disable_plugin_autoload: bool
+) -> list[str]:
+    path = directory / f"{name}.json"
+    env = isolated_env()
+    env["PYTHONPATH"] = str(runner.ROOT / "scripts/ci")
+    env["INVARLOCK_COVERAGE_INVENTORY"] = str(path)
+    if disable_plugin_autoload:
+        env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "--collect-only",
+            "-q",
+            "-p",
+            "coverage_runner",
+            *arguments,
+        ],
+        cwd=directory,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    inventory: list[str] = json.loads(path.read_text())
+    return inventory
+
+
 def test_real_collection_is_disjoint_and_preserves_marker_exceptions(
     tmp_path, monkeypatch
 ):
     support = "tests/support/test_support.py"
-    monkeypatch.setattr(runner, "SUPPORT_TESTS", (support,))
-    monkeypatch.setattr(runner, "RUNTIME_TESTS", ("tests/runtime",))
+    replay_support = "tests/support/test_replay.py"
+    replay_runtime = "tests/runtime/test_replay_runtime.py"
+    monkeypatch.setattr(runner, "SUPPORT_TESTS", (support, replay_support))
+    monkeypatch.setattr(runner, "REPLAY_TESTS", (replay_support, replay_runtime))
+    runtime_paths = ("tests/runtime", *runner.COVERAGE_JUDGE_REVIEW)
+    monkeypatch.setattr(runner, "RUNTIME_TESTS", runtime_paths)
     files = {
         "tests/test_core.py": "def test_core(): pass\n",
         "tests/test_slow.py": "import pytest\n@pytest.mark.slow\ndef test_slow(): pass\n",
-        "tests/compatibility/test_retained.py": "def test_retained(): pass\n",
-        "tests/judge_measurements/test_collector.py": "def test_collector(): pass\n",
+        "tests/evidence_packs/test_receipt.py": "def test_receipt(): pass\n",
+        "tests/judge_measurements/test_collector.py": (
+            "import pytest\n@pytest.mark.slow\ndef test_collector(): pass\n"
+        ),
         "tests/examples/test_duplicate.py": "def test_example(): pass\n",
         "tests/integration/test_evaluator_parity.py": "def test_parity(): pass\n",
         "tests/evaluation_records/test_sdk_capture.py": "def test_sdk(): pass\n",
         support: "import pytest\n@pytest.mark.integration\ndef test_container(): pass\n",
         "tests/runtime/test_duplicate.py": "def test_runtime(): pass\n",
+        replay_support: "def test_saved_receipt(): pass\n",
+        replay_runtime: "import pytest\n@pytest.mark.slow\ndef test_full_judge(): pass\n",
     }
     for name in runner.EXAMPLE_TESTS:
         if name.endswith(".py"):
             files.setdefault(name, "def test_example_helper(): pass\n")
+    for name in runner.COVERAGE_JUDGE_REVIEW:
+        files[name] = "import pytest\n@pytest.mark.slow\ndef test_review(): pass\n"
+    for name in runner.COVERAGE_RUNTIME_EXAMPLES:
+        files[name] = "def test_harness(): pass\n"
     for paths in runner.EXAMPLE_PARTITIONS.values():
         for name in paths:
             files.setdefault(name, "def test_partitioned_example(): pass\n")
     for paths in runner.CORE_PARTITIONS.values():
         for name in paths:
+            if not name.endswith(".py"):
+                # These synthetic directories are not Python packages.
+                name += f"/test_{Path(name).name}.py"
             files.setdefault(name, "def test_partitioned_capacity(): pass\n")
     for name, contents in files.items():
         path = tmp_path / name
@@ -370,28 +469,10 @@ def test_real_collection_is_disjoint_and_preserves_marker_exceptions(
     (tmp_path / "pytest.ini").write_text("[pytest]\nmarkers =\n slow\n integration\n")
     inventories = []
     for shard in runner.SHARDS:
-        path = tmp_path / f"{shard}.json"
-        env = isolated_env()
-        env["PYTHONPATH"] = str(runner.ROOT / "scripts/ci")
-        env["INVARLOCK_COVERAGE_INVENTORY"] = str(path)
-        subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "pytest",
-                "--collect-only",
-                "-q",
-                "-p",
-                "coverage_runner",
-                *runner.selection(shard),
-            ],
-            cwd=tmp_path,
-            env=env,
-            check=True,
-            capture_output=True,
-            text=True,
+        inventory = _collect_inventory(
+            tmp_path, shard, runner.selection(shard), disable_plugin_autoload=False
         )
-        inventories.append(set(json.loads(path.read_text())))
+        inventories.append(set(inventory))
     union = set().union(*inventories)
     assert sum(map(len, inventories)) == len(union) == len(files) - 1
     examples = set().union(
@@ -403,6 +484,10 @@ def test_real_collection_is_disjoint_and_preserves_marker_exceptions(
     )
     assert "tests/integration/test_evaluator_parity.py::test_parity" in examples
     assert "tests/evaluation_records/test_sdk_capture.py::test_sdk" in examples
+    runtime = inventories[runner.SHARDS.index("runtime")]
+    assert all(
+        f"{path}::test_harness" in runtime for path in runner.COVERAGE_RUNTIME_EXAMPLES
+    )
     assert all(
         any(node.startswith(name + "::") for node in examples)
         for name in runner.EXAMPLE_TESTS
@@ -410,10 +495,23 @@ def test_real_collection_is_disjoint_and_preserves_marker_exceptions(
     )
     assert (
         "tests/judge_measurements/test_collector.py::test_collector"
-        in inventories[runner.SHARDS.index("core")]
+        in inventories[runner.SHARDS.index("judge-offline")]
     )
     assert f"{support}::test_container" in union
-    assert "tests/compatibility/test_retained.py::test_retained" in union
+    assert inventories[runner.SHARDS.index("evidence-replay")] == {
+        f"{replay_support}::test_saved_receipt",
+        f"{replay_runtime}::test_full_judge",
+    }
+    assert replay_support in runner.test_selection("support")
+    assert runner.test_selection("runtime") == list(runtime_paths)
+    review = inventories[runner.SHARDS.index("examples-judge-review")]
+    assert all(
+        f"{path}::test_review" in review for path in runner.COVERAGE_JUDGE_REVIEW
+    )
+    assert (
+        "tests/evidence_packs/test_receipt.py::test_receipt"
+        in inventories[runner.SHARDS.index("core-evidence")]
+    )
     assert not any("test_slow" in node for node in union)
 
 
@@ -493,10 +591,12 @@ def test_run_collects_real_xdist_inventory_and_coverage(tmp_path, monkeypatch):
 def test_minimum_python_preserves_marker_and_runtime_exceptions(shard):
     selected = runner.test_selection(shard)
     if shard == "runtime":
-        assert selected == [*runner.RUNTIME_TESTS, "tests/compatibility"]
+        assert selected == list(runner.RUNTIME_TESTS)
+    elif shard == "judge-offline":
+        assert selected == list(runner.OFFLINE_JUDGE_TESTS)
     else:
-        assert selected[-2:] == ["-m", runner.FAST_MARKERS]
-        assert "--ignore=tests/compatibility" in selected
+        assert selected.count("-m") == 1
+        assert selected[selected.index("-m") + 1] == runner.FAST_MARKERS
         if shard == "support":
             assert not any(
                 path.startswith(root + "/")
@@ -531,6 +631,31 @@ def test_real_capacity_collection_retains_slow_release_cases(tmp_path):
         "tests/evaluation_comparison/test_default_resource_budget.py": (
             "def test_default_budget(): pass\n"
         ),
+        "tests/docs/offline/test_replay.py": (
+            "import pytest\ndef test_replay(): pass\n"
+            "@pytest.mark.integration\ndef test_integration(): pass\n"
+        ),
+        "tests/evidence_packs/test_pack.py": "def test_pack(): pass\n",
+        "tests/docs/offline/test_capture.py": "def test_capture(): pass\n",
+        "tests/docs/test_receipt_examples.py": "def test_receipts(): pass\n",
+        "tests/evidence_sets/test_set.py": (
+            "import pytest\ndef test_set(): pass\n"
+            "@pytest.mark.manual\ndef test_manual(): pass\n"
+        ),
+        "tests/reporting/test_receipt.py": "def test_receipt(): pass\n",
+        "tests/docs/offline/test_handoff.py": "def test_handoff(): pass\n",
+        "tests/docs/test_hosted_guide_commands.py": "def test_guide(): pass\n",
+        "tests/docs/test_verification_failure_lab.py": "def test_lab(): pass\n",
+        "tests/cli/test_captured_report_routing.py": "def test_routing(): pass\n",
+        "tests/cli/test_evaluation_cli_experience.py": "def test_evaluate(): pass\n",
+        "tests/cli/test_import_journey.py": "def test_import(): pass\n",
+        "tests/cli/test_import_validation.py": "def test_import_validation(): pass\n",
+        "tests/cli/test_import_scorer.py": "def test_import_scorer(): pass\n",
+        "tests/cli/test_report_summary.py": "def test_summary(): pass\n",
+        "tests/cli/test_verification_job_summary.py": "def test_job(): pass\n",
+        "tests/core/test_captured_security_contracts.py": "def test_security(): pass\n",
+        "tests/core/test_captured_receipt_contracts.py": "def test_captured_receipt_contracts(): pass\n",
+        "tests/evaluation_records/test_evidence_and_adapters.py": "def test_adapters(): pass\n",
     }
     for name, contents in files.items():
         path = tmp_path / name
@@ -540,46 +665,56 @@ def test_real_capacity_collection_retains_slow_release_cases(tmp_path):
         "[pytest]\nmarkers =\n slow\n integration\n manual\n gpu\n"
     )
     inventories = {}
-    for shard in ("core", "core-capacity", "supplement"):
-        path = tmp_path / f"{shard}.json"
-        env = isolated_env()
-        env.update(
-            PYTHONPATH=str(runner.ROOT / "scripts/ci"),
-            PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
-            INVARLOCK_COVERAGE_INVENTORY=str(path),
-        )
+    for shard in (
+        "core",
+        "core-capacity",
+        "core-reporting",
+        "core-evidence",
+        "supplement",
+    ):
         arguments = (
             runner.test_selection(shard)
             if shard == "supplement"
             else runner.selection(shard)
         )
-        subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "pytest",
-                "--collect-only",
-                "-q",
-                "-p",
-                "coverage_runner",
-                *arguments,
-            ],
-            cwd=tmp_path,
-            env=env,
-            check=True,
-            capture_output=True,
-            text=True,
+        inventory = _collect_inventory(
+            tmp_path, shard, arguments, disable_plugin_autoload=True
         )
-        inventories[shard] = set(json.loads(path.read_text()))
+        inventories[shard] = set(inventory)
     assert inventories == {
         "core": {"tests/test_other.py::test_other"},
         "core-capacity": {
             "tests/evaluation_comparison/test_capacity.py::test_capacity[12000]",
             "tests/evaluation_comparison/test_default_resource_budget.py::test_default_budget",
         },
+        "core-reporting": {
+            "tests/cli/test_captured_report_routing.py::test_routing",
+            "tests/cli/test_evaluation_cli_experience.py::test_evaluate",
+            "tests/cli/test_report_summary.py::test_summary",
+            "tests/cli/test_verification_job_summary.py::test_job",
+            "tests/reporting/test_receipt.py::test_receipt",
+            "tests/docs/test_hosted_guide_commands.py::test_guide",
+            "tests/docs/test_verification_failure_lab.py::test_lab",
+        },
+        "core-evidence": {
+            "tests/cli/test_import_journey.py::test_import",
+            "tests/cli/test_import_validation.py::test_import_validation",
+            "tests/cli/test_import_scorer.py::test_import_scorer",
+            "tests/core/test_captured_security_contracts.py::test_security",
+            "tests/core/test_captured_receipt_contracts.py::test_captured_receipt_contracts",
+            "tests/evaluation_records/test_evidence_and_adapters.py::test_adapters",
+            "tests/evidence_packs/test_pack.py::test_pack",
+            "tests/evidence_sets/test_set.py::test_set",
+            "tests/docs/offline/test_capture.py::test_capture",
+            "tests/docs/test_receipt_examples.py::test_receipts",
+            "tests/docs/offline/test_replay.py::test_replay",
+            "tests/docs/offline/test_handoff.py::test_handoff",
+        },
         "supplement": {
             "tests/test_slow.py::test_slow",
             "tests/evaluation_comparison/test_capacity.py::test_capacity[50000]",
+            "tests/evidence_sets/test_set.py::test_manual",
+            "tests/docs/offline/test_replay.py::test_integration",
         },
     }
 
@@ -591,6 +726,16 @@ def test_real_minimum_comparison_groups_retain_integration_marker_policy(tmp_pat
         "tests/integration/test_evaluator_parity.py": "def test_parity(): pass\n",
         "tests/examples/test_priority_workflow_reference.py": "def test_priority(): pass\n",
         "tests/examples/test_captured_reference.py": "def test_captured(): pass\n",
+        "tests/examples/test_ci_deployment_approval_example.py": "def test_approval(): pass\n",
+        "tests/examples/test_evaluator_qualification_matrix.py": "def test_matrix(): pass\n",
+        "tests/examples/test_harness_model_comparison.py": "def test_comparison(): pass\n",
+        "tests/examples/test_hosted_service_reference.py": "def test_hosted(): pass\n",
+        "tests/examples/test_judge_heldout_reference.py": "def test_heldout(): pass\n",
+        "tests/examples/test_judge_measurements_reference.py": "def test_measurements(): pass\n",
+        "tests/examples/test_judge_pilot_reference.py": "def test_pilot(): pass\n",
+        "tests/examples/test_live_judge_reference.py": "def test_judge(): pass\n",
+        "tests/examples/test_priority_judge_reference.py": "def test_priority_judge(): pass\n",
+        "tests/examples/test_signed_transaction_costs.py": "def test_costs(): pass\n",
     }
     for name, contents in files.items():
         path = tmp_path / name
@@ -606,39 +751,25 @@ def test_real_minimum_comparison_groups_retain_integration_marker_policy(tmp_pat
     minimum = workflow["jobs"]["minimum-python-tests"]["strategy"]["matrix"]["shard"]
     selected = []
     groups = [
-        name for name in minimum if name in {"examples-comparisons", "examples-parity"}
+        name
+        for name in minimum
+        if name
+        in {
+            "examples-comparisons",
+            "examples-judge",
+            "examples-parity",
+            "examples-judge-priority",
+        }
     ]
     for name in [*groups, "coverage-parity"]:
-        path = tmp_path / f"{name}.json"
-        env = isolated_env()
-        env.update(
-            PYTHONPATH=str(runner.ROOT / "scripts/ci"),
-            PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
-            INVARLOCK_COVERAGE_INVENTORY=str(path),
-        )
         arguments = (
             runner.selection("examples-parity")
             if name == "coverage-parity"
             else runner.test_selection(name)
         )
-        subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "pytest",
-                "--collect-only",
-                "-q",
-                "-p",
-                "coverage_runner",
-                *arguments,
-            ],
-            cwd=tmp_path,
-            env=env,
-            check=True,
-            capture_output=True,
-            text=True,
+        inventory = _collect_inventory(
+            tmp_path, name, arguments, disable_plugin_autoload=True
         )
-        inventory = json.loads(path.read_text())
         if name == "coverage-parity":
             assert inventory == [
                 "tests/integration/test_evaluator_parity.py::test_parity"
@@ -647,17 +778,136 @@ def test_real_minimum_comparison_groups_retain_integration_marker_policy(tmp_pat
             selected.extend(inventory)
     assert sorted(selected) == [
         "tests/examples/test_captured_reference.py::test_captured",
+        "tests/examples/test_ci_deployment_approval_example.py::test_approval",
+        "tests/examples/test_evaluator_qualification_matrix.py::test_matrix",
+        "tests/examples/test_harness_model_comparison.py::test_comparison",
+        "tests/examples/test_hosted_service_reference.py::test_hosted",
+        "tests/examples/test_judge_heldout_reference.py::test_heldout",
+        "tests/examples/test_judge_measurements_reference.py::test_measurements",
+        "tests/examples/test_judge_pilot_reference.py::test_pilot",
+        "tests/examples/test_live_judge_reference.py::test_judge",
+        "tests/examples/test_priority_judge_reference.py::test_priority_judge",
         "tests/examples/test_priority_workflow_reference.py::test_priority",
+        "tests/examples/test_signed_transaction_costs.py::test_costs",
     ]
     assert "tests/integration/test_evaluator_parity.py" in runner.test_selection(
         "examples-comparisons"
     )
 
 
+def test_coverage_schedules_large_replays_once_per_file():
+    assert set(runner.selection("examples-judge-priority")) == {
+        "tests/examples/test_judge_pilot_reference.py",
+        "tests/examples/test_live_judge_reference.py",
+        "tests/examples/test_priority_judge_reference.py",
+    }
+    assert runner.worker_args("examples-judge-priority", 2) == [
+        "-n",
+        "2",
+        "--dist=loadfile",
+    ]
+    assert runner.worker_args("examples-judge-priority", 0) == []
+    assert runner.worker_args("core-capacity", 4) == ["-n", "4", "--dist=loadgroup"]
+    assert runner.selection("core-capacity")[0].endswith(
+        "test_default_resource_budget.py"
+    )
+
+
+def test_offline_replay_group_preserves_minimum_python_and_sdk_checks():
+    replay = runner.selection("evidence-replay")
+    assert runner.worker_args("evidence-replay", 4) == ["-n", "4", "--dist=loadgroup"]
+    assert "evidence-replay" not in runner.MINIMUM_PYTHON_SHARDS
+    public = "tests/scripts/test_release_reference_journey.py"
+    assert public in replay
+    assert public not in runner.selection("support")
+    assert public in runner.test_selection("support")
+    assert "tests/judge_measurements" in runner.test_selection("judge-offline")
+    for judge in (
+        "tests/judge_measurements/test_inspect_judge.py",
+        "tests/judge_measurements/test_inspect_collection.py",
+        "tests/judge_measurements/test_inspect_capacity.py",
+        "tests/judge_measurements/test_inspect_checkpoints.py",
+    ):
+        assert replay.count(judge) == 1
+        assert f"--ignore={judge}" in runner.selection("judge-offline")
+        assert f"--ignore={judge}" not in runner.test_selection("judge-offline")
+    assert "tests/judge_measurements/test_live_inspect_sdk.py" not in replay
+    assert not any(target.startswith("-") for target in replay)
+
+
+def test_ci_helpers_run_in_support_on_both_interpreters():
+    for select in (runner.selection, runner.test_selection):
+        support = select("support")
+        for path in (
+            "tests/ci/test_ci_dependency_installer.py",
+            "tests/ci/test_combined_coverage_reports.py",
+            "tests/ci/test_composite_action.py",
+            "tests/ci/test_oci_isolation_workflow.py",
+        ):
+            assert path in support
+            assert f"--ignore={path}" in select("core")
+
+
+@pytest.mark.parametrize("select", [runner.selection, runner.test_selection])
+def test_offline_judges_are_disjoint_from_runtime_and_keep_slow_cases(select):
+    offline = select("judge-offline")
+    runtime = select("runtime")
+    group = "tests/judge_measurements"
+    assert group in offline
+    assert group not in runtime
+    assert f"--ignore={group}" in select("core")
+    assert "-m" not in offline
+    for name in (
+        "test_openai_compatible_collector",
+        "test_openai_compatible_contract",
+        "test_openai_compatible_replay",
+        "test_openai_compatible_checkpoints",
+        "test_openai_compatible_transport",
+        "test_openai_compatible_workflows",
+        "test_runner_diagnostics",
+    ):
+        path = f"{group}/{name}.py"
+        assert path in runtime
+        assert f"--ignore={path}" in offline
+
+
+def test_judge_review_takes_the_inspect_tests_and_tutorial_only_for_coverage():
+    docs = "tests/docs/offline/test_judge.py"
+    moved = [
+        "tests/judge_measurements/test_live_inspect_sdk.py",
+        "tests/judge_measurements/test_configured.py",
+        docs,
+    ]
+    review = "tests/examples/test_judge_measurements_review.py"
+    assert runner.selection("examples-judge-review") == [review, *moved]
+    assert runner.test_selection("examples-judge-review") == [
+        review,
+        "-m",
+        runner.FAST_MARKERS,
+    ]
+    for path in moved:
+        assert path not in runner.selection("runtime")
+        assert runner.test_selection("runtime").count(path) == 1
+    for select in (runner.selection, runner.test_selection):
+        assert f"--ignore={docs}" in select("core")
+        assert docs not in select("examples")
+        assert docs not in select("support")
+        for path in moved[:2]:
+            assert f"--ignore={path}" in select("judge-offline")
+
+
+def test_example_sdk_tests_stay_in_the_full_examples_job():
+    examples = runner.selection("examples")
+    assert "tests/evaluation_records/test_sdk_capture.py" in examples
+    assert "tests/examples" in examples
+    assert "--ignore=tests/examples/test_langfuse_export.py" not in examples
+
+
 @pytest.mark.parametrize("workers", [0, 2])
 def test_behavior_runner_propagates_failure_and_selection(monkeypatch, workers):
     def execute(command, *, cwd, env, check):
         assert command[:4] == [sys.executable, "-m", "pytest", "-q"]
+        assert "--durations=20" in command
         assert all(arg in command for arg in runner.test_selection("core"))
         assert ("-n" in command) is bool(workers)
         assert ("--dist=worksteal" in command) is bool(workers)

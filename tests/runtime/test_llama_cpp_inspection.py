@@ -70,6 +70,22 @@ def _runtime_inputs(tmp_path: Path) -> tuple[ModelRuntimeSpec, LlamaCppRuntimeBi
     )
 
 
+def _inspect_runtime_spec(
+    bindings: LlamaCppRuntimeBindings, *, batch_size: int = 1
+) -> ModelRuntimeSpec:
+    return LlamaCppProvider().inspect_runtime_spec(
+        bindings,
+        seed=7,
+        context_length=256,
+        batch_size=batch_size,
+        cpu_threads=4,
+        prompt_batch_size=32,
+        prompt_microbatch_size=16,
+        max_output_tokens=16,
+        timeout_seconds=1,
+    )
+
+
 def test_inspection_derives_complete_path_free_spec(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -80,17 +96,7 @@ def test_inspection_derives_complete_path_free_spec(
         lambda _executable, _run_directory: _BACKEND_VERSION,
     )
 
-    observed = LlamaCppProvider().inspect_runtime_spec(
-        bindings,
-        seed=7,
-        context_length=256,
-        batch_size=32,
-        cpu_threads=4,
-        prompt_batch_size=32,
-        prompt_microbatch_size=16,
-        max_output_tokens=16,
-        timeout_seconds=1,
-    )
+    observed = _inspect_runtime_spec(bindings, batch_size=32)
 
     assert observed == expected
     assert all(str(tmp_path) not in str(value) for value in observed.settings.values())
@@ -123,17 +129,7 @@ def test_inspection_rejects_artifact_changed_during_probe(
     )
 
     with pytest.raises(ValueError, match="changed during runtime inspection"):
-        LlamaCppProvider().inspect_runtime_spec(
-            bindings,
-            seed=7,
-            context_length=256,
-            batch_size=1,
-            cpu_threads=4,
-            prompt_batch_size=32,
-            prompt_microbatch_size=16,
-            max_output_tokens=16,
-            timeout_seconds=1,
-        )
+        _inspect_runtime_spec(bindings)
 
 
 def test_inspection_rejects_host_execution_before_version_probe(
@@ -149,17 +145,7 @@ def test_inspection_rejects_host_execution_before_version_probe(
     )
 
     with pytest.raises(ValueError, match="authenticated container boundary"):
-        LlamaCppProvider().inspect_runtime_spec(
-            bindings,
-            seed=7,
-            context_length=256,
-            batch_size=1,
-            cpu_threads=4,
-            prompt_batch_size=32,
-            prompt_microbatch_size=16,
-            max_output_tokens=16,
-            timeout_seconds=1,
-        )
+        _inspect_runtime_spec(bindings)
 
     assert probes == []
 

@@ -15,6 +15,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from scripts.release import release_reference_journey as journey
+from tests._support_scripts import run_standalone_verifier
 
 
 @pytest.fixture(scope="module")
@@ -26,14 +27,19 @@ def repo_root() -> Path:
 def completed_reference(
     repo_root: Path, tmp_path_factory: pytest.TempPathFactory
 ) -> tuple[dict[str, object], Path, dict[str, object], dict[str, str]]:
-    workspace = tmp_path_factory.mktemp("release-reference") / "clean-consumer"
-
-    summary = journey.run_release_reference_journey(
-        repo_root=repo_root,
-        command=(sys.executable, "-m", "invarlock.cli.app"),
-        workspace=workspace,
-        allow_checkout_source=True,
+    recipient = tmp_path_factory.mktemp("release-reference")
+    workspace = recipient / "clean-consumer"
+    # Only the candidate CLI subprocess should import the checkout.
+    raw = run_standalone_verifier(
+        Path(journey.__file__),
+        recipient,
+        "--repo-root",
+        str(repo_root),
+        "--workspace",
+        str(workspace),
+        "--json",
     )
+    summary = json.loads(raw)
     output = workspace.parent.resolve() / workspace.name
     receipt = json.loads((output / "verification.receipt.json").read_bytes())
     verifier = receipt["statement"]["verifier"]
@@ -314,6 +320,7 @@ def test_regular_file_reader_rejects_missing_oversize_and_race(
         ("comparison_id", "comparison_id"),
         ("expected", "expectations"),
         ("verdict", "verdict"),
+        ("verdict_list", "verdict"),
         ("scope", "scope"),
         ("policy", "policy"),
     ),
@@ -341,6 +348,8 @@ def test_reference_configuration_is_closed(
         config["expected"] = {}
     elif case == "verdict":
         config["expected"]["policy_verdict"] = "other"
+    elif case == "verdict_list":
+        config["expected"]["policy_verdict"] = []
     elif case == "scope":
         config["expected"]["verification_scope"] = "other"
     elif case == "policy":

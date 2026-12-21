@@ -37,7 +37,13 @@ statement: {
 	}]
 	predicate: {
 		format: "invarlock/acceptance-predicate-v2"
-		contracts: invarlock_release: string
+		contracts: {
+			invarlock_release!: "0.15.0"
+			evidence_pack!:     "invarlock/evidence-pack-v1"
+			comparison_report!: "invarlock/comparison-report-v3"
+			receipt!:           "invarlock/evidence-verification-receipt-v1" | "invarlock/evidence-verification-receipt-v2"
+		}
+		receipt: content: statement: format!: contracts.receipt
 		subject: {
 			name:            statement.subject[0].name
 			artifact_digest: "sha256:\(statement.subject[0].digest.sha256)"
@@ -60,13 +66,8 @@ verified: {
 	receipt_verifier_identity:    string
 }
 
-_contractMatches: [
-	for version in recipient.allowed_contract_versions
-	if version == statement.predicate.contracts.invarlock_release {
-		version
-	},
-]
-_contractMatchCount: len(_contractMatches) & >=1
+_contractAllowed: list.Contains(recipient.allowed_contract_versions, statement.predicate.contracts.invarlock_release)
+_contractAllowed: true
 
 _trustedSigner: list.Contains(recipient.trusted_signers, {
 	fingerprint: verified.envelope_signer_fingerprint

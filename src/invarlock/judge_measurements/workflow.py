@@ -32,10 +32,12 @@ from invarlock.judge_measurement_types import (
     JudgeMeasurementPlan,
     JudgeMeasurements,
 )
+from invarlock.judge_measurements._inspect_contract import (
+    _validate_inspect_plan_collection_identity,
+)
+from invarlock.judge_measurements._plan_contract import _validate_frozen_answer_bindings
 from invarlock.judge_measurements.analysis import decode_analysis_policy
 from invarlock.judge_measurements.contracts import (
-    _validate_frozen_answer_bindings,
-    _validate_inspect_plan_collection_identity,
     canonical_payload,
     validate_measurement_plan,
     validate_measurements,
@@ -109,6 +111,8 @@ class JudgeEvaluationRequest:
 @dataclass(frozen=True)
 class JudgeWorkflowResult:
     payload: dict[str, Any]
+    # Presentation only. Keep the machine-readable result unchanged.
+    matching_input_cases: int | None = None
 
     @property
     def policy_verdict(self) -> str:
@@ -116,6 +120,73 @@ class JudgeWorkflowResult:
 
     def as_json(self) -> str:
         return canonical_payload(self.payload).decode()
+
+
+def _frozen_preflight(
+    payload: dict[str, Any], plan: JudgeMeasurementPlan
+) -> JudgeWorkflowResult:
+    """Count cases only after validating both answer and request bindings."""
+    matches = sum(
+        binding["baseline_answer_sha256"] == binding["subject_answer_sha256"]
+        and binding["baseline_request_sha256"] == binding["subject_request_sha256"]
+        for binding in plan["answer_bindings"]
+    )
+    return JudgeWorkflowResult(payload, matching_input_cases=matches)
+
+
+def _collection_settings(
+    collection: dict[str, Any] | None,
+    *,
+    root: Path,
+    output_reference: str,
+    evidence: Path,
+) -> tuple[Path | None, Mapping[str, Any] | None]:
+    if collection is None:
+        return None, None
+    workspace = root.joinpath(
+        *_reference_parts(
+            collection.get("workspace", output_reference + ".judge-work"),
+            label="execution.collection.workspace",
+        )
+    )
+    if workspace.is_relative_to(evidence) or evidence.is_relative_to(workspace):
+        raise EvaluationRequestError(
+            "judge workspace and evidence destination must be separate"
+        )
+    runner = {"scorer_id": collection.get("scorer_id", "judge")}
+    if collection["integration"] == "inspect-judge":
+        runner["invocation_timeout_seconds"] = collection.get(
+            "invocation_timeout_seconds", 3600
+        )
+    return workspace, MappingProxyType(runner)
+
+
+def _check_input_locations(
+    inputs: Mapping[str, Path],
+    *,
+    model: ComparisonSideRequest | None,
+    workspace: Path | None,
+    evidence: Path,
+) -> None:
+    if model is not None:
+        artifact = model.artifact.path
+        assert artifact is not None and workspace is not None
+        if any(
+            destination.is_relative_to(artifact) or artifact.is_relative_to(destination)
+            for destination in (workspace, evidence)
+        ):
+            raise EvaluationRequestError(
+                "judge model must not overlap workspace or evidence destination"
+            )
+    for source in inputs.values():
+        if workspace is not None and source.is_relative_to(workspace):
+            raise EvaluationRequestError(
+                "input files must remain outside the judge workspace"
+            )
+        if source.is_relative_to(evidence):
+            raise EvaluationRequestError(
+                "input files must remain outside the evidence destination"
+            )
 
 
 def load_judge_request(
@@ -181,59 +252,12 @@ def load_judge_request(
         evidence = _resolve_output_reference(
             root, output_reference, label="output.evidence"
         )
-        workspace = None
-        runner = None
-        if collection is not None:
-            workspace = root.joinpath(
-                *_reference_parts(
-                    collection.get("workspace", output_reference + ".judge-work"),
-                    label="execution.collection.workspace",
-                )
-            )
-            if (
-                workspace == evidence
-                or workspace.is_relative_to(evidence)
-                or evidence.is_relative_to(workspace)
-            ):
-                raise EvaluationRequestError(
-                    "judge workspace and evidence destination must be separate"
-                )
-            runner = MappingProxyType(
-                {
-                    "scorer_id": collection.get("scorer_id", "judge"),
-                    **(
-                        {
-                            "invocation_timeout_seconds": collection.get(
-                                "invocation_timeout_seconds", 3600
-                            )
-                        }
-                        if collection["integration"] == "inspect-judge"
-                        else {}
-                    ),
-                }
-            )
-        if model is not None:
-            artifact = model.artifact.path
-            assert artifact is not None and workspace is not None
-            if any(
-                destination.is_relative_to(artifact)
-                or artifact.is_relative_to(destination)
-                for destination in (workspace, evidence)
-            ):
-                raise EvaluationRequestError(
-                    "judge model must not overlap workspace or evidence destination"
-                )
-        for source in inputs.values():
-            if workspace is not None and (
-                source == workspace or source.is_relative_to(workspace)
-            ):
-                raise EvaluationRequestError(
-                    "input files must remain outside the judge workspace"
-                )
-            if source == evidence or source.is_relative_to(evidence):
-                raise EvaluationRequestError(
-                    "input files must remain outside the evidence destination"
-                )
+        workspace, runner = _collection_settings(
+            collection, root=root, output_reference=output_reference, evidence=evidence
+        )
+        _check_input_locations(
+            inputs, model=model, workspace=workspace, evidence=evidence
+        )
         return JudgeEvaluationRequest(
             root,
             value["execution"]["mode"],
@@ -397,6 +421,31 @@ def _read_inputs(request: JudgeEvaluationRequest) -> tuple[dict[str, Any], list[
     return values, missing
 
 
+def _local_collection(configuration: dict[str, Any]) -> bool:
+    return configuration.get("profile") == "runtime-provider-text-frozen-answer-v1"
+
+
+def _service_collection(configuration: dict[str, Any]) -> bool:
+    return configuration.get("profile") == "openai-compatible-text-frozen-answer-v1"
+
+
+def _collection_integration(
+    configuration: dict[str, Any], *, expected: str | None = None
+) -> str:
+    """Require an explicit integration to agree with the collection profile."""
+    if _local_collection(configuration):
+        integration = "runtime-provider-judge"
+    elif _service_collection(configuration):
+        integration = "openai-compatible-judge"
+    else:
+        integration = "inspect-judge"
+    if expected is not None and expected != integration:
+        raise JudgeWorkflowError(
+            "judge integration differs from its collection profile"
+        )
+    return integration
+
+
 def _collection_budgets(
     value: dict[str, Any], plan: JudgeMeasurementPlan
 ) -> dict[str, int]:
@@ -454,6 +503,42 @@ def _collection_budgets(
     except ValueError as exc:
         raise JudgeWorkflowError(str(exc)) from exc
     return budgets
+
+
+def _collection_capacity(
+    configuration: dict[str, Any],
+    plan: JudgeMeasurementPlan,
+    *,
+    integration: str | None = None,
+) -> tuple[dict[str, int], int]:
+    """Validate reserves against the declared integration or the recipe profile."""
+    if integration is None:
+        integration = _collection_integration(configuration)
+    if integration == "runtime-provider-judge":
+        from invarlock.judge_measurements.runtime_provider import (
+            validate_runtime_provider_collection,
+        )
+
+        budgets = validate_runtime_provider_collection(configuration, plan)
+    elif integration == "openai-compatible-judge":
+        from invarlock.judge_measurements.openai_compatible import (
+            validate_openai_compatible_collection,
+        )
+
+        budgets = validate_openai_compatible_collection(configuration, plan)
+    else:
+        budgets = _collection_budgets(configuration, plan)
+        return budgets, min(
+            budgets["max_calls"],
+            budgets["max_input_tokens"] // budgets["input_tokens_per_call"],
+            budgets["max_output_tokens"]
+            // plan["judge"]["config"]["max_output_tokens"],
+            budgets["max_cost_microusd"] // budgets["cost_microusd_per_call"],
+        )
+    return budgets, min(
+        budgets["max_calls"],
+        budgets["max_output_tokens"] // plan["judge"]["config"]["max_output_tokens"],
+    )
 
 
 def _prepare(request: JudgeEvaluationRequest) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -545,41 +630,9 @@ def _prepare(request: JudgeEvaluationRequest) -> tuple[dict[str, Any], dict[str,
             )
         else:
             plan = cast(JudgeMeasurementPlan, values["plan"])
-            if request.integration == "runtime-provider-judge":
-                from invarlock.judge_measurements.runtime_provider import (
-                    validate_runtime_provider_collection,
-                )
-
-                budgets = validate_runtime_provider_collection(
-                    values["collection"], plan
-                )
-                capacity = min(
-                    budgets["max_calls"],
-                    budgets["max_output_tokens"]
-                    // plan["judge"]["config"]["max_output_tokens"],
-                )
-            elif request.integration == "openai-compatible-judge":
-                from invarlock.judge_measurements.openai_compatible import (
-                    validate_openai_compatible_collection,
-                )
-
-                budgets = validate_openai_compatible_collection(
-                    values["collection"], plan
-                )
-                capacity = min(
-                    budgets["max_calls"],
-                    budgets["max_output_tokens"]
-                    // plan["judge"]["config"]["max_output_tokens"],
-                )
-            else:
-                budgets = _collection_budgets(values["collection"], plan)
-                capacity = min(
-                    budgets["max_calls"],
-                    budgets["max_input_tokens"] // budgets["input_tokens_per_call"],
-                    budgets["max_output_tokens"]
-                    // plan["judge"]["config"]["max_output_tokens"],
-                    budgets["max_cost_microusd"] // budgets["cost_microusd_per_call"],
-                )
+            budgets, capacity = _collection_capacity(
+                values["collection"], plan, integration=request.integration
+            )
             result["budgets"] = budgets
             result["budget_capacity"] = {
                 "maximum_admitted_calls": capacity,
@@ -639,7 +692,9 @@ def _prepare(request: JudgeEvaluationRequest) -> tuple[dict[str, Any], dict[str,
 def preflight_judge_request(request: JudgeEvaluationRequest) -> JudgeWorkflowResult:
     """Validate retained inputs and show preparation without calls or publication."""
     try:
-        _, payload = _prepare(request)
+        values, payload = _prepare(request)
+        if {"plan", "baseline_run", "subject_run"} <= values.keys():
+            return _frozen_preflight(payload, values["plan"])
         return JudgeWorkflowResult(payload)
     except (OSError, ValueError) as exc:
         if isinstance(exc, JudgeWorkflowError):

@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import importlib.util
 import json
 import runpy
 import sys
-from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -16,21 +14,9 @@ from typer.testing import CliRunner
 from invarlock.cli.app import app
 from invarlock.engine import case_set_digest, compare_runs, freeze_case_set
 from invarlock.evidence_pack_contract import canonical_json_bytes
-from tests.cli.test_import_journey import _key
-
-SCRIPT = (
-    Path(__file__).resolve().parents[2]
-    / "examples/captured-results/harness_likelihood_handoff.py"
-)
-
-
-@pytest.fixture
-def helper():
-    spec = importlib.util.spec_from_file_location("harness_handoff", SCRIPT)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+from tests._support_evidence_pack_signing import write_signing_key as _key
+from tests.examples._support_handoff import LIKELIHOOD_SCRIPT as SCRIPT
+from tests.examples._support_handoff import helper as helper
 
 
 @pytest.fixture
@@ -448,7 +434,7 @@ def test_api_sums_are_normalized_per_case_not_pooled_or_token_normalized(
             row["likelihood"]["logprob_sum"] = -value
             row["context"]["harness"]["result"][0] = -value
     runs = _capture(helper, material)
-    from tests.evaluation_comparison.test_likelihood import policy as nll_policy
+    from tests._support_likelihood import policy as nll_policy
 
     policy = nll_policy()
     policy["metrics"][0]["configuration"] = {

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import subprocess
 import tomllib
 from datetime import date
 from pathlib import Path
@@ -9,6 +10,15 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ROOT = REPO_ROOT
+JUDGE_SDK_PINS = (
+    "inspect-ai==0.3.263",
+    "openai==3.13.0",
+    "anthropic==1.6.0",
+    "google-genai==2.24.0",
+    "httpx==0.28.1",
+    "httpx2==2.12.0",
+)
+JUDGE_DEPENDENCIES = [*JUDGE_SDK_PINS, "anyio>=4.14.0,<5"]
 
 
 def _project(path: Path = REPO_ROOT) -> dict[str, object]:
@@ -78,17 +88,10 @@ def test_judge_extra_requires_only_supported_provider_sdks_without_enlarging_cor
     None
 ):
     core = _project(REPO_ROOT)
-    assert core["optional-dependencies"]["judge"] == [
-        "inspect-ai==0.3.263",
-        "openai==3.13.0",
-        "anthropic==1.6.0",
-        "google-genai==2.24.0",
-        "httpx==0.28.1",
-        "httpx2==2.12.0",
-    ]
+    assert core["optional-dependencies"]["judge"] == JUDGE_DEPENDENCIES
     assert not any(
         str(dependency).startswith(
-            ("inspect-ai", "openai", "anthropic", "google-genai", "httpx")
+            ("inspect-ai", "openai", "anthropic", "google-genai", "httpx", "anyio")
         )
         for dependency in core["dependencies"]
     )
@@ -118,7 +121,7 @@ def test_optional_runtime_dependencies_remain_outside_core() -> None:
     assert project["dependencies"]
     assert all(
         not str(item).startswith(
-            ("inspect-ai", "openai", "anthropic", "google-genai", "httpx")
+            ("inspect-ai", "openai", "anthropic", "google-genai", "httpx", "anyio")
         )
         for item in project["dependencies"]
     )
@@ -140,16 +143,17 @@ def test_provider_images_expose_the_invarlock_front_door() -> None:
 
 def test_core_collector_keeps_sdk_optional_in_installed_smokes() -> None:
     project = _project(REPO_ROOT)
-    assert project["optional-dependencies"]["judge"] == [
-        "inspect-ai==0.3.263",
-        "openai==3.13.0",
-        "anthropic==1.6.0",
-        "google-genai==2.24.0",
-        "httpx==0.28.1",
-        "httpx2==2.12.0",
-    ]
+    assert project["optional-dependencies"]["judge"] == JUDGE_DEPENDENCIES
     makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
-    assert "-p invarlock.judge_measurements" in makefile
+    commands = subprocess.check_output(
+        ["make", "--dry-run", "typecheck", "PYTHON=true", "MYPY=mypy"],
+        cwd=REPO_ROOT,
+        text=True,
+    ).splitlines()
+    assert [line for line in commands if line.startswith("mypy ")] == [
+        "mypy src/invarlock"
+    ]
+    assert (REPO_ROOT / "src/invarlock/judge_measurements/__init__.py").is_file()
     assert "scripts/release/core_wheel_consumers.py" in makefile
     consumers = (REPO_ROOT / "scripts/release/core_wheel_consumers.py").read_text()
     assert "import invarlock.judge_measurements as judge" in consumers
@@ -180,15 +184,9 @@ def test_optional_judge_sdk_has_hashed_release_gate_without_source_shadowing() -
         lock = (
             REPO_ROOT / f"requirements/workflows/inspect-judge-tests-py{version}.txt"
         ).read_text()
-        for dependency in (
-            "inspect-ai==0.3.263",
-            "openai==3.13.0",
-            "anthropic==1.6.0",
-            "google-genai==2.24.0",
-            "httpx==0.28.1",
-            "httpx2==2.12.0",
-        ):
+        for dependency in JUDGE_SDK_PINS:
             assert dependency + " \\" in lock
+        assert "\nanyio==" in lock
         assert "--hash=sha256:" in lock
     refresh = (
         REPO_ROOT / "scripts/security/refresh_pinned_requirements.sh"
@@ -197,14 +195,18 @@ def test_optional_judge_sdk_has_hashed_release_gate_without_source_shadowing() -
     assert "inspect-judge-tests-py${judge_python/./}.txt" in refresh
     ci = (REPO_ROOT / ".github/workflows/ci.yml").read_text()
     release = (REPO_ROOT / ".github/workflows/release.yml").read_text()
-    assert "make install-smoke inspect-judge-sdk-test" in ci
+    assert "make -j 3 install-smoke inspect-judge-sdk-test" in ci
     assert "bash scripts/inspect_judge_sdk_gate.sh" in release
 
 
 def test_evaluator_parity_gate_replays_every_retained_campaign() -> None:
     gate = (REPO_ROOT / "scripts/evaluator_parity_gate.sh").read_text()
-    assert "tests/integration/test_evaluator_parity.py" in gate
-    assert "test_installed_sdk_free_recipient_signed_journey" in gate
+    assert (
+        '"${grid[@]}" --test "${ROOT_DIR}/tests/integration/test_evaluator_parity.py"'
+        in gate
+    )
+    assert "pytest -q @selectors.txt" in gate
+    assert '"${grid[@]}" --check parity.xml' in gate
     assert "INVARLOCK_REPLAY_RETAINED_CAMPAIGNS:-1" in gate
     assert 'if [[ "${PARITY_RETAINED}" = "0" ]]' in gate
     assert "mistral-7b-sentinel" in gate

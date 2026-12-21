@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from examples.qualification import k2_campaign as campaign
-from tests.examples.test_k2_campaign import _capture, _ready_plan, _tensor_file
+from tests.examples._support_campaign import _capture, _ready_plan, _tensor_file
 
 
 @pytest.mark.parametrize("data", [b'{"a":1,"a":2}', b'{"a":NaN}'])
@@ -190,7 +190,7 @@ def test_latency_must_be_a_finite_measurement(latency):
 
 
 def test_native_settings_and_wrong_recipient_key_are_rejected(tmp_path):
-    from tests.examples.test_k2_campaign import _key_file
+    from tests.examples._support_campaign import _key_file
 
     plan = _ready_plan()
     a, b = _capture(plan, "baseline"), _capture(plan, "candidate")
@@ -340,7 +340,7 @@ def test_freeze_requires_validated_build_and_preserves_candidate_status(tmp_path
 def test_cli_signed_journey_retains_all_outcomes(tmp_path, outcome, expected):
     from invarlock.captured_verification import verify_captured_receipt
     from invarlock.evidence_pack_integrity import public_key_fingerprint
-    from tests.examples.test_k2_campaign import _key_file
+    from tests.examples._support_campaign import _key_file
 
     plan = _ready_plan()
     left, right = (

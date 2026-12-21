@@ -274,7 +274,7 @@ def test_trust_boundary_demo_runs_the_real_isolated_handoff(
     assert "PASS accepted evidence and receipt" in output
     assert "PASS evidence report" in output
     assert "PASS authentic policy rejection" in output
-    assert "PASS byte-tamper rejection" in output
+    assert "PASS byte-tamper rejection bound to the original manifest" in output
     accepted = json.loads(
         (workspace / "verifier/receipts/accepted.receipt.json").read_bytes()
     )
@@ -285,8 +285,15 @@ def test_trust_boundary_demo_runs_the_real_isolated_handoff(
         (workspace / "verifier/receipts/tampered.receipt.json").read_bytes()
     )
     assert accepted["statement"]["verdict"]["ok"] is True
+    assert rejected["statement"]["verdict"]["integrity_ok"] is True
     assert rejected["statement"]["verdict"]["policy_verdict"] == "fail"
+    assert (
+        tampered["statement"]["pack_manifest_digest"]
+        == accepted["statement"]["pack_manifest_digest"]
+    )
     assert tampered["statement"]["verdict"]["integrity_ok"] is False
+    assert tampered["statement"]["verdict"]["policy_verdict"] is None
+    assert tampered["statement"]["verdict"]["verification_status"] != 0
 
 
 @pytest.mark.parametrize("kind", ["directory", "symlink"])

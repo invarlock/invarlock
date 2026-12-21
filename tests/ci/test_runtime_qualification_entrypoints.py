@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -14,6 +15,8 @@ def _qualification_values(tmp_path: Path) -> dict[str, object]:
     return {
         "PYTHON": sys.executable,
         "QUALIFICATION_DRIVER_PYTHON": tmp_path / "qualification driver python",
+        "CONTAINER_ENGINE": "podman",
+        "REPORT": tmp_path / "qualification report.html",
         "REQUEST": tmp_path / "request with spaces.yaml",
         "SIGNING_KEY": tmp_path / "evidence signer.pem",
         "IMAGE": SHA256,
@@ -36,17 +39,22 @@ def _qualification_values(tmp_path: Path) -> dict[str, object]:
     }
 
 
-def _dry_run(target: str, tmp_path: Path) -> str:
-    values = _qualification_values(tmp_path)
-    command = ["make", "-n", target]
+def _make_preview(
+    target: str, values: dict[str, object]
+) -> subprocess.CompletedProcess[str]:
+    command = ["make", "--no-print-directory", "-n", target]
     command.extend(f"{key}={value}" for key, value in values.items())
-    completed = subprocess.run(
+    return subprocess.run(
         command,
         cwd=ROOT,
         check=False,
         capture_output=True,
         text=True,
     )
+
+
+def _dry_run(target: str, tmp_path: Path) -> str:
+    completed = _make_preview(target, _qualification_values(tmp_path))
     assert completed.returncode == 0, completed.stderr
     return completed.stdout
 
@@ -113,22 +121,28 @@ def test_core_operator_journey_preserves_one_explicit_runtime_contract(
         "runtime-qualification-evidence": "run",
     }
 
+    parser = runtime_qualification._parser()  # noqa: SLF001
+    modes = next(action for action in parser._actions if action.dest == "mode")
     for target, mode in stages.items():
         output = _dry_run(target, tmp_path)
         assert f"scripts/runtime_qualification.py {mode}" in output
-        parser = runtime_qualification._parser()  # noqa: SLF001
-        mode_action = next(
-            action for action in parser._actions if action.dest == "mode"
+        command = shlex.split(output.replace("\\\n", ""))
+        assert command[:4] == [
+            str(tmp_path / "qualification driver python"),
+            "-I",
+            "-S",
+            "scripts/runtime_qualification.py",
+        ]
+        for action in modes.choices[mode]._actions:
+            if action.required:
+                assert set(action.option_strings).issubset(command)
+        args = parser.parse_args(command[4:])
+        assert args.mode == mode
+        assert args.request == tmp_path / "request with spaces.yaml"
+        assert args.container_engine == "podman"
+        assert args.report == (
+            None if mode == "readiness" else tmp_path / "qualification report.html"
         )
-        mode_parser = mode_action.choices[mode]
-        required_options = {
-            option
-            for action in mode_parser._actions
-            if action.required
-            for option in action.option_strings
-        }
-        for option in required_options:
-            assert option in output
         assert '--runtime-device "cuda:0"' in output
         assert '--runtime-cpus "8"' in output
         assert '--runtime-memory-mib "8192"' in output
@@ -141,17 +155,17 @@ def test_core_operator_journey_preserves_one_explicit_runtime_contract(
 
 def test_core_operator_journey_requires_an_explicit_device(tmp_path: Path) -> None:
     values = _qualification_values(tmp_path)
-    values.pop("QUALIFICATION_DEVICE")
-    command = ["make", "-n", "runtime-qualification-canary"]
-    command.extend(f"{key}={value}" for key, value in values.items())
-
-    completed = subprocess.run(
-        command,
-        cwd=ROOT,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+    values["QUALIFICATION_DEVICE"] = ""
+    completed = _make_preview("runtime-qualification-canary", values)
 
     assert completed.returncode != 0
     assert "QUALIFICATION_DEVICE is required" in completed.stderr
+
+
+def test_unrelated_targets_ignore_inherited_qualification_helpers(monkeypatch) -> None:
+    monkeypatch.setenv("require_qualification_inputs", "inherited")
+    subprocess.run(
+        ["make", "ensure-python", "REQUEST=", f"PYTHON={sys.executable}"],
+        cwd=ROOT,
+        check=True,
+    )

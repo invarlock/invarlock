@@ -35,6 +35,13 @@ workspace contains the distinct GGUF files, authenticated backend resources,
 signed evidence, a separately signed strict-verification receipt, and an HTML
 report.
 
+If you adapt the request, set `cpu_threads`, `prompt_batch_size` and
+`prompt_microbatch_size` explicitly in the
+[provider settings](../../../docs/reference/runtime-providers.md).
+Have the recipient approve the updated normalized request digest
+independently and supply it to verification with `--expected-request-digest`.
+Keep the original request and receipt with the original evidence.
+
 The 50-record schedule uses losslessly decoded, single-token Qwen3.5 targets. Its
 illustrative policy requires at least 50 records, a paired interval no wider
 than 20 percentage points, and a lower confidence bound of at least -15 percentage

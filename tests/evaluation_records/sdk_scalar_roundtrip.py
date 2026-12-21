@@ -56,40 +56,7 @@ def roundtrip(evaluator: str, payload: Any, *, tmp_path: Path) -> list[dict]:
         _evaluate_roundtrip(native, tmp_path)
     else:
         for entry in native:
-            if evaluator == "deepeval":
-                from deepeval.test_case import LLMTestCase
-
-                entry["test_case"] = LLMTestCase(**entry["test_case"])
-            elif evaluator == "ragas":
-                from ragas import SingleTurnSample
-                from ragas.metrics.result import MetricResult
-
-                entry["sample"] = SingleTurnSample(**entry["sample"])
-                if "metric_result" in entry:
-                    entry["metric_result"] = MetricResult(**entry["metric_result"])
-            elif evaluator == "lighteval":
-                from lighteval.models.model_output import ModelResponse
-                from lighteval.tasks.requests import Doc
-
-                entry["doc"] = Doc(**entry["doc"])
-                entry["model_response"] = ModelResponse(**entry["model_response"])
-            elif evaluator == "autoevals":
-                from autoevals.score import Score
-
-                _metric_objects(entry, Score)
-            elif evaluator == "openevals":
-                from openevals.types import EvaluatorResult
-
-                # The SDK's public result type is a TypedDict, not a DTO class.
-                _metric_objects(entry, EvaluatorResult)
-            elif evaluator == "arize-phoenix-evals":
-                from phoenix.evals.evaluators import Score
-
-                _metric_objects(entry, Score)
-            elif evaluator == "opik":
-                from opik.evaluation.metrics.score_result import ScoreResult
-
-                _metric_objects(entry, ScoreResult)
+            _construct_entry(evaluator, entry)
 
     serialized = serialize_results(evaluator, native)
     # Exercise the exact JSON boundary consumed by the separate recipient.
@@ -108,6 +75,44 @@ def roundtrip(evaluator: str, payload: Any, *, tmp_path: Path) -> list[dict]:
             )
         _assert_retained(supplied, retained, path=before["id"])
     return result
+
+
+def _construct_entry(evaluator: str, entry: dict) -> None:
+    """Reconstruct the native fields with only the selected evaluator installed."""
+    if evaluator == "deepeval":
+        from deepeval.test_case import LLMTestCase
+
+        entry["test_case"] = LLMTestCase(**entry["test_case"])
+    elif evaluator == "ragas":
+        from ragas import SingleTurnSample
+        from ragas.metrics.result import MetricResult
+
+        entry["sample"] = SingleTurnSample(**entry["sample"])
+        if "metric_result" in entry:
+            entry["metric_result"] = MetricResult(**entry["metric_result"])
+    elif evaluator == "lighteval":
+        from lighteval.models.model_output import ModelResponse
+        from lighteval.tasks.requests import Doc
+
+        entry["doc"] = Doc(**entry["doc"])
+        entry["model_response"] = ModelResponse(**entry["model_response"])
+    elif evaluator == "autoevals":
+        from autoevals.score import Score
+
+        _metric_objects(entry, Score)
+    elif evaluator == "openevals":
+        from openevals.types import EvaluatorResult
+
+        # The SDK's public result type is a TypedDict, not a DTO class.
+        _metric_objects(entry, EvaluatorResult)
+    elif evaluator == "arize-phoenix-evals":
+        from phoenix.evals.evaluators import Score
+
+        _metric_objects(entry, Score)
+    elif evaluator == "opik":
+        from opik.evaluation.metrics.score_result import ScoreResult
+
+        _metric_objects(entry, ScoreResult)
 
 
 def _metric_objects(entry: dict, constructor: Any) -> None:

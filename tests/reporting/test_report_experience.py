@@ -1,6 +1,7 @@
 """Report views preserve metric methods, policy scope and recipient trust limits."""
 
 import math
+import re
 from copy import deepcopy
 from html.parser import HTMLParser
 
@@ -13,13 +14,7 @@ from invarlock.evaluation_records.templates import example_project
 from invarlock.evidence_pack_contract import canonical_json_bytes
 from invarlock.record_reporting import _view, render_html, render_markdown
 from tests._evaluation_support import build_pack, pack_json
-
-
-def evidence(kind="classification", key=None):
-    baseline, candidate, policy = example_project(kind)
-    policy["metrics"] = policy["metrics"][:1]
-    policy["slices"] = []
-    return build_pack(baseline, candidate, policy, key)
+from tests.reporting._support_evidence import evidence
 
 
 @pytest.mark.parametrize(
@@ -106,13 +101,121 @@ def test_missing_count_is_not_observed_count_and_preview_stays_bounded():
     html = render_html(pack_json(value, "report"), evidence=value)
     opening = html.split('<aside class="assurance"', 1)[0]
     assert 'class="scores-at-a-glance"' not in opening
-    assert "missing a baseline or subject result" in opening
+    assert "missing a baseline or candidate result" in opening
     assert "Usable pairs 0" in opening
     for renderer in (render_html, render_markdown):
         result = renderer(pack_json(value, "report"), evidence=value)
         assert "40 missing results" in result
         assert "More evidence needed" in result
+        # Keep the technical preview bounded. The offline index must still
+        # let reviewers find every missing case, including the last one.
+        if renderer is render_html:
+            assert '["case-39","Missing"' in result
+            result = re.sub(r"<template>.*?</template>", "", result, flags=re.S)
         assert "case-39" not in result
+
+
+@pytest.mark.parametrize(
+    "matches,field,name,limit,decision",
+    [
+        (
+            28,
+            "subject_minimum",
+            "Subject minimum",
+            math.nextafter(0.7, 1),
+            "regression",
+        ),
+        (
+            1,
+            "subject_maximum",
+            "Subject maximum",
+            math.nextafter(0.025, 0),
+            "regression",
+        ),
+        (1, "subject_minimum", "Subject minimum", math.nextafter(0.025, 0), "pass"),
+        (7, "subject_maximum", "Subject maximum", math.nextafter(0.175, 1), "pass"),
+    ],
+)
+def test_binary_policy_checks_keep_distinct_values(
+    matches, field, name, limit, decision
+):
+    baseline, candidate, policy = example_project("classification")
+    policy["metrics"] = policy["metrics"][:1]
+    policy["slices"] = []
+    rule = policy["metrics"][0]
+    rule.pop("subject_minimum")
+    rule.update(maximum_regression=2, maximum_interval_width=2)
+    rule[field] = limit
+    for run, count in ((baseline, 40), (candidate, matches)):
+        for i, row in enumerate(run["records"]):
+            row["expected"] = "A"
+            row["output"] = "A" if i < count else "B"
+
+    pack = build_pack(baseline, candidate, policy)
+    report = pack_json(pack, "report")
+    metric = _view(report, pack).metrics[0]
+    check = next(c for c in metric.checks if c.name == name)
+    assert metric.decision == decision
+    assert check.passed is (decision == "pass")
+    observed = float(check.observed.split()[0])
+    op, threshold, unit = check.required.split()
+    assert unit == "score"
+    assert observed != float(threshold)
+    assert observed * 100 == float(threshold) * 100
+    assert (
+        observed < float(threshold) if op == "<=" else observed > float(threshold)
+    ) == check.passed
+
+
+@pytest.mark.parametrize(
+    "lower,upper,field,limit,name,decision",
+    [
+        (
+            -0.5,
+            0.20000000000000007,
+            "maximum_interval_width",
+            0.7,
+            "Interval width",
+            "insufficient_evidence",
+        ),
+        (
+            -0.7000000000000001,
+            0.0,
+            "maximum_regression",
+            0.7,
+            "Allowed change",
+            "regression",
+        ),
+        (-0.7, 0.0, "maximum_regression", 0.7000000000000001, "Allowed change", "pass"),
+    ],
+)
+def test_binary_interval_values_keep_distinct_limits(
+    lower, upper, field, limit, name, decision
+):
+    from invarlock.record_reporting import _metric_views
+    from invarlock.report_reading import change_boundary
+
+    # Exercise presentation at adjacent endpoints independently of interval arithmetic.
+    report = deepcopy(pack_json(evidence(), "report"))
+    result = report["metrics"][0]
+    result["interval"].update(lower=lower, upper=upper)
+    result["decision"] = decision
+    rule = {
+        "minimum_count": 1,
+        "maximum_regression": 2,
+        "maximum_interval_width": 2,
+        field: limit,
+    }
+    metric = _metric_views(report, {result["name"]: rule})[0]
+    check = next(c for c in metric.checks if c.name == name)
+    value = upper - lower if field == "maximum_interval_width" else lower
+    assert abs(value) != limit and abs(value) * 100 == limit * 100
+    assert check.observed == f"{value} score"
+    assert check.required == (
+        f"<= {limit} score" if value > 0 else f">= {-limit} score"
+    )
+    assert check.passed is (decision == "pass")
+    assert all(label != "At limit" for label, _ in change_boundary(metric))
 
 
 def test_improving_candidate_below_floor_is_not_explained_as_deterioration():
@@ -456,7 +559,7 @@ def test_multi_metric_overview_keeps_every_scope_and_adverse_check_visible(outco
             assert escape(text, quote=True) in row
         for check in metric.checks:
             if check.passed is not True:
-                assert escape(check.name, quote=True) in row
+                assert escape(check.display_name, quote=True) in row
     assert any(m.decision != "pass" for m in view.metrics)
     assert value.files == before
     assert "Not performed by report" in html
@@ -529,3 +632,24 @@ def test_multiple_scopes_of_one_metric_need_no_tabs_or_script():
     assert "<script" not in html
     assert html.count('id="metric-result-') == 2
     assert "overall" in html and "exceptions" in html
+
+
+def test_binary_check_labels_scale_the_decimal_without_changing_the_bound():
+    from invarlock.record_reporting import _metric_views
+
+    report = deepcopy(pack_json(evidence(), "report"))
+    result = report["metrics"][0]
+    result["interval"].update(lower=-0.29, upper=0)
+    rule = {
+        "minimum_count": 1,
+        "maximum_regression": 0.29,
+        "maximum_interval_width": 0.29,
+        "subject_minimum": 0.555,
+    }
+    metric = _metric_views(report, {result["name"]: rule})[0]
+    checks = {c.name: c for c in metric.checks}
+    assert checks["Allowed change"].observed == "-29 pp"
+    assert checks["Allowed change"].required == ">= -29 pp"
+    assert checks["Interval width"].observed == "29 pp"
+    assert checks["Interval width"].required == "<= 29 pp"
+    assert checks["Subject minimum"].required == ">= 55.5%"

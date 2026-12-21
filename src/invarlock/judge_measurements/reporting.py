@@ -2,30 +2,18 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from decimal import ROUND_HALF_EVEN, Context, Decimal, localcontext
-from fractions import Fraction
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, cast
 from xml.etree.ElementTree import Element, SubElement, tostring
 
-from invarlock.engine import run_digest
-from invarlock.evaluation_record_contracts.contracts import digest as record_digest
+from invarlock.evaluation_records.io import run_digest
 from invarlock.evidence_pack_json import parse_json_bytes
 from invarlock.evidence_reporting import EvidenceReportError, EvidenceReportV2
 from invarlock.judge_measurements.contracts import canonical_payload
-from invarlock.record_reporting import (
-    _captured_context,
-    _captured_identities,
-    _configuration_preview,
-    _short_context,
-)
+from invarlock.report_data import bind_report
 from invarlock.report_presentation import (
-    CheckView,
-    IntervalView,
-    MetricView,
     ReportView,
-    ScoreView,
     decision_label,
     number,
     render_html,
@@ -33,18 +21,24 @@ from invarlock.report_presentation import (
     xml_text,
 )
 from invarlock.report_publication import (
-    ReportPublicationError,
-    publish_report_outputs,
+    _publish_report_view,
+    _requested_report_outputs,
     validate_report_destinations,
 )
 
+from ._report_metrics import _baseline_mean, _count_label, _judge_metric
+from ._report_metrics import _policy_checks as _policy_checks
+from ._report_sources import (
+    TEXT_DETAIL_LIMIT,
+    _captured_comparison,
+    _Comparison,
+    _native_comparison,
+)
+from ._report_sources import _captured_record_context as _captured_record_context
+
+_REPORT_FORMAT = "invarlock/judge-evidence-report-v1"
+
 CASE_DETAIL_LIMIT = 50
-TEXT_DETAIL_LIMIT = 2000
-
-
-def _count_label(value: int, singular: str) -> str:
-    suffix = "" if value == 1 else "s"
-    return f"{value} {singular}{suffix}"
 
 
 @dataclass(frozen=True)
@@ -54,7 +48,7 @@ class JudgeEvidenceReport(EvidenceReportV2):
     def as_json(self) -> str:
         return canonical_payload(
             {
-                "format_version": "invarlock/judge-evidence-report-v1",
+                "format_version": _REPORT_FORMAT,
                 "kind": "judge",
                 "ok": not self.errors,
                 "evidence_digest": self.pack_manifest_digest,
@@ -64,12 +58,6 @@ class JudgeEvidenceReport(EvidenceReportV2):
                 **self.facts,
             }
         ).decode()
-
-
-def is_judge_evidence(path: Path) -> bool:
-    """Recognize the additive envelope filename without falling back on errors."""
-    candidate = Path(path) / "envelope.json"
-    return candidate.exists() or candidate.is_symlink()
 
 
 def _snapshot(path: Path) -> tuple[Any, dict[str, dict[str, Any]]]:
@@ -104,33 +92,6 @@ def _snapshot(path: Path) -> tuple[Any, dict[str, dict[str, Any]]]:
     return publication, artifacts
 
 
-def _baseline_mean(plan: dict[str, Any], measurements: dict[str, Any]) -> str:
-    """Describe a complete replay with the same equal-unit weighting as analysis."""
-    case_units = {
-        case["case_id"]: case["unit_id"] for case in plan["sampling"]["case_units"]
-    }
-    case_scores: dict[str, list[Fraction]] = {case_id: [] for case_id in case_units}
-    for trial in measurements["trials"]:
-        if trial["side"] == "baseline":
-            case_scores[trial["case_id"]].append(Fraction(trial["parse"]["value"]))
-    unit_scores: dict[str, list[Fraction]] = {}
-    for case_id, scores in case_scores.items():
-        unit_scores.setdefault(case_units[case_id], []).append(
-            sum(scores, Fraction()) / len(scores)
-        )
-    mean = sum(
-        (sum(scores, Fraction()) / len(scores) for scores in unit_scores.values()),
-        Fraction(),
-    ) / len(unit_scores)
-    # Display-only rounding is independent of the caller's Decimal context.
-    with localcontext(Context(prec=100, rounding=ROUND_HALF_EVEN)):
-        return str(
-            (Decimal(mean.numerator) / Decimal(mean.denominator)).quantize(
-                Decimal("0.000000000000001")
-            )
-        )
-
-
 def _selected_case_ids(
     requested: tuple[str, ...], available: tuple[str, ...]
 ) -> tuple[str, ...]:
@@ -148,327 +109,6 @@ def _selected_case_ids(
             f"requested case IDs are not in the judge plan: {preview}{suffix}"
         )
     return requested or available[:CASE_DETAIL_LIMIT]
-
-
-def _captured_record_context(records: list[dict[str, Any]]) -> dict[str, Any]:
-    """Summarize source settings and projection identities without source prompts."""
-    settings: dict[str, Any] = {}
-    settings_count = 0
-    projections: dict[str, dict[str, str]] = {}
-    projection_count = 0
-    for record in records:
-        context = record.get("context")
-        if not isinstance(context, dict):
-            continue
-        if "settings" in context:
-            settings_count += 1
-            identity = record_digest(context["settings"])
-            if identity not in settings:
-                settings[identity] = context["settings"]
-        projection = context.get("input_projection")
-        if isinstance(projection, dict):
-            projection_count += 1
-            identity = projection["configuration_digest"]
-            projections[identity] = {
-                "configuration_digest": identity,
-                "kind": projection["configuration"]["kind"],
-                "pointer": _short_context(projection["configuration"]["pointer"]),
-            }
-    result: dict[str, Any] = {}
-    if settings_count:
-        result["settings"] = {
-            "status": "common"
-            if len(settings) == 1 and settings_count == len(records)
-            else "mixed_or_incomplete",
-            "present_records": settings_count,
-            "included_records": len(records),
-        }
-        if result["settings"]["status"] == "common":
-            identity, value = next(iter(settings.items()))
-            result["settings"].update(
-                digest=identity,
-                preview=_short_context(
-                    _configuration_preview(value)["text"], TEXT_DETAIL_LIMIT
-                ),
-            )
-    if projection_count:
-        result["input_projection"] = {
-            "present_records": projection_count,
-            "included_records": len(records),
-            "configuration_count": len(projections),
-            "configurations": [projections[key] for key in sorted(projections)[:8]],
-            "note": "At most eight mapping identities are shown; original structured inputs remain in retained records.",
-        }
-    return result
-
-
-def _interval_observed(interval: dict[str, Any] | None) -> str:
-    if interval is None:
-        return "Unavailable; incomplete planned schedule"
-    return (
-        f"mean {interval['mean']}; lower {interval['lower']}; upper {interval['upper']}"
-    )
-
-
-def _reason_text(reason: str) -> str:
-    return {
-        "incomplete_planned_schedule": "Some planned ratings did not complete.",
-        "minimum_units_not_met": "There are fewer independent units than the policy requires.",
-        "maximum_interval_width_exceeded": "The interval is wider than the policy permits.",
-        "interval_crosses_decision_threshold": "The interval includes outcomes that meet the bound and outcomes that do not.",
-    }.get(reason, reason.replace("_", " "))
-
-
-def _judge_policy_explanation(analysis: dict[str, Any], policy: dict[str, Any]) -> str:
-    """Describe recorded gate outcomes without inferring decisions from numbers."""
-    higher = policy["direction"] == "higher"
-    allowance = policy["allowed_degradation"]
-    subject_bound = policy["subject_bound"]
-    if analysis["decision"] == "pass":
-        text = f"The interval for the score change stays within the allowed loss of {allowance} score points."
-        if subject_bound is not None:
-            text += (
-                f" The subject's score interval also stays at or above the required minimum of {subject_bound}."
-                if higher
-                else f" The subject's score interval also stays at or below the required maximum of {subject_bound}."
-            )
-        return text
-    if analysis["decision"] == "regression":
-        descriptions = []
-        for gate in analysis["gates"]:
-            if gate["decision"] != "regression":
-                continue
-            if gate["name"] == "paired_effect":
-                descriptions.append(
-                    f"The interval for the score change puts the loss beyond the allowance of {allowance} score points."
-                )
-            else:
-                descriptions.append(
-                    f"The subject's score interval lies entirely below the required minimum of {subject_bound}."
-                    if higher
-                    else f"The subject's score interval lies entirely above the required maximum of {subject_bound}."
-                )
-        return " ".join(descriptions)
-    counts = analysis["counts"]
-    if counts["incomplete_trials"]:
-        return f"Only {counts['completed_trials']:,} of {counts['expected_trials']:,} planned ratings completed, so the paired comparison could not be calculated."
-    descriptions = []
-    if "minimum_units_not_met" in analysis["reasons"]:
-        descriptions.append(
-            f"The complete schedule contains {counts['complete_units']:,} independent units; the policy requires at least {policy['minimum_units']:,}."
-        )
-    for gate in analysis["gates"]:
-        if gate["decision"] != "insufficient_evidence":
-            continue
-        label = (
-            "interval for the score change"
-            if gate["name"] == "paired_effect"
-            else "subject's score interval"
-        )
-        if "maximum_interval_width_exceeded" in gate["reasons"]:
-            descriptions.append(
-                f"The {label} is wider than the permitted {policy['maximum_interval_width']} score points."
-            )
-        if "interval_crosses_decision_threshold" in gate["reasons"]:
-            descriptions.append(
-                "The interval for the score change includes losses both within and beyond the policy allowance."
-                if gate["name"] == "paired_effect"
-                else f"The subject's score interval includes values that meet the required {'minimum' if higher else 'maximum'} of {subject_bound} and values that do not."
-            )
-    return " ".join(descriptions)
-
-
-def _policy_checks(
-    analysis: dict[str, Any], policy: dict[str, Any]
-) -> tuple[CheckView, ...]:
-    """Expose numerical requirements without recomputing inference decisions."""
-    counts = analysis["counts"]
-    role = policy["decision_role"]
-    complete = counts["incomplete_trials"] == 0
-    checks = [
-        CheckView(
-            name="Schedule completeness",
-            observed=f"{counts['completed_trials']}/{counts['expected_trials']} completed trials",
-            required=f"{counts['expected_trials']}/{counts['expected_trials']} completed trials ({role})",
-            passed=True if complete else None,
-        ),
-        CheckView(
-            name="Independent units",
-            observed=f"{counts['complete_units']} complete / {counts['scheduled_units']} scheduled",
-            required=f"at least {policy['minimum_units']} complete independent units ({role})",
-            passed=True
-            if complete and counts["complete_units"] >= policy["minimum_units"]
-            else None,
-        ),
-    ]
-    gates = {gate["name"]: gate for gate in analysis["gates"]}
-    names = ["paired_effect"]
-    if policy["subject_bound"] is not None:
-        names.append("subject_bound")
-    for name in names:
-        label = (
-            "Paired score change" if name == "paired_effect" else "Subject score bound"
-        )
-        interval = analysis[
-            "effect_interval" if name == "paired_effect" else "subject_interval"
-        ]
-        gate = gates.get(name)
-        decision = gate["decision"] if gate else "insufficient_evidence"
-        width = None
-        if interval is not None:
-            with localcontext(Context(prec=100)):
-                width = Decimal(interval["upper"]) - Decimal(interval["lower"])
-        checks.append(
-            CheckView(
-                name=f"{label} interval width",
-                observed=str(width) if width is not None else "Unavailable",
-                required=f"interval width <= {policy['maximum_interval_width']} ({role})",
-                passed=(width <= Decimal(policy["maximum_interval_width"]))
-                if width is not None
-                else None,
-            )
-        )
-        threshold = Decimal(
-            policy["allowed_degradation"]
-            if name == "paired_effect"
-            else policy["subject_bound"]
-        )
-        if name == "paired_effect" and policy["direction"] == "higher":
-            threshold = threshold.copy_negate()
-        requirement = (
-            f"lower >= {threshold}; adverse if upper < {threshold}"
-            if policy["direction"] == "higher"
-            else f"upper <= {threshold}; adverse if lower > {threshold}"
-        )
-        outcome = {
-            "pass": "satisfied",
-            "regression": "adverse",
-            "insufficient_evidence": "inconclusive",
-        }[decision]
-        checks.append(
-            CheckView(
-                name=label,
-                observed=f"{_interval_observed(interval)}; {outcome}",
-                required=f"{requirement} ({role})",
-                passed=True
-                if decision == "pass"
-                else False
-                if decision == "regression"
-                else None,
-                explanation=" ".join(
-                    _reason_text(reason)
-                    for reason in (gate["reasons"] if gate else analysis["reasons"])
-                ),
-            )
-        )
-    return tuple(checks)
-
-
-def _judge_metric(
-    analysis: dict[str, Any], policy: dict[str, Any], baseline_mean: str | None
-) -> MetricView:
-    effect = analysis["effect_interval"]
-    subject = analysis["subject_interval"]
-    counts = analysis["counts"]
-    required = policy["decision_role"] == "required"
-    explanation = _judge_policy_explanation(analysis, policy)
-    if not required:
-        explanation = (
-            "This metric is advisory and does not gate required decisions. "
-            + explanation
-        )
-    checks = _policy_checks(analysis, policy)
-    with localcontext(Context(prec=100)):
-        confidence = (
-            format((1 - Decimal(policy["alpha"])) * 100, "f").rstrip("0").rstrip(".")
-        )
-    # Floats are display geometry only. Decision arithmetic and exact strings are retained.
-    interval = None
-    if effect is not None:
-        threshold = Decimal(policy["allowed_degradation"])
-        if policy["direction"] == "higher":
-            threshold = -threshold
-        interval = IntervalView(
-            lower=float(effect["lower"]),
-            upper=float(effect["upper"]),
-            estimate=float(effect["mean"]),
-            threshold=float(threshold),
-            label="Paired independent-unit effect interval",
-            unit="score",
-            threshold_direction="minimum"
-            if policy["direction"] == "higher"
-            else "maximum",
-            neutral=0.0,
-            method="Two-sided Hoeffding bound",
-            basis=(
-                f"The complete schedule contains {counts['scheduled_cases']:,} cases grouped into {counts['complete_units']:,} independent units, with {counts['repetitions']:,} ratings per side for each case. Repeated ratings are averaged within each case, then cases within each unit; units receive equal weight.",
-                "Two-sided Hoeffding bounds use the declared score range and the number of independent units. Repetitions and cases within a unit do not add independent units. The paired effect is subject minus baseline in normalized rubric score points, not accuracy percentage points.",
-                f"The declared family error budget is alpha {policy['alpha']}, shared across {policy['comparison_family_size']} interval claims. Each interval receives alpha / family size ({policy['alpha']} / {policy['comparison_family_size']}); family confidence is at least {confidence}% under the declared independence and bounded-score assumptions.",
-                "This concerns expected judge scores on the fixed benchmark. It does not establish representative production performance or the correctness of the judge's ratings.",
-            ),
-        )
-    return MetricView(
-        quality_floor="configured" if policy["subject_bound"] is not None else "absent",
-        required=required,
-        evidence_source="analysis_result.json#",
-        name=policy["metric_name"],
-        scores=ScoreView(
-            "rubric",
-            float(baseline_mean) if baseline_mean is not None else None,
-            float(subject["mean"]) if subject is not None else None,
-            policy["direction"],
-        ),
-        scope="Fixed benchmark; equal independent-unit weights"
-        if required
-        else "Advisory metric; fixed benchmark; equal independent-unit weights",
-        decision=analysis["decision"],
-        baseline=number(float(baseline_mean)) + " score"
-        if baseline_mean is not None
-        else "Unavailable",
-        candidate=number(float(subject["mean"])) + " score"
-        if subject is not None
-        else "Unavailable",
-        change=number(float(effect["mean"]), signed=True) + " score"
-        if effect is not None
-        else "Unavailable",
-        count=f"{counts['complete_units']:,}",
-        count_label="Complete independent units",
-        count_detail=(
-            f"{counts['scheduled_units']:,} scheduled units; "
-            f"{counts['scheduled_cases']:,} cases; "
-            f"{counts['completed_trials']:,}/{counts['expected_trials']:,} completed trials"
-        ),
-        baseline_detail="Mean normalized rubric score",
-        candidate_detail="Mean normalized rubric score",
-        explanation=explanation,
-        checks=checks,
-        interval=interval,
-        notes=(
-            "Scores use the rubric mapped to 0 through 1; they are not percentages of correct answers. Changes and policy limits use the same score units.",
-            f"{_count_label(counts['scheduled_units'], 'independent unit')}; "
-            f"{counts['completed_trials']}/{counts['expected_trials']} completed "
-            f"{'trial' if counts['expected_trials'] == 1 else 'trials'}.",
-            "Decision role: required."
-            if required
-            else "Decision role: advisory; this metric does not gate required decisions.",
-            f"Allowed degradation: {policy['allowed_degradation']} ({policy['direction']} is better).",
-            f"Minimum units: {policy['minimum_units']}; maximum interval width: {policy['maximum_interval_width']}.",
-            f"Two-sided Hoeffding intervals; family confidence at least {confidence}% "
-            f"(alpha {policy['alpha']}; comparison family size {policy['comparison_family_size']}); "
-            "Bonferroni error allocation alpha / comparison family size per interval.",
-            "Effect is subject minus baseline; tabulated interval endpoints and widths retain analysis precision.",
-            "Inconclusive checks do not establish a bound: completeness, minimum units and precision must be met before an interval can establish satisfaction or an adverse result.",
-            *(
-                (
-                    f"Subject interval (descriptive; no subject bound configured): {_interval_observed(subject)}.",
-                )
-                if policy["subject_bound"] is None
-                else ()
-            ),
-            "Baseline and subject means describe the same complete schedule with equal independent-unit weights.",
-            "Repetitions do not increase the number of independent units.",
-        ),
-    )
 
 
 def _case_details(
@@ -520,169 +160,6 @@ def _case_details(
             detail["reference_excerpt"] = baseline["expected"][:TEXT_DETAIL_LIMIT]
         details.append((case_id, detail))
     return tuple(details)
-
-
-@dataclass(frozen=True)
-class _Comparison:
-    """Presentation fields for the two answer sources, independent of the judge."""
-
-    sides: dict[str, dict[str, Any]]
-    subjects: tuple[tuple[str, str], ...]
-    context: tuple[tuple[str, str], ...]
-    identity: tuple[tuple[str, str], ...]
-    assurance: tuple[str, str]
-    technical: dict[str, Any]
-    details: tuple[tuple[str, Any], ...] = ()
-
-
-def _run_facts(run: dict[str, Any]) -> dict[str, Any]:
-    return {key: run[key] for key in ("run_id", "artifact_digest", "source")}
-
-
-def _native_comparison(
-    runs: dict[str, dict[str, Any]], request: dict[str, Any], capture_digest: str
-) -> _Comparison:
-    requested = request["comparison"]
-    same_artifact = (
-        runs["baseline"]["artifact_digest"] == runs["subject"]["artifact_digest"]
-    )
-    same_settings = requested["baseline"]["runtime"] == requested["subject"]["runtime"]
-    intent = (
-        ("Same artifacts" if same_artifact else "Different artifacts")
-        + "; "
-        + ("same runtime settings" if same_settings else "different runtime settings")
-    )
-    observations = request.get("observations", [])
-    capture = {
-        "sha256": capture_digest,
-        "execution_mode": request["execution"]["mode"],
-        "same_artifact": same_artifact,
-        "same_runtime_settings": same_settings,
-        "comparison_intent": intent,
-        "observations": observations,
-    }
-    context = [("Comparison inputs", intent)]
-    identity: list[tuple[str, str]] = []
-    sides = {}
-    for side, run in runs.items():
-        runtime = requested[side]["runtime"]
-        runtime_digest = run["records"][0]["context"]["runtime_digest"]
-        sides[side] = {
-            **_run_facts(run),
-            "model_id": requested[side]["artifact"]["model_id"],
-            "runtime": runtime,
-            "runtime_digest": runtime_digest,
-        }
-        context.append((f"{side.title()} provider", runtime["provider"]))
-        context.append(
-            (
-                f"{side.title()} runtime settings",
-                canonical_payload(runtime["settings"]).decode("utf-8"),
-            )
-        )
-        identity.extend(
-            (
-                (f"{side.title()} runtime", runtime_digest),
-                (f"{side.title()} run", run["run_id"]),
-            )
-        )
-    context.append(
-        (
-            "Retained observations",
-            "; ".join(
-                f"{item['id']} ({item['scope']}, {item['kind']})"
-                for item in observations
-            )
-            or "None",
-        )
-    )
-    identity.append(("Native capture", capture_digest))
-    return _Comparison(
-        sides=sides,
-        subjects=tuple(
-            (side.title(), values["model_id"]) for side, values in sides.items()
-        ),
-        context=tuple(context),
-        identity=tuple(identity),
-        assurance=(
-            "Native runtime provenance",
-            "Replayed offline from retained provider reports, runtime manifests, configurations, receipts, artifact identities, and scoring observations.",
-        ),
-        technical={"native_capture": capture},
-    )
-
-
-def _captured_comparison(runs: dict[str, dict[str, Any]]) -> _Comparison:
-    subjects, context, changes, context_details = _captured_context(runs)
-    rows = list(context)
-    rows.extend(("Captured comparison", change) for change in changes)
-    identity = list(_captured_identities(runs))
-    details = list(context_details)
-    captured_facts: dict[str, Any] = {"context": dict(context), "changes": changes}
-    sides = {}
-    for side, run in runs.items():
-        sides[side] = {
-            **_run_facts(run),
-            "run_digest": run_digest(run),
-            "source_digest": run["source_digest"],
-        }
-        if "service_identity" in run:
-            service = run["service_identity"]
-            sides[side]["service_identity"] = {
-                key: value for key, value in service.items() if key != "configuration"
-            }
-        identity.append(
-            (
-                side.title() + " source digest",
-                run["source_digest"] or "Unavailable in captured run",
-            )
-        )
-        recorded = _captured_record_context(run["records"])
-        captured_facts[side] = recorded
-        for label, value in recorded.items():
-            heading = side.title() + " recorded " + label.replace("_", " ")
-            details.append((heading, value))
-            if label == "settings":
-                rows.append(
-                    (
-                        heading,
-                        value.get("preview", "Mixed or incomplete across records"),
-                    )
-                )
-                if "digest" in value:
-                    identity.append((heading, value["digest"]))
-            else:
-                rows.append(
-                    (
-                        heading,
-                        f"{value['present_records']} of {value['included_records']} records; {value['configuration_count']} mapping configurations",
-                    )
-                )
-                for configuration in value["configurations"]:
-                    rows.append(
-                        (
-                            side.title() + " projection pointer",
-                            configuration["pointer"],
-                        )
-                    )
-                    identity.append(
-                        (
-                            side.title() + " projection configuration",
-                            configuration["configuration_digest"],
-                        )
-                    )
-    return _Comparison(
-        sides=sides,
-        subjects=subjects,
-        context=tuple(rows),
-        identity=tuple(identity),
-        assurance=(
-            "Captured answer provenance",
-            "Evaluator, artifact, configuration and model labels are source assertions retained with the captured runs; runtime execution has not been independently established.",
-        ),
-        technical={"captured_context": captured_facts},
-        details=tuple(details),
-    )
 
 
 def _judge_service(measurements: dict[str, Any]) -> dict[str, str] | None:
@@ -870,9 +347,10 @@ def _next_steps(decision: str, *, signed: bool) -> tuple[str, ...]:
         steps.append(
             "Inspect schedule completeness, independent-unit count, interval-width checks and unresolved decision bounds. Preserve this result; declare any new collection before measuring again."
         )
-    steps.append(
-        "Use verify with an independently maintained judge recipient policy before relying on this result."
-    )
+    if signed:
+        steps.append(
+            "Use verify with an independently maintained judge recipient policy before relying on this result."
+        )
     return tuple(steps)
 
 
@@ -1012,7 +490,33 @@ def _view(
         ]
     facts.update(comparison.technical)
 
+    from invarlock.report_insights import judge_review
+    from invarlock.report_outputs import compare_outputs
+    from invarlock.report_resources import measured_resources
+
+    resources = measured_resources(runs["baseline"], runs["subject"], explain_gaps=True)
+    subjects = {r["id"]: r["output"] for r in runs["subject"]["records"]}
+    cases, guidance = judge_review(
+        plan,
+        policy,
+        analysis,
+        measurements["trials"],
+        {r["id"]: r.get("metadata", {}) for r in runs["baseline"]["records"]},
+        outputs=compare_outputs(
+            {
+                r["id"]: (r["output"], subjects[r["id"]])
+                for r in runs["baseline"]["records"]
+            }
+        ),
+        resources=resources,
+    )
+    metric = replace(metric, cases=cases, guidance=guidance)
+    unit_label = (
+        "independent unit" if counts["complete_units"] == 1 else "independent units"
+    )
     view = ReportView(
+        unsigned=not signed,
+        resources=resources,
         title="InvarLock bounded judge report"
         if metric.required
         else "InvarLock advisory judge report",
@@ -1025,10 +529,10 @@ def _view(
             if metric.required
             else "Advisory judge result. It cannot satisfy a required release check."
         ),
-        summary=metric.explanation
+        summary=metric.display_explanation
         + (
-            f" Across {counts['complete_units']:,} complete independent units, the candidate's mean rubric score was {number(float(subject['mean']))}, "
-            f"compared with {number(float(baseline_mean))} for the baseline, "
+            f" Across {counts['complete_units']:,} complete {unit_label}, the candidate's mean rubric score was {metric.candidate.removesuffix(' score')}, "
+            f"compared with {metric.baseline.removesuffix(' score')} for the baseline, "
             f"a change of {number(float(effect['mean']), signed=True)} score points."
             if effect is not None and subject is not None and baseline_mean is not None
             else " Mean scores and a paired effect are unavailable for the incomplete schedule."
@@ -1079,118 +583,91 @@ def _view(
     return view, facts
 
 
+def _render_junit(view: ReportView, *, required: bool) -> bytes:
+    suite = Element(
+        "testsuite",
+        name="InvarLock bounded judge policy",
+        tests="1",
+        failures=str(int(required and view.decision == "regression")),
+        errors=str(int(required and view.decision == "insufficient_evidence")),
+        skipped=str(int(not required)),
+    )
+    properties = SubElement(suite, "properties")
+    SubElement(
+        properties,
+        "property",
+        name="decision_role",
+        value="required" if required else "advisory",
+    )
+    SubElement(properties, "property", name="policy_decision", value=view.decision)
+    case = SubElement(
+        suite,
+        "testcase",
+        name=xml_text(view.metrics[0].name),
+        classname="bounded-judge-fixed-benchmark-v1",
+    )
+    if not required:
+        SubElement(
+            case,
+            "skipped",
+            message=f"Advisory metric: {view.decision}; required decisions are not gated.",
+        )
+    elif view.decision != "pass":
+        SubElement(
+            case,
+            "failure" if view.decision == "regression" else "error",
+            message=xml_text(view.metrics[0].explanation),
+        )
+    SubElement(
+        case, "system-out"
+    ).text = "Offline replay completed. Recipient signer authorization and acceptance were not performed."
+    return cast(bytes, tostring(suite, encoding="utf-8", xml_declaration=True))
+
+
 def render_judge_evidence(
     evidence: Path,
     *,
     html_path: Path | None = None,
     markdown_path: Path | None = None,
     junit_path: Path | None = None,
+    insights_path: Path | None = None,
     explain: bool = False,
     case_ids: tuple[str, ...] = (),
 ) -> JudgeEvidenceReport:
     from invarlock.judge_measurements.evidence import object_sha256
 
-    requested = {
-        name: str(path)
-        for name, path in (
-            ("html", html_path),
-            ("markdown", markdown_path),
-            ("junit", junit_path),
-        )
-        if path is not None
-    }
-    written: dict[str, str] = {}
-    failed: str | None = None
+    requested = _requested_report_outputs(
+        html=html_path, markdown=markdown_path, junit=junit_path, insights=insights_path
+    )
     try:
         validate_report_destinations(requested, evidence=evidence)
         publication, artifacts = _snapshot(evidence)
         view, facts = _view(publication, artifacts, case_ids=case_ids)
+        digest = object_sha256(publication.envelope)
+        view = bind_report(view, digest, case_ids)
         text = render_markdown(view, include_details=explain)
         required = facts["assurance"]["decision_role"] == "required"
-
-        def render_junit() -> bytes:
-            suite = Element(
-                "testsuite",
-                name="InvarLock bounded judge policy",
-                tests="1",
-                failures=str(int(required and view.decision == "regression")),
-                errors=str(int(required and view.decision == "insufficient_evidence")),
-                skipped=str(int(not required)),
-            )
-            properties = SubElement(suite, "properties")
-            SubElement(
-                properties,
-                "property",
-                name="decision_role",
-                value="required" if required else "advisory",
-            )
-            SubElement(
-                properties, "property", name="policy_decision", value=view.decision
-            )
-            case = SubElement(
-                suite,
-                "testcase",
-                name=xml_text(view.metrics[0].name),
-                classname="bounded-judge-fixed-benchmark-v1",
-            )
-            if not required:
-                SubElement(
-                    case,
-                    "skipped",
-                    message=f"Advisory metric: {view.decision}; required decisions are not gated.",
-                )
-            elif view.decision != "pass":
-                SubElement(
-                    case,
-                    "failure" if view.decision == "regression" else "error",
-                    message=xml_text(view.metrics[0].explanation),
-                )
-            SubElement(
-                case, "system-out"
-            ).text = "Offline replay completed. Recipient signer authorization and acceptance were not performed."
-            return cast(bytes, tostring(suite, encoding="utf-8", xml_declaration=True))
-
-        written.update(
-            publish_report_outputs(
-                requested,
-                {
-                    "html": lambda: render_html(view).encode(),
-                    "markdown": lambda: text.encode(),
-                    "junit": render_junit,
-                },
-                evidence=evidence,
-            )
+        written = _publish_report_view(
+            requested,
+            evidence=evidence,
+            view=view,
+            text=text,
+            html=render_html,
+            junit=lambda: _render_junit(view, required=required),
         )
         return JudgeEvidenceReport(
             text=text,
             _terminal_view=view,
             kind="judge",
-            pack_manifest_digest=object_sha256(publication.envelope),
+            pack_manifest_digest=digest,
             requested_outputs=requested,
             written_outputs=written,
             facts=facts,
         )
-    except ReportPublicationError as exc:
-        written.update(exc.written_outputs)
-        failed = exc.failed_output
-        payload = {
-            "format_version": "invarlock/judge-evidence-report-v1",
-            "kind": "judge",
-            "ok": False,
-            "errors": [str(exc)[:1024]],
-            "requested_outputs": requested,
-            "written_outputs": written,
-            "failed_output": failed,
-        }
-        raise EvidenceReportError(str(exc), payload=payload) from exc
     except (OSError, ValueError, RuntimeError) as exc:
-        payload = {
-            "format_version": "invarlock/judge-evidence-report-v1",
-            "kind": "judge",
-            "ok": False,
-            "errors": [str(exc)[:1024]],
-            "requested_outputs": requested,
-            "written_outputs": written,
-            "failed_output": failed,
-        }
-        raise EvidenceReportError(str(exc), payload=payload) from exc
+        raise EvidenceReportError._from_render_failure(
+            exc,
+            format_version=_REPORT_FORMAT,
+            kind="judge",
+            requested=requested,
+        ) from exc

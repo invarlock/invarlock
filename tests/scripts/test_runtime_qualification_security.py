@@ -80,7 +80,9 @@ def test_configuration_rejects_summary_alias_that_resolves_inside_evidence(
         ("runtime-image", "must equal or embed"),
         ("request-parent", "request parent must be an existing directory"),
         ("duplicate-outputs", "must be distinct outputs"),
+        ("report-alias", "must be distinct outputs"),
         ("inside-evidence", "outside the immutable evidence pack"),
+        ("report-is-evidence", "outside the immutable evidence pack"),
         ("missing-engine", "container engine is unavailable"),
     ),
 )
@@ -107,13 +109,41 @@ def test_configuration_rejects_invalid_output_and_runtime_boundaries(
         arguments.request = tmp_path / "missing" / "request.yaml"
     elif case == "duplicate-outputs":
         arguments.receipt = arguments.summary
+    elif case == "report-alias":
+        arguments.report = tmp_path / "unused" / ".." / arguments.summary.name
     elif case == "inside-evidence":
         arguments.receipt = evidence / "verification-receipt.json"
+    elif case == "report-is-evidence":
+        arguments.report = evidence
     else:
         monkeypatch.setattr(runtime_qualification.shutil, "which", lambda _name: None)
 
     with pytest.raises(runtime_qualification.QualificationError, match=message):
         runtime_qualification._inputs(arguments)  # noqa: SLF001
+
+
+def test_configuration_keeps_input_symlinks_visible_to_the_verifier(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    arguments = _arguments(
+        tmp_path, evidence=tmp_path / "evidence", summary=tmp_path / "summary.json"
+    )
+    alias = tmp_path / "alias"
+    alias.symlink_to(tmp_path, target_is_directory=True)
+    monkeypatch.chdir(tmp_path)
+    arguments.trust_profile = Path("alias/trust-profile.json")
+    arguments.canary_receipt = Path("alias/unused/../canary-receipt.json")
+    monkeypatch.setattr(
+        runtime_qualification,
+        "_authenticate_source_bundle",
+        lambda *_args, **_kwargs: "sha256:" + "d" * 64,
+    )
+    monkeypatch.setattr(runtime_qualification.shutil, "which", lambda _: sys.executable)
+
+    inputs = runtime_qualification._inputs(arguments)  # noqa: SLF001
+
+    assert inputs.trust_profile == alias / "trust-profile.json"
+    assert inputs.canary_receipt == alias / "canary-receipt.json"
 
 
 def test_fresh_destination_rejects_an_ancestor_symlink(

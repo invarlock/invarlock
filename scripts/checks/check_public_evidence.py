@@ -11,7 +11,7 @@ import json
 import re
 import sys
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, TypeGuard
 from urllib.parse import urlsplit
 
 from cryptography.exceptions import InvalidSignature
@@ -26,6 +26,7 @@ from invarlock.ed25519 import verify_ed25519_signature  # noqa: E402
 from invarlock.evidence_pack_integrity import (  # noqa: E402
     public_key_fingerprint,
 )
+from invarlock.evidence_receipt import _validate_receipt_verdict  # noqa: E402
 from invarlock.evidence_reporting import (  # noqa: E402
     EvidenceReportError,
     render_evidence,
@@ -93,6 +94,14 @@ def _valid_digest(value: object) -> bool:
     return isinstance(value, str) and _DIGEST.fullmatch(value) is not None
 
 
+def _valid_digest_pair(value: object) -> TypeGuard[dict[str, str]]:
+    return (
+        isinstance(value, dict)
+        and value.keys() == {"baseline", "subject"}
+        and all(_valid_digest(digest) for digest in value.values())
+    )
+
+
 def _check_receipt_anchors(
     errors: list[str],
     receipt: Path,
@@ -116,21 +125,11 @@ def _check_receipt_anchors(
         errors.append(f"{receipt}: signed receipt policy digest is invalid")
     if not _valid_digest(anchors.get("pack_signer_fingerprint")):
         errors.append(f"{receipt}: signed receipt pack signer is invalid")
-    artifacts = anchors.get("artifact_digests")
-    if (
-        not isinstance(artifacts, dict)
-        or set(artifacts) != {"baseline", "subject"}
-        or any(not _valid_digest(digest) for digest in artifacts.values())
-    ):
+    if not _valid_digest_pair(anchors.get("artifact_digests")):
         errors.append(f"{receipt}: signed receipt artifact anchors are invalid")
     if not _valid_digest(anchors.get("schedule_digest")):
         errors.append(f"{receipt}: signed receipt schedule anchor is invalid")
-    runtimes = anchors.get("runtime_digests")
-    if (
-        not isinstance(runtimes, dict)
-        or set(runtimes) != {"baseline", "subject"}
-        or any(not _valid_digest(digest) for digest in runtimes.values())
-    ):
+    if not _valid_digest_pair(anchors.get("runtime_digests")):
         errors.append(f"{receipt}: signed receipt runtime anchors are invalid")
     if require_request and not _valid_digest(anchors.get("request_digest")):
         errors.append(f"{receipt}: signed receipt request digest is invalid")
@@ -198,27 +197,10 @@ def _check_receipt_verifier(
 
 
 def _check_receipt_verdict(errors: list[str], receipt: Path, verdict: object) -> None:
-    if not isinstance(verdict, dict) or set(verdict) != {
-        "ok",
-        "integrity_ok",
-        "policy_verdict",
-        "verification_status",
-    }:
-        errors.append(f"{receipt}: signed receipt verdict fields are invalid")
+    if issues := _validate_receipt_verdict(verdict):
+        errors.extend(f"{receipt}: {issue}" for issue in issues)
         return
-    ok = verdict.get("ok")
-    integrity_ok = verdict.get("integrity_ok")
-    policy_verdict = verdict.get("policy_verdict")
-    status = verdict.get("verification_status")
-    if not isinstance(ok, bool) or not isinstance(integrity_ok, bool):
-        errors.append(f"{receipt}: signed receipt verdict booleans are invalid")
-    if policy_verdict not in {"pass", "fail", None}:
-        errors.append(f"{receipt}: signed receipt policy verdict is invalid")
-    if isinstance(status, bool) or not isinstance(status, int) or status < 0:
-        errors.append(f"{receipt}: signed receipt verification status is invalid")
-    if not (
-        ok is True and integrity_ok is True and policy_verdict == "pass" and status == 0
-    ):
+    if not isinstance(verdict, dict) or verdict["ok"] is not True:
         errors.append(
             f"{receipt}: signed receipt must record successful strict acceptance"
         )
@@ -268,7 +250,6 @@ def _check_signed_receipt(
         errors.append(f"{receipt}: signed receipt fields are not closed")
 
     statement = value.get("statement")
-    signature = value.get("signature")
     if not isinstance(statement, dict):
         errors.append(f"{receipt}: signed verification receipt statement is required")
         return
@@ -307,13 +288,8 @@ def _check_signed_receipt(
         errors.append(
             f"{receipt}: llama_cpp evidence requires signed receipt format v2"
         )
-    _check_receipt_anchors(
-        errors,
-        receipt,
-        statement.get("anchors"),
-        require_request=require_request,
-    )
     anchors = statement.get("anchors")
+    _check_receipt_anchors(errors, receipt, anchors, require_request=require_request)
     if require_request and (
         not isinstance(anchors, dict) or anchors.get("request_digest") != request_digest
     ):
@@ -324,7 +300,7 @@ def _check_signed_receipt(
         errors, receipt, statement.get("verifier")
     )
     _check_receipt_verdict(errors, receipt, statement.get("verdict"))
-    public_key = _receipt_public_key(errors, receipt, signature)
+    public_key = _receipt_public_key(errors, receipt, value.get("signature"))
     if public_key is None:
         return
 
@@ -333,7 +309,7 @@ def _check_signed_receipt(
             f"{receipt}: signed receipt verifier fingerprint does not match its key"
         )
     try:
-        encoded_signature = signature.get("value")
+        encoded_signature = value["signature"]["value"]
         if not isinstance(encoded_signature, str):
             raise ValueError("signature value is not text")
         signature_bytes = base64.b64decode(encoded_signature, validate=True)
@@ -392,24 +368,22 @@ def _check_artifact_summary(
     if not isinstance(slug, str) or not _safe_logical_path(logical, prefix=prefix):
         errors.append(f"{entry.get('slug', '<entry>')}: unsafe {role} path")
         return
-    local = root.parent / str(logical)
-    external = summary.get("external_asset")
     kind = summary.get("kind")
-    common_fields = {"kind", "path", "size_bytes"}
+    required_fields = {"kind", "path", "size_bytes"}
     if kind == "file":
-        required_fields = common_fields | {"sha256"}
+        required_fields.add("sha256")
     elif kind == "directory":
-        required_fields = common_fields | {"file_count", "control_hashes"}
+        required_fields.update(("file_count", "control_hashes"))
     else:
         errors.append(f"{logical}: artifact kind must be file or directory")
         return
-    if set(summary) != required_fields | ({"external_asset"} if external else set()):
+    if summary.get("external_asset"):
+        required_fields.add("external_asset")
+    if summary.keys() != required_fields:
         errors.append(f"{logical}: artifact summary fields are not closed")
     size = summary.get("size_bytes")
     if isinstance(size, bool) or not isinstance(size, int) or size < 0:
         errors.append(f"{logical}: artifact size is invalid")
-    if kind == "file" and _DIGEST.fullmatch(str(summary.get("sha256") or "")) is None:
-        errors.append(f"{logical}: artifact digest is invalid")
     if kind == "directory":
         count = summary.get("file_count")
         if isinstance(count, bool) or not isinstance(count, int) or count < 0:
@@ -418,13 +392,25 @@ def _check_artifact_summary(
         if not isinstance(controls, dict) or any(
             name not in {"manifest.json", "manifest.signature.json", "checksums.sha256"}
             or _DIGEST.fullmatch(str(digest)) is None
-            for name, digest in (controls.items() if isinstance(controls, dict) else ())
+            for name, digest in controls.items()
         ):
             errors.append(f"{logical}: artifact control hashes are invalid")
+    elif _DIGEST.fullmatch(str(summary.get("sha256") or "")) is None:
+        errors.append(f"{logical}: artifact digest is invalid")
+
+    _check_artifact_carrier(errors, summary, root)
+
+
+def _check_artifact_carrier(
+    errors: list[str], summary: dict[str, Any], root: Path
+) -> None:
+    logical = summary["path"]
+    external = summary.get("external_asset")
+    local = root.parent / str(logical)
     if not local.exists() and not isinstance(external, dict):
         errors.append(f"{logical}: missing local artifact and external_asset")
     if isinstance(external, dict):
-        if set(external) != {"sha256", "url"}:
+        if external.keys() != {"sha256", "url"}:
             errors.append(f"{logical}: external asset fields are not closed")
         if not _safe_external_url(external.get("url")):
             errors.append(
@@ -437,17 +423,19 @@ def _check_artifact_summary(
             errors.append(f"{logical}: artifact must use one publication carrier")
     if local.is_symlink():
         errors.append(f"{logical}: symlinks are not allowed")
-    elif local.exists():
-        try:
-            observed = _artifact_summary(local, source_root=root)
-        except (OSError, ValueError) as exc:
-            errors.append(str(exc))
-        else:
-            expected = {
-                key: value for key, value in summary.items() if key != "external_asset"
-            }
-            if observed != expected:
-                errors.append(f"{logical}: artifact summary does not match its bytes")
+        return
+    if not local.exists():
+        return
+    try:
+        observed = _artifact_summary(local, source_root=root)
+    except (OSError, ValueError) as exc:
+        errors.append(str(exc))
+        return
+    if "external_asset" in summary:
+        summary = summary.copy()
+        del summary["external_asset"]
+    if observed != summary:
+        errors.append(f"{logical}: artifact summary does not match its bytes")
 
 
 def _check_local_entry(errors: list[str], entry_root: Path) -> None:
@@ -490,68 +478,81 @@ def _check_local_entry(errors: list[str], entry_root: Path) -> None:
         value=receipt_value,
         manifest_path=manifest_path,
     )
+    _check_manifest_bindings(
+        errors,
+        manifest_path=manifest_path,
+        manifest=manifest,
+        receipt=receipt,
+        receipt_value=receipt_value,
+    )
+
+
+def _check_manifest_bindings(
+    errors: list[str],
+    *,
+    manifest_path: Path,
+    manifest: dict[str, Any],
+    receipt: Path,
+    receipt_value: dict[str, Any],
+) -> None:
     statement = receipt_value.get("statement")
     anchors = statement.get("anchors") if isinstance(statement, dict) else None
-    artifacts = anchors.get("artifact_digests") if isinstance(anchors, dict) else None
-    schedule = anchors.get("schedule_digest") if isinstance(anchors, dict) else None
-    runtimes = anchors.get("runtime_digests") if isinstance(anchors, dict) else None
-    policy_digest = anchors.get("policy_digest") if isinstance(anchors, dict) else None
-    signer = (
-        anchors.get("pack_signer_fingerprint") if isinstance(anchors, dict) else None
-    )
-    if (
-        isinstance(artifacts, dict)
-        and set(artifacts) == {"baseline", "subject"}
-        and all(_valid_digest(value) for value in artifacts.values())
+    if not isinstance(anchors, dict):
+        return
+    artifacts = anchors.get("artifact_digests")
+    schedule = anchors.get("schedule_digest")
+    runtimes = anchors.get("runtime_digests")
+    policy_digest = anchors.get("policy_digest")
+    signer = anchors.get("pack_signer_fingerprint")
+    if not (
+        _valid_digest_pair(artifacts)
         and _valid_digest(schedule)
-        and isinstance(runtimes, dict)
-        and set(runtimes) == {"baseline", "subject"}
-        and all(_valid_digest(value) for value in runtimes.values())
+        and _valid_digest_pair(runtimes)
         and _valid_digest(policy_digest)
         and _valid_digest(signer)
     ):
-        inputs = manifest.get("inputs")
-        expected_materials = {
-            "baseline": artifacts["baseline"],
-            "subject": artifacts["subject"],
-            "dataset": schedule,
-            "policy": policy_digest,
-            "baseline_runtime": runtimes["baseline"],
-            "subject_runtime": runtimes["subject"],
-        }
-        if not isinstance(inputs, dict):
-            errors.append(f"{manifest_path}: manifest inputs are invalid")
-        else:
-            for role, expected_digest in expected_materials.items():
-                reference = inputs.get(role)
-                observed_digest = (
-                    reference.get("material_digest")
-                    if isinstance(reference, dict)
-                    else None
-                )
-                if observed_digest != expected_digest:
-                    errors.append(
-                        f"{receipt}: signed receipt {role} anchor does not bind "
-                        "the pack manifest"
-                    )
-        if manifest.get("signing_key_fingerprint") != signer:
-            errors.append(
-                f"{receipt}: signed receipt signer anchor does not bind the pack"
+        return
+    inputs = manifest.get("inputs")
+    expected_materials = {
+        "baseline": artifacts["baseline"],
+        "subject": artifacts["subject"],
+        "dataset": schedule,
+        "policy": policy_digest,
+        "baseline_runtime": runtimes["baseline"],
+        "subject_runtime": runtimes["subject"],
+    }
+    if not isinstance(inputs, dict):
+        errors.append(f"{manifest_path}: manifest inputs are invalid")
+    else:
+        for role, expected_digest in expected_materials.items():
+            reference = inputs.get(role)
+            observed_digest = (
+                reference.get("material_digest")
+                if isinstance(reference, dict)
+                else None
             )
-        try:
-            rendered = render_evidence(pack)
-        except EvidenceReportError as exc:
-            errors.append(f"{pack}: signed pack validation failed: {exc}")
-        else:
-            # The authenticated report binds the manifest containing the signer
-            # fingerprint already matched to the independent receipt anchor.
-            if rendered.pack_manifest_digest != _sha256_bytes(
-                _canonical_json_bytes(manifest)
-            ):
+            if observed_digest != expected_digest:
                 errors.append(
-                    f"{receipt}: signed receipt manifest does not match "
-                    "the verified pack manifest"
+                    f"{receipt}: signed receipt {role} anchor does not bind "
+                    "the pack manifest"
                 )
+    if manifest.get("signing_key_fingerprint") != signer:
+        errors.append(f"{receipt}: signed receipt signer anchor does not bind the pack")
+    pack = manifest_path.parent
+    try:
+        rendered = render_evidence(pack)
+    except EvidenceReportError as exc:
+        errors.append(f"{pack}: signed pack validation failed: {exc}")
+    else:
+        # The authenticated report binds the manifest containing the signer
+        # fingerprint already matched to the independent receipt anchor.
+        if rendered.pack_manifest_digest != _sha256_bytes(
+            _canonical_json_bytes(manifest)
+        ):
+            errors.append(
+                f"{receipt}: signed receipt manifest does not match "
+                "the verified pack manifest"
+            )
 
 
 def _check_index_entry(errors: list[str], raw_entry: object, root: Path) -> None:
@@ -616,6 +617,19 @@ def _check_local_evidence_tree(
         )
 
 
+def _check_index_markers(errors: list[str], index_path: Path) -> None:
+    encoded = index_path.read_text(encoding="utf-8")
+    for category, markers in (
+        ("private", _PRIVATE_MARKERS),
+        ("obsolete", _OBSOLETE_MARKERS),
+    ):
+        for marker in markers:
+            if marker in encoded:
+                errors.append(
+                    f"public evidence index contains {category} marker {marker!r}"
+                )
+
+
 def check_public_evidence(root: Path = SOURCE_ROOT) -> list[str]:
     errors: list[str] = []
     root = root.resolve()
@@ -635,13 +649,7 @@ def check_public_evidence(root: Path = SOURCE_ROOT) -> list[str]:
         return errors
     if index.get("format_version") != INDEX_FORMAT_VERSION:
         errors.append("public evidence index format is invalid")
-    encoded = index_path.read_text(encoding="utf-8")
-    for marker in _PRIVATE_MARKERS:
-        if marker in encoded:
-            errors.append(f"public evidence index contains private marker {marker!r}")
-    for marker in _OBSOLETE_MARKERS:
-        if marker in encoded:
-            errors.append(f"public evidence index contains obsolete marker {marker!r}")
+    _check_index_markers(errors, index_path)
     entries = index.get("entries")
     assert isinstance(entries, list)
     for raw_entry in entries:

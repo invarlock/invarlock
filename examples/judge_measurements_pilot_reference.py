@@ -14,14 +14,10 @@ from invarlock.evidence_pack_json import parse_json_bytes, read_regular_file_byt
 from invarlock.judge_measurements.acceptance import (
     replay_signed_judge_verification_receipt,
 )
-from invarlock.judge_measurements.evidence import replay_judge_evidence
+from invarlock.judge_measurements.evidence import object_sha256, read_object
 
 WORKFLOWS = ("grounded_qa", "extraction")
-LEGACY_EXPECTATION = {
-    "accepted": False,
-    "decision": "insufficient_evidence",
-    "analysis_reasons": ["maximum_interval_width_exceeded"],
-}
+FORMAT = "invarlock/judge-pilot-reference-v2"
 
 
 def sha(raw: bytes) -> str:
@@ -69,10 +65,7 @@ def read_archive(
             names.add(entry.filename)
         files = {entry.filename: archive.read(entry) for entry in entries}
     manifest = parse_json_bytes(files["reference.json"], label="pilot reference")
-    if manifest["format"] not in {
-        "invarlock/judge-pilot-reference-v1",
-        "invarlock/judge-pilot-reference-v2",
-    }:
+    if not isinstance(manifest, dict) or manifest.get("format") != FORMAT:
         raise ValueError("unsupported pilot reference")
     if set(manifest["files"]) != set(files) - {"reference.json"}:
         raise ValueError("pilot reference file inventory differs")
@@ -84,10 +77,6 @@ def read_archive(
 
 def validation_contract(manifest: dict) -> tuple[str, dict[str, dict]]:
     """Return the active evidence root and independently pinned expectations."""
-    if manifest["format"] == "invarlock/judge-pilot-reference-v1":
-        return "corrected", {
-            workflow: dict(LEGACY_EXPECTATION) for workflow in WORKFLOWS
-        }
     pilot = manifest.get("pilot")
     if not isinstance(pilot, dict) or set(pilot) != {"path", "workflows"}:
         raise ValueError("pilot reference metadata differs")
@@ -151,19 +140,28 @@ def validate_reference(
                 expected_verifier_identity=verifier["identity"],
                 expected_verifier_fingerprint=verifier["signing_key_fingerprint"],
             )
-            analysis = replay_judge_evidence(current / "evidence").analysis_result
             if not result.verified or not result.authenticated or not result.replayed:
                 raise ValueError(
                     f"{workflow}: signed receipt or evidence replay failed"
+                )
+            # Receipt verification already recomputed the complete analysis.
+            # Bind the copy we report to that replay without running it again.
+            analysis = read_object(current / "evidence" / "analysis_result.json")
+            if (
+                result.bindings is None
+                or object_sha256(analysis) != result.bindings.analysis_result_sha256
+            ):
+                raise ValueError(
+                    f"{workflow}: analysis differs from the verified binding"
                 )
             expectation = expectations[workflow]
             if (
                 result.accepted != expectation["accepted"]
                 or result.decision != expectation["decision"]
-                or analysis.decision != expectation["decision"]
+                or analysis["decision"] != expectation["decision"]
             ):
                 raise ValueError(f"{workflow}: unexpected recipient outcome")
-            if analysis.reasons != tuple(expectation["analysis_reasons"]):
+            if analysis["reasons"] != expectation["analysis_reasons"]:
                 raise ValueError(f"{workflow}: unexpected analysis reason")
             results[workflow] = {
                 "authenticated": result.authenticated,
@@ -171,7 +169,7 @@ def validate_reference(
                 "verified": result.verified,
                 "accepted": result.accepted,
                 "decision": result.decision,
-                "analysis": analysis.to_dict(),
+                "analysis": analysis,
             }
     return {
         "format": "invarlock/judge-reference-replay-v2",
@@ -179,11 +177,7 @@ def validate_reference(
         "reference_manifest_sha256": sha(files["reference.json"]),
         "workflows": results,
         "active_result_root": active_root,
-        "historical_replay": (
-            "retained separately; not promoted to current evidence"
-            if manifest["format"] == "invarlock/judge-pilot-reference-v1"
-            else "not included in this reference"
-        ),
+        "historical_replay": "not performed",
         "reference_review": {
             "archived_status": manifest["human_review"],
             "label_source": manifest.get("reviewer_type", "not_recorded"),
@@ -212,12 +206,15 @@ def main() -> None:
         help="Caller-selected total expanded byte limit (default: %(default)s)",
     )
     args = parser.parse_args()
-    result = validate_reference(
-        args.bundle,
-        args.expected_sha256,
-        max_archive_bytes=args.max_archive_bytes,
-        max_expanded_bytes=args.max_expanded_bytes,
-    )
+    try:
+        result = validate_reference(
+            args.bundle,
+            args.expected_sha256,
+            max_archive_bytes=args.max_archive_bytes,
+            max_expanded_bytes=args.max_expanded_bytes,
+        )
+    except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as exc:
+        parser.exit(2, f"Pilot reference validation failed: {exc}\n")
     print(json.dumps(result, indent=2))
 
 

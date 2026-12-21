@@ -12,43 +12,18 @@ from invarlock import evidence_receipt as receipt_module
 from invarlock.evidence_pack_support import EvidencePackResult, EvidencePackStatus
 from invarlock.evidence_receipt import (
     EvidenceReceiptError,
-    verify_signed_verification_receipt,
     write_signed_verification_receipt,
 )
 from invarlock.filesystem import atomic_file
-from tests.evidence_packs.test_evidence_receipt import (
+from tests.evidence_packs._support_receipts import (
     _digest,
     _input_anchor_kwargs,
     _inputs,
     _key,
     _result,
+    _verify,
     _write,
 )
-
-
-def _verify(
-    receipt: Path,
-    pack: Path,
-    policy: Path,
-    runtimes: dict[str, str],
-    pack_signer: str,
-    verifier: str,
-    **overrides: object,
-):
-    kwargs: dict[str, object] = {
-        "policy_path": policy,
-        **_input_anchor_kwargs(),
-        "expected_runtime_digests": runtimes,
-        "expected_pack_signer_fingerprint": pack_signer,
-        "expected_verifier_identity": "invarlock-verifier/release",
-        "expected_verifier_fingerprint": verifier,
-    }
-    kwargs.update(overrides)
-    return verify_signed_verification_receipt(
-        receipt,
-        pack,
-        **kwargs,  # type: ignore[arg-type]
-    )
 
 
 def _mutate_receipt(receipt: Path, mutate: object) -> None:
@@ -160,6 +135,14 @@ def test_receipt_writer_maps_destination_open_failure_without_cleanup_race(
             "policy verdict",
         ),
         (
+            lambda value: value["statement"]["verdict"].update(policy_verdict=None),
+            "successful verdict is inconsistent",
+        ),
+        (
+            lambda value: value["statement"]["verdict"].update(policy_verdict=[]),
+            "policy verdict",
+        ),
+        (
             lambda value: value["statement"]["verdict"].update(
                 verification_status=True
             ),
@@ -224,10 +207,9 @@ def test_receipt_verifier_rejects_invalid_external_verifier_roots(
 
 def test_receipt_binds_current_pack_and_policy_bytes(tmp_path: Path) -> None:
     receipt, pack, policy, runtimes, pack_signer, verifier = _write(tmp_path)
-    (pack / "manifest.json").write_text(
-        '{"format":"invarlock/evidence-pack-v1","tampered":true}\n',
-        encoding="utf-8",
-    )
+    manifest = json.loads((pack / "manifest.json").read_bytes())
+    manifest["tampered"] = True
+    (pack / "manifest.json").write_text(json.dumps(manifest))
     policy.write_text('{"policy":"changed"}\n', encoding="utf-8")
 
     result = _verify(receipt, pack, policy, runtimes, pack_signer, verifier)
@@ -251,18 +233,14 @@ def test_receipt_inside_pack_and_unsigned_diagnostic_are_never_trusted(
 
     unsigned = tmp_path / "diagnostic.json"
     unsigned.write_text('{"ok":true}\n', encoding="utf-8")
-    diagnostic = _verify(
-        unsigned,
-        pack,
-        policy,
-        runtimes,
-        pack_signer,
-        verifier,
-        require_signed=False,
-    )
+    inputs = (unsigned, pack, policy, runtimes, pack_signer, verifier)
+    diagnostic = _verify(*inputs)
     assert diagnostic.ok is False
     assert diagnostic.signed is False
-    assert diagnostic.errors == ()
+    assert diagnostic.statement is None
+    assert diagnostic.errors == ("signed verification receipt is required",)
+    with pytest.raises(TypeError, match="require_signed"):
+        _verify(*inputs, require_signed=False)
 
 
 def test_receipt_loader_rejects_missing_nonobject_and_duplicate_json(
@@ -288,7 +266,7 @@ def test_receipt_loader_rejects_missing_nonobject_and_duplicate_json(
         assert message in " ".join(result.errors)
 
 
-def test_receipt_writer_rejects_invalid_key_identity_anchors_and_verdict(
+def test_receipt_writer_rejects_invalid_key_identity_and_anchors(
     tmp_path: Path,
 ) -> None:
     pack, policy, runtimes, pack_signer = _inputs(tmp_path)
@@ -332,12 +310,29 @@ def test_receipt_writer_rejects_invalid_key_identity_anchors_and_verdict(
                 **kwargs,  # type: ignore[arg-type]
             )
 
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    (
+        ({"policy_verdict": "unknown"}, "policy verdict"),
+        ({"policy_verdict": []}, "policy verdict"),
+        ({"policy_verdict": None}, "successful verdict is inconsistent"),
+        ({"ok": "false"}, "verdict booleans"),
+        ({"integrity_ok": "false"}, "verdict booleans"),
+    ),
+)
+def test_receipt_writer_rejects_invalid_verdict(
+    tmp_path: Path, changes: dict[str, object], message: str
+) -> None:
+    pack, policy, runtimes, pack_signer = _inputs(tmp_path)
+    key, _verifier = _key(tmp_path, "verifier")
+    base = _result(pack, policy, runtimes, pack_signer)
     invalid_verdict = EvidencePackResult(
-        payload={**base.payload, "policy_verdict": "unknown"},
+        payload={**base.payload, **changes},
         status=EvidencePackStatus.OK,
         manifest_digest=base.manifest_digest,
     )
-    with pytest.raises(EvidenceReceiptError, match="policy verdict"):
+    with pytest.raises(EvidenceReceiptError, match=message):
         write_signed_verification_receipt(
             pack,
             invalid_verdict,
@@ -543,8 +538,10 @@ def test_v1_receipt_rejects_unexpected_independent_request_anchor(
     )
 
     assert result.ok is False
-    assert "request anchors require signed receipt format v2" in result.errors
-    assert "request anchor does not match the supplied pack request" in result.errors
+    assert result.errors == (
+        "request anchors require signed receipt format v2",
+        "request anchor does not match the supplied pack request",
+    )
 
 
 @pytest.mark.parametrize(
@@ -586,4 +583,61 @@ def test_receipt_verifier_rejects_malformed_pack_request_binding(
     result = _verify(receipt, pack, policy, runtimes, pack_signer, verifier)
 
     assert result.ok is False
+    assert message in " ".join(result.errors)
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_signed_receipt_rejects_retired_native_report(
+    tmp_path: Path, version: int
+) -> None:
+    result = _verify(*_write(tmp_path, report_version=version))
+    assert not result.ok
+    assert "comparison-report-v3" in " ".join(result.errors)
+
+
+def test_receipt_checks_the_bound_report_before_trusting_its_format(
+    tmp_path: Path,
+) -> None:
+    args = _write(tmp_path, report_version=2)
+    report = args[1] / "reports/evaluation.report.json"
+    report.write_text('{"format":"invarlock/comparison-report-v3"}')
+    result = _verify(*args)
+    assert not result.ok
+    assert "digest does not match manifest" in " ".join(result.errors)
+
+
+@pytest.mark.parametrize(
+    "broken,message",
+    [
+        ("pack", "manifest format"),
+        ("evidence", "evidence references"),
+        ("report_path", "evaluation report reference path"),
+        ("list", "must be a JSON object"),
+        ("symlink", "directory is unavailable or unsafe"),
+    ],
+)
+def test_receipts_require_the_native_report_reference(
+    tmp_path: Path, broken: str, message: str
+) -> None:
+    args = _write(tmp_path)
+    pack = args[1]
+    manifest_path = pack / "manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    entry = manifest["evidence"]["evaluation_report"]
+    if broken == "pack":
+        manifest["format"] = "invarlock/evidence-pack-v2"
+    elif broken == "evidence":
+        del manifest["evidence"]
+    elif broken == "report_path":
+        entry["path"] = "other.json"
+    elif broken == "list":
+        (pack / entry["path"]).write_bytes(b"[]")
+        entry["digest"] = "sha256:" + hashlib.sha256(b"[]").hexdigest()
+    else:
+        outside = tmp_path / "reports"
+        (pack / "reports").rename(outside)
+        (pack / "reports").symlink_to(outside, target_is_directory=True)
+    manifest_path.write_text(json.dumps(manifest))
+    result = _verify(*args)
+    assert not result.ok
     assert message in " ".join(result.errors)

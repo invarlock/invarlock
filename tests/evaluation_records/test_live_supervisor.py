@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import sys
 from pathlib import Path
 
 import pytest
+
+from tests._support_scripts import load_script
 
 
 @pytest.fixture
@@ -16,12 +17,7 @@ def supervisor(monkeypatch):
         Path(__file__).resolve().parents[2] / "examples/integrations/evaluator-live"
     )
     monkeypatch.syspath_prepend(str(directory))
-    spec = importlib.util.spec_from_file_location(
-        "live_supervisor_test", directory / "supervise.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("live_supervisor_test", directory / "supervise.py")
 
 
 def test_supervisor_retains_success_and_failure(supervisor, tmp_path):

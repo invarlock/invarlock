@@ -2,29 +2,34 @@ from __future__ import annotations
 
 import argparse
 import errno
-import importlib.util
+import os
 import sys
 from pathlib import Path
 
 import pytest
 
+from tests._support_scripts import load_script
+
 EXAMPLE = Path(__file__).resolve().parents[2] / "examples/evaluator-qualification"
 
 
-@pytest.fixture(params=["inspect", "batch"])
+@pytest.fixture(
+    params=[
+        ("inspect", None, "0.3.254"),
+        ("batch", "evidently", "0.7.21"),
+        ("scalar", "lm-evaluation-harness", "0.4.12"),
+    ],
+    ids=lambda case: case[0],
+)
 def qualification(request, monkeypatch, tmp_path):
     monkeypatch.syspath_prepend(str(EXAMPLE))
     import runner_support
 
-    kind = request.param
-    spec = importlib.util.spec_from_file_location(
+    kind, provider, version = request.param
+    module = load_script(
         f"qualification_publication_{kind}",
         EXAMPLE / "maintained" / f"qualify_{kind}.py",
     )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    version = "0.3.254" if kind == "inspect" else "0.7.21"
     monkeypatch.setattr(runner_support.importlib.metadata, "version", lambda _: version)
     output = tmp_path / "qualified"
     arguments = {
@@ -32,13 +37,14 @@ def qualification(request, monkeypatch, tmp_path):
         "schedule": EXAMPLE / "schedule.json",
         "output": output,
     }
-    if kind == "batch":
-        arguments["provider"] = "evidently"
+    if provider is not None:
+        arguments["provider"] = provider
 
-    def install_capture(*, race=False, check_python=False):
+    def install_capture(*, race=False):
         def run(command, **kwargs):
-            if check_python:
-                assert kwargs["env"]["UV_PYTHON"] == sys.executable
+            assert kwargs["env"]["PYTHONPATH"] == str(EXAMPLE)
+            assert kwargs["env"]["UV_PYTHON"] == sys.executable
+            assert kwargs["env"]["UV_ISOLATED"] == "1"
             args = argparse.Namespace(
                 **{
                     name.replace("-", "_"): Path(
@@ -80,7 +86,9 @@ def test_current_qualification_does_not_replace_racing_empty_directory(qualifica
     assert list(output.parent.iterdir()) == [output]
 
 
-def test_current_qualification_pins_the_invoking_python(qualification):
+def test_current_qualification_pins_the_invoking_python(qualification, monkeypatch):
+    monkeypatch.setenv("UV_ISOLATED", "0")
     module, arguments, install_capture = qualification
-    install_capture(check_python=True)
+    install_capture()
     assert module.execute(**arguments)["scores"] == [1.0, 0.0]
+    assert os.environ["UV_ISOLATED"] == "0"

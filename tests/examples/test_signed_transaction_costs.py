@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-import importlib.util
 import json
 from pathlib import Path
 from types import ModuleType
 
 import pytest
+
+from tests._support_scripts import load_script
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "examples/evaluator-qualification/measure_signed_transactions.py"
@@ -14,11 +15,7 @@ README = (TRANSACTIONS / "README.md").read_text(encoding="utf-8")
 
 
 def _module() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("signed_transaction_costs", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("signed_transaction_costs", SCRIPT)
 
 
 def test_measurements_replay_current_model_signed_transactions(

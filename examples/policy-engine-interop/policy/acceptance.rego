@@ -16,6 +16,7 @@ authenticated if {
 
 valid_statement if {
 	input.statement._type == "https://in-toto.io/Statement/v1"
+	input.statement.predicateType == "https://invarlock.dev/attestations/acceptance/v2"
 	input.statement.predicateType == input.recipient.expected_predicate_type
 	input.statement.predicate.format == "invarlock/acceptance-predicate-v2"
 }
@@ -30,8 +31,13 @@ valid_subject if {
 }
 
 supported_contract if {
-	some version in input.recipient.allowed_contract_versions
-	version == input.statement.predicate.contracts.invarlock_release
+	contracts := input.statement.predicate.contracts
+	contracts.invarlock_release == "0.15.0"
+	contracts.invarlock_release in input.recipient.allowed_contract_versions
+	contracts.evidence_pack == "invarlock/evidence-pack-v1"
+	contracts.comparison_report == "invarlock/comparison-report-v3"
+	contracts.receipt in {"invarlock/evidence-verification-receipt-v1", "invarlock/evidence-verification-receipt-v2"}
+	contracts.receipt == input.statement.predicate.receipt.content.statement.format
 }
 
 trusted_signer if {

@@ -23,6 +23,16 @@ trap 'exit 143' TERM
 unset PYTHONPATH
 export PYTHONNOUSERSITE=1 PYTHONSAFEPATH=1
 shopt -s nullglob
+grid=("${PARITY_PYTHON}" "${ROOT_DIR}/scripts/ci/parity.py")
+if [[ -n "${INVARLOCK_PARITY_PART:-}" ]]; then
+  if [[ "${PARITY_RETAINED}" != 0 ]]; then
+    echo "Full campaign replay requires the entire parity matrix" >&2
+    exit 2
+  fi
+  grid+=(--part "$INVARLOCK_PARITY_PART")
+fi
+"${grid[@]}" --test "${ROOT_DIR}/tests/integration/test_evaluator_parity.py" > "${PARITY_TEMP}/selectors.txt"
+
 parity_wheels=("${ROOT_DIR}"/dist/invarlock-*.whl)
 if [[ ${#parity_wheels[@]} -ne 1 ]]; then
   echo "Expected exactly one built core wheel" >&2
@@ -36,10 +46,10 @@ PARITY_RECIPIENT="${PARITY_TEMP}/recipient/bin/python"
 "${PARITY_RECIPIENT}" -m pip check
 cd "${PARITY_TEMP}"
 INVARLOCK_EVALUATOR_PARITY_PYTHON="${PARITY_RECIPIENT}" \
-  "${PARITY_PYTHON}" -m pytest -q \
-  "${ROOT_DIR}/tests/integration/test_evaluator_parity.py" \
-  -k test_installed_sdk_free_recipient_signed_journey -n "${PARITY_WORKERS:-4}" \
-  --override-ini=addopts= --basetemp "${PARITY_TEMP}/journeys"
+  "${PARITY_PYTHON}" -m pytest -q @selectors.txt \
+  -n "${PARITY_WORKERS:-4}" --dist=worksteal --durations=10 \
+  --junitxml=parity.xml --override-ini=addopts= --basetemp "${PARITY_TEMP}/journeys"
+"${grid[@]}" --check parity.xml
 
 if [[ "${PARITY_RETAINED}" = "0" ]]; then
   echo "Installed evaluator parity passed; retained campaign replay is reserved for full release validation."

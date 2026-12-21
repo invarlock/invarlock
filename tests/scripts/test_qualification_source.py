@@ -12,57 +12,38 @@ from types import SimpleNamespace
 import pytest
 
 from scripts import qualification_source
+from tests.scripts._support_qualification import create_source_repository
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "qualification_source.py"
 
 
-def _repository(tmp_path: Path) -> tuple[Path, str]:
-    repository = tmp_path / "repository"
-    repository.mkdir()
-    subprocess.run(["git", "init", "-q", str(repository)], check=True)
-    subprocess.run(
-        ["git", "-C", str(repository), "config", "user.email", "test@example.invalid"],
-        check=True,
-    )
-    subprocess.run(
-        ["git", "-C", str(repository), "config", "user.name", "Test"],
-        check=True,
-    )
-    repository.joinpath("source.txt").write_text("authenticated\n", encoding="utf-8")
-    subprocess.run(["git", "-C", str(repository), "add", "source.txt"], check=True)
-    subprocess.run(
-        ["git", "-C", str(repository), "commit", "-q", "-m", "fixture"],
-        check=True,
-    )
-    commit = subprocess.run(
-        ["git", "-C", str(repository), "rev-parse", "HEAD"],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
-    return repository, commit
-
-
-def test_create_emits_an_exact_no_clobber_git_archive(tmp_path: Path) -> None:
-    repository, commit = _repository(tmp_path)
-    output = tmp_path / "source.tar"
-
-    completed = subprocess.run(
+def _run_source(
+    operation: str, repository: Path, commit: str, *options: str, check: bool = False
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
         [
             sys.executable,
             str(SCRIPT),
-            "create",
+            operation,
             "--repository",
             str(repository),
             "--commit",
             commit,
-            "--output",
-            str(output),
+            *options,
         ],
-        check=True,
+        check=check,
         capture_output=True,
         text=True,
+    )
+
+
+def test_create_emits_an_exact_no_clobber_git_archive(tmp_path: Path) -> None:
+    repository, commit = create_source_repository(tmp_path)
+    output = tmp_path / "source.tar"
+
+    completed = _run_source(
+        "create", repository, commit, "--output", str(output), check=True
     )
 
     result = json.loads(completed.stdout)
@@ -71,31 +52,19 @@ def test_create_emits_an_exact_no_clobber_git_archive(tmp_path: Path) -> None:
     assert result["source_bundle"] == str(output)
     assert result["source_bundle_sha256"].startswith("sha256:")
     with tarfile.open(output, mode="r:") as archive:
+        assert archive.getnames() == ["source.txt"]
         assert archive.pax_headers["comment"] == commit
-        assert archive.extractfile("source.txt").read() == b"authenticated\n"
+        source_file = archive.extractfile("source.txt")
+        assert source_file is not None
+        assert source_file.read() == b"authenticated\n"
 
-    repeated = subprocess.run(
-        [
-            sys.executable,
-            str(SCRIPT),
-            "create",
-            "--repository",
-            str(repository),
-            "--commit",
-            commit,
-            "--output",
-            str(output),
-        ],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+    repeated = _run_source("create", repository, commit, "--output", str(output))
     assert repeated.returncode != 0
     assert output.read_bytes()
 
 
 def test_create_ignores_git_replacement_objects(tmp_path: Path) -> None:
-    repository, clean = _repository(tmp_path)
+    repository, clean = create_source_repository(tmp_path)
     source = repository / "source.txt"
     source.write_text("malicious\n", encoding="utf-8")
     subprocess.run(
@@ -112,66 +81,25 @@ def test_create_ignores_git_replacement_objects(tmp_path: Path) -> None:
     )
     output = tmp_path / "clean-source.tar"
 
-    completed = subprocess.run(
-        [
-            sys.executable,
-            str(SCRIPT),
-            "create",
-            "--repository",
-            str(repository),
-            "--commit",
-            clean,
-            "--output",
-            str(output),
-        ],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+    completed = _run_source("create", repository, clean, "--output", str(output))
 
     assert completed.returncode == 0, completed.stderr
     with tarfile.open(output, mode="r:") as archive:
-        assert archive.extractfile("source.txt").read() == b"authenticated\n"
+        source_file = archive.extractfile("source.txt")
+        assert source_file is not None
+        assert source_file.read() == b"authenticated\n"
 
 
 def test_verify_authenticates_the_exact_git_archive(tmp_path: Path) -> None:
-    repository, commit = _repository(tmp_path)
+    repository, commit = create_source_repository(tmp_path)
     output = tmp_path / "source.tar"
-    created = subprocess.run(
-        [
-            sys.executable,
-            str(SCRIPT),
-            "create",
-            "--repository",
-            str(repository),
-            "--commit",
-            commit,
-            "--output",
-            str(output),
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
+    created = _run_source(
+        "create", repository, commit, "--output", str(output), check=True
     )
     digest = json.loads(created.stdout)["source_bundle_sha256"]
 
-    verified = subprocess.run(
-        [
-            sys.executable,
-            str(SCRIPT),
-            "verify",
-            "--repository",
-            str(repository),
-            "--commit",
-            commit,
-            "--bundle",
-            str(output),
-            "--bundle-sha256",
-            digest,
-        ],
-        check=False,
-        capture_output=True,
-        text=True,
+    verified = _run_source(
+        "verify", repository, commit, "--bundle", str(output), "--bundle-sha256", digest
     )
 
     assert verified.returncode == 0, verified.stderr
@@ -191,23 +119,8 @@ def test_verify_authenticates_the_exact_git_archive(tmp_path: Path) -> None:
 def test_verify_rejects_unbound_source_identity(
     commit: str, digest: str, message: str
 ) -> None:
-    completed = subprocess.run(
-        [
-            sys.executable,
-            str(SCRIPT),
-            "verify",
-            "--repository",
-            str(ROOT),
-            "--commit",
-            commit,
-            "--bundle",
-            str(SCRIPT),
-            "--bundle-sha256",
-            digest,
-        ],
-        check=False,
-        capture_output=True,
-        text=True,
+    completed = _run_source(
+        "verify", ROOT, commit, "--bundle", str(SCRIPT), "--bundle-sha256", digest
     )
 
     assert completed.returncode != 0
@@ -356,6 +269,14 @@ def test_authenticate_and_create_reject_identity_and_archive_failures(
         "run",
         lambda *_args, **_kwargs: SimpleNamespace(returncode=1),
     )
+    bundle.write_bytes(_tar_payload(comment=commit, member=tarfile.TarInfo("file")))
+    with pytest.raises(SystemExit, match="could not be archived for authentication"):
+        qualification_source.authenticate_bundle(
+            repository=repository,
+            commit=commit,
+            bundle=bundle,
+            bundle_sha256=qualification_source._sha256(bundle),
+        )
     with pytest.raises(SystemExit, match="archive creation failed"):
         qualification_source._create(repository, commit, tmp_path / "created.tar")
 

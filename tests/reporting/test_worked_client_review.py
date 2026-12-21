@@ -6,7 +6,9 @@ import os
 import re
 import runpy
 import subprocess
+from html import unescape
 from pathlib import Path
+from typing import Any, NamedTuple
 from zipfile import ZipFile
 
 import pytest
@@ -15,12 +17,136 @@ ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / "examples/client-review"
 
 
-def test_worked_examples_keep_original_evidence_and_populate_the_review(tmp_path):
+class _Pages(NamedTuple):
+    brief: str
+    review: str
+    technical: str
+
+
+def _read_pages(directory: Path, suffix: str) -> _Pages:
+    return _Pages(
+        (directory / f"brief.{suffix}").read_text(),
+        (directory / f"review.{suffix}").read_text(),
+        (directory / f"technical-report.{suffix}").read_text(),
+    )
+
+
+def _assert_original_files(
+    source: Path, destination: Path, inventory: dict[str, str]
+) -> None:
+    originals = [p for p in (source / "evidence").rglob("*") if p.is_file()]
+    assert originals
+    for original in originals:
+        relative = original.relative_to(source)
+        data = original.read_bytes()
+        assert (destination / relative).read_bytes() == data
+        assert inventory[str(relative)] == hashlib.sha256(data).hexdigest()
+
+    with ZipFile(destination.parent / f"{destination.name}.zip") as archive:
+        for member, expected in inventory.items():
+            assert hashlib.sha256(archive.read(member)).hexdigest() == expected
+        for page in ("review", "brief", "technical-report"):
+            for suffix in ("html", "md"):
+                member = f"{page}.{suffix}"
+                assert archive.read(member) == (destination / member).read_bytes(), (
+                    member
+                )
+
+
+def _assert_decision_text(
+    pages: _Pages, scenario: dict[str, Any], *, adverse: bool
+) -> None:
+    brief, review, technical = pages
+    for page in (brief, review):
+        assert scenario["label"] in page
+        assert scenario["byline"] in page
+        assert scenario["next_action"] in page
+        text = unescape(page)
+        for _, value in scenario["summary"]:
+            assert value in text
+    assert scenario["decision"] in review
+    assert "Decision owner and recommendation: Not supplied" not in review
+    assert "Organizational approval: Not recorded by this report" not in review
+    assert "evidence/reports/evaluation.report.json#/metrics/0" in review
+    for report in pages:
+        text = unescape(report)
+        assert scenario["intended_use"] in text
+        assert scenario["decision_state"] + ". Authored statement" in report
+        assert scenario["excluded_uses"] in text
+        assert scenario["decision_conditions"] in text
+        if adverse:
+            assert "Outside limit" in report and "4.806 pp" in report
+        else:
+            assert "Inside limit" in report and "0.5562 pp" in report
+    assert "13 matches gained and 9 lost" not in technical
+    if adverse:
+        assert "400 unchanged" not in technical
+        assert "400 paired likelihoods" in technical
+
+
+def _assert_html_layout(pages: _Pages, *, adverse: bool) -> None:
+    html_brief, full, appendix = pages
+    assert "<summary>Test record and decision checks</summary>" in full
+    assert ('<details class="support print-open" open>' in full) == adverse
+    assert "<summary>Baseline and candidate identities</summary>" in appendix
+    assert appendix.count('id="decision-checks"') == 1
+    assert appendix.index('href="#decision-checks"') < appendix.index(
+        'id="decision-checks"'
+    )
+    for page in (full, html_brief):
+        assert page.count('class="action"') == 1
+        assert (
+            page.index("<h1>")
+            < page.index('class="action"')
+            < page.index('class="recipient"')
+            < page.index('aria-label="Recorded policy result"')
+            < page.index("Owner scope")
+        )
+    assert "<summary>Compare recorded fields and changes</summary>" in appendix
+    if adverse:
+        for page in (full, appendix):
+            assert page.index('<th scope="row">Maximum NLL ratio') < page.index(
+                "<summary>Passed checks (3)</summary>"
+            )
+    else:
+        assert "<summary>Passed checks (4)</summary>" in appendix
+        assert "<summary>Passed checks" not in full
+
+
+def _assert_hosted_changes(pages: _Pages, brief_md: str) -> None:
+    html_brief, full, appendix = pages
+    for result in (html_brief, full, appendix, brief_md):
+        assert "reverses the observed change from +4 to -14" in result
+        assert "11 of 13 gains" in result and "Latency" in result
+    assert 'href="technical-report.html#case-review"' in html_brief
+    assert 'id="case-review"' in appendix
+    assert "<summary>9 matches lost</summary>" in html_brief
+    assert "<summary>13 matches gained</summary>" in html_brief
+    assert "lambada-openai-0671" in html_brief and "lambada-openai-0379" in html_brief
+    assert "ultrasound" not in html_brief
+
+
+def _assert_evidence_links(destination: Path, scenario: dict[str, Any]) -> None:
+    links = re.findall(
+        r"((?:evidence/|verification\.)[\w/.-]+\.json)#(/[^\s.]+)",
+        json.dumps(scenario),
+    )
+    assert links
+    for path, pointer in links:
+        node = json.loads((destination / path).read_text())
+        for key in pointer.rstrip('"').split("/")[1:]:
+            node = node[int(key)] if isinstance(node, list) else node[key]
+
+
+def test_worked_examples_keep_original_evidence_and_populate_the_review(
+    tmp_path: Path,
+) -> None:
     build = runpy.run_path(str(EXAMPLE / "build.py"))["build"]
     output = tmp_path / "worked"
     inventories = build(output)
     scenarios = json.loads((EXAMPLE / "scenarios.json").read_text())
     index = (output / "index.html").read_text()
+    assert {"hosted-pass", "likelihood-adverse"} <= scenarios.keys()
     for name, scenario in scenarios.items():
         destination = output / name
         assert scenario["byline"] == "Release manager"
@@ -31,86 +157,18 @@ def test_worked_examples_keep_original_evidence_and_populate_the_review(tmp_path
             context = json.loads((destination / filename).read_text())
             assert context["byline"] == scenario["byline"]
             assert context["label"] == scenario["label"]
-        source = ROOT / scenario["reference"]
-        original_files = [p for p in (source / "evidence").rglob("*") if p.is_file()]
-        for original in original_files:
-            relative = original.relative_to(source)
-            assert (destination / relative).read_bytes() == original.read_bytes()
-            assert (
-                inventories[name][str(relative)]
-                == hashlib.sha256(original.read_bytes()).hexdigest()
-            )
-        with ZipFile(output / f"{name}.zip") as archive:
-            for relative, expected in inventories[name].items():
-                assert hashlib.sha256(archive.read(relative)).hexdigest() == expected
-            assert (
-                archive.read("review.html")
-                == (destination / "review.html").read_bytes()
-            )
-        for suffix in ("html", "md"):
-            review = (destination / f"review.{suffix}").read_text()
-            assert scenario["label"] in review
-            assert scenario["byline"] in review
-            assert scenario["decision"] in review
-            assert "Decision owner and recommendation: Not supplied" not in review
-            assert "Organizational approval: Not recorded by this report" not in review
-            assert scenario["next_action"] in review
-            assert "evidence/reports/evaluation.report.json#/metrics/0" in review
-            from html import unescape
+        _assert_original_files(
+            ROOT / scenario["reference"], destination, inventories[name]
+        )
+        _assert_evidence_links(destination, scenario)
 
-            brief = (destination / f"brief.{suffix}").read_text()
-            assert scenario["byline"] in brief
-            assert scenario["label"] in brief
-            assert scenario["next_action"] in brief
-            for _, value in scenario["summary"]:
-                assert value in unescape(review)
-                assert value in unescape(brief)
-            technical = (destination / f"technical-report.{suffix}").read_text()
-            for report in (brief, review, technical):
-                assert "Legacy unstructured commentary" not in report
-                assert scenario["decision_state"] + ". Authored statement" in report
-                assert scenario["excluded_uses"] in unescape(report)
-                assert scenario["decision_conditions"] in unescape(report)
-                if name == "likelihood-adverse":
-                    assert "Outside limit" in report and "4.806 pp" in report
-                else:
-                    assert "Inside limit" in report and "0.5562 pp" in report
-            assert "13 matches gained and 9 lost" not in technical
-            if name == "likelihood-adverse":
-                assert "400 unchanged" not in technical
-                assert "400 paired likelihoods" in technical
-        full = (destination / "review.html").read_text()
-        assert "<summary>Test record and decision checks</summary>" in full
-        assert ('<details class="support print-open" open>' in full) == (
-            name == "likelihood-adverse"
-        )
-        appendix = (destination / "technical-report.html").read_text()
-        assert "<summary>Baseline and candidate identities</summary>" in appendix
-        assert appendix.count('id="decision-checks"') == 1
-        assert appendix.index('href="#decision-checks"') < appendix.index(
-            'id="decision-checks"'
-        )
-        html_brief = (destination / "brief.html").read_text()
-        for page in (full, html_brief):
-            assert page.count('class="action"') == 1
-            assert (
-                page.index("<h1>")
-                < page.index('class="action"')
-                < page.index('class="recipient"')
-                < page.index('aria-label="Recorded policy result"')
-                < page.index("Owner scope")
-            )
-        assert "<summary>Compare recorded fields and changes</summary>" in appendix
-        for page in (full, appendix):
-            if name == "likelihood-adverse":
-                assert page.index('<th scope="row">Maximum NLL ratio') < page.index(
-                    "<summary>Passed checks (3)</summary>"
-                )
-            elif page == appendix:
-                assert "<summary>Passed checks (4)</summary>" in page
-            else:
-                assert "<summary>Passed checks" not in page
-        brief_md = (destination / "brief.md").read_text()
+        html = _read_pages(destination, "html")
+        markdown = _read_pages(destination, "md")
+        adverse = name == "likelihood-adverse"
+        for pages in (html, markdown):
+            _assert_decision_text(pages, scenario, adverse=adverse)
+        _assert_html_layout(html, adverse=adverse)
+        brief_md = markdown.brief
         assert (
             brief_md.index(scenario["decision"])
             < brief_md.index(scenario["next_action"])
@@ -121,23 +179,9 @@ def test_worked_examples_keep_original_evidence_and_populate_the_review(tmp_path
         assert brief_md.count(scenario["next_action"]) == 1
         assert brief_md.count(scenario["decision"]) == 1
         if name == "hosted-pass":
-            assert "<summary>9 matches lost</summary>" in html_brief
-            assert "<summary>13 matches gained</summary>" in html_brief
-            assert (
-                "lambada-openai-0671" in html_brief
-                and "lambada-openai-0379" in html_brief
-            )
-            assert "ultrasound" not in html_brief
+            _assert_hosted_changes(html, brief_md)
         else:
-            assert "matches lost" not in html_brief
-        for match in re.finditer(
-            r"((?:evidence/|verification\.)[\w/.-]+\.json)#(/[^\s.]+)",
-            json.dumps(scenario),
-        ):
-            path, pointer = match.groups()
-            node = json.loads((destination / path).read_text())
-            for key in pointer.rstrip('"').split("/")[1:]:
-                node = node[int(key)] if isinstance(node, list) else node[key]
+            assert "matches lost" not in html.brief
     with pytest.raises(FileExistsError):
         build(output)
 

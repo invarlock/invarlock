@@ -177,7 +177,7 @@ def test_ambiguous_context_aliases_keep_all_values_under_their_original_labels(
 
 def test_equal_shortened_provider_labels_do_not_claim_equal_recorded_settings():
     from invarlock.record_reporting import _captured_context
-    from tests.reporting.test_hosted_service_context import runs
+    from tests.reporting._support_evidence import runs
 
     baseline, subject, _ = runs()
     baseline["service_identity"]["provider"] = "p" * 256 + "-baseline"
@@ -313,6 +313,7 @@ def test_summary_emphasis_is_escaped_and_does_not_split_other_numbers():
         (0, 0, 0, None),
         (-1e308, 1e308, 0, 1e307),
         (1e-320, 2e-320, 1.5e-320, None),
+        (0.0, 2e-323, 1e-323, None),  # The tick magnitude rounds down to zero.
     ],
 )
 def test_chart_annotations_remain_finite_and_show_the_actual_bounds(bounds):
@@ -424,8 +425,10 @@ def test_adverse_metric_overview_starts_open(decision, opened):
     first = MetricView("quality", "overall", "pass", "1", "1", "0", "20", "")
     second = replace(first, name="latency", decision=decision)
     html = render_html(replace(view(), metrics=(first, second)))
-    assert ('<details class="overview-disclosure" open>' in html) is opened
-    assert '<details class="overview-disclosure">' in html or opened
+    assert (
+        '<details id="all-results" class="overview-disclosure" open>' in html
+    ) is opened
+    assert '<details id="all-results" class="overview-disclosure">' in html or opened
 
 
 def test_checks_have_mobile_labels_and_reports_keep_the_light_palette():
@@ -603,3 +606,42 @@ def test_known_identity_prefixes_become_row_labels_only_when_both_sides_agree(na
     )
     assert _comparison_view(mixed).rows[0][0] == "Subject identity"
     assert _comparison_view(mixed).rows[0][1] == f"{name}: model-a"
+
+
+@pytest.mark.parametrize(("start", "end", "limit"), [(1, 1, 1), (0.99, 1.01, 1.1)])
+def test_close_interval_labels_stay_above_the_plot(start, end, limit):
+    interval = IntervalView(start, end, 1, limit, "Range", "ratio", "maximum", 1)
+    chart = _interval(interval)
+    annotations, plot = chart.split('<div class="interval-plot">', 1)
+    assert f"Limit ≤ {limit} ratio" in annotations
+    assert f"Interval {start} to {end}" in annotations
+    assert 'class="chart-label' not in annotations
+    assert "bound-label" not in plot
+    assert 'class="threshold"' in plot
+    assert 'class="estimate"' in plot
+
+
+def test_subnormal_axis_covers_a_valid_limit():
+    # The rounded power of ten just below the ideal step can be too small
+    # even after multiplication by ten.
+    interval = IntervalView(0, 0, 0, -3.967e-321, "Range", "score", "minimum", 0)
+    chart = _interval(interval)
+    assert "Policy threshold -3.967e-321 score." in chart
+    positions = dict(re.findall(r'class="(threshold|neutral)" x1="([^"]+)"', chart))
+    assert 30 <= float(positions["threshold"]) < float(positions["neutral"]) <= 610
+
+
+def test_tiny_ratio_labels_distinguish_no_change():
+    interval = IntervalView(
+        0.99999, 1.0004, 1.0001, 1.0002, "Range", "ratio", "maximum", 1
+    )
+    chart = _interval(interval)
+    assert "Range: 0.99999 to 1.0004 ratio. Estimate 1.0001 ratio." in chart
+    assert "Policy threshold 1.0002 ratio." in chart
+    assert "Limit ≤ 1.0002 ratio" in chart
+    assert "Interval 0.99999 to 1.0004" in chart
+    assert 'class="chart-label bound-label' not in chart
+    assert "No change: 1 ratio." in chart
+    axis = chart.split('class="axis-labels"', 1)[1].split("</div>", 1)[0]
+    labels = re.findall(r">([^<>]+)</span>", axis)
+    assert labels and len(labels) == len(set(labels))

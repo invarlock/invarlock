@@ -7,7 +7,7 @@ import pytest
 from invarlock.evidence_pack_contract import build_comparison_report
 from invarlock.evidence_reporting import _report_view
 from invarlock.report_presentation import render_html, render_markdown
-from tests.reporting.schema.test_evidence_contract_edges import _pairs
+from tests.reporting.schema._support_contracts import _pairs
 
 
 def comparison(outcomes, *, metric="exact_match", **requirements):
@@ -238,7 +238,7 @@ def test_judge_openings_distinguish_decisions_and_advisory_scope(
     tmp_path, kwargs, decision, opening
 ):
     from invarlock.judge_measurements.reporting import _snapshot, _view
-    from tests.judge_measurements import test_evidence_acceptance as support
+    from tests.judge_measurements import support
 
     publication, _ = support._publish(tmp_path, **kwargs)
     before = {p.name: p.read_bytes() for p in publication.path.iterdir() if p.is_file()}

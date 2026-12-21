@@ -7,6 +7,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-21
+
+### Breaking changes and migration
+
+- Native verification, reporting and acceptance now require
+  `invarlock/comparison-report-v3`. Preserve v1 and v2 packs intact.
+  [Rebuild the comparison](docs/reference/compatibility.md) from the original
+  paired records and provider observations or run a new evaluation. Verify
+  the new pack against independently approved inputs and issue a new receipt.
+- Remove `require_signed` from calls to `verify_signed_verification_receipt`.
+  Unsigned inputs fail. Native receipts still use v1 or v2, with v2 required
+  for GGUF and other requests checked against an independent request digest.
+  Captured receipts use v3.
+- Move client handoffs to [the context v2 template](examples/client-review/context.example.json).
+  Specify intended use, exclusions, conditions and the owner’s decision state.
+  Python callers should replace `CLIENT_REVIEW_CONTEXT_FORMAT` with
+  `CLIENT_REVIEW_CONTEXT_FORMAT_V2` in imports from `invarlock.engine`.
+- `evaluate --init` now creates an 80-pair review with gains, losses and a
+  slower latency tail. JSON consumers must accept `review` in `details.example`.
+  Use `--example classification` to keep the 40 matching pairs.
+- Set `cpu_threads`, `prompt_batch_size` and `prompt_microbatch_size` in GGUF
+  requests. Strict Hugging Face loading rejects unmatched GPT-2 attention
+  masks. TensorRT-LLM engine mappings require integer rank counts.
+- Use the supplied v2 bundles directly in the K2 frozen-answer and pilot
+  examples. The v1 upgrade command has been removed.
+
+### Added
+
+- Follow report findings to individual cases, compare answers and filter
+  regressions offline. Review repeated changes, shared sources, scoring
+  sensitivity and resource use. Download a retest list or export the full
+  case table with `--insights` without copying the original answers.
+- Use `report --compare-with` on aligned signed comparisons to spot reused
+  evidence and trace lost and recovered matches. Each comparison keeps its
+  own decision.
+- Judge preflight flags identical inputs and shows the rating schedule.
+  Reports distinguish answer changes from rating variation, show how fewer
+  ratings would affect checks and link to cases where metrics disagree.
+- GitHub Actions summaries separate verification from the policy decision
+  and show unmet checks.
+- Inspect rounding error, accumulator overflow, expert routing and capacity
+  losses with optional diagnostics. Check rank limits and axis permutations,
+  or use `paired_settings` in core to find losses specific to two changes
+  applied together. These observations leave acceptance decisions unchanged.
+
+### Changed
+
+- Large comparisons, overlapping slices, judge replay and report generation
+  use less repeated work and memory. Verification still reconstructs each
+  comparison independently from the evidence.
+- Four public examples now use signed imports of recorded observations.
+  Each has a new request, signature and receipt. Model outputs and policy
+  outcomes are unchanged.
+
+### Fixed
+
+- Reject mismatched original inputs and projections before scoring, ambiguous
+  MLflow columns and local records that disagree with the input mapping.
+  Preserve credit for valid JSON fields when another field cannot be encoded.
+- Reject malformed verdicts and contradictory acceptance envelopes. Preserve
+  the authenticated receipt’s technical verdict when an envelope disagrees.
+- Stop scheduling answer captures after a failure, discard late responses
+  and reject malformed judge checkpoints before resuming collection.
+- Keep close scores, rare changes, interval bounds and policy limits distinct
+  in reports. Correct case links, missing-rating guidance and latency units.
+- Preserve small differences and avoid intermediate overflow in numerical
+  diagnostics. Reject masked values, booleans and lossy integer conversions.
+- Enforce streamed output limits, preserve other writers’ files on failed
+  publication and use the authenticated Dockerfile for Podman builds.
+
 ## [0.17.6] - 2026-12-13
 
 ### Added

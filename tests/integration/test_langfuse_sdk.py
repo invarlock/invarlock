@@ -25,7 +25,7 @@ def test_installed_wheel_recipient_evaluates_verifies_and_reports(
         pytest.skip(
             "set INVARLOCK_LANGFUSE_WHEEL_PYTHON to the candidate wheel interpreter"
         )
-    from tests.judge_measurements.test_langfuse_journeys import (
+    from tests.judge_measurements._support_capture import (
         comparison_request,
         synthetic_judge_request,
     )

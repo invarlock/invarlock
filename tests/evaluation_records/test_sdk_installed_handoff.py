@@ -14,16 +14,16 @@ import json
 import os
 import socket
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
+from tests._support_scripts import load_script
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "examples/integrations/evaluator-parity/run.py"
-SPEC = importlib.util.spec_from_file_location("sdk_recipient_parity", SCRIPT)
-assert SPEC and SPEC.loader
-PARITY = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(PARITY)
+PARITY = load_script("sdk_recipient_parity", SCRIPT)
 
 
 def test_actual_sdk_exports_reach_installed_recipient(tmp_path, monkeypatch):
@@ -162,40 +162,92 @@ def test_actual_sdk_exports_reach_installed_recipient(tmp_path, monkeypatch):
                 allow_nan=False,
             )
         )
-        for input_format in PARITY.INPUT_FORMATS:
-            output = tmp_path / scorer / input_format
-            completed = subprocess.run(
-                [
-                    python,
-                    "-I",
-                    str(SCRIPT),
-                    "--evaluator",
-                    evaluator,
-                    "--scorer",
-                    scorer,
-                    "--input-format",
-                    input_format,
-                    "--native-captures",
-                    str(captures),
-                    "--recipient-python",
-                    python,
-                    "--output",
-                    str(output),
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=600,
-                cwd=tmp_path,
-            )
-            assert completed.returncode == 0, completed.stdout + completed.stderr
-            result = json.loads(completed.stdout)
-            assert result["tamper_rejected"]
-            assert result["decision"] == (
-                "regression" if scorer == "normalized_nll" else "pass"
-            )
-            results.append(result)
+        results.extend(
+            _check_recipient_routes(tmp_path, python, evaluator, scorer, captures)
+        )
     assert len(results) == 6
+
+
+def _check_recipient_routes(tmp_path, python, evaluator, scorer, captures):
+    """Read the same completed SDK captures in two isolated recipient processes."""
+    origin = (captures / "origin.json").read_bytes()
+
+    def run(input_format):
+        output = tmp_path / scorer / input_format
+        completed = subprocess.run(
+            [
+                python,
+                "-I",
+                str(SCRIPT),
+                "--evaluator",
+                evaluator,
+                "--scorer",
+                scorer,
+                "--input-format",
+                input_format,
+                "--native-captures",
+                str(captures),
+                "--recipient-python",
+                python,
+                "--output",
+                str(output),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=600,
+            cwd=tmp_path,
+        )
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        result = json.loads(completed.stdout)
+        assert result["input_format"] == input_format
+        assert (output / "capture-origin.json").read_bytes() == origin
+        assert result["tamper_rejected"]
+        assert result["decision"] == (
+            "regression" if scorer == "normalized_nll" else "pass"
+        )
+        return result
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs = {route: pool.submit(run, route) for route in PARITY.INPUT_FORMATS}
+
+    results, failures = [], []
+    for route, job in jobs.items():
+        try:
+            results.append(job.result())
+        except Exception as exc:
+            exc.add_note(f"{evaluator} / {scorer} / {route}")
+            failures.append(exc)
+    if failures:
+        raise ExceptionGroup("Installed recipient checks failed", failures)
+    return results
+
+
+def test_both_recipient_failures_are_reported(tmp_path, monkeypatch):
+    from threading import Barrier
+
+    started = Barrier(2, timeout=10)
+    captures = tmp_path / "sdk"
+    captures.mkdir()
+    (captures / "origin.json").write_bytes(b"{}")
+
+    def fail(command, **options):
+        route = command[command.index("--input-format") + 1]
+        assert Path(command[-1]) == tmp_path / "judge" / route
+        started.wait()
+        if route == "native-json":
+            raise subprocess.TimeoutExpired(command, options["timeout"])
+        return subprocess.CompletedProcess(command, 1, "", "bad envelope")
+
+    monkeypatch.setattr(subprocess, "run", fail)
+    with pytest.raises(ExceptionGroup) as caught:
+        _check_recipient_routes(tmp_path, "python", "langfuse", "judge", captures)
+
+    envelope, native = caught.value.exceptions
+    assert "bad envelope" in str(envelope)
+    assert isinstance(native, subprocess.TimeoutExpired)
+    assert envelope.__notes__ == ["langfuse / judge / envelope"]
+    assert native.__notes__ == ["langfuse / judge / native-json"]
 
 
 @pytest.mark.parametrize(

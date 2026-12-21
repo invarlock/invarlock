@@ -59,6 +59,12 @@ def is_evidence_set(path: Path) -> bool:
     return candidate.exists() or candidate.is_symlink()
 
 
+def is_judge_evidence(path: Path) -> bool:
+    """Recognize the additive envelope filename without falling back on errors."""
+    candidate = Path(path) / STATEMENTS["judge"]
+    return candidate.exists() or candidate.is_symlink()
+
+
 def member_path(root: Path, reference: str) -> Path:
     return (
         Path(root)

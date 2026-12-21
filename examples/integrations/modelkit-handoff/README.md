@@ -34,7 +34,7 @@ For GGUF, the optional `artifact_file` selects the evaluated file within each
 model directory. Its file SHA-256 remains separate from the package digest and
 complete directory inventory.
 
-The [real journey](../../../docs/user-guide/modelkit-handoff.md#transfer-actual-evaluated-models-and-run-an-inference-smoke)
+The [real journey](../../../docs/user-guide/modelkit-handoff.md#transfer-the-evaluated-models-and-check-inference)
 uses `python -m examples.integrations.modelkit_real_journey` with actual model
 files, independently selected native evidence and trust inputs, a pinned KitOps
 binary, a separate installed-wheel Python, and an immutable local inference

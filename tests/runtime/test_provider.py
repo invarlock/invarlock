@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import importlib
 import io
-import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,13 +22,8 @@ from invarlock.core.runtime_provider import (
     build_runtime_behavioral_schedule_from_material,
     evaluation_input_parts_sha256,
 )
-from invarlock.core.runtime_provider.behavioral_observation import (
-    verify_runtime_behavioral_observation,
-)
-from invarlock.runtime_provider_evidence import encode_scoring_observation
 from invarlock.runtime_providers.hf_vision_text import (
     HFVisionTextProvider,
-    HFVisionTextScorer,
     _read_content_bytes,
 )
 from tests._support_prompt import text_parts
@@ -488,28 +482,30 @@ def test_schedule_content_rejects_invalid_decoded_dimensions(
     assert closed == [True]
 
 
-def test_input_preflight_authenticates_schedule_content_without_loading_model(
-    tmp_path: Path,
-) -> None:
-    checkpoint = tmp_path / "checkpoint"
-    checkpoint.mkdir()
-    content_store = tmp_path / "images"
-    content_store.mkdir()
-    payload = _png_bytes()
-    content_store.joinpath("image_001").write_bytes(payload)
-    schedule = _vision_schedule(payload)
-    resources = RuntimeArtifactResources(
-        root=tmp_path,
+def _preflight_resources(root: Path) -> RuntimeArtifactResources:
+    (root / "checkpoint").mkdir()
+    (root / "images").mkdir()
+    return RuntimeArtifactResources(
+        root=root,
         primary_artifact="checkpoint",
         support_resources={"content_store": "images"},
         device_kind="cuda",
         container_image_digest="sha256:" + "9" * 64,
     )
+
+
+def test_input_preflight_authenticates_schedule_content_without_loading_model(
+    tmp_path: Path,
+) -> None:
+    resources = _preflight_resources(tmp_path)
+    payload = _png_bytes()
+    tmp_path.joinpath("images", "image_001").write_bytes(payload)
+    schedule = _vision_schedule(payload)
     provider = HFVisionTextProvider()
 
     provider.validate_evaluation_inputs(_spec(), resources, schedule)
 
-    content_store.joinpath("image_001").unlink()
+    tmp_path.joinpath("images", "image_001").unlink()
     with pytest.raises(ValueError, match="content object is unavailable"):
         provider.validate_evaluation_inputs(_spec(), resources, schedule)
 
@@ -538,18 +534,8 @@ def test_input_preflight_rejects_malformed_or_mislabeled_media_before_model_load
 
     monkeypatch.setattr(provider_module.importlib, "import_module", record_import)
     actual_payload = _png_bytes() if payload is None else payload
-    checkpoint = tmp_path / "checkpoint"
-    checkpoint.mkdir()
-    content_store = tmp_path / "images"
-    content_store.mkdir()
-    content_store.joinpath("image_001").write_bytes(actual_payload)
-    resources = RuntimeArtifactResources(
-        root=tmp_path,
-        primary_artifact="checkpoint",
-        support_resources={"content_store": "images"},
-        device_kind="cuda",
-        container_image_digest="sha256:" + "9" * 64,
-    )
+    resources = _preflight_resources(tmp_path)
+    tmp_path.joinpath("images", "image_001").write_bytes(actual_payload)
 
     with pytest.raises(ValueError, match=message):
         HFVisionTextProvider().validate_evaluation_inputs(
@@ -576,18 +562,8 @@ def test_input_preflight_enforces_aggregate_media_budgets(
     message: str,
 ) -> None:
     payload = _png_bytes()
-    checkpoint = tmp_path / "checkpoint"
-    checkpoint.mkdir()
-    content_store = tmp_path / "images"
-    content_store.mkdir()
-    content_store.joinpath("image_001").write_bytes(payload)
-    resources = RuntimeArtifactResources(
-        root=tmp_path,
-        primary_artifact="checkpoint",
-        support_resources={"content_store": "images"},
-        device_kind="cuda",
-        container_image_digest="sha256:" + "9" * 64,
-    )
+    resources = _preflight_resources(tmp_path)
+    tmp_path.joinpath("images", "image_001").write_bytes(payload)
     monkeypatch.setattr(provider_module, limit_name, limit)
 
     with pytest.raises(ValueError, match=message):
@@ -600,19 +576,9 @@ def test_input_preflight_deduplicates_identical_bindings_and_counts_unique_media
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     payload = _png_bytes()
-    checkpoint = tmp_path / "checkpoint"
-    checkpoint.mkdir()
-    content_store = tmp_path / "images"
-    content_store.mkdir()
-    content_store.joinpath("image_001").write_bytes(payload)
-    content_store.joinpath("image_002").write_bytes(payload)
-    resources = RuntimeArtifactResources(
-        root=tmp_path,
-        primary_artifact="checkpoint",
-        support_resources={"content_store": "images"},
-        device_kind="cuda",
-        container_image_digest="sha256:" + "9" * 64,
-    )
+    resources = _preflight_resources(tmp_path)
+    tmp_path.joinpath("images", "image_001").write_bytes(payload)
+    tmp_path.joinpath("images", "image_002").write_bytes(payload)
     provider = HFVisionTextProvider()
     monkeypatch.setattr(provider_module, "_MAX_TOTAL_IMAGE_BYTES", len(payload))
 
@@ -644,18 +610,8 @@ def test_input_preflight_enforces_per_image_pixel_limit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     payload = _png_bytes()
-    checkpoint = tmp_path / "checkpoint"
-    checkpoint.mkdir()
-    content_store = tmp_path / "images"
-    content_store.mkdir()
-    content_store.joinpath("image_001").write_bytes(payload)
-    resources = RuntimeArtifactResources(
-        root=tmp_path,
-        primary_artifact="checkpoint",
-        support_resources={"content_store": "images"},
-        device_kind="cuda",
-        container_image_digest="sha256:" + "9" * 64,
-    )
+    resources = _preflight_resources(tmp_path)
+    tmp_path.joinpath("images", "image_001").write_bytes(payload)
     monkeypatch.setattr(provider_module, "_MAX_IMAGE_PIXELS", 1)
 
     with pytest.raises(ValueError, match="could not be decoded safely"):
@@ -668,18 +624,8 @@ def test_input_preflight_rejects_conflicting_duplicate_content_bindings(
     tmp_path: Path,
 ) -> None:
     payload = _png_bytes()
-    checkpoint = tmp_path / "checkpoint"
-    checkpoint.mkdir()
-    content_store = tmp_path / "images"
-    content_store.mkdir()
-    content_store.joinpath("image_001").write_bytes(payload)
-    resources = RuntimeArtifactResources(
-        root=tmp_path,
-        primary_artifact="checkpoint",
-        support_resources={"content_store": "images"},
-        device_kind="cuda",
-        container_image_digest="sha256:" + "9" * 64,
-    )
+    resources = _preflight_resources(tmp_path)
+    tmp_path.joinpath("images", "image_001").write_bytes(payload)
     schedule = _vision_schedule_for_bindings(
         (
             ("image_001", "image/png", payload),
@@ -693,18 +639,8 @@ def test_input_preflight_rejects_conflicting_duplicate_content_bindings(
 
 def test_input_preflight_rejects_non_regular_content_object(tmp_path: Path) -> None:
     payload = _png_bytes()
-    checkpoint = tmp_path / "checkpoint"
-    checkpoint.mkdir()
-    content_store = tmp_path / "images"
-    content_store.mkdir()
-    content_store.joinpath("image_001").mkdir()
-    resources = RuntimeArtifactResources(
-        root=tmp_path,
-        primary_artifact="checkpoint",
-        support_resources={"content_store": "images"},
-        device_kind="cuda",
-        container_image_digest="sha256:" + "9" * 64,
-    )
+    resources = _preflight_resources(tmp_path)
+    tmp_path.joinpath("images", "image_001").mkdir()
 
     with pytest.raises(ValueError, match="content object identity does not match"):
         HFVisionTextProvider().validate_evaluation_inputs(
@@ -728,18 +664,8 @@ def test_input_preflight_rejects_animated_media(tmp_path: Path) -> None:
     first.close()
     second.close()
     payload = output.getvalue()
-    checkpoint = tmp_path / "checkpoint"
-    checkpoint.mkdir()
-    content_store = tmp_path / "images"
-    content_store.mkdir()
-    content_store.joinpath("image_001").write_bytes(payload)
-    resources = RuntimeArtifactResources(
-        root=tmp_path,
-        primary_artifact="checkpoint",
-        support_resources={"content_store": "images"},
-        device_kind="cuda",
-        container_image_digest="sha256:" + "9" * 64,
-    )
+    resources = _preflight_resources(tmp_path)
+    tmp_path.joinpath("images", "image_001").write_bytes(payload)
 
     with pytest.raises(ValueError, match="could not be decoded safely"):
         HFVisionTextProvider().validate_evaluation_inputs(
@@ -820,331 +746,3 @@ def test_content_store_rejects_named_pipe_without_blocking(
             expected_sha256="0" * 64,
             expected_byte_length=1,
         )
-
-
-@pytest.mark.parametrize("input_token_count", [3, 129])
-def test_scorer_executes_authenticated_vision_text_exact_match(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, input_token_count: int
-) -> None:
-    torch = pytest.importorskip("torch")
-    image_bytes = b"test image bytes"
-    tmp_path.joinpath("image_001").write_bytes(image_bytes)
-    prompt = "What animal is shown?"
-    parts = (
-        EvaluationInputPart(
-            kind="content",
-            role="image",
-            content_id="image_001",
-            media_type="image/png",
-            byte_length=len(image_bytes),
-            sha256=hashlib.sha256(image_bytes).hexdigest(),
-        ),
-        EvaluationInputPart(
-            kind="text",
-            role="prompt",
-            text=prompt,
-            sha256=hashlib.sha256(prompt.encode()).hexdigest(),
-        ),
-    )
-    record = EvaluationRecord(
-        record_id="record_001",
-        input_text=prompt,
-        input_sha256=evaluation_input_parts_sha256(parts),
-        expected_output="cat",
-        input_parts=parts,
-    )
-
-    class _Image:
-        closed = False
-
-        def close(self) -> None:
-            self.closed = True
-
-    image = _Image()
-    monkeypatch.setattr(
-        provider_module, "_decode_image", lambda *_args, **_kwargs: image
-    )
-
-    class _Processor:
-        def apply_chat_template(self, messages, **kwargs):  # noqa: ANN001
-            assert messages[0]["content"][1]["text"] == prompt
-            assert kwargs == {
-                "tokenize": False,
-                "add_generation_prompt": True,
-                "enable_thinking": False,
-            }
-            return "<image>What animal is shown?"
-
-        def __call__(self, **kwargs):  # noqa: ANN003
-            assert kwargs["images"] is image
-            assert kwargs["truncation"] is False
-            return {
-                "input_ids": torch.tensor(
-                    [
-                        [1, 2, 3]
-                        if input_token_count == 3
-                        else list(range(input_token_count))
-                    ]
-                ),
-                "attention_mask": torch.ones((1, input_token_count)),
-                "pixel_values": torch.ones((1, 3, 2, 2)),
-            }
-
-        def batch_decode(self, sequences, **kwargs):  # noqa: ANN001
-            assert sequences.tolist() == [[9]]
-            assert kwargs["clean_up_tokenization_spaces"] is False
-            return ["cat"]
-
-    class _Module:
-        training = False
-
-    class _Model:
-        def parameters(self):
-            return iter((torch.ones(1),))
-
-        def buffers(self):
-            return iter(())
-
-        def modules(self):
-            return iter((_Module(),))
-
-        def generate(self, **kwargs):  # noqa: ANN003
-            assert kwargs["do_sample"] is False
-            assert kwargs["max_new_tokens"] == 4
-            return torch.tensor([[1, 2, 3, 9]])
-
-    scorer = HFVisionTextScorer(
-        model=_Model(),
-        processor=_Processor(),
-        content_store=tmp_path,
-        artifact_identity_sha256="e" * 64,
-    )
-    batch = EvaluationBatch(
-        schedule_sha256="f" * 64,
-        records=(record,),
-        metric="exact_match",
-        task="vision_text_generation",
-    )
-    settings = RuntimeExecutionSettings(
-        seed=1,
-        context_length=128,
-        batch_size=1,
-        max_output_tokens=4,
-        timeout_seconds=10,
-    )
-
-    if input_token_count > settings.context_length:
-        with pytest.raises(ValueError, match="exceeds the authenticated context"):
-            scorer(batch, settings)
-        assert image.closed is True
-        return
-    observation = scorer(batch, settings)
-
-    assert image.closed is True
-    assert observation.records[0].output_text == "cat"
-    result = verify_runtime_behavioral_observation(
-        json.loads(encode_scoring_observation(observation)),
-        expected_provider_name="hf_vision_text",
-        expected_artifact_identity_sha256="e" * 64,
-        expected_batch=batch,
-        metric="exact_match",
-    )
-    assert result.metric == "exact_match"
-    assert result.value == 1.0
-    tmp_path.joinpath("image_001").write_bytes(image_bytes[:-1] + b"X")
-    with pytest.raises(ValueError, match="content object digest does not match"):
-        scorer(batch, settings)
-    with pytest.raises(ValueError, match="safe basename"):
-        _read_content_bytes(
-            tmp_path,
-            content_id="../outside-image",
-            expected_sha256=hashlib.sha256(b"outside").hexdigest(),
-            expected_byte_length=len(b"outside"),
-        )
-
-
-@pytest.mark.parametrize(
-    "missing_api",
-    ["stopping_criteria", "processor", "model"],
-)
-def test_scorer_requires_the_pinned_framework_api_surface(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    missing_api: str,
-) -> None:
-    class Context:
-        def __enter__(self) -> None:
-            return None
-
-        def __exit__(self, *_args: object) -> None:
-            return None
-
-    fake_torch = SimpleNamespace(
-        are_deterministic_algorithms_enabled=lambda: False,
-        inference_mode=Context,
-        is_deterministic_algorithms_warn_only_enabled=lambda: False,
-        random=SimpleNamespace(fork_rng=Context),
-        use_deterministic_algorithms=lambda *_args, **_kwargs: None,
-    )
-    stopping = SimpleNamespace(
-        StoppingCriteria=None
-        if missing_api == "stopping_criteria"
-        else type("Stop", (), {}),
-        StoppingCriteriaList=lambda values: values,
-    )
-
-    class Processor:
-        def __call__(self, **_kwargs: object) -> dict[str, object]:
-            return {}
-
-        def apply_chat_template(self, *_args: object, **_kwargs: object) -> str:
-            return "prompt"
-
-        def batch_decode(self, *_args: object, **_kwargs: object) -> list[str]:
-            return ["answer"]
-
-    processor: object = object() if missing_api == "processor" else Processor()
-    model: object = (
-        object()
-        if missing_api == "model"
-        else SimpleNamespace(generate=lambda **_kwargs: None)
-    )
-    monkeypatch.setattr(
-        provider_module.importlib,
-        "import_module",
-        lambda name: fake_torch if name == "torch" else stopping,
-    )
-    scorer = HFVisionTextScorer(
-        model=model,
-        processor=processor,
-        content_store=tmp_path,
-        artifact_identity_sha256="e" * 64,
-    )
-    record_text = "prompt"
-    batch = EvaluationBatch(
-        schedule_sha256="f" * 64,
-        records=(
-            EvaluationRecord(
-                record_id="record",
-                input_text=record_text,
-                input_parts=text_parts(record_text),
-                input_sha256=evaluation_input_parts_sha256(text_parts(record_text)),
-            ),
-        ),
-        metric="exact_match",
-        task="vision_text_generation",
-    )
-    settings = RuntimeExecutionSettings(
-        seed=1,
-        context_length=128,
-        batch_size=1,
-        max_output_tokens=4,
-        timeout_seconds=10,
-    )
-
-    message = {
-        "stopping_criteria": "stopping criteria",
-        "processor": "processor APIs",
-        "model": "model generation API",
-    }[missing_api]
-    with pytest.raises(RuntimeError, match=message):
-        scorer(batch, settings)
-
-
-def test_cuda_scoring_restores_deterministic_state_when_record_validation_fails(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[tuple[object, ...]] = []
-
-    class Context:
-        def __enter__(self) -> None:
-            return None
-
-        def __exit__(self, *_args: object) -> None:
-            return None
-
-    fake_torch = SimpleNamespace(
-        are_deterministic_algorithms_enabled=lambda: False,
-        cuda=SimpleNamespace(
-            manual_seed_all=lambda seed: calls.append(("cuda_seed", seed))
-        ),
-        inference_mode=Context,
-        is_deterministic_algorithms_warn_only_enabled=lambda: True,
-        manual_seed=lambda seed: calls.append(("seed", seed)),
-        random=SimpleNamespace(fork_rng=Context),
-        use_deterministic_algorithms=lambda enabled, *, warn_only: calls.append(
-            ("deterministic", enabled, warn_only)
-        ),
-    )
-    stopping = SimpleNamespace(
-        StoppingCriteria=type("Stop", (), {}),
-        StoppingCriteriaList=lambda values: values,
-    )
-    monkeypatch.setattr(
-        provider_module.importlib,
-        "import_module",
-        lambda name: fake_torch if name == "torch" else stopping,
-    )
-    monkeypatch.setattr(
-        provider_module,
-        "_record_material",
-        lambda _record: (_ for _ in ()).throw(ValueError("invalid record")),
-    )
-
-    class Processor:
-        def __call__(self, **_kwargs: object) -> dict[str, object]:
-            return {}
-
-        def apply_chat_template(self, *_args: object, **_kwargs: object) -> str:
-            return "prompt"
-
-        def batch_decode(self, *_args: object, **_kwargs: object) -> list[str]:
-            return ["answer"]
-
-    model = SimpleNamespace(
-        buffers=lambda: iter(()),
-        generate=lambda **_kwargs: None,
-        modules=lambda: iter((SimpleNamespace(training=False),)),
-        parameters=lambda: iter(
-            (SimpleNamespace(device=SimpleNamespace(type="cuda")),)
-        ),
-    )
-    scorer = HFVisionTextScorer(
-        model=model,
-        processor=Processor(),
-        content_store=tmp_path,
-        artifact_identity_sha256="e" * 64,
-    )
-    settings = RuntimeExecutionSettings(
-        seed=7,
-        context_length=128,
-        batch_size=1,
-        max_output_tokens=4,
-        timeout_seconds=10,
-    )
-
-    record_text = "prompt"
-    batch = EvaluationBatch(
-        schedule_sha256="f" * 64,
-        records=(
-            EvaluationRecord(
-                record_id="record",
-                input_text=record_text,
-                input_parts=text_parts(record_text),
-                input_sha256=evaluation_input_parts_sha256(text_parts(record_text)),
-            ),
-        ),
-        metric="exact_match",
-        task="vision_text_generation",
-    )
-
-    with pytest.raises(ValueError, match="invalid record"):
-        scorer(batch, settings)
-
-    assert calls == [
-        ("deterministic", True, False),
-        ("seed", 7),
-        ("cuda_seed", 7),
-        ("deterministic", False, True),
-    ]

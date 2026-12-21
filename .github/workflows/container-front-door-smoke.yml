@@ -36,7 +36,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$CONTAINER_ENGINE" == podman ]]; then
+          if [[ "$CONTAINER_ENGINE" == podman ]] && ! command -v podman >/dev/null; then
             sudo apt-get update
             sudo apt-get install --yes podman
           fi
@@ -49,26 +49,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Cache pip
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        if: ${{ github.actor != 'nektos/act' }}
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-3.12-container-front-door-${{ hashFiles('requirements/workflows/ci-hf-py312.txt') }}
-
-      - name: Install test dependencies
-        run: |
-          python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-          python -m pip install --require-hashes --find-links runtime/wheels -r requirements/workflows/ci-hf-py312.txt
-
-      - name: Install candidate wheel
-        shell: bash
-        run: |
-          set -euo pipefail
-          rm -rf wheelhouse
-          python -m build --no-isolation --wheel --outdir wheelhouse
-          python -m pip install --no-deps --force-reinstall wheelhouse/*.whl
-          python -c 'from pathlib import Path; import invarlock; assert not Path(invarlock.__file__).resolve().is_relative_to(Path.cwd().resolve())'
+          version: "0.13.4"
+          enable-cache: false
 
       - name: Authenticate runtime source
         shell: bash
@@ -93,37 +78,109 @@ jobs:
             echo "RUNTIME_SOURCE_BUNDLE_SHA256=$source_digest"
           } >> "$GITHUB_ENV"
 
+      - name: Build runtime image and install test dependencies
+        shell: bash
+        env:
+          # The smoke image stays on this runner. Skip Docker's layer compression.
+          RUNTIME_UNCOMPRESSED_DOCKER: ${{ matrix.engine == 'docker' && '1' || '0' }}
+        run: |
+          set -euo pipefail
+          # The image only reads the authenticated source bundle. Join both
+          # independent processes before installing the candidate wheel.
+          make runtime-image &
+          image_pid=$!
+          (
+            python scripts/security/build_hardened_accelerate_wheel.py bootstrap
+            # The host creates CPU checkpoints using the same pinned stack as the runtime.
+            python scripts/ci/parity.py --tools requirements/workflows/ci-hf-py312.txt > "$RUNNER_TEMP/container-tools.txt"
+            uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config \
+              --torch-backend cpu --find-links runtime/wheels \
+              -r requirements/workflows/runtime-image-py312.txt -r "$RUNNER_TEMP/container-tools.txt"
+          ) &
+          install_pid=$!
+          status=0
+          wait "$image_pid" || status=$?
+          wait "$install_pid" || status=$?
+          exit "$status"
+
+      - name: Install candidate wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf wheelhouse
+          python -m build --no-isolation --wheel --outdir wheelhouse
+          python -m pip install --no-deps --force-reinstall wheelhouse/*.whl
+          python -c 'from pathlib import Path; import invarlock; assert not Path(invarlock.__file__).resolve().is_relative_to(Path.cwd().resolve())'
+
       - name: Exercise installed-wheel OCI and signed canary journey
         shell: bash
         run: |
           set -euo pipefail
-          make runtime-image
+          # Run the authenticated build, front-door, native judge and isolation
+          # checks separately. Each test keeps its own working directory.
           INVARLOCK_RUN_CONTAINER_SMOKE=1 \
           INVARLOCK_CONTAINER_SMOKE_INSTALLED_WHEEL=1 \
           INVARLOCK_CONTAINER_ENGINE="$CONTAINER_ENGINE" \
           INVARLOCK_RUNTIME_IMAGE="$INVARLOCK_RUNTIME_IMAGE" \
           INVARLOCK_OCI_ISOLATION_RESULTS="$GITHUB_WORKSPACE/artifacts/oci-isolation/cases" \
           PYTHONPATH='' \
-          python -m pytest -q -m integration \
+          python -m pytest -q -m integration -n 4 --dist=loadgroup --durations=10 \
             --junitxml=artifacts/oci-isolation/results.xml \
             tests/integration/test_container_front_door_journey.py \
+            tests/integration/test_container_native_judge_journey.py \
             tests/integration/test_oci_isolation.py \
-            tests/integration/test_container_native_judge_journey.py
+            tests/scripts/test_authenticated_runtime_build.py::test_real_container_engine_builds_from_the_authenticated_tar_context
 
       - name: Require complete engine journey outcomes
         if: ${{ always() }}
         shell: bash
         run: |
           python - <<'PYCODE'
-          from pathlib import Path
+          from collections import Counter
           from xml.etree import ElementTree
-          report = Path("artifacts/oci-isolation/results.xml")
-          cases = list(ElementTree.parse(report).iter("testcase"))
-          assert cases, "container parity requires executed test cases"
-          assert not [case for case in cases if any(case.find(status) is not None for status in ("skipped", "failure", "error"))], "container parity requires every test to pass"
-          for metric in ("exact_match", "normalized_nll_per_utf8_byte"):
-              assert any(case.get("name", "").endswith(f"[{metric}]") for case in cases), metric
-          assert any(case.get("name") == "test_native_judge_container_capture_evaluate_verify_report" for case in cases), "native judge"
+
+          # Keep the required cases independent of what pytest ran on this engine.
+          required = {
+              "tests.scripts.test_authenticated_runtime_build": (
+                  "test_real_container_engine_builds_from_the_authenticated_tar_context",
+              ),
+              "tests.integration.test_container_front_door_journey": (
+                  "test_runtime_image_host_front_door_evaluate_verify_report_and_fail_closed[exact_match]",
+                  "test_runtime_image_host_front_door_evaluate_verify_report_and_fail_closed[normalized_nll_per_utf8_byte]",
+              ),
+              "tests.integration.test_container_native_judge_journey": (
+                  "test_native_judge_container_capture_evaluate_verify_report",
+              ),
+              "tests.integration.test_oci_isolation": (
+                  "test_python_native_and_subprocess_network_isolation_with_positive_control",
+                  "test_readonly_inputs_and_signing_key_absence_with_positive_controls",
+                  "test_cgroup_resource_limits_and_memory_enforcement",
+                  "test_output_flood_is_drained_with_bounded_diagnostics",
+                  "test_cleanup_uses_exact_container_id_and_preserves_other_containers[deadline]",
+                  "test_cleanup_uses_exact_container_id_and_preserves_other_containers[cancel]",
+                  "test_cleanup_uses_exact_container_id_and_preserves_other_containers[interrupt]",
+                  "test_failed_real_worker_cannot_publish_completed_transaction[nonzero]",
+                  "test_failed_real_worker_cannot_publish_completed_transaction[malformed]",
+                  "test_distinct_linux_uids_clean_failed_output_without_touching_external_files",
+                  "test_cleanup_helper_runs_in_selected_container",
+              ),
+          }
+          expected = Counter(
+              (module, name)
+              for module, names in required.items() for name in names
+          )
+          observed = Counter()
+          report = ElementTree.parse("artifacts/oci-isolation/results.xml")
+          for case in report.iter("testcase"):
+              identity = (case.get("classname", ""), case.get("name", ""))
+              for status in ("skipped", "failure", "error"):
+                  if case.find(status) is not None:
+                      raise SystemExit(f"Container test {identity} reported {status}")
+              observed[identity] += 1
+          if observed != expected:
+              missing = sorted((expected - observed).elements())
+              extra = sorted((observed - expected).elements())
+              raise SystemExit(f"Missing container tests {missing}. Unexpected or repeated tests {extra}")
           PYCODE
 
       - name: Retain OCI isolation outcomes

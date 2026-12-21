@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import subprocess
 import sys
@@ -12,6 +11,7 @@ import pytest
 from typer.testing import CliRunner
 
 from invarlock.cli.app import app
+from tests._support_scripts import load_script
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "examples/judge-measurements"
@@ -19,11 +19,7 @@ SCRIPT = FIXTURE / "wheel_smoke.py"
 
 
 def load_module():
-    spec = importlib.util.spec_from_file_location("judge_wheel_smoke", SCRIPT)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("judge_wheel_smoke", SCRIPT)
 
 
 def transport(monkeypatch, module, fault=None):

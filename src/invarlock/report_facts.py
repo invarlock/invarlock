@@ -18,18 +18,11 @@ def is_owner_exception(state: str, policy_result: str) -> bool:
 def owner_context(
     context: dict[str, Any], view: ReportView
 ) -> tuple[tuple[str, str], ...]:
-    """Preserve legacy prose without inferring an approval from arbitrary text."""
+    """Keep the owner's explicit scope and decision separate from policy results."""
     attribution = (
         ("Authored review date", context["review_date"]),
         ("Review attribution", context["byline"]),
     )
-    if context["format"].endswith("-v1"):
-        return attribution + (
-            (
-                "Owner decision state",
-                "Legacy unstructured commentary; no approval state inferred. A byline does not authenticate authority.",
-            ),
-        )
     state = context["decision_state"]
     if state != "exception" and is_owner_exception(state, view.decision):
         if not context.get("exception_rationale"):
@@ -98,7 +91,7 @@ def generated_facts(view: ReportView) -> tuple[tuple[str, str], ...]:
             if c.passed is not True:
                 rows.append(
                     (
-                        f"Result {i} {'unavailable' if c.passed is None else 'unmet'} check: {c.name}",
+                        f"Result {i} {'unavailable' if c.passed is None else 'unmet'} check: {c.display_name}",
                         f"{c.observed}; required {c.required}. {c.explanation}",
                     )
                 )

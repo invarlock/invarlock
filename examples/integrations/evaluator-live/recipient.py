@@ -143,6 +143,70 @@ def retained_tokenization(execution, case, configuration):
     return len(tokens["continuation_token_ids"])
 
 
+def _task_result(entries, request):
+    """Require both ledger entries to identify the same admitted task."""
+    response = entries["response"]
+    if (
+        not same(entries["request"], request)
+        or not isinstance(response, dict)
+        or set(response) != {"request", "result"}
+        or not same(response["request"], request)
+    ):
+        raise ValueError("task ledger differs from its admitted request")
+    result = response["result"]
+    if (
+        not isinstance(result, dict)
+        or not {"output", "metadata"} <= result.keys()
+        or result.keys() - {"output", "metadata", "error"}
+        or not isinstance(result["metadata"], dict)
+        or (result["output"] is not None and not isinstance(result["output"], str))
+        or (
+            "error" in result
+            and (not isinstance(result["error"], str) or not result["error"])
+        )
+    ):
+        raise ValueError("invalid task observations")
+    return result
+
+
+def _check_execution(result, request, case, protocol, role):
+    """Compare worker observations with the admitted model and retained text."""
+    execution = result["metadata"].get("invarlock_model_execution", {})
+    required = {
+        "request": request,
+        "protocol_digest": request["protocol_digest"],
+        "model": protocol["models"][role],
+        "configuration": protocol["configuration"],
+        "source": {"name": "lm-eval", "version": "0.4.12"},
+    }
+    if not isinstance(execution, dict) or any(
+        not same(execution.get(key), value) for key, value in required.items()
+    ):
+        raise ValueError(
+            "model execution differs from admitted model, configuration or request"
+        )
+    token_count = retained_tokenization(execution, case, protocol["configuration"])
+    if result["output"] is not None and not same(
+        execution.get("generation_result"), [result["output"]]
+    ):
+        raise ValueError("generation observation differs from retained output")
+    facts = result["metadata"].get("invarlock_likelihood")
+    if facts is not None:
+        observed = execution.get("likelihood_result")
+        if (
+            not isinstance(facts, dict)
+            or type(facts.get("token_count")) is not int
+            or facts["token_count"] != token_count
+            or not isinstance(observed, list)
+            or len(observed) != 2
+            or type(observed[1]) is not bool
+            or not same(observed[0], facts.get("logprob_sum"))
+        ):
+            raise ValueError("likelihood observation differs from retained measurement")
+    elif result["output"] is None and not result.get("error"):
+        raise ValueError("task has neither an observation nor a failure")
+
+
 def capture(directory, protocol, role, evaluator):
     """Check every admitted request and response before normalizing native data."""
     from invarlock.evaluation_record_contracts.contracts import MAX_INPUT_BYTES
@@ -198,63 +262,8 @@ def capture(directory, protocol, role, evaluator):
             ledger_bytes += len(originals["tasks/" + name])
             if ledger_bytes > MAX_INPUT_BYTES:
                 raise ValueError("task ledger exceeds the bounded capture size")
-        response = entries["response"]
-        if (
-            not same(entries["request"], request)
-            or not isinstance(response, dict)
-            or set(response) != {"request", "result"}
-            or not same(response["request"], request)
-        ):
-            raise ValueError("task ledger differs from its admitted request")
-        result = response["result"]
-        if (
-            not isinstance(result, dict)
-            or not {"output", "metadata"} <= result.keys()
-            or result.keys() - {"output", "metadata", "error"}
-            or not isinstance(result["metadata"], dict)
-            or (result["output"] is not None and not isinstance(result["output"], str))
-            or (
-                "error" in result
-                and (not isinstance(result["error"], str) or not result["error"])
-            )
-        ):
-            raise ValueError("invalid task observations")
-        execution = result["metadata"].get("invarlock_model_execution", {})
-        required = {
-            "request": request,
-            "protocol_digest": request["protocol_digest"],
-            "model": protocol["models"][role],
-            "configuration": protocol["configuration"],
-            "source": {"name": "lm-eval", "version": "0.4.12"},
-        }
-        if not isinstance(execution, dict) or any(
-            not same(execution.get(key), value) for key, value in required.items()
-        ):
-            raise ValueError(
-                "model execution differs from admitted model, configuration or request"
-            )
-        token_count = retained_tokenization(execution, case, protocol["configuration"])
-        if result["output"] is not None and not same(
-            execution.get("generation_result"), [result["output"]]
-        ):
-            raise ValueError("generation observation differs from retained output")
-        facts = result["metadata"].get("invarlock_likelihood")
-        if facts is not None:
-            observed = execution.get("likelihood_result")
-            if (
-                not isinstance(facts, dict)
-                or type(facts.get("token_count")) is not int
-                or facts["token_count"] != token_count
-                or not isinstance(observed, list)
-                or len(observed) != 2
-                or type(observed[1]) is not bool
-                or not same(observed[0], facts.get("logprob_sum"))
-            ):
-                raise ValueError(
-                    "likelihood observation differs from retained measurement"
-                )
-        elif result["output"] is None and not result.get("error"):
-            raise ValueError("task has neither an observation nor a failure")
+        result = _task_result(entries, request)
+        _check_execution(result, request, case, protocol, role)
         bindings.bind_result(result, case, evaluator, version)
         results[case["id"]] = result
     if {path.name for path in taskdir.iterdir()} != expected_files:
@@ -294,6 +303,74 @@ def key(path):
         )
     path.chmod(0o600)
     return public_key_fingerprint(private.public_key())
+
+
+def _capture_source(protocol, role, evaluator, version, route, native, originals):
+    run_id = (
+        native["run_name"] if evaluator == "langfuse" else f"live-{evaluator}-{role}"
+    )
+    source = {
+        "path": f"{role}.json",
+        "adapter": "evaluator-json" if route == "envelope" else "evaluator-native-json",
+        "source": {"name": evaluator, "version": version},
+        "run_id": run_id,
+        "artifact_digest": protocol["models"][role]["artifact_digest"],
+    }
+    if "http_services" in protocol:
+        service_identity = common.decode(originals["capture.json"])["service_identity"]
+        source.update(artifact_digest=None, service_identity=service_identity)
+    if bindings.projection(evaluator):
+        source["input_projection"] = bindings.projection(evaluator)
+    return source
+
+
+def _retained_metadata(result, bound):
+    """Use worker observations for outcomes and replay, SDK bindings for projections."""
+    metadata = {
+        "invarlock_model_execution": result["metadata"]["invarlock_model_execution"],
+        "invarlock_task_outcome": {
+            "output": result["output"],
+            "error": result.get("error"),
+        },
+    }
+    for name, owner in (
+        ("invarlock_capture_binding", bound),
+        ("invarlock_transport_replay", result),
+        ("invarlock_serialization_binding", bound),
+    ):
+        if name in owner["metadata"]:
+            metadata[name] = owner["metadata"][name]
+    return metadata
+
+
+def _check_normalized_run(run, results, cases, evaluator, version, service_identity):
+    indexed = {row["id"]: row for row in run["records"]}
+    if len(indexed) != len(run["records"]) or set(indexed) != set(results):
+        raise ValueError(
+            "normalized capture differs from the complete planned schedule"
+        )
+    for case in cases:
+        row, result = indexed[case["id"]], results[case["id"]]
+        bound = bindings.check_record(
+            row,
+            result,
+            case,
+            evaluator,
+            version,
+            cases=cases,
+            service_identity=service_identity,
+        )
+        if any(
+            not contains(row, name, value) for name, value in case["metadata"].items()
+        ):
+            raise ValueError("native export omitted or changed frozen case metadata")
+        retained_metadata = _retained_metadata(result, bound)
+        if any(
+            not contains(row, name, value) for name, value in retained_metadata.items()
+        ):
+            raise ValueError(
+                "native export omitted or changed original execution metadata"
+            )
 
 
 def prepare(
@@ -341,28 +418,9 @@ def prepare(
         for name, raw in originals.items():
             (retained / name).parent.mkdir(parents=True, exist_ok=True)
             (retained / name).write_bytes(raw)
-        run_id = (
-            native["run_name"]
-            if evaluator == "langfuse"
-            else f"live-{evaluator}-{role}"
+        source = _capture_source(
+            protocol, role, evaluator, version, route, native, originals
         )
-        source = {
-            "path": f"{role}.json",
-            "adapter": "evaluator-json"
-            if route == "envelope"
-            else "evaluator-native-json",
-            "source": {"name": evaluator, "version": version},
-            "run_id": run_id,
-            "artifact_digest": protocol["models"][role]["artifact_digest"],
-        }
-        service_identity = None
-        if "http_services" in protocol:
-            service_identity = common.decode(originals["capture.json"])[
-                "service_identity"
-            ]
-            source.update(artifact_digest=None, service_identity=service_identity)
-        if bindings.projection(evaluator):
-            source["input_projection"] = bindings.projection(evaluator)
         path = output / f"{role}.json"
         if route == "native-json":
             path.write_bytes(originals["native.json"])
@@ -386,57 +444,14 @@ def prepare(
                     if k not in ("path", "adapter", "source")
                 },
             )
-        indexed = {row["id"]: row for row in run["records"]}
-        if len(indexed) != len(run["records"]) or set(indexed) != set(results):
-            raise ValueError(
-                "normalized capture differs from the complete planned schedule"
-            )
-        for case in protocol["cases"]:
-            row, result = indexed[case["id"]], results[case["id"]]
-            bound = bindings.check_record(
-                row,
-                result,
-                case,
-                evaluator,
-                version,
-                cases=protocol["cases"],
-                service_identity=service_identity,
-            )
-            if any(
-                not contains(row, name, value)
-                for name, value in case["metadata"].items()
-            ):
-                raise ValueError(
-                    "native export omitted or changed frozen case metadata"
-                )
-            retained_metadata = {
-                "invarlock_model_execution": result["metadata"][
-                    "invarlock_model_execution"
-                ],
-                "invarlock_task_outcome": {
-                    "output": result["output"],
-                    "error": result.get("error"),
-                },
-            }
-            if "invarlock_capture_binding" in bound["metadata"]:
-                retained_metadata["invarlock_capture_binding"] = bound["metadata"][
-                    "invarlock_capture_binding"
-                ]
-            if "invarlock_transport_replay" in result["metadata"]:
-                retained_metadata["invarlock_transport_replay"] = result["metadata"][
-                    "invarlock_transport_replay"
-                ]
-            if "invarlock_serialization_binding" in bound["metadata"]:
-                retained_metadata["invarlock_serialization_binding"] = bound[
-                    "metadata"
-                ]["invarlock_serialization_binding"]
-            if any(
-                not contains(row, name, value)
-                for name, value in retained_metadata.items()
-            ):
-                raise ValueError(
-                    "native export omitted or changed original execution metadata"
-                )
+        _check_normalized_run(
+            run,
+            results,
+            protocol["cases"],
+            evaluator,
+            version,
+            source.get("service_identity"),
+        )
         runs.append(run)
         sources.append(source)
     for scorer in SCORERS:

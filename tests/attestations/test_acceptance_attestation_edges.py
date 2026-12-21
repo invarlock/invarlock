@@ -2,14 +2,11 @@ from __future__ import annotations
 
 import base64
 import copy
-import errno
 import hashlib
 import json
 import shutil
-import stat
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -19,30 +16,20 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 import invarlock.acceptance_attestation as target
 from invarlock.acceptance_attestation import AcceptanceAttestationError
 from invarlock.evidence_pack_integrity import public_key_fingerprint
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
-GOLDEN = REPO_ROOT / "examples/acceptance-handoff/golden"
-EVIDENCE = GOLDEN / "evidence"
-ISSUED_AT = datetime(2026, 7, 25, 12, 0, tzinfo=UTC)
+from tests.attestations._support_acceptance import (
+    EVIDENCE,
+    GOLDEN,
+    ISSUED_AT,
+    RECEIPT,
+    _canonical,
+    _policy,
+)
 
 
 def _object(path: Path) -> dict[str, Any]:
     value = json.loads(path.read_bytes())
     assert isinstance(value, dict)
     return value
-
-
-def _canonical(value: object) -> bytes:
-    return (
-        json.dumps(
-            value,
-            allow_nan=False,
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=True,
-        )
-        + "\n"
-    ).encode()
 
 
 def _private_key(seed: int = 31) -> ed25519.Ed25519PrivateKey:
@@ -58,6 +45,28 @@ def _write_private_key(path: Path, key: ed25519.Ed25519PrivateKey) -> None:
             serialization.PrivateFormat.PKCS8,
             serialization.NoEncryption(),
         )
+    )
+
+
+def _write_attestation(
+    output: Path,
+    *,
+    signing_key_path: Path,
+    receipt: Path = RECEIPT,
+    evidence: Path = EVIDENCE,
+    signer_identity: str = "recipient-tests/envelope",
+    issued_at: datetime = ISSUED_AT,
+    evaluation_completed_at: datetime | None = None,
+) -> None:
+    target.write_acceptance_attestation(
+        receipt,
+        evidence,
+        output,
+        signing_key_path=signing_key_path,
+        signer_identity=signer_identity,
+        policy_identity="recipient-tests/policy",
+        issued_at=issued_at,
+        evaluation_completed_at=evaluation_completed_at,
     )
 
 
@@ -98,43 +107,6 @@ def _signed_envelope(
         )
     )
     return fingerprint, key.public_key()
-
-
-def _policy(
-    fingerprint: str,
-    *,
-    envelope_identity: str = "recipient-tests/envelope",
-) -> dict[str, Any]:
-    return {
-        "format": target.RECIPIENT_POLICY_FORMAT,
-        "expected_predicate_type": target.ACCEPTANCE_PREDICATE_TYPE,
-        "trusted_signers": [
-            {
-                "identity": envelope_identity,
-                "fingerprint": fingerprint,
-                "status": "active",
-            }
-        ],
-        "trusted_receipt_verifiers": [
-            {
-                "identity": "verifier.example/release-qualification",
-                "fingerprint": (
-                    "sha256:"
-                    "74a97c1d8fe8d7d58faac074d3a3a926"
-                    "7d8db501d9e4aed77eaeb9ad4efb32ff"
-                ),
-                "status": "active",
-            }
-        ],
-        "freshness": {
-            "max_envelope_age_seconds": 3600,
-            "max_evidence_age_seconds": None,
-            "clock_skew_seconds": 0,
-        },
-        "allowed_contract_versions": ["0.15.0"],
-        "required_technical_verdict": "pass",
-        "allow_countersigned_receipts": True,
-    }
 
 
 def _resign_receipt(
@@ -181,49 +153,11 @@ def _resign_receipt(
             lambda: target._parse_timestamp("2026-01-01T00:00:00", label="timestamp"),
             "timezone",
         ),
-        (
-            lambda: target._contract_release(
-                "invarlock/evidence-verification-receipt-v1",
-                "invarlock/evidence-pack-v2",
-                "invarlock/comparison-report-v2",
-            ),
-            "not a supported contract set",
-        ),
-        (
-            lambda: target._contract_release(
-                1,
-                "invarlock/evidence-pack-v1",
-                "invarlock/comparison-report-v1",
-            ),
-            "not a supported contract set",
-        ),
     ],
 )
 def test_scalar_contract_helpers_fail_closed(action: Any, message: str) -> None:
     with pytest.raises(AcceptanceAttestationError, match=message):
         action()
-
-
-@pytest.mark.parametrize(
-    ("report_format", "expected_release"),
-    [
-        ("invarlock/comparison-report-v1", "0.13.0"),
-        ("invarlock/comparison-report-v2", "0.13.0"),
-        ("invarlock/comparison-report-v3", "0.15.0"),
-    ],
-)
-def test_contract_release_tracks_the_report_semantics(
-    report_format: str,
-    expected_release: str,
-) -> None:
-    assert (
-        target._contract_release(
-            "invarlock/evidence-verification-receipt-v1",
-            "invarlock/evidence-pack-v1",
-            report_format,
-        )
-        == expected_release
-    )
 
 
 def test_object_and_key_loaders_reject_malformed_or_wrong_types(
@@ -278,14 +212,10 @@ def test_no_clobber_and_invalid_evidence_are_rejected(tmp_path: Path) -> None:
     private = tmp_path / "envelope-signer.pem"
     _write_private_key(private, _private_key())
     with pytest.raises(AcceptanceAttestationError, match="real directory"):
-        target.write_acceptance_attestation(
-            GOLDEN / "verification.receipt.json",
-            tmp_path / "missing",
+        _write_attestation(
             tmp_path / "envelope.json",
             signing_key_path=private,
-            signer_identity="recipient-tests/envelope",
-            policy_identity="recipient-tests/policy",
-            issued_at=ISSUED_AT,
+            evidence=tmp_path / "missing",
         )
 
 
@@ -304,15 +234,77 @@ def test_writer_rejects_receipt_bound_to_a_different_manifest(tmp_path: Path) ->
         AcceptanceAttestationError,
         match="receipt does not bind the supplied evidence manifest",
     ):
-        target.write_acceptance_attestation(
-            GOLDEN / "verification.receipt.json",
-            evidence,
-            tmp_path / "acceptance.json",
-            signing_key_path=private,
-            signer_identity="recipient-tests/envelope",
-            policy_identity="recipient-tests/policy",
-            issued_at=ISSUED_AT,
+        _write_attestation(
+            tmp_path / "acceptance.json", signing_key_path=private, evidence=evidence
         )
+
+
+def _write_resigned_receipt(tmp_path: Path, receipt: dict[str, Any]) -> Path:
+    _resign_receipt(receipt, _private_key())
+    path = tmp_path / "receipt.json"
+    path.write_bytes(_canonical(receipt))
+    return path
+
+
+@pytest.mark.parametrize(
+    ("anchors", "message"),
+    [
+        (None, "receipt anchors are invalid"),
+        ({"artifact_digests": None}, "receipt artifact anchors are invalid"),
+        (
+            {"schedule_digest": "sha256:" + "0" * 64},
+            "schedule does not match receipt anchor",
+        ),
+        (
+            {"policy_digest": "sha256:" + "0" * 64},
+            "report policy disagrees with receipt",
+        ),
+    ],
+)
+def test_writer_rejects_resigned_receipt_with_conflicting_anchors(
+    tmp_path: Path, anchors: dict[str, Any] | None, message: str
+) -> None:
+    receipt = _object(RECEIPT)
+    if anchors is None:
+        receipt["statement"]["anchors"] = None
+    else:
+        receipt["statement"]["anchors"].update(anchors)
+    path = _write_resigned_receipt(tmp_path, receipt)
+    output = tmp_path / "acceptance.json"
+    private = tmp_path / "envelope-signer.pem"
+    _write_private_key(private, _private_key(7))
+
+    with pytest.raises(AcceptanceAttestationError, match=message):
+        _write_attestation(output, signing_key_path=private, receipt=path)
+    assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    ("integrity_ok", "verdict", "message"),
+    [
+        (False, None, "only integrity-verified receipts"),
+        (True, None, "no completed technical policy verdict"),
+        (True, "fail", "comparison report verdict disagrees"),
+    ],
+)
+def test_writer_checks_receipt_verdict_before_opening_signing_key(
+    tmp_path: Path, integrity_ok: bool, verdict: str | None, message: str
+) -> None:
+    receipt = _object(RECEIPT)
+    receipt["statement"]["verdict"].update(
+        ok=False,
+        integrity_ok=integrity_ok,
+        policy_verdict=verdict,
+        verification_status=7,
+    )
+    path = _write_resigned_receipt(tmp_path, receipt)
+    output = tmp_path / "acceptance.json"
+
+    with pytest.raises(AcceptanceAttestationError, match=message):
+        _write_attestation(
+            output, signing_key_path=tmp_path / "absent.pem", receipt=path
+        )
+    assert not output.exists()
 
 
 @pytest.mark.parametrize(
@@ -351,8 +343,12 @@ def test_writer_rejects_receipt_bound_to_a_different_manifest(tmp_path: Path) ->
             "verdict",
         ),
         (
+            lambda receipt: receipt["statement"]["verdict"].update(policy_verdict=[]),
+            "policy verdict",
+        ),
+        (
             lambda receipt: receipt["statement"]["verdict"].__setitem__("ok", "yes"),
-            "verdict fields",
+            "verdict booleans",
         ),
         (
             lambda receipt: receipt["statement"]["verdict"].__setitem__(
@@ -393,7 +389,7 @@ def test_embedded_receipt_malformed_inputs_are_rejected(
     mutation: Any,
     message: str,
 ) -> None:
-    receipt = _object(GOLDEN / "verification.receipt.json")
+    receipt = _object(RECEIPT)
     mutation(receipt)
 
     with pytest.raises(AcceptanceAttestationError, match=message):
@@ -401,7 +397,7 @@ def test_embedded_receipt_malformed_inputs_are_rejected(
 
 
 def test_embedded_receipt_rejects_wrong_key_type_and_fingerprint() -> None:
-    receipt = _object(GOLDEN / "verification.receipt.json")
+    receipt = _object(RECEIPT)
     p256 = ec.generate_private_key(ec.SECP256R1())
     receipt["signature"]["public_key"]["value"] = (
         p256.public_key()
@@ -414,14 +410,14 @@ def test_embedded_receipt_rejects_wrong_key_type_and_fingerprint() -> None:
     with pytest.raises(AcceptanceAttestationError, match="must be Ed25519"):
         target._authenticate_receipt(receipt)
 
-    receipt = _object(GOLDEN / "verification.receipt.json")
+    receipt = _object(RECEIPT)
     receipt["statement"]["verifier"]["signing_key_fingerprint"] = "sha256:" + "0" * 64
     with pytest.raises(AcceptanceAttestationError, match="does not match"):
         target._authenticate_receipt(receipt)
 
 
 def test_embedded_receipt_authenticates_optional_trust_profile_digest() -> None:
-    receipt = _object(GOLDEN / "verification.receipt.json")
+    receipt = _object(RECEIPT)
     receipt["statement"]["verifier"]["trust_profile_digest"] = "sha256:" + "a" * 64
     key = _private_key()
     _resign_receipt(receipt, key)
@@ -574,198 +570,6 @@ def test_metric_projection_rejects_incomplete_sources() -> None:
     assert projection["scorer"]["configuration_sha256"] == "sha256:" + "2" * 64
 
 
-def test_subject_file_hashing_rejects_unsafe_paths_and_detects_change(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    artifact = tmp_path / "model.gguf"
-    artifact.write_bytes(b"artifact")
-    expected = "sha256:" + hashlib.sha256(b"artifact").hexdigest()
-    assert target._artifact_path_digest(artifact, digest_kind="file_sha256") == expected
-
-    symlink = tmp_path / "link.gguf"
-    symlink.symlink_to(artifact)
-    with pytest.raises(AcceptanceAttestationError, match="symlink"):
-        target._file_sha256(symlink)
-    with pytest.raises(AcceptanceAttestationError, match="regular file"):
-        target._file_sha256(tmp_path)
-    with pytest.raises(AcceptanceAttestationError, match="read safely"):
-        target._file_sha256(tmp_path / "missing")
-
-    before = artifact.stat()
-    changed = SimpleNamespace(
-        st_dev=before.st_dev,
-        st_ino=before.st_ino,
-        st_mode=before.st_mode,
-        st_size=before.st_size,
-        st_mtime_ns=before.st_mtime_ns + 1,
-        st_ctime_ns=before.st_ctime_ns,
-    )
-    real_fstat = target.os.fstat
-    monkeypatch.setattr(
-        target.os,
-        "fstat",
-        lambda fd: changed if stat.S_ISREG(real_fstat(fd).st_mode) else real_fstat(fd),
-    )
-    with pytest.raises(AcceptanceAttestationError, match="changed"):
-        target._file_sha256(artifact)
-
-
-def test_subject_file_hashing_rejects_fifo_replacement_without_blocking(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    if not hasattr(target.os, "mkfifo") or not hasattr(target.os, "O_NONBLOCK"):
-        pytest.skip("nonblocking named pipes are unavailable")
-    artifact = tmp_path / "model.gguf"
-    artifact.write_bytes(b"artifact")
-    real_open = target.os.open
-
-    def replace_with_fifo(path: str, flags: int, *, dir_fd: int | None = None) -> int:
-        if path == artifact.name:
-            assert dir_fd is not None
-            assert flags & target.os.O_NONBLOCK
-            assert flags & target.os.O_NOFOLLOW
-            artifact.unlink()
-            target.os.mkfifo(artifact)
-        return real_open(path, flags, dir_fd=dir_fd)
-
-    monkeypatch.setattr(target.os, "open", replace_with_fifo)
-    with pytest.raises(AcceptanceAttestationError, match="changed"):
-        target._file_sha256(artifact)
-
-
-@pytest.mark.parametrize("replacement", ["parent", "ancestor", "leaf", "symlink"])
-def test_subject_file_hashing_rejects_path_replacement_during_streaming(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    replacement: str,
-) -> None:
-    ancestor = tmp_path / "artifacts"
-    parent = ancestor / "release"
-    parent.mkdir(parents=True)
-    artifact = parent / "model.gguf"
-    original = b"a" * (2 * 1024 * 1024 + 1)
-    artifact.write_bytes(original)
-    replacement_bytes = b"b" * len(original)
-    real_sha256 = hashlib.sha256
-    chunk_sizes: list[int] = []
-
-    class ReplacingDigest:
-        def __init__(self) -> None:
-            self.digest = real_sha256()
-
-        def update(self, chunk: bytes) -> None:
-            self.digest.update(chunk)
-            chunk_sizes.append(len(chunk))
-            if len(chunk_sizes) != 1:
-                return
-            if replacement in {"parent", "ancestor"}:
-                directory = parent if replacement == "parent" else ancestor
-                directory.rename(directory.with_name("previous"))
-                parent.mkdir(parents=True)
-                artifact.write_bytes(replacement_bytes)
-            else:
-                previous = artifact.with_name("previous.gguf")
-                artifact.rename(previous)
-                if replacement == "symlink":
-                    artifact.symlink_to(previous)
-                else:
-                    artifact.write_bytes(replacement_bytes)
-
-        def hexdigest(self) -> str:
-            return self.digest.hexdigest()
-
-    monkeypatch.setattr(target.hashlib, "sha256", ReplacingDigest)
-    with pytest.raises(AcceptanceAttestationError, match="changed|read safely"):
-        target._file_sha256(artifact)
-    assert chunk_sizes == [1024 * 1024, 1024 * 1024, 1]
-    if replacement == "symlink":
-        assert artifact.is_symlink()
-    else:
-        assert artifact.read_bytes() == replacement_bytes
-
-
-def test_subject_file_hashing_rejects_symlink_ancestor(tmp_path: Path) -> None:
-    parent = tmp_path / "artifacts"
-    parent.mkdir()
-    (parent / "model.gguf").write_bytes(b"artifact")
-    symlink = tmp_path / "linked-artifacts"
-    symlink.symlink_to(parent, target_is_directory=True)
-    with pytest.raises(AcceptanceAttestationError, match="symlink"):
-        target._file_sha256(symlink / "model.gguf")
-
-
-def test_subject_file_hashing_closes_descriptor_when_stream_construction_fails(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    artifact = tmp_path / "model.gguf"
-    artifact.write_bytes(b"artifact")
-    opened: list[int] = []
-
-    def fail(descriptor: int, _mode: str):
-        opened.append(descriptor)
-        raise RuntimeError("injected stream construction failure")
-
-    monkeypatch.setattr(target.os, "fdopen", fail)
-    with pytest.raises(RuntimeError, match="stream construction"):
-        target._file_sha256(artifact)
-    assert len(opened) == 1
-    with pytest.raises(OSError):
-        target.os.fstat(opened[0])
-
-
-def test_subject_file_hashing_does_not_retry_an_uncertain_close(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    artifact = tmp_path / "model.gguf"
-    artifact.write_bytes(b"artifact")
-    real_close = target.os.close
-    close_calls: list[int] = []
-    artifact_descriptor: int | None = None
-
-    def fail_stream(descriptor: int, _mode: str) -> object:
-        nonlocal artifact_descriptor
-        artifact_descriptor = descriptor
-        raise RuntimeError("injected stream construction failure")
-
-    def release_then_fail(descriptor: int) -> None:
-        if descriptor != artifact_descriptor:
-            real_close(descriptor)
-            return
-        close_calls.append(descriptor)
-        real_close(descriptor)
-        raise OSError(errno.EIO, "injected uncertain close failure")
-
-    monkeypatch.setattr(target.os, "fdopen", fail_stream)
-    monkeypatch.setattr(target.os, "close", release_then_fail)
-    with pytest.raises(AcceptanceAttestationError, match="read safely"):
-        target._file_sha256(artifact)
-    assert len(close_calls) == 1
-
-
-def test_artifact_path_digest_dispatches_engine_and_rejects_unknown(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        target,
-        "read_tensorrt_llm_engine_tree_sha256",
-        lambda _path: "7" * 64,
-    )
-    assert (
-        target._artifact_path_digest(
-            tmp_path,
-            digest_kind="tensorrt_llm_engine_tree_sha256",
-        )
-        == "sha256:" + "7" * 64
-    )
-    with pytest.raises(AcceptanceAttestationError, match="unsupported"):
-        target._artifact_path_digest(tmp_path, digest_kind="other")
-
-
 @pytest.mark.parametrize(
     ("mutate", "message"),
     [
@@ -871,10 +675,14 @@ def test_receipt_consistency_reports_every_redundant_binding() -> None:
     authenticated, errors = target._receipt_consistency_errors(predicate)
 
     assert authenticated is False
-    assert len(errors) >= 6
-    assert any("receipt digest" in error for error in errors)
-    assert any("evaluation source digest" in error for error in errors)
-    assert any("policy digest" in error for error in errors)
+    assert errors == [
+        "embedded receipt digest over raw bytes is invalid",
+        "predicate receipt signer disagrees with embedded receipt",
+        "predicate receipt contract disagrees with embedded receipt",
+        "technical verdict disagrees with embedded receipt",
+        "evaluation source digest disagrees with embedded receipt",
+        "policy digest disagrees with embedded receipt",
+    ]
 
 
 def test_receipt_consistency_rejects_raw_content_encoding_and_projection_drift() -> (
@@ -988,7 +796,7 @@ def test_recipient_policy_errors_cover_identity_time_and_verdict_rules() -> None
     keyid = predicate["signers"]["envelope"]["fingerprint"]
     policy = _policy(
         keyid,
-        envelope_identity=predicate["signers"]["envelope"]["identity"],
+        identity=predicate["signers"]["envelope"]["identity"],
     )
     assert not target._recipient_policy_errors(
         statement,
@@ -1019,33 +827,25 @@ def test_recipient_policy_errors_cover_identity_time_and_verdict_rules() -> None
     assert "technical verdict" in " ".join(errors)
     assert "relationship is inconsistent" in " ".join(errors)
 
+    statement = _statement()
     predicate = _statement()["predicate"]
+    signer = predicate["signers"]["envelope"]
+    keyid = signer["fingerprint"]
+    policy = _policy(keyid, identity=signer["identity"])
     predicate["timestamps"]["attestation_issued_at"] = (
         ISSUED_AT + timedelta(minutes=10)
     ).isoformat()
     future = target._recipient_policy_errors(
-        _statement(),
-        predicate,
-        _policy(
-            predicate["signers"]["envelope"]["fingerprint"],
-            envelope_identity=predicate["signers"]["envelope"]["identity"],
-        ),
-        keyid=predicate["signers"]["envelope"]["fingerprint"],
-        now=ISSUED_AT,
+        statement, predicate, policy, keyid=keyid, now=ISSUED_AT
     )
     assert "future" in " ".join(future)
 
     with pytest.raises(AcceptanceAttestationError, match="timezone"):
         target._recipient_policy_errors(
-            _statement(),
-            _statement()["predicate"],
-            _policy(
-                _statement()["predicate"]["signers"]["envelope"]["fingerprint"],
-                envelope_identity=(
-                    _statement()["predicate"]["signers"]["envelope"]["identity"]
-                ),
-            ),
-            keyid=_statement()["predicate"]["signers"]["envelope"]["fingerprint"],
+            statement,
+            statement["predicate"],
+            policy,
+            keyid=keyid,
             now=datetime(2026, 7, 25, 12, 0),
         )
 
@@ -1056,7 +856,7 @@ def test_recipient_policy_errors_require_exactly_one_matching_trust_record() -> 
     keyid = predicate["signers"]["envelope"]["fingerprint"]
     policy = _policy(
         keyid,
-        envelope_identity=predicate["signers"]["envelope"]["identity"],
+        identity=predicate["signers"]["envelope"]["identity"],
     )
     for registry in ("trusted_signers", "trusted_receipt_verifiers"):
         policy[registry].append({**policy[registry][0], "status": "revoked"})
@@ -1097,7 +897,7 @@ def test_public_verifier_rejects_invalid_policy_and_statement_shapes(
     decision = target.verify_acceptance_attestation(
         envelope,
         trusted_public_keys={fingerprint: public},
-        recipient_policy=_policy(fingerprint),
+        recipient_policy=_policy(fingerprint, identity="recipient-tests/envelope"),
         expected_subject_digest=statement["predicate"]["subject"]["artifact_digest"],
         now=ISSUED_AT,
     )
@@ -1109,7 +909,7 @@ def test_public_verifier_rejects_invalid_policy_and_statement_shapes(
     decision = target.verify_acceptance_attestation(
         envelope,
         trusted_public_keys={fingerprint: public},
-        recipient_policy=_policy(fingerprint),
+        recipient_policy=_policy(fingerprint, identity="recipient-tests/envelope"),
         expected_subject_digest="sha256:" + "0" * 64,
         now=ISSUED_AT,
     )
@@ -1123,42 +923,16 @@ def test_writer_rejects_naive_time_bad_identity_and_existing_output(
     _write_private_key(private, _private_key())
 
     for kwargs, message in (
-        ({"signer_identity": "../bad", "issued_at": ISSUED_AT}, "identity"),
-        (
-            {
-                "signer_identity": "recipient-tests/envelope",
-                "issued_at": datetime(2026, 7, 25, 12, 0),
-            },
-            "timezone",
-        ),
-        (
-            {
-                "signer_identity": "recipient-tests/envelope",
-                "issued_at": ISSUED_AT,
-                "evaluation_completed_at": datetime(2026, 7, 25, 11, 0),
-            },
-            "timezone",
-        ),
+        ({"signer_identity": "../bad"}, "identity"),
+        ({"issued_at": datetime(2026, 7, 25, 12, 0)}, "timezone"),
+        ({"evaluation_completed_at": datetime(2026, 7, 25, 11, 0)}, "timezone"),
     ):
         with pytest.raises(AcceptanceAttestationError, match=message):
-            target.write_acceptance_attestation(
-                GOLDEN / "verification.receipt.json",
-                EVIDENCE,
-                tmp_path / f"{message}.json",
-                signing_key_path=private,
-                policy_identity="recipient-tests/policy",
-                **kwargs,
+            _write_attestation(
+                tmp_path / f"{message}.json", signing_key_path=private, **kwargs
             )
 
     output = tmp_path / "existing-envelope.json"
     output.write_bytes(b"existing")
     with pytest.raises(AcceptanceAttestationError, match="already exists"):
-        target.write_acceptance_attestation(
-            GOLDEN / "verification.receipt.json",
-            EVIDENCE,
-            output,
-            signing_key_path=private,
-            signer_identity="recipient-tests/envelope",
-            policy_identity="recipient-tests/policy",
-            issued_at=ISSUED_AT,
-        )
+        _write_attestation(output, signing_key_path=private)

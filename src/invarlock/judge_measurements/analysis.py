@@ -326,6 +326,26 @@ def _gate(
     return AnalysisGate(name, decision, ())
 
 
+def _interval_decision(
+    effect: Interval, subject: Interval, policy: JudgeAnalysisPolicy
+) -> tuple[tuple[AnalysisGate, ...], Decision, tuple[str, ...]]:
+    """Apply the policy thresholds to both intervals of a complete schedule."""
+    for interval in (effect, subject):
+        if (
+            interval.alpha != policy.alpha
+            or interval.comparisons != policy.comparison_family_size
+        ):
+            raise ValueError(
+                "intervals must use the policy alpha and comparison family"
+            )
+    gates: tuple[AnalysisGate, ...] = (_gate("paired_effect", effect, policy),)
+    if policy.subject_bound is not None:
+        gates += (_gate("subject_bound", subject, policy),)
+    decision = combine_decisions(GateDecision(gate.decision) for gate in gates)
+    reasons = tuple(sorted({reason for gate in gates for reason in gate.reasons}))
+    return gates, decision, reasons
+
+
 def analyze_measurements(
     plan: JudgeMeasurementPlan,
     measurements: JudgeMeasurements,
@@ -406,11 +426,7 @@ def analyze_measurements(
             alpha=policy.alpha,
             comparisons=policy.comparison_family_size,
         )
-        gates = (_gate("paired_effect", effect, policy),)
-        if policy.subject_bound is not None:
-            gates += (_gate("subject_bound", subject, policy),)
-        decision = combine_decisions(GateDecision(gate.decision) for gate in gates)
-        reasons = tuple(sorted({reason for gate in gates for reason in gate.reasons}))
+        gates, decision, reasons = _interval_decision(effect, subject, policy)
     return JudgeAnalysisResult(
         plan_sha256=measurements["plan_sha256"],
         measurements_sha256=hashlib.sha256(canonical_payload(measurements)).hexdigest(),

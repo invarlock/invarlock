@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import hashlib
 from pathlib import Path
 
@@ -10,50 +9,64 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 
 from invarlock import evidence_pack_integrity as integrity
 from invarlock.evidence_pack_contract import canonical_json_bytes
+from tests.evidence_packs._support_verification import _signature_bundle, _signed_pack
 
 
-def _signature_bundle(
-    manifest: bytes,
-    key: ed25519.Ed25519PrivateKey,
-    *,
-    recorded_fingerprint: str | None = None,
-) -> dict[str, object]:
-    public_key = key.public_key()
-    return {
-        "format": integrity.EVIDENCE_PACK_SIGNATURE_FORMAT,
-        "algorithm": "ed25519",
-        "signing_key_fingerprint": (
-            recorded_fingerprint or integrity.public_key_fingerprint(public_key)
-        ),
-        "public_key": {
-            "encoding": "pem",
-            "value": public_key.public_bytes(
-                encoding=serialization.Encoding.PEM,
-                format=serialization.PublicFormat.SubjectPublicKeyInfo,
-            ).decode("ascii"),
-        },
-        "signature": {
-            "encoding": "base64",
-            "value": base64.b64encode(key.sign(manifest)).decode("ascii"),
-        },
-    }
+def test_inventory_binds_and_parses_one_ledger_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b"one observation"
+    (tmp_path / "data").write_bytes(content)
+    ledger = f"\n{hashlib.sha256(content).hexdigest()}  data\n".encode()
+    manifest = {"checksums_sha256_digest": hashlib.sha256(ledger).hexdigest()}
+    path = tmp_path / "checksums.sha256"
+    path.write_bytes(ledger)
+    calls = []
+    read = integrity.evidence_pack_json_mod.read_regular_file_bytes
 
+    def read_once(target, **options):
+        if target == path:
+            calls.append(target)
+        return read(target, **options)
 
-def _signed_pack(
-    tmp_path: Path, *, manifest_signer: str | None = None
-) -> tuple[Path, str]:
-    root = tmp_path / "pack"
-    root.mkdir()
-    key = ed25519.Ed25519PrivateKey.generate()
-    fingerprint = integrity.public_key_fingerprint(key.public_key())
-    manifest = canonical_json_bytes(
-        {"signing_key_fingerprint": manifest_signer or fingerprint}
+    monkeypatch.setattr(
+        integrity.evidence_pack_json_mod, "read_regular_file_bytes", read_once
     )
-    (root / "manifest.json").write_bytes(manifest)
-    (root / integrity.MANIFEST_SIGNATURE_FILENAME).write_bytes(
-        canonical_json_bytes(_signature_bundle(manifest, key))
-    )
-    return root, fingerprint
+    errors, covered = integrity._verify_bound_inventory(tmp_path, manifest)
+    assert not errors
+    assert covered == {"data"}
+    assert calls == [path]
+
+
+def test_missing_ledger_retains_binding_and_read_errors(tmp_path: Path) -> None:
+    manifest = {"checksums_sha256_digest": "1" * 64}
+    unavailable = "checksums.sha256 is unavailable"
+    parse_error = f"checksums.sha256 could not be read safely: {unavailable}"
+    assert integrity.parse_checksums(tmp_path) == ([], [parse_error])
+    assert integrity.verify_checksums(tmp_path) == ([parse_error], set())
+
+    errors, covered = integrity._verify_bound_inventory(tmp_path, manifest)
+    assert not covered
+    assert errors == [
+        unavailable,
+        *integrity.verify_manifest_binds_checksums_payload(manifest, b""),
+        parse_error,
+    ]
+
+
+def test_matching_digest_does_not_make_non_utf8_ledger_valid(tmp_path: Path) -> None:
+    ledger = b"\xff"
+    (tmp_path / "checksums.sha256").write_bytes(ledger)
+    (tmp_path / "data").write_bytes(b"extra")
+    manifest = {"checksums_sha256_digest": hashlib.sha256(ledger).hexdigest()}
+
+    errors, covered = integrity._verify_bound_inventory(tmp_path, manifest)
+    assert not covered
+    assert len(errors) == 2
+    assert "checksums.sha256 could not be read safely" in errors[0]
+    assert "utf-8" in errors[0]
+    assert "extra files not covered by checksums.sha256: data" in errors[1]
+    assert integrity.parse_checksums(tmp_path) == ([], [errors[0]])
 
 
 def test_expected_fingerprint_normalization_is_closed() -> None:

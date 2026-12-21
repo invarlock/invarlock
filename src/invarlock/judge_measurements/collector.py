@@ -2,41 +2,80 @@
 
 from __future__ import annotations
 
-import copy
-import hashlib
-import importlib
-import importlib.metadata
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict
 from typing import Any, cast
 
-from invarlock.evidence_pack_json import StrictJsonError, parse_json_bytes
+from invarlock.evidence_pack_json import (
+    StrictJsonError,
+    parse_json_bytes,
+)
 from invarlock.judge_measurement_types import (
     JudgeMeasurementPlan,
     JudgeMeasurements,
 )
-from invarlock.judge_measurements.contracts import (
-    JUDGE_REQUEST_MAX_BYTES,
-    MEASUREMENTS_MAX_BYTES,
-    JudgeMeasurementContractError,
-    _check_attempts,
+from invarlock.judge_measurements._contract_support import _validator
+from invarlock.judge_measurements._inspect_contract import (
+    INSPECT_SOURCE_FORMAT,
+    INSPECT_SOURCE_PROFILE,
     _check_retained_inspect_event,
+)
+from invarlock.judge_measurements._trial_contract import (
+    _check_attempts,
     _check_trial_integer_types,
-    _validate_inspect_grader,
-    _validate_inspect_plan_collection_identity,
-    _validator,
+)
+from invarlock.judge_measurements.contracts import (
+    MEASUREMENTS_MAX_BYTES,
     canonical_payload,
     expected_trial_id,
-    measurement_plan_digest,
-    render_judge_request,
     validate_measurements,
 )
 
-INSPECT_VERSION = "0.3.263"
-REPLAY_INSPECT_VERSIONS = {"0.3.254", INSPECT_VERSION}
+from ._inspect_inputs import (
+    EXPORT_PROFILE,
+    INSPECT_VERSION,
+    REPLAY_INSPECT_VERSIONS,
+    CollectionOptions,
+    InspectJudgeError,
+    _check_options,
+    _expected_event_config,
+    _frozen_inputs,
+    _int,
+    _object,
+    _render_request,
+    _require,
+    _sha,
+    _text,
+    bind_requests,
+    prepare_inspect_config,
+    read_collection_input,
+    render_request,
+)
+
+__all__ = [
+    "EXPORT_FORMAT",
+    "EXPORT_PROFILE",
+    "INSPECT_VERSION",
+    "MAX_ADMISSION_GROWTH_BYTES",
+    "MAX_EXPORT_BYTES",
+    "MAX_RETAINED_EVENT_BYTES",
+    "MAX_SOURCES",
+    "MAX_SOURCE_BYTES",
+    "REPLAY_INSPECT_VERSIONS",
+    "RETAINED_SOURCE_FORMAT",
+    "RETAINED_SOURCE_PROFILE",
+    "CollectionOptions",
+    "InspectJudgeError",
+    "bind_requests",
+    "import_export",
+    "prepare_collection",
+    "prepare_inspect_config",
+    "read_collection_input",
+    "render_request",
+]
+
 EXPORT_FORMAT = "invarlock/inspect-judge-export-v1"
-EXPORT_PROFILE = "inspect-text-frozen-answer-v1"
-RETAINED_SOURCE_PROFILE = "retained-inspect-model-events-v1"
-RETAINED_SOURCE_FORMAT = "invarlock/retained-inspect-model-events-v1"
+RETAINED_SOURCE_PROFILE = INSPECT_SOURCE_PROFILE
+RETAINED_SOURCE_FORMAT = INSPECT_SOURCE_FORMAT
 MAX_EXPORT_BYTES = MEASUREMENTS_MAX_BYTES
 MAX_SOURCE_BYTES = 16 * 1024 * 1024
 MAX_SOURCES = 1000
@@ -46,34 +85,6 @@ MAX_RETAINED_EVENT_BYTES = 2 * 1024 * 1024
 # in measurements, which also repeat the trial. 20 MiB covers this growth
 # plus fixed metadata. Reserve remapping overhead separately for all slots.
 MAX_ADMISSION_GROWTH_BYTES = 20 * 1024 * 1024
-
-
-class InspectJudgeError(ValueError):
-    """Collection configuration or exported material is unsupported."""
-
-
-def _require(condition: bool, message: str) -> None:
-    if not condition:
-        raise InspectJudgeError(message)
-
-
-def _object(value: Any, required: set[str], label: str) -> dict[str, Any]:
-    _require(
-        isinstance(value, dict) and set(value) == required, f"invalid {label} fields"
-    )
-    return cast(dict[str, Any], value)
-
-
-def _int(value: Any, low: int, high: int, label: str) -> None:
-    _require(type(value) is int and low <= value <= high, f"invalid {label}")
-
-
-def _text(value: Any, maximum: int, label: str) -> None:
-    _require(isinstance(value, str) and 0 < len(value) <= maximum, f"invalid {label}")
-
-
-def _sha(value: bytes) -> str:
-    return hashlib.sha256(value).hexdigest()
 
 
 def _reject_credential_fields(value: Any) -> None:
@@ -108,222 +119,6 @@ def _reject_credential_fields(value: Any) -> None:
                 stack.append(child)
         elif isinstance(current, list):
             stack.extend(current)
-
-
-@dataclass(frozen=True)
-class CollectionOptions:
-    """Explicit resource reservations; none of these values inherit SDK defaults."""
-
-    grader: str
-    inspect_version: str
-    profile: str
-    epochs: int
-    log_model_api: bool
-    log_samples: bool
-    sdk_max_retries: int
-    tools: bool
-    concurrency: int
-    requests_per_minute: int
-    request_timeout_seconds: int
-    max_calls: int
-    max_input_tokens: int
-    max_output_tokens: int
-    max_cost_microusd: int
-    input_tokens_per_call: int
-    cost_microusd_per_call: int
-
-    @classmethod
-    def from_mapping(cls, value: dict[str, Any]) -> CollectionOptions:
-        _require(isinstance(value, dict), "collection options must be an object")
-        _text(value.get("grader"), 256, "explicit grader")
-        _object(value, {field.name for field in fields(cls)}, "collection options")
-        result = cls(**value)
-        result.validate()
-        return result
-
-    def validate(self) -> None:
-        _text(self.grader, 256, "explicit grader")
-        try:
-            _validate_inspect_grader(self.grader)
-        except JudgeMeasurementContractError as exc:
-            raise InspectJudgeError(str(exc)) from exc
-        _require(
-            self.inspect_version in REPLAY_INSPECT_VERSIONS,
-            "unsupported Inspect version",
-        )
-        _require(self.profile == EXPORT_PROFILE, "unsupported Inspect profile")
-        _require(
-            type(self.epochs) is int and self.epochs == 1, "only epoch one is supported"
-        )
-        _require(
-            self.log_model_api is True and self.log_samples is True,
-            "complete API and sample logging is required",
-        )
-        _require(
-            type(self.sdk_max_retries) is int and self.sdk_max_retries == 0,
-            "SDK retries must be disabled",
-        )
-        _require(self.tools is False, "tools are unsupported")
-        for name, maximum in (
-            ("concurrency", 32),
-            ("requests_per_minute", 10000),
-            ("request_timeout_seconds", 3600),
-            ("max_calls", 600000),
-            ("max_input_tokens", 10**12),
-            ("max_output_tokens", 10**12),
-            ("max_cost_microusd", 10**12),
-            ("input_tokens_per_call", 1048576),
-            ("cost_microusd_per_call", 10**9),
-        ):
-            _int(getattr(self, name), 1, maximum, name)
-
-
-def _check_options(plan: JudgeMeasurementPlan, options: CollectionOptions) -> str:
-    digest = measurement_plan_digest(plan)
-    options.validate()
-    try:
-        _validate_inspect_plan_collection_identity(
-            plan,
-            grader=options.grader,
-            inspect_version=options.inspect_version,
-        )
-    except JudgeMeasurementContractError as exc:
-        raise InspectJudgeError(str(exc)) from exc
-    return digest
-
-
-def render_request(
-    plan: JudgeMeasurementPlan,
-    *,
-    input_text: str,
-    answer: str,
-    reference_text: object = None,
-) -> dict[str, Any]:
-    """Return the core normalized request with data isolated in JSON fields.
-
-    Templates are literal instructions, never executable formatting expressions.
-    JSON field separation does not establish prompt injection immunity.
-    """
-    measurement_plan_digest(plan)
-    return _render_request(
-        plan, input_text=input_text, answer=answer, reference_text=reference_text
-    )
-
-
-def _render_request(
-    plan: JudgeMeasurementPlan,
-    *,
-    input_text: str,
-    answer: str,
-    reference_text: object = None,
-) -> dict[str, Any]:
-    """Render after the caller has validated the plan once."""
-    _require(
-        isinstance(input_text, str)
-        and len(input_text.encode("utf-8")) <= JUDGE_REQUEST_MAX_BYTES,
-        "input must be bounded text",
-    )
-    _require(
-        isinstance(answer, str)
-        and len(answer.encode("utf-8")) <= JUDGE_REQUEST_MAX_BYTES,
-        "answer must be bounded text",
-    )
-    content = render_judge_request(
-        plan, input_text=input_text, answer_text=answer, reference_text=reference_text
-    )
-    _require(
-        len(content) <= JUDGE_REQUEST_MAX_BYTES,
-        "rendered request exceeds byte allowance",
-    )
-    return cast(
-        dict[str, Any], parse_json_bytes(content, label="normalized judge request")
-    )
-
-
-def bind_requests(
-    plan: JudgeMeasurementPlan, frozen_inputs: dict[str, dict[str, str]]
-) -> JudgeMeasurementPlan:
-    """Return a plan with exact rendered-request pins for independent approval.
-
-    This preparation helper changes the plan digest. Its return value must be
-    approved before collection; it does not mutate an already approved design.
-    """
-    result = copy.deepcopy(plan)
-    _require(isinstance(frozen_inputs, dict), "frozen inputs must be an object")
-    _require(
-        set(frozen_inputs)
-        == {binding["case_id"] for binding in result["answer_bindings"]},
-        "frozen input membership differs from plan",
-    )
-    measurement_plan_digest(result)
-    for binding in cast(dict[str, Any], result)["answer_bindings"]:
-        for side in ("baseline", "subject"):
-            binding[f"{side}_request_sha256"] = "0" * 64
-    for binding in cast(dict[str, Any], result)["answer_bindings"]:
-        row = _object(
-            frozen_inputs[binding["case_id"]],
-            {"input", "baseline", "subject"}
-            | (
-                {"expected"}
-                if result["prompt"].get("reference_mode") == "per_case"
-                else set()
-            ),
-            "frozen input",
-        )
-        for side in ("baseline", "subject"):
-            _require(
-                isinstance(row[side], str)
-                and _sha(row[side].encode()) == binding[f"{side}_answer_sha256"],
-                "frozen answer digest mismatch",
-            )
-            request = _render_request(
-                result,
-                input_text=row["input"],
-                answer=row[side],
-                reference_text=row.get("expected"),
-            )
-            binding[f"{side}_request_sha256"] = _sha(canonical_payload(request))
-    measurement_plan_digest(result)
-    return result
-
-
-def prepare_inspect_config(
-    plan: JudgeMeasurementPlan, options: CollectionOptions
-) -> Any:
-    """Construct the pinned SDK's GenerateConfig; never select or call a model."""
-    _check_options(plan, options)
-    _require(
-        options.inspect_version == INSPECT_VERSION,
-        "live collection requires current Inspect version",
-    )
-    try:
-        version = importlib.metadata.version("inspect-ai")
-    except importlib.metadata.PackageNotFoundError as exc:
-        raise InspectJudgeError(
-            'install "invarlock[judge]" to construct SDK configuration'
-        ) from exc
-    _require(version == INSPECT_VERSION, "unsupported installed Inspect version")
-    module = importlib.import_module("inspect_ai.model")
-    config = plan["judge"]["config"]
-    return module.GenerateConfig(
-        temperature=float(config["temperature"]),
-        top_p=float(config["top_p"]),
-        max_tokens=config["max_output_tokens"],
-        seed=config["seed"],
-        reasoning_effort=config["reasoning_effort"],
-        max_retries=0,
-        timeout=options.request_timeout_seconds,
-        attempt_timeout=options.request_timeout_seconds,
-        max_connections=options.concurrency,
-        adaptive_connections=False,
-        num_choices=1,
-        internal_tools=False,
-        parallel_tool_calls=False,
-        reasoning_summary="none",
-        reasoning_history="none",
-        cache=False,
-        batch=False,
-    )
 
 
 def prepare_collection(
@@ -566,6 +361,100 @@ def _assemble_measurements(
     return measurements
 
 
+def _checked_model_call(
+    event: dict[str, Any],
+    *,
+    plan: JudgeMeasurementPlan,
+    options: CollectionOptions,
+    expected_request: dict[str, Any],
+    event_ids: set[str],
+) -> dict[str, Any]:
+    """Check event identity, request settings and credentials before rating."""
+    _require(
+        len(canonical_payload(event)) <= MAX_RETAINED_EVENT_BYTES,
+        "model event exceeds the retained-event byte allowance",
+    )
+    event = _object(
+        event,
+        {
+            "event",
+            "uuid",
+            "role",
+            "model",
+            "input",
+            "tools",
+            "tool_choice",
+            "config",
+            "retries",
+            "cache",
+            "call",
+            "output",
+            "error",
+        },
+        "model event",
+    )
+    _text(event["uuid"], 128, "model event ID")
+    _require(event["uuid"] not in event_ids, "duplicate model event ID")
+    event_ids.add(event["uuid"])
+    _require(
+        event["event"] == "model"
+        and event["role"] == "grader"
+        and event["model"] == options.grader,
+        "explicit grader event is required",
+    )
+    _require(
+        event["tools"] == [] and event["tool_choice"] == "none",
+        "tools are unsupported",
+    )
+    _require(
+        type(event["retries"]) is int
+        and event["retries"] == 0
+        and event["cache"] is None,
+        "SDK retries and caching are unsupported",
+    )
+    expected_config = _expected_event_config(plan["judge"]["config"], options)
+    _require(
+        canonical_payload(event["config"]) == canonical_payload(expected_config),
+        "model event has hidden or changed generation settings",
+    )
+    _require(
+        event["input"] == expected_request["messages"],
+        "model input differs from frozen request",
+    )
+    call = _object(event["call"], {"request", "response", "error"}, "full API call")
+    _require(
+        isinstance(call["request"], dict)
+        and len(canonical_payload(call["request"])) <= 1048576,
+        "full API request must be a bounded object",
+    )
+    _reject_credential_fields(call["request"])
+    return call
+
+
+def _checked_usage(
+    usage: Any, *, status: str, options: CollectionOptions, plan: JudgeMeasurementPlan
+) -> dict[str, Any] | None:
+    if usage is not None:
+        usage = _object(usage, {"input_tokens", "output_tokens"}, "token usage")
+        _int(
+            usage["input_tokens"],
+            0,
+            options.input_tokens_per_call,
+            "input token usage",
+        )
+        _int(
+            usage["output_tokens"],
+            0,
+            plan["judge"]["config"]["max_output_tokens"],
+            "output token usage",
+        )
+    _require(
+        status != "completed" or usage is not None,
+        "completed call requires token usage",
+    )
+    return cast(dict[str, Any] | None, usage)
+
+
 def _import_sample(
     sample: dict[str, Any],
     *,
@@ -635,82 +524,13 @@ def _import_sample(
     parsed = {"status": "unavailable", "rating": None, "value": None}
     selected = None
     for index, event in enumerate(events):
-        _require(
-            len(canonical_payload(event)) <= MAX_RETAINED_EVENT_BYTES,
-            "model event exceeds the retained-event byte allowance",
-        )
-        event = _object(
+        call = _checked_model_call(
             event,
-            {
-                "event",
-                "uuid",
-                "role",
-                "model",
-                "input",
-                "tools",
-                "tool_choice",
-                "config",
-                "retries",
-                "cache",
-                "call",
-                "output",
-                "error",
-            },
-            "model event",
+            plan=plan,
+            options=options,
+            expected_request=expected_request,
+            event_ids=event_ids,
         )
-        _text(event["uuid"], 128, "model event ID")
-        _require(event["uuid"] not in event_ids, "duplicate model event ID")
-        event_ids.add(event["uuid"])
-        _require(
-            event["event"] == "model"
-            and event["role"] == "grader"
-            and event["model"] == options.grader,
-            "explicit grader event is required",
-        )
-        _require(
-            event["tools"] == [] and event["tool_choice"] == "none",
-            "tools are unsupported",
-        )
-        _require(
-            type(event["retries"]) is int
-            and event["retries"] == 0
-            and event["cache"] is None,
-            "SDK retries and caching are unsupported",
-        )
-        expected_config = {
-            "temperature": float(plan["judge"]["config"]["temperature"]),
-            "top_p": float(plan["judge"]["config"]["top_p"]),
-            "max_tokens": plan["judge"]["config"]["max_output_tokens"],
-            "seed": plan["judge"]["config"]["seed"],
-            "reasoning_effort": plan["judge"]["config"]["reasoning_effort"],
-            "max_retries": 0,
-            "timeout": options.request_timeout_seconds,
-            "attempt_timeout": options.request_timeout_seconds,
-            "max_connections": options.concurrency,
-            "adaptive_connections": False,
-            "num_choices": 1,
-            "internal_tools": False,
-            "parallel_tool_calls": False,
-            "reasoning_summary": "none",
-            "reasoning_history": "none",
-            "cache": False,
-            "batch": False,
-        }
-        _require(
-            canonical_payload(event["config"]) == canonical_payload(expected_config),
-            "model event has hidden or changed generation settings",
-        )
-        _require(
-            event["input"] == expected_request["messages"],
-            "model input differs from frozen request",
-        )
-        call = _object(event["call"], {"request", "response", "error"}, "full API call")
-        _require(
-            isinstance(call["request"], dict)
-            and len(canonical_payload(call["request"])) <= 1048576,
-            "full API request must be a bounded object",
-        )
-        _reject_credential_fields(call["request"])
         output = _object(
             event["output"],
             {"model", "request_id", "finish_reason", "usage", "completion"},
@@ -751,24 +571,8 @@ def _import_sample(
                 "rating": None,
                 "value": None,
             }
-        usage = output["usage"]
-        if usage is not None:
-            usage = _object(usage, {"input_tokens", "output_tokens"}, "token usage")
-            _int(
-                usage["input_tokens"],
-                0,
-                options.input_tokens_per_call,
-                "input token usage",
-            )
-            _int(
-                usage["output_tokens"],
-                0,
-                plan["judge"]["config"]["max_output_tokens"],
-                "output token usage",
-            )
-        _require(
-            status != "completed" or usage is not None,
-            "completed call requires token usage",
+        usage = _checked_usage(
+            output["usage"], status=status, options=options, plan=plan
         )
         if index + 1 < len(events):
             _require(
@@ -1056,66 +860,7 @@ def import_export(
         canonical_payload(root["collection"]) == canonical_payload(asdict(options)),
         "export collection settings differ from explicit options",
     )
-    _require(
-        isinstance(baseline_run, dict) and isinstance(subject_run, dict),
-        "import requires both frozen runs",
-    )
-    frozen_inputs: dict[str, dict[str, str]] = {}
-    for side, run in (("baseline", baseline_run), ("subject", subject_run)):
-        _require(isinstance(run.get("records"), list), "frozen run requires records")
-        seen: set[str] = set()
-        for record in run["records"]:
-            _require(
-                isinstance(record, dict) and isinstance(record.get("id"), str),
-                "invalid frozen record",
-            )
-            case_id = record["id"]
-            _require(case_id not in seen, "duplicate frozen case")
-            seen.add(case_id)
-            _require(
-                isinstance(record.get("input"), str)
-                and isinstance(record.get("output"), str)
-                and record.get("error") is None,
-                "frozen records require successful text answers",
-            )
-            row = frozen_inputs.setdefault(case_id, {"input": record["input"]})
-            _require(row["input"] == record["input"], "frozen paired inputs differ")
-            row[side] = record["output"]
-            if plan["prompt"].get("reference_mode") == "per_case":
-                expected = record.get("expected")
-                _require(
-                    isinstance(expected, str),
-                    "per-case judging requires a string reference",
-                )
-                _require(
-                    "expected" not in row or row["expected"] == expected,
-                    "frozen paired references differ",
-                )
-                row["expected"] = expected
-    bindings = {
-        item["case_id"]: cast(dict[str, Any], item) for item in plan["answer_bindings"]
-    }
-    _require(
-        set(frozen_inputs) == set(bindings), "frozen input membership differs from plan"
-    )
-    for case_id, row in frozen_inputs.items():
-        _object(
-            row,
-            {"input", "baseline", "subject"}
-            | (
-                {"expected"}
-                if plan["prompt"].get("reference_mode") == "per_case"
-                else set()
-            ),
-            "frozen input",
-        )
-        for side in ("baseline", "subject"):
-            _require(
-                isinstance(row[side], str)
-                and _sha(row[side].encode())
-                == bindings[case_id][f"{side}_answer_sha256"],
-                "frozen answer digest mismatch",
-            )
+    frozen_inputs, bindings = _frozen_inputs(plan, baseline_run, subject_run)
     samples = root["samples"]
     _require(
         isinstance(samples, list)

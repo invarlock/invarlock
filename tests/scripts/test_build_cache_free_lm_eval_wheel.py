@@ -3,25 +3,20 @@ from __future__ import annotations
 import base64
 import csv
 import hashlib
-import importlib.util
 import io
 import zipfile
 from pathlib import Path
 
 import pytest
 
+from tests._support_scripts import load_script
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "security" / "build_cache_free_lm_eval_wheel.py"
 
 
 def _load_module():
-    spec = importlib.util.spec_from_file_location(
-        "build_cache_free_lm_eval_wheel", SCRIPT
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("build_cache_free_lm_eval_wheel", SCRIPT)
 
 
 def _record(files: dict[str, bytes], record_name: str) -> bytes:

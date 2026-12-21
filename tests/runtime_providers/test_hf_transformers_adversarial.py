@@ -9,12 +9,14 @@ from typing import Any
 
 import pytest
 
+import invarlock.runtime_providers._hf_transformers_loading as loading
 import invarlock.runtime_providers.hf_transformers as hf
 from invarlock.core.runtime_provider import (
     ModelRuntimeSpec,
     RuntimeArtifactResources,
     RuntimeExecutionContext,
 )
+from invarlock.runtime_providers import _hf_tensor_binding as binding
 
 _BARE_DIGEST = "a" * 64
 _IMAGE_DIGEST = "sha256:" + "b" * 64
@@ -52,7 +54,9 @@ def test_text_generation_loader_prefers_the_native_causal_mapping(
         AutoModelForImageTextToText=_auto_model(image_text_loader, _CausalConfig),
     )
 
-    assert hf._text_generation_model_loader(transformers, tmp_path) is causal_loader
+    assert (
+        loading._text_generation_model_loader(transformers, tmp_path) is causal_loader
+    )
 
 
 def test_text_generation_loader_accepts_a_text_capable_image_model_mapping(
@@ -71,14 +75,17 @@ def test_text_generation_loader_accepts_a_text_capable_image_model_mapping(
         AutoModelForImageTextToText=_auto_model(image_text_loader, _ImageTextConfig),
     )
 
-    assert hf._text_generation_model_loader(transformers, tmp_path) is image_text_loader
+    assert (
+        loading._text_generation_model_loader(transformers, tmp_path)
+        is image_text_loader
+    )
 
 
 def test_text_generation_loader_rejects_unavailable_or_unsupported_mappings(
     tmp_path: Path,
 ) -> None:
     with pytest.raises(RuntimeError, match="AutoConfig"):
-        hf._text_generation_model_loader(SimpleNamespace(), tmp_path)
+        loading._text_generation_model_loader(SimpleNamespace(), tmp_path)
 
     transformers = SimpleNamespace(
         AutoConfig=SimpleNamespace(
@@ -92,7 +99,7 @@ def test_text_generation_loader_rejects_unavailable_or_unsupported_mappings(
         ),
     )
     with pytest.raises(ValueError, match="text generation"):
-        hf._text_generation_model_loader(transformers, tmp_path)
+        loading._text_generation_model_loader(transformers, tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -313,7 +320,7 @@ def test_safetensors_binding_authenticates_language_component_mapping(
         hf._require_safetensors_match(tmp_path, model=model)
 
 
-def test_safetensors_binding_authenticates_removed_gpt2_causal_masks(
+def test_safetensors_binding_rejects_unbound_gpt2_causal_masks(
     tmp_path: Path,
 ) -> None:
     torch = pytest.importorskip("torch")
@@ -334,8 +341,9 @@ def test_safetensors_binding_authenticates_removed_gpt2_causal_masks(
         tmp_path / "model.safetensors",
     )
 
-    hf._require_safetensors_match(tmp_path, model=model)
-
+    # Even a well-formed mask must correspond to actual model state.
+    with pytest.raises(ValueError, match="missing authenticated"):
+        hf._require_safetensors_match(tmp_path, model=model)
     invalid_mask = causal_mask.clone()
     invalid_mask[0, 0, 0, 1] = 1
     safetensors_torch.save_file(
@@ -372,7 +380,7 @@ def test_safetensors_binding_detects_inventory_change_during_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     torch = pytest.importorskip("torch")
-    monkeypatch.setattr(hf, "safetensors_storage_keys", lambda _path: {"weight"})
+    monkeypatch.setattr(binding, "safetensors_storage_keys", lambda _path: {"weight"})
 
     with pytest.raises(RuntimeError, match="inventory changed"):
         hf._require_safetensors_match(
@@ -389,13 +397,19 @@ def _native_transformers_model() -> Any:
     return model
 
 
+class _Renaming:
+    pass
+
+
+class _Converter:
+    pass
+
+
 def _install_checkpoint_conversion_api(
     monkeypatch: pytest.MonkeyPatch,
     *,
     conversions: list[object],
     rename: object,
-    weight_renaming: type[object],
-    weight_converter: type[object],
 ) -> None:
     real_import = importlib.import_module
     conversion_module = SimpleNamespace(
@@ -403,8 +417,8 @@ def _install_checkpoint_conversion_api(
     )
     core_module = SimpleNamespace(
         rename_source_key=rename,
-        WeightRenaming=weight_renaming,
-        WeightConverter=weight_converter,
+        WeightRenaming=_Renaming,
+        WeightConverter=_Converter,
     )
     monkeypatch.setattr(
         importlib,
@@ -426,21 +440,13 @@ def test_safetensors_binding_uses_authoritative_pure_renames(
     torch = pytest.importorskip("torch")
     safetensors_torch = pytest.importorskip("safetensors.torch")
 
-    class Renaming:
-        pass
-
-    class Converter:
-        pass
-
     _install_checkpoint_conversion_api(
         monkeypatch,
-        conversions=[Renaming()],
+        conversions=[_Renaming()],
         rename=lambda source, *_args: (
             "model.current.weight" if source == "model.legacy.weight" else source,
             None,
         ),
-        weight_renaming=Renaming,
-        weight_converter=Converter,
     )
     model = _native_transformers_model()
     live_weight = torch.tensor([1.0, 2.0])
@@ -451,12 +457,12 @@ def test_safetensors_binding_uses_authoritative_pure_renames(
         tmp_path / "model.safetensors",
     )
 
-    targets = hf._authoritative_checkpoint_key_targets(
+    targets = binding._authoritative_checkpoint_key_targets(
         {"model.legacy.weight"},
         live_state=live_state,
         model=model,
     )
-    bindings = hf._bind_authenticated_live_tensors(
+    bindings = binding._bind_authenticated_live_tensors(
         {"model.legacy.weight"},
         live_state=live_state,
         model=model,
@@ -476,18 +482,10 @@ def test_safetensors_binding_rejects_unmapped_authoritative_rename(
     torch = pytest.importorskip("torch")
     safetensors_torch = pytest.importorskip("safetensors.torch")
 
-    class Renaming:
-        pass
-
-    class Converter:
-        pass
-
     _install_checkpoint_conversion_api(
         monkeypatch,
-        conversions=[Renaming()],
+        conversions=[_Renaming()],
         rename=lambda _source, *_args: ("model.absent.weight", None),
-        weight_renaming=Renaming,
-        weight_converter=Converter,
     )
     model = _native_transformers_model()
     model.state_dict = lambda: {"model.other.weight": torch.tensor([1.0])}
@@ -503,663 +501,27 @@ def test_safetensors_binding_rejects_unmapped_authoritative_rename(
 def test_safetensors_binding_rejects_conversion_and_rename_collision(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class Renaming:
-        pass
-
-    class Converter:
-        pass
-
     model = _native_transformers_model()
     _install_checkpoint_conversion_api(
         monkeypatch,
-        conversions=[Converter()],
+        conversions=[_Converter()],
         rename=lambda source, *_args: (source, None),
-        weight_renaming=Renaming,
-        weight_converter=Converter,
     )
     with pytest.raises(ValueError, match="unsupported tensor conversion"):
-        hf._authoritative_checkpoint_key_targets(
+        binding._authoritative_checkpoint_key_targets(
             {"a.weight"}, live_state={"a.weight": object()}, model=model
         )
 
     _install_checkpoint_conversion_api(
         monkeypatch,
-        conversions=[Renaming()],
+        conversions=[_Renaming()],
         rename=lambda _source, *_args: ("model.weight", None),
-        weight_renaming=Renaming,
-        weight_converter=Converter,
     )
     with pytest.raises(ValueError, match="not one-to-one"):
-        hf._authoritative_checkpoint_key_targets(
+        binding._authoritative_checkpoint_key_targets(
             {"a.weight", "b.weight"},
             live_state={"model.weight": object()},
             model=model,
-        )
-
-
-_EXPECTED_QWEN3_5_MTP_KEYS = {
-    "mtp.fc.weight",
-    "mtp.layers.0.input_layernorm.weight",
-    "mtp.layers.0.mlp.down_proj.weight",
-    "mtp.layers.0.mlp.gate_proj.weight",
-    "mtp.layers.0.mlp.up_proj.weight",
-    "mtp.layers.0.post_attention_layernorm.weight",
-    "mtp.layers.0.self_attn.k_norm.weight",
-    "mtp.layers.0.self_attn.k_proj.weight",
-    "mtp.layers.0.self_attn.o_proj.weight",
-    "mtp.layers.0.self_attn.q_norm.weight",
-    "mtp.layers.0.self_attn.q_proj.weight",
-    "mtp.layers.0.self_attn.v_proj.weight",
-    "mtp.norm.weight",
-    "mtp.pre_fc_norm_embedding.weight",
-    "mtp.pre_fc_norm_hidden.weight",
-}
-
-
-def _qwen3_5_test_model() -> object:
-    transformers = pytest.importorskip("transformers")
-    config = transformers.Qwen3_5TextConfig(
-        vocab_size=32,
-        hidden_size=16,
-        intermediate_size=32,
-        num_hidden_layers=1,
-        num_attention_heads=2,
-        num_key_value_heads=1,
-        head_dim=8,
-        max_position_embeddings=64,
-        layer_types=["full_attention"],
-    )
-    return transformers.Qwen3_5ForCausalLM(config)
-
-
-def _qwen3_5_multimodal_test_model() -> object:
-    transformers = pytest.importorskip("transformers")
-    text_config = transformers.Qwen3_5TextConfig(
-        vocab_size=32,
-        hidden_size=16,
-        intermediate_size=32,
-        num_hidden_layers=1,
-        num_attention_heads=2,
-        num_key_value_heads=1,
-        head_dim=8,
-        max_position_embeddings=64,
-        layer_types=["full_attention"],
-    )
-    vision_config = transformers.Qwen3_5VisionConfig(
-        depth=1,
-        hidden_size=16,
-        intermediate_size=32,
-        num_heads=2,
-        patch_size=2,
-        spatial_merge_size=1,
-        temporal_patch_size=1,
-        out_hidden_size=16,
-        num_position_embeddings=16,
-    )
-    config = transformers.Qwen3_5Config(
-        text_config=text_config,
-        vision_config=vision_config,
-        image_token_id=30,
-        video_token_id=29,
-        vision_start_token_id=28,
-        vision_end_token_id=27,
-    )
-    return transformers.Qwen3_5ForConditionalGeneration(config)
-
-
-def _qwen3_5_linear_multimodal_test_model() -> object:
-    transformers = pytest.importorskip("transformers")
-    text_config = transformers.Qwen3_5TextConfig(
-        vocab_size=32,
-        hidden_size=16,
-        intermediate_size=32,
-        num_hidden_layers=1,
-        num_attention_heads=2,
-        num_key_value_heads=1,
-        head_dim=8,
-        max_position_embeddings=64,
-        layer_types=["linear_attention"],
-        linear_conv_kernel_dim=4,
-        linear_key_head_dim=8,
-        linear_value_head_dim=8,
-        linear_num_key_heads=2,
-        linear_num_value_heads=2,
-        dtype="bfloat16",
-    )
-    vision_config = transformers.Qwen3_5VisionConfig(
-        depth=1,
-        hidden_size=16,
-        intermediate_size=32,
-        num_heads=2,
-        patch_size=2,
-        spatial_merge_size=1,
-        temporal_patch_size=1,
-        out_hidden_size=16,
-        num_position_embeddings=16,
-    )
-    config = transformers.Qwen3_5Config(
-        text_config=text_config,
-        vision_config=vision_config,
-        image_token_id=30,
-        video_token_id=29,
-        vision_start_token_id=28,
-        vision_end_token_id=27,
-    )
-    return transformers.Qwen3_5ForConditionalGeneration(config)
-
-
-def _authenticated_qwen_config(checkpoint: Path) -> object:
-    transformers = pytest.importorskip("transformers")
-    return transformers.AutoConfig.from_pretrained(
-        checkpoint,
-        local_files_only=True,
-        trust_remote_code=False,
-    )
-
-
-def test_qwen_causal_projection_requires_authenticated_configuration() -> None:
-    with pytest.raises(RuntimeError, match="configuration is unavailable"):
-        hf._authenticated_behavior_config(
-            None,
-            model=object(),
-            live_config=SimpleNamespace(model_type="qwen3_5_text"),
-        )
-
-
-def test_qwen_causal_projection_rejects_unrecognized_config_classes() -> None:
-    authenticated_type = type(
-        "UnsupportedAuthenticatedConfig", (), {"model_type": "unsupported"}
-    )
-    live_type = type("UnsupportedLiveConfig", (), {"model_type": "unsupported"})
-
-    with pytest.raises(ValueError, match="config class does not match"):
-        hf._authenticated_behavior_config(
-            authenticated_type(),
-            model=object(),
-            live_config=live_type(),
-        )
-
-
-def test_qwen_text_checkpoint_cannot_hide_visual_tensor_inventory() -> None:
-    model = _qwen3_5_test_model()
-
-    with pytest.raises(ValueError, match="unsupported non-executing"):
-        hf._qwen3_5_non_executing_checkpoint_keys(
-            {"model.visual.forged.weight", "model.weight"},
-            live_state={"model.weight": object()},
-            model=model,
-            authenticated_config=model.config,
-        )
-
-
-def test_qwen3_5_exact_mtp_inventory_is_explicitly_non_executing() -> None:
-    model = _qwen3_5_test_model()
-
-    assert hf._qwen3_5_non_executing_checkpoint_keys(
-        set(_EXPECTED_QWEN3_5_MTP_KEYS) | {"model.weight"},
-        live_state={"model.weight": object()},
-        model=model,
-        authenticated_config=model.config,
-    ) == set(_EXPECTED_QWEN3_5_MTP_KEYS)
-
-
-def test_qwen3_5_multimodal_exact_mtp_inventory_is_explicitly_non_executing() -> None:
-    model = _qwen3_5_multimodal_test_model()
-
-    assert hf._qwen3_5_non_executing_checkpoint_keys(
-        set(_EXPECTED_QWEN3_5_MTP_KEYS) | {"model.weight"},
-        live_state={"model.weight": object()},
-        model=model,
-        authenticated_config=model.config,
-    ) == set(_EXPECTED_QWEN3_5_MTP_KEYS)
-
-
-@pytest.mark.parametrize("mutation", ["forged", "partial", "live"])
-def test_qwen3_5_mtp_exception_rejects_forged_partial_or_live_state(
-    mutation: str,
-) -> None:
-    keys = set(_EXPECTED_QWEN3_5_MTP_KEYS)
-    if mutation == "forged":
-        keys.add("mtp.forged.weight")
-    elif mutation == "partial":
-        keys.remove("mtp.fc.weight")
-    model = _qwen3_5_test_model()
-    live_state = {"model.weight": object()}
-    if mutation == "live":
-        live_state["mtp.hidden"] = object()
-
-    message = "overlap live" if mutation == "live" else "unsupported non-executing"
-    with pytest.raises(ValueError, match=message):
-        hf._qwen3_5_non_executing_checkpoint_keys(
-            keys,
-            live_state=live_state,
-            model=model,
-            authenticated_config=model.config,
-        )
-
-
-def test_real_qwen_causal_checkpoint_accepts_exact_nonexecuting_mtp(
-    tmp_path: Path,
-) -> None:
-    torch = pytest.importorskip("torch")
-    safetensors_torch = pytest.importorskip("safetensors.torch")
-    transformers = pytest.importorskip("transformers")
-    config = transformers.Qwen3_5TextConfig(
-        vocab_size=32,
-        hidden_size=16,
-        intermediate_size=32,
-        num_hidden_layers=1,
-        num_attention_heads=2,
-        num_key_value_heads=1,
-        head_dim=8,
-        max_position_embeddings=64,
-        layer_types=["full_attention"],
-    )
-    transformers.Qwen3_5ForCausalLM(config).save_pretrained(
-        tmp_path,
-        safe_serialization=True,
-    )
-    shard = tmp_path / "model.safetensors"
-    tensors = safetensors_torch.load_file(shard)
-    for index, key in enumerate(sorted(_EXPECTED_QWEN3_5_MTP_KEYS)):
-        tensors[key] = torch.tensor([float(index)])
-    safetensors_torch.save_file(tensors, shard, metadata={"format": "pt"})
-
-    model = hf.load_hf_model_with_strict_loading_info(
-        transformers.AutoModelForCausalLM.from_pretrained,
-        tmp_path,
-    )
-    model.eval()
-
-    assert type(model) is transformers.Qwen3_5ForCausalLM
-    assert model.config.model_type == "qwen3_5_text"
-    assert not any(key.startswith("mtp.") for key in model.state_dict())
-    hf._require_safetensors_match(
-        tmp_path,
-        model=model,
-        authenticated_config=_authenticated_qwen_config(tmp_path),
-    )
-
-
-def test_real_qwen_multimodal_checkpoint_accepts_exact_nonexecuting_mtp(
-    tmp_path: Path,
-) -> None:
-    torch = pytest.importorskip("torch")
-    safetensors_torch = pytest.importorskip("safetensors.torch")
-    transformers = pytest.importorskip("transformers")
-    _qwen3_5_multimodal_test_model().save_pretrained(
-        tmp_path,
-        safe_serialization=True,
-    )
-    shard = tmp_path / "model.safetensors"
-    tensors = safetensors_torch.load_file(shard)
-    for index, key in enumerate(sorted(_EXPECTED_QWEN3_5_MTP_KEYS)):
-        tensors[key] = torch.tensor([float(index)])
-    safetensors_torch.save_file(tensors, shard, metadata={"format": "pt"})
-
-    model = hf.load_hf_model_with_strict_loading_info(
-        transformers.AutoModelForImageTextToText.from_pretrained,
-        tmp_path,
-    )
-    model.eval()
-
-    assert type(model) is transformers.Qwen3_5ForConditionalGeneration
-    assert model.config.model_type == "qwen3_5"
-    assert not any(key.startswith("mtp.") for key in model.state_dict())
-    hf._require_safetensors_match(
-        tmp_path,
-        model=model,
-        authenticated_config=_authenticated_qwen_config(tmp_path),
-    )
-
-
-def test_real_qwen_multimodal_checkpoint_authenticates_causal_projection(
-    tmp_path: Path,
-) -> None:
-    torch = pytest.importorskip("torch")
-    safetensors_torch = pytest.importorskip("safetensors.torch")
-    transformers = pytest.importorskip("transformers")
-    _qwen3_5_multimodal_test_model().save_pretrained(
-        tmp_path,
-        safe_serialization=True,
-    )
-    shard = tmp_path / "model.safetensors"
-    tensors = safetensors_torch.load_file(shard)
-    for index, key in enumerate(sorted(_EXPECTED_QWEN3_5_MTP_KEYS)):
-        tensors[key] = torch.tensor([float(index)])
-    safetensors_torch.save_file(tensors, shard, metadata={"format": "pt"})
-
-    model = hf.load_hf_model_with_strict_loading_info(
-        transformers.AutoModelForCausalLM.from_pretrained,
-        tmp_path,
-    )
-    model.eval()
-
-    assert type(model) is transformers.Qwen3_5ForCausalLM
-    assert model.config.model_type == "qwen3_5_text"
-    authenticated_config = hf._require_model_config_match(tmp_path, model=model)
-    hf._require_safetensors_match(
-        tmp_path,
-        model=model,
-        authenticated_config=authenticated_config,
-    )
-
-
-def test_qwen_multimodal_causal_projection_authenticates_native_bfloat16_cast(
-    tmp_path: Path,
-) -> None:
-    torch = pytest.importorskip("torch")
-    safetensors_torch = pytest.importorskip("safetensors.torch")
-    transformers = pytest.importorskip("transformers")
-    _qwen3_5_linear_multimodal_test_model().to(torch.bfloat16).save_pretrained(
-        tmp_path,
-        safe_serialization=True,
-    )
-    config_path = tmp_path / "config.json"
-    config_payload = json.loads(config_path.read_text(encoding="utf-8"))
-    config_payload.pop("dtype", None)
-    config_path.write_text(
-        json.dumps(config_payload, sort_keys=True, separators=(",", ":")) + "\n",
-        encoding="utf-8",
-    )
-    shard = tmp_path / "model.safetensors"
-    tensors = safetensors_torch.load_file(shard)
-    for key in (
-        "model.language_model.layers.0.linear_attn.A_log",
-        "model.language_model.layers.0.linear_attn.norm.weight",
-    ):
-        tensors[key] = tensors[key].to(torch.float32)
-    safetensors_torch.save_file(tensors, shard, metadata={"format": "pt"})
-
-    model = hf.load_hf_model_with_strict_loading_info(
-        transformers.AutoModelForCausalLM.from_pretrained,
-        tmp_path,
-    )
-    model.eval()
-    authenticated_config = hf._require_model_config_match(tmp_path, model=model)
-
-    assert model.config.dtype == torch.bfloat16
-    hf._require_safetensors_match(
-        tmp_path,
-        model=model,
-        authenticated_config=authenticated_config,
-    )
-
-
-def test_qwen_multimodal_causal_projection_rejects_top_level_profile_drift(
-    tmp_path: Path,
-) -> None:
-    transformers = pytest.importorskip("transformers")
-    _qwen3_5_multimodal_test_model().save_pretrained(
-        tmp_path,
-        safe_serialization=True,
-    )
-    model = hf.load_hf_model_with_strict_loading_info(
-        transformers.AutoModelForCausalLM.from_pretrained,
-        tmp_path,
-    )
-    config_path = tmp_path / "config.json"
-    payload = json.loads(config_path.read_text(encoding="utf-8"))
-    payload["architectures"] = ["Qwen3_5ForCausalLM"]
-    config_path.write_text(json.dumps(payload), encoding="utf-8")
-
-    with pytest.raises(ValueError, match="Qwen3.5 causal projection"):
-        hf._require_model_config_match(tmp_path, model=model)
-
-
-def test_qwen_multimodal_causal_projection_rejects_live_text_config_drift(
-    tmp_path: Path,
-) -> None:
-    transformers = pytest.importorskip("transformers")
-    _qwen3_5_multimodal_test_model().save_pretrained(
-        tmp_path,
-        safe_serialization=True,
-    )
-    model = hf.load_hf_model_with_strict_loading_info(
-        transformers.AutoModelForCausalLM.from_pretrained,
-        tmp_path,
-    )
-    model.config.hidden_size += 1
-
-    with pytest.raises(ValueError, match="does not match"):
-        hf._require_model_config_match(tmp_path, model=model)
-
-
-def test_real_qwen_multimodal_checkpoint_accepts_exact_native_bfloat16_cast(
-    tmp_path: Path,
-) -> None:
-    torch = pytest.importorskip("torch")
-    safetensors_torch = pytest.importorskip("safetensors.torch")
-    transformers = pytest.importorskip("transformers")
-    _qwen3_5_linear_multimodal_test_model().to(torch.bfloat16).save_pretrained(
-        tmp_path,
-        safe_serialization=True,
-    )
-    config_path = tmp_path / "config.json"
-    config_payload = json.loads(config_path.read_text(encoding="utf-8"))
-    config_payload.pop("dtype", None)
-    config_path.write_text(
-        json.dumps(config_payload, sort_keys=True, separators=(",", ":")) + "\n",
-        encoding="utf-8",
-    )
-    shard = tmp_path / "model.safetensors"
-    tensors = safetensors_torch.load_file(shard)
-    for key in (
-        "model.language_model.layers.0.linear_attn.A_log",
-        "model.language_model.layers.0.linear_attn.norm.weight",
-    ):
-        tensors[key] = tensors[key].to(torch.float32)
-    safetensors_torch.save_file(tensors, shard, metadata={"format": "pt"})
-
-    model = hf.load_hf_model_with_strict_loading_info(
-        transformers.AutoModelForImageTextToText.from_pretrained,
-        tmp_path,
-    )
-    model.eval()
-
-    assert model.config.dtype == torch.bfloat16
-    assert model.config.text_config.dtype == torch.bfloat16
-    hf._require_safetensors_match(
-        tmp_path,
-        model=model,
-        authenticated_config=_authenticated_qwen_config(tmp_path),
-    )
-
-
-def test_real_qwen_multimodal_checkpoint_accepts_all_bfloat16_storage(
-    tmp_path: Path,
-) -> None:
-    torch = pytest.importorskip("torch")
-    transformers = pytest.importorskip("transformers")
-    _qwen3_5_linear_multimodal_test_model().to(torch.bfloat16).save_pretrained(
-        tmp_path,
-        safe_serialization=True,
-    )
-
-    model = hf.load_hf_model_with_strict_loading_info(
-        transformers.AutoModelForImageTextToText.from_pretrained,
-        tmp_path,
-    )
-    model.eval()
-
-    hf._require_safetensors_match(
-        tmp_path,
-        model=model,
-        authenticated_config=_authenticated_qwen_config(tmp_path),
-    )
-
-
-@pytest.mark.parametrize("mutation", ["partial", "extra"])
-def test_qwen_native_bfloat16_cast_rejects_unexpected_storage_inventory(
-    tmp_path: Path,
-    mutation: str,
-) -> None:
-    torch = pytest.importorskip("torch")
-    safetensors_torch = pytest.importorskip("safetensors.torch")
-    transformers = pytest.importorskip("transformers")
-    _qwen3_5_linear_multimodal_test_model().to(torch.bfloat16).save_pretrained(
-        tmp_path,
-        safe_serialization=True,
-    )
-    shard = tmp_path / "model.safetensors"
-    tensors = safetensors_torch.load_file(shard)
-    cast_keys = (
-        "model.language_model.layers.0.linear_attn.A_log",
-        "model.language_model.layers.0.linear_attn.norm.weight",
-    )
-    for key in cast_keys:
-        tensors[key] = tensors[key].to(torch.float32)
-    if mutation == "partial":
-        tensors[cast_keys[1]] = tensors[cast_keys[1]].to(torch.bfloat16)
-    else:
-        extra_key = "model.language_model.layers.0.linear_attn.dt_bias"
-        tensors[extra_key] = tensors[extra_key].to(torch.float32)
-    safetensors_torch.save_file(tensors, shard, metadata={"format": "pt"})
-
-    model = hf.load_hf_model_with_strict_loading_info(
-        transformers.AutoModelForImageTextToText.from_pretrained,
-        tmp_path,
-    )
-    model.eval()
-
-    message = "profile is incomplete" if mutation == "partial" else "do not match"
-    with pytest.raises(ValueError, match=message):
-        hf._require_safetensors_match(
-            tmp_path,
-            model=model,
-            authenticated_config=_authenticated_qwen_config(tmp_path),
-        )
-
-
-@pytest.mark.parametrize("mutation", ["value", "live_float32"])
-def test_qwen_native_bfloat16_cast_rejects_live_tensor_drift(
-    tmp_path: Path,
-    mutation: str,
-) -> None:
-    torch = pytest.importorskip("torch")
-    safetensors_torch = pytest.importorskip("safetensors.torch")
-    transformers = pytest.importorskip("transformers")
-    _qwen3_5_linear_multimodal_test_model().to(torch.bfloat16).save_pretrained(
-        tmp_path,
-        safe_serialization=True,
-    )
-    shard = tmp_path / "model.safetensors"
-    tensors = safetensors_torch.load_file(shard)
-    for key in (
-        "model.language_model.layers.0.linear_attn.A_log",
-        "model.language_model.layers.0.linear_attn.norm.weight",
-    ):
-        tensors[key] = tensors[key].to(torch.float32)
-    safetensors_torch.save_file(tensors, shard, metadata={"format": "pt"})
-    model = hf.load_hf_model_with_strict_loading_info(
-        transformers.AutoModelForImageTextToText.from_pretrained,
-        tmp_path,
-    )
-    model.eval()
-    if mutation == "value":
-        with torch.no_grad():
-            model.model.language_model.layers[0].linear_attn.A_log.add_(1)
-    else:
-        model.float()
-
-    with pytest.raises(ValueError, match="do not match"):
-        hf._require_safetensors_match(
-            tmp_path,
-            model=model,
-            authenticated_config=_authenticated_qwen_config(tmp_path),
-        )
-
-
-@pytest.mark.parametrize("dtype_name", ["float16", "float64"])
-def test_qwen_native_bfloat16_profile_rejects_other_exact_floating_dtypes(
-    tmp_path: Path,
-    dtype_name: str,
-) -> None:
-    torch = pytest.importorskip("torch")
-    safetensors_torch = pytest.importorskip("safetensors.torch")
-    transformers = pytest.importorskip("transformers")
-    _qwen3_5_linear_multimodal_test_model().to(torch.bfloat16).save_pretrained(
-        tmp_path,
-        safe_serialization=True,
-    )
-    shard = tmp_path / "model.safetensors"
-    dtype = getattr(torch, dtype_name)
-    tensors = safetensors_torch.load_file(shard)
-    for key, tensor in tuple(tensors.items()):
-        if tensor.is_floating_point():
-            tensors[key] = torch.zeros_like(tensor, dtype=dtype)
-    safetensors_torch.save_file(tensors, shard, metadata={"format": "pt"})
-    model = hf.load_hf_model_with_strict_loading_info(
-        transformers.AutoModelForImageTextToText.from_pretrained,
-        tmp_path,
-    )
-    model.eval().to(dtype)
-
-    with pytest.raises(ValueError, match="do not match"):
-        hf._require_safetensors_match(
-            tmp_path,
-            model=model,
-            authenticated_config=_authenticated_qwen_config(tmp_path),
-        )
-
-
-def test_qwen_native_bfloat16_profile_requires_authenticated_dtype(
-    tmp_path: Path,
-) -> None:
-    torch = pytest.importorskip("torch")
-    transformers = pytest.importorskip("transformers")
-    _qwen3_5_linear_multimodal_test_model().to(torch.bfloat16).save_pretrained(
-        tmp_path,
-        safe_serialization=True,
-    )
-    model = hf.load_hf_model_with_strict_loading_info(
-        transformers.AutoModelForImageTextToText.from_pretrained,
-        tmp_path,
-    )
-    model.eval()
-    authenticated_config = _authenticated_qwen_config(tmp_path)
-    authenticated_config.dtype = None
-    authenticated_config.text_config.dtype = None
-
-    with pytest.raises(ValueError, match="not authorized"):
-        hf._require_safetensors_match(
-            tmp_path,
-            model=model,
-            authenticated_config=authenticated_config,
-        )
-
-
-def test_qwen_native_bfloat16_cast_rejects_loader_plan(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    torch = pytest.importorskip("torch")
-    model = _qwen3_5_linear_multimodal_test_model()
-    model.config.dtype = torch.bfloat16
-    authenticated_config = copy.deepcopy(model.config)
-    monkeypatch.setattr(model, "_get_dtype_plan", lambda _dtype: {"weight": "float32"})
-    with pytest.raises(ValueError, match="conversion plan is unsupported"):
-        hf._qwen3_5_native_float32_to_bfloat16_keys(
-            model,
-            authenticated_config=authenticated_config,
-        )
-
-
-@pytest.mark.parametrize("marker", ["config", "is_quantized", "hf_quantizer"])
-def test_qwen_native_bfloat16_cast_rejects_quantization(marker: str) -> None:
-    torch = pytest.importorskip("torch")
-    model = _qwen3_5_linear_multimodal_test_model()
-    model.config.dtype = torch.bfloat16
-    authenticated_config = copy.deepcopy(model.config)
-    if marker == "config":
-        authenticated_config.quantization_config = {"quant_method": "unsupported"}
-    elif marker == "is_quantized":
-        model.is_quantized = True
-    else:
-        model.hf_quantizer = object()
-    with pytest.raises(ValueError, match="requires an unquantized checkpoint"):
-        hf._qwen3_5_native_float32_to_bfloat16_keys(
-            model,
-            authenticated_config=authenticated_config,
         )
 
 
@@ -1217,6 +579,24 @@ def test_model_config_binding_requires_loader_and_mapping_payloads(
     with pytest.raises(RuntimeError, match="could not be authenticated"):
         hf._require_model_config_match(
             tmp_path, model=SimpleNamespace(config=Config({}))
+        )
+
+
+def test_model_config_binding_rejects_unreadable_live_payload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unreadable() -> object:
+        raise ValueError("broken live configuration")
+
+    loader = SimpleNamespace(
+        from_pretrained=lambda *_args, **_kwargs: SimpleNamespace(to_dict=dict)
+    )
+    monkeypatch.setattr(
+        importlib, "import_module", lambda _name: SimpleNamespace(AutoConfig=loader)
+    )
+    with pytest.raises(RuntimeError, match="could not be authenticated"):
+        hf._require_model_config_match(
+            tmp_path, model=SimpleNamespace(config=SimpleNamespace(to_dict=unreadable))
         )
 
 
@@ -1360,20 +740,36 @@ def _install_model_config_loader(
     )
 
 
+def test_model_config_binding_preserves_non_fp8_fields(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    quantization: dict[str, object] = {"quant_method": "other", "fmt": "e4m3"}
+    _install_model_config_loader(monkeypatch, quantization)
+    live: dict[str, object] = {"layers": 40, "quantization_config": dict(quantization)}
+    model = SimpleNamespace(config=_TestModelConfig(live))
+    hf._require_model_config_match(tmp_path, model=model)
+
+    live["quantization_config"] = {"quant_method": "other"}
+    with pytest.raises(ValueError, match="does not match"):
+        hf._require_model_config_match(tmp_path, model=model)
+
+
 def test_model_config_binding_accepts_runtime_canonical_fp8_config(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _install_model_config_loader(monkeypatch, _AUTHENTICATED_FP8_CONFIG)
+    authored = copy.deepcopy(_AUTHENTICATED_FP8_CONFIG)
+    live = copy.deepcopy(_LIVE_FP8_CONFIG)
+    _install_model_config_loader(monkeypatch, authored)
 
     hf._require_model_config_match(
         tmp_path,
         model=SimpleNamespace(
-            config=_TestModelConfig(
-                {"layers": 40, "quantization_config": _LIVE_FP8_CONFIG}
-            )
+            config=_TestModelConfig({"layers": 40, "quantization_config": live})
         ),
     )
+    assert authored == _AUTHENTICATED_FP8_CONFIG
+    assert live == _LIVE_FP8_CONFIG
 
 
 @pytest.mark.parametrize(

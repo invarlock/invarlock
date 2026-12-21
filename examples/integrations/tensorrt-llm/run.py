@@ -9,21 +9,27 @@ import json
 import math
 import os
 import re
-import stat
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any, cast
 
 import yaml
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519
+
+if __name__ == "__main__":
+    # Resolve the shared examples relative to this launcher in any working directory.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from examples.integrations.bounded_command import run_bounded_command
 from examples.integrations.trust_material import (
+    add_ephemeral_trust_option,
+    add_external_trust_options,
     create_trust_material,
     load_external_key,
+    uses_external_trust,
     validate_new_trust_root,
+    validate_trust_options,
+    write_ephemeral_key,
 )
 from invarlock.core.schedule_preparation import (
     LocalDatasetRequest,
@@ -31,7 +37,6 @@ from invarlock.core.schedule_preparation import (
 )
 from invarlock.evaluation_oci import ContainerEngine, _gpu_arguments
 from invarlock.evidence_pack_contract import canonical_json_bytes
-from invarlock.evidence_pack_integrity import public_key_fingerprint
 
 _DIGEST = re.compile(r"^sha256:[a-f0-9]{64}$")
 _DEVICE = re.compile(r"^cuda:(0|[1-9][0-9]*)$")
@@ -77,16 +82,7 @@ def _root(value: Path) -> Path:
 
 
 def _key(path: Path) -> str:
-    key = ed25519.Ed25519PrivateKey.generate()
-    path.write_bytes(
-        key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
-    path.chmod(stat.S_IRUSR | stat.S_IWUSR)
-    return public_key_fingerprint(key.public_key())
+    return write_ephemeral_key(path)
 
 
 def _require_signed_side_floor(policy: bytes) -> None:
@@ -219,23 +215,12 @@ def _prepare(
     trust_root: Path | None = None,
     ephemeral_trust_root: bool = True,
 ) -> dict[str, Path]:
-    external_trust = any(
-        value is not None
-        for value in (evidence_signing_key, verifier_signing_key, trust_root)
+    external_trust = uses_external_trust(
+        evidence_signing_key,
+        verifier_signing_key,
+        trust_root,
+        ephemeral_trust_root=ephemeral_trust_root,
     )
-    if external_trust and not all(
-        value is not None
-        for value in (evidence_signing_key, verifier_signing_key, trust_root)
-    ):
-        raise ValueError(
-            "evidence key, verifier key, and trust root must be supplied together"
-        )
-    if external_trust and ephemeral_trust_root:
-        raise ValueError("external trust material cannot use ephemeral mode")
-    if not external_trust and not ephemeral_trust_root:
-        raise ValueError(
-            "caller-owned evidence/verifier keys and trust root are required"
-        )
     output = Path(os.path.abspath(output.expanduser()))
     if os.path.lexists(output):
         raise FileExistsError(f"output already exists: {output}")
@@ -511,40 +496,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--subject-locator", required=True)
     parser.add_argument("--baseline-device", default="cuda:0")
     parser.add_argument("--subject-device", default="cuda:1")
-    parser.add_argument("--evidence-signing-key", type=Path)
-    parser.add_argument("--verifier-signing-key", type=Path)
-    parser.add_argument("--trust-root", type=Path)
-    parser.add_argument(
-        "--ephemeral-trust-root",
-        action="store_true",
-        help="Use disposable generated keys; never use this mode for acceptance.",
-    )
+    add_external_trust_options(parser)
+    add_ephemeral_trust_option(parser)
     arguments = parser.parse_args(argv)
     try:
         if arguments.container_engine not in {"docker", "podman"}:
             raise ValueError("container engine must be docker or podman")
-        trust_values = (
-            arguments.evidence_signing_key,
-            arguments.verifier_signing_key,
-            arguments.trust_root,
-        )
-        provided_trust = any(value is not None for value in trust_values)
-        external_trust = all(value is not None for value in trust_values)
-        if provided_trust and not external_trust:
-            raise ValueError(
-                "--evidence-signing-key, --verifier-signing-key, and "
-                "--trust-root must be supplied together"
-            )
-        if not external_trust and not arguments.ephemeral_trust_root:
-            raise ValueError(
-                "caller-owned --evidence-signing-key, --verifier-signing-key, "
-                "and --trust-root are required; use --ephemeral-trust-root only "
-                "for a disposable non-acceptance demo"
-            )
-        if external_trust and arguments.ephemeral_trust_root:
-            raise ValueError(
-                "--ephemeral-trust-root cannot be combined with caller-owned trust"
-            )
+        validate_trust_options(arguments)
         devices = (arguments.baseline_device, arguments.subject_device)
         if any(_DEVICE.fullmatch(device) is None for device in devices):
             raise ValueError("devices must use cuda:<nonnegative-index>")

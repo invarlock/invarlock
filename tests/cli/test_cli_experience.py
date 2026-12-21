@@ -3,61 +3,14 @@
 from __future__ import annotations
 
 import json
-import shutil
 from pathlib import Path
 
-import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from typer.testing import CliRunner
 
 from invarlock.cli.app import app
-from invarlock.evidence_pack_integrity import public_key_fingerprint
+from tests.cli._support_transactions import imported_example as imported_example
 
 RUNNER = CliRunner()
-
-
-@pytest.fixture()
-def imported_example(tmp_path: Path) -> tuple[Path, list[str]]:
-    examples = Path(__file__).resolve().parents[2] / "examples"
-    for name in ("inputs", "import", "policy", "trusted-inputs"):
-        shutil.copytree(examples / name, tmp_path / name)
-    for name in ("request.yaml", "rejected-request.yaml"):
-        shutil.copyfile(examples / name, tmp_path / name)
-    fingerprints = {}
-    for name in ("evidence", "verifier"):
-        key = Ed25519PrivateKey.generate()
-        path = tmp_path / f"{name}.pem"
-        path.write_bytes(
-            key.private_bytes(
-                serialization.Encoding.PEM,
-                serialization.PrivateFormat.PKCS8,
-                serialization.NoEncryption(),
-            )
-        )
-        path.chmod(0o600)
-        fingerprints[name] = public_key_fingerprint(key.public_key())
-    anchors = json.loads((tmp_path / "trusted-inputs/input-digests.json").read_text())
-    return tmp_path, [
-        "--policy",
-        str(tmp_path / "policy/acceptance.json"),
-        "--expected-baseline-artifact",
-        anchors["baseline_artifact"],
-        "--expected-subject-artifact",
-        anchors["subject_artifact"],
-        "--expected-schedule",
-        anchors["canonical_schedule"],
-        "--expected-baseline-runtime",
-        "sha256:" + "1" * 64,
-        "--expected-subject-runtime",
-        "sha256:" + "2" * 64,
-        "--expected-signer",
-        fingerprints["evidence"],
-        "--verifier-signing-key",
-        str(tmp_path / "verifier.pem"),
-        "--verifier-identity",
-        "example-recipient",
-    ]
 
 
 def test_real_rejected_import_explains_publication_and_recipient_rejection(

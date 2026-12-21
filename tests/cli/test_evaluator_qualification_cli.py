@@ -9,7 +9,7 @@ from typer.testing import CliRunner
 
 import invarlock.evaluator_qualification_cli as qualification_cli
 from invarlock.evaluator_qualification_cli import app
-from tests.core.test_evaluator_qualification import qualification_fixture
+from tests.core._support_qualification import qualification_fixture
 
 RUNNER = CliRunner()
 

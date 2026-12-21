@@ -40,7 +40,6 @@ from invarlock.core.runtime_provider.request_bindings import (
     HF_VISION_TEXT_REQUEST_SETTINGS,
     HF_VISION_TEXT_REQUIRED_REQUEST_SETTINGS,
     LLAMA_CPP_REQUEST_SETTINGS,
-    LLAMA_CPP_VERIFIABLE_REQUEST_SETTING_SETS,
     RUNTIME_EXECUTION_REQUEST_SETTINGS,
     TENSORRT_LLM_ARTIFACT_REQUEST_BINDINGS,
     TENSORRT_LLM_BACKEND_REQUEST_BINDINGS,
@@ -240,49 +239,28 @@ def _capabilities_from_payload(
     )
 
 
-def _scoring_record_from_payload(payload: Mapping[str, object]) -> RuntimeScoringRecord:
-    return RuntimeScoringRecord(
-        record_id=cast(str, payload["record_id"]),
-        input_sha256=cast(str, payload["input_sha256"]),
-        status=cast(Any, payload["status"]),
-        output_text=_optional_text(payload["output_text"]),
-        output_sha256=_optional_text(payload["output_sha256"]),
-        logprob_sum=cast(int | float | None, payload["logprob_sum"]),
-        token_count=cast(int | None, payload["token_count"]),
-        utf8_byte_count=cast(int | None, payload["utf8_byte_count"]),
-        error_code=_optional_text(payload["error_code"]),
-    )
-
-
 def _observation_from_payload(payload: dict[str, object]) -> ScoringObservation:
-    records = cast(list[Mapping[str, object]], payload["records"])
+    # Record validation requires every constructor field, even nullable ones.
+    records = cast(list[dict[str, Any]], payload["records"])
     return ScoringObservation(
         provider_name=cast(str, payload["provider_name"]),
         artifact_identity_sha256=cast(str, payload["artifact_identity_sha256"]),
         schedule_sha256=cast(str, payload["schedule_sha256"]),
-        records=tuple(_scoring_record_from_payload(record) for record in records),
+        records=tuple(RuntimeScoringRecord(**record) for record in records),
         aggregate_source_sha256=cast(str, payload["aggregate_source_sha256"]),
     )
 
 
 def _receipt_from_payload(payload: dict[str, object]) -> RuntimeProviderReceipt:
+    # The schema checks provider_abi. RuntimeProviderPluginIdentity sets it internally.
     plugin = cast(dict[str, object], payload["plugin"])
-    backend = cast(dict[str, object], payload["backend"])
-    execution = cast(dict[str, object], payload["execution_settings"])
-    device = cast(dict[str, object], payload["device"])
     return RuntimeProviderReceipt(
         plugin=RuntimeProviderPluginIdentity(
             name=cast(str, plugin["name"]),
             distribution=cast(str, plugin["distribution"]),
             distribution_version=cast(str, plugin["distribution_version"]),
         ),
-        backend=RuntimeBackendIdentity(
-            name=cast(str, backend["name"]),
-            version=cast(str, backend["version"]),
-            source_sha256=_optional_text(backend["source_sha256"]),
-            binary_sha256=_optional_text(backend["binary_sha256"]),
-            build_sha256=_optional_text(backend["build_sha256"]),
-        ),
+        backend=RuntimeBackendIdentity(**cast(dict[str, Any], payload["backend"])),
         capabilities=_capabilities_from_payload(
             cast(dict[str, object], payload["capabilities"])
         ),
@@ -290,20 +268,9 @@ def _receipt_from_payload(payload: dict[str, object]) -> RuntimeProviderReceipt:
             cast(dict[str, object], payload["artifact_identity"])
         ),
         execution_settings=RuntimeExecutionSettings(
-            seed=cast(int, execution["seed"]),
-            context_length=cast(int, execution["context_length"]),
-            batch_size=cast(int, execution["batch_size"]),
-            max_output_tokens=cast(int, execution["max_output_tokens"]),
-            timeout_seconds=cast(int, execution["timeout_seconds"]),
-            allow_network=cast(bool, execution["allow_network"]),
+            **cast(dict[str, Any], payload["execution_settings"])
         ),
-        device=RuntimeDeviceFacts(
-            device_kind=cast(str, device["device_kind"]),
-            device_name=cast(str, device["device_name"]),
-            compute_capability=_optional_text(device["compute_capability"]),
-            driver_version=_optional_text(device["driver_version"]),
-            cuda_runtime_version=_optional_text(device["cuda_runtime_version"]),
-        ),
+        device=RuntimeDeviceFacts(**cast(dict[str, Any], payload["device"])),
         outer_image_digest=_optional_text(payload["outer_image_digest"]),
         scoring_observation_sha256=cast(str, payload["scoring_observation_sha256"]),
     )
@@ -425,14 +392,16 @@ def _hf_request_binding_errors(
     settings: Mapping[str, object],
     artifact_identity: ModelArtifactIdentity,
     receipt: RuntimeProviderReceipt,
-    *,
-    allowed_settings: frozenset[str],
-    required_request_settings: frozenset[str],
 ) -> tuple[str, ...]:
     errors: list[str] = []
     if not isinstance(artifact_identity, HFSnapshotArtifactIdentity):
         return (f"{provider_name} request and HF artifact identity do not agree",)
-    required_settings = set(required_request_settings)
+    if provider_name == "hf_vision_text":
+        allowed_settings = HF_VISION_TEXT_REQUEST_SETTINGS
+        required_settings = set(HF_VISION_TEXT_REQUIRED_REQUEST_SETTINGS)
+    else:
+        allowed_settings = HF_TRANSFORMERS_REQUEST_SETTINGS
+        required_settings = set(HF_TRANSFORMERS_REQUIRED_REQUEST_SETTINGS)
     required_settings.update(
         request_field
         for request_field, identity_field in HF_TRANSFORMERS_ARTIFACT_REQUEST_BINDINGS
@@ -513,89 +482,17 @@ def _tensorrt_request_binding_errors(
     return tuple(errors)
 
 
-def runtime_request_binding_errors(
-    *,
-    provider_name: object,
-    settings: object,
+def _llama_cpp_request_binding_errors(
+    settings: Mapping[str, object],
     artifact_identity: ModelArtifactIdentity,
     receipt: RuntimeProviderReceipt,
 ) -> tuple[str, ...]:
-    """Bind authenticated provider evidence to one normalized request side.
-
-    The generic provider identity and shared execution settings are checked for
-    every provider. First-party providers additionally require their complete
-    closed request configuration and bind it to artifact and backend facts in the
-    provider receipt. This keeps the independent verifier free of provider or
-    provider imports while still rejecting substituted runtime provenance.
-    """
-
-    errors: list[str] = []
-    if not isinstance(provider_name, str) or not provider_name:
-        return ("normalized request provider is invalid",)
-    if not isinstance(settings, Mapping):
-        return ("normalized request runtime settings are invalid",)
-    provider_matches = provider_name == receipt.plugin.name
-    if not provider_matches:
-        errors.append("request provider does not match provider receipt")
-
-    execution = receipt.execution_settings
-    for field in sorted(RUNTIME_EXECUTION_REQUEST_SETTINGS):
-        if field in settings and settings[field] != getattr(execution, field):
-            errors.append(
-                f"provider receipt does not match request runtime setting {field!r}"
-            )
-
-    if not provider_matches:
-        return tuple(errors)
-
-    if provider_name == "hf_transformers":
-        return (
-            *errors,
-            *_hf_request_binding_errors(
-                provider_name,
-                cast(Mapping[str, object], settings),
-                artifact_identity,
-                receipt,
-                allowed_settings=HF_TRANSFORMERS_REQUEST_SETTINGS,
-                required_request_settings=HF_TRANSFORMERS_REQUIRED_REQUEST_SETTINGS,
-            ),
-        )
-
-    if provider_name == "hf_vision_text":
-        return (
-            *errors,
-            *_hf_request_binding_errors(
-                provider_name,
-                cast(Mapping[str, object], settings),
-                artifact_identity,
-                receipt,
-                allowed_settings=HF_VISION_TEXT_REQUEST_SETTINGS,
-                required_request_settings=HF_VISION_TEXT_REQUIRED_REQUEST_SETTINGS,
-            ),
-        )
-
-    if provider_name == "tensorrt_llm":
-        return (
-            *errors,
-            *_tensorrt_request_binding_errors(
-                cast(Mapping[str, object], settings), artifact_identity, receipt
-            ),
-        )
-
-    if provider_name != "llama_cpp":
-        if isinstance(artifact_identity, GGUFArtifactIdentity):
-            errors.append("llama_cpp request and GGUF artifact identity do not agree")
-        return tuple(errors)
     if not isinstance(artifact_identity, GGUFArtifactIdentity):
-        errors.append("llama_cpp request and GGUF artifact identity do not agree")
-        return tuple(errors)
-
-    setting_names = frozenset(settings)
-    if setting_names not in LLAMA_CPP_VERIFIABLE_REQUEST_SETTING_SETS:
-        errors.append("llama_cpp request settings are not the closed supported set")
-        return tuple(errors)
-    if setting_names == LLAMA_CPP_REQUEST_SETTINGS:
-        errors.extend(llama_cpp_execution_profile_errors(settings))
+        return ("llama_cpp request and GGUF artifact identity do not agree",)
+    if frozenset(settings) != LLAMA_CPP_REQUEST_SETTINGS:
+        return ("llama_cpp request settings are not the closed supported set",)
+    execution = receipt.execution_settings
+    errors = list(llama_cpp_execution_profile_errors(settings))
     expected_settings: dict[str, object] = {
         "artifact_byte_length": artifact_identity.byte_length,
         "artifact_sha256": artifact_identity.sha256,
@@ -622,6 +519,65 @@ def runtime_request_binding_errors(
         errors.append("llama_cpp provider receipt backend build digest must be null")
     if receipt.execution_settings.allow_network:
         errors.append("llama_cpp provider receipt must disable network access")
+    return tuple(errors)
+
+
+def runtime_request_binding_errors(
+    *,
+    provider_name: object,
+    settings: object,
+    artifact_identity: ModelArtifactIdentity,
+    receipt: RuntimeProviderReceipt,
+) -> tuple[str, ...]:
+    """Bind authenticated provider evidence to one normalized request side.
+
+    The generic provider identity and shared execution settings are checked for
+    every provider. First-party providers additionally require their complete
+    closed request configuration and bind it to artifact and backend facts in the
+    provider receipt. This keeps the independent verifier free of runtime
+    provider imports while still rejecting substituted runtime provenance.
+    """
+
+    errors: list[str] = []
+    if not isinstance(provider_name, str) or not provider_name:
+        return ("normalized request provider is invalid",)
+    if not isinstance(settings, Mapping):
+        return ("normalized request runtime settings are invalid",)
+    provider_matches = provider_name == receipt.plugin.name
+    if not provider_matches:
+        errors.append("request provider does not match provider receipt")
+
+    execution = receipt.execution_settings
+    for field in sorted(RUNTIME_EXECUTION_REQUEST_SETTINGS):
+        if field in settings and settings[field] != getattr(execution, field):
+            errors.append(
+                f"provider receipt does not match request runtime setting {field!r}"
+            )
+
+    if not provider_matches:
+        return tuple(errors)
+
+    request_settings = cast(Mapping[str, object], settings)
+    if provider_name in ("hf_transformers", "hf_vision_text"):
+        errors.extend(
+            _hf_request_binding_errors(
+                provider_name, request_settings, artifact_identity, receipt
+            )
+        )
+    elif provider_name == "tensorrt_llm":
+        errors.extend(
+            _tensorrt_request_binding_errors(
+                request_settings, artifact_identity, receipt
+            )
+        )
+    elif provider_name == "llama_cpp":
+        errors.extend(
+            _llama_cpp_request_binding_errors(
+                request_settings, artifact_identity, receipt
+            )
+        )
+    elif isinstance(artifact_identity, GGUFArtifactIdentity):
+        errors.append("llama_cpp request and GGUF artifact identity do not agree")
     return tuple(errors)
 
 

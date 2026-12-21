@@ -2,58 +2,49 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519
 
+import invarlock.evidence_pack_publication as evidence_pack_publication
 from invarlock.evidence_pack_contract import sha256_digest
 from invarlock.evidence_pack_support import EvidencePackStatus
 from invarlock.evidence_verification import (
     EvidenceVerificationError,
     verify_evidence,
 )
-from tests.evidence_packs.test_evidence_pack import _publish
+from tests.evidence_packs._support_publication import _publish
+from tests.evidence_packs._support_verification import _verify_kwargs
 
 
-def _verifier_key(tmp_path: Path) -> Path:
-    path = tmp_path / "verifier-key.pem"
-    key = ed25519.Ed25519PrivateKey.generate()
-    path.write_bytes(
-        key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
+@pytest.mark.parametrize("version", [1, 2])
+def test_signed_retired_comparison_has_no_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: int
+) -> None:
+    original = evidence_pack_publication.build_comparison_report
+
+    def retired_report(**kwargs: Any) -> dict[str, Any]:
+        report = original(**kwargs)
+        report["format"] = f"invarlock/comparison-report-v{version}"
+        return report
+
+    monkeypatch.setattr(
+        evidence_pack_publication, "build_comparison_report", retired_report
     )
-    path.chmod(0o600)
-    return path
+    pack, kwargs = _verify_kwargs(tmp_path)
+    with pytest.raises(
+        EvidenceVerificationError, match="comparison-report-v3"
+    ) as caught:
+        verify_evidence(pack, **kwargs)  # type: ignore[arg-type]
 
-
-def _verify_kwargs(
-    tmp_path: Path,
-    *,
-    delta_min_pp: float = -100.0,
-) -> tuple[Path, dict[str, object]]:
-    pack, policy, signer, runtimes, _evidence_key, arguments = _publish(
-        tmp_path, delta_min_pp=delta_min_pp
-    )
-    baseline = arguments["baseline"]
-    subject = arguments["subject"]
-    dataset = arguments["dataset"]
-    return pack, {
-        "policy_path": policy,
-        "expected_baseline_artifact": baseline.digest,
-        "expected_subject_artifact": subject.digest,
-        "expected_schedule": dataset.digest,
-        "expected_baseline_runtime": runtimes["baseline"],
-        "expected_subject_runtime": runtimes["subject"],
-        "expected_signer": signer,
-        "expected_request_digest": sha256_digest((pack / "request.json").read_bytes()),
-        "receipt_path": tmp_path / "verification.receipt.json",
-        "verifier_signing_key_path": _verifier_key(tmp_path),
-        "verifier_identity": "invarlock-verifier/release",
-    }
+    error = caught.value
+    assert error.exit_code == EvidencePackStatus.FORMAT
+    assert not error.payload["integrity_ok"]
+    assert not error.payload["reports_verified"]
+    assert error.payload["policy_verdict"] is None
+    assert error.receipt_path is None
+    assert not error.payload.get("signed_receipt")
+    assert not Path(kwargs["receipt_path"]).exists()
 
 
 def test_independent_verification_user_journey_emits_a_signed_external_receipt(

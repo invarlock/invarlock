@@ -1,18 +1,16 @@
 """Immutable process-execution boundary for the TensorRT-LLM provider.
 
-This internal module owns file pinning, read-only image-root validation, process
-privilege checks, private run-directory lifecycle, and bounded subprocess I/O.
+This module enforces read-only image roots, process privileges and private
+run directories using the shared file and subprocess helpers.
 It deliberately does not import TensorRT-LLM, TensorRT, CUDA, torch, or
 transformers.
 """
 
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import shutil
-import signal
 import stat
 import subprocess
 import tempfile
@@ -21,6 +19,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from invarlock._bounded_subprocess import communicate_bounded
+from invarlock._bounded_subprocess import kill_process_group as _kill_process_group
+from invarlock.runtime_providers._pinned_file import (
+    PinnedFile,
+    PinnedRunDirectory,
+    directory_identity,
+)
 
 _MAX_RUNNER_BYTES = 16 * 1024 * 1024
 _MAX_PROC_FACT_BYTES = 128 * 1024
@@ -43,201 +47,9 @@ class TensorRTLLMExecutionError(RuntimeError):
     """Raised when authenticated TensorRT-LLM execution cannot continue."""
 
 
-def _stat_identity(value: os.stat_result) -> tuple[int, int, int, int, int, int]:
-    return (
-        value.st_dev,
-        value.st_ino,
-        value.st_mode,
-        value.st_size,
-        value.st_mtime_ns,
-        value.st_ctime_ns,
-    )
-
-
-def _directory_identity(value: os.stat_result) -> tuple[int, int, int]:
-    return (value.st_dev, value.st_ino, value.st_mode)
-
-
-def _parent_entry_is_protected(
-    parent: os.stat_result,
-    entry: os.stat_result,
-) -> bool:
-    if parent.st_mode & 0o022 == 0:
-        return True
-    trusted_uids = {0, os.geteuid()}
-    return (
-        stat.S_ISDIR(parent.st_mode)
-        and parent.st_mode & stat.S_ISVTX != 0
-        and parent.st_uid in trusted_uids
-        and entry.st_uid in trusted_uids
-    )
-
-
-def _hash_descriptor(descriptor: int, expected_size: int) -> str:
-    os.lseek(descriptor, 0, os.SEEK_SET)
-    remaining = expected_size
-    digest = hashlib.sha256()
-    while remaining:
-        chunk = os.read(descriptor, min(remaining, _IO_CHUNK_BYTES))
-        if not chunk:
-            raise TensorRTLLMExecutionError("pinned file changed while being hashed")
-        digest.update(chunk)
-        remaining -= len(chunk)
-    if os.read(descriptor, 1):
-        raise TensorRTLLMExecutionError("pinned file grew while being hashed")
-    return digest.hexdigest()
-
-
-@dataclass
-class _PinnedFile:
-    path: Path = field(repr=False)
-    descriptor: int = field(repr=False)
-    parent_descriptor: int = field(repr=False)
-    basename: str
-    initial_stat: os.stat_result = field(repr=False)
-    sha256: str
-    _closed: bool = field(default=False, init=False, repr=False)
-
-    @classmethod
-    def open(
-        cls,
-        path: str | os.PathLike[str],
-        *,
-        expected_sha256: str | None,
-        require_executable: bool,
-        require_secure_parents: bool = False,
-        max_bytes: int | None = None,
-    ) -> _PinnedFile:
-        if os.name != "posix" or not hasattr(os, "O_NOFOLLOW"):
-            raise TensorRTLLMExecutionError(
-                "secure pinned-file execution requires POSIX nofollow support"
-            )
-        try:
-            absolute = Path(os.path.abspath(os.fspath(path)))
-        except (TypeError, ValueError, OSError) as exc:
-            raise TensorRTLLMExecutionError("pinned file path is invalid") from exc
-        flags = (
-            os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | os.O_DIRECTORY | os.O_NOFOLLOW
-        )
-        try:
-            parent_descriptor = os.open(absolute.anchor, flags)
-        except OSError as exc:
-            raise TensorRTLLMExecutionError(
-                "pinned file root cannot be opened"
-            ) from exc
-        try:
-            parent_stat = os.fstat(parent_descriptor)
-            for component in absolute.parts[1:-1]:
-                try:
-                    next_descriptor = os.open(
-                        component, flags, dir_fd=parent_descriptor
-                    )
-                except OSError as exc:
-                    raise TensorRTLLMExecutionError(
-                        "pinned file path contains a symlink or inaccessible directory"
-                    ) from exc
-                try:
-                    next_stat = os.fstat(next_descriptor)
-                    if require_secure_parents and not _parent_entry_is_protected(
-                        parent_stat, next_stat
-                    ):
-                        raise TensorRTLLMExecutionError(
-                            "pinned file path has a group- or other-writable parent"
-                        )
-                except BaseException:
-                    os.close(next_descriptor)
-                    raise
-                previous_descriptor = parent_descriptor
-                parent_descriptor = next_descriptor
-                os.close(previous_descriptor)
-                parent_stat = next_stat
-            try:
-                named = os.stat(
-                    absolute.name,
-                    dir_fd=parent_descriptor,
-                    follow_symlinks=False,
-                )
-                if require_secure_parents and not _parent_entry_is_protected(
-                    parent_stat, named
-                ):
-                    raise TensorRTLLMExecutionError(
-                        "pinned file path has a group- or other-writable parent"
-                    )
-                descriptor = os.open(
-                    absolute.name,
-                    os.O_RDONLY
-                    | getattr(os, "O_CLOEXEC", 0)
-                    | os.O_NOFOLLOW
-                    | getattr(os, "O_NONBLOCK", 0),
-                    dir_fd=parent_descriptor,
-                )
-            except OSError as exc:
-                raise TensorRTLLMExecutionError(
-                    "pinned file cannot be opened without following symlinks"
-                ) from exc
-            try:
-                opened = os.fstat(descriptor)
-                if not stat.S_ISREG(opened.st_mode) or _stat_identity(
-                    named
-                ) != _stat_identity(opened):
-                    raise TensorRTLLMExecutionError(
-                        "pinned file changed while being opened"
-                    )
-                if max_bytes is not None and opened.st_size > max_bytes:
-                    raise TensorRTLLMExecutionError(
-                        "pinned file exceeds the configured size bound"
-                    )
-                if require_executable and opened.st_mode & 0o111 == 0:
-                    raise TensorRTLLMExecutionError(
-                        "pinned TensorRT-LLM runner is not executable"
-                    )
-                observed_sha256 = _hash_descriptor(descriptor, opened.st_size)
-                if expected_sha256 is not None and observed_sha256 != expected_sha256:
-                    raise TensorRTLLMExecutionError("pinned file digest does not match")
-                return cls(
-                    path=absolute,
-                    descriptor=descriptor,
-                    parent_descriptor=parent_descriptor,
-                    basename=absolute.name,
-                    initial_stat=opened,
-                    sha256=observed_sha256,
-                )
-            except BaseException:
-                os.close(descriptor)
-                raise
-        except BaseException:
-            os.close(parent_descriptor)
-            raise
-
-    def _require_open(self) -> None:
-        if self._closed:
-            raise TensorRTLLMExecutionError("pinned file is closed")
-
-    def recheck(self) -> None:
-        self._require_open()
-        expected = _stat_identity(self.initial_stat)
-        try:
-            opened = os.fstat(self.descriptor)
-            named = os.stat(
-                self.basename,
-                dir_fd=self.parent_descriptor,
-                follow_symlinks=False,
-            )
-        except OSError as exc:
-            raise TensorRTLLMExecutionError("pinned file became unavailable") from exc
-        if _stat_identity(opened) != expected or _stat_identity(named) != expected:
-            raise TensorRTLLMExecutionError("pinned file identity changed")
-        if _hash_descriptor(self.descriptor, opened.st_size) != self.sha256:
-            raise TensorRTLLMExecutionError("pinned file digest changed")
-
-    def close(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
-        try:
-            os.close(self.descriptor)
-        finally:
-            os.close(self.parent_descriptor)
+class _PinnedFile(PinnedFile):
+    error_type = TensorRTLLMExecutionError
+    executable_label = "TensorRT-LLM runner"
 
 
 def _pin_trusted_executable(
@@ -444,11 +256,11 @@ class _ImmutableExecutionBoundary:
             raise TensorRTLLMExecutionError(
                 "immutable root filesystem became unavailable"
             ) from exc
-        expected_root = _directory_identity(self.root_initial_stat)
+        expected_root = directory_identity(self.root_initial_stat)
         if (
             not stat.S_ISDIR(root_opened.st_mode)
-            or _directory_identity(root_opened) != expected_root
-            or _directory_identity(root_named) != expected_root
+            or directory_identity(root_opened) != expected_root
+            or directory_identity(root_named) != expected_root
         ):
             raise TensorRTLLMExecutionError("immutable root filesystem changed")
         runner.recheck()
@@ -477,55 +289,15 @@ class _ImmutableExecutionBoundary:
         os.close(self.root_descriptor)
 
 
-@dataclass
-class _RunDirectory:
-    path: Path = field(repr=False)
-    descriptor: int = field(repr=False)
-    initial_stat: os.stat_result = field(repr=False)
-    _closed: bool = field(default=False, init=False, repr=False)
+class _RunDirectory(PinnedRunDirectory):
+    error_type = TensorRTLLMExecutionError
 
     @classmethod
     def create(cls) -> _RunDirectory:
         path = Path(
             tempfile.mkdtemp(prefix="invarlock-tensorrt-llm-", dir="/tmp")
         ).resolve(strict=True)
-        path.chmod(0o700)
-        flags = (
-            os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | os.O_DIRECTORY | os.O_NOFOLLOW
-        )
-        try:
-            descriptor = os.open(path, flags)
-        except OSError:
-            shutil.rmtree(path, ignore_errors=True)
-            raise
-        try:
-            initial_stat = os.fstat(descriptor)
-        except OSError:
-            os.close(descriptor)
-            shutil.rmtree(path, ignore_errors=True)
-            raise
-        return cls(
-            path=path,
-            descriptor=descriptor,
-            initial_stat=initial_stat,
-        )
-
-    def recheck(self) -> None:
-        if self._closed:
-            raise TensorRTLLMExecutionError("isolated runtime directory is closed")
-        try:
-            opened = os.fstat(self.descriptor)
-            named = self.path.lstat()
-        except OSError as exc:
-            raise TensorRTLLMExecutionError(
-                "isolated runtime directory became unavailable"
-            ) from exc
-        if (
-            not stat.S_ISDIR(opened.st_mode)
-            or _directory_identity(opened) != _directory_identity(self.initial_stat)
-            or _directory_identity(named) != _directory_identity(self.initial_stat)
-        ):
-            raise TensorRTLLMExecutionError("isolated runtime directory changed")
+        return cls._open(path)
 
     def environment(self) -> dict[str, str]:
         self.recheck()
@@ -621,18 +393,6 @@ class _RunDirectory:
             raise TensorRTLLMExecutionError(
                 "isolated runtime directory cleanup failed"
             ) from cleanup_errors[0]
-
-
-def _kill_process_group(process: subprocess.Popen[bytes]) -> None:
-    try:
-        os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    try:
-        process.wait(timeout=2)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait(timeout=2)
 
 
 def _run_bounded_process(

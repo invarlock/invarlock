@@ -4,10 +4,12 @@ import copy
 import json
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
 from examples import judge_measurements_pilot_reference as ref
+from invarlock.judge_measurements import evidence
 from invarlock.judge_measurements.acceptance import (
     replay_signed_judge_verification_receipt,
     verify_judge_evidence_with_policy,
@@ -16,13 +18,18 @@ from invarlock.judge_measurements.reporting import render_judge_evidence
 
 ROOT = Path(__file__).parents[2]
 REFERENCE = ROOT / "examples/judge-measurements/references/k2-32b-pilot"
-ARCHIVE_SHA256 = "44966ad7be58b0f0ebe8ca3054cd92c9321ff366c4801e53032005eef60d2d58"
-MANIFEST_SHA256 = "2915ccd99540f75967672bd7127e83b8903b771b8906a1b064d0580034c6097c"
+ARCHIVE_SHA256 = "88c724ce2278cad3820e66b83d12abf15faf32bd95fbfac9dff174e221e772fe"
+MANIFEST_SHA256 = "8c69f3bea82961c9ed51568b43ed3e391cfa6e1bba9ca384b372babf2c94410d"
 LUNA_REFERENCE = ROOT / "examples/judge-measurements/references/k2-32b-luna-xhigh-pilot"
 LUNA_ARCHIVE_SHA256 = "4d8f50e1cba0056d2118695a4dab73cce4a5ab10829320e2f8ea4b0c48d0e766"
 LUNA_MANIFEST_SHA256 = (
     "161d7aad0bb9fe83c8e2e100452e86094ca3a780b5de882f65704ecd79ac7b80"
 )
+PILOT_EXPECTATION = {
+    "accepted": False,
+    "decision": "insufficient_evidence",
+    "analysis_reasons": ["maximum_interval_width_exceeded"],
+}
 HISTORY_SHA256 = {
     "grounded_qa": "02f849fda940ec6436b0b66283f4fbe0329643673535428fa309e9cc83cbbb13",
     "extraction": "4acdeecc5b1f8c2bff6d60844bf4b05e77a9d6a56fe4bd61d30049b26edc1892",
@@ -89,7 +96,11 @@ def test_physical_archive_pins_and_public_inventory(files):
 
 
 def test_complete_signed_pilot_replays_with_unchanged_negative_outcomes():
-    result = ref.validate_reference(REFERENCE / "reference.zip", ARCHIVE_SHA256)
+    with patch.object(
+        evidence, "analyze_measurements", wraps=evidence.analyze_measurements
+    ) as analyze:
+        result = ref.validate_reference(REFERENCE / "reference.zip", ARCHIVE_SHA256)
+    assert analyze.call_count == len(ref.WORKFLOWS)
     assert result["format"] == "invarlock/judge-reference-replay-v2"
     assert "human_review" not in result
     assert result["reference_review"] == {
@@ -99,6 +110,7 @@ def test_complete_signed_pilot_replays_with_unchanged_negative_outcomes():
     assert result["final_plans"] == "not_activated"
     assert result["new_model_calls"] == 0
     assert result["active_result_root"] == "corrected"
+    assert result["historical_replay"] == "not performed"
     for workflow in ref.WORKFLOWS:
         reviewed = result["workflows"][workflow]
         assert (
@@ -223,6 +235,13 @@ def test_luna_archive_has_exact_public_inventory(luna_files):
             b"approved_ceiling_usd",
         ):
             assert prohibited not in raw, name
+
+
+@pytest.mark.parametrize("workflow", ref.WORKFLOWS)
+def test_pilots_compare_identical_frozen_answers(files, luna_files, workflow):
+    for side in ("baseline", "subject"):
+        run = f"{workflow}/{side}_run.json"
+        assert files[f"corrected/{run}"] == luna_files[f"pilot/{run}"]
 
 
 @pytest.mark.parametrize("workflow", ref.WORKFLOWS)
@@ -496,6 +515,7 @@ def test_archive_rejects_excessive_resource_usage(tmp_path, limit):
 @pytest.mark.parametrize(
     ("changed", "message"),
     [
+        ("retired_format", "unsupported pilot reference"),
         ("format", "unsupported pilot reference"),
         ("missing_inventory", "file inventory differs"),
         ("extra_inventory", "file inventory differs"),
@@ -509,7 +529,9 @@ def test_archive_rejects_manifest_integrity_mismatches(tmp_path, changed, messag
         "format": "invarlock/judge-pilot-reference-v2",
         "files": {"payload.json": {"sha256": ref.sha(raw), "size_bytes": len(raw)}},
     }
-    if changed == "format":
+    if changed == "retired_format":
+        manifest["format"] = "invarlock/judge-pilot-reference-v1"
+    elif changed == "format":
         manifest["format"] = "invarlock/judge-pilot-reference-v3"
     elif changed == "missing_inventory":
         manifest["files"] = {}
@@ -551,11 +573,11 @@ def test_version_two_requires_exact_workflow_inventory(workflows):
     [
         None,
         {},
-        {**ref.LEGACY_EXPECTATION, "accepted": 0},
-        {**ref.LEGACY_EXPECTATION, "analysis_reasons": "reason"},
-        {**ref.LEGACY_EXPECTATION, "analysis_reasons": [None]},
-        {**ref.LEGACY_EXPECTATION, "analysis_reasons": [""]},
-        {**ref.LEGACY_EXPECTATION, "unexpected": True},
+        {**PILOT_EXPECTATION, "accepted": 0},
+        {**PILOT_EXPECTATION, "analysis_reasons": "reason"},
+        {**PILOT_EXPECTATION, "analysis_reasons": [None]},
+        {**PILOT_EXPECTATION, "analysis_reasons": [""]},
+        {**PILOT_EXPECTATION, "unexpected": True},
     ],
 )
 def test_version_two_rejects_malformed_outcome(outcome):
@@ -569,11 +591,30 @@ def test_version_two_rejects_malformed_outcome(outcome):
                     "path": "pilot",
                     "workflows": {
                         "grounded_qa": outcome,
-                        "extraction": ref.LEGACY_EXPECTATION,
+                        "extraction": PILOT_EXPECTATION,
                     },
                 },
             }
         )
+
+
+def test_reference_rejects_analysis_changed_after_receipt_replay(monkeypatch):
+    def change_analysis(*args, evidence_path, **kwargs):
+        result = replay_signed_judge_verification_receipt(
+            *args, evidence_path=evidence_path, **kwargs
+        )
+        assert result.verified and result.authenticated and result.replayed
+        path = evidence_path / "analysis_result.json"
+        analysis = json.loads(path.read_bytes())
+        analysis["counts"]["completed_trials"] = 0
+        path.write_text(json.dumps(analysis), encoding="utf-8")
+        return result
+
+    monkeypatch.setattr(
+        ref, "replay_signed_judge_verification_receipt", change_analysis
+    )
+    with pytest.raises(ValueError, match="analysis differs from the verified binding"):
+        ref.validate_reference(LUNA_REFERENCE / "reference.zip", LUNA_ARCHIVE_SHA256)
 
 
 def test_pinned_archive_cannot_hide_invalid_receipt_signature(luna_files, tmp_path):
@@ -605,6 +646,19 @@ def test_reference_expectations_must_match_signed_replay(
     pin = _write_reference(path, luna_files, manifest)
     with pytest.raises(ValueError, match=f"grounded_qa: {message}"):
         ref.validate_reference(path, pin)
+
+
+def test_retired_pilot_cli_explains_the_rejection(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "retired.zip"
+    manifest = {"format": "invarlock/judge-pilot-reference-v1", "files": {}}
+    pin = _write_archive(path, {"reference.json": json.dumps(manifest).encode()})
+    monkeypatch.setattr(
+        "sys.argv", ["pilot", "--bundle", str(path), "--expected-sha256", pin]
+    )
+    with pytest.raises(SystemExit) as exc:
+        ref.main()
+    assert exc.value.code == 2
+    assert "unsupported pilot reference" in capsys.readouterr().err
 
 
 def test_reference_cli_prints_replayed_json(monkeypatch, capsys):
@@ -774,7 +828,9 @@ def test_reference_cli_passes_caller_limits(monkeypatch, capsys, tmp_path):
 
 @pytest.mark.parametrize("flag", ["--max-archive-bytes", "--max-expanded-bytes"])
 @pytest.mark.parametrize("value", ["0", "-1", "1.5", "true"])
-def test_reference_cli_rejects_invalid_limits(monkeypatch, tmp_path, flag, value):
+def test_reference_cli_rejects_invalid_limits(
+    monkeypatch, capsys, tmp_path, flag, value
+):
     import sys
 
     monkeypatch.setattr(
@@ -790,10 +846,11 @@ def test_reference_cli_rejects_invalid_limits(monkeypatch, tmp_path, flag, value
             value,
         ],
     )
+    with pytest.raises(SystemExit) as raised:
+        ref.main()
+    assert raised.value.code == 2
+    message = capsys.readouterr().err
     if value in {"0", "-1"}:
-        with pytest.raises(ValueError, match="must be a positive integer"):
-            ref.main()
+        assert "must be a positive integer" in message
     else:
-        with pytest.raises(SystemExit) as raised:
-            ref.main()
-        assert raised.value.code == 2
+        assert flag in message

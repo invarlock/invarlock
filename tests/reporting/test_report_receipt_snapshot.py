@@ -9,7 +9,7 @@ from typer.testing import CliRunner
 
 from invarlock.cli.app import app
 from invarlock.client_review import ClientReviewError, build_client_review
-from tests.reporting.test_client_handoff import REFERENCE, context
+from tests.reporting.handoff import REFERENCE, context
 
 
 def captured_inputs(tmp_path):
@@ -168,7 +168,7 @@ def test_family_receipts_keep_their_scope(
     tmp_path, family, reject, invalid_expectations
 ):
     from invarlock.evidence_pack_integrity import public_key_fingerprint
-    from tests.reporting.test_client_handoff import ROOT
+    from tests.reporting.handoff import ROOT
 
     if family == "runtime":
         source = ROOT / "examples/acceptance-handoff/golden/evidence"
@@ -187,7 +187,7 @@ def test_family_receipts_keep_their_scope(
         }
         if reject:
             from invarlock.evidence_verification import verify_evidence
-            from tests.judge_measurements.test_evidence_acceptance import VERIFIER_KEY
+            from tests.judge_measurements.support import VERIFIER_KEY
 
             receipt = tmp_path / "native-rejection.json"
             args["expected_runtime_digests"] = dict(
@@ -225,7 +225,7 @@ def test_family_receipts_keep_their_scope(
             verify_judge_evidence_with_policy,
             write_signed_judge_verification_receipt,
         )
-        from tests.judge_measurements.test_evidence_acceptance import (
+        from tests.judge_measurements.support import (
             VERIFIER_KEY,
             _publish,
         )
@@ -258,7 +258,7 @@ def test_family_receipts_keep_their_scope(
         }
     else:
         from invarlock.evidence_sets.verification import verify_evidence_set
-        from tests.evidence_sets.test_verification import fixture
+        from tests.evidence_sets.support import fixture
 
         source, policy = fixture(tmp_path, captured_minimum=100 if reject else 1)
         receipt = tmp_path / "receipt.json"

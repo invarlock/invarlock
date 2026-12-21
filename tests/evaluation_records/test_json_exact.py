@@ -49,6 +49,56 @@ def test_whole_json_configuration_is_closed():
         score("json_exact", "{}", "{}", {"fields": ["/a"]})
 
 
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        (r'{"x":"\ud83d\ude00","y":1}', 1.0),
+        (r'{"x":"\ud83d","y":1}', 0.5),
+        (r'{"x":"\ude00","y":0}', 0.0),
+        (r'{"x":"\ud83d\ude00","y":1,"extra":"\ud83d"}', 1.0),
+        (r'{"x":"\ud83d","y":1', 0.0),
+    ],
+)
+def test_json_fields_scores_each_selected_value(answer, expected):
+    assert (
+        score(
+            "json_fields",
+            {"x": "\U0001f600", "y": 1},
+            answer,
+            {"fields": ["/x", "/y"]},
+        )
+        == expected
+    )
+
+
+def test_unencodable_reference_field_is_not_an_answer_miss():
+    with pytest.raises(MetricError, match="reference"):
+        score(
+            "json_fields",
+            r'{"x":"\ud83d"}',
+            r'{"x":"\ud83d"}',
+            {"fields": ["/x"]},
+        )
+
+
+def test_json_fields_replays_partial_credit_for_an_unencodable_answer():
+    baseline, candidate, policy = example_project("extraction")
+    candidate["records"][0]["output"] = r'{"amount":10,"currency":"\ud83d"}'
+    key = Ed25519PrivateKey.generate()
+    evidence = build_pack(baseline, candidate, policy, key)
+    result = replay_pack(
+        evidence,
+        public_key=key.public_key(),
+        policy=policy,
+        expected_baseline_run=digest(baseline),
+        expected_subject_run=digest(candidate),
+    )
+    metric = result["metrics"][0]
+    assert metric["missing_ids"] == []
+    assert metric["baseline_mean"] == 1.0
+    assert metric["subject_mean"] == 1 - 0.5 / len(candidate["records"])
+
+
 def test_whole_json_signed_replay_uses_binary_interval():
     baseline, candidate, policy = example_project("extraction")
     metric = policy["metrics"][0]

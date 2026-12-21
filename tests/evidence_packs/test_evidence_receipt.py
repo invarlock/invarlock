@@ -5,11 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519
 
-from invarlock.evidence_pack_integrity import public_key_fingerprint
-from invarlock.evidence_pack_support import EvidencePackResult, EvidencePackStatus
 from invarlock.evidence_receipt import (
     SIGNED_RECEIPT_FORMAT_V1,
     SIGNED_RECEIPT_FORMAT_V2,
@@ -17,98 +13,15 @@ from invarlock.evidence_receipt import (
     verify_signed_verification_receipt,
     write_signed_verification_receipt,
 )
-
-
-def _digest(character: str) -> str:
-    return "sha256:" + character * 64
-
-
-def _artifact_digests() -> dict[str, str]:
-    return {"baseline": _digest("d"), "subject": _digest("e")}
-
-
-def _input_anchor_kwargs() -> dict[str, object]:
-    return {
-        "expected_artifact_digests": _artifact_digests(),
-        "expected_schedule_digest": _digest("f"),
-    }
-
-
-def _key(tmp_path: Path, name: str) -> tuple[Path, str]:
-    key = ed25519.Ed25519PrivateKey.generate()
-    path = tmp_path / f"{name}.pem"
-    path.write_bytes(
-        key.private_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PrivateFormat.PKCS8,
-            encryption_algorithm=serialization.NoEncryption(),
-        )
-    )
-    return path, public_key_fingerprint(key.public_key())
-
-
-def _inputs(tmp_path: Path) -> tuple[Path, Path, dict[str, str], str]:
-    pack = tmp_path / "evidence"
-    pack.mkdir()
-    (pack / "manifest.json").write_text(
-        '{"format":"invarlock/evidence-pack-v1"}\n', encoding="utf-8"
-    )
-    policy = tmp_path / "policy.json"
-    policy.write_text('{"policy":"test"}\n', encoding="utf-8")
-    return (
-        pack,
-        policy,
-        {"baseline": _digest("a"), "subject": _digest("b")},
-        _digest("c"),
-    )
-
-
-def _result(
-    pack: Path,
-    policy: Path,
-    runtimes: dict[str, str],
-    pack_signer: str,
-    request_digest: str | None = None,
-) -> EvidencePackResult:
-    anchors: dict[str, object] = {
-        "policy_digest": "sha256:" + hashlib.sha256(policy.read_bytes()).hexdigest(),
-        "artifact_digests": _artifact_digests(),
-        "schedule_digest": _digest("f"),
-        "runtime_digests": runtimes,
-        "signer_fingerprint": pack_signer,
-    }
-    if request_digest is not None:
-        anchors["request_digest"] = request_digest
-    return EvidencePackResult(
-        payload={
-            "ok": True,
-            "integrity_ok": True,
-            "policy_verdict": "pass",
-            "anchors": anchors,
-        },
-        status=EvidencePackStatus.OK,
-        manifest_digest="sha256:"
-        + hashlib.sha256(pack.joinpath("manifest.json").read_bytes()).hexdigest(),
-    )
-
-
-def _write(tmp_path: Path) -> tuple[Path, Path, Path, dict[str, str], str, str]:
-    pack, policy, runtimes, pack_signer = _inputs(tmp_path)
-    key, verifier_fingerprint = _key(tmp_path, "verifier")
-    receipt = tmp_path / "verification.receipt.json"
-    returned = write_signed_verification_receipt(
-        pack,
-        _result(pack, policy, runtimes, pack_signer),
-        receipt,
-        policy_path=policy,
-        **_input_anchor_kwargs(),
-        expected_runtime_digests=runtimes,
-        expected_pack_signer_fingerprint=pack_signer,
-        verifier_identity="invarlock-verifier/release",
-        verifier_signing_key_path=key,
-    )
-    assert returned == verifier_fingerprint
-    return receipt, pack, policy, runtimes, pack_signer, verifier_fingerprint
+from tests.evidence_packs._support_receipts import (
+    _artifact_digests,
+    _digest,
+    _input_anchor_kwargs,
+    _inputs,
+    _key,
+    _result,
+    _write,
+)
 
 
 def test_signed_receipt_verifies_against_independent_roots(tmp_path: Path) -> None:
@@ -147,10 +60,8 @@ def test_request_anchor_uses_v2_and_is_required_for_gguf_receipts(
     ).encode()
     request_digest = "sha256:" + hashlib.sha256(request_bytes).hexdigest()
     (pack / "request.json").write_bytes(request_bytes)
-    manifest = {
-        "format": "invarlock/evidence-pack-v1",
-        "evidence": {"request": {"path": "request.json", "digest": request_digest}},
-    }
+    manifest = json.loads((pack / "manifest.json").read_bytes())
+    manifest["evidence"]["request"]["digest"] = request_digest
     (pack / "manifest.json").write_text(
         json.dumps(manifest, sort_keys=True, separators=(",", ":")) + "\n",
         encoding="utf-8",
@@ -197,14 +108,22 @@ def test_request_anchor_uses_v2_and_is_required_for_gguf_receipts(
         expected_verifier_fingerprint=verifier,
     )
     assert rejected.ok is False
-    assert "independent request anchor" in " ".join(rejected.errors)
+    assert rejected.errors == (
+        "independent request anchor is required for llama_cpp evidence",
+        "signed receipt v2 requires an independent request anchor",
+        "receipt anchors do not match caller-supplied anchors",
+    )
 
 
-def test_statement_tampering_invalidates_signature(tmp_path: Path) -> None:
+@pytest.mark.parametrize("field", ["verdict", "format"])
+def test_statement_tampering_invalidates_signature(tmp_path: Path, field: str) -> None:
     receipt, pack, policy, runtimes, pack_signer, verifier = _write(tmp_path)
     receipt.chmod(0o644)
     payload = json.loads(receipt.read_text(encoding="utf-8"))
-    payload["statement"]["verdict"]["ok"] = False
+    if field == "format":
+        payload["statement"]["format"] = SIGNED_RECEIPT_FORMAT_V2
+    else:
+        payload["statement"]["verdict"]["ok"] = False
     receipt.write_text(json.dumps(payload), encoding="utf-8")
 
     result = verify_signed_verification_receipt(

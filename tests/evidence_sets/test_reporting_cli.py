@@ -6,7 +6,7 @@ from typer.testing import CliRunner
 
 from invarlock.cli.app import app
 from invarlock.evidence_reporting import EvidenceReportError, render_evidence
-from tests.evidence_sets.test_verification import fixture
+from tests.evidence_sets.support import fixture
 
 
 def test_combined_report_keeps_methods_and_original_counts(tmp_path):
@@ -85,8 +85,8 @@ def test_combined_report_selects_requested_judge_case(tmp_path):
     assert "<summary>Judge · case-0</summary>" not in rendered
 
 
-def test_case_selection_rejects_nonjudge_evidence_before_parsing(tmp_path):
-    with pytest.raises(EvidenceReportError, match="only for judge evidence"):
+def test_case_selection_requires_readable_evidence(tmp_path):
+    with pytest.raises(EvidenceReportError, match="manifest is unavailable"):
         render_evidence(tmp_path, case_ids=("case-0",))
 
 
@@ -113,11 +113,19 @@ def test_cli_missing_profile_and_legacy_override_are_rejected(tmp_path):
 
 def test_cli_nonpassing_required_component_returns_seven(tmp_path):
     root, policy = fixture(tmp_path, incomplete=True)
-    result = CliRunner().invoke(
-        app, ["verify", str(root), "--trust-profile", str(policy), "--json"]
-    )
+    runner = CliRunner()
+    arguments = ["verify", str(root), "--trust-profile", str(policy)]
+    result = runner.invoke(app, [*arguments, "--json"])
     assert result.exit_code == 7, result.output
-    assert not json.loads(result.output)["accepted"]
+    payload = json.loads(result.output)
+    assert payload["authenticated"] and payload["replayed"]
+    assert payload["accepted"] is False
+    assert payload["decision"] == "insufficient_evidence"
+
+    terminal = runner.invoke(app, arguments, env={"COLUMNS": "100", "NO_COLOR": "1"})
+    assert terminal.exit_code == result.exit_code, terminal.output
+    assert "Authenticated: True; replayed: True; accepted: False" in terminal.output
+    assert "Policy result: insufficient_evidence" in terminal.output
 
 
 def test_report_rejects_different_original_answers(tmp_path):

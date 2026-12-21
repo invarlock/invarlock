@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import json
 import os
 import shutil
@@ -12,6 +11,8 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 import yaml
+
+from tests._support_scripts import load_script
 
 ROOT = Path(__file__).resolve().parents[2]
 CONSUMER = ROOT / "examples/ci/standalone-consumer"
@@ -27,11 +28,7 @@ APPROVAL_INPUTS = json.loads(APPROVAL_INPUTS_PATH.read_bytes())
 
 
 def _module() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("deployment_receipt_example", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("deployment_receipt_example", SCRIPT)
 
 
 def _run(

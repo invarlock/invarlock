@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+from functools import cache
 from pathlib import Path
 
 import coverage
@@ -92,29 +93,48 @@ def _combine_at(root: Path, data_file: Path) -> None:
         coverage_runner.combine(artifacts, root / ".coverage")
 
 
+@cache
+def _report_recipe(target: str) -> str:
+    # Ask Make to expand each target's scope and the shared report commands.
+    return subprocess.check_output(
+        [
+            "make",
+            "--dry-run",
+            "--no-print-directory",
+            f"PYTHON={sys.executable}",
+            target,
+        ],
+        cwd=ROOT,
+        text=True,
+    )
+
+
 def _arguments(
     domain: str, kind: str = "report", *, per_file: bool = False
 ) -> list[str]:
-    target = (
-        "coverage-check-files"
-        if domain == "core" and per_file
-        else f"coverage-{domain}-report"
-    )
-    block = MAKE.target(target).text.replace("\\\n", " ")
-    commands = re.findall(rf"-m coverage {kind} ([^\n]+)", block)
+    target = f"coverage-{domain}-report"
+    if domain == "core" and per_file:
+        target = "coverage-check-files"
+    elif domain == "examples":
+        target = (
+            "coverage-examples-thresholds" if per_file else "coverage-examples-summary"
+        )
     if per_file:
-        # Qualification and release enumerate files; the other domains use loops.
-        matches = [command for command in commands if "$$source" in command]
-        if not matches:
-            matches = [
-                command
-                for command in commands
-                if f"--include='{SOURCES[domain]}'" in command
-            ]
-        command = matches[0].replace("$$source", SOURCES[domain])
-    else:
-        command = commands[0]
-    command = command.split(" || exit", 1)[0].rstrip("; ")
+        block = MAKE.target(target).text.replace("\\\n", " ")
+        # Keep the actual recipe's config and threshold. Select the fixture file only.
+        command = block.split("scripts/ci/coverage_files.py ", 1)[1].splitlines()[0]
+        options = [
+            part
+            for part in shlex.split(command)
+            if part.startswith(("--rcfile=", "--fail-under="))
+        ]
+        return [
+            sys.executable,
+            str(ROOT / "scripts/ci/coverage_files.py"),
+            *options,
+            SOURCES[domain],
+        ]
+    (command,) = re.findall(rf"-m coverage {kind} ([^\n]+)", _report_recipe(target))
     return [sys.executable, "-m", "coverage", kind, *shlex.split(command)]
 
 
@@ -221,7 +241,7 @@ def test_example_threshold_cannot_be_diluted_by_other_domains(corpus: Path) -> N
             ),
         },
     )
-    block = MAKE.target("coverage-examples-report").text.replace("\\\n", " ")
+    block = MAKE.target("coverage-examples-thresholds").text.replace("\\\n", " ")
     command = next(
         command
         for command in re.findall(r"-m coverage report ([^\n]+)", block)
@@ -322,7 +342,7 @@ def test_collection_discovers_unexecuted_package_files_after_checkout_move(
     assert data.lines(str(relocated / SOURCES[domain])) == []
     result = _run(relocated, _arguments(domain, per_file=True))
     assert result.returncode != 0
-    assert "Coverage failure" in result.stdout
+    assert "Coverage failure" in result.stdout + result.stderr
     arguments = _arguments(domain, "xml")
     result = _run(relocated, arguments)
     assert result.returncode == (0 if domain == "examples" else 2), (

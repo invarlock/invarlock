@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import shutil
-import signal
-import stat
 import subprocess
 import tempfile
 import threading
@@ -17,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from invarlock._bounded_subprocess import communicate_bounded
+from invarlock._bounded_subprocess import kill_process_group as _kill_process_group
 from invarlock.core.runtime_provider import (
     EvaluationBatch,
     EvaluationRecord,
@@ -27,15 +25,19 @@ from invarlock.core.runtime_provider import (
     RuntimeProviderCapabilities,
     RuntimeProviderPluginIdentity,
     RuntimeProviderReceipt,
-    RuntimeScoringRecord,
     ScoringObservation,
     artifact_identity_sha256,
-    evaluation_input_parts_sha256,
     exact_match_output_text,
 )
 from invarlock.core.runtime_provider.scoring_digests import (
     scoring_observation_sha256,
     scoring_records_sha256,
+)
+from invarlock.runtime_providers._pinned_file import PinnedFile, PinnedRunDirectory
+from invarlock.runtime_providers._text_scoring import (
+    matches_batch,
+    require_text_prompts,
+    scored_text,
 )
 from invarlock.runtime_providers.gguf_identity import read_gguf_artifact_identity
 
@@ -45,7 +47,6 @@ _MAX_STDOUT_BYTES = 1024 * 1024
 _MAX_STDERR_BYTES = 256 * 1024
 _MAX_VERSION_BYTES = 16 * 1024
 _VERSION_TIMEOUT_SECONDS = 5
-_IO_CHUNK_BYTES = 64 * 1024
 _LLAMA_CPP_FINAL_FRAMING = b"\n\n"
 _LLAMA_CPP_EOG_MARKER = " [end of text]\n"
 _BACKEND_VERSION = re.compile(
@@ -86,132 +87,9 @@ class LlamaCppBackendInspection:
     version: str
 
 
-def _stat_identity(value: os.stat_result) -> tuple[int, int, int, int, int, int]:
-    return (
-        value.st_dev,
-        value.st_ino,
-        value.st_mode,
-        value.st_size,
-        value.st_mtime_ns,
-        value.st_ctime_ns,
-    )
-
-
-def _directory_identity(value: os.stat_result) -> tuple[int, int, int]:
-    return (value.st_dev, value.st_ino, value.st_mode)
-
-
-def _hash_descriptor(descriptor: int, expected_size: int) -> str:
-    os.lseek(descriptor, 0, os.SEEK_SET)
-    remaining = expected_size
-    digest = hashlib.sha256()
-    while remaining:
-        chunk = os.read(descriptor, min(remaining, _IO_CHUNK_BYTES))
-        if not chunk:
-            raise LlamaCppExecutionError("pinned file changed while being hashed")
-        digest.update(chunk)
-        remaining -= len(chunk)
-    if os.read(descriptor, 1):
-        raise LlamaCppExecutionError("pinned file grew while being hashed")
-    return digest.hexdigest()
-
-
-@dataclass
-class _PinnedFile:
-    path: Path = field(repr=False)
-    descriptor: int = field(repr=False)
-    parent_descriptor: int = field(repr=False)
-    basename: str
-    initial_stat: os.stat_result = field(repr=False)
-    sha256: str
-    _closed: bool = field(default=False, init=False, repr=False)
-
-    @classmethod
-    def open(
-        cls,
-        path: str | os.PathLike[str],
-        *,
-        expected_sha256: str | None,
-        require_executable: bool,
-    ) -> _PinnedFile:
-        if os.name != "posix" or not hasattr(os, "O_NOFOLLOW"):
-            raise LlamaCppExecutionError(
-                "secure pinned-file execution requires POSIX nofollow support"
-            )
-        try:
-            absolute = Path(os.path.abspath(os.fspath(path)))
-        except (TypeError, ValueError, OSError) as exc:
-            raise LlamaCppExecutionError("pinned file path is invalid") from exc
-        directory_flags = (
-            os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | os.O_DIRECTORY | os.O_NOFOLLOW
-        )
-        try:
-            parent_descriptor = os.open(absolute.anchor, directory_flags)
-        except OSError as exc:
-            raise LlamaCppExecutionError("pinned file root cannot be opened") from exc
-        try:
-            for component in absolute.parts[1:-1]:
-                try:
-                    next_descriptor = os.open(
-                        component,
-                        directory_flags,
-                        dir_fd=parent_descriptor,
-                    )
-                except OSError as exc:
-                    raise LlamaCppExecutionError(
-                        "pinned file path contains a symlink or inaccessible directory"
-                    ) from exc
-                previous_descriptor = parent_descriptor
-                parent_descriptor = next_descriptor
-                os.close(previous_descriptor)
-
-            try:
-                named = os.stat(
-                    absolute.name,
-                    dir_fd=parent_descriptor,
-                    follow_symlinks=False,
-                )
-                descriptor = os.open(
-                    absolute.name,
-                    os.O_RDONLY
-                    | getattr(os, "O_CLOEXEC", 0)
-                    | os.O_NOFOLLOW
-                    | getattr(os, "O_NONBLOCK", 0),
-                    dir_fd=parent_descriptor,
-                )
-            except OSError as exc:
-                raise LlamaCppExecutionError(
-                    "pinned file cannot be opened without following symlinks"
-                ) from exc
-            try:
-                opened = os.fstat(descriptor)
-                if not stat.S_ISREG(opened.st_mode) or _stat_identity(
-                    named
-                ) != _stat_identity(opened):
-                    raise LlamaCppExecutionError(
-                        "pinned file changed while being opened"
-                    )
-                if require_executable and opened.st_mode & 0o111 == 0:
-                    raise LlamaCppExecutionError(
-                        "pinned llama.cpp binary is not executable"
-                    )
-                observed_sha256 = _hash_descriptor(descriptor, opened.st_size)
-                if expected_sha256 is not None and observed_sha256 != expected_sha256:
-                    raise LlamaCppExecutionError("pinned file digest does not match")
-                return cls(
-                    path=absolute,
-                    descriptor=descriptor,
-                    parent_descriptor=parent_descriptor,
-                    basename=absolute.name,
-                    initial_stat=opened,
-                    sha256=observed_sha256,
-                )
-            except BaseException:
-                os.close(descriptor)
-                raise
-        except BaseException:
-            os.close(parent_descriptor)
-            raise
+class _PinnedFile(PinnedFile):
+    error_type = LlamaCppExecutionError
+    executable_label = "llama.cpp binary"
 
     @property
     def fd_path(self) -> str:
@@ -221,83 +99,14 @@ class _PinnedFile:
                 return f"{root}/{self.descriptor}"
         raise LlamaCppExecutionError("descriptor-backed execution path is unavailable")
 
-    def _require_open(self) -> None:
-        if self._closed:
-            raise LlamaCppExecutionError("pinned file is closed")
 
-    def recheck(self) -> None:
-        self._require_open()
-        expected = _stat_identity(self.initial_stat)
-        try:
-            opened = os.fstat(self.descriptor)
-            named = os.stat(
-                self.basename,
-                dir_fd=self.parent_descriptor,
-                follow_symlinks=False,
-            )
-        except OSError as exc:
-            raise LlamaCppExecutionError("pinned file became unavailable") from exc
-        if _stat_identity(opened) != expected or _stat_identity(named) != expected:
-            raise LlamaCppExecutionError("pinned file identity changed")
-        if _hash_descriptor(self.descriptor, opened.st_size) != self.sha256:
-            raise LlamaCppExecutionError("pinned file digest changed")
-
-    def close(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
-        try:
-            os.close(self.descriptor)
-        finally:
-            os.close(self.parent_descriptor)
-
-
-@dataclass
-class _RunDirectory:
-    path: Path = field(repr=False)
-    descriptor: int = field(repr=False)
-    initial_stat: os.stat_result = field(repr=False)
-    _closed: bool = field(default=False, init=False, repr=False)
+class _RunDirectory(PinnedRunDirectory):
+    error_type = LlamaCppExecutionError
 
     @classmethod
     def create(cls) -> _RunDirectory:
         path = Path(tempfile.mkdtemp(prefix="invarlock-llama-cpp-"))
-        path.chmod(0o700)
-        try:
-            descriptor = os.open(
-                path,
-                os.O_RDONLY
-                | getattr(os, "O_CLOEXEC", 0)
-                | os.O_DIRECTORY
-                | os.O_NOFOLLOW,
-            )
-        except OSError:
-            shutil.rmtree(path, ignore_errors=True)
-            raise
-        try:
-            initial_stat = os.fstat(descriptor)
-        except OSError:
-            os.close(descriptor)
-            shutil.rmtree(path, ignore_errors=True)
-            raise
-        return cls(path=path, descriptor=descriptor, initial_stat=initial_stat)
-
-    def recheck(self) -> None:
-        if self._closed:
-            raise LlamaCppExecutionError("isolated runtime directory is closed")
-        try:
-            opened = os.fstat(self.descriptor)
-            named = self.path.lstat()
-        except OSError as exc:
-            raise LlamaCppExecutionError(
-                "isolated runtime directory became unavailable"
-            ) from exc
-        if (
-            not stat.S_ISDIR(opened.st_mode)
-            or _directory_identity(opened) != _directory_identity(self.initial_stat)
-            or _directory_identity(named) != _directory_identity(self.initial_stat)
-        ):
-            raise LlamaCppExecutionError("isolated runtime directory changed")
+        return cls._open(path)
 
     def environment(self) -> dict[str, str]:
         self.recheck()
@@ -319,18 +128,6 @@ class _RunDirectory:
             os.close(self.descriptor)
         finally:
             shutil.rmtree(self.path, ignore_errors=True)
-
-
-def _kill_process_group(process: subprocess.Popen[bytes]) -> None:
-    try:
-        os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    try:
-        process.wait(timeout=2)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait(timeout=2)
 
 
 def _run_bounded_process(
@@ -709,49 +506,17 @@ class LlamaCppSession:
         with self._score_lock:
             self._require_open()
             self._latest_observation_sha256 = None
-            for record in batch.records:
-                if len(record.input_parts) != 1 or (
-                    record.input_parts[0].kind != "text"
-                    or record.input_parts[0].role != "prompt"
-                ):
-                    raise ValueError(
-                        "llama.cpp execution requires one prompt text input part"
-                    )
-                expected_input_sha256 = evaluation_input_parts_sha256(
-                    record.input_parts
-                )
-                if record.input_sha256 != expected_input_sha256:
-                    raise ValueError(
-                        f"record {record.record_id!r} input_sha256 does not match "
-                        "authenticated input material"
-                    )
-
+            require_text_prompts(batch, backend="llama.cpp")
             self._recheck_runtime()
-            scoring_records: list[RuntimeScoringRecord] = []
             try:
-                for record in batch.records:
-                    output_text = self._execute_record(record)
-                    output_bytes = output_text.encode("utf-8")
-                    scoring_records.append(
-                        RuntimeScoringRecord(
-                            record_id=record.record_id,
-                            input_sha256=record.input_sha256,
-                            status="ok",
-                            output_text=output_text,
-                            output_sha256=hashlib.sha256(output_bytes).hexdigest(),
-                        )
-                    )
+                records = tuple(
+                    scored_text(record, self._execute_record(record))
+                    for record in batch.records
+                )
             finally:
                 self._recheck_runtime()
 
-            records = tuple(scoring_records)
-            expected_pairing = tuple(
-                (record.record_id, record.input_sha256) for record in batch.records
-            )
-            observed_pairing = tuple(
-                (record.record_id, record.input_sha256) for record in records
-            )
-            if observed_pairing != expected_pairing:
+            if not matches_batch(batch, records):
                 raise LlamaCppExecutionError(
                     "llama.cpp scoring output pairing does not match the batch"
                 )

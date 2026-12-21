@@ -9,7 +9,8 @@ import pytest
 from invarlock.evidence_reporting import render_evidence
 from invarlock.record_reporting import _view
 from invarlock.report_presentation import render_html, render_markdown
-from tests.reporting.test_report_experience import evidence, pack_json
+from tests._evaluation_support import pack_json
+from tests.reporting._support_evidence import evidence
 
 
 def test_authored_review_is_complete_separate_and_escaped_in_both_formats():
@@ -190,7 +191,7 @@ def test_findings_label_outcomes_and_missing_check_details_explicitly():
     assert "Decision unavailable" in brief
     for output in (html, render_markdown(view)):
         assert (
-            "1 satisfied · 1 not met · 1 need more evidence · 1 unavailable" in output
+            "1 satisfied · 1 not met · 1 needs more evidence · 1 unavailable" in output
         )
         assert "Decision check details were not supplied" in output
 
@@ -200,15 +201,15 @@ def test_export_has_resolvable_sources_and_preserves_every_evidence_byte(
     tmp_path, family
 ):
     if family in {"native", "captured"}:
-        from tests.evidence_packs.test_shared_report_v2 import _pack
+        from tests.evidence_packs._support_reports import _pack
 
         root = _pack(tmp_path, family == "captured")
     elif family == "judge":
-        from tests.judge_measurements.test_evidence_acceptance import _publish
+        from tests.judge_measurements.support import _publish
 
         root = _publish(tmp_path)[0].path
     else:
-        from tests.evidence_sets.test_verification import fixture
+        from tests.evidence_sets.support import fixture
 
         root = fixture(tmp_path)[0]
     before = {

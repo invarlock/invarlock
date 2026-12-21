@@ -90,20 +90,22 @@ def test_container_archive_checksums_and_extraction(tmp_path):
     )
 
 
-def test_judge_archive_upgrade_preserves_original(tmp_path):
-    bundle = "examples/judge-measurements/references/k2-32b/reference.zip"
+def test_judge_archive_validation_matches_the_published_pins(tmp_path):
+    reference = "examples/judge-measurements/references/k2-32b"
+    pins = read(ROOT / reference / "archive.json")
+    bundle = f"{reference}/reference.zip"
     stage(tmp_path, "examples/judge_measurements_reference.py", bundle)
     command = block(
-        "examples/judge-measurements/K2-REFERENCE.md",
-        "judge_measurements_reference.py upgrade",
+        f"{reference}/README.md", "judge_measurements_reference.py validate"
     )
     output = json.loads(run(tmp_path, command))
-    assert output["ok"] and output["new_model_calls"] == 0
+    assert output["ok"] and output["independently_pinned"]
+    assert output["new_model_calls"] == 0
+    assert output["manifest_sha256"] == pins["reference_manifest_sha256"]
     assert (
-        hashlib.sha256((tmp_path / "reference/reference.json").read_bytes()).hexdigest()
-        == output["manifest_sha256"]
+        hashlib.sha256((tmp_path / bundle).read_bytes()).hexdigest()
+        == pins["archive"]["sha256"]
     )
-    assert (tmp_path / bundle).read_bytes() == (ROOT / bundle).read_bytes()
 
 
 def test_campaign_planning_stops_before_download(tmp_path):

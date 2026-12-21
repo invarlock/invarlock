@@ -3,6 +3,8 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import runpy
+import sys
 import urllib.error
 from pathlib import Path
 from typing import Any
@@ -99,9 +101,8 @@ def test_build_ledger_requires_one_wheel_and_sdist_per_project(
         verifier._parse_build_ledger(ledger, expected_ledger_sha256=digest)
 
 
-def test_hosted_download_failure_removes_partial_wheel(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+@pytest.fixture
+def unavailable_download(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     expected = _expected_files()
     metadata_url = f"{verifier.API_ROOTS['pypi']}/invarlock/1.2.3/json"
 
@@ -112,6 +113,12 @@ def test_hosted_download_failure_removes_partial_wheel(
         raise urllib.error.URLError("download unavailable")
 
     monkeypatch.setattr(verifier, "_open_url", fake_open_url)
+    return expected
+
+
+def test_hosted_download_failure_removes_partial_wheel(
+    unavailable_download: dict[str, str], tmp_path: Path
+) -> None:
     wheel_staging = tmp_path / "staging"
     wheel_staging.mkdir()
 
@@ -120,12 +127,34 @@ def test_hosted_download_failure_removes_partial_wheel(
             api_root=verifier.API_ROOTS["pypi"],
             project="invarlock",
             version="1.2.3",
-            expected=expected,
+            expected=unavailable_download,
             timeout=30,
             wheel_destination=wheel_staging,
         )
 
     assert list(wheel_staging.iterdir()) == []
+
+
+def test_staging_removes_only_new_wheels_on_sync_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wheel = tmp_path / "candidate.whl"
+
+    def fail_sync(_fd: int) -> None:
+        raise OSError("sync failed")
+
+    monkeypatch.setattr(verifier.os, "fsync", fail_sync)
+    with pytest.raises(OSError, match="sync failed"):
+        with verifier._stage_wheel(wheel) as handle:
+            assert handle is not None
+            handle.write(b"candidate")
+    assert not wheel.exists()
+
+    wheel.write_bytes(b"previous")
+    with pytest.raises(FileExistsError):
+        with verifier._stage_wheel(wheel):
+            pytest.fail("existing wheel was reopened")
+    assert wheel.read_bytes() == b"previous"
 
 
 def test_hosted_missing_mode_propagates_non_not_found_http_errors(
@@ -157,25 +186,14 @@ def test_hosted_missing_mode_propagates_non_not_found_http_errors(
 
 
 def test_hosted_download_failure_without_materialization_propagates(
-    monkeypatch: pytest.MonkeyPatch,
+    unavailable_download: dict[str, str],
 ) -> None:
-    expected = _expected_files()
-    metadata_url = f"{verifier.API_ROOTS['pypi']}/invarlock/1.2.3/json"
-
-    def fake_open_url(url: str, *, timeout: float) -> io.BytesIO:
-        assert timeout == 30
-        if url == metadata_url:
-            return io.BytesIO(_metadata(expected))
-        raise urllib.error.URLError("download unavailable")
-
-    monkeypatch.setattr(verifier, "_open_url", fake_open_url)
-
     with pytest.raises(urllib.error.URLError, match="download unavailable"):
         verifier._verify_project(
             api_root=verifier.API_ROOTS["pypi"],
             project="invarlock",
             version="1.2.3",
-            expected=expected,
+            expected=unavailable_download,
             timeout=30,
         )
 
@@ -246,6 +264,32 @@ def test_publish_wheelhouse_rejects_existing_destination(
         verifier._publish_wheelhouse(source, destination)
 
 
+def test_publish_wheelhouse_preserves_directory_created_after_check(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    destination = tmp_path / "wheelhouse"
+    marker = destination / "other.whl"
+    lexists = verifier.os.path.lexists
+
+    def check_then_create(path: Path) -> bool:
+        existed = lexists(path)
+        if path == destination and not existed:
+            destination.mkdir()
+            marker.write_bytes(b"concurrent publication")
+        return existed
+
+    monkeypatch.setattr(verifier.os.path, "lexists", check_then_create)
+    with pytest.raises(
+        verifier.HostedDistributionVerificationError, match="could not publish"
+    ) as failure:
+        verifier._publish_wheelhouse(source, destination)
+
+    assert isinstance(failure.value.__cause__, FileExistsError)
+    assert marker.read_bytes() == b"concurrent publication"
+
+
 def test_publish_wheelhouse_rejects_unexpected_staging_entry(
     tmp_path: Path,
 ) -> None:
@@ -313,21 +357,37 @@ def test_front_door_rejects_invalid_configuration(
 def test_cli_translates_verification_error_to_exit(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    def fail(**kwargs: Any) -> None:
-        raise verifier.HostedDistributionVerificationError("hosted files differ")
+    ledger = tmp_path / "SHA256SUMS"
+    digest = _write_ledger(
+        ledger, [f"{sha}  dist/{name}" for name, sha in _expected_files().items()]
+    )
+    destination = tmp_path / "wheelhouse"
+    destination.mkdir()
+    marker = destination / "existing.whl"
+    marker.write_bytes(b"existing publication")
 
-    monkeypatch.setattr(verifier, "verify_hosted_distributions", fail)
+    def unexpected_download(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("existing destination must stop verification before download")
 
-    with pytest.raises(SystemExit, match="hosted files differ"):
-        verifier.main(
-            [
-                "--ledger",
-                str(tmp_path / "SHA256SUMS"),
-                "--expected-ledger-sha256",
-                "0" * 64,
-                "--target",
-                "pypi",
-                "--version",
-                "1.2.3",
-            ]
-        )
+    monkeypatch.setattr(verifier.urllib.request, "urlopen", unexpected_download)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            verifier.__file__,
+            "--ledger",
+            str(ledger),
+            "--expected-ledger-sha256",
+            digest,
+            "--target",
+            "pypi",
+            "--version",
+            "1.2.3",
+            "--wheelhouse",
+            str(destination),
+        ],
+    )
+    with pytest.raises(SystemExit, match="wheel destination already exists"):
+        runpy.run_path(verifier.__file__, run_name="__main__")
+
+    assert marker.read_bytes() == b"existing publication"

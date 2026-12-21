@@ -1,78 +1,76 @@
-# Schedule and policy
-
-Before collecting results, choose the cases, the scoring rule and the
-threshold for a release decision. Both models score the same ordered records.
-The evidence binds the pinned JSONL bytes and mapping, the scorer and the
-policy so a reviewer can replay the comparison.
-
-You decide whether the cases represent the intended use and how much
-regression is acceptable. The paired interval describes uncertainty or
-sensitivity to the chosen schedule, depending on the metric.
-
-![One fixed schedule produces exactly paired baseline and subject records before metric arithmetic and policy evaluation](../assets/user-guide-pairing-contract.svg)
+# Set the schedule and policy<span id="schedule-and-policy"></span>
 
 > **User guide**
 >
-> **Outcome:** Freeze a digest-pinned local JSONL source and one closed
-> comparison policy before collecting subject results.
+> **Outcome:** Fix the cases, scoring rule and policy before collecting
+> candidate results.
 >
-> **Audience:** Evaluation owners, dataset curators, policy authors, and
-> independent decision owners.
+> **Audience:** Evaluation owners, dataset curators, policy authors and
+> reviewers.
 >
-> **Prerequisites:** A concrete release-regression claim, fixed source
-> material, stable record identities, a supported built-in metric or
-> authorized scorer binding, and an independent policy-distribution path.
+> **Prerequisites:** A specific claim to test, fixed source data, stable case
+> IDs, a supported metric or authorized scorer and an independent way to
+> distribute the policy.
+
+Use the same ordered cases on both sides. In a native run, the request
+pins the source file, field mapping and policy. Choose the cases and
+thresholds before seeing the candidate's answers. A precise result on
+unrepresentative cases still tells you little about your intended use.
+
+The [Gemma 4 comparison](../assurance/assurance-case.md#what-a-verified-pass-means)
+shows why the policy needs an interval rule. The candidate lost 1.5
+percentage points overall. The lower end of the 95% interval was −3.84
+points, below the allowed −2. The comparison failed even though the
+observed change alone was within the limit.
+
+[![Gemma 4 lost 14 matches and gained 8 in 400 pairs. The lower end of the interval falls below the −2 point limit.](../assets/user-guide-pairing-contract.svg)](../assets/user-guide-pairing-contract.svg)
 
 ## Design the decision first
 
-1. State the concrete release-regression claim in one sentence.
-2. Identify the operational context to which that sentence applies.
-3. Select prompts and expected outputs without inspecting subject outcomes.
-4. Choose `exact_match` for literal closed answers or
-   `normalized_nll_per_utf8_byte` for teacher-forced expected-continuation
-   likelihood regression. Select `judge` for bounded rubric-based ratings of
-   frozen answers, or bind an explicitly authorized deterministic text scorer
-   for a task-specific unit-interval result.
-5. Select the threshold, unit, conservative interval bound, and failure action.
-6. Freeze the JSONL bytes, field mapping, optional exact prefix, and SHA-256.
-7. Freeze the policy bytes and distribute an independent copy to verifiers.
+1. Name the intended use and what a failure should stop.
+2. Select prompts and expected outputs before inspecting either model's results.
+3. Pick a metric. Use `exact_match` for literal answers or
+   `normalized_nll_per_utf8_byte` to measure the likelihood of an expected
+   continuation. A deterministic text scorer can give partial credit.
+4. Set the tolerance in the correct units. Decide whether to require a
+   minimum case count, a maximum interval width or a minimum accuracy.
+5. Freeze the JSONL file, field mapping, optional prefix length and file digest.
+6. Approve the policy file and give verifiers an independent copy.
 
-The JSONL and policy shapes below describe native exact match, normalized NLL
-and deterministic extensions. Judge requests also freeze a rubric, independent
-unit mapping, repetitions, reference mode and collection budgets. Follow the
-[judge policy contract](../reference/judge-measurements.md) for that scorer's
-uncertainty and recipient acceptance rules; captured evaluator records follow
-the [captured-results guide](captured-results.md).
+For example, a release owner might require 400 paired responses and an
+exact-match interval no wider than 10 percentage points, with a lower
+endpoint of at least −2 points. The [policy below](#exact-match-policy)
+encodes these three requirements. A new dataset, scorer or threshold
+requires a new comparison.
 
-A reviewable claim is:
+The examples here cover native exact match, normalized NLL and deterministic
+extensions. For ratings of frozen answers, the [judge contract](../reference/judge-measurements.md)
+also fixes the rubric, independent units, repetitions, reference mode and
+collection budgets. For existing evaluator exports, follow the
+[captured results guide](captured-results.md).
 
-> Compare the fixed subject with the fixed baseline on these 400 ordered
-> release prompts. Reject when the lower bound of the paired exact-match delta
-> interval is below minus two percentage points. Any artifact, source,
-> expected-output, decoding, metric, resampling, or threshold change creates a
-> new transaction.
+## Pin the local JSONL source<span id="primary-input-pinned-local-jsonl"></span>
 
-That is narrower and more reproducible than “the new model is as good as the
-old model.”
-
-## Primary input: pinned local JSONL
-
-Run requests identify source bytes and field mapping directly:
+This small example shows how to select a prefix. Save both JSONL lines
+below as `inputs/release-regression.jsonl` in UTF-8 with LF line endings,
+including a final newline. The digest covers both lines. The setting
+`limit: 1` selects only the first case. This example demonstrates mapping
+and cannot meet the 400-case policy.
 
 ```yaml
 dataset:
   path: inputs/release-regression.jsonl
-  sha256: "4444444444444444444444444444444444444444444444444444444444444444"
+  sha256: "b5f0e5d36c35609a190fc411da56c7624d6378a8e1f646c30fe9776b954662ce"
   format: jsonl
   name: release-regression
   split: validation
   input_field: prompt
   expected_output_field: expected
   id_field: case_id
-  limit: 400
+  limit: 1
 ```
 
-Each selected line is one JSON object:
+Use these two input records.
 
 ```jsonl
 {"case_id":"release/001","prompt":"Return A","expected":"A"}
@@ -81,24 +79,24 @@ Each selected line is one JSON object:
 
 InvarLock verifies the source SHA-256 before parsing, preserves line order,
 selects exactly the declared prefix, maps the named top-level text fields, and
-builds canonical schedule bytes. The source limit cannot silently shrink: a
-file with fewer selected lines fails.
+builds canonical schedule bytes. A file with fewer lines than the declared limit fails. Omitting the limit
+selects every line.
 
 If `id_field` is absent, deterministic position IDs are generated as
 `record/00000000`, `record/00000001`, and so on. Prefer durable source IDs when
-they exist; they make a failed record identifiable outside one array position.
+they exist so you can find a failed record even after reordering a dataset.
 
 The source may contain additional metadata fields. The declared ID, input,
 expected-output and optional content mappings enter the schedule; unmapped
-metadata does not. See the [dataset mapping contract](evaluation-request.md#run-mode-dataset-object)
+metadata does not. See the [dataset mapping contract](evaluation-request.md#dataset-for-a-run)
 for authenticated media inputs. Preserve any separate
-provenance, licenses, or adjudication records needed to justify the selection.
+provenance, licenses or adjudication records needed to justify the selection.
 
-## Canonical prepared schedule
+## Inspect the prepared schedule<span id="canonical-prepared-schedule"></span>
 
 The prepared contract is
 [`invarlock/runtime-behavioral-schedule-v1`](https://github.com/invarlock/invarlock/blob/main/contracts/runtime_behavioral_schedule.schema.json).
-It contains dataset identity and ordered records:
+The prepared schedule for the first case is shown with indentation for readability.
 
 ```json
 {
@@ -106,7 +104,7 @@ It contains dataset identity and ordered records:
     "config_name": "evaluation-records-jsonl-v1",
     "dataset_name": "release-regression",
     "provider": "local",
-    "revision": "4444444444444444444444444444444444444444444444444444444444444444",
+    "revision": "b5f0e5d36c35609a190fc411da56c7624d6378a8e1f646c30fe9776b954662ce",
     "split": "validation"
   },
   "format_version": "invarlock/runtime-behavioral-schedule-v1",
@@ -134,7 +132,7 @@ finite numbers, and no trailing newline. Run mode prepares it inside the
 transaction. Import mode instead requires the canonical file at both
 `comparison.dataset` and `execution.schedule`.
 
-InvarLock recomputes:
+The engine recomputes all three digests.
 
 ```text
 text_part.sha256 = SHA-256(UTF-8(text_part.text))
@@ -146,7 +144,7 @@ The normalized request preserves the source digest and field mapping. The
 prepared schedule binds the resulting dataset identity, order, inputs, targets,
 IDs, and selection. Both are included in the signed evidence transaction.
 
-Closed limits include:
+The source and prepared schedule each have their own size check.
 
 | Boundary | Limit |
 | --- | ---: |
@@ -164,9 +162,9 @@ same IDs in exactly schedule order and repeat each corresponding input digest.
 Pairing by position under different IDs, dropping errors, or sorting after
 execution is rejected.
 
-## Curate the finite schedule
+## Select cases for the schedule<span id="curate-the-finite-schedule"></span>
 
-Review each selected record:
+Check the following details for each selected record.
 
 | Field | Review question |
 | --- | --- |
@@ -176,42 +174,30 @@ Review each selected record:
 | Source identity | Can the decision owner explain where the bytes came from? |
 | Category metadata | Is coverage of the intended release behavior documented outside the schedule? |
 
-For larger schedules, check:
+Check for duplicates, training overlap, ambiguous labels and repeated
+tuning on the same prompts. Compare the task mix and prompt templates
+with those used in production. Keep source IDs for cases that share a
+document or conversation. A unique record ID alone cannot show that
+two observations are independent.
 
-- duplicates and near-duplicates;
-- train/test or benchmark contamination;
-- empty, malformed, or trivially predictable records;
-- representation across behavior categories in scope;
-- expected-output provenance and adjudication;
-- prompt templates and hidden prefixes; and
-- repeated tuning exposure to the subject developer.
+## Paired intervals by metric<span id="metric-specific-paired-intervals"></span>
 
-These are governance and sampling controls outside the schema. A valid but
-biased schedule remains biased.
+For exact match the current paired 95% Newcombe interval measures
+the change in accuracy in percentage points. The policy checks its
+lower endpoint. The report counts gains, losses and both kinds of ties.
+The two-sided McNemar probability describes the evidence against
+equal marginal accuracy and has no role in acceptance.
 
-## Metric-specific paired intervals
-
-New exact-match `invarlock/comparison-report-v3` reports use the continuity-corrected
-paired Newcombe hybrid-score 95% interval over the subject-minus-baseline
-binary effect. The report also records baseline-pass to
-subject-fail regressions, baseline-fail to subject-pass improvements, both-pass
-and both-fail counts, and the exact two-sided McNemar probability. The policy
-uses the Newcombe interval's lower bound; the McNemar probability is supporting
-paired evidence rather than an acceptance control.
-
-Strict verification retains the original
-`newcombe_hybrid_score_paired_v1` calculation for signed
-`invarlock/comparison-report-v1` packs. New reports use
-`newcombe_hybrid_score_paired_v2`; existing evidence is not relabeled or
-reinterpreted.
+Evaluation and verification use `newcombe_hybrid_score_paired_v2` in
+`invarlock/comparison-report-v3`.
 
 For exact match, policy may also set `minimum_side_accuracy` to a finite value
 from 0 through 1. Both arithmetic side means must meet the floor. The v3 report
-records each observed mean and result in `side_accuracy`; this requirement is
-combined with the paired-delta bound and any sample qualification. V1 and v2
-reports cannot carry this field.
+records each observed mean and result in `side_accuracy`. The final verdict
+combines that check with the paired-delta bound and any sample qualification.
 
-Normalized NLL uses the following deterministic schedule-resampling object:
+Normalized NLL uses paired resampling. The endpoints here illustrate the
+output format. They are independent of the policy examples that follow.
 
 ```json
 {
@@ -295,30 +281,32 @@ pass when interval.upper <= ratio_max
   and interval.width <= maximum_interval_width_ratio
 ```
 
-The baseline arithmetic mean must be positive. Each scheduled record has equal
-aggregate weight regardless of target length. This is not pooled NLL, a
-byte-weighted mean, or perplexity.
+Every record has equal weight, regardless of target length. The baseline
+mean must be positive, both on the full schedule and in every resample.
+If even one sampled baseline mean is zero, the ratio is undefined and the
+comparison stops. InvarLock does not silently discard that draw.
 
-This metric is teacher-forced expected-continuation likelihood regression under
-the authenticated prompt, target, provider, and runtime. It is not a measure of
-general model quality, instruction following, factuality, or user preference.
+The metric asks how much loss the model assigns to the expected continuation
+per UTF-8 byte. It cannot establish instruction following or user preference.
 
-The count and ratio-width fields are optional but must be supplied together.
-The count uses the same 1-through-10,000 limit; the maximum ratio width must be
-positive. These requirements qualify the authenticated schedule size and
-observed resampling precision. They do not turn the fixed schedule into a
-population sample.
+If specified, the minimum count and maximum ratio width must appear together.
+Use an integer count from 1 through 10,000 and a positive width.
 
-| Point ratio | Interval | Maximum | Result |
+Each illustration assumes 400 cases. An upper endpoint equal to `1.05`
+is allowed. The width must also be at most `0.05`.
+
+| Point ratio | Interval | Width | Policy result |
 | ---: | ---: | ---: | --- |
-| `0.98` | `[0.96, 1.02]` | `1.05` | pass |
-| `1.01` | `[0.98, 1.05]` | `1.05` | pass at boundary |
-| `1.01` | `[0.98, 1.08]` | `1.05` | fail |
+| `0.98` | `[0.96, 1.00]` | `0.04` | Pass |
+| `1.03` | `[1.01, 1.05]` | `0.04` | Pass at the upper limit |
+| `0.98` | `[0.96, 1.02]` | `0.06` | Fail on width |
+| `1.01` | `[0.98, 1.05]` | `0.07` | Fail on width |
+| `1.04` | `[1.02, 1.06]` | `0.04` | Fail on upper limit |
 
 ## Deterministic scorer-extension policy
 
-An extension scorer policy pins the complete algorithm identity selected by the
-request:
+An extension policy pins the scorer and its configuration. Substitute the
+approved descriptor and configuration digests for the example values.
 
 ```json
 {
@@ -361,7 +349,7 @@ optional but coupled and use the same ranges.
 
 Core ships `invarlock.normalized_match`, `invarlock.numeric_tolerance`,
 `invarlock.json_fields`, `invarlock.json_exact` and `invarlock.token_f1`. The CLI
-enables these without installed-scorer authorization; SDK callers supply an
+enables these without installed-scorer authorization. SDK callers supply an
 explicit registry. Separately supplied scorers, such as VQA answer normalization,
 require explicit authorization. Executable SQL/code tests, model-based semantic similarity,
 network services or externally assigned ratings, and external-model calls are outside this extension
@@ -369,9 +357,9 @@ contract. The built-in `metric: judge` has its own bounded collection, retained
 measurement, analysis-policy and recipient contracts. Other judge summaries may
 be attached as observations, which have no acceptance authority.
 
-## Derived perplexity interpretation
+## Derived perplexity ratio<span id="derived-perplexity-interpretation"></span>
 
-For normalized NLL, the verifier also renders a token-weighted perplexity ratio
+For normalized NLL, the report includes a token-weighted perplexity ratio
 when both artifacts bind the same authenticated tokenizer and every pair has
 the same positive target-token count. It is derived from authenticated target
 log probabilities and records both side perplexities, their ratio, the
@@ -382,7 +370,7 @@ no policy threshold, interval, or verdict authority. If the tokenizer or token
 counts are not comparable, the report records why the interpretation is
 unavailable while the byte-normalized NLL decision remains well-defined.
 
-## Policy provenance and handoff
+## Approve and share the policy<span id="policy-provenance-and-handoff"></span>
 
 Policy JSON contains exactly one entry matching the request's built-in metric
 or `scorer_extension` binding. Keep it
@@ -399,14 +387,10 @@ policy review
 ```
 
 Whitespace changes create different bytes even when parsed values are
-equivalent. Distribute the approved file rather than recreating it. Record:
-
-- policy digest and activation boundary;
-- built-in metric or scorer identity, threshold, interval-bound rule, and
-  rationale;
-- source digest, mapping, limit, and resulting schedule digest;
-- review or change-control record where applicable; and
-- action on boundary pass, policy rejection, or integrity failure.
+equivalent. Distribute the approved file rather than recreating it. Keep a record of the policy digest, when it takes effect, the metric and its
+limits, and why those limits are appropriate. Include the source digest,
+field mapping, selection and prepared schedule digest. Define what to do at
+the boundary, after a policy rejection and after an integrity failure.
 
 Threshold selection remains an external decision. InvarLock proves which bytes
 and rule were applied; it cannot prove that the chosen threshold or selected
@@ -439,6 +423,6 @@ schedule is scientifically or operationally sufficient.
 - [ ] Representativeness, contamination, repeated-tuning, and operational
       limitations are recorded outside the bundle.
 
-Continue with [Decision semantics](../assurance/decision-semantics.md) for the
+Continue with [Decision rules and calculations](../assurance/decision-semantics.md) for the
 exact arithmetic and [Pairing and replay](../assurance/pairing-and-replay.md)
 for record-level enforcement.

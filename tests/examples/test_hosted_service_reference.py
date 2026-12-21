@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import importlib.util
 import json
 import shutil
 import socket
@@ -18,7 +17,8 @@ from invarlock.cli.app import app
 from invarlock.engine import case_set_digest, freeze_case_set
 from invarlock.evidence_pack_integrity import public_key_fingerprint
 from invarlock.evidence_receipt import verify_signed_verification_receipt
-from tests.cli.test_import_journey import _key
+from tests._support_evidence_pack_signing import write_signing_key as _key
+from tests._support_scripts import load_script
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = ROOT / "examples/hosted-service/references/mistral-7b-http"
@@ -100,12 +100,7 @@ def journey(tmp_path):
         ("journey-source.txt", "journey.py"),
     ):
         shutil.copyfile(REFERENCE / "capture" / retained, source / name)
-    spec = importlib.util.spec_from_file_location(
-        "retained_http_journey", source / "journey.py"
-    )
-    value = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(value)
-    return value
+    return load_script("retained_http_journey", source / "journey.py")
 
 
 def _inputs(reference):

@@ -14,16 +14,16 @@ from typer.testing import CliRunner
 
 from invarlock import engine
 from invarlock.cli.app import app
-from tests.cli.test_cli_experience import imported_example as imported_example
-from tests.cli.test_trust_profile_cli import _case
-from tests.core.test_captured_sdk_omissions import (
+from tests._support_captured import (
     _bytes,
     _digest,
     _inputs,
     _key,
     _profile,
 )
-from tests.core.test_evaluation_request_contract import _request_payload, _valid_request
+from tests.cli._support_transactions import _case
+from tests.cli._support_transactions import imported_example as imported_example
+from tests.core._support_requests import _request_payload, _valid_request
 
 RUNNER = CliRunner()
 

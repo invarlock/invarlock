@@ -16,8 +16,8 @@ from invarlock.evaluation_record_contracts.contracts import (
 from invarlock.evaluation_records.templates import example_project
 from invarlock.evidence_reporting import EvidenceReportError, render_evidence
 from tests._evaluation_support import build_pack, pack_json, rebind_pack, write_snapshot
-from tests.evaluation_comparison.test_likelihood import policy as nll_policy
-from tests.evaluation_comparison.test_likelihood import row, run
+from tests._support_likelihood import policy as nll_policy
+from tests._support_likelihood import row, run
 
 
 @pytest.mark.parametrize("contradiction", ["bound", "count", "width", "minimum", "nll"])

@@ -1,8 +1,14 @@
 from __future__ import annotations
 
+import importlib
 import json
+import subprocess
+import sys
+from pathlib import Path
 from typing import cast
 
+import pytest
+from rich.console import Console
 from typer.core import TyperArgument, TyperCommand, TyperGroup, TyperOption
 from typer.main import get_command
 from typer.testing import CliRunner
@@ -33,6 +39,68 @@ def _options(name: str) -> set[str]:
         for option in param.opts
         if option.startswith("--")
     }
+
+
+def _command_imports(*args: str) -> set[str]:
+    # Run in a fresh process so previous commands cannot mask eager imports.
+    script = """
+import sys
+from invarlock.cli import app
+status = app(standalone_mode=False)
+print(*sys.modules, file=sys.stderr)
+raise SystemExit(status)
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, *args],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert result.stdout
+    return set(result.stderr.split())
+
+
+def test_help_and_version_skip_comparison_and_output_modules() -> None:
+    for flag in ("--help", "--version"):
+        imported = _command_imports(flag)
+        assert "invarlock.cli.evaluation_output" not in imported
+        assert "invarlock.core.scoring" not in imported
+        assert "invarlock.evaluation_comparison.capacity" not in imported
+        assert "invarlock.evidence_pack_contract" not in imported
+        assert "invarlock.report_presentation" not in imported
+
+
+def test_keygen_and_native_setup_skip_captured_examples(tmp_path: Path) -> None:
+    for options in (
+        ("--keygen", str(tmp_path / "keys")),
+        ("--init", str(tmp_path / "native"), "--example", "native-judge"),
+    ):
+        imported = _command_imports("evaluate", *options, "--json")
+        assert "invarlock.cli.evaluation_output" not in imported
+        assert "invarlock.evaluation_records.templates" not in imported
+        assert "invarlock.evaluation_records.cases" not in imported
+
+
+def test_captured_report_skips_engine_and_judge_collection() -> None:
+    evidence = (
+        Path(__file__).resolve().parents[2]
+        / "examples/captured-results/references/harness-likelihood/evidence"
+    )
+    imported = _command_imports("report", str(evidence))
+    assert "invarlock.engine" not in imported
+    assert "invarlock.judge_measurements" not in imported
+
+
+def test_bootstrap_defaults_match_the_comparison_budget() -> None:
+    from invarlock.evaluation_comparison.capacity import DEFAULT_MAX_BOOTSTRAP_DRAWS
+
+    for command in ("evaluate", "verify"):
+        option = next(
+            param
+            for param in _command(command).params
+            if param.name == "max_bootstrap_draws"
+        )
+        assert option.default == DEFAULT_MAX_BOOTSTRAP_DRAWS == 102_400_000
 
 
 def test_core_help_renders() -> None:
@@ -78,7 +146,24 @@ def test_evaluate_setup_actions_are_request_free_and_machine_readable(
     init_result = json.loads(initialized.stdout)
     assert init_result["format_version"] == "invarlock/evaluation-setup-v1"
     assert init_result["action"] == "init"
+    assert init_result["details"] == {
+        "directory": str(tmp_path / "example"),
+        "request": str(tmp_path / "example/request.yaml"),
+        "example": "review",
+    }
     assert (tmp_path / "example/request.yaml").is_file()
+    subject = json.loads((tmp_path / "example/inputs/subject.json").read_text())
+    assert len(subject["records"]) == 80
+    text_root = tmp_path / "text"
+    text_setup = RUNNER.invoke(app, ["evaluate", "--init", str(text_root)])
+    assert text_setup.exit_code == 0, text_setup.output
+
+    def contents(root):
+        return {
+            f.relative_to(root): f.read_bytes() for f in root.rglob("*") if f.is_file()
+        }
+
+    assert contents(text_root) == contents(tmp_path / "example")
 
     keygen = RUNNER.invoke(
         app, ["evaluate", "--keygen", str(tmp_path / "keys"), "--json"]
@@ -86,6 +171,32 @@ def test_evaluate_setup_actions_are_request_free_and_machine_readable(
     assert keygen.exit_code == 0, keygen.output
     assert (tmp_path / "keys/private.pem").is_file()
     assert (tmp_path / "keys/public.pem").is_file()
+
+
+def test_keygen_text_reports_only_key_paths_and_the_public_fingerprint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    from cryptography.hazmat.primitives.serialization import load_pem_public_key
+
+    from invarlock.evidence_pack_integrity import public_key_fingerprint
+
+    monkeypatch.chdir(tmp_path)
+    # The application console may have read COLUMNS before the test started.
+    monkeypatch.setattr(
+        importlib.import_module("invarlock.cli.app"),
+        "console",
+        Console(width=120, markup=False, highlight=False),
+    )
+    result = RUNNER.invoke(app, ["evaluate", "--keygen", "keys"])
+    assert result.exit_code == 0, result.output
+    key = load_pem_public_key(Path("keys/public.pem").read_bytes())
+    assert isinstance(key, Ed25519PublicKey)
+    assert result.stdout.splitlines() == [
+        "private_key: keys/private.pem",
+        "public_key: keys/public.pem",
+        f"public_key_fingerprint: {public_key_fingerprint(key)}",
+    ]
 
 
 def test_evaluate_setup_rejects_request_and_conflicting_options(tmp_path) -> None:

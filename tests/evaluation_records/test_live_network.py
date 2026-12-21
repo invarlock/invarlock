@@ -1,6 +1,5 @@
 """Local transport controls; all denied operations stop before network access."""
 
-import importlib.util
 import json
 import shutil
 import socket
@@ -11,16 +10,13 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests._support_scripts import load_script
+
 HERE = Path(__file__).resolve().parents[2] / "examples/integrations/evaluator-live"
 
 
 def module(name):
-    spec = importlib.util.spec_from_file_location(
-        "network_test_" + name, HERE / f"{name}.py"
-    )
-    value = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(value)
-    return value
+    return load_script("network_test_" + name, HERE / f"{name}.py")
 
 
 NETWORK = module("network")

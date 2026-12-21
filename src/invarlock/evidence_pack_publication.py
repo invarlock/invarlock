@@ -53,7 +53,7 @@ from invarlock.filesystem import (
     AtomicDirectoryPublicationError,
     publish_directory_no_replace,
 )
-from invarlock.filesystem.staged_directory import staged_directory
+from invarlock.filesystem.staged_directory import StagedDirectory, staged_directory
 from invarlock.runtime_provider_evidence import (
     RuntimeProviderEvidenceError,
     decode_artifact_identity,
@@ -262,11 +262,10 @@ def _validate_input_bindings(
         "baseline_runtime": f"runtime:{identities['baseline_runtime'].digest}",
         "subject_runtime": f"runtime:{identities['subject_runtime'].digest}",
     }
-    side_evidence = {
-        "baseline": baseline_evidence,
-        "subject": subject_evidence,
-    }
-    for side in ("baseline", "subject"):
+    for side, evidence in (
+        ("baseline", baseline_evidence),
+        ("subject", subject_evidence),
+    ):
         side_request = comparison.get(side)
         artifact_request = (
             side_request.get("artifact") if isinstance(side_request, Mapping) else None
@@ -275,7 +274,7 @@ def _validate_input_bindings(
             raise EvidencePackError(f"normalized request {side} artifact is invalid")
         expected_locators[side] = artifact_request.get("locator")
         try:
-            artifact = decode_artifact_identity(side_evidence[side].artifact_identity)
+            artifact = decode_artifact_identity(evidence.artifact_identity)
         except RuntimeProviderEvidenceError as exc:
             raise EvidencePackError(
                 f"{side} provider artifact identity is invalid: {exc}"
@@ -296,6 +295,138 @@ def _validate_input_bindings(
             raise EvidencePackError(
                 f"{role} input locator does not match the normalized request binding"
             )
+
+
+def _publish_staged_evidence(
+    stage: StagedDirectory,
+    payload_files: dict[str, bytes],
+    *,
+    checksums: bytes,
+    manifest_bytes: bytes,
+    signature_bytes: bytes,
+) -> None:
+    """Write signed controls after preflight and check the retained tree across rename."""
+    control_files = {
+        "checksums.sha256": checksums,
+        "manifest.json": manifest_bytes,
+        integrity.MANIFEST_SIGNATURE_FILENAME: signature_bytes,
+    }
+    for relative, payload in control_files.items():
+        _write_new(stage.path / relative, payload)
+    expected_files = payload_files | control_files
+    try:
+        stage.require_exact_files(expected_files)
+    except OSError as exc:
+        raise EvidencePackError(
+            f"could not validate staged evidence pack: {exc}"
+        ) from exc
+    stage.publish(_publish_directory_no_clobber)
+    try:
+        stage.make_read_only()
+        stage.require_exact_files(expected_files)
+        stage.require_published_binding()
+    except OSError as exc:
+        raise EvidencePackError(f"could not finalize evidence pack: {exc}") from exc
+
+
+def _validate_publication_request(
+    normalized_request: Mapping[str, object],
+    observations: Sequence[EvidenceObservation],
+) -> None:
+    request_errors = evaluation_request_errors(normalized_request)
+    if request_errors:
+        raise EvidencePackError(request_errors[0])
+    requested_observations = normalized_request.get("observations", [])
+    expected_observations = [
+        {
+            "id": observation.observation_id,
+            "kind": observation.kind,
+            "scope": observation.scope,
+            "payload_digest": sha256_digest(observation.payload),
+        }
+        for observation in sorted(observations, key=lambda item: item.observation_id)
+    ]
+    if requested_observations != expected_observations:
+        raise EvidencePackError(
+            "normalized request observations do not match publication inputs"
+        )
+
+
+def _input_payloads(
+    identities: Mapping[str, InputIdentity],
+) -> tuple[dict[str, bytes], dict[str, object]]:
+    """Record both the serialized input digest and the material it identifies."""
+    payload_files: dict[str, bytes] = {}
+    input_manifest: dict[str, object] = {}
+    for role in INPUT_ROLES:
+        identity = identity_payload(role, identities[role])
+        payload = canonical_json_bytes(identity)
+        relative = f"inputs/{role}.json"
+        payload_files[relative] = payload
+        input_manifest[role] = {
+            "path": relative,
+            "digest": sha256_digest(payload),
+            "material_digest": identity["digest"],
+        }
+    return payload_files, input_manifest
+
+
+def _add_observations(
+    payload_files: dict[str, bytes],
+    observations: Sequence[EvidenceObservation],
+    *,
+    comparison_id: str,
+    identities: Mapping[str, InputIdentity],
+) -> dict[str, object]:
+    """Add the bound envelopes to the payloads and return their manifest entries."""
+    if len(observations) > MAX_OBSERVATIONS:
+        raise EvidencePackError(
+            f"evidence pack supports at most {MAX_OBSERVATIONS} observations"
+        )
+    observation_manifest: dict[str, object] = {}
+    for observation in observations:
+        if observation.observation_id in observation_manifest:
+            raise EvidencePackError(
+                f"duplicate observation_id: {observation.observation_id!r}"
+            )
+        relative = f"observations/{observation.observation_id}.json"
+        envelope = evidence_observation_bytes(
+            observation,
+            comparison_id=comparison_id,
+            schedule_digest=identities["dataset"].digest,
+            policy_digest=identities["policy"].digest,
+            artifact_digests={
+                "baseline": identities["baseline"].digest,
+                "subject": identities["subject"].digest,
+            },
+        )
+        payload_files[relative] = envelope
+        observation_manifest[observation.observation_id] = {
+            "path": relative,
+            "digest": sha256_digest(envelope),
+            "kind": observation.kind,
+            "scope": observation.scope,
+        }
+    return observation_manifest
+
+
+def _evidence_manifest(payload_files: Mapping[str, bytes]) -> dict[str, object]:
+    """Check all input, evidence and observation bytes before indexing evidence."""
+    for relative, payload in payload_files.items():
+        if not isinstance(payload, bytes) or not payload:
+            raise EvidencePackError(f"{relative} must contain non-empty bytes")
+        if len(payload) > MAX_EVIDENCE_BYTES:
+            raise EvidencePackError(
+                f"{relative} exceeds the {MAX_EVIDENCE_BYTES}-byte limit"
+            )
+
+    return {
+        role: {
+            "path": relative,
+            "digest": sha256_digest(payload_files[relative]),
+        }
+        for role, relative in EVIDENCE_PATHS.items()
+    }
 
 
 def publish_comparison_evidence(
@@ -328,23 +459,7 @@ def publish_comparison_evidence(
         raise EvidencePackError("evidence destination parent must not be a symlink")
     if os.path.lexists(destination):
         raise EvidencePackError(f"evidence destination already exists: {destination}")
-    request_errors = evaluation_request_errors(normalized_request)
-    if request_errors:
-        raise EvidencePackError(request_errors[0])
-    requested_observations = normalized_request.get("observations", [])
-    expected_observations = [
-        {
-            "id": observation.observation_id,
-            "kind": observation.kind,
-            "scope": observation.scope,
-            "payload_digest": sha256_digest(observation.payload),
-        }
-        for observation in sorted(observations, key=lambda item: item.observation_id)
-    ]
-    if requested_observations != expected_observations:
-        raise EvidencePackError(
-            "normalized request observations do not match publication inputs"
-        )
+    _validate_publication_request(normalized_request, observations)
     metric = request_metric(normalized_request)
     scorer_binding = request_scorer_binding(normalized_request)
     schedule_payload = schedule_bytes(schedule)
@@ -360,15 +475,6 @@ def publish_comparison_evidence(
     policy_payload = parse_json_object(policy_bytes, label="policy")
     comparison = normalized_request["comparison"]
     assert isinstance(comparison, Mapping)
-
-    def provider_name(side: str) -> str:
-        side_request = comparison[side]
-        assert isinstance(side_request, Mapping)
-        runtime = side_request["runtime"]
-        assert isinstance(runtime, Mapping)
-        value = runtime["provider"]
-        assert isinstance(value, str)
-        return value
 
     paired = derive_paired_records(
         schedule=schedule,
@@ -408,21 +514,7 @@ def publish_comparison_evidence(
         baseline_evidence=baseline_evidence,
         subject_evidence=subject_evidence,
     )
-    payload_files: dict[str, bytes] = {}
-    input_manifest: dict[str, object] = {}
-    for role in INPUT_ROLES:
-        identity = identities[role]
-        payload = canonical_json_bytes(identity_payload(role, identity))
-        relative = f"inputs/{role}.json"
-        payload_files[relative] = payload
-        input_manifest[role] = {
-            "path": relative,
-            "digest": sha256_digest(payload),
-            "material_digest": normalize_digest(
-                identity.digest, label=f"{role} digest"
-            ),
-        }
-
+    payload_files, input_manifest = _input_payloads(identities)
     payload_files[EVIDENCE_PATHS["request"]] = canonical_json_bytes(
         dict(normalized_request)
     )
@@ -430,49 +522,10 @@ def publish_comparison_evidence(
     payload_files[EVIDENCE_PATHS["evaluation_report"]] = canonical_json_bytes(report)
     payload_files.update(_side_payloads("baseline", baseline_evidence))
     payload_files.update(_side_payloads("subject", subject_evidence))
-    if len(observations) > MAX_OBSERVATIONS:
-        raise EvidencePackError(
-            f"evidence pack supports at most {MAX_OBSERVATIONS} observations"
-        )
-    observation_manifest: dict[str, object] = {}
-    for observation in observations:
-        if observation.observation_id in observation_manifest:
-            raise EvidencePackError(
-                f"duplicate observation_id: {observation.observation_id!r}"
-            )
-        relative = f"observations/{observation.observation_id}.json"
-        envelope = evidence_observation_bytes(
-            observation,
-            comparison_id=comparison_id,
-            schedule_digest=dataset.digest,
-            policy_digest=policy.digest,
-            artifact_digests={
-                "baseline": baseline.digest,
-                "subject": subject.digest,
-            },
-        )
-        payload_files[relative] = envelope
-        observation_manifest[observation.observation_id] = {
-            "path": relative,
-            "digest": sha256_digest(envelope),
-            "kind": observation.kind,
-            "scope": observation.scope,
-        }
-    for relative, payload in payload_files.items():
-        if not isinstance(payload, bytes) or not payload:
-            raise EvidencePackError(f"{relative} must contain non-empty bytes")
-        if len(payload) > MAX_EVIDENCE_BYTES:
-            raise EvidencePackError(
-                f"{relative} exceeds the {MAX_EVIDENCE_BYTES}-byte limit"
-            )
-
-    evidence_manifest = {
-        role: {
-            "path": relative,
-            "digest": sha256_digest(payload_files[relative]),
-        }
-        for role, relative in EVIDENCE_PATHS.items()
-    }
+    observation_manifest = _add_observations(
+        payload_files, observations, comparison_id=comparison_id, identities=identities
+    )
+    evidence_manifest = _evidence_manifest(payload_files)
     paired_payload = canonical_json_bytes(paired)
     records_path = "records/paired-records.json"
     payload_files[records_path] = paired_payload
@@ -500,6 +553,8 @@ def publish_comparison_evidence(
         "checksums_sha256_digest": hashlib.sha256(checksums).hexdigest(),
         "signing_key_fingerprint": fingerprint,
     }
+    # Only the serialized pairs and their count are needed during staging.
+    del paired, records
     if observation_manifest:
         manifest["observations"] = observation_manifest
     manifest_bytes = canonical_json_bytes(manifest)
@@ -512,50 +567,32 @@ def publish_comparison_evidence(
         staging = stage.path
         for relative, payload in sorted(payload_files.items()):
             _write_new(staging / relative, payload)
-        _preflight_runtime_side(
-            staging,
-            side="baseline",
-            runtime_digest=normalize_digest(
-                baseline_runtime.digest, label="baseline runtime digest"
-            ),
-            provider_name=provider_name("baseline"),
-            schedule_sha256=schedule.schedule_sha256,
-            policy_digest=policy.digest,
-            payload_files=payload_files,
+        for side in ("baseline", "subject"):
+            runtime_digest = normalize_digest(
+                identities[f"{side}_runtime"].digest, label=f"{side} runtime digest"
+            )
+            side_request = comparison[side]
+            assert isinstance(side_request, Mapping)
+            runtime = side_request["runtime"]
+            assert isinstance(runtime, Mapping)
+            provider_name = runtime["provider"]
+            assert isinstance(provider_name, str)
+            _preflight_runtime_side(
+                staging,
+                side=side,
+                runtime_digest=runtime_digest,
+                provider_name=provider_name,
+                schedule_sha256=schedule.schedule_sha256,
+                policy_digest=policy.digest,
+                payload_files=payload_files,
+            )
+        _publish_staged_evidence(
+            stage,
+            payload_files,
+            checksums=checksums,
+            manifest_bytes=manifest_bytes,
+            signature_bytes=signature_bytes,
         )
-        _preflight_runtime_side(
-            staging,
-            side="subject",
-            runtime_digest=normalize_digest(
-                subject_runtime.digest, label="subject runtime digest"
-            ),
-            provider_name=provider_name("subject"),
-            schedule_sha256=schedule.schedule_sha256,
-            policy_digest=policy.digest,
-            payload_files=payload_files,
-        )
-        _write_new(staging / "checksums.sha256", checksums)
-        _write_new(staging / "manifest.json", manifest_bytes)
-        _write_new(staging / integrity.MANIFEST_SIGNATURE_FILENAME, signature_bytes)
-        expected_files = {
-            **payload_files,
-            "checksums.sha256": checksums,
-            "manifest.json": manifest_bytes,
-            integrity.MANIFEST_SIGNATURE_FILENAME: signature_bytes,
-        }
-        try:
-            stage.require_exact_files(expected_files)
-        except OSError as exc:
-            raise EvidencePackError(
-                f"could not validate staged evidence pack: {exc}"
-            ) from exc
-        stage.publish(_publish_directory_no_clobber)
-        try:
-            stage.make_read_only()
-            stage.require_exact_files(expected_files)
-            stage.require_published_binding()
-        except OSError as exc:
-            raise EvidencePackError(f"could not finalize evidence pack: {exc}") from exc
     return EvidencePublication(
         evidence_path=destination,
         pack_manifest_digest=sha256_digest(manifest_bytes),

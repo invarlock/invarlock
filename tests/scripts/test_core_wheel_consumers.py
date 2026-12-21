@@ -104,7 +104,14 @@ def test_optional_consumers_run_from_clean_installed_environment(monkeypatch):
     consumers.run_optional_consumers("invarlock")
 
     assert len(calls) == 3
-    assert "import PIL, numpy, invarlock" in calls[0][0][2]
+    assert calls[0][0][1:] == [
+        "-I",
+        str(Path(consumers.__file__).resolve()),
+        "--mode",
+        "check-optional",
+        "--cli",
+        "/candidate/bin/invarlock",
+    ]
     assert "spectral_observation" in calls[1][0][2]
     assert calls[2][0][1:] == (
         "-m",
@@ -113,7 +120,9 @@ def test_optional_consumers_run_from_clean_installed_environment(monkeypatch):
     assert all(not cwd.exists() for _, cwd in calls)
 
 
-@pytest.mark.parametrize("failure_kind", [None, "spectral", "rmt", "variance"])
+@pytest.mark.parametrize(
+    "failure_kind", [None, "spectral", "rmt", "variance", "moe_routing", "moe_drop"]
+)
 def test_optional_probe_exercises_each_diagnostic(monkeypatch, failure_kind):
     import invarlock.diagnostics as diagnostics
 
@@ -126,8 +135,8 @@ def test_optional_probe_exercises_each_diagnostic(monkeypatch, failure_kind):
     if failure_kind is not None:
         original = getattr(diagnostics, f"{failure_kind}_observation")
 
-        def incorrect(values):
-            return {**original(values), "status": "incorrect"}
+        def incorrect(*args, **kwargs):
+            return {**original(*args, **kwargs), "status": "incorrect"}
 
         monkeypatch.setattr(diagnostics, f"{failure_kind}_observation", incorrect)
     if failure_kind is None:
@@ -137,12 +146,46 @@ def test_optional_probe_exercises_each_diagnostic(monkeypatch, failure_kind):
             exec(commands[1][2], {})
 
 
-def test_checkout_temporary_directory_rejected(monkeypatch, tmp_path):
+@pytest.mark.parametrize("failure", [None, "numpy", "PIL", "invarlock", "interval"])
+def test_optional_install_rejects_outside_imports_and_interval_drift(
+    monkeypatch, failure
+):
+    import sysconfig
+    from types import SimpleNamespace
+
+    import numpy
+
+    import invarlock
+    from invarlock.evaluation_comparison import comparison
+
+    site = Path(numpy.__file__).resolve().parent.parent
+    monkeypatch.setattr(sysconfig, "get_path", lambda _: str(site))
+    monkeypatch.setattr(invarlock, "__file__", str(site / "invarlock.py"))
+    monkeypatch.setitem(sys.modules, "PIL", SimpleNamespace(__file__=site / "PIL.py"))
+    if failure in ("numpy", "PIL", "invarlock"):
+        monkeypatch.setattr(sys.modules[failure], "__file__", "/outside/package.py")
+    if failure == "interval":
+        monkeypatch.setattr(comparison, "_interval", lambda *args, **kwargs: {})
+    monkeypatch.setattr(consumers.signal, "signal", lambda *_: None)
+    monkeypatch.setattr(
+        sys, "argv", ["consumers", "--mode", "check-optional", "--cli", "invarlock"]
+    )
+    if failure:
+        with pytest.raises(AssertionError):
+            consumers.main()
+    else:
+        consumers.main()
+
+
+@pytest.mark.parametrize(
+    "run", [consumers.run_consumers, consumers.run_optional_consumers]
+)
+def test_checkout_temporary_directory_rejected(monkeypatch, tmp_path, run):
     monkeypatch.setattr(consumers.shutil, "which", lambda _: "/candidate/bin/invarlock")
     monkeypatch.setattr(consumers, "ROOT", tmp_path)
     monkeypatch.setattr(consumers.tempfile, "tempdir", str(tmp_path))
     with pytest.raises(RuntimeError, match="outside the checkout"):
-        consumers.run_consumers("invarlock")
+        run("invarlock")
     assert list(tmp_path.iterdir()) == []
 
 
@@ -252,6 +295,7 @@ def test_signal_handler_exits_for_context_cleanup(signum):
         "entry_point",
         "missing_entry",
         "optional_import",
+        "interval",
     ],
 )
 def test_core_boundary_rejects_corrupted_installed_surface(monkeypatch, failure):
@@ -306,6 +350,12 @@ def test_core_boundary_rejects_corrupted_installed_surface(monkeypatch, failure)
         "openai",
     ):
         monkeypatch.delitem(sys.modules, optional, raising=False)
+    if failure == "interval":
+        from invarlock.evaluation_comparison import comparison
+
+        monkeypatch.setattr(comparison, "_interval", lambda *args, **kwargs: {})
+    if failure is None:
+        monkeypatch.setitem(sys.modules, "numpy", None)
     if failure == "optional_import":
         monkeypatch.setitem(sys.modules, "inspect_ai", SimpleNamespace())
     if failure == "judge_origin":

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 from dataclasses import replace
 from types import MappingProxyType
@@ -13,7 +12,6 @@ import yaml
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from invarlock.core.evaluation_request import load_evaluation_request
 from invarlock.evaluation_comparison.comparison import make_run
 from invarlock.judge_measurements import native_workflow
 from invarlock.judge_measurements.captured_workflow import preflight_captured_judge
@@ -24,67 +22,14 @@ from invarlock.judge_measurements.workflow import (
     load_judge_request,
     preflight_judge_request,
 )
-from tests.core.test_native_judge_request import collected, model
-from tests.core.test_native_judge_transaction import _recipe
-from tests.judge_measurements.test_captured_scorer_workflow import _request
-
-
-def configuration(max_calls=4):
-    return {
-        "profile": "openai-compatible-text-frozen-answer-v1",
-        "service": "vllm",
-        "base_url": "http://127.0.0.1:8000/v1/",
-        "model": "test/judge",
-        "authentication": "none",
-        "request_timeout_seconds": 30,
-        "max_calls": max_calls,
-        "max_input_bytes": 100000,
-        "max_output_tokens": max_calls * 128,
-    }
-
-
-def recipe(case_ids=("one", "two")):
-    value = _recipe(list(case_ids))
-    value["plan"]["judge"].update(
-        provider="openai_compatible",
-        requested_model="test/judge",
-        approved_resolved_models=["test/judge"],
-        model_identity={"kind": "hosted_api", "weights_sha256": None},
-        service_identity={
-            "service": configuration()["service"],
-            "endpoint_sha256": hashlib.sha256(
-                configuration()["base_url"].encode()
-            ).hexdigest(),
-        },
-    )
-    value["plan"]["judge"]["config"].update(
-        temperature="0", top_p="1", max_output_tokens=128, reasoning_effort=None, seed=7
-    )
-    value["plan"]["schedule"]["retry_on"] = []
-    value["collection"] = configuration(len(case_ids) * 2)
-    value["runner"] = {"scorer_id": "judge"}
-    return value
-
-
-def stage(tmp_path, route):
-    path, value, _, runs = _request(tmp_path)
-    policy = recipe()
-    (tmp_path / "policy.json").write_bytes(canonical_payload(policy))
-    if route == "captured":
-        return load_evaluation_request(path)
-    plan, analysis = finalize_native_plan(policy, *runs)
-    for name, payload in (
-        ("plan", plan),
-        ("analysis", analysis),
-        ("collection", policy["collection"]),
-    ):
-        (tmp_path / (name + ".json")).write_bytes(canonical_payload(payload))
-    value = collected(tmp_path)
-    value["execution"]["collection"].pop("model")
-    value["execution"]["collection"]["integration"] = "openai-compatible-judge"
-    value["comparison"]["policy"] = "analysis.json"
-    path.write_text(yaml.safe_dump(value))
-    return load_judge_request(path)
+from tests.core._support_native_judge import _recipe
+from tests.core._support_requests import collected, model
+from tests.judge_measurements._support_workflow import (
+    _request,
+    configuration,
+    recipe,
+    stage,
+)
 
 
 def stage_functional_control(tmp_path):
@@ -321,28 +266,10 @@ def test_hosted_service_wrapper_rejects_unused_local_artifact(operation, tmp_pat
             )
 
 
-def native_request(tmp_path, monkeypatch):
-    from invarlock.core.evaluation_request import (
-        ArtifactRequest,
-        ComparisonSideRequest,
-        RuntimeRequest,
-    )
-    from tests.judge_measurements import test_local_workflow_routes as routes
+def native_request(tmp_path):
+    from tests.judge_measurements._support_local import native
 
-    # Reuse authentic synthetic native side receipts with the endpoint policy.
-    # The temporary local binding is removed before the authored request is used.
-    with monkeypatch.context() as patch:
-        patch.setattr(routes, "recipe", recipe)
-        request, kwargs, sides = routes.native(
-            tmp_path,
-            ComparisonSideRequest(
-                ArtifactRequest(tmp_path, "unused", "artifact://unused"),
-                RuntimeRequest("hf_transformers", {}),
-            ),
-        )
-    request.comparison.judge.model = None
-    kwargs["normalized_request"]["comparison"]["judge"].pop("model")
-    return request, kwargs, sides
+    return native(tmp_path, model=None, make_recipe=recipe)
 
 
 def test_native_endpoint_preflight_keeps_service_identity_and_never_captures(
@@ -352,7 +279,7 @@ def test_native_endpoint_preflight_keeps_service_identity_and_never_captures(
 
     monkeypatch.delenv("INVARLOCK_ALLOW_JUDGE_NETWORK", raising=False)
     monkeypatch.setattr(openai_compatible, "network_policy_allows", lambda: False)
-    request, kwargs, _ = native_request(tmp_path, monkeypatch)
+    request, kwargs, _ = native_request(tmp_path)
     result = native_workflow.preflight_native_judge(
         request, kwargs["schedule"], kwargs["policy_bytes"]
     )
@@ -366,7 +293,7 @@ def test_native_endpoint_preflight_keeps_service_identity_and_never_captures(
 
 @pytest.mark.parametrize("route", ["native", "captured"])
 def test_service_recipe_rejects_local_artifact_binding_before_collection(
-    tmp_path, monkeypatch, route
+    tmp_path, route
 ):
     from invarlock.core.evaluation_request import (
         ArtifactRequest,
@@ -379,7 +306,7 @@ def test_service_recipe_rejects_local_artifact_binding_before_collection(
         RuntimeRequest("hf_transformers", model(tmp_path)["runtime"]["settings"]),
     )
     if route == "native":
-        request, kwargs, _ = native_request(tmp_path, monkeypatch)
+        request, kwargs, _ = native_request(tmp_path)
         request.comparison.judge.model = binding
         with pytest.raises(JudgeWorkflowError, match="cannot use a local artifact"):
             native_workflow.preflight_native_judge(
@@ -457,14 +384,14 @@ def transport(monkeypatch):
 
 @pytest.mark.parametrize("route", ["v3", "captured", "native"])
 def test_endpoint_collection_publishes_exact_service_evidence_and_replays(
-    tmp_path, monkeypatch, transport, route
+    tmp_path, transport, route
 ):
     from invarlock.judge_measurements.captured_workflow import evaluate_captured_judge
     from invarlock.judge_measurements.evidence import replay_judge_evidence
     from invarlock.judge_measurements.workflow import evaluate_judge_request
 
     if route == "native":
-        request, kwargs, sides = native_request(tmp_path, monkeypatch)
+        request, kwargs, sides = native_request(tmp_path)
         result = native_workflow.evaluate_native_judge(
             **kwargs, capture=lambda: tuple(sides)
         ).payload
@@ -579,7 +506,7 @@ def test_endpoint_execution_requires_network_authorization_before_side_effects(
     monkeypatch.setattr(openai_compatible, "network_policy_allows", lambda: False)
     monkeypatch.setattr(native_workflow, "network_policy_allows", lambda: False)
     if route == "native":
-        request, kwargs, _ = native_request(tmp_path, monkeypatch)
+        request, kwargs, _ = native_request(tmp_path)
         with pytest.raises(JudgeWorkflowError, match="allowed network policy"):
             native_workflow.evaluate_native_judge(
                 **kwargs,
@@ -624,11 +551,9 @@ def test_endpoint_collection_wrapper_does_not_require_status_callback(
 
 
 @pytest.mark.parametrize("route", ["v3", "captured", "native"])
-def test_endpoint_changes_cannot_reuse_the_expected_judge_identity(
-    tmp_path, monkeypatch, route
-):
+def test_endpoint_changes_cannot_reuse_the_expected_judge_identity(tmp_path, route):
     if route == "native":
-        request, kwargs, _ = native_request(tmp_path, monkeypatch)
+        request, kwargs, _ = native_request(tmp_path)
         policy = json.loads(kwargs["policy_bytes"])
         policy["collection"]["base_url"] = "http://127.0.0.1:9000/v1"
         with pytest.raises(ValueError, match="identity|endpoint"):
@@ -652,9 +577,9 @@ def test_endpoint_changes_cannot_reuse_the_expected_judge_identity(
 
 
 @pytest.mark.parametrize("route", ["native", "captured"])
-def test_service_recipe_rejects_unused_runner_timeout(tmp_path, monkeypatch, route):
+def test_service_recipe_rejects_unused_runner_timeout(tmp_path, route):
     if route == "native":
-        request, kwargs, _ = native_request(tmp_path, monkeypatch)
+        request, kwargs, _ = native_request(tmp_path)
         policy = json.loads(kwargs["policy_bytes"])
         policy["runner"]["invocation_timeout_seconds"] = 1
         with pytest.raises(ValueError, match="judge runner must contain exactly"):

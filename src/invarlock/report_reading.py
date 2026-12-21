@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
+from decimal import Decimal
 from typing import TYPE_CHECKING
+
+from invarlock.report_distributions import display_precision
 
 if TYPE_CHECKING:
     from invarlock.report_presentation import MetricView, ReportView
@@ -167,14 +171,17 @@ def range_reading(
     relative = loss and interval.unit == "ratio" and interval.neutral == 1
     scale = 100 if relative else 1
     neutral = 1 if relative else 0
+    threshold = interval.threshold
+    points = [interval.lower, interval.upper]
+    if include_requirement and threshold is not None and math.isfinite(threshold):
+        points.append(threshold)
+    digits = display_precision(*((v - neutral) * scale for v in points), digits=4)
 
     def value(raw: float) -> str:
         transformed = (raw - neutral) * scale
         if not math.isfinite(transformed):
             return "unavailable"
-        if transformed and abs(transformed) < 0.001:
-            return f"{transformed:+.3g}"
-        return f"{transformed:+.3f}".rstrip("0").rstrip(".")
+        return f"{transformed:+.{digits}g}"
 
     unit = (
         "%"
@@ -194,7 +201,6 @@ def range_reading(
                 "paired resampling interval",
             )
             reading = f"{label} for loss change · {value(interval.lower)}% to {value(interval.upper)}%."
-    threshold = interval.threshold
     if include_requirement and threshold is not None and math.isfinite(threshold):
         if interval.threshold_direction == "minimum":
             reading += (
@@ -348,14 +354,25 @@ def suggested_action(metric: MetricView) -> str:
     unresolved = [c for c in metric.checks if c.passed is not True]
     return (
         " ".join(
-            f"{c.name}: {c.observed}; required {c.required}. {actions.get(c.reason_id, actions['unresolved'])}"
+            f"{c.display_name}: {c.observed}; required {c.required}. {actions.get(c.reason_id, actions['unresolved'])}"
             for c in unresolved
         )
         or actions["unresolved"]
     )
 
 
-def exact_number(value: float) -> str:
-    """Round-trip representation with no redundant decimal zero."""
-    text = str(value)
-    return text[:-2] if text.endswith(".0") else text
+def can_display_percent(values: Iterable[float | None]) -> bool:
+    """Keep the original units if percentage conversion would create a tie."""
+    # A maximum regression can be compared with a negative lower bound.
+    magnitudes = {abs(value) for value in values if value is not None}
+    percentages = {value * 100 for value in magnitudes}
+    return len(percentages) == len(magnitudes) and all(map(math.isfinite, percentages))
+
+
+def exact_number(value: float, *, percentage: bool = False) -> str:
+    """Keep the round-trip digits, even when displaying a rate in percent."""
+    text = str(value).removesuffix(".0")
+    if percentage:
+        # Shift the decimal point without a second binary rounding operation.
+        return format(Decimal(text), "%").removesuffix("%")
+    return text

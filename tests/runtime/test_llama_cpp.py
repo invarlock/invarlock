@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,120 +11,45 @@ import pytest
 
 from invarlock.core.runtime_provider import (
     EvaluationBatch,
-    EvaluationInputPart,
     EvaluationRecord,
     ModelRuntimeSpec,
     RuntimeArtifactResources,
-    RuntimeExecutionContext,
     RuntimeExecutionSettings,
     RuntimeProvider,
     RuntimeProviderInputPreflight,
-    RuntimeSession,
-    artifact_identity_sha256,
     build_runtime_behavioral_schedule_from_material,
     evaluation_input_parts_sha256,
 )
-from invarlock.core.runtime_provider.behavioral_observation import (
-    runtime_scoring_records_sha256,
-)
-from invarlock.runtime_provider_evidence import encode_scoring_observation
 from invarlock.runtime_providers import llama_cpp as llama_cpp
 from invarlock.runtime_providers import llama_cpp_session as llama_cpp_session
-from invarlock.runtime_providers.gguf_identity import read_gguf_artifact_identity
 from invarlock.runtime_providers.llama_cpp import (
     LlamaCppProvider,
     LlamaCppRuntimeBindings,
 )
 from invarlock.runtime_providers.llama_cpp_session import LlamaCppExecutionError
 from tests._support_prompt import text_parts
-from tests.runtime._support import _gguf_fixture
+from tests.runtime._support import _gguf_fixture, _record
+from tests.runtime._support_llama_cpp import (
+    _BACKEND_VERSION,
+    _IMAGE_DIGEST,
+    _authenticated_test_cpu,
+    _configure_llama_cpp_boundary,
+    _runtime_inputs,
+)
+from tests.runtime._support_scoring import (
+    assert_receipt_binds_records,
+    score_ordered_pair,
+)
 
-_IMAGE_DIGEST = "sha256:" + "a" * 64
-_BACKEND_VERSION = "version: 4242 (test) built with TestCompiler for TestOS"
 _REQUIRES_FD_EXECUTION = pytest.mark.skipif(
     not sys.platform.startswith("linux"),
     reason="descriptor-backed executable launch requires Linux /proc/self/fd",
 )
-_REQUIRE_ISOLATED_NETWORK_NAMESPACE = llama_cpp._require_isolated_network_namespace
-_OBSERVE_LINUX_CPU = llama_cpp._observe_linux_cpu
-
-
-def _authenticated_test_cpu() -> llama_cpp.RuntimeDeviceFacts:
-    canonical_identity = {
-        "fields": {"model name": ["observed test CPU"]},
-        "machine": "test-machine",
-    }
-    identity_sha256 = hashlib.sha256(
-        json.dumps(
-            canonical_identity,
-            ensure_ascii=False,
-            allow_nan=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
-    ).hexdigest()
-    return llama_cpp.RuntimeDeviceFacts(
-        device_kind="cpu",
-        device_name=(
-            f"observed test CPU [test-machine; cpu_identity_sha256={identity_sha256}]"
-        ),
-    )
 
 
 @pytest.fixture(autouse=True)
 def _authenticated_test_container(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("INVARLOCK_CONTAINER_EXECUTION", "1")
-    monkeypatch.setenv("INVARLOCK_RUNTIME_IMAGE_DIGEST", _IMAGE_DIGEST)
-    monkeypatch.setenv("INVARLOCK_RUNTIME_IMAGE", "invarlock-runtime@" + _IMAGE_DIGEST)
-    monkeypatch.setattr(llama_cpp, "strict_container_boundary_present", lambda: True)
-    monkeypatch.setattr(llama_cpp, "_require_isolated_network_namespace", lambda: None)
-    monkeypatch.setattr(llama_cpp, "_observe_linux_cpu", _authenticated_test_cpu)
-
-
-def _write_fake_llama_completion(path: Path) -> None:
-    path.write_text(
-        f"""#!{sys.executable}
-import json
-import os
-import sys
-import time
-
-if "--version" in sys.argv:
-    print("version: 4242 (test)")
-    print("built with TestCompiler for TestOS")
-    raise SystemExit(0)
-
-prompt = sys.stdin.read()
-
-def write_output(payload, *, framed=True):
-    os.write(1, payload)
-    if framed:
-        os.write(1, b"\\n\\n")
-
-if prompt == "__sleep__":
-    time.sleep(30)
-elif prompt == "__flood__":
-    os.write(1, b"x" * (2 * 1024 * 1024))
-elif prompt == "__stderr__":
-    os.write(2, b"unexpected diagnostic")
-elif prompt == "__fail__":
-    raise SystemExit(7)
-elif prompt == "__invalid_utf8__":
-    write_output(b"\\xff")
-elif prompt == "__bad_framing__":
-    write_output(b"bad", framed=False)
-elif prompt == "__eog_marker__":
-    write_output(b"visible [end of text]\\n")
-elif prompt == "__argv__":
-    write_output(json.dumps(sys.argv[1:], separators=(",", ":")).encode("utf-8"))
-elif prompt == "__env__":
-    write_output(json.dumps(dict(os.environ), sort_keys=True, separators=(",", ":")).encode("utf-8"))
-else:
-    write_output(("OUT:" + prompt).encode("utf-8"))
-""",
-        encoding="utf-8",
-    )
-    path.chmod(0o700)
+    _configure_llama_cpp_boundary(monkeypatch)
 
 
 def test_llama_cpp_exact_match_output_contract_is_byte_exact_and_fail_closed() -> None:
@@ -188,78 +113,6 @@ def test_gguf_runtime_build_suppresses_only_backend_eog_console_marker() -> None
     assert "!runtime/llama-completion-user-output.patch" in dockerignore
     assert 'LOG(" [end of text]\\n");' in patch
     assert "--ignore-eos" not in dockerfile
-
-
-def _runtime_inputs(
-    tmp_path: Path,
-) -> tuple[
-    ModelRuntimeSpec,
-    LlamaCppRuntimeBindings,
-    RuntimeExecutionContext,
-]:
-    model_path = tmp_path / "private-model-name.gguf"
-    model_path.write_bytes(_gguf_fixture())
-    executable_path = tmp_path / "private-llama-completion"
-    _write_fake_llama_completion(executable_path)
-    source_archive_path = tmp_path / "private-llama-cpp-source.tar"
-    source_archive_path.write_bytes(b"llama.cpp-source-commit-4242")
-    identity = read_gguf_artifact_identity(model_path)
-    executable_sha256 = hashlib.sha256(executable_path.read_bytes()).hexdigest()
-    source_sha256 = hashlib.sha256(source_archive_path.read_bytes()).hexdigest()
-    spec = ModelRuntimeSpec(
-        provider_name="llama_cpp",
-        model_id=identity.artifact_name,
-        settings={
-            "artifact_sha256": identity.sha256,
-            "artifact_byte_length": identity.byte_length,
-            "gguf_metadata_sha256": identity.gguf_metadata_sha256,
-            "tensor_inventory_sha256": identity.tensor_inventory_sha256,
-            "tokenizer_metadata_sha256": identity.tokenizer_metadata_sha256,
-            "backend_binary_sha256": executable_sha256,
-            "backend_source_sha256": source_sha256,
-            "backend_version": _BACKEND_VERSION,
-            "seed": 7,
-            "context_length": 256,
-            "batch_size": 32,
-            "cpu_threads": 4,
-            "max_output_tokens": 16,
-            "prompt_batch_size": 32,
-            "prompt_microbatch_size": 16,
-            "timeout_seconds": 1,
-        },
-    )
-    bindings = LlamaCppRuntimeBindings(
-        gguf_path=model_path,
-        executable_path=executable_path,
-        source_archive_path=source_archive_path,
-    )
-    context = RuntimeExecutionContext(
-        strict=True,
-        allow_network=False,
-        container_image_digest=_IMAGE_DIGEST,
-        device_kind="cpu",
-        artifact_identity_sha256=artifact_identity_sha256(identity),
-        provider_state=bindings,
-    )
-    return spec, bindings, context
-
-
-def _record(record_id: str, text: str) -> EvaluationRecord:
-    parts = (
-        EvaluationInputPart(
-            kind="text",
-            role="prompt",
-            text=text,
-            sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
-        ),
-    )
-    return EvaluationRecord(
-        record_id=record_id,
-        input_text=text,
-        input_sha256=evaluation_input_parts_sha256(parts),
-        expected_output=f"OUT:{text}",
-        input_parts=parts,
-    )
 
 
 def _batch(*records: EvaluationRecord) -> EvaluationBatch:
@@ -407,144 +260,6 @@ def test_llama_cpp_input_preflight_rejects_wrong_task_or_device(
             spec,
             _preflight_resources(tmp_path, bindings, device_kind="cuda"),
             _schedule(),
-        )
-
-
-def test_llama_cpp_observes_linux_cpu_identity(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cpuinfo = tmp_path / "cpuinfo"
-    payload = b"processor: 0\nmodel name: Test CPU 9000\nfeatures: test\n"
-    cpuinfo.write_bytes(payload)
-    monkeypatch.setattr(llama_cpp.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(llama_cpp, "_CPU_INFO_PATH", cpuinfo)
-    monkeypatch.setattr(
-        llama_cpp.os, "uname", lambda: type("U", (), {"machine": "x86_64"})()
-    )
-
-    facts = _OBSERVE_LINUX_CPU()
-
-    assert facts.device_kind == "cpu"
-    canonical_identity = b'{"fields":{"features":["test"],"model name":["Test CPU 9000"]},"machine":"x86_64"}'
-    assert facts.device_name == (
-        "Test CPU 9000 [x86_64; cpu_identity_sha256="
-        + hashlib.sha256(canonical_identity).hexdigest()
-        + "]"
-    )
-
-
-def test_llama_cpp_cpu_identity_ignores_transient_frequency(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cpuinfo = tmp_path / "cpuinfo"
-    monkeypatch.setattr(llama_cpp.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(llama_cpp, "_CPU_INFO_PATH", cpuinfo)
-    monkeypatch.setattr(
-        llama_cpp.os, "uname", lambda: type("U", (), {"machine": "x86_64"})()
-    )
-
-    cpuinfo.write_text(
-        "processor: 0\nmodel name: Stable CPU\ncpu MHz: 800.125\nflags: a b\n",
-        encoding="utf-8",
-    )
-    first = _OBSERVE_LINUX_CPU()
-    cpuinfo.write_text(
-        "processor: 0\nmodel name: Stable CPU\ncpu MHz: 4200.875\nflags: a b\n",
-        encoding="utf-8",
-    )
-    second = _OBSERVE_LINUX_CPU()
-
-    assert first == second
-
-
-def test_llama_cpp_rejects_unobservable_cpu_identity(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    target = tmp_path / "cpuinfo-target"
-    target.write_text("model name: Test CPU\n", encoding="utf-8")
-    link = tmp_path / "cpuinfo"
-    link.symlink_to(target)
-    monkeypatch.setattr(llama_cpp.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(llama_cpp, "_CPU_INFO_PATH", link)
-
-    with pytest.raises(ValueError, match="cannot observe"):
-        _OBSERVE_LINUX_CPU()
-
-
-def test_llama_cpp_rejects_non_linux_cpu_observation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(llama_cpp.platform, "system", lambda: "Darwin")
-    with pytest.raises(ValueError, match="requires Linux"):
-        _OBSERVE_LINUX_CPU()
-
-
-@pytest.mark.parametrize(
-    ("payload", "message"),
-    [
-        (b"", "is empty"),
-        (b"\xff", "not UTF-8"),
-    ],
-)
-def test_llama_cpp_rejects_invalid_cpuinfo_payloads(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    payload: bytes,
-    message: str,
-) -> None:
-    cpuinfo = tmp_path / "cpuinfo"
-    cpuinfo.write_bytes(payload)
-    monkeypatch.setattr(llama_cpp.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(llama_cpp, "_CPU_INFO_PATH", cpuinfo)
-
-    with pytest.raises(ValueError, match=message):
-        _OBSERVE_LINUX_CPU()
-
-
-def test_llama_cpp_rejects_invalid_machine_identity(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cpuinfo = tmp_path / "cpuinfo"
-    cpuinfo.write_text("processor: 0\n", encoding="utf-8")
-    monkeypatch.setattr(llama_cpp.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(llama_cpp, "_CPU_INFO_PATH", cpuinfo)
-    monkeypatch.setattr(
-        llama_cpp.os,
-        "uname",
-        lambda: type("U", (), {"machine": ""})(),
-    )
-
-    with pytest.raises(ValueError, match="machine identity is invalid"):
-        _OBSERVE_LINUX_CPU()
-
-
-@pytest.mark.parametrize(
-    ("ipv4", "ipv6", "message"),
-    [
-        ("", "", "IPv4 route table"),
-        ("Iface Destination\neth0 short\n", "", "IPv4 route table"),
-        (
-            "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n",
-            "short ipv6 row\n",
-            "IPv6 route table",
-        ),
-    ],
-)
-def test_llama_cpp_rejects_malformed_route_tables(
-    tmp_path: Path,
-    ipv4: str,
-    ipv6: str,
-    message: str,
-) -> None:
-    ipv4_path = tmp_path / "route"
-    ipv6_path = tmp_path / "ipv6_route"
-    ipv4_path.write_text(ipv4, encoding="ascii")
-    ipv6_path.write_text(ipv6, encoding="ascii")
-
-    with pytest.raises(ValueError, match=message):
-        _REQUIRE_ISOLATED_NETWORK_NAMESPACE(
-            ipv4_route_path=ipv4_path,
-            ipv6_route_path=ipv6_path,
         )
 
 
@@ -708,163 +423,6 @@ def test_llama_cpp_config_rejects_ambiguous_or_unbound_settings(
         LlamaCppProvider().validate_config(invalid)
 
 
-@pytest.mark.parametrize(
-    ("replacement", "message"),
-    [
-        ({"strict": True, "allow_network": True}, "disable network"),
-        ({"strict": True, "container_image_digest": None}, "container image"),
-        ({"strict": True, "artifact_identity_sha256": None}, "artifact identity"),
-        ({"strict": True, "artifact_identity_sha256": "0" * 64}, "does not match"),
-        ({"strict": True, "device_kind": "cuda"}, "CPU device"),
-        ({"strict": True, "provider_state": None}, "runtime bindings"),
-    ],
-)
-def test_llama_cpp_strict_open_rejects_missing_security_bindings(
-    tmp_path: Path, replacement: dict[str, object], message: str
-) -> None:
-    spec, _bindings, context = _runtime_inputs(tmp_path)
-    context = replace(context, **replacement)
-
-    with pytest.raises((ValueError, LlamaCppExecutionError), match=message):
-        LlamaCppProvider().open(spec, context)
-
-
-def test_llama_cpp_strict_open_rejects_host_execution(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    spec, _bindings, context = _runtime_inputs(tmp_path)
-    monkeypatch.delenv("INVARLOCK_CONTAINER_EXECUTION", raising=False)
-    monkeypatch.setattr(llama_cpp, "strict_container_boundary_present", lambda: False)
-
-    with pytest.raises(ValueError, match="container boundary"):
-        LlamaCppProvider().open(spec, context)
-
-
-@pytest.mark.parametrize(
-    ("runtime_image_digest", "message"),
-    [
-        (None, "canonical INVARLOCK_RUNTIME_IMAGE_DIGEST"),
-        ("SHA256:" + "a" * 64, "canonical INVARLOCK_RUNTIME_IMAGE_DIGEST"),
-        ("sha256:" + "b" * 64, "does not match"),
-    ],
-)
-def test_llama_cpp_strict_open_authenticates_runtime_image_digest(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    runtime_image_digest: str | None,
-    message: str,
-) -> None:
-    spec, _bindings, context = _runtime_inputs(tmp_path)
-    if runtime_image_digest is None:
-        monkeypatch.delenv("INVARLOCK_RUNTIME_IMAGE_DIGEST", raising=False)
-    else:
-        monkeypatch.setenv("INVARLOCK_RUNTIME_IMAGE_DIGEST", runtime_image_digest)
-
-    with pytest.raises(ValueError, match=message):
-        LlamaCppProvider().open(spec, context)
-
-
-@pytest.mark.parametrize(
-    "runtime_image",
-    [
-        "",
-        "invarlock-runtime:mutable",
-        "invarlock-runtime@sha256:" + "b" * 64,
-    ],
-)
-def test_llama_cpp_strict_open_authenticates_runtime_image_reference(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    runtime_image: str,
-) -> None:
-    spec, _bindings, context = _runtime_inputs(tmp_path)
-    monkeypatch.setenv("INVARLOCK_RUNTIME_IMAGE", runtime_image)
-
-    with pytest.raises(ValueError, match="INVARLOCK_RUNTIME_IMAGE"):
-        LlamaCppProvider().open(spec, context)
-
-
-def test_llama_cpp_inspection_boundary_rejects_invalid_image_binding(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("INVARLOCK_RUNTIME_IMAGE_DIGEST", "")
-    with pytest.raises(ValueError, match="canonical INVARLOCK_RUNTIME_IMAGE_DIGEST"):
-        llama_cpp._require_inspection_container_boundary()  # noqa: SLF001
-
-    monkeypatch.setenv("INVARLOCK_RUNTIME_IMAGE_DIGEST", _IMAGE_DIGEST)
-    monkeypatch.setenv("INVARLOCK_RUNTIME_IMAGE", "mutable:latest")
-    with pytest.raises(ValueError, match="INVARLOCK_RUNTIME_IMAGE"):
-        llama_cpp._require_inspection_container_boundary()  # noqa: SLF001
-
-
-def _write_route_tables(
-    root: Path, *, ipv4_interface: str | None, ipv6_interface: str | None
-) -> tuple[Path, Path]:
-    ipv4 = root / "route"
-    ipv6 = root / "ipv6_route"
-    header = "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"
-    row = ""
-    if ipv4_interface is not None:
-        row = f"{ipv4_interface} 00000000 00000000 0001 0 0 0 00000000 0 0 0\n"
-    ipv4.write_text(header + row, encoding="ascii")
-    ipv6_row = ""
-    if ipv6_interface is not None:
-        ipv6_row = (
-            "00000000000000000000000000000001 80 "
-            "00000000000000000000000000000000 00 "
-            "00000000000000000000000000000000 "
-            f"00000000 00000000 00000000 00000001 {ipv6_interface}\n"
-        )
-    ipv6.write_text(ipv6_row, encoding="ascii")
-    return ipv4, ipv6
-
-
-@pytest.mark.parametrize(
-    ("ipv4_interface", "ipv6_interface"),
-    [("eth0", None), (None, "eth0")],
-)
-def test_llama_cpp_strict_open_rejects_routable_network_namespace(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    ipv4_interface: str | None,
-    ipv6_interface: str | None,
-) -> None:
-    spec, _bindings, context = _runtime_inputs(tmp_path)
-    ipv4, ipv6 = _write_route_tables(
-        tmp_path, ipv4_interface=ipv4_interface, ipv6_interface=ipv6_interface
-    )
-    monkeypatch.setattr(
-        llama_cpp,
-        "_require_isolated_network_namespace",
-        lambda: _REQUIRE_ISOLATED_NETWORK_NAMESPACE(
-            ipv4_route_path=ipv4, ipv6_route_path=ipv6
-        ),
-    )
-
-    with pytest.raises(ValueError, match="network-disabled container"):
-        LlamaCppProvider().open(spec, context)
-
-
-def test_llama_cpp_strict_open_accepts_loopback_only_network_namespace(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    spec, _bindings, context = _runtime_inputs(tmp_path)
-    ipv4, ipv6 = _write_route_tables(tmp_path, ipv4_interface="lo", ipv6_interface="lo")
-    ipv4.write_text(ipv4.read_text(encoding="ascii") + "\n", encoding="ascii")
-    ipv6.write_text("\n" + ipv6.read_text(encoding="ascii"), encoding="ascii")
-    monkeypatch.setattr(
-        llama_cpp,
-        "_require_isolated_network_namespace",
-        lambda: _REQUIRE_ISOLATED_NETWORK_NAMESPACE(
-            ipv4_route_path=ipv4, ipv6_route_path=ipv6
-        ),
-    )
-    sentinel = object()
-    monkeypatch.setattr(llama_cpp, "LlamaCppSession", lambda _config: sentinel)
-
-    assert LlamaCppProvider().open(spec, context) is sentinel
-
-
 @_REQUIRES_FD_EXECUTION
 def test_llama_cpp_strict_open_authenticates_executable_and_version(
     tmp_path: Path,
@@ -928,25 +486,12 @@ def test_llama_cpp_scores_in_order_and_emits_bound_receipt(tmp_path: Path) -> No
     )
     session = provider.open(spec, context)
 
-    with pytest.raises(RuntimeError, match="unavailable before scoring"):
-        session.runtime_receipt()
-    observation = session.score(_batch(_record("a", "alpha"), _record("b", "beta")))
-    receipt = session.runtime_receipt()
-
-    assert isinstance(session, RuntimeSession)
-    assert tuple(record.record_id for record in observation.records) == ("a", "b")
-    assert tuple(record.output_text for record in observation.records) == (
-        "OUT:alpha",
-        "OUT:beta",
-    )
+    observation, receipt = score_ordered_pair(session, _batch)
     for record in observation.records:
         assert (
             record.output_sha256
             == hashlib.sha256(record.output_text.encode("utf-8")).hexdigest()
         )
-    assert observation.aggregate_source_sha256 == runtime_scoring_records_sha256(
-        [asdict(record) for record in observation.records]
-    )
     assert receipt.backend.name == "llama.cpp"
     assert receipt.backend.version == _BACKEND_VERSION
     assert receipt.backend.binary_sha256 == spec.settings["backend_binary_sha256"]
@@ -956,10 +501,8 @@ def test_llama_cpp_scores_in_order_and_emits_bound_receipt(tmp_path: Path) -> No
     assert receipt.device == _authenticated_test_cpu()
     assert receipt.device.compute_capability is None
     assert receipt.device.driver_version is None
-    assert (
-        receipt.scoring_observation_sha256
-        == hashlib.sha256(encode_scoring_observation(observation)).hexdigest()
-    )
+    assert_receipt_binds_records(receipt, observation)
+
     session.close()
     session.close()
     with pytest.raises(RuntimeError, match="closed"):

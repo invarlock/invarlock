@@ -1,6 +1,5 @@
 """Simulation capture import through signed CLI comparison and recipient replay."""
 
-import importlib.util
 import json
 import os
 import subprocess
@@ -12,24 +11,20 @@ import pytest
 from typer.testing import CliRunner
 
 from invarlock.cli.app import app
-from tests.examples.test_hosted_service_capture import (
+from tests._support_scripts import load_script
+from tests.examples._support_hosted_service import (
     SCRIPT,
     collect_fixture,
     protocol,
     response,
 )
-from tests.examples.test_hosted_service_capture import (
+from tests.examples._support_hosted_service import (
     module as capture_module,
 )
 
 
 def module():
-    spec = importlib.util.spec_from_file_location(
-        "hosted_journey", SCRIPT.with_name("journey.py")
-    )
-    value = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(value)
-    return value
+    return load_script("hosted_journey", SCRIPT.with_name("journey.py"))
 
 
 def captures(tmp_path, monkeypatch, answer="yes"):

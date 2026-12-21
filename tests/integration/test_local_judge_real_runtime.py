@@ -34,7 +34,7 @@ from invarlock.runtime_providers.hf_transformers import (
     HFTransformersProvider,
     hf_tokenizer_contract_sha256,
 )
-from tests.judge_measurements.test_analysis import FIXTURES, _bundle, _runs
+from tests.judge_measurements.support import FIXTURES, _bundle, _runs
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("INVARLOCK_RUN_LOCAL_JUDGE_SMOKE") != "1",

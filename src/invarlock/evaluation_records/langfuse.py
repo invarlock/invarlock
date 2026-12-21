@@ -15,7 +15,11 @@ from invarlock.evaluation_record_contracts.contracts import (
     MAX_RECORDS,
     EvaluationRecordsError,
 )
-from invarlock.evaluation_records.capture_facts import merge_capture_scores
+from invarlock.evaluation_records.capture_facts import (
+    capture_tags,
+    merge_capture_scores,
+    optional_native_object,
+)
 
 _HOSTED_TEXT_FIELDS = {
     "source_trace_id",
@@ -115,14 +119,29 @@ def serialize_experiment_result(result: Any, version: str) -> dict[str, Any]:
     }
 
 
-def _object(
-    value: Any, required: set[str], optional: set[str], label: str
-) -> dict[str, Any]:
-    if (
-        not isinstance(value, dict)
-        or not required <= value.keys()
-        or value.keys() - required - optional
-    ):
+def _fields(required: set[str], optional: set[str]) -> tuple[set[str], set[str]]:
+    return required, required | optional
+
+
+_OBJECT_FIELDS = {
+    "export": _fields({"format", "sdk_version", "result"}, set()),
+    "result": _fields(
+        {"name", "run_name", "experiment_id", "item_results", "run_evaluations"},
+        {"description", "dataset_run_id", "dataset_run_url"},
+    ),
+    "item result": _fields(
+        {"item", "output", "evaluations"}, {"trace_id", "dataset_run_id"}
+    ),
+    "item": _fields({"input"}, {"expected_output", "metadata", "id"} | _HOSTED_FIELDS),
+    "evaluation": _fields(
+        {"name", "value"}, {"data_type", "comment", "metadata", "config_id"}
+    ),
+}
+
+
+def _object(value: Any, label: str) -> dict[str, Any]:
+    required, allowed = _OBJECT_FIELDS[label]
+    if not isinstance(value, dict) or not required <= value.keys() <= allowed:
         raise EvaluationRecordsError(
             f"Langfuse {label} has missing or unsupported fields"
         )
@@ -140,18 +159,13 @@ def _optional_text(value: Any, label: str) -> None:
         _text(value, label)
 
 
-def _evaluations(value: Any) -> dict[str, float]:
+def _evaluations(value: Any, *, collect_scores: bool = True) -> dict[str, float]:
     if not isinstance(value, list) or len(value) > MAX_RECORDS:
         raise EvaluationRecordsError("Langfuse evaluations require a bounded array")
     scores: dict[str, float] = {}
     names: set[str] = set()
     for entry in value:
-        evaluation = _object(
-            entry,
-            {"name", "value"},
-            {"data_type", "comment", "metadata", "config_id"},
-            "evaluation",
-        )
+        evaluation = _object(entry, "evaluation")
         name = _text(evaluation["name"], "score name")
         if name in names:
             raise EvaluationRecordsError(
@@ -175,28 +189,101 @@ def _evaluations(value: Any) -> dict[str, float]:
         if kind == "CATEGORICAL" and isinstance(score, str):
             # Preserve categories in context, never invent a numeric mapping.
             continue
-        if kind == "BOOLEAN" and (
+        boolean = kind == "BOOLEAN" and (
             type(score) is bool or type(score) in (int, float) and score in (0, 1)
-        ):
-            scores[name] = float(score)
-        elif (
+        )
+        numeric = (
             kind in (None, "NUMERIC")
             and type(score) in (int, float)
             and math.isfinite(score)
-        ):
-            scores[name] = float(score)
-        else:
+        )
+        if not (boolean or numeric):
             raise EvaluationRecordsError(
                 "Langfuse evaluation value contradicts its declared data_type"
             )
+        if collect_scores:
+            scores[name] = float(score)
     return scores
+
+
+def _validate_hosted_item(item: dict[str, Any]) -> str:
+    """Return the required native ID after checking the hosted dataset fields."""
+    item_id = _text(item.get("id"), "hosted native ID")
+    if "status" in item and item["status"] not in ("ACTIVE", "ARCHIVED"):
+        raise EvaluationRecordsError("Langfuse dataset item status is unsupported")
+    for field in _HOSTED_TEXT_FIELDS:
+        _optional_text(item.get(field), field)
+    if "media_references" in item:
+        # Media descriptions remain opaque provenance. Import never resolves them.
+        media = item["media_references"]
+        if (
+            not isinstance(media, list)
+            or len(media) > MAX_RECORDS
+            or any(not isinstance(entry, dict) for entry in media)
+        ):
+            raise EvaluationRecordsError(
+                "Langfuse media references require a bounded object array"
+            )
+    return item_id
+
+
+def _item_record(
+    row: Any, result: dict[str, Any], dataset_run_id: str | None
+) -> dict[str, Any]:
+    """Bind one local or hosted item to the validated experiment."""
+    native = _object(row, "item result")
+    item = _object(native["item"], "item")
+    hosted = not _HOSTED_FIELDS.isdisjoint(item)
+    item_id = _validate_hosted_item(item) if hosted else item.get("id")
+    metadata = optional_native_object(item.get("metadata"), "Langfuse item metadata")
+    local_id = metadata.get("invarlock_id")
+    if item_id is None:
+        label = "stable item ID" if local_id is None else "invarlock_id"
+        record_id = _text(local_id, label)
+    else:
+        _optional_text(local_id, "invarlock_id")
+        if not hosted:
+            _text(item_id, "item ID")
+        if local_id is not None and local_id != item_id:
+            raise EvaluationRecordsError("Langfuse item ID conflicts with invarlock_id")
+        record_id = item_id
+    _optional_text(native.get("trace_id"), "trace ID")
+    if native.get("dataset_run_id") != dataset_run_id:
+        raise EvaluationRecordsError(
+            "Langfuse item dataset run ID differs from experiment"
+        )
+    if dataset_run_id is not None and item_id is None:
+        raise EvaluationRecordsError("Langfuse dataset item requires its native ID")
+    error = metadata.get("invarlock_error")
+    _optional_text(error, "invarlock_error")
+    record = {
+        "id": record_id,
+        "input": item["input"],
+        "expected": item.get("expected_output"),
+        "output": native["output"],
+        "error": error,
+        "scores": merge_capture_scores(_evaluations(native["evaluations"]), metadata),
+        "metadata": capture_tags(metadata),
+        "context": {
+            "langfuse": {
+                "name": result["name"],
+                "run_name": result["run_name"],
+                "experiment_id": result["experiment_id"],
+                "dataset_run_id": dataset_run_id,
+                "item_result": native,
+            }
+        },
+    }
+    if "invarlock_likelihood" in metadata:
+        record["likelihood"] = metadata["invarlock_likelihood"]
+    return record
 
 
 def parse_langfuse_export(
     value: Any, *, source: Mapping[str, str] | None, run_id: str | None
 ) -> list[dict[str, Any]]:
     """Map the explicit experiment-result envelope through shared case capture."""
-    envelope = _object(value, {"format", "sdk_version", "result"}, set(), "export")
+    envelope = _object(value, "export")
     if envelope["format"] != "invarlock/langfuse-export-v1":
         raise EvaluationRecordsError(
             "langfuse-json requires invarlock/langfuse-export-v1"
@@ -206,12 +293,7 @@ def parse_langfuse_export(
         raise EvaluationRecordsError(
             "Langfuse source name/version must match the export SDK version"
         )
-    result = _object(
-        envelope["result"],
-        {"name", "run_name", "experiment_id", "item_results", "run_evaluations"},
-        {"description", "dataset_run_id", "dataset_run_url"},
-        "result",
-    )
+    result = _object(envelope["result"], "result")
     for key in ("name", "run_name", "experiment_id"):
         _text(result[key], key)
     if run_id != result["run_name"]:
@@ -225,97 +307,10 @@ def parse_langfuse_export(
     dataset_run_id = result.get("dataset_run_id")
     if dataset_run_id is not None and dataset_run_id != result["experiment_id"]:
         raise EvaluationRecordsError("Langfuse dataset run and experiment IDs differ")
-    _evaluations(result["run_evaluations"])
+    _evaluations(result["run_evaluations"], collect_scores=False)
     rows = result["item_results"]
     if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_RECORDS:
         raise EvaluationRecordsError(
             "Langfuse item_results require a nonempty bounded array"
         )
-    records = []
-    for row in rows:
-        native = _object(
-            row,
-            {"item", "output", "evaluations"},
-            {"trace_id", "dataset_run_id"},
-            "item result",
-        )
-        item = _object(
-            native["item"],
-            {"input"},
-            {"expected_output", "metadata", "id"} | _HOSTED_FIELDS,
-            "item",
-        )
-        if item.keys() & _HOSTED_FIELDS:
-            _text(item.get("id"), "hosted native ID")
-            if "status" in item and item["status"] not in ("ACTIVE", "ARCHIVED"):
-                raise EvaluationRecordsError(
-                    "Langfuse dataset item status is unsupported"
-                )
-            for field in _HOSTED_TEXT_FIELDS:
-                _optional_text(item.get(field), field)
-            if "media_references" in item:
-                media = item["media_references"]
-                if (
-                    not isinstance(media, list)
-                    or len(media) > MAX_RECORDS
-                    or any(not isinstance(entry, dict) for entry in media)
-                ):
-                    raise EvaluationRecordsError(
-                        "Langfuse media references require a bounded object array"
-                    )
-                # Media descriptions remain opaque provenance. Import never resolves them.
-        metadata = item.get("metadata")
-        if metadata is None:
-            metadata = {}
-        if not isinstance(metadata, dict):
-            raise EvaluationRecordsError(
-                "Langfuse item metadata must be an object or null"
-            )
-        local_id = metadata.get("invarlock_id")
-        item_id = item.get("id")
-        if local_id is not None:
-            _text(local_id, "invarlock_id")
-        if item_id is not None:
-            _text(item_id, "item ID")
-        if local_id is not None and item_id is not None and local_id != item_id:
-            raise EvaluationRecordsError("Langfuse item ID conflicts with invarlock_id")
-        record_id = _text(
-            item_id if item_id is not None else local_id, "stable item ID"
-        )
-        _optional_text(native.get("trace_id"), "trace ID")
-        if native.get("dataset_run_id") != dataset_run_id:
-            raise EvaluationRecordsError(
-                "Langfuse item dataset run ID differs from experiment"
-            )
-        if dataset_run_id is not None and item_id is None:
-            raise EvaluationRecordsError("Langfuse dataset item requires its native ID")
-        error = metadata.get("invarlock_error")
-        _optional_text(error, "invarlock_error")
-        record = {
-            "id": record_id,
-            "input": item["input"],
-            "expected": item.get("expected_output"),
-            "output": native["output"],
-            "error": error,
-            "scores": merge_capture_scores(
-                _evaluations(native["evaluations"]), metadata
-            ),
-            "metadata": {
-                key: val
-                for key, val in metadata.items()
-                if isinstance(val, str) and not key.startswith("invarlock_")
-            },
-            "context": {
-                "langfuse": {
-                    "name": result["name"],
-                    "run_name": result["run_name"],
-                    "experiment_id": result["experiment_id"],
-                    "dataset_run_id": dataset_run_id,
-                    "item_result": native,
-                }
-            },
-        }
-        if "invarlock_likelihood" in metadata:
-            record["likelihood"] = metadata["invarlock_likelihood"]
-        records.append(record)
-    return records
+    return [_item_record(row, result, dataset_run_id) for row in rows]

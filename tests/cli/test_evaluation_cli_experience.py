@@ -54,10 +54,10 @@ def _forbid_report_work(monkeypatch):
     )
     for module, name in (
         (captured_evaluation, "evaluate_captured_request"),
-        (captured_evaluation, "compare_runs"),
+        (captured_evaluation, "_score_plan"),
         (captured_verification, "verify_captured_evidence"),
         (captured_verification, "verify_captured_receipt"),
-        (captured_verification, "compare_runs"),
+        (captured_verification, "_score_plan"),
         (comparison, "compare_runs"),
         (comparison, "score"),
         (comparison, "_interval"),
@@ -213,7 +213,8 @@ def test_terminal_adverse_decisions_preserve_recorded_verdict(
     assert json.loads(machine.stdout)["policy_verdict"] == expected
     assert f"Recorded policy result: {expected}" in terminal.stdout
     assert f"{39 if missing else 40} usable pairs" in terminal.stdout
-    assert f"{1 if missing else 0} missing results" in terminal.stdout
+    assert ("1 missing result" if missing else "0 missing results") in terminal.stdout
+    assert "1 missing results" not in terminal.stdout
     assert (
         "missing results"
         if missing
@@ -260,7 +261,11 @@ def test_evaluate_bad_request_is_a_machine_readable_failure(
     if missing:
         assert errors == [f"evaluation request is unavailable: {path}"]
         # Remove display line breaks only; every literal path character must remain.
-        assert rendered.replace("\n", "") == f"FAIL {errors[0]}"
+        assert (
+            rendered.split("Check the request path", 1)[0].replace("\n", "")
+            == f"FAIL {errors[0]}"
+        )
+        assert "invarlock evaluate --init demo" in rendered
         assert not path.exists()
     assert _inventory(tmp_path) == original
 
@@ -385,7 +390,10 @@ def test_report_regenerates_without_scoring_or_inferred_verification(
         )
         assert "Independent recipient verification" in text
         assert "Not performed by report." in text
-        assert "Scoring and replay were not performed by report." in text
+        assert (
+            "This report checked built-in agreement against the recorded means for exploration. The policy was not replayed."
+            in text
+        )
     published = _inventory(tmp_path)
     again = runner.invoke(
         app, ["report", str(source), "--html", str(tmp_path / "view.html")]
@@ -509,7 +517,7 @@ def test_explain_keeps_json_metadata_and_entire_evidence_unchanged(
                     in text
                 )
                 assert (
-                    "Replay and scoring: Scoring and replay were not performed by report."
+                    "Replay and scoring: This report checked built-in agreement against the recorded means for exploration. The policy was not replayed."
                     in text
                 )
                 assert manifest["comparison_id"] in text
@@ -572,12 +580,14 @@ def test_report_signed_manifest_presents_recorded_adverse_result_without_replay(
     assert "Signed manifest verified." in text
     assert "Independent recipient verification: Not performed by report." in text
     assert (
-        "Replay and scoring: Scoring and replay were not performed by report." in text
-    )
+        "Replay and scoring: Scoring and replay were not performed by report."
+        if missing
+        else "Replay and scoring: This report checked built-in agreement against the recorded means for exploration. The policy was not replayed."
+    ) in text
     # The opening explains the cause; original reason codes remain in the
     # optional exact-data section rather than being repeated as prose.
     assert (
-        "missing a baseline or subject result"
+        "missing a baseline or candidate result"
         if missing
         else "observed change was outside the range allowed by the policy"
     ) in text
@@ -589,7 +599,8 @@ def test_report_signed_manifest_presents_recorded_adverse_result_without_replay(
             else '"lower interval bound exceeds allowed regression"'
         ) in text
     assert f"{39 if missing else 40} usable pairs" in text
-    assert f"{1 if missing else 0} missing results" in text
+    assert ("1 missing result" if missing else "0 missing results") in text
+    assert "1 missing results" not in text
     assert "Independent verification: passed" not in text
     assert _inventory(source) == original
     forbidden.assert_not_called()
@@ -728,10 +739,12 @@ def test_generated_starter_directory_runs_neutral_commands(tmp_path, monkeypatch
         for line in readme.splitlines()
         if line.startswith("invarlock ")
     ]
-    assert len(commands) == 2, (
-        "generated README must include runnable evaluate and report commands"
-    )
-    assert [command[0] for command in commands] == ["evaluate", "report"]
+    assert [command[0] for command in commands] == ["evaluate", "report"] * 2
+    assert commands[:2] == [
+        ["evaluate", "request.yaml", "--unsigned"],
+        ["report", "artifacts/evidence", "--html", "artifacts/report.html"],
+    ]
+    commands = commands[2:]
     monkeypatch.chdir(project)
     evaluate_result = runner.invoke(app, commands[0])
     assert evaluate_result.exit_code == 0, evaluate_result.output
@@ -745,7 +758,8 @@ def test_generated_starter_directory_runs_neutral_commands(tmp_path, monkeypatch
     assert "Unsigned local evidence" in text
     assert "Independent recipient verification: Not performed by report." in text
     assert (
-        "Replay and scoring: Scoring and replay were not performed by report." in text
+        "Replay and scoring: This report checked built-in agreement against the recorded means for exploration. The policy was not replayed."
+        in text
     )
     assert (project / "artifacts/report.html").is_file()
     assert (project / "artifacts/summary.md").is_file()

@@ -8,8 +8,6 @@ import pytest
 from invarlock.paired_exact_match import (
     MAX_PAIRED_EXACT_MATCH_OUTCOMES,
     PAIRED_CONFIDENCE_INTERVAL_METHOD,
-    PAIRED_CONFIDENCE_INTERVAL_METHOD_V1,
-    PAIRED_CONFIDENCE_INTERVAL_METHOD_V2,
     PairedExactMatchError,
     paired_exact_match_statistics,
 )
@@ -53,6 +51,25 @@ def test_exact_two_sided_mcnemar_probability_uses_only_discordant_pairs() -> Non
     assert asymmetric.mcnemar_exact_two_sided_p_value == pytest.approx(14 / 64)
 
 
+def test_exact_two_sided_probability_matches_enumerated_binomial_tails() -> None:
+    for discordant in range(13):
+        for losses in range(discordant + 1):
+            wins = discordant - losses
+            # Count assignments as or more imbalanced than the observed split.
+            extremes = sum(
+                math.comb(discordant, k)
+                for k in range(discordant + 1)
+                if abs(2 * k - discordant) >= abs(wins - losses)
+            )
+            statistics = paired_exact_match_statistics(
+                [True] * losses + [False] * wins + [True],
+                [False] * losses + [True] * wins + [True],
+            )
+            assert statistics.mcnemar_exact_two_sided_p_value == extremes / (
+                2**discordant
+            )
+
+
 def test_balanced_discordant_pairs_have_no_effect_and_unit_p_value() -> None:
     statistics = paired_exact_match_statistics(
         [True, False, True, False],
@@ -87,7 +104,7 @@ def test_all_concordant_pairs_have_no_mcnemar_signal() -> None:
     assert statistics.mcnemar_exact_two_sided_p_value == 1.0
     assert statistics.effect_size_pp == 0.0
     interval = statistics.effect_size_confidence_interval
-    assert interval.method == PAIRED_CONFIDENCE_INTERVAL_METHOD_V2
+    assert interval.method == "newcombe_hybrid_score_paired_v2"
     assert interval.lower_pp < 0.0 < interval.upper_pp
 
 
@@ -121,32 +138,9 @@ def test_method_v2_matches_newcombe_method_10_reference_vectors(
     )
 
     interval = statistics.effect_size_confidence_interval
-    assert interval.method == PAIRED_CONFIDENCE_INTERVAL_METHOD_V2
+    assert interval.method == "newcombe_hybrid_score_paired_v2"
     assert interval.lower_pp == pytest.approx(-expected_half_width_pp, abs=0.01)
     assert interval.upper_pp == pytest.approx(expected_half_width_pp, abs=0.01)
-
-
-def test_legacy_v1_interval_remains_replayable_but_is_not_the_default() -> None:
-    statistics = paired_exact_match_statistics(
-        [True, False],
-        [True, False],
-        confidence_interval_method=PAIRED_CONFIDENCE_INTERVAL_METHOD_V1,
-    )
-
-    interval = statistics.effect_size_confidence_interval
-    assert PAIRED_CONFIDENCE_INTERVAL_METHOD == PAIRED_CONFIDENCE_INTERVAL_METHOD_V2
-    assert interval.method == PAIRED_CONFIDENCE_INTERVAL_METHOD_V1
-    assert interval.lower_pp == 0.0
-    assert interval.upper_pp == 0.0
-
-
-def test_unknown_confidence_interval_method_fails_closed() -> None:
-    with pytest.raises(PairedExactMatchError, match="confidence interval method"):
-        paired_exact_match_statistics(
-            [True],
-            [True],
-            confidence_interval_method="untrusted-method",
-        )
 
 
 def test_small_sample_intervals_are_bounded_and_contain_the_paired_effect() -> None:

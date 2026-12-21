@@ -10,7 +10,7 @@ from invarlock.evaluator_qualification import (
     EvaluatorQualificationError,
     qualify_evaluator_export,
 )
-from tests.core.test_evaluator_qualification import _write_json, qualification_fixture
+from tests.core._support_qualification import _write_json, qualification_fixture
 
 
 def setup(paths, kind, configuration, reference, output, value):

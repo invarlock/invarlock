@@ -6,7 +6,8 @@ execution is implied. Retained EM/NLL values are real; judge trials are syntheti
 
 from __future__ import annotations
 
-import importlib.util
+import hashlib
+import json
 import os
 import stat
 import subprocess
@@ -15,12 +16,11 @@ from pathlib import Path
 
 import pytest
 
+from tests._support_scripts import load_script
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "examples/integrations/evaluator-parity/run.py"
-SPEC = importlib.util.spec_from_file_location("evaluator_parity", SCRIPT)
-assert SPEC and SPEC.loader
-PARITY = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(PARITY)
+PARITY = load_script("evaluator_parity", SCRIPT)
 EVALUATORS = tuple(PARITY.profiles())
 
 
@@ -73,7 +73,6 @@ def test_native_export_roundtrip_preserves_each_retained_case(
             )
             == expected
         )
-        import hashlib
 
         assert (
             expected["source_digest"]
@@ -128,49 +127,64 @@ def test_independent_schedule_rejects_missing_duplicate_and_existing_export(
     assert destination.read_bytes() == b"preserve original"
 
 
-@pytest.mark.parametrize("input_format", PARITY.INPUT_FORMATS)
-@pytest.mark.parametrize("evaluator", EVALUATORS)
-@pytest.mark.parametrize("scorer", PARITY.SCORERS)
-def test_installed_sdk_free_recipient_signed_journey(
-    tmp_path, evaluator, scorer, input_format
-):
+@pytest.fixture
+def recipient_python():
     python = os.environ.get("INVARLOCK_EVALUATOR_PARITY_PYTHON")
     if not python:
         pytest.skip(
             "set INVARLOCK_EVALUATOR_PARITY_PYTHON to the isolated candidate wheel interpreter"
         )
-    import json
-    import subprocess
+    return python
 
-    output = tmp_path / "journey"
-    completed = subprocess.run(
-        [
-            python,
-            "-I",
-            str(SCRIPT),
-            "--evaluator",
-            evaluator,
-            "--scorer",
-            scorer,
-            "--input-format",
-            input_format,
-            "--recipient-python",
-            python,
-            "--output",
-            str(output),
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=600,
-        cwd=tmp_path,
-    )
-    result = json.loads(completed.stdout)
-    assert len(result["recipient"]["sdk_modules_absent"]) == 18
+
+def _journey_args(python, output, evaluator, scorer, input_format, captures=None):
+    return [
+        str(SCRIPT),
+        "--evaluator",
+        evaluator,
+        "--scorer",
+        scorer,
+        "--input-format",
+        input_format,
+        *(["--native-captures", str(captures)] if captures is not None else []),
+        "--recipient-python",
+        python,
+        "--output",
+        str(output),
+    ]
+
+
+def _check_outcome(result, scorer, input_format):
     assert result["input_format"] == input_format
     assert result["tamper_rejected"]
     assert result["decision"] == (
         "regression" if scorer == "normalized_nll" else "pass"
+    )
+
+
+def _installed_journey(python, output, evaluator, scorer, input_format, captures=None):
+    args = _journey_args(python, output, evaluator, scorer, input_format, captures)
+    completed = subprocess.run(
+        [python, "-I", *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=600,
+        cwd=output.parent,
+    )
+    result = json.loads(completed.stdout)
+    assert len(result["recipient"]["sdk_modules_absent"]) == 18
+    _check_outcome(result, scorer, input_format)
+
+
+@pytest.mark.parametrize("input_format", PARITY.INPUT_FORMATS)
+@pytest.mark.parametrize("evaluator", EVALUATORS)
+@pytest.mark.parametrize("scorer", PARITY.SCORERS)
+def test_installed_sdk_free_recipient_signed_journey(
+    tmp_path, recipient_python, evaluator, scorer, input_format
+):
+    _installed_journey(
+        recipient_python, tmp_path / "journey", evaluator, scorer, input_format
     )
 
 
@@ -181,29 +195,19 @@ def test_source_transaction_keeps_policy_result_and_rejects_tampering(
     tmp_path, scorer, input_format, supplied_capture, monkeypatch, capsys
 ):
     """Source regression check; installed-recipient proof is a separate test."""
-    import subprocess
-    import sys
 
     # This check exercises the launcher and real CLI transaction with source
     # imports. Installed tests separately enforce the recipient identity guard.
     real_run = subprocess.run
+    source_commands = []
 
     def source_process(command, **kwargs):
-        if command[1:4] == ["-I", "-m", "invarlock"]:
-            # Select this checkout even when the test interpreter has an older
-            # wheel installed. Production recipient calls stay isolated.
-            bootstrap = (
-                "import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); "
-                "sys.argv[0]='invarlock'; runpy.run_module('invarlock',run_name='__main__')"
-            )
-            command = [
-                command[0],
-                "-I",
-                "-c",
-                bootstrap,
-                str(ROOT / "src"),
-                *command[4:],
-            ]
+        if command[1:3] == ["-I", "-c"]:
+            # Keep the launcher's offline bootstrap and prepend this checkout
+            # before it resolves the CLI, even with a different wheel installed.
+            source_commands.append(command[4:])
+            bootstrap = "import sys; sys.path.insert(0, sys.argv.pop(1))\n" + command[3]
+            command = [*command[:3], bootstrap, str(ROOT / "src"), *command[4:]]
         return real_run(command, **kwargs)
 
     monkeypatch.setattr(PARITY.subprocess, "run", source_process)
@@ -211,34 +215,16 @@ def test_source_transaction_keeps_policy_result_and_rejects_tampering(
         PARITY, "installed_identity", lambda _: {"scope": "source test"}
     )
     output = tmp_path / "journey"
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            str(SCRIPT),
-            "--evaluator",
-            "pydantic-evals",
-            "--scorer",
-            scorer,
-            "--input-format",
-            input_format,
-            "--recipient-python",
-            sys.executable,
-            "--output",
-            str(output),
-        ],
-    )
+    args = _journey_args(sys.executable, output, "pydantic-evals", scorer, input_format)
+    monkeypatch.setattr(sys, "argv", args)
     if supplied_capture:
         captures = _native_captures(tmp_path / "captures", "pydantic-evals", scorer)
         sys.argv.extend(["--native-captures", str(captures)])
     PARITY.main()
     result = PARITY.read(output / "result.json")
+    assert source_commands == [entry["command"] for entry in result["commands"]]
     assert '"scope": "source test"' in capsys.readouterr().out
-    assert result["input_format"] == input_format
-    assert result["tamper_rejected"]
-    assert result["decision"] == (
-        "regression" if scorer == "normalized_nll" else "pass"
-    )
+    _check_outcome(result, scorer, input_format)
     assert PARITY.read(output / "verification.json")
     assert PARITY.read(output / "tamper-refusal.json")
     assert PARITY.read(output / "preflight.json")["ok"]
@@ -246,9 +232,6 @@ def test_source_transaction_keeps_policy_result_and_rejects_tampering(
 
 
 def test_recipient_guard_refuses_unprovisioned_interpreter(tmp_path):
-    import subprocess
-    import sys
-
     recipient = tmp_path / "recipient"
     subprocess.run(
         [sys.executable, "-m", "venv", "--without-pip", str(recipient)],
@@ -267,9 +250,6 @@ def test_native_shape_refuses_unknown_profile():
 
 def _native_captures(directory, evaluator="pydantic-evals", scorer="judge"):
     """Native-shape test fixtures only; this helper does not execute an SDK."""
-    import hashlib
-    import json
-
     directory.mkdir()
     version = PARITY.profiles()[evaluator]
     manifest = {
@@ -404,8 +384,6 @@ def test_supplied_capture_refuses_unsafe_or_changed_files(tmp_path, failure):
 def test_supplied_capture_rejects_rehashed_semantic_changes_before_signing(
     tmp_path, input_format, failure
 ):
-    import hashlib
-
     captures = _native_captures(tmp_path / "captures")
     payload = PARITY.read(captures / "subject.json")
     if failure == "missing-id":
@@ -434,50 +412,21 @@ def test_supplied_capture_rejects_rehashed_semantic_changes_before_signing(
 
 @pytest.mark.parametrize("input_format", PARITY.INPUT_FORMATS)
 @pytest.mark.parametrize("scorer", PARITY.SCORERS)
-def test_installed_supplied_native_captures(tmp_path, input_format, scorer):
-    import json
-    import subprocess
-
-    python = os.environ.get("INVARLOCK_EVALUATOR_PARITY_PYTHON")
-    if not python:
-        pytest.skip(
-            "set INVARLOCK_EVALUATOR_PARITY_PYTHON to the isolated candidate wheel interpreter"
-        )
+def test_installed_supplied_native_captures(
+    tmp_path, recipient_python, input_format, scorer
+):
     captures = _native_captures(tmp_path / "captures", "langfuse", scorer)
     output = tmp_path / "journey"
-    result = subprocess.run(
-        [
-            python,
-            "-I",
-            str(SCRIPT),
-            "--evaluator",
-            "langfuse",
-            "--scorer",
-            scorer,
-            "--input-format",
-            input_format,
-            "--native-captures",
-            str(captures),
-            "--recipient-python",
-            python,
-            "--output",
-            str(output),
-        ],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=600,
-    )
-    summary = json.loads(result.stdout)
-    assert len(summary["recipient"]["sdk_modules_absent"]) == 18
-    assert summary["tamper_rejected"]
-    assert summary["decision"] == (
-        "regression" if scorer == "normalized_nll" else "pass"
+    _installed_journey(
+        recipient_python, output, "langfuse", scorer, input_format, captures
     )
     assert (output / "capture-origin.json").read_bytes() == (
         captures / "origin.json"
     ).read_bytes()
+    for side in ("baseline", "subject"):
+        assert (output / f"capture-{side}.json").read_bytes() == (
+            captures / f"{side}.json"
+        ).read_bytes()
 
 
 @pytest.mark.parametrize("input_format", PARITY.INPUT_FORMATS)
@@ -485,8 +434,6 @@ def test_installed_supplied_native_captures(tmp_path, input_format, scorer):
 def test_supplied_capture_uses_explicit_logger_projection(
     tmp_path, input_format, valid_projection
 ):
-    import hashlib
-
     evaluator = "lm-evaluation-harness"
     captures = _native_captures(tmp_path / "captures", evaluator, "judge")
     manifest = PARITY.read(captures / "origin.json")

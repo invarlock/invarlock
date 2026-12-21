@@ -316,9 +316,11 @@ def run_demo(example_root: Path, workspace: Path) -> None:
         accepted_input_anchors,
         expect_success=False,
     )
+    # Only the report changed. Authenticate the rejection against the original
+    # manifest and its intact report. The altered copy fails that binding.
     _verify_receipt(
         tampered_receipt,
-        tampered_evidence,
+        accepted_evidence,
         policy,
         evidence_signer_fingerprint,
         verifier_fingerprint,
@@ -330,7 +332,9 @@ def run_demo(example_root: Path, workspace: Path) -> None:
     print(f"PASS accepted evidence and receipt: {accepted_receipt}")
     print(f"PASS evidence report: {accepted_report}")
     print(f"PASS authentic policy rejection: {rejected_receipt}")
-    print(f"PASS byte-tamper rejection: {tampered_receipt}")
+    print(
+        f"PASS byte-tamper rejection bound to the original manifest: {tampered_receipt}"
+    )
     print(f"Inspect the isolated workspaces under {workspace}")
 
 

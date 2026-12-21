@@ -4,7 +4,6 @@ These are contract tests using authored native records, not live qualification.
 """
 
 import hashlib
-import importlib.util
 import json
 from pathlib import Path
 
@@ -16,16 +15,14 @@ from invarlock.engine import (
     export_evaluator_result,
     load_run,
 )
-from tests.evaluation_records.test_hosted_service_identity import identity
+from tests._support_captured import hosted_identity
+from tests._support_scripts import load_script
 
 SHAPES_PATH = (
     Path(__file__).resolve().parents[2]
     / "examples/integrations/evaluator-parity/native_shapes.py"
 )
-SPEC = importlib.util.spec_from_file_location("capability_shapes", SHAPES_PATH)
-assert SPEC and SPEC.loader
-SHAPES = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(SHAPES)
+SHAPES = load_script("capability_shapes", SHAPES_PATH)
 
 
 @pytest.mark.parametrize("evaluator", EVALUATORS)
@@ -57,7 +54,7 @@ def test_every_adapter_preserves_capabilities_and_identity_across_routes(
         "input_projection": projection,
     }
     if hosted:
-        options["service_identity"] = identity()
+        options["service_identity"] = hosted_identity()
     envelope = tmp_path / "envelope.json"
     exported = export_evaluator_result(
         evaluator,
@@ -108,9 +105,9 @@ def test_every_adapter_retains_hosted_likelihood_and_rejects_identity_rebinding(
 ):
     from invarlock.engine import EvaluationRecordsError, compare_runs, run_digest
     from invarlock.evaluation_record_contracts.contracts import digest
-    from tests.evaluation_comparison.test_likelihood import policy, row
+    from tests._support_likelihood import policy, row
 
-    descriptor = identity()
+    descriptor = hosted_identity()
     records = [row("one"), row("two", -6.0)]
     for record in records:
         record["metadata"] = {"slice": "unicode"}

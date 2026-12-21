@@ -11,17 +11,7 @@ from typer.testing import CliRunner
 
 from invarlock import captured_contracts, captured_reporting, engine
 from invarlock.cli.app import app
-from tests.core.test_captured_sdk_omissions import _inputs
-from tests.evidence_packs.test_evidence_reporting import _evidence
-
-
-def _pack(tmp_path, captured):
-    if not captured:
-        return _evidence(tmp_path)[0]
-    _inputs(tmp_path)
-    return engine.evaluate_request_file(
-        tmp_path / "request.json", signing_key_path=None, unsigned=True
-    ).evidence_path
+from tests.evidence_packs._support_reports import _pack
 
 
 @pytest.mark.parametrize("captured", [False, True])

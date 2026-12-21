@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
@@ -11,40 +10,7 @@ from typer.testing import CliRunner
 from invarlock.cli.app import app
 from invarlock.client_review import ClientReviewError, build_client_review
 from invarlock.client_review_presentation import verification_guide
-
-ROOT = Path(__file__).resolve().parents[2]
-REFERENCE = ROOT / "examples/captured-results/references/mistral-7b-likelihood"
-
-
-def context(tmp_path, **changes):
-    value = {
-        "format": "invarlock/client-review-context-v1",
-        "title": "Editorial checkpoint replacement",
-        "review_date": "2026-10-27",
-        "label": "Client-authored review",
-        "byline": "Casey, evaluation lead",
-        "context": [
-            ["Intended use", "Plain-text completion"],
-            ["Decision owner", "Sam"],
-        ],
-        "recommendation": "Retain the baseline pending review.",
-        "next_action": "Sam will review the failed requirement before release.",
-        "basis": [
-            ["Scope", "This fixed subset does not establish production quality."]
-        ],
-    }
-    value.update(changes)
-    path = tmp_path / "context.json"
-    path.write_text(json.dumps(value))
-    return path
-
-
-def inventory(root):
-    return {
-        str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
-        for p in root.rglob("*")
-        if p.is_file()
-    }
+from tests.reporting.handoff import REFERENCE, ROOT, context, inventory
 
 
 def test_package_retains_evidence_receipt_context_and_separate_pending_decision(
@@ -140,11 +106,11 @@ def test_other_families_use_existing_report_validators(tmp_path, family):
     if family == "native":
         source = ROOT / "examples/acceptance-handoff/golden/evidence"
     elif family == "judge":
-        from tests.judge_measurements.test_evidence_acceptance import _publish
+        from tests.judge_measurements.support import _publish
 
         source = _publish(tmp_path)[0].path
     else:
-        from tests.evidence_sets.test_verification import fixture
+        from tests.evidence_sets.support import fixture
 
         source = fixture(tmp_path)[0]
     before = inventory(source)
@@ -191,6 +157,24 @@ def test_other_families_use_existing_report_validators(tmp_path, family):
         {"review_date": "yesterday"},
         {"context": [["bad"]]},
         {"byline": "x" * 5000},
+        {"format": "unknown"},
+        {"context": []},
+        {"context": [["label", "bad\x01text"]]},
+        {"basis": "not rows"},
+        {"context": [["label"]]},
+    ],
+    ids=[
+        "unknown-field",
+        "empty-title",
+        "decision",
+        "date",
+        "short-row",
+        "long-byline",
+        "format",
+        "empty-context",
+        "control-character",
+        "basis-type",
+        "missing-value",
     ],
 )
 def test_invalid_context_fails_without_output(tmp_path, change):
@@ -201,6 +185,47 @@ def test_invalid_context_fails_without_output(tmp_path, change):
             output=tmp_path / "handoff",
         )
     assert not (tmp_path / "handoff").exists()
+
+
+@pytest.mark.parametrize(
+    "missing",
+    ["intended_use", "excluded_uses", "decision_conditions", "decision_state"],
+)
+def test_review_requires_explicit_scope_and_decision_even_with_prose(tmp_path, missing):
+    path = context(tmp_path, decision="Approved by owner.")
+    value = json.loads(path.read_bytes())
+    del value[missing]
+    path.write_text(json.dumps(value))
+    output = tmp_path / "handoff"
+    with pytest.raises(ClientReviewError, match="missing or unsupported fields"):
+        build_client_review(REFERENCE / "evidence", context_path=path, output=output)
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("include_scope", [False, True])
+def test_v1_cannot_supply_an_owner_decision(tmp_path, include_scope):
+    path = context(
+        tmp_path,
+        format="invarlock/client-review-context-v1",
+        decision="Approved by owner.",
+        context=[["Intended use", "Internal evaluation only"]],
+    )
+    if not include_scope:
+        value = json.loads(path.read_bytes())
+        for key in (
+            "intended_use",
+            "excluded_uses",
+            "decision_conditions",
+            "decision_state",
+        ):
+            del value[key]
+        path.write_text(json.dumps(value))
+    output = tmp_path / "handoff"
+    with pytest.raises(
+        ClientReviewError, match="unsupported review context format.*context-v2"
+    ):
+        build_client_review(REFERENCE / "evidence", context_path=path, output=output)
+    assert not output.exists()
 
 
 def test_wrong_receipt_is_not_presented_as_related(tmp_path):
@@ -437,7 +462,7 @@ def test_authored_summary_cannot_hide_judge_role_or_combined_requirements(
     tmp_path, family
 ):
     if family == "combined":
-        from tests.evidence_sets.test_verification import fixture
+        from tests.evidence_sets.support import fixture
 
         source = fixture(tmp_path)[0]
         expected = (
@@ -446,7 +471,7 @@ def test_authored_summary_cannot_hide_judge_role_or_combined_requirements(
             "Both comparisons must meet",
         )
     else:
-        from tests.judge_measurements.test_evidence_acceptance import _publish
+        from tests.judge_measurements.support import _publish
 
         source = _publish(tmp_path, role=family)[0].path
         expected = (
@@ -492,26 +517,6 @@ def test_cli_rejects_mixed_output_modes_before_writing(tmp_path):
     assert result.exit_code == 2
     assert "cannot be combined" in result.stdout
     assert not (tmp_path / "out").exists() and not (tmp_path / "old.html").exists()
-
-
-@pytest.mark.parametrize(
-    "changes",
-    [
-        {"format": "unknown"},
-        {"context": []},
-        {"context": [["label", "bad\x01text"]]},
-        {"basis": "not rows"},
-        {"context": [["label"]]},
-    ],
-)
-def test_invalid_context_never_publishes(tmp_path, changes):
-    with pytest.raises(ClientReviewError):
-        build_client_review(
-            REFERENCE / "evidence",
-            context_path=context(tmp_path, **changes),
-            output=tmp_path / "handoff",
-        )
-    assert not (tmp_path / "handoff").exists()
 
 
 @pytest.mark.parametrize("value", [[], {"statement": []}])

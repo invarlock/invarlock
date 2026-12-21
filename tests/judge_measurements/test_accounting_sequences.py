@@ -14,12 +14,12 @@ from invarlock.judge_measurements.runner import (
     _empty_export,
     _frozen_rows,
 )
-from tests.judge_measurements.test_inspect_judge import (
+from tests.judge_measurements._support_runner import (
     _failure,
     frozen_runs,
     ingest,
 )
-from tests.judge_measurements.test_inspect_judge import data as data
+from tests.judge_measurements._support_runner import data as data
 
 ORDERS = [
     order

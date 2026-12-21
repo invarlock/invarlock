@@ -7,7 +7,6 @@ is the opt-in integration rehearsal, whose original native logs are retained.
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 import io
 import json
 import sys
@@ -17,15 +16,14 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
+from tests._support_scripts import load_script
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "examples/captured-results/native_rehearsal.py"
 
 
 def load():
-    spec = importlib.util.spec_from_file_location("capture_test", SCRIPT)
-    value = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(value)
-    return value
+    return load_script("capture_test", SCRIPT)
 
 
 def install(monkeypatch, name, **exports):
@@ -62,6 +60,17 @@ def capture(tmp_path, monkeypatch):
         expected=expected,
         output=output,
         versions=versions,
+    )
+
+
+def run_capture(capture, evaluator, *, promptfoo="unused"):
+    return capture.module.capture(
+        evaluator,
+        capture.model,
+        capture.protocol_path,
+        capture.expected,
+        capture.output,
+        promptfoo,
     )
 
 
@@ -182,14 +191,7 @@ def test_inspect_orchestrates_all_predeclared_tasks_and_persists_native_logs(
 ):
     fake_local(monkeypatch, capture.module, eos=eos)
     seen = inspect_transport(monkeypatch, capture)
-    result = capture.module.capture(
-        "inspect",
-        capture.model,
-        capture.protocol_path,
-        capture.expected,
-        capture.output,
-        "unused",
-    )
+    result = run_capture(capture, "inspect")
     assert result == capture.module.digest(
         (capture.output / "capture.json").read_bytes()
     )
@@ -212,14 +214,7 @@ def test_inspect_rejects_unsupported_model_requests(capture, monkeypatch, invali
     fake_local(monkeypatch, capture.module)
     inspect_transport(monkeypatch, capture, invalid=invalid)
     with pytest.raises(ValueError, match="one text message"):
-        capture.module.capture(
-            "inspect",
-            capture.model,
-            capture.protocol_path,
-            capture.expected,
-            capture.output,
-            "unused",
-        )
+        run_capture(capture, "inspect")
     assert not (capture.output / "capture.json").exists()
 
 
@@ -227,14 +222,7 @@ def test_inspect_incomplete_task_is_retained_but_not_published(capture, monkeypa
     fake_local(monkeypatch, capture.module)
     inspect_transport(monkeypatch, capture, status="error")
     with pytest.raises(ValueError, match="retained incomplete log"):
-        capture.module.capture(
-            "inspect",
-            capture.model,
-            capture.protocol_path,
-            capture.expected,
-            capture.output,
-            "unused",
-        )
+        run_capture(capture, "inspect")
     assert len(list(capture.output.glob("*-incomplete.json"))) == 1
     assert not (capture.output / "capture.json").exists()
 
@@ -306,14 +294,7 @@ def test_lm_uses_generate_until_and_preserves_actual_request_and_sample_records(
     capture, monkeypatch
 ):
     events = lm_transport(monkeypatch, capture)
-    capture.module.capture(
-        "lm-eval",
-        capture.model,
-        capture.protocol_path,
-        capture.expected,
-        capture.output,
-        "unused",
-    )
+    run_capture(capture, "lm-eval")
     assert len(events) == 24
     assert all(
         args[1] == {"until": [], "max_gen_toks": 8, "do_sample": False}
@@ -328,7 +309,7 @@ def test_lm_uses_generate_until_and_preserves_actual_request_and_sample_records(
 
 def promptfoo_transport(monkeypatch, capture, *, exit_code=100):
     module = capture.module
-    events = []
+    events: list[str | int | tuple[str, int]] = []
     server_ref = []
 
     class Server:
@@ -414,14 +395,7 @@ def test_promptfoo_calls_local_http_endpoint_with_transport_generated_text(
 ):
     local = fake_local(monkeypatch, capture.module)
     events = promptfoo_transport(monkeypatch, capture)
-    capture.module.capture(
-        "promptfoo",
-        capture.model,
-        capture.protocol_path,
-        capture.expected,
-        capture.output,
-        "fixture-promptfoo",
-    )
+    run_capture(capture, "promptfoo", promptfoo="fixture-promptfoo")
     assert events.count(200) == 24 and events.count(413) == 6
     assert events[-3:] == ["shutdown", ("joined", 5), "closed"]
     assert local[0].calls and len(list(capture.output.glob("*-command.json"))) == 6
@@ -435,14 +409,7 @@ def test_promptfoo_failure_still_closes_the_local_listener(capture, monkeypatch)
     fake_local(monkeypatch, capture.module)
     events = promptfoo_transport(monkeypatch, capture, exit_code=2)
     with pytest.raises(ValueError, match="Promptfoo execution failed"):
-        capture.module.capture(
-            "promptfoo",
-            capture.model,
-            capture.protocol_path,
-            capture.expected,
-            capture.output,
-            "fixture-promptfoo",
-        )
+        run_capture(capture, "promptfoo", promptfoo="fixture-promptfoo")
     assert events[-3:] == ["shutdown", ("joined", 5), "closed"]
     assert not (capture.output / "capture.json").exists()
 
@@ -450,14 +417,7 @@ def test_promptfoo_failure_still_closes_the_local_listener(capture, monkeypatch)
 def test_capture_rejects_runtime_version_drift_before_model_loading(capture):
     capture.versions["transformers"] = "0.0.0"
     with pytest.raises(ValueError, match="unexpected transformers"):
-        capture.module.capture(
-            "inspect",
-            capture.model,
-            capture.protocol_path,
-            capture.expected,
-            capture.output,
-            "unused",
-        )
+        run_capture(capture, "inspect")
 
 
 def test_capture_detects_model_mutation_before_publication(capture, monkeypatch):
@@ -466,14 +426,7 @@ def test_capture_detects_model_mutation_before_publication(capture, monkeypatch)
 
     monkeypatch.setattr(capture.module, "inspect_capture", changed)
     with pytest.raises(ValueError, match="changed during capture"):
-        capture.module.capture(
-            "inspect",
-            capture.model,
-            capture.protocol_path,
-            capture.expected,
-            capture.output,
-            "unused",
-        )
+        run_capture(capture, "inspect")
     assert not (capture.output / "capture.json").exists()
 
 
@@ -481,7 +434,7 @@ def test_local_hf_enforces_offline_no_remote_code_and_records_generation(
     capture, monkeypatch
 ):
     module = capture.module
-    events = []
+    events: list[str | tuple[str, int]] = []
 
     class Tensor:
         shape = (1, 2)

@@ -4,8 +4,6 @@ import json
 from unittest.mock import Mock
 
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from invarlock import captured_evaluation, captured_evidence_publication
 from invarlock.captured_evaluation import (
@@ -13,48 +11,10 @@ from invarlock.captured_evaluation import (
     evaluate_captured_request,
     preflight_captured_request,
 )
-from invarlock.core.evaluation_request import load_evaluation_request
 from invarlock.evaluation_record_contracts.contracts import digest
 from invarlock.evaluation_records.templates import example_project
 from invarlock.evidence_pack_contract import canonical_json_bytes
-
-
-def _request(tmp_path, baseline, subject, policy, *, pin=False):
-    (tmp_path / "baseline.json").write_bytes(canonical_json_bytes(baseline))
-    (tmp_path / "subject.json").write_bytes(canonical_json_bytes(subject))
-    (tmp_path / "policy.json").write_bytes(canonical_json_bytes(policy))
-    baseline_pin = f"\n    expected_run_digest: {digest(baseline)}" if pin else ""
-    subject_pin = f"\n    expected_run_digest: {digest(subject)}" if pin else ""
-    request = tmp_path / "request.yaml"
-    request.write_text(
-        "format_version: invarlock/evaluation-request-v2\n"
-        "execution:\n  mode: captured\n"
-        "comparison:\n"
-        "  baseline:\n"
-        "    path: baseline.json\n"
-        "    adapter: invarlock"
-        f"{baseline_pin}\n"
-        "  subject:\n"
-        "    path: subject.json\n"
-        "    adapter: invarlock"
-        f"{subject_pin}\n"
-        "  policy: policy.json\n"
-        "output:\n  evidence: evidence\n",
-        encoding="utf-8",
-    )
-    return load_evaluation_request(request)
-
-
-def _key(tmp_path):
-    path = tmp_path / "signing-key.pem"
-    path.write_bytes(
-        Ed25519PrivateKey.generate().private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
-    return path
+from tests.core._support_captured_transactions import _key, _request
 
 
 def test_signed_and_unsigned_captured_evaluation_publish_fixed_inventory(tmp_path):
@@ -78,11 +38,27 @@ def test_signed_and_unsigned_captured_evaluation_publish_fixed_inventory(tmp_pat
     assert not (unsigned.evidence / "signature.json").exists()
 
 
+def test_evaluation_binds_the_current_unpinned_run_after_preflight(tmp_path):
+    baseline, subject, policy = example_project("classification")
+    request = _request(tmp_path, baseline, subject, policy)
+    preview = preflight_captured_request(request, unsigned=True)
+    updated = {**baseline, "run_id": "updated"}
+    (tmp_path / "baseline.json").write_bytes(canonical_json_bytes(updated))
+
+    result = evaluate_captured_request(request, unsigned=True)
+
+    assert preview.baseline_run_digest == digest(baseline)
+    assert result.baseline_run_digest == digest(updated)
+    assert result.subject_run_digest == preview.subject_run_digest
+    assert result.request_digest != preview.request_digest
+
+
 def test_captured_run_pin_mismatch_rejects_before_publication(tmp_path):
     baseline, subject, policy = example_project("classification")
     root = tmp_path / "pinned"
     root.mkdir()
     request = _request(root, baseline, subject, policy, pin=True)
+    preflight_captured_request(request, unsigned=True)
     (root / "subject.json").write_bytes(
         canonical_json_bytes({**subject, "run_id": "replaced"})
     )
@@ -107,7 +83,7 @@ def test_captured_preflight_is_structural_and_does_not_publish(
     forbidden = Mock(
         side_effect=AssertionError("preflight must not score, sign or publish")
     )
-    monkeypatch.setattr(captured_evaluation, "compare_runs", forbidden)
+    monkeypatch.setattr(captured_evaluation, "_score_plan", forbidden)
     monkeypatch.setattr(captured_evaluation, "publish_captured_evidence", forbidden)
     monkeypatch.setattr(captured_evidence_publication, "manifest_signature", forbidden)
 

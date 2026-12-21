@@ -167,8 +167,10 @@ Provider tests should cover:
 ## Tests and quality
 
 Use pytest for behavior and adversarial tests, Ruff for lint and formatting,
-mypy for the typed public surface, MkDocs plus markdownlint/cspell for docs, and
-actionlint for workflows. Avoid repository-specific meta-frameworks when an
+mypy for the Python package, MkDocs plus markdownlint/cspell for docs, and
+actionlint for workflows. Annotate function parameters and return types
+throughout `src/invarlock`, including private helpers. Run `make typecheck` to
+check the package. Avoid repository-specific meta-frameworks when an
 established tool expresses the same check.
 
 Useful targets:
@@ -182,6 +184,14 @@ make workflow-lint
 make coverage-enforce
 make dist-check
 ```
+
+To compare local changes, run
+`python scripts/checks/benchmarks.py help version report constant varied judge`
+on Linux or macOS. The command measures CLI startup, a default report for
+400 recorded pairs, two large comparisons and the judge policy tests in
+fresh processes. Compare repeated runs on the same host and interpreter.
+Check that every case passed before using the reported wall time and peak
+memory.
 
 Choose additional gates from the change, rather than treating `verify-fast`
 as the complete pull-request check:
@@ -205,7 +215,7 @@ as the complete pull-request check:
 
 For new documentation pages, follow the
 [page-type contracts](docs/reference/documentation.md#page-type-contracts), add
-the page to `mkdocs.yml`, and update `EXPECTED_DOC_PAGES` in
+the path under its section in `mkdocs.yml` and update `EXPECTED_DOC_PAGES` in
 `tests/docs/test_documentation.py`. The documentation build alone does not run
 these page inventory and reader-contract tests.
 
@@ -252,15 +262,22 @@ result separately. Local `make verify-fast` includes behavioral tests. In
 
 | Required result | What must pass |
 | --- | --- |
-| `verify-fast` | `verify-checks` for repository and captured workflows, `verify-packages` for distributions and SDKs, and `evaluator-parity` for installed recipients |
+| `verify-fast` | Installed wheel smoke for captured workflows, `verify-checks` for repository and capacity checks, `verify-packages` for distributions and SDKs, and all `evaluator-parity` groups |
 | `minimum-python` | Python 3.12 test groups, installed packages and evaluator parity |
 | `coverage` | `verify-fast`, all Python 3.13 coverage groups and the combined domain, file and branch thresholds |
 
 A failed, cancelled or skipped prerequisite cannot satisfy its aggregate check.
 Coverage groups run disjoint tests and retain timings with the measurements.
 The minimum-Python suite filters out integration tests, while coverage runs the
-integration parity cases in their own group. Both interpreters also exercise
-the dedicated evaluator parity job.
+integration parity cases in their own group. Each interpreter also runs
+120 installed recipient checks in four groups of 30. These cover 114
+profile, scorer and import route combinations plus six supplied Langfuse
+capture cases. Run `make evaluator-parity-test` to check all 120 cases and
+replay the retained campaigns.
+
+The installed wheel smoke check gives early feedback on signed comparisons,
+reports and rejection. The [workflow guide](.github/WORKFLOWS.md#feedback-time)
+explains how to read complete PR timing and identify the last workflow.
 
 The 12,000-record case runs under subprocess branch coverage. The 50,000-record
 signed-recipient case runs without tracing in `verify-checks` and is marked
@@ -324,8 +341,9 @@ Describe the current revision without temporary publication-availability notices
 Keep the installation convention in getting-started: released wheels use the tag
 archive matching `importlib.metadata.version("invarlock")`; local builds use the
 same checkout as the wheel. Missing matching archives fail closed without a
-mutable-branch fallback. Preserve schema identifiers, dependency constraints,
-historical evidence provenance, and the v0.13 compatibility covenant.
+mutable-branch fallback. Document changes to [supported formats](docs/reference/compatibility.md).
+Keep original evidence and its provenance separate from regenerated examples.
+Check that retired formats fail clearly and that current examples verify.
 
 Formatting and spelling lint discover every tracked Markdown file through Git.
 The public-text check also includes new Markdown files that Git does not ignore
@@ -357,37 +375,24 @@ instructions and inputs as the maintained example.
 
 ### Documentation type contracts
 
-Choose the document type from the reader's task, then make that type visible
-in a short opening Markdown blockquote. The fields in the blockquote are a reader
-contract, not decorative metadata: they should say why the page exists, who or
-what it applies to, and what a reader can decide or accomplish with it.
+Choose the page type by the reader's task. Start with the page title, a
+blank line and the matching blockquote from the
+[page-type examples](docs/reference/documentation.md#page-type-contracts).
+Keep the exact fields in order, with one paragraph per field. Put
+introductions and diagrams after the block. The documentation landing
+page has its own layout.
 
-| Type | Opening contract | Page responsibilities |
+| The reader needs to… | Use | Include |
 | --- | --- | --- |
-| User guide | `Outcome`, `Audience`, `Prerequisites` | Lead the reader through a complete task. Show the expected result, how to validate it, and how to recover or continue. |
-| Assurance note | `In plain language`, `Question`, `Decision use`, `Evidence` | State the scoped claim or question, develop the argument or derivation, identify runtime enforcement and observable evidence, and name assumptions, defeaters, and limits. |
-| Reference | `Surface`, `Stability`, `Use this page when` | Describe the exact current interface or contract. Include defaults, accepted forms, outputs, and failure behavior, with a minimal example and security notes where they affect correct use. |
-| Security guidance | `In plain language`, `Objective`, `Assets or boundary`, `Use this page when` | Identify threats and trust assumptions, connect controls to residual risks, and state operational response, non-goals, and authoritative references where applicable. |
+| Complete a task | [User guide](docs/reference/documentation.md#user-guide) | Setup, steps, expected result, validation and recovery |
+| Interpret a claim | [Assurance note](docs/reference/documentation.md#assurance-note) | Decision rule, enforcement, evidence, assumptions and limits |
+| Look up an interface | [Reference](docs/reference/documentation.md#reference) | Inputs, defaults, outputs, failures and an example |
+| Manage a risk | [Security guidance](docs/reference/documentation.md#security-guidance) | Adversaries, trust boundaries, controls, residual risk and response |
 
-Use a standard Markdown blockquote and bold field labels so the opener renders
-on GitHub and in the MkDocs site. Separate the fields with quoted blank lines;
-do not use MkDocs-only callout syntax or indented code for prose.
-
-Use headings that fit the subject instead of reproducing a rigid outline. A
-glossary, acceptance checklist, CLI reference, and threat model should remain
-recognizably different documents. They still share the opening contract and
-must cover the responsibilities relevant to their type. Omit an inapplicable
-section rather than adding filler.
-
-Use `In plain language` to translate assurance and security reasoning into one
-direct statement before introducing formal terms. It must explain the practical
-meaning rather than repeat the title or weaken the scoped claim.
-
-Keep tutorials and explanations in the user guide, lookup material in
-reference pages, claim reasoning in assurance notes, and adversarial analysis
-in security guidance. Link across types instead of duplicating substantial
-content. End a page with references or related documentation when the reader
-needs a next source, but do not add a link list merely to satisfy a template.
+For assurance and security, use `In plain language` to explain the practical
+consequence before introducing technical terms. Keep the scope of the claim
+intact. In the body, choose headings that fit the subject and link to related
+pages where the reader needs them.
 
 Update `CHANGELOG.md` under `Unreleased` by logical user-facing change, not by
 enumerating commits.
@@ -425,9 +430,10 @@ A pre-release build targets its future release tag; publish only after that tag
 contains the linked files. The CI badge continues to describe the main branch.
 
 Validate built wheel and source-distribution descriptions as well as rendering
-with `readme-renderer[md]`. Check that the logo, quickstart report and workflow
-diagram render at desktop and phone widths. When the report changes, rerun
-the root quickstart and capture the opening of `evidence.html` for
+with `readme-renderer[md]`. Check that all four images render at desktop
+and phone widths. Inspect the logo, quickstart report, Mistral review GIF
+and workflow diagram. When the report changes, rerun the root quickstart
+and capture the opening of `evidence.html` for
 `docs/assets/quickstart-report.png`. Keep the sample results and alt text in
 sync. See [release verification](docs/reference/release-verification.md) for
 the checks on the published descriptions.

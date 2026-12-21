@@ -142,6 +142,31 @@ def _inspect_payload(raw: bytes) -> dict[str, object]:
     return payload
 
 
+def _descriptor_config_digest(descriptor: object, identity: str) -> str | None:
+    if descriptor is None:
+        return None
+    if not isinstance(descriptor, dict):
+        raise SystemExit("container image inspection has an invalid descriptor")
+    descriptor_digest = descriptor.get("digest")
+    if (
+        not isinstance(descriptor_digest, str)
+        or _DIGEST.fullmatch(descriptor_digest) is None
+        or descriptor_digest != identity
+    ):
+        raise SystemExit("container image descriptor does not match its image identity")
+    annotations = descriptor.get("annotations")
+    if annotations is None:
+        return None
+    if not isinstance(annotations, dict):
+        raise SystemExit("container image descriptor annotations are invalid")
+    config_digest = annotations.get("config.digest")
+    if config_digest is None:
+        return None
+    if not isinstance(config_digest, str) or _DIGEST.fullmatch(config_digest) is None:
+        raise SystemExit("container image descriptor config digest is invalid")
+    return config_digest
+
+
 def _image_metadata(
     engine: str, image: str
 ) -> tuple[str, frozenset[str], dict[str, str], tuple[str, ...]]:
@@ -163,34 +188,11 @@ def _image_metadata(
         identity = "sha256:" + identity
     if not isinstance(identity, str) or _DIGEST.fullmatch(identity) is None:
         raise SystemExit("container image inspection is missing its image identity")
-    build_identities = {identity}
     descriptor = payload.get("Descriptor", payload.get("descriptor"))
-    if descriptor is not None:
-        if not isinstance(descriptor, dict):
-            raise SystemExit("container image inspection has an invalid descriptor")
-        descriptor_digest = descriptor.get("digest")
-        if (
-            not isinstance(descriptor_digest, str)
-            or _DIGEST.fullmatch(descriptor_digest) is None
-            or descriptor_digest != identity
-        ):
-            raise SystemExit(
-                "container image descriptor does not match its image identity"
-            )
-        annotations = descriptor.get("annotations")
-        if annotations is not None:
-            if not isinstance(annotations, dict):
-                raise SystemExit("container image descriptor annotations are invalid")
-            config_digest = annotations.get("config.digest")
-            if config_digest is not None:
-                if (
-                    not isinstance(config_digest, str)
-                    or _DIGEST.fullmatch(config_digest) is None
-                ):
-                    raise SystemExit(
-                        "container image descriptor config digest is invalid"
-                    )
-                build_identities.add(config_digest)
+    config_digest = _descriptor_config_digest(descriptor, identity)
+    build_identities = {identity}
+    if config_digest is not None:
+        build_identities.add(config_digest)
     config = payload.get("Config", payload.get("config"))
     if not isinstance(config, dict):
         raise SystemExit("container image inspection is missing Config")
@@ -201,7 +203,7 @@ def _image_metadata(
     ):
         raise SystemExit("container image inspection is missing source labels")
     rootfs = payload.get("RootFS", payload.get("rootfs"))
-    layers = []
+    layers: object = []
     if rootfs is not None:
         if not isinstance(rootfs, dict):
             raise SystemExit("container image inspection has an invalid RootFS")
@@ -258,12 +260,17 @@ def _built_image_identity(path: Path) -> str:
     return image
 
 
-def _deterministic_build_options(engine: str) -> tuple[str, ...]:
+def _deterministic_build_options(
+    engine: str, *, uncompressed_export: bool = False
+) -> tuple[str, ...]:
     """Disable BuildKit metadata whose timestamp changes the image identity."""
 
-    if Path(engine).name == "docker":
-        return ("--provenance=false",)
-    return ()
+    if Path(engine).name != "docker":
+        return ()
+    options = ["--provenance=false"]
+    if uncompressed_export:
+        options.append("--output=type=image,compression=uncompressed")
+    return tuple(options)
 
 
 def _write_build_statement(path: Path, payload: dict[str, object]) -> None:
@@ -318,6 +325,11 @@ def build(argv: list[str] | None = None) -> int:
     parser.add_argument("--source-bundle", type=Path, required=True)
     parser.add_argument("--source-bundle-sha256", required=True)
     parser.add_argument("--container-engine", default="docker")
+    parser.add_argument(
+        "--uncompressed-docker-export",
+        action="store_true",
+        help="Skip Docker layer compression for local smoke images. Ignored by Podman.",
+    )
     parser.add_argument("--dockerfile", required=True)
     parser.add_argument("--image", required=True)
     parser.add_argument("--platform")
@@ -386,10 +398,20 @@ def build(argv: list[str] | None = None) -> int:
 
     with tempfile.TemporaryDirectory(prefix="invarlock-runtime-build-") as temporary:
         image_identity = Path(temporary) / "image-id"
+        build_file = dockerfile
+        if Path(engine).name == "podman":
+            # Podman can resolve --file against the caller's working directory
+            # even when the build context is a tar stream. Give it only the
+            # verified bytes, keeping the archive path in the build statement.
+            private_file = Path(temporary).resolve() / "Dockerfile"
+            private_file.write_bytes(dockerfile_bytes)
+            build_file = str(private_file)
         command = [
             engine,
             "build",
-            *_deterministic_build_options(engine),
+            *_deterministic_build_options(
+                engine, uncompressed_export=arguments.uncompressed_docker_export
+            ),
             "--iidfile",
             str(image_identity),
         ]
@@ -404,7 +426,7 @@ def build(argv: list[str] | None = None) -> int:
                 "--build-arg",
                 f"INVARLOCK_SOURCE_BUNDLE_SHA256={result['source_bundle_sha256']}",
                 "--file",
-                dockerfile,
+                build_file,
                 "--tag",
                 image,
                 "-",

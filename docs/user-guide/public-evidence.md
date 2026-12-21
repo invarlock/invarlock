@@ -1,96 +1,110 @@
 # Publish public evidence
 
-Public evidence is a curated index of immutable `invarlock/evidence-pack-v1`
-directories and independently signed verification receipts. Every current
-entry uses a 400-record paired schedule selected from a pinned public dataset.
-The index spans the built-in Hugging Face text runtime and first-party GGUF,
-vision-text, and TensorRT-LLM runtimes. A comparison remains
-**Evidence not yet created** until its pack and receipt pass strict verification
-and disclosure review.
-
 > **User guide**
 >
-> **Outcome:** Add one strictly verified evidence entry, publish it locally or as a hash-bound release asset, and keep the compact wheel index synchronized.
+> **Outcome:** Verify a public evidence entry, publish it locally or as a
+> release asset with a digest, and update the wheel index.
 >
-> **Audience:** Evidence maintainers preparing public, independently reviewable InvarLock artifacts.
+> **Audience:** Maintainers publishing evidence for independent review.
 >
-> **Prerequisites:** An immutable signed evidence pack, a separately signed verification receipt, independently maintained anchors, permission to publish every record, and a clean repository checkout.
+> **Prerequisites:** An immutable signed pack, a separately signed receipt,
+> independent anchors, permission to publish every record and a clean
+> checkout.
+
+The [public index](https://github.com/invarlock/invarlock/blob/main/public_evidence/evidence_index.json)
+lists signed native `invarlock/evidence-pack-v1` directories and their
+separate verifier receipts. Each published comparison covers 400 paired
+records from a pinned public dataset. Review the complete pack and receipt
+for disclosure before adding an entry.
 
 ## Published evidence
 
-| Comparison | Runtime | Paired records | Canonical metric |
-| --- | --- | ---: | --- |
-| Mistral 7B checkpoint and authenticated 0.99-scaled derivative | Hugging Face Transformers | 400 | Normalized NLL per expected UTF-8 byte |
-| Qwen2.5 14B checkpoint and authenticated 0.99-scaled derivative | Hugging Face Transformers | 400 | Normalized NLL per expected UTF-8 byte |
-| Qwen3.5 9B BF16 checkpoint and source-derived Q5_K_M GGUF | Hugging Face Transformers and GGUF/llama.cpp | 400 | Exact match |
-| Qwen3.8 27B BF16 checkpoint and source-derived Q5_K_M GGUF | Hugging Face Transformers and GGUF/llama.cpp | 400 | Exact match |
-| Ministral 3 8B BF16 checkpoint and source-derived Q5_K_M GGUF | Hugging Face Transformers and GGUF/llama.cpp | 400 | Exact match |
-| Qwen2-VL 2B and 7B vision-text checkpoints | Hugging Face vision-text provider | 400 | Exact match |
-| Two TinyLlama 1.1B checkpoint engines | TensorRT-LLM provider | 400 | Exact match |
+All seven comparisons passed their own policies. Each policy required at
+least 400 pairs. A pass describes the comparison on that schedule. It
+does not establish general model quality, equivalent outputs or deployment
+readiness.
 
-The text suite is selected from the pinned MMLU-Pro test split and is balanced
-across 14 domains and answer choices A-J. The vision-text suite is selected
-from the pinned MMMU-Pro Vision test split and is balanced across 30 subjects
-and the same answer choices. The
+The three GGUF entries are original runs. The Mistral 7B, Qwen2.5 14B,
+Qwen2-VL and TinyLlama entries are signed imports. They reuse the original
+provider observations and paired schedules without running the models again.
+Their new signatures cover the imported comparisons and their verification.
+The [archived runs and original manifest hashes](https://github.com/invarlock/invarlock/tree/main/public_evidence#runs-and-imports)
+identify the source evidence for each import.
+
+**Exact match.** The change and its paired 95% interval are in percentage
+points. The policy required a lower bound of at least −2 points and a width
+of at most 10 points. The three GGUF comparisons also required at least
+20% accuracy on each side.
+
+| Comparison | Baseline → candidate accuracy | Change | 95% interval |
+| --- | ---: | ---: | ---: |
+| Qwen3.5 9B, BF16 → Q5_K_M GGUF | 53.00% → 54.75% | +1.75 | −0.83 to +4.32 |
+| Qwen3.8 27B, BF16 → Q5_K_M GGUF | 63.00% → 64.50% | +1.50 | −0.74 to +3.75 |
+| Ministral 3 8B, BF16 → Q5_K_M GGUF | 44.75% → 45.25% | +0.50 | −1.12 to +2.12 |
+| Qwen2-VL, 2B → 7B | 14.50% → 25.50% | +11.00 | +6.34 to +15.67 |
+| TinyLlama 1.1B, two TensorRT-LLM engines | 0% → 0% | 0.00 | −0.95 to +0.95 |
+
+**Why did two zero scores pass?** TinyLlama's policy checked the change
+and precision without an absolute accuracy floor. Neither engine matched
+any expected answer. The evidence exercises the TensorRT-LLM runtime path
+but cannot establish that the engines gave the same answers.
+
+The GGUF comparisons use Hugging Face Transformers for the baseline and
+llama.cpp for the quantized derivative. Ministral is an additional model
+family outside the evaluator qualification matrix. Qwen2-VL uses the
+Hugging Face vision-text provider.
+
+**Normalized negative log likelihood (NLL).** For each Hugging Face text
+checkpoint, the candidate has weights scaled by 0.99. The ratio divides
+the candidate mean NLL per expected UTF-8 byte by the baseline mean.
+Both upper bounds meet the 1.05 ceiling and both interval widths meet the
+0.05 limit.
+
+| Checkpoint | Ratio | Paired 95% interval |
+| --- | ---: | ---: |
+| Mistral 7B | 0.9979 | 0.9970 to 0.9988 |
+| Qwen2.5 14B | 0.9985 | 0.9955 to 1.0015 |
+
+A ratio of 1 means equal mean loss. The Mistral interval lies entirely
+below 1. The Qwen2.5 interval includes 1, so those observations remain
+consistent with equal mean loss. The policy allows a small increase in
+loss for both comparisons.
+
+The text schedule draws 28 or 29 cases from each of 14 MMLU-Pro test
+domains. The vision-text schedule draws 13 or 14 cases from each of 30
+MMMU-Pro Vision test subjects. In each schedule, every answer choice
+from A through J is correct for 40 cases. The
 [qualification-suite manifest](../reference/qualification-suites.manifest.json)
-binds the dataset revisions, licenses, eligibility filters, deterministic
-selection algorithm, selected IDs, distributions, and schedule digests.
-
-These entries qualify the signed evaluation transaction and its runtime
-bindings over the authenticated finite schedules. The normalized-NLL entries
-quantify expected-continuation likelihood. Mistral 7B records a subject/baseline
-ratio of 0.9979 with a 95% paired interval from 0.9970 to 0.9988;
-Qwen2.5 14B records 0.9985 with an interval from 0.9955 to 1.0015. Both remain
-within the authenticated maximum ratio of 1.05. The Qwen3.5 deployment records
-53.0% BF16 accuracy and 54.75% Q5_K_M accuracy. Its +1.75 percentage-point
-paired effect has a 95% interval from -0.83 to 4.32 percentage points, satisfying
-the authenticated -2 percentage-point lower-bound floor, 10 percentage-point
-maximum width, and 20% side-accuracy floors. The Qwen3.8 deployment records
-63.0% BF16 accuracy and 64.5% Q5_K_M accuracy. Its +1.50 percentage-point
-paired effect has a 95% interval from -0.74 to 3.75 percentage points and
-satisfies the same policy. The independent-family Ministral 3 deployment
-records 44.75% BF16 accuracy and 45.25% Q5_K_M accuracy. Its +0.50
-percentage-point paired effect has a 95% interval from -1.12 to 2.12 percentage
-points and satisfies the same policy. The Qwen2-VL comparison records a
-paired 11 percentage-point
-exact-match improvement on its MMMU-Pro schedule, with a 95% paired interval
-from 6.34 to 15.67 percentage points. The TinyLlama engines both score zero on
-the MMLU-Pro schedule, and no relative exact-match difference is observed. Its
-supported conclusion is the signed finite-schedule non-regression decision and
-TensorRT-LLM runtime-path qualification, not model capability or output parity.
-The Qwen3.5, Qwen3.8, and Ministral results likewise qualify their
-finite-schedule deployment changes, not general output equivalence. The
-Ministral entry is an independent-family canary outside the evaluator
-qualification matrix. Broader model-quality conclusions require broader,
-task-specific evidence.
+records dataset revisions, licenses, filters, selection procedure, selected
+IDs, distributions and schedule digests. The tables round values for display.
+Use the signed records for the exact values.
 
 ## Captured comparison reference
 
-The separate [captured reference index](https://github.com/invarlock/invarlock/tree/main/examples/captured-results/references)
-contains a complete 4,000-pair K2 Horizon 32B routing prompt comparison. Its
-signed captured pack reproduces the original regression through the current
-installed CLI, with independent anchors and an authenticated rejection receipt.
-It recomputes aggregates of recorded scores and does not add a native runtime qualification.
-The reference includes an offline recipient helper, source attribution and the
-full signed payload.
+The [captured reference index](https://github.com/invarlock/invarlock/tree/main/examples/captured-results/references)
+covers signed pack-v2 comparisons, including likelihood scores, hosted
+responses and evaluator exports. It is separate from native runtime
+qualification. For example, the K2 Horizon 32B routing comparison contains
+4,000 pairs. Offline replay aggregates the recorded scores and reproduces
+the original regression. Its authenticated receipt records a rejection.
 
-## Publication boundary
+## Choose where to publish<span id="publication-boundary"></span>
 
-The source tree has two carriers:
+Choose a carrier based on pack size and where you can retain the original files.
 
 | Carrier | Contains | Intended use |
 | --- | --- | --- |
 | Repository-local entry | Full evidence directory, receipt, and metadata beneath `public_evidence/evidence/SLUG/` | Small packs that are appropriate for Git history |
 | External release asset | Archive available over HTTPS plus digest metadata in the index | Large packs retained outside Git while remaining content-addressed |
 
-Installed wheels contain only `evidence_index.json`, which locates packs and
-records their transport hashes. Verify retrieved evidence using
+The wheel includes the compact `evidence_index.json` with locations and
+hashes. It omits the public packs and receipts. Verify retrieved evidence using
 [independent anchors](evidence-and-verification.md#obtain-each-anchor-independently)
 and validate its signed receipt.
 
 ## Prepare a local entry
 
-Choose a stable, portable slug and stage exactly three objects:
+Choose a stable, portable slug. Stage these three objects under it.
 
 ```text
 public_evidence/evidence/example-comparison/
@@ -99,7 +113,7 @@ public_evidence/evidence/example-comparison/
 └── evidence.meta.json              # publication metadata
 ```
 
-`evidence.meta.json` is a small closed publication record:
+Use the closed `evidence.meta.json` format shown below.
 
 ```json
 {
@@ -116,54 +130,60 @@ The pack must be a real directory, the receipt must be a regular file beside
 it, and neither may be a symbolic link. The metadata paths are relative to the
 entry and cannot escape it.
 
-Before indexing, independently repeat strict verification into a fresh receipt
-destination outside the pack and validate the received receipt with
-`verify_signed_verification_receipt`.
+Before indexing, rerun strict verification with independent inputs and
+a new receipt path outside the pack. Validate the original receipt with
+`verify_signed_verification_receipt`. A local entry requires a signed native
+receipt recording `ok: true`, `integrity_ok: true`, `policy_verdict: pass`
+and `verification_status: 0`. All seven entries include the normalized request
+digest in a signed v2 receipt. To check that binding, pass an independently
+approved `--expected-request-digest` to the CLI and the same digest as
+`expected_request_digest` to the receipt verifier. GGUF evidence requires
+this binding.
 
-## Disclosure review
+## Review what can be shared<span id="disclosure-review"></span>
 
-Review the entire pack and receipt before public staging. In particular, search
-record text, model outputs, locators, summaries, runtime descriptions, and error
-messages for:
+Review the pack, receipt and any reports you plan to share. Check prompts,
+outputs, case IDs, group labels, locators, runtime descriptions and error
+messages. Exclude all of the following from publication.
 
-- private or proprietary prompts and outputs;
-- access tokens, credentials, private keys, or signed download URLs;
-- absolute user, host, cache, or temporary paths;
-- private host names, addresses, or environment dumps;
-- unpublished model or dataset identifiers; and
-- operational notes that do not belong in public evidence.
+- Private or proprietary prompts and outputs.
+- Access tokens, credentials, private keys and signed download URLs.
+- Absolute user, host, cache and temporary paths.
+- Private host names, addresses and environment dumps.
+- Unpublished model or dataset identifiers.
+- Internal operational notes.
 
 Cryptographic validity does not make content safe to disclose. If redaction
-would change authenticated bytes, do not edit the pack; create a new evaluation
-from publication-safe source material.
+would change authenticated bytes, keep the original private and create a
+new evaluation from publication-safe material.
 
 ## Build and audit the index
 
-For repository-local entries, rebuild the compact package index and run the
-public evidence audit:
+For local entries, rebuild the compact index and run the audit from the
+repository root.
 
 ```bash
 make public-evidence-sync
 make public-evidence-audit
 ```
 
-The generated entry records:
+Check these fields in each generated entry.
 
-- slug, logical path, summary, and evidence class;
-- pack kind, file count, total bytes, and control-file hashes; and
-- receipt path, byte size, and SHA-256 digest.
+- Slug, logical path, summary and evidence class.
+- Pack kind, file count, total bytes and control-file hashes.
+- Receipt path, byte size and SHA-256 digest.
 
-This repository audit validates publication structure, local carrier bytes,
-the receipt's Ed25519 signature and embedded verifier-key fingerprint, and the
-receipt-to-manifest binding. It checks publication consistency; independent
-authorization comes from the verification and receipt-validation steps in
+For local entries the audit checks the pack, signed receipt and recorded
+pass. It verifies the receipt signature against the embedded key and checks
+the fingerprint, manifest and input bindings. Independent authorization
+comes from the verification and receipt-validation steps in
 [Prepare a local entry](#prepare-a-local-entry). Retain those review inputs
 outside the submitted pack.
 
 The synchronizer rebuilds the source index from local metadata, preserves
 validated external-only entries, and writes the same bytes to the package-owned
-index. Every local directory must appear in the index; external-only entries
-may coexist without empty placeholder directories. Reported artifact sizes,
+index. Every local directory must appear in the index. External entries
+can coexist without empty placeholder directories. Reported artifact sizes,
 file counts, and hashes are checked against each local carrier.
 
 ## Use an external release asset
@@ -171,7 +191,7 @@ file counts, and hashes are checked against each local carrier.
 For a large pack, create a deterministic archive containing the immutable
 evidence directory and signed receipt. Publish the archive as a release asset,
 then record an HTTPS URL and independently computed SHA-256 in the corresponding
-artifact summary's `external_asset` object:
+artifact summary's `external_asset` object.
 
 ```json
 {
@@ -186,34 +206,29 @@ Use a real lowercase digest in the index. The shown value, owner, repository,
 tag, and asset name are placeholders. The audit requires HTTPS and a canonical
 `sha256:` value when the local artifact is absent.
 
-An external-only entry is authored directly in
-`public_evidence/evidence_index.json`, because there is no local
-`evidence.meta.json` from which the synchronizer could derive it. Include the
-same closed entry and artifact-summary fields produced for a local entry, but
-give each absent pack/receipt summary an `external_asset`. Then run
-`make public-evidence-sync` to preserve that entry while rebuilding local
-entries and to write both index copies. Then run `make public-evidence-audit` to
-validate both copies. Do not create an empty local entry directory: each local
-directory must contain the actual pack, receipt, and metadata. When an external
-and local entry share a slug, the locally derived record replaces the external
-record.
+For an external-only entry, edit `public_evidence/evidence_index.json`.
+Use the same fields as a local entry and add `external_asset` to each
+absent artifact's summary. Run `make public-evidence-sync`, then
+`make public-evidence-audit`. Avoid an empty local directory. The
+synchronizer expects a complete local entry and gives it priority when
+the same slug appears in both places.
 
-An external archive remains subject to the same pack and receipt checks after
-download:
+The audit checks the external listing. Verify the archive itself separately.
 
-1. obtain the expected archive digest from the independently maintained index;
-2. download the exact asset without executing it;
-3. hash the downloaded bytes and compare the result;
-4. extract into a new bounded directory without following links;
-5. run `invarlock verify` with independent acceptance anchors; and
-6. validate the signed receipt against the expected verifier identity and key.
+1. Obtain the expected archive digest from the independently maintained index.
+2. Download the exact asset without executing it.
+3. Hash the downloaded bytes and compare the result with the expected digest.
+4. Extract into a new bounded directory without following links.
+5. Run `invarlock verify` with independent anchors and a fresh receipt path.
+6. Validate the original receipt against the expected verifier identity and
+   fingerprint. Check the signed verdict separately.
 
-The release asset URL is a carrier locator, not identity. If an asset is
-re-uploaded or moved, its digest and publication record must be revalidated.
+The URL locates the asset. Its digest identifies the bytes. Revalidate the
+digest and publication record after moving or replacing an asset.
 
-## Empty-state behavior
+## Keep a valid empty index<span id="empty-state-behavior"></span>
 
-When no evidence entries exist, retain the checked-in index:
+For a repository with no entries, use this empty index.
 
 ```json
 {
@@ -233,15 +248,14 @@ disclosure-reviewed pack and receipt are publishable.
 
 ## Final publication checklist
 
-- the pack is unchanged after evidence signing;
-- strict verification succeeds with caller-owned anchors;
-- the signed receipt independently validates and remains outside the pack;
-- disclosure review covers every byte intended for publication;
-- the local or external carrier is content-addressed and immutable;
-- `make public-evidence-sync` makes only the expected index change;
-- `make public-evidence-audit` succeeds; and
-- repository documentation and release notes describe only evidence that is
-  actually available.
+- [ ] The pack matches the original signed evidence.
+- [ ] Strict verification succeeds with independently approved inputs.
+- [ ] The signed receipt verifies independently and stays outside the pack.
+- [ ] Disclosure review covers every byte intended for publication.
+- [ ] The local or external carrier is immutable and identified by digest.
+- [ ] `make public-evidence-sync` makes only the expected index changes.
+- [ ] `make public-evidence-audit` succeeds.
+- [ ] Documentation and release notes describe only available evidence.
 
 For artifact roles, see [Evidence artifacts](../reference/artifacts.md). For
-acceptance semantics, see [Evidence and verification](evidence-and-verification.md).
+acceptance semantics, see [Verify evidence and receipts](evidence-and-verification.md).

@@ -1,6 +1,7 @@
 """Bound canonical byte checks without allocating a complete second artifact."""
 
 import hashlib
+import json
 import sys
 
 import pytest
@@ -65,9 +66,76 @@ def test_subtree_encoding_preserves_canonical_edge_cases(value, monkeypatch):
     assert b"".join(contracts._canonical_chunks(value)) == expected
 
 
-def test_shared_containers_are_not_mistaken_for_cycles():
+@pytest.mark.parametrize(
+    "tokens",
+    [
+        [0] * 16,
+        [-32768, 32767] * 50,
+        [0] * 99 + [10**256],
+        [0, -(10**256)] + [1] * 98,
+        [0] * 17 + [True, False, None, "end"],
+        [0] * 15,
+    ],
+)
+def test_integer_vectors_preserve_canonical_bytes_and_buffer_limit(tokens, monkeypatch):
+    value = {"tokens": tokens}
+    expected = canonical_json_bytes(value)
+    # The encoder adds the terminal newline outside the composite buffer.
+    assert not contracts._fits_canonical_buffer(value, len(expected) - 2)
+    assert contracts._fits_canonical_buffer(value, 65536)
+    for size in (len(expected) - 2, len(expected) - 1, 65536):
+        monkeypatch.setattr(contracts, "_CANONICAL_BUFFER_BYTES", size)
+        chunks = list(contracts._canonical_chunks(value))
+        assert b"".join(chunks) == expected
+        assert max(map(len, chunks)) <= size
+
+
+def test_empty_containers_and_later_siblings_count_toward_the_buffer():
+    value = [[], {}, [[1]], {}, [[], []]]
+    encoded = canonical_json_bytes(value)
+    assert not contracts._fits_canonical_buffer(value, len(encoded) - 2)
+    assert contracts._fits_canonical_buffer(value, 65536)
+
+
+def test_mapping_keys_and_array_indices_resume_in_their_own_scope() -> None:
+    value = {"a": [{"b": "π"}, 1], "c": {"d": None}}
+    # Four one-character keys, four containers, and three scalar values.
+    bound = 4 * 9 + (4 + 4 + 3 + 3) + (8 + 1 + 4)
+    assert not contracts._fits_canonical_buffer(value, bound - 1)
+    assert contracts._fits_canonical_buffer(value, bound)
+    assert b"".join(contracts._canonical_chunks(value)) == canonical_json_bytes(value)
+
+
+def test_unusual_keys_after_nested_arrays_stay_with_the_standard_encoder() -> None:
+    class Key(str):
+        pass
+
+    for key in (Key("key"), 1, None):
+        value = {"a": [[{"x": 1}], {key: "value"}]}
+        assert not contracts._fits_canonical_buffer(value, 65536)
+        assert b"".join(contracts._canonical_chunks(value)) == canonical_json_bytes(
+            value
+        )
+
+
+@pytest.mark.parametrize("number", [float("nan"), float("inf"), float("-inf")])
+def test_nested_nonfinite_numbers_keep_streaming_diagnostics(number: float) -> None:
+    value = {"a": [{"score": number}]}
+    assert not contracts._fits_canonical_buffer(value, 65536)
+    with pytest.raises(ValueError) as expected:
+        list(json.JSONEncoder(allow_nan=False).iterencode(value))
+    with pytest.raises(EvaluationRecordsError) as caught:
+        contracts.digest(value)
+    assert str(caught.value) == f"value is not canonical JSON: {expected.value}"
+
+
+def test_shared_containers_are_not_mistaken_for_cycles(monkeypatch):
     shared = {"a": [1, 2, 3]}
     value = [shared, shared]
+    assert contracts._fits_canonical_buffer(value, 65536)
+    assert b"".join(contracts._canonical_chunks(value)) == canonical_json_bytes(value)
+    # Stream both copies, resuming the outer array after each nested list.
+    monkeypatch.setattr(contracts, "_CANONICAL_BUFFER_BYTES", 2)
     assert b"".join(contracts._canonical_chunks(value)) == canonical_json_bytes(value)
 
 
@@ -80,6 +148,7 @@ def test_circular_values_are_rejected(shape):
         value.append((value,))
     else:
         value.append(value)
+    assert not contracts._fits_canonical_buffer(value, 65536)
     with pytest.raises(EvaluationRecordsError, match="Circular reference"):
         contracts.digest(value)
 

@@ -8,32 +8,22 @@ from pathlib import Path
 from typing import Any
 
 
-def _input(path: Path, *, maximum: int) -> dict[str, Any]:
-    from invarlock.evidence_pack_json import parse_json_bytes, read_regular_file_bytes
-
-    value = parse_json_bytes(
-        read_regular_file_bytes(path, label=str(path), max_bytes=maximum),
-        label=str(path),
-    )
-    if not isinstance(value, dict):
-        raise ValueError(f"{path} must contain a JSON object")
-    return value
-
-
 async def _collect(args: argparse.Namespace) -> dict[str, Any]:
+    from invarlock.evaluation_record_contracts.contracts import MAX_INPUT_BYTES
     from invarlock.judge_measurements import (
         CollectionOptions,
         RunnerOptions,
         collect_configured,
     )
+    from invarlock.judge_measurements.collector import read_collection_input
 
     root = args.root.absolute()
-    plan = _input(root / args.plan, maximum=16 * 1024 * 1024)
+    plan = read_collection_input(root / args.plan, maximum=16 * 1024 * 1024)
     options = CollectionOptions.from_mapping(
-        _input(root / args.collection, maximum=1024 * 1024)
+        read_collection_input(root / args.collection, maximum=1024 * 1024)
     )
-    baseline = _input(root / args.baseline_run, maximum=128 * 1024 * 1024)
-    subject = _input(root / args.subject_run, maximum=128 * 1024 * 1024)
+    baseline = read_collection_input(root / args.baseline_run, maximum=MAX_INPUT_BYTES)
+    subject = read_collection_input(root / args.subject_run, maximum=MAX_INPUT_BYTES)
     runner = RunnerOptions(
         checkpoint_directory=root / args.checkpoint,
         scorer_id=args.scorer_id,

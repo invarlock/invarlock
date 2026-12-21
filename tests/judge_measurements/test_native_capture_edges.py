@@ -14,7 +14,7 @@ from invarlock.evidence_pack_contract import (
     canonical_json_bytes,
 )
 from invarlock.judge_measurements import native_capture as capture_contract
-from tests.judge_measurements.test_native_capture import _capture
+from tests.judge_measurements._support_native import _capture
 
 
 @pytest.fixture
@@ -154,7 +154,19 @@ def test_native_capture_rejects_multiple_authenticated_text_parts(captured):
     row["input_sha256"] = hashlib.sha256(
         canonical_json_bytes(row["input_parts"], newline=False)
     ).hexdigest()
-    with pytest.raises(ValueError, match="exactly one text input part"):
+    with pytest.raises(
+        ValueError, match="^native judge capture requires exactly one text input part$"
+    ):
+        capture_contract.validate_native_capture(captured)
+
+
+def test_native_run_capture_checks_the_single_text_role(captured):
+    row = captured["schedule"]["records"][0]
+    row["input_parts"][0]["role"] = "context"
+    row["input_sha256"] = hashlib.sha256(
+        canonical_json_bytes(row["input_parts"], newline=False)
+    ).hexdigest()
+    with pytest.raises(ValueError, match="input roles or order do not match"):
         capture_contract.validate_native_capture(captured)
 
 

@@ -5,16 +5,63 @@ from copy import deepcopy
 import pytest
 
 from invarlock import captured_reporting, record_reporting
+from invarlock.evaluation_comparison.comparison import compare_runs
 from invarlock.evaluation_records.templates import example_project
+from tests import _support_likelihood as nll
 from tests._evaluation_support import build_pack, pack_json
+from tests.reporting._support_evidence import binary_comparison
 
 
-def binary_comparison():
-    baseline, subject, policy = example_project("classification")
+def test_recorded_score_headline_preserves_the_direction_of_a_small_change():
+    from invarlock.report_presentation import render_html, render_markdown
+
+    baseline, subject, policy = example_project("judge")
     policy["metrics"] = policy["metrics"][:1]
     policy["slices"] = []
+    for run, score in ((baseline, 0.90002), (subject, 0.90001)):
+        for row in run["records"]:
+            row["scores"]["quality"] = score
     snapshot = build_pack(baseline, subject, policy)
-    return snapshot, pack_json(snapshot, "report"), policy
+    report = pack_json(snapshot, "report")
+    before = deepcopy(report)
+    view = record_reporting._view(report, snapshot)
+    metric = view.metrics[0]
+    assert metric.decision == "pass"
+    assert (metric.baseline, metric.candidate) == ("0.90002 score", "0.90001 score")
+    assert "0.90001 score, compared with 0.90002 score" in view.summary
+    assert "interval for the change runs from -1e-05 to -1e-05 score" in view.summary
+    for output in (render_markdown(view), render_html(view)):
+        assert "0.9 score" not in output
+    assert report == before
+
+
+@pytest.mark.parametrize("losses", [0, 1])
+def test_accuracy_rounding_does_not_turn_a_near_perfect_run_into_a_perfect_one(losses):
+    _, comparison, _ = binary_comparison()
+    metric = comparison["metrics"][0]
+    metric.update(
+        count=50_000,
+        baseline_mean=49_999 / 50_000,
+        subject_mean=(49_999 - losses) / 50_000,
+        delta=-losses / 50_000,
+    )
+    view = record_reporting._metric_views(comparison, {})[0]
+    assert view.baseline == "99.998%"
+    assert view.candidate == ("99.996%" if losses else "99.998%")
+
+
+def test_recorded_headline_does_not_round_a_failed_score_up_to_the_floor():
+    baseline, subject, policy = example_project("judge")
+    policy["metrics"] = policy["metrics"][:1]
+    policy["slices"] = []
+    for row in subject["records"]:
+        row["scores"]["quality"] = 0.79999
+    snapshot = build_pack(baseline, subject, policy)
+    report = pack_json(snapshot, "report")
+    view = record_reporting._view(report, snapshot)
+    assert view.decision == "regression"
+    assert "0.79999 score" in view.summary
+    assert "must be at least 0.8 score" in view.summary
 
 
 def test_single_metric_summary_includes_values_interval_and_bound_requirements():
@@ -31,7 +78,7 @@ def test_single_metric_summary_includes_values_interval_and_bound_requirements()
     assert "All configured checks passed" not in view.summary
     assert "Matches:" not in view.summary
     assert "The policy requires the interval to stay at or above" in view.summary
-    assert "The subject score must be at least 80%" in view.summary
+    assert "The candidate score must be at least 80%" in view.summary
     assert "No absolute minimum score" not in view.summary
     assert metric.interval.neutral == 0
     assert metric.interval.threshold_direction == "minimum"
@@ -116,7 +163,7 @@ def test_match_counts_require_complete_binary_mean_with_exact_integer_arithmetic
     view = record_reporting._metric_views(comparison, {})[0]
     match_notes = [note for note in view.notes if note.startswith("Matches:")]
     assert match_notes == (
-        [] if mutation else ["Matches: baseline 20 of 400; subject 24 of 400."]
+        [] if mutation else ["Matches: baseline 20 of 400; candidate 24 of 400."]
     )
     assert view.baseline_detail == ("" if mutation else "20 of 400 matched")
     assert view.candidate_detail == ("" if mutation else "24 of 400 matched")
@@ -194,11 +241,10 @@ def test_count_sublabels_preserve_included_and_usable_pairs_and_policy_scope(
 
 
 def test_nll_sublabels_do_not_invent_match_counts():
-    from invarlock.evaluation_comparison.comparison import compare_runs
-    from tests.evaluation_comparison.test_likelihood import policy, row, run
-
-    configured = policy()
-    comparison = compare_runs(run([row()]), run([row(logprob=-3)]), configured)
+    configured = nll.policy()
+    comparison = compare_runs(
+        nll.run([nll.row()]), nll.run([nll.row(logprob=-3)]), configured
+    )
     rendered = record_reporting._metric_views(
         comparison, {"nll": configured["metrics"][0]}
     )[0]
@@ -210,11 +256,10 @@ def test_nll_sublabels_do_not_invent_match_counts():
 
 @pytest.mark.parametrize("scope", ["overall", "west"])
 def test_nll_summary_describes_ratio_without_calling_it_a_delta(scope):
-    from invarlock.evaluation_comparison.comparison import compare_runs
-    from tests.evaluation_comparison.test_likelihood import policy, row, run
-
-    configured = policy()
-    comparison = compare_runs(run([row()]), run([row(logprob=-3)]), configured)
+    configured = nll.policy()
+    comparison = compare_runs(
+        nll.run([nll.row()]), nll.run([nll.row(logprob=-3)]), configured
+    )
     comparison["metrics"][0]["slice"] = scope
     metrics = record_reporting._metric_views(
         comparison, {"nll": configured["metrics"][0]}
@@ -261,13 +306,10 @@ def test_unavailable_summary_explains_usable_pairs_without_inventing_scores(miss
 
 
 def test_missing_nll_summary_marks_ratio_unavailable_without_implying_zero():
-    from invarlock.evaluation_comparison.comparison import compare_runs
-    from tests.evaluation_comparison.test_likelihood import policy, row, run
-
-    configured = policy()
-    missing = row()
+    configured = nll.policy()
+    missing = nll.row()
     del missing["likelihood"]
-    comparison = compare_runs(run([row()]), run([missing]), configured)
+    comparison = compare_runs(nll.run([nll.row()]), nll.run([missing]), configured)
     metrics = record_reporting._metric_views(
         comparison, {"nll": configured["metrics"][0]}
     )
@@ -338,14 +380,11 @@ def test_multi_summary_names_first_failed_check_without_ranking_metric_units():
 def test_nll_opening_explains_failed_bound_instead_of_repeating_status(
     scores, maximum, expected
 ):
-    from invarlock.evaluation_comparison.comparison import compare_runs
-    from tests.evaluation_comparison.test_likelihood import policy, row, run
-
-    configured = policy()
+    configured = nll.policy()
     configured["metrics"][0]["ratio_max"] = maximum
     comparison = compare_runs(
-        run([row("a"), row("b")]),
-        run([row("a", scores[0]), row("b", scores[1])]),
+        nll.run([nll.row("a"), nll.row("b")]),
+        nll.run([nll.row("a", scores[0]), nll.row("b", scores[1])]),
         configured,
     )
     before = deepcopy(comparison)
@@ -388,3 +427,27 @@ def test_scalar_opening_respects_direction_and_does_not_call_every_failure_a_los
     assert ("outside the range" in opening) != within
     assert "loss" not in opening
     assert "The policy was not met" not in opening
+
+
+@pytest.mark.parametrize("ratio", [0.99999, 1.0, 1.0004, 1.0000000000000002])
+def test_captured_tiny_ratio_preserves_change_and_interval(ratio):
+    from invarlock.report_presentation import render_html, render_markdown
+
+    configured = nll.policy()
+    configured["metrics"][0]["ratio_max"] = 1.0
+    snapshot = build_pack(
+        nll.run([nll.row()]), nll.run([nll.row(logprob=-4 * ratio)]), configured
+    )
+    comparison = pack_json(snapshot, "report")
+    before = deepcopy(comparison)
+    view = record_reporting._view(comparison, snapshot)
+    metric = view.metrics[0]
+    text = "1" if ratio == 1 else str(ratio)
+    assert metric.decision == ("pass" if ratio <= 1 else "regression")
+    assert metric.change == text + " ratio"
+    assert (metric.baseline == metric.candidate) == (ratio == 1)
+    assert f"candidate-to-baseline ratio of {text}." in view.summary
+    assert f"ratio runs from {text} to {text}." in view.summary
+    assert f"[{text}, {text}] ratio." in render_markdown(view)
+    assert f"Estimate {text} ratio." in render_html(view)
+    assert comparison == before

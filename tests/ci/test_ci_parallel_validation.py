@@ -13,14 +13,51 @@ import yaml
 from scripts.ci import coverage_runner
 
 
-def test_capacity_partition_preserves_fast_and_supplemental_cases():
-    paths = {
-        "tests/evaluation_comparison/test_capacity.py",
-        "tests/evaluation_comparison/test_default_resource_budget.py",
-    }
-    capacity = coverage_runner.selection("core-capacity")
-    assert set(capacity[:-2]) == paths
-    assert capacity[-2:] == ["-m", coverage_runner.FAST_MARKERS]
+@pytest.mark.parametrize(
+    ("shard", "paths"),
+    [
+        (
+            "core-capacity",
+            {
+                "tests/evaluation_comparison/test_capacity.py",
+                "tests/evaluation_comparison/test_default_resource_budget.py",
+            },
+        ),
+        (
+            "core-reporting",
+            {
+                "tests/reporting",
+                "tests/cli/test_captured_report_routing.py",
+                "tests/cli/test_evaluation_cli_experience.py",
+                "tests/cli/test_report_summary.py",
+                "tests/cli/test_verification_job_summary.py",
+                "tests/docs/test_hosted_guide_commands.py",
+                "tests/docs/test_verification_failure_lab.py",
+            },
+        ),
+        (
+            "core-evidence",
+            {
+                "tests/core/test_captured_security_contracts.py",
+                "tests/core/test_captured_receipt_contracts.py",
+                "tests/evidence_packs",
+                "tests/evidence_sets",
+                "tests/evaluation_records/test_evidence_and_adapters.py",
+                "tests/cli/test_import_journey.py",
+                "tests/cli/test_import_validation.py",
+                "tests/cli/test_import_scorer.py",
+                "tests/docs/offline/test_capture.py",
+                "tests/docs/test_receipt_examples.py",
+                "tests/docs/offline/test_replay.py",
+                "tests/docs/offline/test_handoff.py",
+            },
+        ),
+    ],
+)
+def test_core_partitions_preserve_fast_and_supplemental_cases(shard, paths):
+    selected = coverage_runner.selection(shard)
+    assert set(selected[:-2]) == paths
+    assert selected[-2:] == ["-m", coverage_runner.FAST_MARKERS]
     for path in paths:
         assert f"--ignore={path}" in coverage_runner.selection("core")
         assert f"--ignore={path}" not in coverage_runner.test_selection("supplement")
@@ -31,15 +68,31 @@ def test_comparison_and_journey_partitions_preserve_all_moved_files():
     assert partitions["examples-parity"] == (
         "tests/integration/test_evaluator_parity.py",
     )
-    assert set(partitions["examples-comparisons"]) == {
-        "tests/examples/test_priority_workflow_reference.py",
-        "tests/examples/test_captured_reference.py",
+    first, *remaining = coverage_runner.selection("examples-comparisons")
+    assert first == "tests/examples/test_captured_reference.py"
+    assert set(remaining) == {
+        "tests/examples/test_evaluator_qualification_matrix.py",
+        "tests/examples/test_hosted_service_reference.py",
+        "tests/examples/test_ci_deployment_approval_example.py",
+        "tests/examples/test_harness_model_comparison.py",
+        "tests/examples/test_signed_transaction_costs.py",
     }
     assert set(partitions["examples-journeys"]) == {
         "tests/examples/test_modelkit_real_journey.py",
+        "tests/examples/test_modelkit_handoff.py",
+        "tests/examples/test_captured_wheel_smoke.py",
+        "tests/examples/test_top_level_example_scripts.py",
         "tests/examples/test_evaluator_real_judge_journey.py",
-        "tests/examples/test_judge_heldout_reference.py",
         "tests/examples/test_live_evaluator_reference.py",
+        "tests/examples/test_harness_model_reference.py",
+        "tests/examples/test_harness_model_handoff.py",
+        "tests/examples/test_modelkit_reference.py",
+        "tests/examples/test_container_engine_reference.py",
+        "tests/examples/test_acceptance_handoff_example.py",
+        "tests/examples/test_quickstart.py",
+        "tests/examples/test_answer_capture.py",
+        "tests/examples/test_answer_capture_process.py",
+        "tests/examples/test_bounded_command.py",
     }
     moved = [path for paths in partitions.values() for path in paths]
     assert len(moved) == len(set(moved))
@@ -77,20 +130,27 @@ def test_minimum_python_gate_requires_every_independent_check(result, dependency
 
 def test_judge_replays_have_independent_disjoint_partitions():
     expected = {
-        "tests/examples/test_judge_measurements_reference.py",
-        "tests/examples/test_judge_measurements_review.py",
-        "tests/examples/test_priority_judge_reference.py",
+        "examples-judge": (
+            "tests/examples/test_priority_workflow_reference.py",
+            "tests/examples/test_judge_measurements_reference.py",
+            "tests/examples/test_judge_heldout_reference.py",
+        ),
+        "examples-judge-review": ("tests/examples/test_judge_measurements_review.py",),
+        "examples-judge-priority": (
+            "tests/examples/test_judge_pilot_reference.py",
+            "tests/examples/test_priority_judge_reference.py",
+            "tests/examples/test_live_judge_reference.py",
+        ),
     }
     partitions = {
         name: paths
         for name, paths in coverage_runner.EXAMPLE_PARTITIONS.items()
         if name.startswith("examples-judge")
     }
-    assert len(partitions) == 3
-    assert all(len(paths) == 1 for paths in partitions.values())
-    assert {path for paths in partitions.values() for path in paths} == expected
-    for path in expected:
-        assert f"--ignore={path}" in coverage_runner.selection("examples")
+    assert partitions == expected
+    for paths in expected.values():
+        for path in paths:
+            assert f"--ignore={path}" in coverage_runner.selection("examples")
 
 
 @pytest.mark.parametrize(
@@ -117,7 +177,7 @@ def test_every_workflow_collects_all_required_shards(workflow, job):
 
 @pytest.mark.parametrize("result", ["success", "failure", "cancelled", "skipped", ""])
 @pytest.mark.parametrize(
-    "dependency", ["CHECK_RESULT", "PACKAGE_RESULT", "PARITY_RESULT"]
+    "dependency", ["SMOKE_RESULT", "CHECK_RESULT", "PACKAGE_RESULT", "PARITY_RESULT"]
 )
 def test_required_verification_gate_rejects_every_unsuccessful_dependency(
     result, dependency
@@ -125,6 +185,7 @@ def test_required_verification_gate_rejects_every_unsuccessful_dependency(
     jobs = yaml.safe_load(Path(".github/workflows/ci.yml").read_text())["jobs"]
     gate = jobs["verify-fast"]
     assert set(gate["needs"]) == {
+        "quick-feedback",
         "verify-checks",
         "verify-packages",
         "evaluator-parity",
@@ -137,6 +198,7 @@ def test_required_verification_gate_rejects_every_unsuccessful_dependency(
         if step["name"] == "Require every verification check"
     )
     assert step["env"] == {
+        "SMOKE_RESULT": "${{ needs.quick-feedback.result }}",
         "CHECK_RESULT": "${{ needs.verify-checks.result }}",
         "PACKAGE_RESULT": "${{ needs.verify-packages.result }}",
         "PARITY_RESULT": "${{ needs.evaluator-parity.result }}",
@@ -151,15 +213,14 @@ def test_required_verification_gate_rejects_every_unsuccessful_dependency(
 def test_parallel_parity_retains_the_isolated_installed_recipient_command():
     jobs = yaml.safe_load(Path(".github/workflows/ci.yml").read_text())["jobs"]
     parity = jobs["evaluator-parity"]
-    checks = jobs["verify-checks"]
-    assert "needs" not in parity and "needs" not in checks
-    assert parity["if"] == checks["if"]
     commands = [step.get("run", "") for step in parity["steps"]]
     assert commands[-1] == (
         "INVARLOCK_REPLAY_RETAINED_CAMPAIGNS=0 "
         "PYTHON=python bash scripts/evaluator_parity_gate.sh"
     )
-    assert any("--no-deps --force-reinstall dist/*.whl" in run for run in commands)
+    assert any("bash scripts/ci/install_local_wheel.sh" in run for run in commands)
+    wheel = Path("scripts/ci/install_local_wheel.sh").read_text()
+    assert "--no-deps --force-reinstall dist/*.whl" in wheel
 
 
 def test_reporting_lock_preserves_versions_without_restoring_the_runtime_cache():
@@ -168,10 +229,10 @@ def test_reporting_lock_preserves_versions_without_restoring_the_runtime_cache()
     setup = next(step for step in report["steps"] if step["name"] == "Set up Python")
     assert "cache" not in setup["with"]
     commands = "\n".join(step.get("run", "") for step in report["steps"])
-    assert (
-        "--require-hashes -r requirements/workflows/coverage-report-py313.txt"
-        in commands
-    )
+    assert "bash scripts/ci/install_dependencies.sh report py313" in commands
+    installer = Path("scripts/ci/install_dependencies.sh").read_text()
+    assert "--require-hashes --no-config" in installer
+    assert '"$locks/coverage-report-$tag.txt"' in installer
     assert "make coverage-report" in commands
     locks = Path("requirements/workflows")
 

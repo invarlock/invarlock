@@ -2,19 +2,16 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 from pathlib import Path
 
 import pytest
 
+from tests._support_scripts import load_script
+
 ROOT = Path(__file__).resolve().parents[2]
 DIRECTORY = ROOT / "examples/integrations/evaluator-live/references/mistral-7b-sentinel"
-SPEC = importlib.util.spec_from_file_location(
-    "sentinel_judge_replay", DIRECTORY / "judge_replay.py"
-)
-MODULE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(MODULE)
+MODULE = load_script("sentinel_judge_replay", DIRECTORY / "judge_replay.py")
 
 
 @pytest.fixture(scope="module")

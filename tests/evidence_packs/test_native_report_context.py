@@ -1,29 +1,33 @@
 """Native report context stays within authenticated evidence and declared facts."""
 
 import json
+import shutil
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
+from invarlock._native_report.cases import attach_insights
+from invarlock._native_report.context import read_context
 from invarlock.evidence_pack_contract import (
     build_comparison_report,
     canonical_json_bytes,
 )
 from invarlock.evidence_reporting import (
     EvidenceReportError,
-    _native_report_context,
     _report_view,
     render_evidence,
 )
-from tests.cli.test_import_journey import (
+from tests._support_native import (
     _materialize_request,
     _text_scorer_registry_and_binding,
 )
-from tests.evidence_packs.test_evidence_pack import (
+from tests.evidence_packs._support_publication import (
+    _publish,
     _rebind_and_resign_pack,
     _signing_key,
 )
-from tests.evidence_packs.test_evidence_reporting import _evidence, _report
+from tests.evidence_packs._support_reports import _evidence, _report
 
 
 def _metric_report(tmp_path, metric):
@@ -210,6 +214,116 @@ def test_context_tampering_is_rejected_before_html_publication(tmp_path):
     assert not output.exists()
 
 
+@pytest.mark.parametrize(
+    ("limits", "decision", "estimate"),
+    [(None, "pass", False), ((2, 200.0), "pass", False), ((2, 50.0), "fail", True)],
+)
+def test_native_precision_estimate_requires_a_missed_width_limit(
+    tmp_path: Path, limits: tuple[int, float] | None, decision: str, estimate: bool
+) -> None:
+    pack, *_ = _publish(tmp_path, sample_limits=limits)
+    output = tmp_path / "report.html"
+    result = render_evidence(pack, html_path=output)
+
+    assert result.insights["decision"] == decision
+    for text in (result.text, output.read_text()):
+        assert ("Planning estimate" in text) is estimate
+        if estimate:
+            assert "About 12 pairs" in text
+            assert "Neither the width nor a pass is guaranteed" in text
+
+
+@pytest.fixture(scope="module")
+def signed_case_pack(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
+    pack, _, _, _, key, _ = _publish(tmp_path_factory.mktemp("signed-cases"))
+    return pack, key
+
+
+@pytest.mark.parametrize(
+    "fault", ["none", "missing", "duplicate", "input", "output", "tally"]
+)
+def test_native_case_details_require_consistent_signed_records(
+    tmp_path: Path,
+    signed_case_pack: tuple[Path, Path],
+    fault: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unexpected_score_row(*args):
+        pytest.fail("literal case review must not format numeric score rows")
+
+    monkeypatch.setattr("invarlock.report_insights.scored_case", unexpected_score_row)
+    source, key = signed_case_pack
+    pack = shutil.copytree(source, tmp_path / "evidence")
+    updates = {}
+
+    def edit_records(relative: str) -> list[dict[str, object]]:
+        path = pack / relative
+        updates[path] = json.loads(path.read_bytes())
+        return updates[path]["records"]
+
+    if fault in {"missing", "duplicate", "input"}:
+        rows = edit_records("schedule/runtime-behavioral-schedule.json")
+        if fault == "missing":
+            rows.pop()
+        elif fault == "duplicate":
+            rows[1]["record_id"] = rows[0]["record_id"]
+        else:
+            rows[1]["input_sha256"] = "0" * 64
+    elif fault in {"output", "tally"}:
+        results = edit_records("providers/subject/runtime-scoring.observation.json")
+        results[1]["output_text"] = "B"
+        if fault == "tally":
+            # Scores agree with both outputs but contradict the report's lost count.
+            subject = edit_records("records/paired-records.json")[1]["subject"]
+            assert isinstance(subject, dict)
+            subject["score"] = 1.0
+
+    if updates:
+        for path, payload in updates.items():
+            path.chmod(0o644)
+            path.write_bytes(canonical_json_bytes(payload))
+        _rebind_and_resign_pack(pack, key)
+
+    result = render_evidence(pack)
+    insights = result.insights
+    metric = insights["metrics"][0]
+    assert insights["decision"] == metric["decision"] == "pass"
+    assert metric["change"] == "-50 pp"
+    if fault == "none":
+        assert metric["counts"] == {"Lost": 1, "Both matched": 1}
+        assert {row["id"] for row in metric["cases"]} == {"example-001", "example-002"}
+    else:
+        assert "Case detail unavailable" in result.text
+        assert metric["counts"] == {}
+        assert metric["cases"] == []
+        assert insights["retest"] == []
+
+
+@pytest.mark.parametrize(
+    ("metric", "outcome"), [("normalized_nll", "Improved"), ("extension", "Regressed")]
+)
+def test_native_numeric_cases_keep_score_direction_and_missing_values(
+    tmp_path: Path, metric: str, outcome: str
+) -> None:
+    report = _metric_report(tmp_path, metric)
+    view = _report_view(report, evidence_signer="fixture", observations=[])
+    records = [
+        {"record_id": key, "baseline": {"score": 1}, "subject": {"score": value}}
+        for key, value in (("change", 0.5), ("missing", False))
+    ]
+    path = tmp_path / "records/paired-records.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(canonical_json_bytes({"records": records}))
+
+    result = attach_insights(tmp_path, view, report, [])
+    cases = result.metrics[0].cases
+    assert cases is not None
+    assert {row.key: (row.outcome, row.delta) for row in cases.population} == {
+        "change": (outcome, -0.5),
+        "missing": ("Missing", None),
+    }
+
+
 @pytest.mark.parametrize("variant", ["absent", "malformed", "long", "limited"])
 def test_context_projection_handles_missing_and_bounded_descriptions(tmp_path, variant):
     pack, report = _context_pack(tmp_path)
@@ -228,7 +342,7 @@ def test_context_projection_handles_missing_and_bounded_descriptions(tmp_path, v
     identities = {
         side: {"digest": "sha256:" + "a" * 64} for side in ("baseline", "subject")
     }
-    context, changes = _native_report_context(pack, report, identities)
+    context, changes = read_context(pack, report, identities)
     facts = dict(context)
     assert "same authenticated artifact digest" in changes[0]
     if variant == "long":

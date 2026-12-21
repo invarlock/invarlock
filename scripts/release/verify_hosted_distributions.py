@@ -13,7 +13,8 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO, cast
 
@@ -127,23 +128,16 @@ def _open_url(url: str, *, timeout: float) -> BinaryIO:
     )
 
 
-def _verify_project(
-    *,
-    api_root: str,
-    project: str,
-    version: str,
-    expected: Mapping[str, str],
-    timeout: float,
-    wheel_destination: Path | None = None,
-    allow_missing: bool = False,
-) -> None:
-    metadata_url = f"{api_root}/{project}/{version}/json"
+def _read_hosted_metadata(
+    metadata_url: str, *, project: str, timeout: float, allow_missing: bool
+) -> dict[str, Mapping[str, object]] | None:
+    """Index hosted files by name and return None for an allowed HTTP 404."""
     try:
         with _open_url(metadata_url, timeout=timeout) as response:
             metadata_bytes = response.read(_MAX_METADATA_BYTES + 1)
     except urllib.error.HTTPError as exc:
         if allow_missing and exc.code == 404:
-            return
+            return None
         raise
     if len(metadata_bytes) > _MAX_METADATA_BYTES:
         raise HostedDistributionVerificationError(
@@ -171,16 +165,55 @@ def _verify_project(
                 f"hosted metadata has malformed or duplicate files for {project}"
             )
         hosted[filename] = entry
-    if allow_missing:
-        unexpected = set(hosted) - set(expected)
-        if unexpected:
-            raise HostedDistributionVerificationError(
-                f"hosted filename set has conflicts for {project}: "
-                f"expected={sorted(expected)} observed={sorted(hosted)}"
-            )
-    elif set(hosted) != set(expected):
+    return hosted
+
+
+@contextmanager
+def _stage_wheel(destination: Path | None) -> Iterator[BinaryIO | None]:
+    if destination is None:
+        yield None
+        return
+
+    handle = destination.open("xb")
+    complete = False
+    try:
+        with handle:
+            os.chmod(destination, 0o600)
+            yield handle
+            handle.flush()
+            os.fsync(handle.fileno())
+        complete = True
+    finally:
+        if not complete:
+            destination.unlink(missing_ok=True)
+
+
+def _verify_project(
+    *,
+    api_root: str,
+    project: str,
+    version: str,
+    expected: Mapping[str, str],
+    timeout: float,
+    wheel_destination: Path | None = None,
+    allow_missing: bool = False,
+) -> None:
+    metadata_url = f"{api_root}/{project}/{version}/json"
+    hosted = _read_hosted_metadata(
+        metadata_url, project=project, timeout=timeout, allow_missing=allow_missing
+    )
+    if hosted is None:
+        return
+    expected_names = set(expected)
+    matches = (
+        hosted.keys() <= expected_names
+        if allow_missing
+        else hosted.keys() == expected_names
+    )
+    if not matches:
+        reason = "has conflicts" if allow_missing else "differs"
         raise HostedDistributionVerificationError(
-            f"hosted filename set differs for {project}: "
+            f"hosted filename set {reason} for {project}: "
             f"expected={sorted(expected)} observed={sorted(hosted)}"
         )
 
@@ -206,32 +239,19 @@ def _verify_project(
             if wheel_destination is not None and name.endswith(".whl")
             else None
         )
-        handle = destination.open("xb") if destination is not None else None
-        try:
-            if handle is not None:
-                os.chmod(destination, 0o600)
-            with _open_url(url, timeout=timeout) as response:
-                while chunk := response.read(1024 * 1024):
-                    total += len(chunk)
-                    if total > _MAX_DISTRIBUTION_BYTES:
-                        raise HostedDistributionVerificationError(
-                            f"hosted artifact is too large for {name}"
-                        )
-                    observed.update(chunk)
-                    if handle is not None:
-                        handle.write(chunk)
-        except BaseException:
-            if handle is not None:
-                handle.close()
-                destination.unlink(missing_ok=True)
-            raise
-        else:
-            if handle is not None:
-                try:
-                    handle.flush()
-                    os.fsync(handle.fileno())
-                finally:
-                    handle.close()
+        with (
+            _stage_wheel(destination) as handle,
+            _open_url(url, timeout=timeout) as response,
+        ):
+            while chunk := response.read(1024 * 1024):
+                total += len(chunk)
+                if total > _MAX_DISTRIBUTION_BYTES:
+                    raise HostedDistributionVerificationError(
+                        f"hosted artifact is too large for {name}"
+                    )
+                observed.update(chunk)
+                if handle is not None:
+                    handle.write(chunk)
         if observed.hexdigest() != expected_digest:
             if destination is not None:
                 destination.unlink(missing_ok=True)

@@ -8,7 +8,6 @@ import importlib.metadata
 import json
 import os
 import socket
-import sys
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -30,7 +29,40 @@ from invarlock.judge_measurements.contracts import (
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-def _forbid_socket_network(monkeypatch):
+def _collection_inputs(provider, model_name, *, prompt_variant=None):
+    """Load fresh documents so prompt and model edits stay local to one case."""
+
+    def read(name):
+        return json.loads((FIXTURES / f"{name}.json").read_text())
+
+    plan = read("plan")
+    exported = read("export")
+    frozen = read("frozen")
+    runs = {name: read(name) for name in ("baseline_run", "subject_run")}
+    plan["judge"].update(
+        provider=provider,
+        requested_model=f"{provider}/{model_name}",
+        approved_resolved_models=[model_name],
+    )
+    if prompt_variant == "no_system":
+        plan["prompt"]["system"] = ""
+    elif prompt_variant is not None:
+        plan["prompt"]["demonstrations"] = [
+            {"input": f"Example {index}", "answer": "Answer", "rating": "correct"}
+            for index in range(1 if prompt_variant == "one_demo" else 2)
+        ]
+    return plan, exported, frozen, runs
+
+
+def _isolate_sdk_calls(monkeypatch):
+    from inspect_ai.util import _concurrency
+
+    # An interrupted mock call can leave a slot occupied in Inspect's process-wide
+    # pool. Give each test a real pool shared by its calls and any resume.
+    monkeypatch.setattr(
+        _concurrency, "_concurrency_registry", _concurrency._AnyIOSemaphoreRegistry()
+    )
+
     def forbid_socket(*args, **kwargs):
         pytest.fail("SDK qualification attempted a real socket request")
 
@@ -39,6 +71,84 @@ def _forbid_socket_network(monkeypatch):
             monkeypatch.setattr(socket.socket, name, forbid_socket)
     monkeypatch.setattr(socket, "create_connection", forbid_socket)
     monkeypatch.setattr(socket, "getaddrinfo", forbid_socket)
+
+
+def _chat_completion(
+    request_id, model_name, completion, finish_reason, *, cached_tokens=None
+):
+    usage: dict[str, object] = {
+        "prompt_tokens": 30,
+        "completion_tokens": 5,
+        "total_tokens": 35,
+    }
+    if cached_tokens is not None:
+        usage["prompt_tokens_details"] = {"cached_tokens": cached_tokens}
+    return {
+        "id": request_id,
+        "object": "chat.completion",
+        "created": 0,
+        "model": model_name,
+        "service_tier": "default",
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": completion},
+                "finish_reason": finish_reason,
+            }
+        ],
+        "usage": usage,
+    }
+
+
+def _provider_response(provider, model_name, number, outcome):
+    if provider == "google":
+        return {
+            "responseId": f"google-{number}",
+            "modelVersion": model_name,
+            "candidates": [
+                {
+                    "content": {
+                        "role": "model",
+                        "parts": [{"text": '{"rating":"correct"}'}],
+                    },
+                    "finishReason": "MALFORMED_FUNCTION_CALL"
+                    if outcome == "malformed_function"
+                    else "STOP",
+                }
+            ],
+            "usageMetadata": {
+                "promptTokenCount": 30,
+                "cachedContentTokenCount": 10,
+                "candidatesTokenCount": 3,
+                "thoughtsTokenCount": 2,
+                "totalTokenCount": 35,
+            },
+        }
+    if provider == "anthropic":
+        return {
+            "id": f"anthropic-{number}",
+            "type": "message",
+            "role": "assistant",
+            "model": model_name,
+            "content": [{"type": "text", "text": '{"rating":"correct"}'}],
+            "stop_reason": "pause_turn"
+            if outcome == "malformed_function"
+            else "end_turn",
+            "stop_sequence": None,
+            "usage": {
+                "input_tokens": 20,
+                "cache_read_input_tokens": 7,
+                "cache_creation_input_tokens": 3,
+                "output_tokens": 5,
+            },
+        }
+    return _chat_completion(
+        f"openrouter-{number}",
+        model_name,
+        '{"rating":"correct"}',
+        "stop",
+        cached_tokens=10,
+    )
 
 
 def _corrupt_wire_response(response, provider, outcome):
@@ -134,6 +244,89 @@ def _corrupt_wire_request(request, provider, outcome):
 def test_configured_provider_wire_collection_replays_without_network(
     tmp_path, monkeypatch, provider, model_name, credential, reasoning_effort, outcome
 ):
+    _exercise_configured_provider(
+        tmp_path,
+        monkeypatch,
+        provider,
+        model_name,
+        credential,
+        reasoning_effort=reasoning_effort,
+        outcome=outcome,
+    )
+
+
+@pytest.mark.parametrize(
+    ("provider", "model_name", "credential"),
+    [
+        ("openai", "gpt-4o-2024-08-06", "OPENAI_API_KEY"),
+        ("anthropic", "claude-sonnet-4-5", "ANTHROPIC_API_KEY"),
+        ("google", "gemini-2.5-flash", "GOOGLE_API_KEY"),
+        ("openrouter", "openai/gpt-4o-mini", "OPENROUTER_API_KEY"),
+    ],
+)
+@pytest.mark.parametrize("prompt_variant", ["no_system", "one_demo", "two_demos"])
+def test_configured_provider_binds_optional_prompt_shapes(
+    tmp_path, monkeypatch, provider, model_name, credential, prompt_variant
+):
+    _exercise_configured_provider(
+        tmp_path,
+        monkeypatch,
+        provider,
+        model_name,
+        credential,
+        prompt_variant=prompt_variant,
+    )
+
+
+def _intercept_model_events(monkeypatch, provider, outcome):
+    """Inject wire faults after SDK conversion and before independent projection."""
+    from invarlock.judge_measurements import runner as live_runner
+
+    original_project = live_runner._project_event
+
+    def project(event, **kwargs):
+        if outcome == "success":
+            assert event.error is None
+        elif outcome.startswith("response_"):
+            assert event.error is None
+            _corrupt_wire_response(event.call.response, provider, outcome)
+        elif outcome == "request_normalized":
+            assert event.error is None
+            event.call.request = copy.deepcopy(kwargs["expected_request"])
+        elif outcome.startswith("request_"):
+            assert event.error is None
+            _corrupt_wire_request(event.call.request, provider, outcome)
+        return original_project(event, **kwargs)
+
+    monkeypatch.setattr(live_runner, "_project_event", project)
+
+
+def _assert_provider_requests(requests, provider, model_name, reasoning_effort):
+    from invarlock.judge_measurements import configured
+
+    for request in requests:
+        assert str(request.url).startswith(
+            configured._PROVIDERS[provider].base_url + "/"
+        )
+        wire = json.loads(request.content)
+        assert wire.get("tools") in (None, [])
+        if provider == "google":
+            assert wire["generationConfig"]["maxOutputTokens"] == (
+                20000 if reasoning_effort == "high" else 128
+            )
+            continue
+        assert wire["model"] == model_name
+        if provider != "anthropic":
+            continue
+        assert "top_p" not in wire
+        if reasoning_effort == "high":
+            assert wire["thinking"]["budget_tokens"] == 16000
+            assert "temperature" not in wire
+        else:
+            assert wire["temperature"] == 0
+
+
+def _isolate_configured_provider(monkeypatch):
     from invarlock.judge_measurements import configured
 
     required = os.environ.get("INVARLOCK_REQUIRE_INSPECT_SDK") == "1"
@@ -149,14 +342,13 @@ def test_configured_provider_wire_collection_replays_without_network(
     import aiohttp
     import httpx
     import httpx2
-    import inspect_ai.model
 
     async def forbid_network(*args, **kwargs):
         raise AssertionError("SDK qualification attempted a real network request")
 
     # Exercise the real configured scope without granting actual connectivity.
     # These socket/transport blockers do not consult its ContextVar permission.
-    _forbid_socket_network(monkeypatch)
+    _isolate_sdk_calls(monkeypatch)
     monkeypatch.setenv("INVARLOCK_ALLOW_JUDGE_NETWORK", "1")
 
     monkeypatch.setattr(
@@ -174,38 +366,22 @@ def test_configured_provider_wire_collection_replays_without_network(
     for config in configured._PROVIDERS.values():
         for name in (*config.endpoint_variables, *config.forbidden_variables):
             monkeypatch.delenv(name, raising=False)
-    documents = {
-        name: json.loads((FIXTURES / f"{name}.json").read_text())
-        for name in ("plan", "export", "frozen", "baseline_run", "subject_run")
-    }
-    grader = f"{provider}/{model_name}"
-    documents["plan"]["judge"].update(
-        provider=provider,
-        requested_model=grader,
-        approved_resolved_models=[model_name],
-    )
-    if reasoning_effort is not None:
-        documents["plan"]["judge"]["config"].update(
-            reasoning_effort=reasoning_effort,
-            temperature="1" if reasoning_effort == "high" else "0",
-            **({"max_output_tokens": 20000} if reasoning_effort == "high" else {}),
-        )
-    plan = bind_requests(documents["plan"], documents["frozen"])
-    options = replace(
-        CollectionOptions.from_mapping(documents["export"]["collection"]),
-        grader=grader,
-        requests_per_minute=10000,
-        max_calls=2,
-        max_input_tokens=200,
-        max_output_tokens=40000 if reasoning_effort == "high" else 256,
-        max_cost_microusd=200,
-    )
+
+
+def _mock_provider_clients(monkeypatch, provider, model_name, outcome):
+    """Capture wire requests and keep the replaced clients for async cleanup."""
+    import httpx
+    import httpx2
+    import inspect_ai.model
+
+    from invarlock.judge_measurements import configured
+
     requests = []
+    transport_module = httpx2 if provider == "anthropic" else httpx
 
     def respond(request):
         requests.append(request)
         number = len(requests)
-        transport_module = httpx2 if provider == "anthropic" else httpx
         if outcome == "rate_limit":
             return transport_module.Response(
                 429,
@@ -217,94 +393,12 @@ def test_configured_provider_wire_collection_replays_without_network(
                     }
                 },
             )
-        if provider == "google":
-            response = {
-                "responseId": f"google-{number}",
-                "modelVersion": model_name,
-                "candidates": [
-                    {
-                        "content": {
-                            "role": "model",
-                            "parts": [{"text": '{"rating":"correct"}'}],
-                        },
-                        "finishReason": "MALFORMED_FUNCTION_CALL"
-                        if outcome == "malformed_function"
-                        else "STOP",
-                    }
-                ],
-                "usageMetadata": {
-                    "promptTokenCount": 30,
-                    "cachedContentTokenCount": 10,
-                    "candidatesTokenCount": 3,
-                    "thoughtsTokenCount": 2,
-                    "totalTokenCount": 35,
-                },
-            }
-        elif provider == "anthropic":
-            response = {
-                "id": f"anthropic-{number}",
-                "type": "message",
-                "role": "assistant",
-                "model": model_name,
-                "content": [{"type": "text", "text": '{"rating":"correct"}'}],
-                "stop_reason": "pause_turn"
-                if outcome == "malformed_function"
-                else "end_turn",
-                "stop_sequence": None,
-                "usage": {
-                    "input_tokens": 20,
-                    "cache_read_input_tokens": 7,
-                    "cache_creation_input_tokens": 3,
-                    "output_tokens": 5,
-                },
-            }
-        else:
-            response = {
-                "id": f"openrouter-{number}",
-                "object": "chat.completion",
-                "created": 0,
-                "model": model_name,
-                "service_tier": "default",
-                "choices": [
-                    {
-                        "index": 0,
-                        "message": {
-                            "role": "assistant",
-                            "content": '{"rating":"correct"}',
-                        },
-                        "finish_reason": "stop",
-                    }
-                ],
-                "usage": {
-                    "prompt_tokens": 30,
-                    "completion_tokens": 5,
-                    "total_tokens": 35,
-                    "prompt_tokens_details": {"cached_tokens": 10},
-                },
-            }
+        response = _provider_response(provider, model_name, number, outcome)
         return transport_module.Response(200, json=response)
 
     original_get_model = inspect_ai.model.get_model
     original_clients = []
-    from invarlock.judge_measurements import runner as live_runner
-
-    original_project = live_runner._project_event
-
-    def project(event, **kwargs):
-        if outcome == "success":
-            assert event.error is None
-        if outcome.startswith("response_"):
-            assert event.error is None
-            _corrupt_wire_response(event.call.response, provider, outcome)
-        if outcome == "request_normalized":
-            assert event.error is None
-            event.call.request = copy.deepcopy(kwargs["expected_request"])
-        elif outcome.startswith("request_"):
-            assert event.error is None
-            _corrupt_wire_request(event.call.request, provider, outcome)
-        return original_project(event, **kwargs)
-
-    monkeypatch.setattr(live_runner, "_project_event", project)
+    _intercept_model_events(monkeypatch, provider, outcome)
 
     def get_model(*args, **kwargs):
         model = original_get_model(*args, **kwargs)
@@ -320,15 +414,11 @@ def test_configured_provider_wire_collection_replays_without_network(
 
             model.api.model_client = model_client
         else:
-            sdk_module = importlib.import_module(
-                "anthropic" if provider == "anthropic" else "openai"
-            )
             client_type = (
-                sdk_module.AsyncAnthropic
+                importlib.import_module("anthropic").AsyncAnthropic
                 if provider == "anthropic"
-                else sdk_module.AsyncOpenAI
+                else importlib.import_module("openai").AsyncOpenAI
             )
-            transport_module = httpx2 if provider == "anthropic" else httpx
             original_clients.append(model.api.client)
             model.api.client = client_type(
                 api_key="offline-test-key",
@@ -341,6 +431,43 @@ def test_configured_provider_wire_collection_replays_without_network(
         return model
 
     monkeypatch.setattr(inspect_ai.model, "get_model", get_model)
+    return requests, original_clients
+
+
+def _exercise_configured_provider(
+    tmp_path,
+    monkeypatch,
+    provider,
+    model_name,
+    credential,
+    *,
+    reasoning_effort=None,
+    outcome="success",
+    prompt_variant=None,
+):
+    _isolate_configured_provider(monkeypatch)
+    plan, exported, frozen, runs = _collection_inputs(
+        provider, model_name, prompt_variant=prompt_variant
+    )
+    if reasoning_effort is not None:
+        plan["judge"]["config"].update(
+            reasoning_effort=reasoning_effort,
+            temperature="1" if reasoning_effort == "high" else "0",
+            **({"max_output_tokens": 20000} if reasoning_effort == "high" else {}),
+        )
+    plan = bind_requests(plan, frozen)
+    options = replace(
+        CollectionOptions.from_mapping(exported["collection"]),
+        grader=f"{provider}/{model_name}",
+        requests_per_minute=10000,
+        max_calls=2,
+        max_input_tokens=200,
+        max_output_tokens=40000 if reasoning_effort == "high" else 256,
+        max_cost_microusd=200,
+    )
+    requests, original_clients = _mock_provider_clients(
+        monkeypatch, provider, model_name, outcome
+    )
     runner = RunnerOptions(tmp_path / "checkpoint", "correctness", 30)
 
     async def run():
@@ -348,8 +475,7 @@ def test_configured_provider_wire_collection_replays_without_network(
             "plan": plan,
             "options": options,
             "runner": runner,
-            "baseline_run": documents["baseline_run"],
-            "subject_run": documents["subject_run"],
+            **runs,
             "environment": {credential: "offline-test-key"},
         }
         try:
@@ -375,25 +501,7 @@ def test_configured_provider_wire_collection_replays_without_network(
     measurements = asyncio.run(run())
     assert len(requests) == 2
     assert b"offline-test-key" not in canonical_payload(measurements)
-    for request in requests:
-        assert str(request.url).startswith(
-            configured._PROVIDERS[provider].base_url + "/"
-        )
-        wire = json.loads(request.content)
-        assert wire.get("tools") in (None, [])
-        if provider == "google":
-            assert wire["generationConfig"]["maxOutputTokens"] == (
-                20000 if reasoning_effort == "high" else 128
-            )
-        else:
-            assert wire["model"] == model_name
-            if provider == "anthropic":
-                assert "top_p" not in wire
-                if reasoning_effort == "high":
-                    assert wire["thinking"]["budget_tokens"] == 16000
-                    assert "temperature" not in wire
-                else:
-                    assert wire["temperature"] == 0
+    _assert_provider_requests(requests, provider, model_name, reasoning_effort)
     successful = outcome != "rate_limit" and not (
         provider in {"google", "anthropic"} and outcome == "malformed_function"
     )
@@ -406,43 +514,6 @@ def test_configured_provider_wire_collection_replays_without_network(
                 "output_tokens": 5,
             }
             assert trial["attempts"][0]["request_id"]
-
-
-@pytest.mark.parametrize(
-    ("provider", "model_name", "credential"),
-    [
-        ("openai", "gpt-4o-2024-08-06", "OPENAI_API_KEY"),
-        ("anthropic", "claude-sonnet-4-5", "ANTHROPIC_API_KEY"),
-        ("google", "gemini-2.5-flash", "GOOGLE_API_KEY"),
-        ("openrouter", "openai/gpt-4o-mini", "OPENROUTER_API_KEY"),
-    ],
-)
-@pytest.mark.parametrize("prompt_variant", ["no_system", "one_demo", "two_demos"])
-def test_configured_provider_binds_optional_prompt_shapes(
-    tmp_path, monkeypatch, provider, model_name, credential, prompt_variant
-):
-    original_bind = bind_requests
-
-    def bind_variant(plan, frozen):
-        if prompt_variant == "no_system":
-            plan["prompt"]["system"] = ""
-        else:
-            plan["prompt"]["demonstrations"] = [
-                {"input": f"Example {index}", "answer": "Answer", "rating": "correct"}
-                for index in range(1 if prompt_variant == "one_demo" else 2)
-            ]
-        return original_bind(plan, frozen)
-
-    monkeypatch.setattr(sys.modules[__name__], "bind_requests", bind_variant)
-    test_configured_provider_wire_collection_replays_without_network(
-        tmp_path,
-        monkeypatch,
-        provider,
-        model_name,
-        credential,
-        None,
-        "success",
-    )
 
 
 def test_google_client_rejects_model_target_outside_approved_grader():
@@ -531,166 +602,7 @@ def test_live_inspect_graceful_stop_retains_checkpoint_and_resumes_offline(
     )
 
 
-def _exercise_live_chat_completion(
-    tmp_path,
-    monkeypatch,
-    finish_reason,
-    completion,
-    parse_status,
-    judge_model,
-    reference_mode,
-    service_tier,
-    *,
-    stop_after_batches=None,
-):
-    required = os.environ.get("INVARLOCK_REQUIRE_INSPECT_SDK") == "1"
-    try:
-        version = importlib.metadata.version("inspect-ai")
-    except importlib.metadata.PackageNotFoundError:
-        if required:
-            pytest.fail("required pinned Inspect SDK is not installed")
-        pytest.skip("optional pinned Inspect SDK is not installed")
-    if version != "0.3.263":
-        if required:
-            pytest.fail("required Inspect SDK version differs from qualification")
-        pytest.skip("this conversion test requires Inspect 0.3.263")
-    loader = importlib.import_module if required else pytest.importorskip
-    model_module = loader("inspect_ai.model")
-    openai = loader("openai")
-    httpx = loader("httpx")
-    assert importlib.metadata.version("openai") == "3.13.0"
-    assert importlib.metadata.version("httpx") == "0.28.1"
-
-    async def forbid_network(*args, **kwargs):
-        raise AssertionError("live SDK test attempted a real HTTP request")
-
-    _forbid_socket_network(monkeypatch)
-    monkeypatch.setattr(
-        httpx.AsyncHTTPTransport, "handle_async_request", forbid_network
-    )
-    plan, exported, frozen = [
-        json.loads((FIXTURES / f"{name}.json").read_text())
-        for name in ("plan", "export", "frozen")
-    ]
-    runs = {
-        f"{side}_run": json.loads((FIXTURES / f"{side}_run.json").read_text())
-        for side in ("baseline", "subject")
-    }
-    if reference_mode is not None:
-        plan["prompt"]["reference_mode"] = reference_mode
-        for row in runs["baseline_run"]["records"]:
-            frozen[row["id"]]["expected"] = row["expected"]
-    plan["judge"].update(
-        provider="openai",
-        requested_model=f"openai/{judge_model}",
-        approved_resolved_models=[judge_model],
-    )
-    if judge_model in {"gpt-5.6-sol", "gpt-5.6-luna"}:
-        plan["judge"]["config"].update(
-            temperature="1",
-            reasoning_effort="none" if judge_model == "gpt-5.6-sol" else "xhigh",
-            **({"max_output_tokens": 25000} if judge_model == "gpt-5.6-luna" else {}),
-        )
-    plan = bind_requests(plan, frozen)
-    options = replace(
-        CollectionOptions.from_mapping(exported["collection"]),
-        grader=plan["judge"]["requested_model"],
-        requests_per_minute=10000,
-        **({"concurrency": 1} if stop_after_batches is not None else {}),
-        **({"max_output_tokens": 50000} if judge_model == "gpt-5.6-luna" else {}),
-    )
-    requests = []
-
-    def respond(request):
-        requests.append(json.loads(request.content))
-        return httpx.Response(
-            200,
-            json={
-                "id": f"chatcmpl-{len(requests)}",
-                "object": "chat.completion",
-                "created": 0,
-                "model": judge_model,
-                "service_tier": "default",
-                "choices": [
-                    {
-                        "index": 0,
-                        "message": {"role": "assistant", "content": completion},
-                        "finish_reason": finish_reason,
-                    }
-                ],
-                "usage": {
-                    "prompt_tokens": 30,
-                    "completion_tokens": 5,
-                    "total_tokens": 35,
-                },
-            },
-        )
-
-    async def run():
-        model = model_module.get_model(
-            options.grader,
-            api_key="fake-key-for-offline-test",
-            responses_api=False,
-            **({"service_tier": service_tier} if service_tier is not None else {}),
-            max_retries=0,
-            memoize=False,
-        )
-        original_client = model.api.client
-        model.api.client = openai.AsyncOpenAI(
-            api_key="fake-key-for-offline-test",
-            max_retries=0,
-            http_client=httpx.AsyncClient(transport=httpx.MockTransport(respond)),
-        )
-        runner = RunnerOptions(
-            tmp_path / "checkpoint",
-            "correctness",
-            30,
-            stop_after_batches=stop_after_batches,
-        )
-        try:
-            if stop_after_batches is not None:
-                stops = []
-                first = await collect(
-                    plan=plan,
-                    options=options,
-                    runner=runner,
-                    model=model,
-                    on_stop=stops.append,
-                    **runs,
-                )
-                assert stops == ["requested"]
-                assert len(requests) == 1
-                assert sum(bool(trial["attempts"]) for trial in first["trials"]) == 1
-                for prefix in ("admission", "result"):
-                    assert (
-                        len(list(runner.checkpoint_directory.glob(f"{prefix}-*.json")))
-                        == 1
-                    )
-                original = {
-                    path.name: path.read_bytes()
-                    for path in runner.checkpoint_directory.glob("*.json")
-                }
-                runner = replace(runner, stop_after_batches=None)
-            measurements = await collect(
-                plan=plan, options=options, runner=runner, model=model, **runs
-            )
-            assert len(requests) == 2
-            if stop_after_batches is not None:
-                assert all(
-                    (runner.checkpoint_directory / name).read_bytes() == raw
-                    for name, raw in original.items()
-                )
-            resumed = await collect(
-                plan=plan, options=options, runner=runner, model=model, **runs
-            )
-            assert resumed == measurements
-            assert len(requests) == 2
-            return measurements
-        finally:
-            await model.api.client.close()
-            await original_client.close()
-
-    measurements = asyncio.run(run())
+def _assert_chat_requests(requests, runs, *, judge_model, reference_mode, service_tier):
     for request in requests:
         if service_tier is None:
             assert "service_tier" not in request
@@ -718,6 +630,10 @@ def _exercise_live_chat_completion(
             assert request["messages"][0]["role"] == "system"
             assert request["temperature"] == 0
             assert request["max_tokens"] == 128
+
+
+def _chat_replay_samples(measurements, finish_reason, parse_status):
+    """Check retained events and reconstruct the sample bindings for offline import."""
     source = json.loads(measurements["sources"][0]["content"])
     samples = []
     for record in source["records"]:
@@ -754,23 +670,171 @@ def _exercise_live_chat_completion(
                 "events": record["events"],
             }
         )
-    imported = import_export(
-        canonical_payload(
-            {
-                "format": exported["format"],
-                "profile": exported["profile"],
-                "inspect_version": version,
-                "collection": asdict(options),
-                "samples": samples,
-            }
-        ),
-        plan=plan,
-        options=options,
-        **runs,
+    return samples
+
+
+def _load_offline_chat_sdk(monkeypatch):
+    required = os.environ.get("INVARLOCK_REQUIRE_INSPECT_SDK") == "1"
+    try:
+        version = importlib.metadata.version("inspect-ai")
+    except importlib.metadata.PackageNotFoundError:
+        if required:
+            pytest.fail("required pinned Inspect SDK is not installed")
+        pytest.skip("optional pinned Inspect SDK is not installed")
+    if version != "0.3.263":
+        if required:
+            pytest.fail("required Inspect SDK version differs from qualification")
+        pytest.skip("this conversion test requires Inspect 0.3.263")
+    loader = importlib.import_module if required else pytest.importorskip
+    model_module = loader("inspect_ai.model")
+    openai = loader("openai")
+    httpx = loader("httpx")
+    assert importlib.metadata.version("openai") == "3.13.0"
+    assert importlib.metadata.version("httpx") == "0.28.1"
+
+    async def forbid_network(*args, **kwargs):
+        raise AssertionError("live SDK test attempted a real HTTP request")
+
+    _isolate_sdk_calls(monkeypatch)
+    monkeypatch.setattr(
+        httpx.AsyncHTTPTransport, "handle_async_request", forbid_network
     )
+    return version, model_module, openai, httpx
+
+
+async def _collect_chat_and_resume(runner, requests, stop_after_batches, **args):
+    if stop_after_batches is not None:
+        stops: list[str] = []
+        first = await collect(runner=runner, on_stop=stops.append, **args)
+        assert stops == ["requested"]
+        assert len(requests) == 1
+        assert sum(bool(trial["attempts"]) for trial in first["trials"]) == 1
+        for prefix in ("admission", "result"):
+            assert len(list(runner.checkpoint_directory.glob(f"{prefix}-*.json"))) == 1
+        original = {
+            path.name: path.read_bytes()
+            for path in runner.checkpoint_directory.glob("*.json")
+        }
+        runner = replace(runner, stop_after_batches=None)
+    measurements = await collect(runner=runner, **args)
+    assert len(requests) == 2
+    if stop_after_batches is not None:
+        assert all(
+            (runner.checkpoint_directory / name).read_bytes() == raw
+            for name, raw in original.items()
+        )
+    resumed = await collect(runner=runner, **args)
+    assert resumed == measurements
+    assert len(requests) == 2
+    return measurements
+
+
+def _exercise_live_chat_completion(
+    tmp_path,
+    monkeypatch,
+    finish_reason,
+    completion,
+    parse_status,
+    judge_model,
+    reference_mode,
+    service_tier,
+    *,
+    stop_after_batches=None,
+):
+    version, model_module, openai, httpx = _load_offline_chat_sdk(monkeypatch)
+    plan, exported, frozen, runs = _collection_inputs("openai", judge_model)
+    if reference_mode is not None:
+        plan["prompt"]["reference_mode"] = reference_mode
+        for row in runs["baseline_run"]["records"]:
+            frozen[row["id"]]["expected"] = row["expected"]
+    if judge_model in {"gpt-5.6-sol", "gpt-5.6-luna"}:
+        plan["judge"]["config"].update(
+            temperature="1",
+            reasoning_effort="none" if judge_model == "gpt-5.6-sol" else "xhigh",
+            **({"max_output_tokens": 25000} if judge_model == "gpt-5.6-luna" else {}),
+        )
+    plan = bind_requests(plan, frozen)
+    defaults = CollectionOptions.from_mapping(exported["collection"])
+    options = replace(
+        defaults,
+        grader=plan["judge"]["requested_model"],
+        requests_per_minute=10000,
+        concurrency=1 if stop_after_batches is not None else defaults.concurrency,
+        max_output_tokens=50000
+        if judge_model == "gpt-5.6-luna"
+        else defaults.max_output_tokens,
+    )
+    requests = []
+
+    def respond(request):
+        requests.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json=_chat_completion(
+                f"chatcmpl-{len(requests)}", judge_model, completion, finish_reason
+            ),
+        )
+
+    async def run():
+        model = model_module.get_model(
+            options.grader,
+            api_key="fake-key-for-offline-test",
+            responses_api=False,
+            **({"service_tier": service_tier} if service_tier is not None else {}),
+            max_retries=0,
+            memoize=False,
+        )
+        original_client = model.api.client
+        model.api.client = openai.AsyncOpenAI(
+            api_key="fake-key-for-offline-test",
+            max_retries=0,
+            http_client=httpx.AsyncClient(transport=httpx.MockTransport(respond)),
+        )
+        runner = RunnerOptions(
+            tmp_path / "checkpoint",
+            "correctness",
+            30,
+            stop_after_batches=stop_after_batches,
+        )
+        try:
+            args = {"plan": plan, "options": options, "model": model, **runs}
+            return await _collect_chat_and_resume(
+                runner, requests, stop_after_batches, **args
+            )
+        finally:
+            await model.api.client.close()
+            await original_client.close()
+
+    measurements = asyncio.run(run())
+    _assert_chat_requests(
+        requests,
+        runs,
+        judge_model=judge_model,
+        reference_mode=reference_mode,
+        service_tier=service_tier,
+    )
+    samples = _chat_replay_samples(measurements, finish_reason, parse_status)
+
+    def replay(samples):
+        return import_export(
+            canonical_payload(
+                {
+                    "format": exported["format"],
+                    "profile": exported["profile"],
+                    "inspect_version": version,
+                    "collection": asdict(options),
+                    "samples": samples,
+                }
+            ),
+            plan=plan,
+            options=options,
+            **runs,
+        )
+
+    imported = replay(samples)
     assert imported == measurements
     # Check the provider-neutral retained projection during offline import too.
-    mutations = (
+    mutations: tuple[str, ...] = (
         "role",
         "temperature",
         "top_p",
@@ -784,39 +848,30 @@ def _exercise_live_chat_completion(
         mutations += ("reference",)
     for mutation in mutations:
         changed = copy.deepcopy(samples)
-        request = changed[0]["events"][0]["call"]["request"]
-        if mutation == "role":
-            request["messages"][0]["role"] = "developer"
-        elif mutation == "temperature":
-            request["config"]["temperature"] = "0.5"
-        elif mutation == "top_p":
-            request["config"]["top_p"] = "0.5"
-        elif mutation == "reference":
-            content = json.loads(request["messages"][-1]["content"])
-            content["reference"] = "substituted gold"
-            request["messages"][-1]["content"] = json.dumps(content)
-        elif mutation == "response_model":
-            changed[0]["events"][0]["call"]["response"]["model"] = "changed"
-        elif mutation == "response_id":
-            changed[0]["events"][0]["call"]["response"]["id"] = "changed"
-        elif mutation == "response_finish":
-            changed[0]["events"][0]["call"]["response"]["finish_reason"] = "changed"
-        elif mutation == "response_usage":
-            changed[0]["events"][0]["call"]["response"]["usage"]["input_tokens"] += 1
-        else:
-            request["config"]["max_output_tokens"] += 1
+        _corrupt_projection(changed[0]["events"][0]["call"], mutation)
         with pytest.raises(JudgeMeasurementContractError, match="provider|projection"):
-            import_export(
-                canonical_payload(
-                    {
-                        "format": exported["format"],
-                        "profile": exported["profile"],
-                        "inspect_version": version,
-                        "collection": asdict(options),
-                        "samples": changed,
-                    }
-                ),
-                plan=plan,
-                options=options,
-                **runs,
-            )
+            replay(changed)
+
+
+def _corrupt_projection(call, mutation):
+    request = call["request"]
+    response = call["response"]
+    if mutation == "role":
+        request["messages"][0]["role"] = "developer"
+    elif mutation in {"temperature", "top_p"}:
+        request["config"][mutation] = "0.5"
+    elif mutation == "reference":
+        message = request["messages"][-1]
+        content = json.loads(message["content"])
+        content["reference"] = "substituted gold"
+        message["content"] = json.dumps(content)
+    elif mutation == "response_model":
+        response["model"] = "changed"
+    elif mutation == "response_id":
+        response["id"] = "changed"
+    elif mutation == "response_finish":
+        response["finish_reason"] = "changed"
+    elif mutation == "response_usage":
+        response["usage"]["input_tokens"] += 1
+    else:
+        request["config"]["max_output_tokens"] += 1

@@ -6,12 +6,11 @@ from collections.abc import Sequence
 from typing import Any
 
 from invarlock.core.scoring import captured_output_available
+from invarlock.evaluation_comparison.defaults import (
+    DEFAULT_MAX_BOOTSTRAP_DRAWS as DEFAULT_MAX_BOOTSTRAP_DRAWS,
+)
 from invarlock.evaluation_record_contracts.contracts import EvaluationRecordsError
 from invarlock.evidence_pack_contract import canonical_json_bytes
-
-# One overall scalar over the supported 50,000 pairs uses 2,048 repetitions.
-# This measured work allowance is not a time or memory guarantee.
-DEFAULT_MAX_BOOTSTRAP_DRAWS = 102_400_000
 
 
 def missing_pair(

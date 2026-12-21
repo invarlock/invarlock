@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -45,6 +46,50 @@ def test_flat_script_entrypoints_resolve_their_sibling_helpers(tmp_path: Path) -
     )
     assert runner.returncode == 0, runner.stderr
     assert "--runtime-image-digest" in runner.stdout
+
+
+def _help(script: Path, cwd: Path, *args: str) -> str:
+    result = subprocess.run(
+        [sys.executable, str(script), *args, "--help"],
+        cwd=cwd,
+        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout
+
+
+@pytest.mark.parametrize(
+    "evaluator",
+    ("inspect-ai", "openai-evals", "lm-evaluation-harness"),
+)
+def test_launchers_resolve_the_checkout_from_another_directory(
+    tmp_path: Path, evaluator: str
+) -> None:
+    script = ROOT / "examples/integrations" / evaluator / "launch.py"
+    assert "--corpus-profile" in _help(script, tmp_path)
+
+
+def test_harness_entrypoints_in_the_checkout_and_worker_image(tmp_path: Path) -> None:
+    integrations = ROOT / "examples/integrations"
+    script = integrations / "lm-evaluation-harness/example.py"
+    assert "--workspace" in _help(script, tmp_path, "complete")
+
+    # The image puts the worker's dependencies beside the renamed script.
+    image = tmp_path / "opt/invarlock/examples"
+    image.mkdir(parents=True)
+    worker = image / "lm-evaluation-harness-example.py"
+    shutil.copyfile(script, worker)
+    for name in ("bounded_command", "launch", "local_registry", "trust_material"):
+        shutil.copyfile(integrations / f"{name}.py", image / f"{name}.py")
+    shutil.copytree(
+        integrations / "evaluator_transaction",
+        image / "evaluator_transaction",
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+    assert "--role" in _help(worker, tmp_path, "worker")
 
 
 @pytest.mark.parametrize("entrypoint", ("run.py", "showcase.py"))

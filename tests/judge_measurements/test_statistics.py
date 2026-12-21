@@ -70,6 +70,28 @@ def test_outward_quantization_and_fraction_means():
     assert coarse.lower.as_tuple().exponent == -3
 
 
+def test_mixed_unit_stream_preserves_exact_half_even_ties():
+    # The exact mean is 0.25 even though neither fraction terminates.
+    values = iter([D(".15"), Fraction(1, 3), Fraction(4, 15)])
+    with localcontext() as ctx:
+        ctx.prec = 2
+        ctx.rounding = ROUND_UP
+        ctx.traps[Inexact] = True
+        result = interval(values, quantum=D(".1"))
+    assert result.mean == D(".2")
+    assert result.unit_count == 3
+
+
+def test_interval_rejects_a_fraction_outside_support_before_reading_more():
+    def values():
+        yield D(".5")
+        yield Fraction(10**120 + 1, 10**120)
+        pytest.fail("the invalid unit must stop consumption")
+
+    with pytest.raises(ValueError, match="outside the declared bounds"):
+        interval(values())
+
+
 def test_results_ignore_caller_decimal_context_and_input_order():
     values = [Fraction(1, 3), D(".1234567890123456789"), D(1)] * 90
     expected = interval(values)
@@ -121,18 +143,25 @@ def test_repeated_scores_do_not_inflate_sample_size_or_change_interval():
 
 
 def test_repetition_then_case_average_is_exact():
-    cases = [ScheduledCase("a", "u"), ScheduledCase("b", "u"), ScheduledCase("c", "u")]
-    scores = [
-        Score(case.case_id, side, r, D(int(case.case_id == "a" and r == 0)))
-        for case in cases
-        for side in ("baseline", "subject")
-        for r in range(3)
+    cases = [
+        ScheduledCase("a", "u"),
+        ScheduledCase("b", "u"),
+        ScheduledCase("c", "u"),
+        ScheduledCase("d", "v"),
     ]
+    scores = (
+        Score(case.case_id, side, r, D(int(case.case_id in ("a", "d") and r == 0)))
+        for r in range(3)
+        for side in ("baseline", "subject")
+        for case in reversed(cases)
+    )
     with localcontext() as ctx:
         ctx.prec = 2
-        result = collapse(cases, scores, repetitions=3)
+        ctx.traps[Inexact] = True
+        result = collapse(iter(cases), scores, repetitions=3)
     assert result.units[0].subject == Fraction(1, 9)
-    assert result.units[0].effect == 0
+    assert result.units[1].subject == Fraction(1, 3)
+    assert all(unit.effect == 0 for unit in result.units)
 
 
 @pytest.mark.parametrize(

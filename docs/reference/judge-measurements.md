@@ -1,18 +1,24 @@
 # Bounded judge measurements
 
+> **Reference**
+>
+> **Surface:** Requests, measurements, analysis and evidence for judging
+> frozen answers.
+>
+> **Stability:** Judge evidence has its own versioned contracts, including
+> when the request selects a native judge.
+>
+> **Use this page when:** Choosing a judge scorer, importing ratings or
+> reviewing the measurements behind a decision.
+
 A judge rates frozen baseline and subject answers against the same rubric.
+For a complete schedule, InvarLock averages repetitions within each case,
+then cases within each independent unit. Each unit gets equal weight. A
+verified comparison can still be inconclusive or advisory.
 The `text-frozen-answer-v1` profile retains requests, responses, attempts and
 source mappings for replay. Failed calls retain a sanitized outcome, the
 admission decision and the full budget reservation. Private error details
 and raw failure responses stay out of the evidence.
-
-> **Reference**
->
-> **Surface:** Judge request, measurement, analysis and evidence contracts
->
-> **Stability:** Additive versioned formats; native metric selection and separately scoped judge evidence
->
-> **Use this page when:** Running a native judge scorer, importing ratings or reviewing judge evidence
 
 Use [matching wheels and examples](../user-guide/getting-started.md#matching-wheels-and-examples)
 from the same source revision or release.
@@ -20,12 +26,13 @@ from the same source revision or release.
 **Choose the task before configuring a collector.** Offline verification and
 import of retained ratings need only the core package.
 
-| Your task | Where to start |
-| --- | --- |
-| Review an existing signed result | [Replay and acceptance](#replay-authentication-and-acceptance) explains the recipient policy, keys and receipt. |
-| Import frozen answers and retained judge calls | Use [`judge_import`](#frozen-answer-requests-and-preflight) with the matching plan and measurements. |
-| Grade answers from another evaluator | [Captured mode](#existing-evaluator-workflows) accepts existing measurements or collects new ratings. |
-| Generate answers from local models | Check the model inputs and judge call limits in the [native scorer](#native-scorer) request. |
+| Your task | Request or command | Where to start |
+| --- | --- | --- |
+| Review signed judge evidence | `verify --trust-profile` | [Replay and acceptance](#replay-authentication-and-acceptance) |
+| Import frozen runs and retained judge calls | v3 `judge_import` | [Frozen answers](#frozen-answer-requests-and-preflight) |
+| Collect ratings for frozen runs under an existing plan | v3 `judge_collect` | [Collection configuration](#frozen-answer-requests-and-preflight) |
+| Grade exports from another evaluator | v2 `captured` with `comparison.metric: judge` | [Existing evaluator workflows](#existing-evaluator-workflows) |
+| Generate answers or import native runtime outputs | v1 `run` or `import` with `comparison.metric: judge` | [Native scorer](#native-scorer) |
 
 In captured mode, set `comparison.judge.measurements` to import ratings
 offline. Omitting that field selects new collection.
@@ -39,7 +46,7 @@ to check the planned trials and limits before committing to any calls.
 
 Use `comparison.metric: judge` in `invarlock/evaluation-request-v1`, with the
 same baseline, subject, dataset and `execution.mode: run` or `import` fields as
-exact match and normalized NLL. Add:
+exact match and normalized NLL. Add the following comparison fields.
 
 ```yaml
 comparison:
@@ -50,8 +57,8 @@ comparison:
     signer_identity: evaluation-signer
 ```
 
-These fields belong inside the complete native request; the fragment does not
-replace its baseline, subject, dataset or task. Generate a complete starter with:
+Keep the baseline, subject, dataset and task fields in the complete native
+request. Generate a complete starter with this command.
 
 ```bash
 invarlock evaluate --init my-judge --example native-judge
@@ -63,61 +70,66 @@ runtime placeholders, choose your cases, and supply a native runtime profile and
 signing key before preflight. Its two illustrative cases deliberately cannot
 meet the policy's precision requirement.
 
-The policy has five closed fields: `format`, `plan`, `analysis`, `collection` and
-`runner`. The plan contains the existing judge plan's rubric, prompt, model,
-parser, scale, sampling and schedule choices. Omit run/case/answer digests,
-`rubric.sha256` and `schedule.expected_trials`: InvarLock derives them after native
-capture. The analysis contains the judge analysis policy without `plan_sha256`,
-which is also derived. `collection` declares the selected collector's bounds.
-For hosted collection, `runner` declares `scorer_id` and
-`invocation_timeout_seconds` (1–604800 seconds). For local collection it contains
-only `scorer_id`; the model runtime settings own the execution timeout.
+The native judge policy accepts exactly five fields.
+
+| Field | What to supply |
+| --- | --- |
+| `format` | `invarlock/native-judge-policy-v1` |
+| `plan` | Rubric, prompt, model, parser, scale, sampling and schedule |
+| `analysis` | Judge analysis policy without the derived `plan_sha256` |
+| `collection` | Bounds and configuration for the selected collector |
+| `runner` | `scorer_id` and, for Inspect only, `invocation_timeout_seconds` (1–604,800 seconds) |
+
+Omit the run, case and answer digests, `rubric.sha256` and
+`schedule.expected_trials`. InvarLock derives them after native capture.
+For a local runtime or OpenAI-compatible service, configure the timeout
+in the runtime or service settings.
 
 The exact original policy bytes are bound into the runtime configuration before
 answers are generated. Native collection retains all six original provider files
 for each side, the schedule, normalized request, policy and observations in
 `native_capture.json`. Offline replay validates that provenance, regenerates the
 frozen runs and finalized plan, and recomputes the judge analysis. Signed
-bindings include `native_capture_sha256`; native capture cannot be stripped to
-turn the result into ordinary imported-answer evidence.
+bindings include `native_capture_sha256`. Removing native capture breaks
+those bindings.
 
 Preflight validates the rubric and full trial reservation, native artifacts and
 resources, and the selected collector without making calls. Native providers
 keep their existing network restrictions. Hosted collection additionally checks
-its SDK and API environment. Only the explicitly configured hosted collector
-calls a supported endpoint. The grader prefix
+its SDK and API environment. For Inspect, the grader prefix
 selects `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY` (or
-`GEMINI_API_KEY`), or `OPENROUTER_API_KEY`; credentials never enter request
-files or evidence.
+`GEMINI_API_KEY`) or `OPENROUTER_API_KEY`. Keep credentials out of request
+files and evidence.
 
-`judge-work` is private and resumable. If the invocation ends with unattempted
-trials, evaluation returns an incomplete result and leaves the final evidence
-destination absent. Rerun the same request to continue without regenerating
-answers or retrying admitted calls. Changed artifacts, runtime images, policy,
-rubric or data require a new workspace. An interrupted native answer capture is
-marked as unfinished and cannot silently execute again. If a collection resource
-allowance is exhausted, evaluation publishes terminal `insufficient_evidence`
-with `collection.stop_reason: retained_capacity_exhausted`; this existing label
-covers admission limits as well as retained storage and does not promise that
-another identical invocation can continue.
+Keep `judge-work` private. Resume only with the same artifacts, runtime
+images, policy, rubric and data. Changed inputs need a fresh workspace.
+An interrupted native answer capture remains marked unfinished and cannot
+silently execute again.
+
+| Collection state | Publication and next action |
+| --- | --- |
+| All trials attempted | Evaluation can publish. Check coverage because an attempted call can fail. |
+| Deadline or requested pause with unattempted trials | No pack is published. Check `resumable` and continue the same request without regenerating answers or retrying admitted calls. |
+| Inspect capacity exhausted with trials pending | Evaluation publishes `insufficient_evidence` with `collection.stop_reason: retained_capacity_exhausted`. This stop is terminal. Review call, token, cost and storage limits. |
 
 For Inspect-backed collection, the JSON evaluation result also includes
 `collection.capacity`. Its `remaining_admissions` mapping expresses each limit
-in additional calls: `calls`, `input_token_reservation`,
+in additional calls. It covers `calls`, `input_token_reservation`,
 `output_token_reservation`, `cost_reservation`, `retained_sources` and
-`retained_bytes`. `capacity` is their nonnegative minimum;
-`limiting_resources` lists all terms attaining the minimum, and
+`retained_bytes`. The `capacity` value is their minimum, floored at zero.
+The `limiting_resources` list includes all terms attaining the minimum and
 `exhausted_resources` lists every term at or below zero. Storage bounds are
 conservative, so a negative remainder can describe reserved capacity rather
-than an oversized retained file. These details explain the existing stop; they
-never authorize more calls. They are local diagnostics outside signed evidence,
-not observed token usage, a reconciled bill, or a statistical result.
+than an oversized retained file. The diagnostics stay outside signed evidence
+and never authorize more calls. They cannot establish observed token usage,
+a reconciled bill or a statistical result.
 
-For example, calls may remain while `retained_bytes` admits zero further calls;
-increasing the call budget alone cannot help. The SDK functions `collect` and
+For example, if `retained_bytes` allows zero further calls, increasing
+the call budget alone cannot help. The SDK functions `collect` and
 `collect_configured` accept an optional mutable `status` dictionary for the
-same stop reason and capacity details. It is cleared at invocation start; the
-existing `on_stop` callback values and returned measurements remain unchanged.
+same stop reason and capacity details. Each invocation clears that dictionary
+before collection. The `on_stop` callback values and returned measurements stay
+unchanged.
 Capacity details are emitted only for a capacity stop, not successful completion,
 a deadline or a requested pause. Other collector profiles retain their own
 capacity handling.
@@ -129,8 +141,8 @@ sent to the judge. Set `plan.prompt.reference_mode: per_case` in the recipe to
 include each case's string reference in a separate `reference` field of the
 judge request. Missing references or references that are not strings are
 rejected. This field counts toward the request bounds and changes the
-authenticated request digest. It is never added to the evaluated model's input. Omitted or `none` reference mode
-preserves existing request bytes.
+authenticated request digest. It is never added to the evaluated model's input.
+Omitting the mode or setting it to `none` preserves existing request bytes.
 
 ## Existing evaluator workflows
 
@@ -155,11 +167,11 @@ For v2, omit `comparison.judge.measurements` to collect new ratings, or set it
 to a request-relative measurements file for offline import. Import requires
 neither the optional SDKs nor credentials. Preflight and evaluation both
 require a signing key or explicit `--unsigned`. Sources may be canonical frozen
-runs or supported evaluator exports; an explicit `input_projection` selects one
+runs or supported evaluator exports. An explicit `input_projection` selects one
 string through a JSON pointer rooted at `/input` or `/context`. Structured
 messages are never implicitly joined or converted to text. Projection settings,
-the original input and context, and their hashes remain in the signed records;
-offline replay checks them before pairing or judging.
+the original input and context, and their hashes remain in the retained records.
+Offline replay checks those bindings.
 
 Use the source ID recorded in the retained trials. Renaming the shard in
 the input mapping breaks the link to its trial positions.
@@ -181,14 +193,16 @@ measurements = import_judge_sources(
 and `trials`, using `invarlock/retained-judge-json-v1`. Trial records must bind the
 approved requests, answers, attempts, responses or errors, and source positions.
 The importer validates the plan before reading shards and replays every retained
-trial; incomplete slots remain incomplete. It accepts 1–1,000 shards of at most
-16 MiB each within the 384 MiB measurement allowance. A source hash authenticates
-retained bytes, not execution by the named evaluator or hosted provider.
+trial. Include an entry for each scheduled slot, even if it is incomplete.
+The importer accepts 1–1,000 shards of at most 16 MiB each. The assembled
+measurements, including embedded sources and trial records, must fit within
+384 MiB. A source hash identifies bytes. It cannot attest who ran the evaluator
+or hosted provider.
 
 ## Frozen-answer requests and preflight
 
-The self-contained example at `examples/judge-measurements/README.md` uses
-`invarlock/evaluation-request-v3` with this closed request:
+The [self-contained example](https://github.com/invarlock/invarlock/blob/main/examples/judge-measurements/README.md)
+uses a closed `invarlock/evaluation-request-v3` request.
 
 ```yaml
 format_version: invarlock/evaluation-request-v3
@@ -212,7 +226,7 @@ that contains an input are rejected. Baseline and subject use frozen
 rendered requests, judge identity/configuration, rubric, scale and trial schedule.
 The analysis policy is a separate `judge-analysis-policy-v1` document.
 The judge configuration always declares `reasoning_effort`. Use `null` only
-when the selected model has no approved reasoning control; otherwise bind one
+when the selected model has no approved reasoning control. Otherwise bind one
 of the supported effort names explicitly. This field is part of the plan digest,
 every rendered request digest and retained provider-call validation.
 
@@ -221,13 +235,30 @@ invarlock evaluate request.yaml --preflight --json
 invarlock evaluate request.yaml --unsigned --fail-on-policy --json
 ```
 
+Run these commands in the prepared example directory. The example's policy
+gate exits `7` after publishing the unsigned inconclusive result. Use a
+different, fresh destination for a signed run.
+
 Preflight makes no provider calls and publishes nothing. It displays cases,
 independent units, expected trials, maximum attempts, coverage, judge settings,
 policy thresholds and missing files. Evaluation requires either explicit
 `--unsigned` or `--signing-key signer-private.pem`. Signed publication does not
 establish independent recipient acceptance. `output.signer_identity` names the
-identity placed in a signed envelope; a recipient still has to pin that identity
+identity placed in a signed envelope. A recipient still has to pin that identity
 and its public-key fingerprint independently. Unsigned output retains no signer.
+
+The terminal shows how many ratings are planned per answer on each side.
+With validated frozen answers it flags cases where both the answer and
+normalized request match across sides. Confirm the pairing before collection.
+Both sides still belong to the plan. Native preflight cannot compare answers
+that have yet to be generated.
+
+One rating per side is enough to record a comparison. Two are the minimum
+to observe variation within a side. To test whether another rating reveals
+more disagreement, choose a sample in advance and keep the answers, rubric
+and judge settings fixed. Use the [judge consistency findings](reports.md#investigate-the-observed-change)
+to review what the additional ratings revealed in retained evidence.
+Consistency alone does not establish correctness.
 
 Judge preflight also reports `precision` for the complete planned schedule, before
 any ratings are collected. It uses the existing Hoeffding method, declared rating
@@ -236,20 +267,23 @@ and additional cases inside an existing unit do not narrow this forecast.
 
 For the paired effect and subject score, the forecast gives conservative lower
 and upper bounds on interval width, including support clipping and outward
-rounding. `within_limit` means every score outcome meets the width requirement;
-`unattainable` means no score outcome can meet it; `not_guaranteed` means the
-forecast cannot guarantee it. The latter can also occur at a rounding boundary.
-The subject width is descriptive when there is no subject-bound decision gate.
+rounding. The subject width is descriptive when there is no subject-bound gate.
+
+| Forecast | What the width check can establish |
+| --- | --- |
+| `within_limit` | Every score outcome meets the width requirement. |
+| `unattainable` | No score outcome can meet it. |
+| `not_guaranteed` | The forecast cannot guarantee compliance. This can occur at a rounding boundary. |
 
 `units_for_guaranteed_width` is the smallest count whose conservative upper
 bound meets the width limit, searched up to the 10,000-unit plan capacity. A
 `null` result means no such count was found within that capacity. For a 0-to-1
 scale, alpha 0.05 and comparison-family size four, a paired-effect width of at
-most 0.32 requires 397 units for this guarantee; a width of 0.18 requires 1,254.
+most 0.32 requires 397 units for this guarantee. A width of 0.18 requires 1,254.
 The policy's separate `minimum_units` requirement still applies.
 
 This is advisory planning information. It assumes all trials complete and the
-declared units are independent; it does not predict acceptance, establish judge
+declared units are independent. It cannot predict acceptance, establish judge
 accuracy or justify replacing the benchmark with a smaller subset. It changes
 neither execution readiness nor the retained analysis or policy. A pilot or
 replay may intentionally produce insufficient evidence.
@@ -257,7 +291,7 @@ replay may intentionally produce insufficient evidence.
 Hosted `judge_collect` mode instead declares
 `execution.collection: {integration: inspect-judge, configuration: collector.json, workspace: judge-work}`
 and `comparison.measurements: null`. The configuration is closed and contains no
-credentials or provider URL:
+credentials or provider URL. The following limits are illustrative.
 
 ```json
 {
@@ -283,8 +317,11 @@ credentials or provider URL:
 
 Preflight validates the full Inspect profile and displays concurrency, rate,
 timeout, call, token and cost reservations. It also computes the maximum calls
-admitted by the tightest reservation and whether that covers the full plan. A
-valid collection preflight exits successfully and makes no provider call.
+admitted by the tightest reservation. Preflight rejects a budget that cannot
+reserve every planned trial. For example, at 128 output tokens per call, the
+configuration above allows 2,000 calls under each of the four reservations.
+At 256 tokens per call, the output cap reduces that to 1,000 calls. Preflight
+makes no provider call.
 The committed `examples/judge-measurements` fixture includes a separate
 `request-collect.yaml` and bounded `collection.json` so this route can be
 inspected without editing the import example.
@@ -298,25 +335,27 @@ OpenAI `3.13.0`, Anthropic `1.6.0`, Google Gen AI `2.24.0`, and
 `anthropic/`, `google/`, and `openrouter/` graders with one attempt per trial,
 zero collector retries, no tools or Inspect result cache, and no inherited model
 settings.
-An admitted call without a retained result is an ambiguous timeout that cannot
-be retried. `verify` and `report` make no provider calls.
+If a provider returns after `request_timeout_seconds`, Inspect collection
+records an ambiguous timeout even when the response contains a rating. An
+admitted call without a retained result is also ambiguous. Neither case is
+retried. `verify` and `report` make no provider calls.
 
 Python collection callers can set `RunnerOptions.stop_after_batches` to a
-positive integer to pause after that many completed batches in the current
-invocation. Each batch's admitted calls finish and their results are durably
-retained before the runner reports `requested`; no later batch is admitted.
+value from 1 to 1,000,000 to pause after that many completed batches in the
+current invocation. Each batch's admitted calls finish and their results
+are retained before the runner reports `requested`. No later batch is admitted.
 Resume with the same plan, collection options and checkpoint directory, omitting
 the stop limit when ready to finish. Earlier calls and budget reservations remain
 in force. This execution control does not change plan or checkpoint identity and
 is not a request-file field. It does not cancel a provider request already in
-flight; the invocation deadline still applies. A complete schedule or exhausted
+flight. The invocation deadline still applies. A complete schedule or exhausted
 budget takes precedence over the requested pause.
 
 Use `collect_configured` for Google's per-call clients. It fixes the endpoint to
 `https://generativelanguage.googleapis.com`, allows one SDK attempt, disables
 automatic function calling, and stops Inspect's internal malformed-function
 retry before a second request. Configured direct providers reject alternate
-service paths such as `google/vertex/...`; OpenRouter retains its routed model
+service paths such as `google/vertex/...`. OpenRouter retains its routed model
 names. The pinned Google and Anthropic adapters require a null `seed` because
 they do not forward it. Anthropic requires `top_p=1`. Without extended
 reasoning, its qualified request sends the approved temperature. With supported extended
@@ -324,43 +363,43 @@ reasoning, Inspect sends its mapped thinking budget instead of temperature,
 and InvarLock checks that request against the approved effort and output limit.
 The pinned projection supports nondefault effort for Claude 4.5 and Gemini 2.5
 model families when the output limit exceeds the mapped thinking budget.
-All live Claude 4.6-and-newer, Gemini 3-and-newer, and unrecognized model names
-are rejected during preflight until their pinned SDK request shapes are
-qualified, regardless of effort. Historical evidence for those models remains
-subject to its original offline verification contract.
+For the direct Anthropic and Google adapters, preflight rejects Claude 4.6
+and newer, Gemini 3 and newer, and unrecognized model names regardless of
+effort. Historical evidence for those models remains subject to its original
+offline verification contract.
 The pinned Google adapter sends `BLOCK_NONE` for five provider safety
-categories; this fixed SDK setting is checked against the retained request.
-The judge result is a quality measurement under the declared rubric, not a
-content-safety assessment.
+categories. The collector checks this fixed SDK setting against the request.
+A rubric score cannot establish content safety.
 The configured Anthropic client also stops automatic `pause_turn` continuations
 before another request. For all four providers, raw response content, model,
 finish reason and token usage are checked against the SDK output before the
 retained response is normalized.
 During collection, the pinned SDK request is checked against the approved plan.
-The retained evidence contains its normalized request and response; offline
-verification checks those retained facts and the analysis, not the original
-provider HTTP bytes.
+The evidence retains the normalized request and response. Offline verification
+checks those facts and the analysis without the original provider HTTP bytes.
 
 Each available provider response ID must identify exactly one retained Inspect
 call across trials, source segments and resumed collection. Reusing a response
 under a new local event ID is rejected. Generic retained-record imports keep
 their own declared source identity semantics.
 
-`openai/gpt-5.6-sol` and `openai/gpt-5.6-luna` additionally require an explicit
-non-null `reasoning_effort` in their approved plans. The Inspect adapter passes
-that exact value to the SDK and requires the retained provider request to match
+`openai/gpt-5.6-sol` and `openai/gpt-5.6-luna` additionally require
+temperature `1` and an explicit non-null `reasoning_effort` in their plans.
+The Inspect adapter passes that exact value to the SDK and requires the retained provider request to match
 it. This bounded SDK support does not qualify either model's judging quality.
 The [retained K2 pilot](https://github.com/invarlock/invarlock/tree/main/examples/judge-measurements/references/k2-32b-pilot)
 binds Sol effort `none` and 480 completed trials. Both 40-unit analyses remain
 `insufficient_evidence` because their interval widths exceed the frozen
 maximum. The [Luna held-out reference](https://github.com/invarlock/invarlock/tree/main/examples/judge-measurements/references/k2-32b-luna-xhigh-heldout)
 retains two executed final plans, 10,260 ratings and their reference-label
-comparison. Each archive retains its own plan, source identity and outcome;
-none qualifies a different judge model, effort or rubric.
-Rubric development and reference-label review are study-design choices, not
-additional requirements of the native judge workflow.
+comparison. Each archive retains its own plan, source identity and outcome.
+Its scope excludes other judge models, efforts and rubrics. The native judge
+workflow leaves rubric development and reference-label review to the study
+designer.
 
-Install the core with its live-collection extra and use the installed command:
+Install the core with its live-collection extra. Prepare `judge-request.yaml`
+and review the preflight result before authorizing the last command, which
+can make billable calls.
 
 ```bash
 python -m pip install "invarlock[judge]"
@@ -373,7 +412,7 @@ The process environment opt-in grants network access only within the configured
 judge lifecycle, including SDK initialization and cleanup. Native capture and
 other concurrent tasks retain the default network guard. Without that opt-in or
 an already allowed caller policy, collection stops before model construction or
-call admission. Use this scoped switch for native judge requests: the global
+call admission. Use the scoped switch for native judge requests. The global
 `INVARLOCK_ALLOW_NETWORK` switch is incompatible with strict native execution.
 Preflight, retained-measurement import, verification and reporting remain offline.
 
@@ -386,21 +425,21 @@ verification and reporting do not require the extra.
 
 Review every call, token, cost and time cap first. The collector rejects custom
 provider URLs and reads credentials only from its environment. Remove the
-selected provider's base-URL variables and alternate-auth controls; their
-presence is rejected even when empty. OpenAI calls explicitly select
+selected provider's base-URL variables and alternate-auth controls. The
+collector rejects their presence even when empty. OpenAI calls explicitly select
 `service_tier=default` for standard processing. Historical OpenAI requests
 without the field replay unchanged without acquiring a standard-tier claim.
-Disabled Inspect response caching does not disable provider prompt caching;
-cost reservations must cover applicable cache-write charges. The Anthropic
+Providers may still cache prompts when Inspect response caching is off.
+Include any cache-write charges in the cost reservations. The Anthropic
 adapter's prompt-cache marker is bound into each recorded provider request.
 Missing credentials, missing or mismatched SDK dependencies, and dependency
 import failures stop collection preflight. These requirements do not apply to
 offline import. The optional `execution.collection.scorer_id` defaults to `judge` and
 `invocation_timeout_seconds` defaults to 3600. An omitted workspace defaults to
-`<output.evidence>.judge-work`; an explicit workspace is preferable for resuming
-after changing only the final output destination. Runtime resource profiles,
-installed deterministic scorer execution and bootstrap overrides do not apply to
-frozen-answer v3 requests; they retain their normal meaning for native v1 requests.
+`<output.evidence>.judge-work`. Set an explicit workspace to resume after
+changing only the final destination. Runtime resource profiles, installed
+deterministic scorer execution and bootstrap overrides do not apply to
+frozen-answer v3 requests.
 
 Cost admission uses the declared per-call reservation. Retained token use and
 available SDK cost fields support accounting, but do not verify a provider invoice.
@@ -416,12 +455,12 @@ credential or judge network opt-in is required. A localhost HTTP endpoint is
 still a service boundary and does not establish these native artifact bindings.
 
 The judge model uses the existing artifact/runtime request shape. Native v1 and
-captured v2 requests supply it as `comparison.judge.model`; frozen-answer v3 requests use
-`execution.collection.model` and
+captured v2 requests supply it as `comparison.judge.model`. Frozen-answer v3
+requests use `execution.collection.model` and
 `execution.collection.integration: runtime-provider-judge`. Keep the model path
 and referenced support files beneath the request root. A captured request cannot
 combine a local model with `comparison.judge.measurements` for offline import.
-The separate collection configuration contains exactly:
+The separate collection configuration requires exactly three fields.
 
 ```json
 {
@@ -432,16 +471,20 @@ The separate collection configuration contains exactly:
 ```
 
 The two reservations above cover one case, two sides and one 128-token rating
-per side. Both bounds must cover the complete planned schedule. Context size,
+per side. Both bounds must cover the complete planned schedule. This collector
+retains one source per trial, so collection supports at most 1,000 trials,
+or 500 cases with one rating per side. Context size,
 seed, batch size and timeout belong to the authenticated model runtime settings.
 This profile rejects the hosted `invocation_timeout_seconds` option. The private
 request workspace holds a separate admission and retained result for each trial.
-Completed trials are reusable for unchanged inputs; an admission without its
+Completed trials are reusable for unchanged inputs. An admission without its
 result is ambiguous and cannot silently execute again. Retained measurements
 are bounded to 384 MiB, including duplicated observations and outputs. Before
 each new inference, the collector counts exact retained bytes and reserves a
-48 MiB next source plus a 1 MiB envelope. Schedules exceeding the full-schedule
-worst-case capacity require durable checkpoints, supplied by the CLI workspace.
+48 MiB allowance for the next trial, including its 16 MiB source, JSON
+escaping and repeated trial data, plus a 1 MiB envelope. At eight or more
+planned trials, the worst-case total exceeds 384 MiB. Supply durable
+checkpoints through the CLI workspace or the SDK checkpoint directory.
 This incremental reservation allows larger schedules when actual outputs are
 small. If another source cannot fit, collection stops before the next admission,
 preserves completed shards, and does not publish incomplete evidence.
@@ -450,8 +493,8 @@ The InvarLock process must already be inside the strict offline container for
 local collection, with the judge artifact and backend resources mounted. For a
 native v1 `mode: run` request with an explicit local judge model, the CLI runs
 the baseline, subject and judge sequentially inside that one container. All
-three roles must bind the container's declared `INVARLOCK_RUNTIME_IMAGE_DIGEST`;
-the CLI does not start nested OCI workers or require an engine socket. Explicit
+three roles must bind the container's declared `INVARLOCK_RUNTIME_IMAGE_DIGEST`.
+The CLI needs no nested OCI workers or engine socket. Explicit
 OCI engine, worker CPU/memory/user or entrypoint controls are rejected for this
 inline path instead of being ignored. Other native run requests retain normal
 host-orchestrated OCI execution. Normal host execution cannot use the local
@@ -461,41 +504,40 @@ marker and rejects network, remote-code and third-party-plugin opt-ins. It does
 not inspect the surrounding engine configuration or independently identify the
 running image. The operator must launch the declared image with external network
 isolation, a read-only root and reduced capabilities, and must verify its digest
-before launch; the evidence binds that declared digest.
+before launch. The evidence binds that declared digest.
+
 `INVARLOCK_JUDGE_RUNTIME_DEVICE` selects its device, falling back to
-`INVARLOCK_RUNTIME_DEVICE`; baseline and subject device overrides do not select
-the judge device. A signing key mounted into this container is available to the
-trusted runtime process; native v1 run mode does not provide host-separated
+`INVARLOCK_RUNTIME_DEVICE`. Baseline and subject device overrides do not select
+the judge device. The trusted runtime process can access any signing key
+mounted into this container. Native v1 run mode does not provide host-separated
 signing or an unsigned switch. To keep the signing key on a separate host, use
 the frozen-answer collection and existing `judge_import` route, transferring the
 unchanged runs, plan, measurements and analysis policy for publication.
 See the
 [runnable local judge example](https://github.com/invarlock/invarlock/blob/main/examples/native-local-judge/README.md)
 for both providers, container setup and generation of complete frozen-answer v3
-request files. Its fixture pair is a setup demonstration, not real-model
-qualification evidence.
+request files. Its fixture pair demonstrates setup only.
 
 The plan declares `judge.model_identity.kind: local_weights` and binds
 `weights_sha256` to `artifact_identity_sha256` of the complete canonical artifact
 identity. This binds the provider's model, immutable revision, checkpoint or GGUF
 content, and tokenizer identity as applicable. It is not the hash of a display
 name, a mutable model directory path, or just one weight shard. Retain the
-runtime image and backend identity separately; a model digest cannot substitute
-for execution provenance.
+runtime image and backend identity separately to document execution provenance.
 
 The plan's `prompt.runtime_format` selects the exact input sent to the direct
 runtime. Omit it or use `canonical-json-v1` to send the complete canonical
 normalized judge-request JSON. Set it to `chatml-v1` for a model that expects
-ChatML: the declared system, user and assistant messages are rendered with
-explicit role delimiters and a final assistant prefix. No tokenizer-selected
+ChatML. The renderer adds explicit role delimiters to the declared system,
+user and assistant messages, followed by a final assistant prefix. No tokenizer-selected
 chat template is applied. Other chat formats are not supported by this profile.
 
 The selected format is part of the approved plan. Replay reconstructs the exact
 rendered bytes and checks their runtime input digest. ChatML rejects embedded
 role delimiters in message content before inference. Its system prompt and
-rubric must explicitly describe the allowed JSON ratings; the separate API
-response-format object is not sent as a ChatML message. Changing formats requires
-a new plan and workspace, not reuse of a previous collection checkpoint.
+rubric must explicitly describe the allowed JSON ratings. The renderer omits
+the separate API response-format object from the ChatML messages. Changing
+formats requires a new plan and workspace.
 
 Select an artifact that can follow the declared input and return the plan's
 JSON rating format. Generation uses temperature `0`, top-p `1`, an
@@ -503,7 +545,7 @@ explicit seed, `reasoning_effort: null`, no tools, no response cache, and one
 attempt without retries.
 Context and output bounds must fit the complete rendered request. A malformed
 rating or interrupted admitted execution remains a retained failed or incomplete
-outcome; it does not authorize a new unrecorded attempt.
+outcome. It cannot authorize a new unrecorded attempt.
 
 Retained `retained-runtime-provider-judge-v1` sources include the exact
 artifact identity, runtime observation, provider receipt, ordered schedule,
@@ -512,7 +554,7 @@ bindings and reconstructs measurements and analysis without loading the model
 or contacting a service. Signature authentication and replay do not independently
 attest the host or guarantee identical results from a future runtime. Ordinary
 judge precision, coverage, independent-unit and recipient trust requirements
-still apply; local execution does not turn an insufficient result into a pass.
+still apply.
 
 ## OpenAI-compatible judge services
 
@@ -539,20 +581,25 @@ with a runner containing only `scorer_id`.
 
 `service` accepts `vllm`, `ollama`, `lm_studio` or `openai_compatible`. The base
 URL explicitly selects HTTP or HTTPS and a `/v1` path, without credentials,
-query parameters or fragments. Authentication is either `none` or `bearer_env`;
-the latter reads only `INVARLOCK_OPENAI_COMPATIBLE_API_KEY`. Keep credentials out
+query parameters or fragments. Authentication is either `none` or `bearer_env`.
+The latter reads only `INVARLOCK_OPENAI_COMPATIBLE_API_KEY`. Keep credentials out
 of request files. Bearer authentication requires HTTPS except on an explicit
 loopback endpoint. Ambient OpenAI endpoint variables do not redirect this route.
+The request timeout covers connection setup and reading and closing the
+response stream. A response that arrives after the deadline produces a
+transport error and contributes no rating.
+
 Input-byte limits count aggregate canonical transmitted JSON bodies, excluding
-authorization headers; output-token limits reserve the planned calls.
+authorization headers. Output-token limits reserve the planned calls.
 When a service reports token usage, collection and replay reject a completion
 count above the approved per-call output limit. If it omits usage, the retained
 request proves the requested cap, but the actual token count cannot be checked
-independently; response-byte and measurement-size limits still apply.
+independently. The 2 MiB HTTP response limit and measurement-size limits
+still apply.
 
 This collector retains one source shard per call, so the evidence format's
-1,000-shard limit allows at most 1,000 planned calls: 500 paired cases with one
-rating per side, or fewer cases with repetitions. Preflight rejects a larger
+1,000-shard limit allows at most 1,000 planned calls. That covers 500 paired
+cases with one rating per side, or fewer cases with repetitions. Preflight rejects a larger
 schedule. The 384 MiB measurement limit can bind earlier when responses are
 large. Input-byte reservations are enforced while requests are prepared, before
 any call is admitted.
@@ -564,18 +611,20 @@ This choice is included in `judge.service_identity`, so changing it requires a
 new plan and collection workspace.
 
 The plan uses `judge.provider: openai_compatible`, the exact requested model,
-an explicit approved response-model list, and
-`model_identity: {kind: hosted_api, weights_sha256: null}`. It fixes one attempt,
-no retry or response cache, and no reasoning effort. Its `service_identity`
+an `approved_resolved_models` list containing that model, and
+`model_identity: {kind: hosted_api, weights_sha256: null}`. Set an explicit
+seed and `reasoning_effort: null`. Use one attempt, no retry and no response
+cache. Its `service_identity`
 binds the authored service family and the bare SHA-256 digest of the canonical
 normalized base URL, including the trailing slash. The service may apply a chat
-template; transmitted settings do not prove its internal implementation.
+template. Transmitted settings cannot establish its internal implementation.
 
-Preflight does not contact the endpoint. Authorize actual collection with the
+Preflight checks for `httpx==0.28.1` and any required bearer credential
+without contacting the endpoint. Authorize actual collection with the
 process-scoped `INVARLOCK_ALLOW_JUDGE_NETWORK=1` switch, including for loopback
 HTTP. Retained `retained-openai-compatible-judge-v1` sources bind the exact wire
 request, response, endpoint and normalized ratings to the frozen plan. Completed
-checkpoints can be reused unchanged; an admitted request without its retained
+checkpoints can be reused unchanged. An admitted request without its retained
 result is ambiguous and cannot be automatically repeated. Replay, verification
 and reporting remain offline and need only core InvarLock.
 
@@ -592,7 +641,8 @@ It does not establish real-model qualification for every server version.
 Real execution checks used Qwen2.5-7B-Instruct to judge eight frozen answer pairs
 from two distinct Mistral 7B models. Each configuration used separate plans for
 per-case references and reference-free judging, with 16 ratings per plan.
-The counts below describe valid rating responses, not correct judgments.
+The counts below measure whether the responses conformed to the rating
+format. They give no estimate of judgment accuracy.
 
 | Route | Tested configuration | Valid ratings across both plans |
 | --- | --- | --- |
@@ -603,7 +653,7 @@ The counts below describe valid rating responses, not correct judgments.
 | LM Studio | llmster 0.0.25+1, JSON-schema responses | 32/32 |
 
 The HF checkpoint revision was
-`a09a35458c702b33eeacc393d103063234e8bc28`; the GGUF file SHA-256 was
+`a09a35458c702b33eeacc393d103063234e8bc28`. The GGUF file SHA-256 was
 `65b8fcd92af6b4fefa935c625d1ac27ea29dcb6ee14589c55a8f115ceaaa1423`.
 The five invalid GGUF responses contained fenced JSON and were rejected by the
 strict rating parser. An earlier direct canonical-JSON plan produced 0/16 valid
@@ -615,15 +665,16 @@ A separate native run executed baseline, subject and local judge in one offline
 container, produced signed evidence and completed both scheduled ratings.
 An independently installed recipient replayed the fresh evidence, including
 the native signature and verification receipt. These small studies all returned
-`insufficient_evidence`; they establish execution and replay for the stated
-configurations, not statistical acceptance or general judge accuracy.
+`insufficient_evidence`. They establish execution and replay for the stated
+configurations. They cannot establish statistical acceptance or general judge
+accuracy.
 
 For real passing comparisons, the existing
 [Luna held-out reference](https://github.com/invarlock/invarlock/blob/main/examples/judge-measurements/references/k2-32b-luna-xhigh-heldout/README.md)
 contains 422 grounded-QA cases and 1,288 extraction cases, totaling 10,260 ratings.
 Both recorded policies pass independent replay. That reference exercises the
-shared analysis and verification workflow with a hosted judge; it does not
-qualify a local judge's rating quality. Full local campaign records are retained
+shared analysis and verification workflow with a hosted judge. Its results
+cannot qualify a local judge's rating quality. Full local campaign records are retained
 separately from the product source and are not distributed with these examples.
 
 ## Replay, authentication and acceptance
@@ -633,10 +684,10 @@ Evidence contains `plan.json`, `measurements.json`, `baseline_run.json`,
 and `envelope.json`. Native requests additionally retain `native_capture.json`.
 Captured v2 judge evidence retains the normalized evaluator runs and their
 projection provenance, without `native_capture.json`. It uses the same judge
-recipient policy and receipt contract as frozen-answer v3 evidence; a
-deterministic captured-result trust profile cannot authorize it.
-The additive signed envelope binds all artifact digests and
-the intended subject under `bounded-judge-fixed-benchmark-v1`.
+recipient policy and receipt contract as frozen-answer v3 evidence.
+A deterministic captured-result trust profile cannot authorize judge evidence.
+For a signed publication, the envelope binds all artifact digests and the
+intended subject under `bounded-judge-fixed-benchmark-v1`.
 
 The recipient maintains its own `judge-measurement-recipient-policy-v1` outside
 the submitted evidence. It pins the signer identity and public-key fingerprint,
@@ -647,12 +698,12 @@ it equals `invarlock.engine.evaluated_subject_digest(subject_run)`, the digest o
 the complete service descriptor. Neither identity replaces the complete-run
 pin or establishes current hosted behavior.
 
-A complete policy has this shape. The recipient obtains every value through its
-own approval process: the signer identity and key fingerprint come from a trusted
-channel, while the artifact pins identify the exact plan, frozen runs,
-measurements, policy and recomputed result the recipient has chosen to accept.
-Run and case-set digests include the `sha256:` prefix; the four canonical judge
-object digests are bare lowercase SHA-256 values, as declared by their contracts.
+Obtain the authorized signer identity and key fingerprint independently.
+Pin the exact plan, runs, measurements, analysis policy and recomputed
+result. Run and case-set digests include the `sha256:` prefix. The four
+canonical judge object digests use bare lowercase SHA-256 values. For native
+evidence, the policy can also pin `bindings.native_capture_sha256` as a bare
+digest. Include it when the recipient requires that specific runtime capture.
 
 ```json
 {
@@ -681,6 +732,10 @@ Do not generate this policy by copying the submitted envelope. That would make
 the submitted claims authorize themselves. Store the completed policy outside
 the evidence directory and review it before verification.
 
+The commands below assume a signed pack in `evidence/` and fresh external
+output paths. An earlier unsigned example cannot pass verification.
+Save the verifier's JSON and exit status before running the report command.
+
 ```bash
 invarlock verify evidence --trust-profile recipient-policy.json \
   --receipt receipt.json \
@@ -690,12 +745,20 @@ invarlock verify evidence --trust-profile recipient-policy.json \
 invarlock report evidence --html report.html --markdown report.md --junit report.xml --json
 ```
 
-Verification authenticates the signer against recipient pins and reconstructs
-the measurement and statistical result offline. JSON separates `authenticated`,
-`replayed`, `verified`, `accepted` and `decision`. Verified evidence can remain
-unaccepted because its result is adverse, inconclusive or advisory. Missing trust
-inputs exit 2, verification failure exits 4, and verified but unaccepted evidence
-exits 7. Evaluation with `--fail-on-policy` likewise exits 7 for a non-pass result.
+Read `authenticated`, `replayed`, `verified`, `accepted` and `decision`
+separately. An authenticated submission can still fail a recipient binding
+or replay check.
+
+| Verification exit | Meaning |
+| --- | --- |
+| `0` | The required result passed and the recipient accepted it. |
+| `2` | The CLI refused the invocation, for example because trust inputs were missing. |
+| `4` | Verification or receipt writing failed. Check the reported errors. |
+| `7` | The evidence verified, but the result was adverse, inconclusive or advisory. |
+
+An advisory `pass` can therefore return `7` from `verify`. The separate
+`evaluate --fail-on-policy` flag checks the published decision only. It
+returns `7` for a regression or insufficient evidence.
 
 Verification first creates an unsigned `invarlock/judge-verification-result-v1`
 local result. When `--receipt` is present, both verifier options are required and
@@ -703,8 +766,7 @@ the command writes a separate Ed25519
 `invarlock/judge-measurement-verification-receipt-v1` outside the evidence. Its
 judge-specific signature binds the complete validated local result, verifier
 identity and key fingerprint, recipient-policy digest and bounded decision scope.
-The JSON command field `ok` equals `accepted`; authenticated and replayed adverse,
-inconclusive or advisory evidence therefore remains command failure.
+The verification command's JSON field `ok` equals `accepted`.
 
 Applications can use `verify_signed_judge_verification_receipt` to authenticate a
 received receipt from independently sourced verifier and policy anchors, or
@@ -712,43 +774,82 @@ received receipt from independently sourced verifier and policy anchors, or
 fresh evidence replay. `verify_stored_judge_result` performs the corresponding
 fresh check for an unsigned stored local result. Receipts, stored results,
 recipient policies and verifier keys used with evidence replay must remain
-outside submitted evidence. A valid receipt authenticates the recorded bounded
-result; it does not establish benchmark representativeness, general model quality
-or population-wide safety.
+outside submitted evidence. For a signed receipt, check the authentication
+result's `ok`, then read `result.accepted`. An authentic receipt can record a
+rejection.
 
 Reports replay retained artifacts but do not perform recipient authorization.
 JSON, HTML and Markdown distinguish replay, signature presence and acceptance.
 They show baseline/subject, requested and observed judge models, rubric, scale,
 prompt summary, signer identity, artifact digests, coverage, interval and
-threshold. Detail views expose at most 50 cases with 2,000-character text
-excerpts; evidence retains the complete bounded records. Repeat
-`report --case-id ID` to inspect any retained cases in HTML or with `--explain`;
-selection changes presentation only and the complete measurement set is still
-replayed.
-JUnit records regression as failure and insufficient evidence as error. The
-current request carries one metric; it uses the shared metric presentation.
+threshold. Judge details default to the first 50 cases by ID. Repeat
+`report --case-id ID` with up to 50 distinct IDs from the plan to select
+cases in HTML or with `--explain`. Each input, answer and included reference
+excerpt is limited to 2,000 characters. Treat those views as sensitive.
+Selection changes only the display. Replay still covers the full measurements.
+
+**Judge ratings** separates changes in case means by what the judge received.
+For example, a lower mean with an identical answer and normalized judge
+request is a reason to inspect the retained ratings. With changed answers,
+compare both against the rubric. A changed request with the same answer
+appears separately. Identical inputs cannot establish why a rating changed.
+
+This check uses the recorded answer and request bindings. It keeps both
+lower and higher ratings, counts a case once per direction and excludes
+incomplete pairs from those denominators. Unconfirmed bindings remain
+unclassified. A difference between the two sides can occur even when all
+repeats agree within each side. The independent units, intervals and decision
+remain as recorded.
+
+JUnit marks advisory metrics as skipped and preserves their recorded
+decision in the suite properties. For a required metric, regression is
+a failure and insufficient evidence is an error. Each request carries
+one metric.
 
 The primary gate table shows the measured interval endpoints and required
 directional threshold, along with completeness, independent-unit count and
 precision requirements. It distinguishes evidence of a violation from bounds
 that remain inconclusive. Method and family-confidence information apply to the
-declared fixed benchmark; required and advisory roles remain explicit.
+declared fixed benchmark. Required and advisory roles remain explicit.
 
 ## Statistical scope
 
-The shipped method is `fixed-benchmark-hoeffding-v1`. It uses a conservative,
-distribution-free Hoeffding bound for independent bounded units; those units need
-not be identically distributed. This simple guarantee is the reason this profile
-ships Hoeffding rather than empirical Bernstein. Repetitions and cases within an
-independent unit are averaged before inference and do not increase the sample
-size. Baseline and subject remain paired within each unit.
+The `fixed-benchmark-hoeffding-v1` method uses a distribution-free Hoeffding
+bound for independent bounded units. The units need not be identically
+distributed. Each planned case contributes two sides times the declared
+repetitions. A valid bundle with failed or incomplete trials gives
+`insufficient_evidence` and no intervals. Omitting a planned slot or
+contradicting the source records fails validation.
 
-A unique `unit_id` is a declaration, not proof of independence. Before collection,
+With complete data, compute the paired effect as subject minus baseline.
+Average repetitions per case, then cases per unit, then units with equal
+weight. Both the paired effect and the subject mean get intervals.
+The subject interval is descriptive unless the policy sets `subject_bound`.
+
+For each decision gate, check `minimum_units` and `maximum_interval_width`
+first. Too few units or an interval wider than the limit makes that gate
+inconclusive. Otherwise apply the table below. Here `L` and `U` are the
+gate's interval endpoints, `m` is `allowed_degradation` and `b` is
+`subject_bound`.
+
+| Gate | Direction | Pass | Regression |
+| --- | --- | --- | --- |
+| Paired effect | Higher is better | `L ≥ −m` | `U < −m` |
+| Paired effect | Lower is better | `U ≤ m` | `L > m` |
+| Subject floor | Higher is better | `L ≥ b` | `U < b` |
+| Subject ceiling | Lower is better | `U ≤ b` | `L > b` |
+
+Every other interval gives `insufficient_evidence`. For instance, with
+higher scores preferred and a 0.1 margin, an effect interval of
+[−0.12, +0.04] is inconclusive. Across required gates, regression takes
+precedence over insufficient evidence. A pass requires all required gates
+to pass. An advisory metric keeps its own decision. Combining only
+advisory results gives insufficient evidence.
+
+A distinct `unit_id` declares independence without proving it. Before collection,
 retain the reason cases count as separate units and inspect shared source
 identities, such as several questions from one document or turns from one
-conversation. Shared text is a reason to review the design; it does not by itself
-prove dependence. Repeated ratings within a case and repeated cases within a unit
-are already collapsed by the shipped method.
+conversation. Shared text warrants review but cannot by itself prove dependence.
 
 Balanced duplication can keep the same mean while making an incorrectly declared
 sample size larger. For example, four effect units `[0.4, 0.4, 0, 0]` on support
@@ -765,8 +866,9 @@ own interpretation, while the original evidence remains intact.
 
 The declared `comparison_family_size` applies a Bonferroni adjustment to the
 family error budget `alpha`. It is at least two for the subject and paired-effect
-intervals and must cover all enclosing claims; combining metrics requires the
-same family alpha and sufficient family size for every published interval.
+intervals, even when the subject interval is descriptive. When combining
+metrics, use the same family alpha and reserve at least two claims per metric,
+including advisory and incomplete results.
 Direction, allowed degradation, optional subject bound, minimum units and maximum
 interval width are declared before the decision. Missing or failed scheduled
 trials cannot be silently discarded or replaced with extra successful samples.
@@ -774,7 +876,7 @@ trials cannot be silently discarded or replaced with extra successful samples.
 Policy and other non-integer wire numbers are canonical decimal strings with at
 most 15 fractional digits, no exponent and no unnecessary trailing zeros. Integer
 counts remain integers. Replay uses the declared exact values, independent of
-ambient floating-point settings; report plot geometry does not drive decisions.
+ambient floating-point settings. Plot geometry cannot change decisions.
 
 A curated fixed benchmark supports a conclusion only for its declared benchmark
 and independence assumptions. It does not establish traffic representativeness,
@@ -794,20 +896,24 @@ increasing the number of independent cases.
 | Attempts per imported trial | 3 |
 | Live collector attempts per trial | 1 |
 | Normalized request or retained response | 1 MiB |
+| OpenAI-compatible HTTP response body | 2 MiB |
+| Direct local or OpenAI-compatible collection | 1,000 planned calls |
 | One retained expanded model event | 2 MiB |
 | One retained source shard / source shards | 16 MiB / 1,000 |
 | Canonical plan / measurements | 64 MiB / 384 MiB |
-| Captured judge recipe / each captured run | 4 MiB / 128 MiB |
-| Combined judge workflow inputs | 384 MiB |
+| Native or captured recipe / each captured or frozen run | 4 MiB / 128 MiB |
+| Frozen-answer v3 analysis policy or collection file | 64 KiB each |
+| Combined captured v2 or frozen-answer v3 input files | 384 MiB |
+| Native capture / analysis result / envelope | 128 MiB / 1 MiB / 64 KiB |
 
-These are safety ceilings, not recommended workload sizes or evidence-quality
-targets. The 384 MiB aggregate limit normally binds before every field can reach
-its individual maximum. Collection also reserves possible retained growth before
+Use the smallest applicable limit when planning a campaign. For example,
+the 384 MiB input allowance must accommodate both runs and the other
+referenced files together. Collection also reserves possible retained growth before
 each active call, so large records can reduce effective concurrency or stop a
 campaign before its call cap.
 
-The K2 extraction final plan is the largest single planned reference pack: 1,288
-cases, three repetitions per side and 7,728 calls. Its rendered grading requests
+The final K2 extraction plan contains 1,288 cases with three repetitions
+on each side, giving 7,728 calls. Its rendered grading requests
 have a 3,628-byte median, 4,385-byte 95th percentile and 4,661-byte maximum. The
 separate grounded-QA pack adds 2,532 calls, for 10,260 hosted calls across two
 independently verified workflows. The maintained capacity test exercises 7,728
@@ -825,8 +931,9 @@ The retained 480-trial pilot completed in 265.454 seconds, with
 260,271 input tokens, 3,868 output tokens and no incomplete trials. This one-run
 observation used a 128-token output cap and does not predict performance for
 another plan or host.
+
 The final K2 plan caps output at 256 tokens, while the retained response contract
 allows up to 1 MiB. Measure response-size tails, provider throughput, errors and
 checkpoint overhead on the intended workload before estimating final collection
-duration. Preflight call/token/cost ceilings remain admission bounds, not a
-runtime forecast.
+duration. The preflight call, token and cost ceilings limit admission.
+They cannot forecast runtime.

@@ -4,7 +4,7 @@ import json
 
 from invarlock.judge_measurements.reporting import _snapshot, _view
 from invarlock.report_presentation import render_html, render_markdown
-from tests.judge_measurements.test_evidence_acceptance import _publish
+from tests.judge_measurements.support import _publish
 
 
 def test_external_evaluator_identities_visible_in_all_report_forms(tmp_path):

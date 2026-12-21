@@ -1,16 +1,18 @@
 # Python API
 
-Applications embed InvarLock through `invarlock.engine`. This module is the
-stable facade for the paired evaluation engine. Modules that encode or decode
-individual bundle files remain internal unless explicitly documented.
-
 > **Reference**
 >
-> **Surface:** Python facade exported by `invarlock.engine`
+> **Surface:** The Python API exported by `invarlock.engine`.
 >
-> **Stability:** Stable public API; undocumented `invarlock.*` imports remain internal
+> **Stability:** Documented exports are public. Undocumented `invarlock.*`
+> imports remain internal.
 >
-> **Use this page when:** Embedding evaluate, verify, report, request loading, receipt verification, or provider-ABI types in Python
+> **Use this page when:** Loading a request, running a comparison, checking a
+> receipt or integrating a provider in Python.
+
+Use `invarlock.engine` to embed the paired evaluation engine. Modules that
+encode or decode individual bundle files remain internal unless explicitly
+documented.
 
 ## Stable exports
 
@@ -18,7 +20,7 @@ The facade deliberately groups these stable surfaces:
 
 | Surface | Exports |
 | --- | --- |
-| Client handoffs | `build_client_review`, `export_client_review`, `ClientReviewError`, `CLIENT_REVIEW_CONTEXT_FORMAT`, `CLIENT_REVIEW_CONTEXT_FORMAT_V2` |
+| Client handoffs | `build_client_review`, `export_client_review`, `ClientReviewError`, `CLIENT_REVIEW_CONTEXT_FORMAT_V2` |
 | Transactions | `evaluate_request_file`, `verify_evidence`, `render_evidence`, native/captured receipt verification, judge verification and signed judge receipts, acceptance attestations |
 | Request | `load_evaluation_request`, `EvaluationRequest`, `EvaluationRequestError` |
 | Captured authoring | `CapturedEvaluationRequest`, `make_run`, `load_run`, `write_run`, `run_digest`, `physical_file_digest`, `freeze_case_set`, `case_set_digest`, `validate_run_case_set`, `compare_runs`, `comparison_policy_digest`, `normalize_captured_request`, `captured_request_digest`, `EvaluationRecordsError`, `DEFAULT_MAX_BOOTSTRAP_DRAWS` |
@@ -51,7 +53,13 @@ acceptance. They are not automatically added to comparison reports.
 
 | Import | Call and scope |
 | --- | --- |
+| `invarlock.diagnostics.spectral_observation` | `spectral_observation(values, *, rank_limit=None)` summarizes a matrix. The optional rank limit estimates [minimum absolute Frobenius error for a linear bottleneck](../user-guide/diagnostics.md#estimate-the-error-of-a-linear-bottleneck). |
 | `invarlock.diagnostics.rmt_observation` | `rmt_observation(values, *, method="covariance", max_gram_bytes=134217728)`; requires the NumPy diagnostics extra and a finite two-dimensional array with at least two rows and one varying column |
+| `invarlock.diagnostics.moe_drop_observation` | [Measure lost gate mass and dropped expert outputs](../user-guide/diagnostics.md#measure-capacity-drops) with `moe_drop_observation(gate_weights, delivered_weights, *, expert_output_l2=None)` |
+| `invarlock.diagnostics.moe_routing_observation` | [Compare sparse expert assignments](../user-guide/diagnostics.md#compare-mixture-of-experts-routing) with `moe_routing_observation(reference_ids, reference_weights, subject_ids, subject_weights, *, num_experts, capacity=None)` |
+| `invarlock.diagnostics.rounding_observation` | `rounding_observation(reference, rounded, *, axis=None, permutation=None)` measures signed and absolute errors in the same units. Supply both options to [check a declared channel permutation](../user-guide/diagnostics.md#check-a-declared-channel-permutation). |
+| `invarlock.diagnostics.overflow_observation` | `overflow_observation(terms, *, bits)` counts signed wrapping additions and affected final sums along the last axis of an integer array |
+| `invarlock.diagnostics.paired_settings` | `paired_settings(control, a_only, b_only, joint, *, limit)` compares [four matched sets of case losses](../user-guide/diagnostics.md#compare-two-changes-across-four-settings) and returns a crossing flag and interaction per ID. Requires only the core package. |
 | `invarlock.exact_match_sensitivity.exact_match_sensitivity` | `exact_match_sensitivity(baseline, subject, *, policy, max_changes=8, max_states=2048)`; core-only hypothetical subject flips for current native v3 exact-match decisions |
 
 The RMT helper returns a `RmtObservation` and raises `DiagnosticInputError` for
@@ -114,9 +122,9 @@ evaluation = evaluate_request_file(
                 None,
                 explicit={
                     "container_engine": "docker",
-                    "baseline_runtime_image": "registry.example/baseline:local",
+                    "baseline_runtime_image": "registry.example/baseline@sha256:" + "1" * 64,
                     "baseline_runtime_image_digest": "sha256:" + "1" * 64,
-                    "subject_runtime_image": "registry.example/subject:local",
+                    "subject_runtime_image": "registry.example/subject@sha256:" + "2" * 64,
                     "subject_runtime_image_digest": "sha256:" + "2" * 64,
                 },
                 environment=dict(os.environ),
@@ -171,8 +179,10 @@ if not receipt_check.statement["verdict"]["ok"]:
 
 Replace the illustrative anchors with independently approved values. Before a
 run, inspect both selected images with Docker or Podman and supply those exact
-local identities in `runtime_image_digests`; the executor cannot provide its own
-trust inputs. This example is for native deterministic evidence.
+identities in `runtime_image_digests`. For these repository references,
+use the matching manifest digests from the engine’s `RepoDigests`. For a
+local build, use its full image ID as both the reference and the digest.
+This example assumes native deterministic evidence without GGUF.
 
 The result types are:
 
@@ -181,7 +191,7 @@ The result types are:
 | `EvaluationPreflightResult` | `execution_mode`, `output`, input digests, providers, checks, `as_json()` |
 | `EvaluationTransactionResult` | `evidence_path`, `comparison_id`, `pack_manifest_digest`, optional `policy_verdict`, `as_json()` |
 | `EvidenceVerification` | `evidence_path`, `payload`, `receipt_path`, `summary`, `as_json()` |
-| `EvidenceReportV2` | `text`, `kind`, `pack_manifest_digest`, `requested_outputs`, `written_outputs`, `failed_output`, `errors`, `as_json()` |
+| `EvidenceReportV2` | `text`, `insights`, `kind`, `pack_manifest_digest`, `requested_outputs`, `written_outputs`, `failed_output`, `errors`, `as_json()` |
 | `CapturedEvaluationPreflightResult` | `requested_authentication`, run/policy/request digests, record/scope counts, required/allowed draws, `output`, `checks`, `as_json()` |
 | `CapturedEvaluationTransactionResult` | `evidence_path`, `comparison_id`, run/policy/request/manifest digests, `authentication`, `policy_verdict`, `as_json()` |
 | `ReceiptVerification` | `ok`, `signed`, `statement`, `verifier_fingerprint`, `errors` |
@@ -221,6 +231,44 @@ anchors. For independent acceptance in Python, call `verify_evidence` for native
 deterministic or captured v2 packs and `verify_judge_evidence_with_policy` for
 judge evidence. The CLI dispatches both through `invarlock verify` with the
 corresponding recipient trust inputs.
+
+### Case inspection and export<span id="inspect-one-case-and-export-all-outcomes"></span>
+
+Report objects expose `insights` without extra configuration. Each access
+returns a fresh dictionary of descriptive results. To save the same JSON,
+supply a new path outside the evidence directory.
+
+```python
+from pathlib import Path
+
+from invarlock.engine import render_evidence
+
+report = render_evidence(
+    Path("demo/artifacts/evidence"),
+    case_ids=("case-0",),
+    insights_path=Path("findings.json"),
+)
+findings = report.insights
+for pick in findings["retest"]:
+    print(pick["id"], pick["reason"])
+```
+
+This example uses the [local starter](../user-guide/captured-results.md#try-the-local-example).
+The `metrics` list includes outcomes under `cases` for every available pair,
+including cases outside the HTML preview. The `resources` list describes
+comparable measurements and coverage. These data are for exploration.
+Use the verifier and its receipt for acceptance.
+
+For changed judge case means, `rating_changes` on the metric maps each
+direction and input category to its case IDs. When available,
+`insights["case_comparisons"]` lists groups of IDs under `groups`, the
+number of cases compared under `record_count` and any `excluded` count.
+The `metrics` comparison uses distinct scored metrics on complete cases.
+Use `render_evidence(current, compare_with=earlier)` for
+[linked or repeated evidence](reports.md#follow-cases-across-two-comparisons).
+The extra entry has kind `linked` or `repeated` and identifies the earlier
+manifest under `previous_digest`. The compact `as_json()` rendering result
+and JUnit checks still refer to the current pack.
 
 ## External evaluator qualification
 
@@ -263,9 +311,12 @@ trust, and one recipient-supplied current policy.
 It does not replay the complete evidence pack; use `verify_evidence` or
 `invarlock verify` for that authoritative technical replay.
 
-The result separates `historical_technical_verdict` from `accepted`, and also
-reports envelope authentication, receipt authentication, subject binding, and
-closed errors. See [Acceptance attestations](acceptance-attestations.md) for
+Read `accepted` for the recipient’s current decision.
+`historical_technical_verdict` comes from the authenticated receipt, even
+if the envelope disagrees and acceptance fails. It is `None` when the
+receipt cannot be authenticated. The result also reports envelope
+authentication, receipt authentication, subject binding and errors.
+See [Acceptance attestations](acceptance-attestations.md) for
 the TypeURI, canonical serialization, signer relationship, and reference
 policy.
 
@@ -338,7 +389,9 @@ def render_evidence(
     explain: bool = False,
     markdown_path: Path | None = None,
     junit_path: Path | None = None,
+    insights_path: Path | None = None,
     case_ids: tuple[str, ...] = (),
+    compare_with: Path | None = None,
 ) -> EvidenceReportV2: ...
 ```
 
@@ -351,10 +404,10 @@ is dispatched after loading and returns the corresponding union.
 For captured calls, omit native runtime/executor/registry/scorer keywords entirely,
 including explicit `None`. Frozen-answer v3 requests use the CLI judge workflow;
 these request-loader annotations do not include v3. `render_evidence` additionally
-accepts judge evidence and evidence sets; `case_ids` selects up to 50 retained
-judge cases and is rejected for native or captured deterministic packs.
-Omission and explicit null preserve their distinct
-native validation semantics; do not forward a bag of unrelated keyword defaults.
+accepts judge evidence and evidence sets. Across all four families, pass
+up to 50 unique retained IDs in `case_ids`. Unknown or repeated IDs raise
+`EvidenceReportError`. Selection changes the displayed cases. The full
+`insights` export and recorded decision stay the same.
 
 Captured `verify_evidence` uses `policy_path`, `expected_baseline_run`,
 `expected_subject_run`, `expected_request_digest`, `expected_signer`,
@@ -520,7 +573,7 @@ keywords and applies no fallback defaults. Environment and profile precedence be
 resolver, so later environment changes cannot alter the launch or its recorded
 provenance.
 
-## Direct executed evaluations and caller resources
+## Resources for direct execution<span id="direct-executed-evaluations-and-caller-resources"></span>
 
 `evaluate_request_file` accepts an optional `resource_resolver` implementing
 the runtime resource resolver protocol. This is a lower-level programmatic hook
@@ -653,7 +706,7 @@ observation-verification helpers that are outside the embedding facade. Backend
 imports must remain lazy so provider discovery does not import a heavyweight or
 hardware-specific runtime.
 
-## Author complete runtime-import evidence
+## Runtime import from external records<span id="author-complete-runtime-import-evidence"></span>
 
 The stable facade includes a typed authoring path for evaluation records emitted
 outside the native provider transaction. It is deliberately narrower than a
@@ -780,10 +833,17 @@ request digest. The request digest is required for GGUF evidence. It verifies th
 signature and embedded public-key fingerprint, then compares every statement
 binding with those caller-owned values and the supplied pack manifest.
 
-The function returns `ReceiptVerification`; check `ok` before using `statement`.
-`signed` reports whether a signed envelope was present, while `errors` contains
-closed failure details. `require_signed` defaults to true and should remain true
-for evidence-pack v1 acceptance.
+The function returns `ReceiptVerification`. Check `ok` before reading the
+statement, then check `statement["verdict"]["ok"]` separately. A valid
+signature can authenticate a rejection. For native receipts the request
+and comparison report v3 must still match the supplied pack manifest.
+If the report changed, use an intact copy of that pack to check the receipt.
+
+`signed` indicates whether the receipt has a signed envelope. Unsigned
+inputs always fail with an explanation in `errors`. Remove the
+`require_signed` keyword from existing calls. If you have only a local
+verification summary, run verification with your own trust inputs and
+signing key to issue a receipt.
 
 ```python
 def verify_signed_verification_receipt(
@@ -799,7 +859,6 @@ def verify_signed_verification_receipt(
     expected_verifier_fingerprint: str,
     expected_trust_profile_digest: str | None = None,
     expected_request_digest: str | None = None,
-    require_signed: bool = True,
 ) -> ReceiptVerification: ...
 ```
 
@@ -939,7 +998,7 @@ promise that every enum member is emitted by every public command. Accept only
 | `EvaluationPreflightError` | Execution-free request, input, runtime-availability, key, or output qualification fails | `as_json()` uses `invarlock/evaluation-preflight-v2` |
 | `EvaluationTransactionError` | Execute/import/publication cannot produce evidence | `exit_code`; `as_json()` uses `invarlock/evaluation-result-v1` |
 | `EvidenceVerificationError` | Trust input, pack replay, receipt write, or acceptance failure | `exit_code`, `payload`, and `as_json()` |
-| `EvidenceReportError` | Signature-authenticated report cannot be rendered safely | `exit_code` |
+| `EvidenceReportError` | Invalid evidence, case selection, destination or write failure | `exit_code`, optional `payload`, `written_outputs` and `failed_output` |
 | `EvidenceReceiptError` | Receipt parsing or processing cannot complete safely | Exception; ordinary authenticity mismatches remain in `ReceiptVerification.errors` |
 | `TrustInputsError` | Trust profile parsing, schema, path, or referenced-file validation fails | Message only; no verification is attempted |
 
@@ -961,6 +1020,8 @@ result = build_client_review(
 )
 ```
 
+Use `CLIENT_REVIEW_CONTEXT_FORMAT_V2` for the context's `format` field. The
+owner must supply a decision state, intended use, exclusions and conditions.
 The builder returns the same success dictionary as CLI package mode and raises
 `ClientReviewError` on invalid input or publication failure. Optional
 `retained_receipt=Path(...)` attaches a matching historical receipt without
@@ -973,9 +1034,8 @@ See the [handoff guide](../user-guide/client-handoff.md) for the context contrac
 ## Client review snapshots and PDF delivery
 
 `invarlock.engine.build_client_review` accepts optional `receipt_expectations`
-with `retained_receipt` to authenticate a historical snapshot. Context v1 remains
-supported; `CLIENT_REVIEW_CONTEXT_FORMAT_V2` supplies structured owner decisions,
-exclusions, conditions and exception rationale. `export_client_review` validates a
+with `retained_receipt` to authenticate a historical snapshot.
+`export_client_review` validates a
 package inventory and atomically publishes a fresh PDF delivery with full and
 summary archives. See [client review packages](../user-guide/client-handoff.md)
 for complete signatures, independent trust preparation and family boundaries.

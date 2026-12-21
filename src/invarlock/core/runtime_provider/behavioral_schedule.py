@@ -22,6 +22,8 @@ from .types import (
     EvaluationRecord,
     RuntimeMetric,
     RuntimeTask,
+    _require_nonempty_string,
+    _require_safe_logical_name,
     evaluation_input_parts_sha256,
     require_runtime_task,
 )
@@ -74,42 +76,6 @@ def _require_exact_fields(
     )
 
 
-def _require_trimmed_text(
-    value: object,
-    *,
-    field_name: str,
-    max_characters: int,
-) -> str:
-    if not isinstance(value, str) or not value or value != value.strip():
-        raise ValueError(f"{field_name} must be a non-empty trimmed string")
-    if any(ord(character) < 32 for character in value):
-        raise ValueError(f"{field_name} must not contain control characters")
-    if len(value) > max_characters:
-        raise ValueError(f"{field_name} must not exceed {max_characters} characters")
-    return value
-
-
-def _require_safe_logical_text(
-    value: object,
-    *,
-    field_name: str,
-    max_characters: int,
-) -> str:
-    text = _require_trimmed_text(
-        value,
-        field_name=field_name,
-        max_characters=max_characters,
-    )
-    normalized = text.replace("\\", "/")
-    if normalized.startswith("/") or any(
-        part in {"", ".", ".."} for part in normalized.split("/")
-    ):
-        raise ValueError(f"{field_name} must not be an absolute or traversal path")
-    if ":/" in normalized or (len(normalized) >= 2 and normalized[1] == ":"):
-        raise ValueError(f"{field_name} must not be an absolute or traversal path")
-    return text
-
-
 def _optional_safe_logical_text(
     value: object,
     *,
@@ -118,7 +84,7 @@ def _optional_safe_logical_text(
 ) -> str | None:
     if value is None:
         return None
-    return _require_safe_logical_text(
+    return _require_safe_logical_name(
         value,
         field_name=field_name,
         max_characters=max_characters,
@@ -136,7 +102,7 @@ class RuntimeBehavioralDatasetIdentity:
     split: str
 
     def __post_init__(self) -> None:
-        provider = _require_trimmed_text(
+        provider = _require_nonempty_string(
             self.provider,
             field_name="dataset_identity.provider",
             max_characters=64,
@@ -162,7 +128,7 @@ class RuntimeBehavioralDatasetIdentity:
             raise ValueError(
                 "dataset_identity.revision must be an immutable lowercase revision"
             )
-        _require_safe_logical_text(
+        _require_safe_logical_name(
             self.split,
             field_name="dataset_identity.split",
             max_characters=MAX_RUNTIME_BEHAVIORAL_SPLIT_CHARACTERS,
@@ -330,7 +296,7 @@ def _build_record(value: object, *, index: int) -> EvaluationRecord:
     if not isinstance(value, Mapping):
         raise ValueError(f"{field_name} must be an object")
     _require_exact_fields(value, expected=_RECORD_FIELDS, field_name=field_name)
-    record_id = _require_safe_logical_text(
+    record_id = _require_safe_logical_name(
         value["record_id"],
         field_name=f"{field_name}.record_id",
         max_characters=MAX_RUNTIME_BEHAVIORAL_RECORD_ID_CHARACTERS,

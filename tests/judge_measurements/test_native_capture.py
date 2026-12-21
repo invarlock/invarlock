@@ -4,101 +4,11 @@ import base64
 import copy
 import json
 from html import unescape
-from pathlib import Path
 
 import pytest
 
 from invarlock.evidence_pack_contract import canonical_json_bytes, sha256_digest
-from tests.evidence_packs.test_evidence_pack import _request, _schedule, _side_evidence
-
-
-def _capture(tmp_path, *, observations=()):
-    from invarlock.judge_measurements.native_capture import create_native_capture
-
-    schedule = _schedule()
-    fixtures = Path(__file__).parents[1] / "fixtures" / "judge_measurements"
-    plan = json.loads((fixtures / "plan.json").read_text())
-    for key in (
-        "case_set_sha256",
-        "baseline_run_sha256",
-        "subject_run_sha256",
-        "answer_bindings",
-    ):
-        del plan[key]
-    del plan["rubric"]["sha256"]
-    del plan["schedule"]["expected_trials"]
-    plan["sampling"]["case_units"] = [
-        {"case_id": row.record_id, "unit_id": row.record_id} for row in schedule.records
-    ]
-    analysis = json.loads((fixtures / "analysis_policy.json").read_text())
-    del analysis["plan_sha256"]
-    analysis.update(
-        minimum_units=1, maximum_interval_width="2", allowed_degradation="0"
-    )
-    recipe = {
-        "format": "invarlock/native-judge-policy-v1",
-        "plan": plan,
-        "analysis": analysis,
-        "runner": {
-            "scorer_id": "factual-correctness",
-            "invocation_timeout_seconds": 120,
-        },
-        "collection": {
-            "grader": "example-judge",
-            "inspect_version": "0.3.263",
-            "profile": "inspect-text-frozen-answer-v1",
-            "epochs": 1,
-            "log_model_api": True,
-            "log_samples": True,
-            "sdk_max_retries": 0,
-            "tools": False,
-            "max_calls": 4,
-            "max_input_tokens": 4000,
-            "max_output_tokens": 512,
-            "max_cost_microusd": 2000000,
-            "input_tokens_per_call": 1000,
-            "cost_microusd_per_call": 500000,
-            "concurrency": 1,
-            "requests_per_minute": 10,
-            "request_timeout_seconds": 30,
-        },
-    }
-    policy = canonical_json_bytes(recipe)
-    sides = [
-        _side_evidence(
-            tmp_path / side,
-            schedule=schedule,
-            image_digest="sha256:" + marker * 64,
-            artifact_marker=artifact,
-            outputs=("A", "B"),
-            role=side,
-            policy_digest=sha256_digest(policy),
-        )
-        for side, marker, artifact in (("baseline", "a", "c"), ("subject", "b", "d"))
-    ]
-    request = _request("judge")
-    request["comparison"]["judge"] = {
-        "workspace": "judge",
-        "signer_identity": "example-signer",
-    }
-    if observations:
-        request["observations"] = [
-            {
-                "id": item.observation_id,
-                "kind": item.kind,
-                "scope": item.scope,
-                "payload_digest": sha256_digest(item.payload),
-            }
-            for item in observations
-        ]
-    return create_native_capture(
-        request,
-        schedule.to_payload(),
-        policy,
-        recipe,
-        *sides,
-        observations=observations,
-    )
+from tests.judge_measurements._support_native import _capture, _publication
 
 
 def test_capture_replays_exact_bytes_and_deterministic_answers(tmp_path):
@@ -153,59 +63,6 @@ def test_capture_rejects_policy_schedule_and_request_substitution(tmp_path):
             validate_native_capture(changed)
 
 
-def _publication(tmp_path, *, observations=()):
-    import hashlib
-
-    from invarlock.judge_measurements.contracts import (
-        expected_trial_id,
-        measurement_plan_digest,
-        render_judge_request,
-    )
-    from invarlock.judge_measurements.evidence import publish_judge_evidence
-    from invarlock.judge_measurements.native_capture import validate_native_capture
-    from invarlock.judge_measurements.native_recipe import finalize_native_plan
-    from tests.judge_measurements.test_analysis import _bundle, _retain
-    from tests.judge_measurements.test_evidence_acceptance import KEY
-
-    capture = _capture(tmp_path, observations=observations)
-    baseline, subject = validate_native_capture(capture)
-    plan, policy = finalize_native_plan(capture["recipe"], baseline, subject)
-    _, measurements = _bundle(groups=("u0", "u1"))
-    digest = measurement_plan_digest(plan)
-    measurements["plan_sha256"] = digest
-    for trial in measurements["trials"]:
-        index = int(trial["case_id"].split("-")[1])
-        run = baseline if trial["side"] == "baseline" else subject
-        row = run["records"][index]
-        trial.update(
-            case_id=row["id"],
-            plan_sha256=digest,
-            trial_id=expected_trial_id(
-                digest, row["id"], trial["side"], trial["repetition"]
-            ),
-            answer_sha256=hashlib.sha256(row["output"].encode()).hexdigest(),
-        )
-        request = render_judge_request(
-            plan, input_text=row["input"], answer_text=row["output"]
-        )
-        trial["attempts"][0]["request"].update(
-            text=request.decode(), sha256=hashlib.sha256(request).hexdigest()
-        )
-    _retain(measurements)
-    publication = publish_judge_evidence(
-        tmp_path / "evidence",
-        plan=plan,
-        measurements=measurements,
-        baseline_run=baseline,
-        subject_run=subject,
-        analysis_policy=policy,
-        native_capture=capture,
-        signing_key=KEY,
-        signer_identity="example-signer",
-    )
-    return publication
-
-
 def test_native_publication_replay_and_receipt_retain_capture(tmp_path, monkeypatch):
     import socket
 
@@ -215,7 +72,7 @@ def test_native_publication_replay_and_receipt_retain_capture(tmp_path, monkeypa
         replay_judge_evidence,
     )
     from invarlock.judge_measurements.reporting import _snapshot
-    from tests.judge_measurements.test_evidence_acceptance import _write
+    from tests.judge_measurements.support import _write
 
     publication = _publication(tmp_path)
     recipient = {
@@ -250,7 +107,7 @@ def test_native_publication_replay_and_receipt_retain_capture(tmp_path, monkeypa
         verify_signed_judge_verification_receipt,
         write_signed_judge_verification_receipt,
     )
-    from tests.judge_measurements.test_evidence_acceptance import _verifier_key_path
+    from tests.judge_measurements.support import _verifier_key_path
 
     receipt_path = tmp_path / "receipt.json"
     fingerprint = write_signed_judge_verification_receipt(
@@ -278,7 +135,7 @@ def test_native_capture_cannot_be_stripped_or_replaced(tmp_path):
         JudgeEvidenceError,
         replay_judge_evidence,
     )
-    from tests.judge_measurements.test_evidence_acceptance import _write
+    from tests.judge_measurements.support import _write
 
     publication = _publication(tmp_path)
     capture_path = publication.path / "native_capture.json"
@@ -297,7 +154,7 @@ def test_native_replay_rejects_resigned_tampered_capture(tmp_path):
         object_sha256,
         replay_judge_evidence,
     )
-    from tests.judge_measurements.test_evidence_acceptance import _write
+    from tests.judge_measurements.support import _write
 
     publication = _publication(tmp_path)
     path = publication.path / "native_capture.json"
@@ -345,7 +202,7 @@ def test_native_capture_rejects_changed_analysis_choices(tmp_path, artifact):
         object_sha256,
         replay_judge_evidence,
     )
-    from tests.judge_measurements.test_evidence_acceptance import _write
+    from tests.judge_measurements.support import _write
 
     publication = _publication(tmp_path)
     path = publication.path / artifact

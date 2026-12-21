@@ -454,6 +454,29 @@ def test_bound_worker_identity_rejects_conflicting_sources(contradiction):
         record_reporting._captured_context(runs)
 
 
+def test_conflicting_sources_in_one_record_take_priority_over_a_mixed_run():
+    runs = inputs()
+    run = runs["subject"]
+    run["artifact_digest"] = "sha256:" + "b" * 64
+
+    def item(name):
+        model = {
+            "id": name,
+            "revision": "v1",
+            "artifact_digest": run["artifact_digest"],
+        }
+        return {"metadata": {"invarlock_model_execution": {"model": model}}}
+
+    first, second, last = (row["context"] for row in run["records"])
+    first["upstream_record"] = item("first")
+    second["upstream_record"] = item("second")
+    last["upstream_record"] = item("first")
+    last["langfuse"] = {"item_result": {"item": item("other")}}
+
+    with pytest.raises(ValueError, match="execution identities contradict each other"):
+        record_reporting._captured_context(runs)
+
+
 @pytest.mark.parametrize(
     ("example", "basis"),
     [
@@ -478,9 +501,10 @@ def test_scoring_notes_describe_stored_comparison_not_report_execution(example, 
             assert (
                 "Scoring and replay were not performed by report." not in metric.notes
             )
-        assert (
-            dict(view.assurance)["Replay and scoring"]
-            == "Scoring and replay were not performed by report."
+        assert dict(view.assurance)["Replay and scoring"] == (
+            "Scoring and replay were not performed by report."
+            if example == "judge"
+            else "This report checked built-in agreement against the recorded means for exploration. The policy was not replayed."
         )
 
 

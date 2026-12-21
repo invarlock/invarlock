@@ -5,6 +5,8 @@ import hashlib
 import json
 from copy import deepcopy
 from pathlib import Path
+from types import MappingProxyType
+from unittest.mock import Mock
 
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -12,6 +14,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from typer.testing import CliRunner
 
 from invarlock import captured_evidence_publication
+from invarlock.captured_contracts import load_payloads
+from invarlock.captured_normalization import normalize_captured_request
 from invarlock.cli import app
 from invarlock.evaluation_record_contracts import contracts
 from invarlock.evaluation_record_contracts.contracts import EvaluationRecordsError
@@ -47,6 +51,89 @@ def planned(run):
             key=lambda row: row["id"],
         ),
     }
+
+
+@pytest.mark.parametrize("operation", ["compare", "load"])
+def test_pinned_runs_check_both_schemas_and_case_sets_once_per_call(
+    monkeypatch, operation
+):
+    baseline, subject, policy = example_project("extraction")
+    policy["expected_case_set_digest"] = case_set_digest(planned(baseline))
+    if operation == "load":
+        pack = build_pack(baseline, subject, policy, Ed25519PrivateKey.generate())
+    validator = Mock(wraps=contracts._validator)
+    monkeypatch.setattr(contracts, "_validator", validator)
+    for _ in range(2):
+        validator.reset_mock()
+        if operation == "compare":
+            comparison_report = compare_runs(baseline, subject, policy)
+        else:
+            _, documents, _ = load_payloads(pack)
+            comparison_report = documents["report"]
+        assert comparison_report["decision"] == "pass"
+        checks = [call.args[0] for call in validator.call_args_list]
+        assert checks.count("run") == 2
+        assert checks.count("case_set") == 2
+
+
+@pytest.mark.parametrize("pinned", [False, True])
+def test_independent_replay_validates_both_runs_once_per_verification(
+    monkeypatch, pinned
+):
+    baseline, subject, policy = example_project("extraction")
+    if pinned:
+        policy["expected_case_set_digest"] = case_set_digest(planned(baseline))
+    signer = Ed25519PrivateKey.generate()
+    pack = build_pack(baseline, subject, policy, signer)
+    validator = Mock(wraps=contracts._validator)
+    monkeypatch.setattr(contracts, "_validator", validator)
+
+    for _ in range(2):
+        validator.reset_mock()
+        report = replay_pack(
+            pack,
+            public_key=signer.public_key(),
+            expected_baseline_run=digest(baseline),
+            expected_subject_run=digest(subject),
+            policy=policy,
+        )
+        assert report["decision"] == "pass"
+        checks = [call.args[0] for call in validator.call_args_list]
+        assert checks.count("run") == 2
+        assert checks.count("case_set") == (2 if pinned else 0)
+
+
+def test_normalize_pinned_mappings_checks_planned_fields_again_after_mutation(tmp_path):
+    baseline, subject, policy = example_project("extraction")
+    policy["expected_case_set_digest"] = case_set_digest(planned(baseline))
+    path = materialize_captured_request(tmp_path, baseline, subject, policy)
+    request = json.loads(path.read_bytes())
+
+    def normalize():
+        return normalize_captured_request(
+            request,
+            baseline=MappingProxyType(baseline),
+            subject=MappingProxyType(subject),
+            policy=policy,
+        )
+
+    assert digest(normalize()) == captured_request_digest(baseline, subject, policy)
+    metadata = subject["records"][0]["metadata"]
+    metadata["changed"] = True
+    with pytest.raises(EvaluationRecordsError, match="invalid run"):
+        normalize()
+    metadata["changed"] = "yes"
+    with pytest.raises(EvaluationRecordsError, match="planned case set"):
+        normalize()
+
+
+def test_public_case_set_check_revalidates_the_entire_run_after_mutation():
+    run = example_project("extraction")[0]
+    pin = case_set_digest(planned(run))
+    validate_run_case_set(run, pin)
+    run["records"][0]["unexpected"] = True
+    with pytest.raises(EvaluationRecordsError, match="invalid run"):
+        validate_run_case_set(run, pin)
 
 
 def test_planned_pin_rejects_same_case_omitted_from_both_runs():
@@ -96,6 +183,24 @@ def test_membership_preserves_json_types_text_and_nested_order(left, right):
     assert case_set_digest(value) != case_set_digest(changed)
 
 
+def test_case_digest_sorts_nested_numeric_keys_after_json_conversion():
+    value = planned(example_project("judge")[0])
+    row = value["cases"][0]
+    row["input"] = [{"answers": {2: -0.0, 10: 1e-300}}]
+    row["expected"] = {False: "false", 2: "two"}
+    normalized = json.loads(canonical_json_bytes(value))
+    # Sorting the original keys numerically gives a different byte sequence.
+    assert canonical_json_bytes(normalized) != canonical_json_bytes(value)
+    assert case_set_digest(value) == digest(normalized)
+
+
+def test_case_digest_rejects_unsortable_nested_keys():
+    value = planned(example_project("judge")[0])
+    value["cases"][0]["input"] = [{"answers": {2: "two", "10": "ten"}}]
+    with pytest.raises(EvaluationRecordsError, match="value is not canonical JSON"):
+        case_set_digest(value)
+
+
 def test_numeric_lexical_forms_follow_parsed_json_semantics():
     value = {
         "format": CASE_SET_FORMAT,
@@ -122,6 +227,7 @@ def test_numeric_lexical_forms_follow_parsed_json_semantics():
         lambda v: v["cases"][0].update(id="bad\nID"),
         lambda v: v["cases"][0].update(metadata={"cluster": 3}),
         lambda v: v["cases"][0].update(input=float("nan")),
+        lambda v: v["cases"][0].update(output=v["cases"][0].pop("expected")),
     ],
 )
 def test_closed_case_contract_rejects_invalid_values(mutation):
@@ -216,6 +322,32 @@ def test_helper_rejects_noncanonical_digest(pin):
 def write_json(path, value):
     path.write_bytes(canonical_json_bytes(value))
     return path
+
+
+def test_freeze_checks_each_source_once_and_hashes_the_exact_output(
+    tmp_path, monkeypatch
+):
+    value = planned(example_project("extraction")[0])
+    value["cases"].reverse()
+    value["cases"][0]["input"] = {"text": "café", "values": [1, 1.0, -0.0, True]}
+    source = write_json(tmp_path / "source.json", value)
+    target = tmp_path / "cases.json"
+    validator = Mock(wraps=contracts._validator)
+    monkeypatch.setattr(contracts, "_validator", validator)
+    arguments = ["evaluate", "--freeze-cases", str(source), "--json"]
+    for extra in (["--case-set-output", str(target)], []):
+        validator.reset_mock()
+        result = CliRunner().invoke(app, arguments + extra)
+        assert result.exit_code == 0, result.output
+        computed = json.loads(result.output)["details"]["case_set_digest"]
+        assert computed == "sha256:" + hashlib.sha256(target.read_bytes()).hexdigest()
+        assert [c.args[0] for c in validator.call_args_list].count("case_set") == 1
+
+    value["cases"][0]["id"] = value["cases"][1]["id"]
+    write_json(source, value)
+    rejected = CliRunner().invoke(app, arguments)
+    assert rejected.exit_code != 0
+    assert "duplicate case IDs" in rejected.output
 
 
 def test_cli_case_set_roundtrip_and_no_replace(tmp_path):

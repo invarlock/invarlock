@@ -178,6 +178,65 @@ def test_capacity_plus_one_rejected_before_metric_arithmetic(monkeypatch):
         compare_runs(baseline, candidate, policy)
 
 
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [
+        (True, 1),
+        (0, 0.0),
+        (0.0, -0.0),
+        ({"tokens": [1]}, {"tokens": [1.0]}),
+        ({"tag": "a", "flag": True}, {"tag": "a", "flag": 1}),
+        ({"score": 0.0}, {"score": -0.0}),
+        ({"tag": "café"}, {"tag": "cafe\u0301"}),
+        ("café", "cafe\u0301"),
+        ("line\nbreak", "line\\nbreak"),
+    ],
+)
+def test_pairing_keeps_wire_distinctions_even_for_equal_python_values(left, right):
+    baseline, candidate, policy = material(2)
+    baseline["records"][0]["input"] = left
+    candidate["records"][0]["input"] = right
+    policy.pop("expected_case_set_digest")
+    with pytest.raises(EvaluationRecordsError, match="case-00000: input changed"):
+        compare_runs(baseline, candidate, policy)
+
+
+def test_pairing_uses_canonical_keys_and_ignores_custom_equality():
+    class Label(str):
+        def __eq__(self, other):
+            pytest.fail("string subclasses require canonical comparison")
+
+    baseline, candidate, policy = material(2)
+    policy.pop("expected_case_set_digest")
+    left, right = baseline["records"][0], candidate["records"][0]
+    left["input"] = {1: "one"}
+    right["input"] = {"1": "one"}
+    right["expected"] = {"label": Label("yes")}
+    left["expected"] = {"label": "yes"}
+    right["metadata"] = {"group": "second"}
+    with pytest.raises(EvaluationRecordsError, match="case-00000: metadata changed"):
+        compare_runs(baseline, candidate, policy)
+
+
+def test_pairing_checks_text_without_serializing_each_validated_field(monkeypatch):
+    baseline, candidate, policy = material(4)
+    for run in (baseline, candidate):
+        run["records"][0]["input"] = 'café "quoted"\n'
+    baseline["records"][0]["metadata"] = {"group": "first", "🗂": "a\x00b"}
+    candidate["records"][0]["metadata"] = {"🗂": "a\x00b", "group": "first"}
+
+    def encode(value):
+        assert type(value) is not str, "validated text can be compared directly"
+        pytest.fail(f"unexpected serialization of string metadata: {value!r}")
+
+    monkeypatch.setattr(comparison, "canonical_json_bytes", encode)
+    plan = comparison.plan_comparison(
+        baseline, candidate, policy, max_bootstrap_draws=None
+    )
+    assert len(plan.scopes[0][1]) == 4
+    assert [len(pairs) for _, pairs in plan.scopes[1:]] == [4, 0]
+
+
 def test_capacity_nonconstant_recorded_scalar_interval():
     baseline, candidate, policy = material()
     provenance = {

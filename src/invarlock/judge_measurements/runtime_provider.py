@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -11,17 +12,22 @@ from invarlock.core.runtime_provider import (
     EvaluationBatch,
     EvaluationInputPart,
     EvaluationRecord,
+    ModelArtifactIdentity,
     ModelRuntimeSpec,
     RuntimeArtifactResources,
     RuntimeProvider,
     RuntimeScoringRecord,
+    RuntimeSession,
     artifact_identity_sha256,
     evaluation_input_parts_sha256,
 )
 from invarlock.core.runtime_provider.scoring_digests import scoring_records_sha256
 from invarlock.evidence_pack_json import parse_json_bytes, read_regular_file_bytes
 from invarlock.filesystem.atomic_file import write_file_no_replace
-from invarlock.judge_measurement_types import JudgeMeasurementPlan, JudgeMeasurements
+from invarlock.judge_measurement_types import (
+    JudgeMeasurementPlan,
+    JudgeMeasurements,
+)
 from invarlock.runtime_provider_evidence import (
     encode_artifact_identity,
     encode_runtime_provider_receipt,
@@ -36,17 +42,15 @@ from invarlock.runtime_security_helpers import (
     third_party_plugins_allowed,
 )
 
+from ._plan_contract import _validate_frozen_answer_bindings
+from ._retained import RetainedTrials, parse_rating, planned_trial
+from ._runtime_contract import _runtime_provider_source_errors
+from ._trial_contract import _check_attempts, _validate_measurement_trial_shape
 from .contracts import (
     JUDGE_REQUEST_MAX_BYTES,
-    MEASUREMENTS_FORMAT,
     MEASUREMENTS_MAX_BYTES,
     RUNTIME_PROVIDER_SOURCE_FORMAT,
-    _check_attempts,
-    _runtime_provider_source_errors,
-    _validate_frozen_answer_bindings,
-    _validate_measurement_trial_shape,
     canonical_payload,
-    expected_trial_id,
     measurement_plan_digest,
     render_judge_request,
     render_runtime_prompt,
@@ -113,6 +117,14 @@ def _decoded_object(payload: bytes, *, label: str) -> dict[str, Any]:
     return cast(dict[str, Any], value)
 
 
+def _runtime_spec(spec: ModelRuntimeSpec) -> dict[str, Any]:
+    return {
+        "provider_name": spec.provider_name,
+        "model_id": spec.model_id,
+        "settings": dict(spec.settings),
+    }
+
+
 def _checkpoint_identity(
     *,
     plan_digest: str,
@@ -125,11 +137,7 @@ def _checkpoint_identity(
         {
             "format": "invarlock/runtime-provider-judge-checkpoint-v1",
             "plan_sha256": plan_digest,
-            "runtime_spec": {
-                "provider_name": spec.provider_name,
-                "model_id": spec.model_id,
-                "settings": dict(spec.settings),
-            },
+            "runtime_spec": _runtime_spec(spec),
             "artifact_identity_sha256": artifact_digest,
             "outer_image_digest": resources.container_image_digest,
             "device_kind": resources.device_kind,
@@ -137,6 +145,44 @@ def _checkpoint_identity(
             "scorer_id": options.scorer_id,
         }
     )
+
+
+def _admission(index: int) -> bytes:
+    return canonical_payload(
+        {"format": "invarlock/runtime-provider-judge-admission-v1", "batch": index + 1}
+    )
+
+
+def _read_admitted_result(
+    index: int, admission_path: Path, result_path: Path
+) -> dict[str, Any]:
+    """Require matching admission before reading a retained batch result."""
+    if not admission_path.exists():
+        raise RuntimeProviderJudgeError(
+            "runtime judge checkpoint result lacks prior admission"
+        )
+    admission = read_regular_file_bytes(
+        admission_path,
+        label="runtime judge checkpoint admission",
+        max_bytes=1024,
+    )
+    if admission != _admission(index):
+        raise RuntimeProviderJudgeError("runtime judge checkpoint admission is invalid")
+    raw = read_regular_file_bytes(
+        result_path,
+        label="runtime judge checkpoint result",
+        max_bytes=_SOURCE_MAX_BYTES,
+    )
+    decoded = parse_json_bytes(raw, label="runtime judge checkpoint result")
+    if not isinstance(decoded, dict):
+        raise RuntimeProviderJudgeError(
+            "runtime judge checkpoint result must be an object"
+        )
+    if canonical_payload(decoded) != raw:
+        raise RuntimeProviderJudgeError(
+            "runtime judge checkpoint result must use canonical JSON"
+        )
+    return cast(dict[str, Any], decoded)
 
 
 def _prepare_checkpoint(
@@ -195,39 +241,7 @@ def _prepare_checkpoint(
                 "runtime judge checkpoint contains a non-contiguous shard"
             )
         if result_path.exists():
-            if not admission_path.exists():
-                raise RuntimeProviderJudgeError(
-                    "runtime judge checkpoint result lacks prior admission"
-                )
-            admission = read_regular_file_bytes(
-                admission_path,
-                label="runtime judge checkpoint admission",
-                max_bytes=1024,
-            )
-            if admission != canonical_payload(
-                {
-                    "format": "invarlock/runtime-provider-judge-admission-v1",
-                    "batch": index + 1,
-                }
-            ):
-                raise RuntimeProviderJudgeError(
-                    "runtime judge checkpoint admission is invalid"
-                )
-            raw = read_regular_file_bytes(
-                result_path,
-                label="runtime judge checkpoint result",
-                max_bytes=_SOURCE_MAX_BYTES,
-            )
-            decoded = parse_json_bytes(raw, label="runtime judge checkpoint result")
-            if not isinstance(decoded, dict):
-                raise RuntimeProviderJudgeError(
-                    "runtime judge checkpoint result must be an object"
-                )
-            if canonical_payload(decoded) != raw:
-                raise RuntimeProviderJudgeError(
-                    "runtime judge checkpoint result must use canonical JSON"
-                )
-            completed.append(cast(dict[str, Any], decoded))
+            completed.append(_read_admitted_result(index, admission_path, result_path))
             continue
         if admission_path.exists():
             raise RuntimeProviderJudgeError(
@@ -246,15 +260,20 @@ def _source_id(options: RuntimeProviderJudgeOptions, index: int, count: int) -> 
     )
 
 
-def _validate_cached_sources(
-    sources: list[dict[str, Any]],
+_PendingTrial = tuple[dict[str, Any], bytes, EvaluationRecord]
+
+
+def _restore_checkpoint(
+    identity: bytes,
     *,
-    pending: list[tuple[dict[str, Any], bytes, EvaluationRecord]],
+    pending: list[_PendingTrial],
     plan: JudgeMeasurementPlan,
     spec: ModelRuntimeSpec,
     resources: RuntimeArtifactResources,
     options: RuntimeProviderJudgeOptions,
-) -> None:
+) -> list[dict[str, Any]]:
+    """Authenticate every cached batch before allowing more work."""
+    sources = _prepare_checkpoint(options, identity, batch_count=len(pending))
     required_source = {
         "format",
         "runtime_spec",
@@ -271,11 +290,7 @@ def _validate_cached_sources(
             raise RuntimeProviderJudgeError(
                 "runtime judge checkpoint source has an unsupported shape"
             )
-        if source["runtime_spec"] != {
-            "provider_name": spec.provider_name,
-            "model_id": spec.model_id,
-            "settings": dict(spec.settings),
-        }:
+        if source["runtime_spec"] != _runtime_spec(spec):
             raise RuntimeProviderJudgeError(
                 "runtime judge checkpoint spec differs from the current request"
             )
@@ -339,30 +354,41 @@ def _validate_cached_sources(
                 "runtime judge checkpoint source mapping is invalid"
             )
 
+    return sources
 
-def _admit_checkpoint_batch(options: RuntimeProviderJudgeOptions, index: int) -> None:
+
+def _admit_trial(
+    options: RuntimeProviderJudgeOptions, index: int, retained_bytes: int
+) -> None:
+    if (
+        retained_bytes + _RETAINED_BYTES_PER_TRIAL + _MEASUREMENTS_ENVELOPE_BYTES
+        > MEASUREMENTS_MAX_BYTES
+    ):
+        raise RuntimeProviderJudgeError(
+            "runtime judge retained capacity was exhausted before the next "
+            "inference admission; completed checkpoint shards remain durable"
+        )
     if options.checkpoint_directory is None:
         return
     write_file_no_replace(
         options.checkpoint_directory / f"admission-{index + 1:06d}.json",
-        canonical_payload(
-            {
-                "format": "invarlock/runtime-provider-judge-admission-v1",
-                "batch": index + 1,
-            }
-        ),
+        _admission(index),
     )
 
 
-def _retain_checkpoint_batch(
+def _retain_trial(
     options: RuntimeProviderJudgeOptions, index: int, source: dict[str, Any]
-) -> None:
-    if options.checkpoint_directory is None:
-        return
-    write_file_no_replace(
-        options.checkpoint_directory / f"result-{index + 1:06d}.json",
-        canonical_payload(source),
-    )
+) -> bytes:
+    encoded = canonical_payload(source)
+    if len(encoded) > _SOURCE_MAX_BYTES:
+        raise RuntimeProviderJudgeError(
+            f"runtime judge retained source exceeds {_SOURCE_MAX_BYTES} bytes"
+        )
+    if options.checkpoint_directory is not None:
+        write_file_no_replace(
+            options.checkpoint_directory / f"result-{index + 1:06d}.json", encoded
+        )
+    return encoded
 
 
 def _local_plan_constraints(
@@ -440,52 +466,6 @@ def validate_runtime_provider_collection(
             "runtime judge collection must reserve every planned inference"
         )
     return limits
-
-
-def _retained_measurement_size(
-    sources: list[dict[str, Any]],
-    *,
-    plan: JudgeMeasurementPlan,
-    plan_digest: str,
-) -> int:
-    retained_sources = []
-    trials = []
-    for source in sources:
-        encoded = canonical_payload(source)
-        trial = source["trials"][0]
-        source_id = trial["attempts"][0]["source"]["source_id"]
-        retained_sources.append(
-            {
-                "source_id": source_id,
-                "profile": RUNTIME_PROVIDER_SOURCE_FORMAT,
-                "encoding": "utf-8",
-                "byte_size": len(encoded),
-                "media_type": "application/json",
-                "content": encoded.decode("utf-8"),
-                "sha256": _sha256(encoded),
-            }
-        )
-        trials.append(trial)
-    return len(
-        canonical_payload(
-            {
-                "format": MEASUREMENTS_FORMAT,
-                "profile_id": plan["profile_id"],
-                "plan_sha256": plan_digest,
-                "source_profile": RUNTIME_PROVIDER_SOURCE_FORMAT,
-                "sources": retained_sources,
-                "trials": trials,
-                "completeness": {
-                    "status": "incomplete",
-                    "expected_trials": plan["schedule"]["expected_trials"],
-                    "recorded_trials": len(trials),
-                    "completed_trials": sum(
-                        trial["status"] == "complete" for trial in trials
-                    ),
-                },
-            }
-        )
-    )
 
 
 def preflight_runtime_provider(
@@ -578,25 +558,6 @@ def _input_record(trial_id: str, request: bytes) -> EvaluationRecord:
     )
 
 
-def _parse_result(output: str, plan: JudgeMeasurementPlan) -> dict[str, str | None]:
-    ratings = {item["label"]: item["value"] for item in plan["scale"]["ratings"]}
-    try:
-        decoded = parse_json_bytes(
-            output.encode("utf-8"), label="runtime judge response"
-        )
-    except ValueError:
-        decoded = None
-    if (
-        isinstance(decoded, dict)
-        and set(decoded) == {"rating"}
-        and isinstance(decoded["rating"], str)
-        and decoded["rating"] in ratings
-    ):
-        rating = decoded["rating"]
-        return {"status": "ok", "rating": rating, "value": ratings[rating]}
-    return {"status": "invalid", "rating": None, "value": None}
-
-
 def _attempt(
     *,
     record: RuntimeScoringRecord,
@@ -656,6 +617,202 @@ def _attempt(
     }
 
 
+def _planned_trials(
+    plan: JudgeMeasurementPlan,
+    spec: ModelRuntimeSpec,
+    baseline_run: dict[str, Any],
+    subject_run: dict[str, Any],
+) -> tuple[str, list[_PendingTrial]]:
+    """Resolve the frozen inputs and bounds before any artifact or model access."""
+    _validate_frozen_answer_bindings(plan, baseline_run, subject_run)
+
+    runs = {
+        "baseline": {row["id"]: row for row in baseline_run.get("records", [])},
+        "subject": {row["id"]: row for row in subject_run.get("records", [])},
+    }
+    plan_digest = measurement_plan_digest(plan)
+    pending: list[_PendingTrial] = []
+    for binding in sorted(plan["answer_bindings"], key=lambda item: item["case_id"]):
+        case_id = binding["case_id"]
+        for side in ("baseline", "subject"):
+            try:
+                frozen = runs[side][case_id]
+            except KeyError as exc:
+                raise RuntimeProviderJudgeError(
+                    "runtime judge frozen runs do not match the plan"
+                ) from exc
+            request = render_judge_request(
+                plan,
+                input_text=frozen.get("input"),
+                answer_text=frozen.get("output"),
+                reference_text=frozen.get("expected"),
+            )
+            runtime_prompt = render_runtime_prompt(plan, request)
+            context_length = cast(int, spec.settings["context_length"])
+            if (
+                len(runtime_prompt) + plan["judge"]["config"]["max_output_tokens"]
+                > context_length
+            ):
+                raise RuntimeProviderJudgeError(
+                    "runtime judge prompt and output reservation exceed context_length"
+                )
+            for repetition in range(1, plan["schedule"]["repetitions"] + 1):
+                trial = planned_trial(plan_digest, binding, side, repetition)
+                pending.append(
+                    (trial, request, _input_record(trial["trial_id"], runtime_prompt))
+                )
+
+    validate_runtime_provider_collection(
+        {
+            "profile": RUNTIME_PROVIDER_COLLECTION_PROFILE,
+            "max_calls": len(pending),
+            "max_output_tokens": len(pending)
+            * plan["judge"]["config"]["max_output_tokens"],
+        },
+        plan,
+    )
+    return plan_digest, pending
+
+
+def _open_session(
+    provider: RuntimeProvider,
+    spec: ModelRuntimeSpec,
+    resources: RuntimeArtifactResources,
+    artifact_digest: str,
+) -> RuntimeSession:
+    context = provider.prepare_execution(spec, resources)
+    try:
+        if (
+            not context.strict
+            or context.allow_network
+            or context.container_image_digest != resources.container_image_digest
+            or context.device_kind != resources.device_kind
+            or context.artifact_identity_sha256 != artifact_digest
+        ):
+            raise RuntimeProviderJudgeError(
+                "runtime judge requires a strict offline execution context"
+            )
+        return provider.open(spec, context)
+    except BaseException:
+        if context.close_callback is not None:
+            context.close_callback()
+        raise
+
+
+def _score_trial(
+    pending: _PendingTrial,
+    *,
+    session: RuntimeSession,
+    plan: JudgeMeasurementPlan,
+    spec: ModelRuntimeSpec,
+    resources: RuntimeArtifactResources,
+    options: RuntimeProviderJudgeOptions,
+    source_id: str,
+    artifact: ModelArtifactIdentity,
+    artifact_bytes: bytes,
+) -> dict[str, Any]:
+    """Score one admitted prompt and validate the evidence before retaining it."""
+    trial, request, expected_record = pending
+    plan_digest = trial["plan_sha256"]
+    observation = session.score(
+        EvaluationBatch(
+            schedule_sha256=plan_digest,
+            records=(expected_record,),
+            metric="exact_match",
+            task="text_causal",
+        )
+    )
+    receipt = session.runtime_receipt()
+    observation_bytes = encode_scoring_observation(observation)
+    receipt_bytes = encode_runtime_provider_receipt(receipt)
+    if (
+        len(artifact_bytes) > 64 * 1024
+        or len(observation_bytes) > 2 * 1024 * 1024
+        or len(receipt_bytes) > 256 * 1024
+    ):
+        raise RuntimeProviderJudgeError(
+            "runtime judge provider evidence exceeds its retained reservation"
+        )
+    evidence_errors = runtime_provider_evidence_errors(
+        artifact_identity=artifact,
+        scoring_observation=observation,
+        receipt=receipt,
+        scoring_observation_bytes=observation_bytes,
+        expected_outer_image_digest=resources.container_image_digest,
+    )
+    evidence_errors += runtime_request_binding_errors(
+        provider_name=spec.provider_name,
+        settings=spec.settings,
+        artifact_identity=artifact,
+        receipt=receipt,
+    )
+    if evidence_errors:
+        raise RuntimeProviderJudgeError(evidence_errors[0])
+    if receipt.plugin.distribution != "invarlock":
+        raise RuntimeProviderJudgeError(
+            "runtime judge requires a first-party InvarLock provider receipt"
+        )
+    execution = receipt.execution_settings
+    if (
+        execution.allow_network
+        or execution.seed != plan["judge"]["config"]["seed"]
+        or execution.max_output_tokens != plan["judge"]["config"]["max_output_tokens"]
+    ):
+        raise RuntimeProviderJudgeError(
+            "runtime judge receipt differs from the approved generation settings"
+        )
+    if observation.schedule_sha256 != plan_digest or len(observation.records) != 1:
+        raise RuntimeProviderJudgeError(
+            "runtime judge observation differs from the plan"
+        )
+    aggregate = scoring_records_sha256(observation.records)
+    if observation.aggregate_source_sha256 != aggregate:
+        raise RuntimeProviderJudgeError(
+            "runtime judge observation aggregate digest is invalid"
+        )
+    record = observation.records[0]
+    if (
+        record.record_id != expected_record.record_id
+        or record.input_sha256 != expected_record.input_sha256
+    ):
+        raise RuntimeProviderJudgeError(
+            "runtime judge observation does not match its planned prompt"
+        )
+    attempt = _attempt(
+        record=record,
+        request=request,
+        spec=spec,
+        options=options,
+        source_id=source_id,
+        record_index=0,
+    )
+    parsed = (
+        parse_rating(record.output_text, plan)
+        if record.status == "ok" and record.output_text is not None
+        else {"status": "unavailable", "rating": None, "value": None}
+    )
+    trial.update(
+        status="complete" if parsed["status"] == "ok" else "incomplete",
+        attempts=[attempt],
+        selected_attempt=1 if record.status == "ok" else None,
+        parse=parsed,
+    )
+    return {
+        "format": RUNTIME_PROVIDER_SOURCE_FORMAT,
+        "runtime_spec": _runtime_spec(spec),
+        "artifact_identity": _decoded_object(
+            artifact_bytes, label="runtime judge artifact identity"
+        ),
+        "scoring_observation": _decoded_object(
+            observation_bytes, label="runtime judge scoring observation"
+        ),
+        "provider_receipt": _decoded_object(
+            receipt_bytes, label="runtime judge provider receipt"
+        ),
+        "trials": [trial],
+    }
+
+
 def collect_runtime_provider(
     plan: JudgeMeasurementPlan,
     *,
@@ -676,70 +833,7 @@ def collect_runtime_provider(
     """
 
     options.validate()
-    _validate_frozen_answer_bindings(plan, baseline_run, subject_run)
-
-    runs = {
-        "baseline": {row["id"]: row for row in baseline_run.get("records", [])},
-        "subject": {row["id"]: row for row in subject_run.get("records", [])},
-    }
-    plan_digest = measurement_plan_digest(plan)
-    pending: list[tuple[dict[str, Any], bytes, EvaluationRecord]] = []
-    for binding in sorted(plan["answer_bindings"], key=lambda item: item["case_id"]):
-        case_id = binding["case_id"]
-        for side in ("baseline", "subject"):
-            try:
-                frozen = runs[side][case_id]
-            except KeyError as exc:
-                raise RuntimeProviderJudgeError(
-                    "runtime judge frozen runs do not match the plan"
-                ) from exc
-            for repetition in range(1, plan["schedule"]["repetitions"] + 1):
-                trial_id = expected_trial_id(plan_digest, case_id, side, repetition)
-                request = render_judge_request(
-                    plan,
-                    input_text=frozen.get("input"),
-                    answer_text=frozen.get("output"),
-                    reference_text=frozen.get("expected"),
-                )
-                runtime_prompt = render_runtime_prompt(plan, request)
-                context_length = cast(int, spec.settings["context_length"])
-                if (
-                    len(runtime_prompt) + plan["judge"]["config"]["max_output_tokens"]
-                    > context_length
-                ):
-                    raise RuntimeProviderJudgeError(
-                        "runtime judge prompt and output reservation exceed context_length"
-                    )
-                pending.append(
-                    (
-                        {
-                            "trial_id": trial_id,
-                            "case_id": case_id,
-                            "side": side,
-                            "repetition": repetition,
-                            "answer_sha256": (
-                                binding["baseline_answer_sha256"]
-                                if side == "baseline"
-                                else binding["subject_answer_sha256"]
-                            ),
-                            "plan_sha256": plan_digest,
-                        },
-                        request,
-                        _input_record(trial_id, runtime_prompt),
-                    )
-                )
-
-    # All frozen bindings, normalized prompts, context bounds, and aggregate
-    # retained capacity are checked before artifact scanning or model loading.
-    validate_runtime_provider_collection(
-        {
-            "profile": RUNTIME_PROVIDER_COLLECTION_PROFILE,
-            "max_calls": len(pending),
-            "max_output_tokens": len(pending)
-            * plan["judge"]["config"]["max_output_tokens"],
-        },
-        plan,
-    )
+    plan_digest, pending = _planned_trials(plan, spec, baseline_run, subject_run)
     preflight = preflight_runtime_provider(
         plan, provider=provider, spec=spec, resources=resources
     )
@@ -771,211 +865,43 @@ def collect_runtime_provider(
             "runtime judge schedules above the in-memory worst-case retained capacity "
             "require a checkpoint directory"
         )
-    source_values = _prepare_checkpoint(
-        options, checkpoint_identity, batch_count=len(pending)
-    )
-    _validate_cached_sources(
-        source_values,
+    sources = _restore_checkpoint(
+        checkpoint_identity,
         pending=pending,
         plan=plan,
         spec=spec,
         resources=resources,
         options=options,
     )
-    start = len(source_values)
-    session = None
-    context = None
-    if start < len(pending):
-        context = provider.prepare_execution(spec, resources)
-        if (
-            not context.strict
-            or context.allow_network
-            or context.container_image_digest != resources.container_image_digest
-            or context.device_kind != resources.device_kind
-            or context.artifact_identity_sha256 != artifact_digest
-        ):
-            if context.close_callback is not None:
-                context.close_callback()
-            raise RuntimeProviderJudgeError(
-                "runtime judge requires a strict offline execution context"
-            )
-        try:
-            session = provider.open(spec, context)
-        except BaseException:
-            if context.close_callback is not None:
-                context.close_callback()
-            raise
-    try:
-        for index in range(start, len(pending)):
-            trial, request, expected_record = pending[index]
-            source_id = _source_id(options, index, len(pending))
-            retained_bytes = _retained_measurement_size(
-                source_values,
-                plan=plan,
-                plan_digest=plan_digest,
-            )
-            if (
-                retained_bytes
-                + _RETAINED_BYTES_PER_TRIAL
-                + _MEASUREMENTS_ENVELOPE_BYTES
-                > MEASUREMENTS_MAX_BYTES
-            ):
-                raise RuntimeProviderJudgeError(
-                    "runtime judge retained capacity was exhausted before the next "
-                    "inference admission; completed checkpoint shards remain durable"
-                )
-            _admit_checkpoint_batch(options, index)
-            assert session is not None
-            observation = session.score(
-                EvaluationBatch(
-                    schedule_sha256=plan_digest,
-                    records=(expected_record,),
-                    metric="exact_match",
-                    task="text_causal",
-                )
-            )
-            receipt = session.runtime_receipt()
-            observation_bytes = encode_scoring_observation(observation)
-            receipt_bytes = encode_runtime_provider_receipt(receipt)
-            if (
-                len(artifact_bytes) > 64 * 1024
-                or len(observation_bytes) > 2 * 1024 * 1024
-                or len(receipt_bytes) > 256 * 1024
-            ):
-                raise RuntimeProviderJudgeError(
-                    "runtime judge provider evidence exceeds its retained reservation"
-                )
-            evidence_errors = runtime_provider_evidence_errors(
-                artifact_identity=artifact,
-                scoring_observation=observation,
-                receipt=receipt,
-                scoring_observation_bytes=observation_bytes,
-                expected_outer_image_digest=resources.container_image_digest,
-            )
-            evidence_errors += runtime_request_binding_errors(
-                provider_name=spec.provider_name,
-                settings=spec.settings,
-                artifact_identity=artifact,
-                receipt=receipt,
-            )
-            if evidence_errors:
-                raise RuntimeProviderJudgeError(evidence_errors[0])
-            if receipt.plugin.distribution != "invarlock":
-                raise RuntimeProviderJudgeError(
-                    "runtime judge requires a first-party InvarLock provider receipt"
-                )
-            execution = receipt.execution_settings
-            if (
-                execution.allow_network
-                or execution.seed != plan["judge"]["config"]["seed"]
-                or execution.max_output_tokens
-                != plan["judge"]["config"]["max_output_tokens"]
-            ):
-                raise RuntimeProviderJudgeError(
-                    "runtime judge receipt differs from the approved generation settings"
-                )
-            if (
-                observation.schedule_sha256 != plan_digest
-                or len(observation.records) != 1
-            ):
-                raise RuntimeProviderJudgeError(
-                    "runtime judge observation differs from the plan"
-                )
-            aggregate = scoring_records_sha256(observation.records)
-            if observation.aggregate_source_sha256 != aggregate:
-                raise RuntimeProviderJudgeError(
-                    "runtime judge observation aggregate digest is invalid"
-                )
-            record = observation.records[0]
-            if (
-                record.record_id != expected_record.record_id
-                or record.input_sha256 != expected_record.input_sha256
-            ):
-                raise RuntimeProviderJudgeError(
-                    "runtime judge observation does not match its planned prompt"
-                )
-            attempt = _attempt(
-                record=record,
-                request=request,
-                spec=spec,
-                options=options,
-                source_id=source_id,
-                record_index=0,
-            )
-            parsed = (
-                _parse_result(record.output_text, plan)
-                if record.status == "ok" and record.output_text is not None
-                else {"status": "unavailable", "rating": None, "value": None}
-            )
-            trial.update(
-                status="complete" if parsed["status"] == "ok" else "incomplete",
-                attempts=[attempt],
-                selected_attempt=1 if record.status == "ok" else None,
-                parse=parsed,
-            )
-            source_value = {
-                "format": RUNTIME_PROVIDER_SOURCE_FORMAT,
-                "runtime_spec": {
-                    "provider_name": spec.provider_name,
-                    "model_id": spec.model_id,
-                    "settings": dict(spec.settings),
-                },
-                "artifact_identity": _decoded_object(
-                    artifact_bytes, label="runtime judge artifact identity"
-                ),
-                "scoring_observation": _decoded_object(
-                    observation_bytes, label="runtime judge scoring observation"
-                ),
-                "provider_receipt": _decoded_object(
-                    receipt_bytes, label="runtime judge provider receipt"
-                ),
-                "trials": [trial],
-            }
-            source_bytes = canonical_payload(source_value)
-            if len(source_bytes) > _SOURCE_MAX_BYTES:
-                raise RuntimeProviderJudgeError(
-                    f"runtime judge retained source exceeds {_SOURCE_MAX_BYTES} bytes"
-                )
-            _retain_checkpoint_batch(options, index, source_value)
-            source_values.append(source_value)
-    finally:
-        if session is not None:
-            session.close()
-
-    trials = [source["trials"][0] for source in source_values]
-    retained_sources = []
-    for source in source_values:
-        source_bytes = canonical_payload(source)
-        source_id = source["trials"][0]["attempts"][0]["source"]["source_id"]
-        retained_sources.append(
-            {
-                "source_id": source_id,
-                "profile": RUNTIME_PROVIDER_SOURCE_FORMAT,
-                "encoding": "utf-8",
-                "byte_size": len(source_bytes),
-                "media_type": "application/json",
-                "content": source_bytes.decode("utf-8"),
-                "sha256": _sha256(source_bytes),
-            }
-        )
-    completed = sum(trial["status"] == "complete" for trial in trials)
-    result = cast(
-        JudgeMeasurements,
-        {
-            "format": MEASUREMENTS_FORMAT,
-            "profile_id": plan["profile_id"],
-            "plan_sha256": plan_digest,
-            "source_profile": RUNTIME_PROVIDER_SOURCE_FORMAT,
-            "sources": retained_sources,
-            "trials": trials,
-            "completeness": {
-                "status": "complete" if completed == len(trials) else "incomplete",
-                "expected_trials": plan["schedule"]["expected_trials"],
-                "recorded_trials": len(trials),
-                "completed_trials": completed,
-            },
-        },
+    retained = RetainedTrials(
+        plan, plan_digest, profile=RUNTIME_PROVIDER_SOURCE_FORMAT, cached=sources
     )
+    start = len(sources)
+    del sources
+    if start < len(pending):
+        with closing(
+            _open_session(provider, spec, resources, artifact_digest)
+        ) as session:
+            for index in range(start, len(pending)):
+                source_id = _source_id(options, index, len(pending))
+                # Local collection reserves an incomplete prefix even when all
+                # trials so far succeeded, including before the first trial.
+                _admit_trial(options, index, retained.encoded_size(incomplete=True))
+                source = _score_trial(
+                    pending[index],
+                    session=session,
+                    plan=plan,
+                    spec=spec,
+                    resources=resources,
+                    options=options,
+                    source_id=source_id,
+                    artifact=artifact,
+                    artifact_bytes=artifact_bytes,
+                )
+                encoded = _retain_trial(options, index, source)
+                retained.append(source, encoded)
+
+    result = retained.result
     if len(canonical_payload(result)) > MEASUREMENTS_MAX_BYTES:
         raise RuntimeProviderJudgeError(
             "runtime judge retained measurements exceed the global byte limit"

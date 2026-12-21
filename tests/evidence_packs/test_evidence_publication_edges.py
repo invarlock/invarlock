@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -16,7 +17,7 @@ from invarlock.evidence_pack_contract import (
     canonical_json_bytes,
     sha256_digest,
 )
-from tests.evidence_packs.test_evidence_pack import _digest, _publish
+from tests.evidence_packs._support_publication import _digest, _publish
 
 
 def test_low_level_writer_is_no_clobber(tmp_path: Path) -> None:
@@ -241,6 +242,29 @@ def test_failed_publication_removes_private_staging_tree(
         publication.publish_comparison_evidence(destination, **arguments)
 
     assert list(tmp_path.glob(".rejected.staging-*")) == []
+
+
+@pytest.mark.parametrize(
+    ("size", "message"),
+    [(0, "must contain non-empty bytes"), (65537, "exceeds the 65536-byte limit")],
+)
+def test_publication_rejects_invalid_payload_before_loading_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, size: int, message: str
+) -> None:
+    *_, arguments = _publish(tmp_path)
+    baseline = arguments["baseline_evidence"]
+    assert isinstance(baseline, publication.RuntimeSideEvidence)
+    arguments["baseline_evidence"] = replace(baseline, runtime_manifest=b"x" * size)
+    arguments["signing_key_path"] = tmp_path / "missing.pem"
+    monkeypatch.setattr(publication, "MAX_EVIDENCE_BYTES", 65536)
+    destination = tmp_path / "rejected"
+
+    with pytest.raises(EvidencePackError) as exc:
+        publication.publish_comparison_evidence(destination, **arguments)
+
+    assert str(exc.value) == f"providers/baseline/runtime.manifest.json {message}"
+    assert not destination.exists()
+    assert not list(tmp_path.glob(".rejected.staging-*"))
 
 
 def test_publication_enforces_observation_inventory_bound(

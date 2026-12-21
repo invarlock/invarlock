@@ -73,6 +73,24 @@ def test_untrusted_context_is_escaped_in_both_formats():
     assert "[click](https://example.org)" not in render_markdown(view)
 
 
+@pytest.mark.parametrize("target", ["../brief.html", "https://example.org/brief.html"])
+def test_handoff_links_must_stay_in_the_local_package(target):
+    view = ReportView(
+        "Comparison",
+        "Captured",
+        "pass",
+        "Result",
+        (),
+        (),
+        handoff_links=(("Review", "review.html"), ("Brief", target)),
+    )
+    for render in (render_html, render_markdown):
+        with pytest.raises(
+            ValueError, match="handoff links must name local package files"
+        ):
+            render(view)
+
+
 @pytest.mark.parametrize("control", ["\x1b[2J\x1b[H", "\x9b2J", "\x00", "\x07", "\r"])
 def test_context_cannot_emit_terminal_controls(control):
     from io import StringIO
@@ -206,6 +224,25 @@ def test_only_passed_checks_are_folded_and_all_values_remain_available(appendix)
     if appendix:
         assert "1 of 3 checks passed · 1 failed · 1 unavailable" in visible
         assert visible.index("1 unavailable") < visible.index('href="#decision-checks"')
+
+
+def test_appendix_without_checks_omits_the_count_and_jump():
+    from tests.reporting._support_review import metric
+
+    view = ReportView(
+        "Comparison",
+        "Captured",
+        "pass",
+        "Recorded result",
+        (metric(),),
+        (),
+        handoff_links=(("Brief", "brief.html"),),
+    )
+    html = render_html(view)
+    assert 'class="check-overview"' not in html
+    assert 'href="#decision-checks"' not in html
+    for output in (html, render_markdown(view)):
+        assert "Decision check details were not supplied" in output
 
 
 def test_only_a_fully_explained_change_failure_can_fold_its_score_narrative():

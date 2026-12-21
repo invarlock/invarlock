@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from invarlock.runtime_providers import _pinned_file
 from invarlock.runtime_providers import (
     _tensorrt_llm_execution as tensorrt_llm_execution,
 )
@@ -133,19 +134,19 @@ def test_sticky_parent_requires_trusted_directory_and_entry_owners() -> None:
     untrusted_entry = facts(mode=0o40700, uid=untrusted_uid)
 
     assert (
-        tensorrt_llm_execution._parent_entry_is_protected(  # noqa: SLF001
+        _pinned_file._parent_entry_is_protected(  # noqa: SLF001
             trusted_parent, trusted_entry
         )
         is True
     )
     assert (
-        tensorrt_llm_execution._parent_entry_is_protected(  # noqa: SLF001
+        _pinned_file._parent_entry_is_protected(  # noqa: SLF001
             untrusted_parent, trusted_entry
         )
         is False
     )
     assert (
-        tensorrt_llm_execution._parent_entry_is_protected(  # noqa: SLF001
+        _pinned_file._parent_entry_is_protected(  # noqa: SLF001
             trusted_parent, untrusted_entry
         )
         is False

@@ -10,10 +10,13 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from typing import Any, cast
 from zipfile import ZipFile
 
 from invarlock.engine import (
+    CLIENT_REVIEW_CONTEXT_FORMAT_V2,
     CapturedTrustInputs,
+    ReceiptVerification,
     captured_request_digest,
     load_run,
     load_trust_inputs,
@@ -22,6 +25,33 @@ from invarlock.engine import (
     verify_signed_verification_receipt,
 )
 from invarlock.evidence_pack_contract import canonical_json_bytes
+
+
+def _evidence_bytes(evidence: Path) -> dict[Path, bytes]:
+    return {
+        p.relative_to(evidence): p.read_bytes()
+        for p in evidence.rglob("*")
+        if p.is_file()
+    }
+
+
+def _verify_receipt(
+    receipt_path: Path,
+    evidence: Path,
+    anchors: CapturedTrustInputs,
+    verifier_fingerprint: str,
+) -> ReceiptVerification:
+    return verify_signed_verification_receipt(
+        receipt_path,
+        evidence,
+        policy_path=anchors.policy_path,
+        expected_run_digests=dict(anchors.expected_run_digests),
+        expected_request_digest=anchors.expected_request_digest,
+        expected_pack_signer_fingerprint=anchors.expected_signer_fingerprint,
+        expected_verifier_identity=anchors.verifier_identity,
+        expected_verifier_fingerprint=verifier_fingerprint,
+        expected_trust_profile_digest=anchors.profile_digest,
+    )
 
 
 def check_client_handoff(
@@ -33,11 +63,15 @@ def check_client_handoff(
     context.write_text(
         json.dumps(
             {
-                "format": "invarlock/client-review-context-v1",
+                "format": CLIENT_REVIEW_CONTEXT_FORMAT_V2,
                 "title": "Installed recipient handoff fixture",
                 "review_date": "2026-10-27",
                 "byline": "Fixture review owner",
-                "context": [["Intended use", "Qualify an offline evidence handoff"]],
+                "context": [["Purpose", "Qualify an offline evidence handoff"]],
+                "intended_use": "Offline package validation",
+                "excluded_uses": "Release approval and production traffic",
+                "decision_conditions": "Independent recipient verification and owner review",
+                "decision_state": "pending",
                 "next_action": "Review the independently verified result before deciding on release.",
             }
         )
@@ -66,11 +100,7 @@ def check_client_handoff(
     extracted = root / (name + "-extracted")
     with ZipFile(package / "handoff.zip") as archive:
         archive.extractall(extracted)
-    originals = {
-        p.relative_to(extracted / "evidence"): p.read_bytes()
-        for p in (extracted / "evidence").rglob("*")
-        if p.is_file()
-    }
+    originals = _evidence_bytes(extracted / "evidence")
     guide = (extracted / "verification.md").read_text()
     commands = re.findall(r"```sh\n(.*?)```", guide, flags=re.DOTALL)
     verify_command = next(
@@ -94,32 +124,58 @@ def check_client_handoff(
     anchors = load_trust_inputs(profile)
     assert isinstance(anchors, CapturedTrustInputs)
     from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
     from invarlock.evidence_pack_integrity import public_key_fingerprint
 
     key = serialization.load_pem_private_key(
         anchors.verifier_signing_key_bytes, password=None
     )
-    checked = verify_signed_verification_receipt(
+    checked = _verify_receipt(
         result_dir / "verification.receipt.json",
         extracted / "evidence",
-        policy_path=anchors.policy_path,
-        expected_run_digests=dict(anchors.expected_run_digests),
-        expected_request_digest=anchors.expected_request_digest,
-        expected_pack_signer_fingerprint=anchors.expected_signer_fingerprint,
-        expected_verifier_identity=anchors.verifier_identity,
-        expected_verifier_fingerprint=public_key_fingerprint(key.public_key()),
-        expected_trust_profile_digest=anchors.profile_digest,
+        anchors,
+        public_key_fingerprint(cast(Ed25519PublicKey, key.public_key())),
     )
     assert checked.ok, checked.errors
-    assert originals == {
-        p.relative_to(extracted / "evidence"): p.read_bytes()
-        for p in (extracted / "evidence").rglob("*")
-        if p.is_file()
-    }
+    assert originals == _evidence_bytes(extracted / "evidence")
     print(
         f"{name}: extracted package guide, independent receipt and unchanged evidence pass"
     )
+
+
+def _write_trust(root: Path, example: str, signer_fingerprint: str) -> Path:
+    project = root / example
+    request = json.loads((project / "request.yaml").read_bytes())
+    baseline = load_run(project / "inputs/baseline.json")
+    subject = load_run(project / "inputs/subject.json")
+    policy = json.loads((project / "policy.json").read_bytes())
+    request_digest = captured_request_digest(
+        normalize_captured_request(
+            request,
+            baseline=baseline,
+            subject=subject,
+            policy=policy,
+        )
+    )
+    profile = {
+        "format": "invarlock/trust-inputs-v2",
+        "kind": "captured",
+        "policy": {"path": f"{example}/policy.json"},
+        "anchors": {
+            "baseline_run_digest": run_digest(baseline),
+            "subject_run_digest": run_digest(subject),
+            "request_digest": request_digest,
+            "evidence_signer_fingerprint": signer_fingerprint,
+        },
+        "verifier": {
+            "identity": "core-wheel-smoke",
+            "signing_key_path": "verifier/private.pem",
+        },
+    }
+    path = root / f"{example}-trust.json"
+    path.write_bytes(canonical_json_bytes(profile))
+    return path
 
 
 def main() -> None:
@@ -160,83 +216,48 @@ def main() -> None:
             "details"
         ]
 
-        def trust(example: str) -> Path:
-            project = root / example
-            request = json.loads((project / "request.yaml").read_bytes())
-            baseline = load_run(project / "inputs/baseline.json")
-            subject = load_run(project / "inputs/subject.json")
-            policy = json.loads((project / "policy.json").read_bytes())
-            request_digest = captured_request_digest(
-                normalize_captured_request(
-                    request,
-                    baseline=baseline,
-                    subject=subject,
-                    policy=policy,
+        def signed_evaluation(request: str, *options: str, expected: int = 0) -> str:
+            return run(
+                "evaluate",
+                request,
+                "--signing-key",
+                signer["private_key"],
+                *options,
+                expected=expected,
+            )
+
+        def verify(
+            evidence: str, profile: Path, receipt: str, *, expected: int
+        ) -> dict[str, Any]:
+            result: dict[str, Any] = json.loads(
+                run(
+                    "verify",
+                    evidence,
+                    "--trust-profile",
+                    str(profile),
+                    "--receipt",
+                    receipt,
+                    "--json",
+                    expected=expected,
                 )
             )
-            profile = {
-                "format": "invarlock/trust-inputs-v2",
-                "kind": "captured",
-                "policy": {"path": f"{example}/policy.json"},
-                "anchors": {
-                    "baseline_run_digest": run_digest(baseline),
-                    "subject_run_digest": run_digest(subject),
-                    "request_digest": request_digest,
-                    "evidence_signer_fingerprint": signer["public_key_fingerprint"],
-                },
-                "verifier": {
-                    "identity": "core-wheel-smoke",
-                    "signing_key_path": "verifier/private.pem",
-                },
-            }
-            path = root / f"{example}-trust.json"
-            path.write_bytes(canonical_json_bytes(profile))
-            return path
+            return result
 
         for example in ("classification", "extraction", "judge"):
             run("evaluate", "--init", example, "--example", example, "--json")
-            profile = trust(example)
+            profile = _write_trust(root, example, signer["public_key_fingerprint"])
             request = f"{example}/request.yaml"
-            created = json.loads(
-                run(
-                    "evaluate",
-                    request,
-                    "--signing-key",
-                    signer["private_key"],
-                    "--json",
-                )
-            )
+            created = json.loads(signed_evaluation(request, "--json"))
             assert created["format_version"] == "invarlock/evaluation-result-v2"
             assert created["kind"] == "captured" and created["ok"] is True
             assert created["decision"] == created["policy_verdict"] == "pass"
             assert created["authentication"] == "signed"
             evidence = Path(created["evidence"])
             assert evidence.is_dir()
-            original = {
-                p.relative_to(evidence): p.read_bytes()
-                for p in evidence.rglob("*")
-                if p.is_file()
-            }
-            run(
-                "evaluate",
-                request,
-                "--signing-key",
-                signer["private_key"],
-                "--json",
-                expected=2,
-            )
+            original = _evidence_bytes(evidence)
+            signed_evaluation(request, "--json", expected=2)
             receipt_path = root / f"{example}.receipt.json"
-            verified = json.loads(
-                run(
-                    "verify",
-                    str(evidence),
-                    "--trust-profile",
-                    str(profile),
-                    "--receipt",
-                    str(receipt_path),
-                    "--json",
-                )
-            )
+            verified = verify(str(evidence), profile, str(receipt_path), expected=0)
             assert verified["format_version"] == "invarlock/evidence-pack-verify-v2"
             assert verified["kind"] == "captured" and verified["ok"] is True
             assert (
@@ -245,16 +266,8 @@ def main() -> None:
             )
             anchors = load_trust_inputs(profile)
             assert isinstance(anchors, CapturedTrustInputs)
-            receipt = verify_signed_verification_receipt(
-                receipt_path,
-                evidence,
-                policy_path=anchors.policy_path,
-                expected_run_digests=dict(anchors.expected_run_digests),
-                expected_request_digest=anchors.expected_request_digest,
-                expected_pack_signer_fingerprint=anchors.expected_signer_fingerprint,
-                expected_verifier_identity=anchors.verifier_identity,
-                expected_verifier_fingerprint=verifier["public_key_fingerprint"],
-                expected_trust_profile_digest=anchors.profile_digest,
+            receipt = _verify_receipt(
+                receipt_path, evidence, anchors, verifier["public_key_fingerprint"]
             )
             assert receipt.ok, receipt.errors
             assert receipt.statement is not None
@@ -265,19 +278,17 @@ def main() -> None:
             assert receipt.statement["verification_scope"] == "captured_comparison"
             assert receipt.statement["verdict"]["ok"] is True
             destinations = {
-                name: str(root / f"{example}.{suffix}")
-                for name, suffix in (
-                    ("html", "html"),
-                    ("markdown", "md"),
-                    ("junit", "xml"),
-                )
+                "html": str(root / f"{example}.html"),
+                "markdown": str(root / f"{example}.md"),
+                "junit": str(root / f"{example}.xml"),
             }
             options = [
                 arg
                 for name, path in destinations.items()
                 for arg in (f"--{name}", path)
             ]
-            report = json.loads(run("report", str(evidence), *options, "--json"))
+            report_args = ("report", str(evidence), *options, "--json")
+            report = json.loads(run(*report_args))
             assert report == {
                 "format_version": "invarlock/evidence-report-v2",
                 "kind": "captured",
@@ -290,11 +301,7 @@ def main() -> None:
             }
             assert all(Path(path).read_bytes() for path in destinations.values())
             assert "InvarLock" in Path(destinations["html"]).read_text()
-            assert original == {
-                p.relative_to(evidence): p.read_bytes()
-                for p in evidence.rglob("*")
-                if p.is_file()
-            }
+            assert original == _evidence_bytes(evidence)
             if example == "classification":
                 check_client_handoff(
                     command,
@@ -305,14 +312,9 @@ def main() -> None:
                     receipt_path,
                     expected=0,
                 )
-            run("report", str(evidence), *options, "--json", expected=2)
-            terminal = run(
-                "evaluate",
-                request,
-                "--signing-key",
-                signer["private_key"],
-                "--output",
-                f"{example}/artifacts/text-evidence",
+            run(*report_args, expected=2)
+            terminal = signed_evaluation(
+                request, "--output", f"{example}/artifacts/text-evidence"
             )
             assert "Independent verification: not performed" in terminal
             assert "Recorded policy result: pass" in terminal
@@ -329,17 +331,11 @@ def main() -> None:
             "--json",
         )
         unsigned = root / "classification/unsigned"
-        rejected_unsigned = json.loads(
-            run(
-                "verify",
-                str(unsigned),
-                "--trust-profile",
-                str(root / "classification-trust.json"),
-                "--receipt",
-                "unsigned.receipt.json",
-                "--json",
-                expected=6,
-            )
+        rejected_unsigned = verify(
+            str(unsigned),
+            root / "classification-trust.json",
+            "unsigned.receipt.json",
+            expected=6,
         )
         assert (
             rejected_unsigned["ok"] is False
@@ -369,30 +365,15 @@ def main() -> None:
             else:
                 policy["metrics"][0]["minimum_count"] = 100
                 policy_path.write_bytes(canonical_json_bytes(policy))
-            profile = trust(name)
+            profile = _write_trust(root, name, signer["public_key_fingerprint"])
             result = json.loads(
-                run(
-                    "evaluate",
-                    f"{name}/request.yaml",
-                    "--signing-key",
-                    signer["private_key"],
-                    "--fail-on-policy",
-                    "--json",
-                    expected=7,
+                signed_evaluation(
+                    f"{name}/request.yaml", "--fail-on-policy", "--json", expected=7
                 )
             )
             assert result["ok"] is True and result["decision"] == decision
-            rejected = json.loads(
-                run(
-                    "verify",
-                    result["evidence"],
-                    "--trust-profile",
-                    str(profile),
-                    "--receipt",
-                    f"{name}.receipt.json",
-                    "--json",
-                    expected=7,
-                )
+            rejected = verify(
+                result["evidence"], profile, f"{name}.receipt.json", expected=7
             )
             assert rejected["ok"] is False and rejected["decision"] == decision
             assert rejected["integrity_ok"] is True

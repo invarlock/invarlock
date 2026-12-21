@@ -7,8 +7,9 @@ from typer.testing import CliRunner
 
 from invarlock import engine
 from invarlock.cli.app import app
-from tests.core.test_captured_sdk_omissions import _bytes, _digest, _key, _profile
-from tests.evaluation_comparison.test_answer_availability import policy, run
+from tests._evaluation_support import example_project
+from tests._support_captured import _bytes, _digest, _key, _profile
+from tests.evaluation_comparison._support_answers import policy, run
 
 RUNNER = CliRunner()
 
@@ -18,6 +19,11 @@ def inputs(root, output, error, selector):
     subject = {**baseline, "run_id": "subject"}
     selected = policy()
     selected["slices"] = [{"name": "first", "where": {"group": "0"}}]
+    profile, verifier = signed_inputs(root, baseline, subject, selected, selector)
+    return baseline, subject, profile, verifier
+
+
+def signed_inputs(root, baseline, subject, selected, selector=None):
     request = {
         "format_version": "invarlock/evaluation-request-v2",
         "execution": {"mode": "captured"},
@@ -47,8 +53,7 @@ def inputs(root, output, error, selector):
         (root / f"{name}.json").write_bytes(_bytes(value))
     signer = _key(root / "signer.pem")
     # Recipient pins come from authored inputs before any evidence is produced.
-    profile, verifier = _profile(root, request, baseline, subject, selected, signer)
-    return baseline, subject, profile, verifier
+    return _profile(root, request, baseline, subject, selected, signer)
 
 
 def evaluate(root):
@@ -141,6 +146,39 @@ def test_signed_cli_missingness_and_zero_scores(
         assert metric["subject_mean"] == (None if missing else 0)
 
 
+@pytest.mark.parametrize(
+    "minimum,decision,status", [(0.8, "pass", 0), (1.0, "regression", 7)]
+)
+def test_signed_json_fields_replay_keeps_partial_credit(
+    tmp_path, minimum, decision, status
+):
+    baseline, subject, selected = example_project("extraction")
+    subject["records"][0]["output"] = r'{"amount":10,"currency":"\ud83d"}'
+    selected["metrics"][0]["subject_minimum"] = minimum
+    profile, verifier = signed_inputs(tmp_path, baseline, subject, selected)
+
+    evaluated = evaluate(tmp_path)
+    assert evaluated.exit_code == 0, evaluated.output
+    published = json.loads(evaluated.stdout)
+    assert published["authentication"] == "signed"
+    assert published["decision"] == decision
+    assert evaluated.stderr == ""
+    report = tmp_path / "evidence/reports/evaluation.report.json"
+    quality = json.loads(report.read_bytes())["metrics"][0]
+    assert quality["missing_ids"] == []
+    assert quality["subject_mean"] == 1 - 0.5 / len(subject["records"])
+
+    verified, receipt = verify(tmp_path, profile, verifier)
+    assert verified.exit_code == status, verified.output
+    result = json.loads(verified.stdout)
+    assert result["integrity_ok"] is True
+    assert result["replay_status"] == receipt["replay_status"] == "completed"
+    assert receipt["scoring_assurance"][0]["scoring_assurance"] == "recomputed"
+    assert result["decision"] == receipt["verdict"]["decision"] == decision
+    assert receipt["verdict"]["integrity_ok"] is True
+    assert receipt["verdict"]["ok"] is (decision == "pass")
+
+
 def test_verifier_rejects_old_zero_scored_null_comparison(tmp_path, monkeypatch):
     _, _, profile, verifier = inputs(tmp_path, None, None, None)
     # Recreate the previous comparison rule while retaining genuine signed bytes.
@@ -162,3 +200,39 @@ def test_verifier_rejects_old_zero_scored_null_comparison(tmp_path, monkeypatch)
     assert receipt["verdict"]["ok"] is False
     assert receipt["verdict"]["integrity_ok"] is False
     assert report.read_bytes() == original
+
+
+def test_report_renders_selected_json_fields_without_rewriting_signed_inputs(tmp_path):
+    baseline, subject, selected = example_project("extraction")
+    for row in baseline["records"][:2]:
+        row["output"] = r'{"amount":10,"currency":{"\uDE01":"text"}}'
+    signed_inputs(tmp_path, baseline, subject, selected)
+    args = [
+        "evaluate",
+        str(tmp_path / "request.json"),
+        "--signing-key",
+        str(tmp_path / "signer.pem"),
+    ]
+    preflight = RUNNER.invoke(app, [*args, "--preflight"])
+    assert preflight.exit_code == 0, preflight.output
+    evaluated = RUNNER.invoke(app, args)
+    assert evaluated.exit_code == 0, evaluated.output
+    assert "v0.17.6" not in evaluated.stdout
+
+    pack = tmp_path / "evidence"
+    before = {p: p.read_bytes() for p in pack.rglob("*") if p.is_file()}
+    html, md = tmp_path / "preview.html", tmp_path / "preview.md"
+    shown = RUNNER.invoke(
+        app, ["report", str(pack), "--html", str(html), "--markdown", str(md)]
+    )
+    assert shown.exit_code == 0, shown.output
+    recipient_section = (
+        html.read_text()
+        .split('<dl class="recipient-status">', 1)[1]
+        .split("</dl>", 1)[0]
+    )
+    assert "Independent recipient verification" in recipient_section
+    for surface in (shown.stdout, html.read_text(), md.read_text()):
+        assert "Verifier compatibility" not in surface
+        assert "v0.17.6" not in surface
+    assert {p: p.read_bytes() for p in pack.rglob("*") if p.is_file()} == before

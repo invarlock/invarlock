@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 
 from invarlock import engine
 from invarlock.cli.app import app
-from tests.core.test_captured_sdk_omissions import _bytes, _inputs, _key, _profile
+from tests._support_captured import _bytes, _inputs, _key, _profile
 
 RUNNER = CliRunner()
 
@@ -237,6 +237,37 @@ def test_setup_rejects_source_output_options_before_any_write(tmp_path, option):
     )
     assert result.exit_code == 2
     assert not (tmp_path / "new").exists()
+
+
+def test_setup_distinguishes_environment_from_explicit_execution_flags(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("INVARLOCK_RUNTIME_IMAGE", "example.invalid/local:tag")
+    monkeypatch.setenv("INVARLOCK_SIGNING_KEY", str(tmp_path / "unused.pem"))
+
+    allowed = RUNNER.invoke(
+        app, ["evaluate", "--init", str(tmp_path / "starter"), "--json"]
+    )
+    assert allowed.exit_code == 0, allowed.output
+    assert (tmp_path / "starter" / "request.yaml").is_file()
+
+    rejected = RUNNER.invoke(
+        app,
+        [
+            "evaluate",
+            "--init",
+            str(tmp_path / "other"),
+            "--runtime-image",
+            "example.invalid/local:tag",
+            "--fail-on-policy",
+            "--json",
+        ],
+    )
+    assert rejected.exit_code == 2, rejected.output
+    assert json.loads(rejected.stdout)["errors"] == [
+        "setup actions cannot be combined with evaluation options: fail_on_policy, runtime_image"
+    ]
+    assert not (tmp_path / "other").exists()
 
 
 def test_setup_rejects_symlink_parent_without_writes(tmp_path):

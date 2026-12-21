@@ -12,16 +12,21 @@ import json
 import shutil
 import tempfile
 from dataclasses import dataclass
+from itertools import zip_longest
 from pathlib import Path
 from typing import Literal, TypeAliasType
 
 from invarlock.core.runtime_provider import (
+    ModelArtifactIdentity,
     ModelRuntimeSpec,
     RuntimeBehavioralSchedule,
     RuntimeExecutionContext,
     RuntimeMetric,
     RuntimeProvider,
+    RuntimeProviderCapabilities,
+    RuntimeProviderReceipt,
     RuntimeSession,
+    ScoringObservation,
     artifact_identity_sha256,
     load_runtime_behavioral_schedule,
 )
@@ -38,6 +43,7 @@ from invarlock.runtime_provider_evidence import (
     write_runtime_provider_evidence,
 )
 from invarlock.runtime_security_helpers import (
+    RUNTIME_MANIFEST_FILENAME,
     RuntimeManifestExecution,
     RuntimeProviderManifestFiles,
     network_allowed,
@@ -59,19 +65,6 @@ class RuntimeEvidenceError(ValueError):
 
 
 _RUNTIME_CLEANUP_FAILURE_NOTE = "runtime provider session cleanup also failed"
-
-
-def _canonical_json_bytes(value: object) -> bytes:
-    return (
-        json.dumps(
-            value,
-            allow_nan=False,
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=True,
-        )
-        + "\n"
-    ).encode("utf-8")
 
 
 def _resolved_output(output_directory: Path) -> tuple[Path, Path]:
@@ -98,22 +91,15 @@ _REPORT_FILENAME = "report.json"
 _CONFIG_FILENAME = "run.yaml"
 
 
-def _report_payload(
-    *,
-    provider_name: str,
-    artifact_sha256: str,
-    schedule_sha256: str,
-    scoring_observation_sha256: str,
-    record_count: int,
-) -> dict[str, object]:
-    return {
-        "format": "invarlock/runtime-side-report-v1",
-        "provider": provider_name,
-        "artifact_identity_sha256": artifact_sha256,
-        "scoring_observation_sha256": scoring_observation_sha256,
-        "schedule_sha256": schedule_sha256,
-        "record_count": record_count,
-    }
+def _write_side_json(path: Path, payload: dict[str, object]) -> None:
+    text = json.dumps(
+        payload,
+        allow_nan=False,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+    path.write_bytes((text + "\n").encode("utf-8"))
 
 
 @dataclass(frozen=True)
@@ -185,10 +171,10 @@ def _observed_execution(context: RuntimeExecutionContext) -> RuntimeManifestExec
 
 def _validate_observation_bindings(
     *,
-    schedule,
+    schedule: RuntimeBehavioralSchedule,
     provider_name: str,
     artifact_sha256: str,
-    observation,
+    observation: ScoringObservation,
 ) -> None:
     if observation.provider_name != provider_name:
         raise RuntimeEvidenceError("scoring observation provider is invalid")
@@ -196,16 +182,187 @@ def _validate_observation_bindings(
         raise RuntimeEvidenceError("scoring observation artifact binding is invalid")
     if observation.schedule_sha256 != schedule.schedule_sha256:
         raise RuntimeEvidenceError("scoring observation schedule binding is invalid")
-    expected = tuple(
-        (record.record_id, record.input_sha256) for record in schedule.records
-    )
-    observed = tuple(
-        (record.record_id, record.input_sha256) for record in observation.records
-    )
-    if observed != expected:
+    scheduled = ((r.record_id, r.input_sha256) for r in schedule.records)
+    scored = ((r.record_id, r.input_sha256) for r in observation.records)
+    # Read every binding before reporting a mismatch, including unmatched records.
+    mismatch = False
+    for expected, observed in zip_longest(scheduled, scored):
+        if observed != expected:
+            mismatch = True
+    if mismatch:
         raise RuntimeEvidenceError(
             "scoring observation order does not match the canonical schedule"
         )
+
+
+def _score_and_close(
+    *,
+    provider: RuntimeProvider,
+    spec: ModelRuntimeSpec,
+    context: RuntimeExecutionContext,
+    schedule: RuntimeBehavioralSchedule,
+    metric: RuntimeMetric,
+) -> tuple[ScoringObservation, RuntimeProviderReceipt]:
+    """Close the provider session before its results are validated or published."""
+    session: RuntimeSession | None = None
+    try:
+        session = provider.open(spec, context)
+        observation = session.score(schedule.evaluation_batch(metric))
+        receipt = session.runtime_receipt()
+    except BaseException as primary_error:
+        try:
+            if session is not None:
+                session.close()
+            elif context.close_callback is not None:
+                context.close_callback()
+        except Exception:
+            primary_error.add_note(_RUNTIME_CLEANUP_FAILURE_NOTE)
+        raise
+
+    session.close()
+    return observation, receipt
+
+
+def _validate_receipt_bindings(
+    receipt: RuntimeProviderReceipt,
+    *,
+    capabilities: RuntimeProviderCapabilities,
+    spec: ModelRuntimeSpec,
+    context: RuntimeExecutionContext,
+) -> None:
+    if receipt.capabilities != capabilities:
+        raise RuntimeEvidenceError(
+            "runtime receipt capabilities do not match the prepared provider"
+        )
+    if receipt.execution_settings.allow_network:
+        raise RuntimeEvidenceError("runtime receipt must bind offline execution")
+    for field_name in (
+        "seed",
+        "context_length",
+        "batch_size",
+        "max_output_tokens",
+        "timeout_seconds",
+    ):
+        if field_name in spec.settings and spec.settings[field_name] != getattr(
+            receipt.execution_settings, field_name
+        ):
+            raise RuntimeEvidenceError(
+                f"runtime receipt does not match setting {field_name!r}"
+            )
+    if receipt.device.device_kind != context.device_kind:
+        raise RuntimeEvidenceError(
+            "runtime receipt device does not match caller-owned resources"
+        )
+
+
+@dataclass(frozen=True)
+class _ScoredSide:
+    artifact_identity: ModelArtifactIdentity
+    artifact_sha256: str
+    image_digest: str
+    observation: ScoringObservation
+    receipt: RuntimeProviderReceipt
+
+
+def _score_side(
+    provider: RuntimeProvider,
+    spec: ModelRuntimeSpec,
+    context: RuntimeExecutionContext,
+    schedule: RuntimeBehavioralSchedule,
+    metric: RuntimeMetric,
+) -> _ScoredSide:
+    """Check provider and artifact identity before scoring, then bind both results."""
+    provider.validate_config(spec)
+    if provider.name != spec.provider_name:
+        raise RuntimeEvidenceError("provider and model spec do not agree")
+    if spec.settings.get("batch_size") != 1:
+        raise RuntimeEvidenceError("strict paired execution requires batch_size=1")
+    capabilities = provider.capabilities()
+    if capabilities.provider_name != provider.name:
+        raise RuntimeEvidenceError("provider capabilities identity is invalid")
+    if metric not in capabilities.metrics:
+        raise RuntimeEvidenceError(
+            f"provider {provider.name!r} does not support metric {metric!r}"
+        )
+    artifact_identity = provider.identify_artifact(spec)
+    artifact_sha256 = artifact_identity_sha256(artifact_identity)
+    if context.artifact_identity_sha256 != artifact_sha256:
+        raise RuntimeEvidenceError(
+            "runtime context artifact identity does not match the model spec"
+        )
+    image_digest = context.container_image_digest
+    assert image_digest is not None
+
+    observation, receipt = _score_and_close(
+        provider=provider, spec=spec, context=context, schedule=schedule, metric=metric
+    )
+    _validate_observation_bindings(
+        schedule=schedule,
+        provider_name=provider.name,
+        artifact_sha256=artifact_sha256,
+        observation=observation,
+    )
+    _validate_receipt_bindings(
+        receipt, capabilities=capabilities, spec=spec, context=context
+    )
+    return _ScoredSide(
+        artifact_identity, artifact_sha256, image_digest, observation, receipt
+    )
+
+
+def _stage_side(
+    staging: Path,
+    scored: _ScoredSide,
+    *,
+    role: RuntimeSideRole,
+    provider: RuntimeProvider,
+    schedule: RuntimeBehavioralSchedule,
+    policy_digest: str,
+    execution: RuntimeManifestExecution,
+) -> tuple[Path, Path]:
+    """Release staged bytes and decoded records before independent verification."""
+    staged_evidence = write_runtime_provider_evidence(
+        staging,
+        artifact_identity=scored.artifact_identity,
+        scoring_observation=scored.observation,
+        receipt=scored.receipt,
+        expected_outer_image_digest=scored.image_digest,
+    )
+    report_path = staging / _REPORT_FILENAME
+    _write_side_json(
+        report_path,
+        {
+            "format": "invarlock/runtime-side-report-v1",
+            "provider": provider.name,
+            "artifact_identity_sha256": scored.artifact_sha256,
+            "schedule_sha256": schedule.schedule_sha256,
+            "scoring_observation_sha256": staged_evidence.scoring_observation_sha256,
+            "record_count": len(scored.observation.records),
+        },
+    )
+    config_path = staging / _CONFIG_FILENAME
+    _write_side_json(
+        config_path,
+        {
+            "format": "invarlock/runtime-side-config-v1",
+            "role": role,
+            "provider": provider.name,
+            "artifact_identity_sha256": scored.artifact_sha256,
+            "schedule_sha256": schedule.schedule_sha256,
+            "policy_digest": policy_digest,
+        },
+    )
+    manifest_path = write_runtime_manifest(
+        report_path,
+        provider_files=RuntimeProviderManifestFiles(
+            receipt=staged_evidence.paths.receipt,
+            scoring_observation=staged_evidence.paths.scoring_observation,
+            artifact_identity=staged_evidence.paths.artifact_identity,
+        ),
+        config_path=config_path,
+        execution=execution,
+    )
+    return report_path, manifest_path
 
 
 def run_evidence_side(
@@ -242,119 +399,18 @@ def run_evidence_side(
         if _validated_schedule is None
         else _validated_schedule
     )
-    provider.validate_config(spec)
-    if provider.name != spec.provider_name:
-        raise RuntimeEvidenceError("provider and model spec do not agree")
-    if spec.settings.get("batch_size") != 1:
-        raise RuntimeEvidenceError("strict paired execution requires batch_size=1")
-    capabilities = provider.capabilities()
-    if capabilities.provider_name != provider.name:
-        raise RuntimeEvidenceError("provider capabilities identity is invalid")
-    if metric not in capabilities.metrics:
-        raise RuntimeEvidenceError(
-            f"provider {provider.name!r} does not support metric {metric!r}"
-        )
-    artifact_identity = provider.identify_artifact(spec)
-    artifact_sha256 = artifact_identity_sha256(artifact_identity)
-    if context.artifact_identity_sha256 != artifact_sha256:
-        raise RuntimeEvidenceError(
-            "runtime context artifact identity does not match the model spec"
-        )
-    image_digest = context.container_image_digest
-    assert image_digest is not None
-
-    session: RuntimeSession | None = None
-    primary_error: BaseException | None = None
-    try:
-        session = provider.open(spec, context)
-        observation = session.score(schedule.evaluation_batch(metric))
-        receipt = session.runtime_receipt()
-    except BaseException as exc:
-        primary_error = exc
-        raise
-    finally:
-        try:
-            if session is not None:
-                session.close()
-            elif context.close_callback is not None:
-                context.close_callback()
-        except Exception:
-            if primary_error is None:
-                raise
-            primary_error.add_note(_RUNTIME_CLEANUP_FAILURE_NOTE)
-    _validate_observation_bindings(
-        schedule=schedule,
-        provider_name=provider.name,
-        artifact_sha256=artifact_sha256,
-        observation=observation,
-    )
-    if receipt.capabilities != capabilities:
-        raise RuntimeEvidenceError(
-            "runtime receipt capabilities do not match the prepared provider"
-        )
-    if receipt.execution_settings.allow_network:
-        raise RuntimeEvidenceError("runtime receipt must bind offline execution")
-    for field_name in (
-        "seed",
-        "context_length",
-        "batch_size",
-        "max_output_tokens",
-        "timeout_seconds",
-    ):
-        if field_name in spec.settings and spec.settings[field_name] != getattr(
-            receipt.execution_settings, field_name
-        ):
-            raise RuntimeEvidenceError(
-                f"runtime receipt does not match setting {field_name!r}"
-            )
-    if receipt.device.device_kind != context.device_kind:
-        raise RuntimeEvidenceError(
-            "runtime receipt device does not match caller-owned resources"
-        )
+    scored = _score_side(provider, spec, context, schedule, metric)
 
     output, parent = _resolved_output(output_directory)
     staging = Path(tempfile.mkdtemp(dir=parent, prefix=f".{output.name}.staging."))
     try:
-        evidence = write_runtime_provider_evidence(
+        report_path, manifest_path = _stage_side(
             staging,
-            artifact_identity=artifact_identity,
-            scoring_observation=observation,
-            receipt=receipt,
-            expected_outer_image_digest=image_digest,
-        )
-        report_path = staging / _REPORT_FILENAME
-        report_path.write_bytes(
-            _canonical_json_bytes(
-                _report_payload(
-                    provider_name=provider.name,
-                    artifact_sha256=artifact_sha256,
-                    schedule_sha256=schedule.schedule_sha256,
-                    scoring_observation_sha256=evidence.scoring_observation_sha256,
-                    record_count=len(observation.records),
-                )
-            )
-        )
-        config_path = staging / _CONFIG_FILENAME
-        config_path.write_bytes(
-            _canonical_json_bytes(
-                {
-                    "format": "invarlock/runtime-side-config-v1",
-                    "role": role,
-                    "provider": provider.name,
-                    "artifact_identity_sha256": artifact_sha256,
-                    "schedule_sha256": schedule.schedule_sha256,
-                    "policy_digest": policy_digest,
-                }
-            )
-        )
-        manifest_path = write_runtime_manifest(
-            report_path,
-            provider_files=RuntimeProviderManifestFiles(
-                receipt=evidence.paths.receipt,
-                scoring_observation=evidence.paths.scoring_observation,
-                artifact_identity=evidence.paths.artifact_identity,
-            ),
-            config_path=config_path,
+            scored,
+            role=role,
+            provider=provider,
+            schedule=schedule,
+            policy_digest=policy_digest,
             execution=execution,
         )
         manifest = json.loads(manifest_path.read_bytes())
@@ -363,7 +419,7 @@ def run_evidence_side(
             manifest,
             report=report_path,
             manifest=manifest_path,
-            expected_image_digest=image_digest,
+            expected_image_digest=scored.image_digest,
             require_strict_runtime=True,
         )
         if verification.errors:
@@ -386,10 +442,10 @@ def run_evidence_side(
 
     report_path = output / _REPORT_FILENAME
     config_path = output / _CONFIG_FILENAME
-    manifest_path = output / "runtime.manifest.json"
+    manifest_path = output / RUNTIME_MANIFEST_FILENAME
     evidence = load_runtime_provider_evidence(
         RuntimeProviderEvidencePaths.in_directory(output),
-        expected_outer_image_digest=image_digest,
+        expected_outer_image_digest=scored.image_digest,
     )
     return RuntimeEvidenceSideBundle(
         role=role,

@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from invarlock import report_delivery
 from invarlock.client_review import ClientReviewError, build_client_review
 from invarlock.report_provenance import renderer_identity, write_archive
-from tests.reporting.test_client_handoff import REFERENCE, context, inventory
+from tests.reporting.handoff import REFERENCE, context, inventory
 
 
 @pytest.fixture(scope="module")

@@ -10,8 +10,8 @@ from typing import Any
 
 import pytest
 import yaml
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519
+
+from tests._support_evidence_pack_signing import write_signing_key
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ACTION_PATH = REPO_ROOT / ".github/actions/invarlock-report-gate/action.yml"
@@ -178,15 +178,15 @@ def test_action_never_interpolates_untrusted_inputs_into_shell_source() -> None:
             assert "${{ inputs." not in run
 
 
-def test_action_rejects_a_verifier_key_inside_the_uploaded_evidence(
+def _prepare_outputs(
     tmp_path: Path,
-) -> None:
+    evidence: Path,
+    verifier_key: Path,
+    *,
+    verify_output: str | Path | None = None,
+) -> subprocess.CompletedProcess[str]:
     action = _action()
     script = _step(action, "Prepare InvarLock output directories")["run"]
-    evidence = tmp_path / "evidence"
-    evidence.mkdir()
-    verifier_key = evidence / "verifier.pem"
-    verifier_key.write_text("secret", encoding="utf-8")
     policy = tmp_path / "policy.json"
     policy.write_text("{}", encoding="utf-8")
     github_env = tmp_path / "github.env"
@@ -199,13 +199,15 @@ def test_action_rejects_a_verifier_key_inside_the_uploaded_evidence(
             "INVARLOCK_ACTION_POLICY": str(policy),
             "INVARLOCK_ACTION_VERIFIER_SIGNING_KEY": str(verifier_key),
             "INVARLOCK_ACTION_RECEIPT_OUTPUT": str(tmp_path / "receipt.json"),
-            "INVARLOCK_ACTION_VERIFY_OUTPUT": str(tmp_path / "verify.json"),
+            "INVARLOCK_ACTION_VERIFY_OUTPUT": str(verify_output)
+            if verify_output is not None
+            else str(tmp_path / "verify.json"),
             "INVARLOCK_ACTION_HTML_OUTPUT": str(tmp_path / "report.html"),
             "INVARLOCK_ACTION_ARTIFACT_NAME": "review-artifact",
         }
     )
 
-    completed = subprocess.run(
+    return subprocess.run(
         ["bash", "-c", script],
         env=environment,
         capture_output=True,
@@ -213,91 +215,56 @@ def test_action_rejects_a_verifier_key_inside_the_uploaded_evidence(
         check=False,
     )
 
+
+def test_action_rejects_a_verifier_key_inside_the_uploaded_evidence(
+    tmp_path: Path,
+) -> None:
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    verifier_key = evidence / "verifier.pem"
+    verifier_key.write_text("secret", encoding="utf-8")
+
+    completed = _prepare_outputs(tmp_path, evidence, verifier_key)
+
     assert completed.returncode != 0
     assert "verifier signing key must remain outside evidence" in completed.stderr
-    assert not github_env.exists()
+    assert not (tmp_path / "github.env").exists()
 
 
 def test_action_rejects_evidence_symlinks_before_artifact_upload(
     tmp_path: Path,
 ) -> None:
-    action = _action()
-    script = _step(action, "Prepare InvarLock output directories")["run"]
     evidence = tmp_path / "evidence"
     evidence.mkdir()
     verifier_key = tmp_path / "verifier.pem"
     verifier_key.write_text("secret", encoding="utf-8")
     (evidence / "leaked-key.pem").symlink_to(verifier_key)
-    policy = tmp_path / "policy.json"
-    policy.write_text("{}", encoding="utf-8")
-    github_env = tmp_path / "github.env"
-    environment = dict(os.environ)
-    environment.update(
-        {
-            "GITHUB_ENV": str(github_env),
-            "INVARLOCK_ACTION_PYTHON": sys.executable,
-            "INVARLOCK_ACTION_EVIDENCE": str(evidence),
-            "INVARLOCK_ACTION_POLICY": str(policy),
-            "INVARLOCK_ACTION_VERIFIER_SIGNING_KEY": str(verifier_key),
-            "INVARLOCK_ACTION_RECEIPT_OUTPUT": str(tmp_path / "receipt.json"),
-            "INVARLOCK_ACTION_VERIFY_OUTPUT": str(tmp_path / "verify.json"),
-            "INVARLOCK_ACTION_HTML_OUTPUT": str(tmp_path / "report.html"),
-            "INVARLOCK_ACTION_ARTIFACT_NAME": "review-artifact",
-        }
-    )
 
-    completed = subprocess.run(
-        ["bash", "-c", script],
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    completed = _prepare_outputs(tmp_path, evidence, verifier_key)
 
     assert completed.returncode != 0
     assert "evidence must not contain symbolic links" in completed.stderr
-    assert not github_env.exists()
+    assert not (tmp_path / "github.env").exists()
 
 
 def test_action_rejects_newline_path_injection_before_artifact_upload(
     tmp_path: Path,
 ) -> None:
-    action = _action()
-    script = _step(action, "Prepare InvarLock output directories")["run"]
     evidence = tmp_path / "evidence"
     evidence.mkdir()
     verifier_key = tmp_path / "verifier.pem"
     verifier_key.write_text("secret", encoding="utf-8")
-    policy = tmp_path / "policy.json"
-    policy.write_text("{}", encoding="utf-8")
-    github_env = tmp_path / "github.env"
-    injected_output = f"{tmp_path / 'verify.json'}\n{verifier_key}"
-    environment = dict(os.environ)
-    environment.update(
-        {
-            "GITHUB_ENV": str(github_env),
-            "INVARLOCK_ACTION_PYTHON": sys.executable,
-            "INVARLOCK_ACTION_EVIDENCE": str(evidence),
-            "INVARLOCK_ACTION_POLICY": str(policy),
-            "INVARLOCK_ACTION_VERIFIER_SIGNING_KEY": str(verifier_key),
-            "INVARLOCK_ACTION_RECEIPT_OUTPUT": str(tmp_path / "receipt.json"),
-            "INVARLOCK_ACTION_VERIFY_OUTPUT": injected_output,
-            "INVARLOCK_ACTION_HTML_OUTPUT": str(tmp_path / "report.html"),
-            "INVARLOCK_ACTION_ARTIFACT_NAME": "review-artifact",
-        }
-    )
 
-    completed = subprocess.run(
-        ["bash", "-c", script],
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
+    completed = _prepare_outputs(
+        tmp_path,
+        evidence,
+        verifier_key,
+        verify_output=f"{tmp_path / 'verify.json'}\n{verifier_key}",
     )
 
     assert completed.returncode != 0
     assert "output path contains unsafe characters" in completed.stderr
-    assert not github_env.exists()
+    assert not (tmp_path / "github.env").exists()
 
 
 @pytest.mark.parametrize(
@@ -308,41 +275,18 @@ def test_action_rejects_upload_pattern_syntax_before_artifact_upload(
     tmp_path: Path,
     pattern: str,
 ) -> None:
-    action = _action()
-    script = _step(action, "Prepare InvarLock output directories")["run"]
     evidence = tmp_path / "evidence"
     evidence.mkdir()
     verifier_key = tmp_path / "verifier.pem"
     verifier_key.write_text("secret", encoding="utf-8")
-    policy = tmp_path / "policy.json"
-    policy.write_text("{}", encoding="utf-8")
-    github_env = tmp_path / "github.env"
-    environment = dict(os.environ)
-    environment.update(
-        {
-            "GITHUB_ENV": str(github_env),
-            "INVARLOCK_ACTION_PYTHON": sys.executable,
-            "INVARLOCK_ACTION_EVIDENCE": str(evidence),
-            "INVARLOCK_ACTION_POLICY": str(policy),
-            "INVARLOCK_ACTION_VERIFIER_SIGNING_KEY": str(verifier_key),
-            "INVARLOCK_ACTION_RECEIPT_OUTPUT": str(tmp_path / "receipt.json"),
-            "INVARLOCK_ACTION_VERIFY_OUTPUT": str(tmp_path / pattern),
-            "INVARLOCK_ACTION_HTML_OUTPUT": str(tmp_path / "report.html"),
-            "INVARLOCK_ACTION_ARTIFACT_NAME": "review-artifact",
-        }
-    )
 
-    completed = subprocess.run(
-        ["bash", "-c", script],
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
+    completed = _prepare_outputs(
+        tmp_path, evidence, verifier_key, verify_output=tmp_path / pattern
     )
 
     assert completed.returncode != 0
     assert "output path contains upload-pattern syntax" in completed.stderr
-    assert not github_env.exists()
+    assert not (tmp_path / "github.env").exists()
 
 
 @pytest.mark.parametrize(
@@ -386,15 +330,7 @@ def _consumer_environment(root: Path) -> dict[str, str]:
     anchors = json.loads(
         (root / "review/technical-anchors.json").read_text(encoding="utf-8")
     )
-    key_path = root / "review/verifier.private.pem"
-    key_path.write_bytes(
-        ed25519.Ed25519PrivateKey.generate().private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
-    key_path.chmod(0o600)
+    key_path, _ = write_signing_key(root / "review/verifier.private.pem")
     environment = dict(os.environ)
     environment.pop("PYTHONPATH", None)
     environment.update(
@@ -485,6 +421,25 @@ def test_action_runs_from_an_isolated_consumer_and_rejects_tampering(
     result = json.loads(
         (consumer / "reports/invarlock/verification.result.json").read_bytes()
     )
+    summary_path = consumer / "summary.md"
+    environment.update(
+        GITHUB_STEP_SUMMARY=str(summary_path),
+        GITHUB_ACTION_PATH=str(ACTION_PATH.parent),
+    )
+    subprocess.run(
+        ["bash", "-c", _step(action, "Append InvarLock job summary")["run"]],
+        env=environment,
+        cwd=consumer,
+        check=True,
+    )
+    summary = summary_path.read_text()
+    if tampered:
+        assert (
+            "Integrity verified" not in summary
+            and "did not establish integrity" in summary
+        )
+    else:
+        assert "Integrity verified · Policy pass" in summary and "Candidate" in summary
     enforce = subprocess.run(
         [
             "bash",
@@ -518,3 +473,39 @@ def test_action_runs_from_an_isolated_consumer_and_rejects_tampering(
         assert enforce.returncode == 0
         assert (consumer / "reports/invarlock/verification.receipt.json").is_file()
         assert (consumer / "reports/invarlock/evidence.html").is_file()
+
+
+def test_job_summary_distinguishes_authenticated_rejection_and_changed_inputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from runpy import run_path
+
+    from invarlock.evidence_verification import (
+        EvidenceVerificationError,
+        verify_evidence,
+    )
+    from tests.evidence_packs._support_verification import (
+        _verify_kwargs,
+    )
+
+    evidence, kwargs = _verify_kwargs(tmp_path, delta_min_pp=-10.0)
+    with pytest.raises(EvidenceVerificationError) as failed:
+        verify_evidence(evidence, **kwargs)
+    assert failed.value.exit_code == 7
+    result = tmp_path / "verify.json"
+    result.write_text(failed.value.as_json())
+    monkeypatch.setenv("INVARLOCK_ACTION_VERIFY_OUTPUT", str(result))
+    monkeypatch.setenv("INVARLOCK_ACTION_EVIDENCE", str(evidence))
+    monkeypatch.setenv("INVARLOCK_VERIFY_EXIT_CODE", "7")
+    summary = run_path(str(ACTION_PATH.with_name("summary.py")))["summary"]
+    message = summary()
+    assert "Integrity verified · Policy fail" in message
+    assert "Unmet or unresolved" in message and "Required" in message
+    assert str(evidence) not in message and "Policy pass" not in message
+    monkeypatch.setenv("INVARLOCK_VERIFY_EXIT_CODE", "0")
+    assert "inconsistent" in summary()
+    monkeypatch.setenv("INVARLOCK_VERIFY_EXIT_CODE", "7")
+    monkeypatch.setenv(
+        "INVARLOCK_ACTION_EVIDENCE", str(QUICKSTART_FIXTURE / "evidence")
+    )
+    assert "Evidence changed" in summary()

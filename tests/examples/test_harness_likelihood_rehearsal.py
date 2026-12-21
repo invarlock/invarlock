@@ -1,11 +1,11 @@
 """Adversarial validation of the standalone, real Harness capture boundary."""
 
-import importlib.util
 from pathlib import Path
 
 import pytest
 
 from invarlock.evidence_pack_contract import canonical_json_bytes
+from tests._support_scripts import load_script
 
 
 @pytest.fixture
@@ -14,10 +14,7 @@ def rehearsal():
         Path(__file__).resolve().parents[2]
         / "examples/captured-results/harness_likelihood_rehearsal.py"
     )
-    spec = importlib.util.spec_from_file_location("harness_rehearsal", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("harness_rehearsal", path)
 
 
 def test_canonical_binding_and_native_pair_preserve_multibyte_reference(rehearsal):
@@ -261,10 +258,17 @@ def orchestration(rehearsal, tmp_path, monkeypatch):
 def test_launcher_independent_calls_and_immutable_publication(
     rehearsal, orchestration, tmp_path
 ):
+    import hashlib
     import json
 
     output = tmp_path / "output"
     manifest, raw = rehearsal.run(tmp_path / "model", output)
+    source = Path(rehearsal.__file__).read_bytes()
+    assert manifest["capture_script"] == {
+        "path": "examples/captured-results/harness_likelihood_rehearsal.py",
+        "byte_size": len(source),
+        "sha256": "sha256:" + hashlib.sha256(source).hexdigest(),
+    }
     assert len(orchestration.instances) == 2
     assert orchestration.instances[0] is not orchestration.instances[1]
     assert manifest["configuration_digest"] == rehearsal.digest(

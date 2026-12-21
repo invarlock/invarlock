@@ -12,70 +12,7 @@ from invarlock.public_contracts import (
     load_evidence_observation_schema,
     load_evidence_pack_schema,
 )
-
-
-def _digest(marker: str) -> str:
-    return "sha256:" + marker * 64
-
-
-def _manifest() -> dict[str, object]:
-    input_names = (
-        "baseline",
-        "subject",
-        "dataset",
-        "baseline_runtime",
-        "subject_runtime",
-        "policy",
-    )
-    evidence_paths = {
-        "request": "request.json",
-        "schedule": "schedule/runtime-behavioral-schedule.json",
-        "evaluation_report": "reports/evaluation.report.json",
-        "baseline_run_report": "runs/baseline/report.json",
-        "subject_run_report": "runs/subject/report.json",
-        "baseline_runtime_manifest": "providers/baseline/runtime.manifest.json",
-        "subject_runtime_manifest": "providers/subject/runtime.manifest.json",
-        "baseline_runtime_config": "providers/baseline/run.yaml",
-        "subject_runtime_config": "providers/subject/run.yaml",
-        "baseline_provider_identity": (
-            "providers/baseline/model-artifact.identity.json"
-        ),
-        "subject_provider_identity": ("providers/subject/model-artifact.identity.json"),
-        "baseline_provider_receipt": (
-            "providers/baseline/runtime-provider.receipt.json"
-        ),
-        "subject_provider_receipt": ("providers/subject/runtime-provider.receipt.json"),
-        "baseline_scoring_observation": (
-            "providers/baseline/runtime-scoring.observation.json"
-        ),
-        "subject_scoring_observation": (
-            "providers/subject/runtime-scoring.observation.json"
-        ),
-    }
-    return {
-        "format": "invarlock/evidence-pack-v1",
-        "comparison_id": "acceptance-001",
-        "inputs": {
-            name: {
-                "path": f"inputs/{name}.json",
-                "digest": _digest("a"),
-                "material_digest": _digest("b"),
-            }
-            for name in input_names
-        },
-        "evidence": {
-            role: {"path": path, "digest": _digest("c")}
-            for role, path in evidence_paths.items()
-        },
-        "paired_records": {
-            "path": "records/paired-records.json",
-            "digest": _digest("d"),
-            "count": 2,
-        },
-        "checksums_sha256": "checksums.sha256",
-        "checksums_sha256_digest": "e" * 64,
-        "signing_key_fingerprint": _digest("f"),
-    }
+from tests.reporting.schema._support_contracts import _digest, _manifest
 
 
 def test_source_and_packaged_manifest_contracts_are_identical() -> None:

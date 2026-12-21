@@ -26,38 +26,20 @@ if str(_REPOSITORY) not in sys.path:
     # package named ``examples`` can occupy the import slot in direct-script use.
     sys.path.insert(0, str(_REPOSITORY))
 
-try:
-    from examples.integrations.evaluator_transaction.corpora import (
-        PROFILE_KEYS,
-        CorpusProfile,
-        corpus_profile,
-        corpus_provenance,
-        qualification_records,
-        quick_records,
-        records_jsonl,
-    )
-    from examples.integrations.evaluator_transaction.model_profiles import (
-        Snapshot,
-        SnapshotFile,
-        model_profile,
-    )
-except ModuleNotFoundError as exc:  # pragma: no cover - direct-script execution
-    if not exc.name or not exc.name.startswith("examples"):
-        raise
-    from examples.integrations.evaluator_transaction.corpora import (  # type: ignore[no-redef]
-        PROFILE_KEYS,
-        CorpusProfile,
-        corpus_profile,
-        corpus_provenance,
-        qualification_records,
-        quick_records,
-        records_jsonl,
-    )
-    from examples.integrations.evaluator_transaction.model_profiles import (  # type: ignore[no-redef]
-        Snapshot,
-        SnapshotFile,
-        model_profile,
-    )
+from examples.integrations.evaluator_transaction.corpora import (  # noqa: E402
+    PROFILE_KEYS,
+    CorpusProfile,
+    corpus_profile,
+    corpus_provenance,
+    qualification_records,
+    quick_records,
+    records_jsonl,
+)
+from examples.integrations.evaluator_transaction.model_profiles import (  # noqa: E402
+    Snapshot,
+    SnapshotFile,
+    model_profile,
+)
 
 DATASET_NAME = corpus_profile("quick").dataset_name
 MAX_GENERATION_TOKENS = 1
@@ -243,18 +225,11 @@ def main() -> int:
     parser.add_argument("--runtime-image", required=True)
     parser.add_argument("--corpus-profile", choices=PROFILE_KEYS, default="quick")
     arguments = parser.parse_args()
-    selected = getattr(arguments, "corpus_profile", "quick")
-    if selected != "quick":
-        prepare(
-            Path(os.path.abspath(arguments.workspace.expanduser())),
-            arguments.runtime_image,
-            corpus_profile_key=selected,
-        )
-    else:
-        prepare(
-            Path(os.path.abspath(arguments.workspace.expanduser())),
-            arguments.runtime_image,
-        )
+    prepare(
+        Path(os.path.abspath(arguments.workspace.expanduser())),
+        arguments.runtime_image,
+        corpus_profile_key=arguments.corpus_profile,
+    )
     return 0
 
 

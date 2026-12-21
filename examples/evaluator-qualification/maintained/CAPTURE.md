@@ -132,6 +132,8 @@ and `expected` to your actual column names. MLflow also recognizes
 `predictions`/`targets`, and TruLens recognizes `input`/`output` in addition to
 its `main_input`/`main_output` fields. When a native export contains more than
 one supported name for the same field or table, their values must agree.
+Each role must resolve to a distinct column, including when MLflow uses
+plural column names.
 Retain source tables and per-case errors alongside aggregate results; a summary
 table cannot reconstruct omitted predictions.
 For TruLens model records, `meta` carries case metadata and native FeedbackResult

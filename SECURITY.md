@@ -124,7 +124,7 @@ deployment channels.
 
 See the [security practices](docs/security/best-practices.md) for the current
 file-backed signer limitation, key custody, data retention, runtime isolation,
-and incident response, and the [runtime-security API](docs/reference/runtime-security.md)
+and incident response, and the [runtime security API](docs/reference/runtime-security.md)
 for the exact process-local controls and their limits.
 
 ## Acknowledgments

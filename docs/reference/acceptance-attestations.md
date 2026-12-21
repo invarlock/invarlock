@@ -1,74 +1,65 @@
 # Acceptance attestations
 
-An acceptance attestation transports one InvarLock technical decision about
-one exact derived artifact. It is an in-toto Statement v1 inside a DSSE
-envelope. It does not represent a recipient's final approval, exception,
-quorum, governance action, or deployment decision.
-
 > **Reference**
 >
-> **Surface:** `https://invarlock.dev/attestations/acceptance/v2`
-> standards-shaped in-toto/DSSE transport
+> **Surface:** The in-toto statement and DSSE envelope for one acceptance
+> attestation.
 >
-> **Stability:** Closed v2 predicate and recipient-policy contracts
+> **Stability:** The v2 predicate and recipient policy have closed schemas.
 >
-> **Use this page when:** Producing, transporting, or independently
-> evaluating a portable acceptance attestation
+> **Use this page when:** Producing, sharing or independently checking an
+> attestation.
 
-The predicate format is `invarlock/acceptance-predicate-v2`; the envelope
+An acceptance attestation carries one InvarLock technical decision about
+one exact derived artifact. It uses an in-toto Statement v1 inside a DSSE
+envelope. The predicate type is
+`https://invarlock.dev/attestations/acceptance/v2`.
+
+The recipient decides whether to approve an exception, require a quorum
+or deploy the artifact. The attestation alone grants none of those approvals.
+
+The predicate format is `invarlock/acceptance-predicate-v2`. The envelope
 payload type is `application/vnd.in-toto+json`.
 
 ## Handoff model
 
-The primary workflow is:
-
 > authenticated evaluation → portable signed evidence → independent technical
 > verification → recipient-controlled acceptance
 
-The evaluation operator evaluates a baseline and subject on the same
-authenticated schedule and exports the detailed signed evidence. An independent
-technical verifier checks that evidence and signs the receipt. The envelope
-signer wraps the receipt for standard attestation transport. The recipient
-authenticates the DSSE signer from its own trust registry, binds the in-toto
-subject to the exact artifact bytes or an independently obtained digest,
-authenticates the embedded receipt, and applies its current policy.
+| Role | Responsibility |
+| --- | --- |
+| Evaluator | Compare the baseline and subject on the same schedule. Export signed evidence. |
+| Technical verifier | Replay the evidence with independent inputs. Sign the resulting receipt. |
+| Envelope signer | Embed the receipt in the in-toto statement and sign the DSSE envelope. |
+| Recipient | Authenticate both signers, check the exact subject and apply current recipient policy. |
 
-The envelope is standards-shaped in-toto/DSSE transport. The repository
-maintains a standalone conformance example that authenticates the envelope and
-embedded receipt, then applies recipient policy with OPA/Rego and CUE without an
-InvarLock service or policy-engine plugin. The policy engines consume an
-authenticated projection; they do not perform raw signature verification or
-full evidence replay themselves. See
-[Policy-engine interoperability](policy-engine-interop.md). Full semantic replay
-uses the InvarLock verifier.
+For selected checks in OPA/Rego and CUE, see
+[Policy engine interoperability](policy-engine-interop.md). The example uses
+a standalone verifier to authenticate the input before policy evaluation.
 
 ## Statement and predicate
 
-The in-toto `subject` contains exactly the derived artifact name and SHA-256
-content digest. The predicate repeats that exact binding and carries:
+The in-toto `subject` contains a single artifact name and its SHA-256
+content digest as 64 lowercase hexadecimal characters. The predicate
+repeats that name and digest and adds the following fields.
 
-- exact subject and baseline artifact identities, identity digests, content
-  digests, and digest kinds;
-- the InvarLock release, evidence-pack, comparison-report, and receipt
-  versions;
-- the schedule format, digest, and evaluation-source identity;
-- the built-in metric identity or complete scorer-extension identity;
-- the evaluated policy identity and digest;
-- the technical verdict copied from the signed receipt;
-- evaluation, receipt, and attestation timestamps;
-- receipt and envelope signer identities, key fingerprints, and their
-  relationship; and
-- the complete parsed signed InvarLock receipt plus the exact supplied receipt
-  bytes as authenticated base64.
+- Subject and baseline identities, identity digests, content digests and
+  digest kinds. An artifact identity digest describes a structured identity.
+  Use the **content digest** for the in-toto subject.
+- Release contract, evidence pack, comparison report and receipt versions.
+- Schedule format, digest, evaluation source and either a built-in metric
+  identity or a full scorer-extension identity.
+- Evaluated policy identity and digest, technical verdict and timestamps.
+- Receipt and envelope signer identities, fingerprints and relationship.
+- The signed receipt as parsed JSON and its original bytes encoded in base64.
 
-The closed source schema is
-`contracts/acceptance_predicate.schema.json`; the byte-identical packaged copy
-ships with the core wheel.
+The closed schema in `contracts/acceptance_predicate.schema.json` ships
+unchanged in the core wheel.
 
-## Authoritative receipt and contract-set labeling
+## Embedded receipt and contract versions<span id="authoritative-receipt-and-contract-set-labeling"></span>
 
-Version 2 uses `receipt.representation: embedded`. The embedded signed
-InvarLock receipt is the authoritative replayable technical result.
+Version 2 uses `receipt.representation: embedded`. The signed receipt
+records the original technical decision. Full replay requires the pack.
 `receipt.raw_base64` preserves the exact supplied receipt-file bytes, and
 `receipt.digest` is SHA-256 over those decoded bytes. `receipt.content` is the
 parsed policy projection and must decode to the same JSON value. The
@@ -76,33 +67,28 @@ surrounding predicate duplicates receipt-carried anchors, verdict and signer
 fields, which must agree with the authenticated receipt. Other selected fields
 are authenticated by the envelope signer and retain that distinct authority.
 
-Existing v0.13 receipt formats are wrapped without modification or relabeling.
-Their original bytes are recoverable byte-for-byte from `receipt.raw_base64`,
-and their original format remains in `contracts.receipt` and the parsed
-receipt. The envelope labels the complete supported contract tuple: evidence
-pack v1 with comparison-report v1 or v2 remains contract release `0.13.0`,
-while comparison-report v3 is contract release `0.15.0`. Because these receipt
-formats did not authenticate an issuance time,
-`timestamps.receipt_issued_at` remains `null`; the wrapper rejects any attempt
-to manufacture that historical metadata. `evaluation_completed_at` is
-wrapper-supplied context, not an authoritative freshness input.
-`attestation_issued_at` is new envelope-transport metadata.
+An acceptance attestation requires native evidence pack v1, comparison
+report v3 and a signed native receipt v1 or v2. The release label `0.15.0`
+identifies that contract independently of the installed package version.
+A recipient allowlist can restrict acceptance further. Wrapping preserves
+the supplied receipt bytes and format.
+
+Neither supported receipt authenticates its issuance time.
+`timestamps.receipt_issued_at` must be `null`. The envelope signer supplies
+`evaluation_completed_at` as context and `attestation_issued_at` as the
+issuance time of the new envelope.
 
 The verifier authenticates the inner receipt independently and checks its
 technical verdict, artifact anchors, schedule digest, policy digest, contract
 version, and signer against the outer predicate. Any contradiction rejects the
 attestation, even if the modified envelope has a valid outer signature.
 
-The evaluation-source identity object must agree with its canonical digest.
-This is an internal consistency check: the receipt binds the schedule digest,
-but does not contain the complete schedule or independently recover its dataset
-metadata. Source labels and metric descriptions are envelope-signer context
-unless a recipient also replays the complete evidence and checks those fields.
-An envelope signer can supply a different self-consistent source description
-without changing the original receipt-bound schedule or technical result;
-envelope-only verification does not establish that description's relationship
-to the schedule bytes. Do not present those fields as independently replayed
-merely because both signatures authenticate.
+The evaluation-source identity must match its canonical digest. That
+check establishes consistency within the envelope. The receipt binds a
+schedule digest and omits the schedule bytes. A different source description
+could be internally consistent with its own digest. To check source labels
+or metric descriptions independently, replay the full evidence and compare
+those fields against the retained inputs.
 
 ## Signer relationship
 
@@ -127,18 +113,18 @@ when the outer envelope signer is trusted.
 The DSSE payload and each receipt statement's signed bytes use UTF-8,
 lexicographically sorted object keys, no insignificant whitespace, no
 non-finite numbers, unescaped Unicode, and one trailing line feed. The supplied
-receipt file itself may use different valid JSON formatting; its exact bytes
-are retained separately. SHA-256 digests are lowercase and use the `sha256:`
-prefix.
+receipt file may have different valid JSON formatting. The envelope retains
+its exact bytes. InvarLock digests use lowercase hexadecimal with a `sha256:`
+prefix. The in-toto `subject[].digest.sha256` field omits the prefix.
 
 The DSSE payload is the canonical in-toto Statement bytes. Ed25519 signs the
-DSSE pre-authentication encoding:
+following DSSE pre-authentication encoding.
 
 ```text
 DSSEv1 <type-byte-length> <payloadType> <payload-byte-length> <payload>
 ```
 
-Lengths count bytes, not characters. The envelope contains one signature whose
+Lengths count bytes. The envelope contains one signature whose
 `keyid` is the SHA-256 fingerprint of the raw Ed25519 public key. Verification
 rejects a non-canonical payload even when it decodes to the same JSON value.
 
@@ -153,15 +139,16 @@ Each trust registry requires unique identity/fingerprint pairs. Duplicate pairs
 invalidate the policy regardless of record order or status, and verification
 requires exactly one matching trust record for each authenticated signer.
 
-Freshness has two independent limits. `max_envelope_age_seconds` applies to
-`attestation_issued_at`. `max_evidence_age_seconds`, when non-null, applies
-only to the receipt-authenticated `receipt_issued_at`. A missing authoritative
-evidence timestamp rejects under an evidence-age constraint. An envelope signer
-cannot make old or undated evidence fresh merely by creating a new envelope.
+The verifier compares `attestation_issued_at` with the recipient's clock,
+allowing `clock_skew_seconds` for future dates and the
+`max_envelope_age_seconds` limit. Setting `max_evidence_age_seconds` to
+any non-null value rejects both supported receipt formats because neither
+authenticates a receipt time. A fresh envelope cannot establish evidence age.
 
-Exact subject binding is a separate, mandatory recipient input: provide either
-the expected `sha256:` digest or the artifact path to hash using the predicate's
-declared artifact digest kind. Providing neither or both fails closed.
+Provide exactly one subject input. Supply `subject_artifact_path` to hash the
+artifact using the declared digest kind, or pass an independently obtained
+`sha256:` content digest as `expected_subject_digest`. In the example, replace the fingerprint and file
+paths with recipient-controlled values.
 
 ```python
 from datetime import UTC, datetime
@@ -188,7 +175,20 @@ placeholder fingerprint and policy values with recipient-controlled inputs.
 The complete offline journey and committed package are documented in
 `examples/acceptance-handoff/README.md`.
 
-`verify_acceptance_attestation` authenticates and policy-evaluates the portable
-envelope. The authoritative full replay entry point remains
-`invarlock verify EVIDENCE --trust-profile PROFILE`; the equivalent Python
-surface is `invarlock.engine.verify_evidence`.
+Use `decision.accepted` for recipient acceptance. The fields
+`envelope_authenticated`, `receipt_authenticated`, `subject_bound` and
+`errors` help diagnose a refusal. When the receipt authenticates,
+`historical_technical_verdict` reports the policy verdict in that receipt.
+If the envelope claims a different verdict, the recipient rejects the
+envelope and retains the receipt’s verdict for diagnosis. An unauthenticated
+receipt gives no historical verdict.
+
+To replay the original native pack, supply the evidence directory and an
+independently approved trust profile. Choose a fresh receipt path outside it.
+
+```bash
+invarlock verify evidence/ --trust-profile recipient/native.json \
+  --receipt verification.receipt.json --json
+```
+
+The equivalent Python entry point is `invarlock.engine.verify_evidence`.
