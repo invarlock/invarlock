@@ -407,6 +407,43 @@ def test_torchao_preparation_rejects_nonfinite_materialization(
         )
 
 
+def _stub_checkpoint_digests(monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    tokenizer_digests = iter(
+        ("tokenizer-a", "tokenizer-b" if case == "tokenizer" else "tokenizer-a")
+    )
+    monkeypatch.setattr(
+        compact_model_profile,
+        "save_checkpoint",
+        lambda *_args: next(tokenizer_digests),
+    )
+    checkpoint_digests = iter(
+        ("checkpoint-a", "checkpoint-a" if case == "identical" else "checkpoint-b")
+    )
+    monkeypatch.setattr(
+        integration,
+        "checkpoint_tree_sha256",
+        lambda *_args: next(checkpoint_digests),
+    )
+
+
+def _peft_training_losses(case: str) -> list[object]:
+    """Supply the initial evaluation, twelve optimizer steps and final evaluation."""
+    import torch
+
+    if case == "initial":
+        return [None]
+    initial = torch.tensor(1.0, requires_grad=True)
+    if case == "step":
+        return [initial, None]
+    steps = [torch.tensor(0.5, requires_grad=True) for _ in range(12)]
+    final = (
+        None
+        if case == "final"
+        else torch.tensor(1.0 if case == "no-improvement" else 0.25, requires_grad=True)
+    )
+    return [initial, *steps, final]
+
+
 @pytest.mark.parametrize(
     ("case", "message"),
     (
@@ -426,22 +463,7 @@ def test_hf_checkpoint_authoring_rejects_identity_inconsistencies(
         "load_model_and_tokenizer",
         lambda **_kwargs: (object(), object()),
     )
-    tokenizer_digests = iter(
-        ("tokenizer-a", "tokenizer-b" if case == "tokenizer" else "tokenizer-a")
-    )
-    monkeypatch.setattr(
-        compact_model_profile,
-        "save_checkpoint",
-        lambda *_args: next(tokenizer_digests),
-    )
-    checkpoint_digests = iter(
-        ("checkpoint-a", "checkpoint-a" if case == "identical" else "checkpoint-b")
-    )
-    monkeypatch.setattr(
-        integration,
-        "checkpoint_tree_sha256",
-        lambda *_args: next(checkpoint_digests),
-    )
+    _stub_checkpoint_digests(monkeypatch, case)
     monkeypatch.setattr(
         integration,
         "_target_row_derivative",
@@ -483,27 +505,9 @@ def test_peft_checkpoint_authoring_rejects_training_and_identity_failures(
         def to(self, _device: object) -> BaselineModel:
             return self
 
-    if case == "initial":
-        losses: list[object] = [None]
-    elif case == "step":
-        losses = [torch.tensor(1.0, requires_grad=True), None]
-    elif case == "final":
-        losses = (
-            [torch.tensor(1.0, requires_grad=True)]
-            + [torch.tensor(0.5, requires_grad=True) for _ in range(12)]
-            + [None]
-        )
-    else:
-        final_loss = 1.0 if case == "no-improvement" else 0.25
-        losses = (
-            [torch.tensor(1.0, requires_grad=True)]
-            + [torch.tensor(0.5, requires_grad=True) for _ in range(12)]
-            + [torch.tensor(final_loss, requires_grad=True)]
-        )
-
     class TrainingModel(BaselineModel):
         def __init__(self) -> None:
-            self._losses = iter(losses)
+            self._losses = iter(_peft_training_losses(case))
             self.peft_config = {"default": SimpleNamespace(base_model_name_or_path="")}
 
         def parameters(self):
@@ -544,22 +548,7 @@ def test_peft_checkpoint_authoring_rejects_training_and_identity_failures(
         "load_model_and_tokenizer",
         lambda **_kwargs: (BaselineModel(), object()),
     )
-    tokenizer_digests = iter(
-        ("tokenizer-a", "tokenizer-b" if case == "tokenizer" else "tokenizer-a")
-    )
-    monkeypatch.setattr(
-        compact_model_profile,
-        "save_checkpoint",
-        lambda *_args: next(tokenizer_digests),
-    )
-    checkpoint_digests = iter(
-        ("checkpoint-a", "checkpoint-a" if case == "identical" else "checkpoint-b")
-    )
-    monkeypatch.setattr(
-        integration,
-        "checkpoint_tree_sha256",
-        lambda *_args: next(checkpoint_digests),
-    )
+    _stub_checkpoint_digests(monkeypatch, case)
     monkeypatch.setattr(
         integration,
         "_continuation_training_batch",
