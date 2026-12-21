@@ -89,6 +89,21 @@ def test_llama_cpp_rejects_unobservable_cpu_identity(
         _OBSERVE_LINUX_CPU()
 
 
+def test_llama_cpp_cpu_identity_requires_a_bounded_regular_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_linux_cpuinfo(monkeypatch, tmp_path)
+    with pytest.raises(ValueError, match="not a regular file"):
+        _OBSERVE_LINUX_CPU()
+
+    cpuinfo = tmp_path / "cpuinfo"
+    cpuinfo.write_bytes(b"model name: Test CPU\n")
+    _set_linux_cpuinfo(monkeypatch, cpuinfo)
+    monkeypatch.setattr(llama_cpp, "_MAX_CPU_INFO_BYTES", cpuinfo.stat().st_size - 1)
+    with pytest.raises(ValueError, match="exceeds the byte limit"):
+        _OBSERVE_LINUX_CPU()
+
+
 def test_llama_cpp_rejects_non_linux_cpu_observation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
