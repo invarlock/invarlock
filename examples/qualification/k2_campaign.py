@@ -675,7 +675,7 @@ def verify(
     return result
 
 
-def main(argv=None) -> int:
+def _argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     draft = commands.add_parser("plan")
@@ -715,6 +715,60 @@ def main(argv=None) -> int:
             command.add_argument("--verifier-identity", required=True)
             for item in ("plan", "baseline-capture", "candidate-capture"):
                 command.add_argument(f"--expected-{item}", required=True)
+    return parser
+
+
+def _render_reports(evidence: Path, output: Path) -> None:
+    if {path.name for path in evidence.iterdir()} != set(COHORTS):
+        raise ValueError("report requires all campaign cohorts")
+    output.mkdir(exist_ok=False)
+    for cohort in COHORTS:
+        render_evidence(
+            evidence / cohort / "pack",
+            html_path=output / f"{cohort}.html",
+            markdown_path=output / f"{cohort}.md",
+            junit_path=output / f"{cohort}.xml",
+        )
+
+
+def _freeze_plan(args: argparse.Namespace) -> dict[str, Any]:
+    plan = select_plan(args.model)
+    build = read_json(args.runtime_build)
+    if (
+        build.get("format") != "invarlock/k2-runtime-build-v1"
+        or build.get("status") != "ready"
+        or build.get("source_commit") != plan["runtime"]["source_commit"]
+        or build.get("reviewed_source_files")
+        != plan["runtime"]["reviewed_source_files"]
+    ):
+        raise ValueError("runtime build is not reviewed and ready")
+    for key in _RUNTIME_BINDINGS:
+        plan["runtime"][key] = (
+            digest(build) if key == "build_manifest_digest" else build[key]
+        )
+    for role in ROLES:
+        plan["model"][role]["materialized"] = read_json(
+            getattr(args, f"{role}_measurement")
+        )
+    plan["budget"] = {
+        "maximum_wall_seconds": args.maximum_wall_seconds,
+        "maximum_output_tokens": args.maximum_output_tokens,
+    }
+    require_ready(plan)
+    return plan
+
+
+def _publication_status(results: dict) -> int:
+    decisions = [v.policy_verdict for v in results.values()]
+    if "insufficient_evidence" in decisions:
+        return 3
+    if "regression" in decisions:
+        return 1
+    return 0
+
+
+def main(argv=None) -> int:
+    parser = _argument_parser()
     args = parser.parse_args(argv)
     try:
         if args.command == "plan":
@@ -727,41 +781,10 @@ def main(argv=None) -> int:
             download_snapshot(args.model, args.role, args.output)
             return 0
         elif args.command == "report":
-            if {path.name for path in args.evidence.iterdir()} != set(COHORTS):
-                raise ValueError("report requires all campaign cohorts")
-            args.output.mkdir(exist_ok=False)
-            for cohort in COHORTS:
-                render_evidence(
-                    args.evidence / cohort / "pack",
-                    html_path=args.output / f"{cohort}.html",
-                    markdown_path=args.output / f"{cohort}.md",
-                    junit_path=args.output / f"{cohort}.xml",
-                )
+            _render_reports(args.evidence, args.output)
             return 0
         elif args.command == "freeze":
-            result = select_plan(args.model)
-            build = read_json(args.runtime_build)
-            if (
-                build.get("format") != "invarlock/k2-runtime-build-v1"
-                or build.get("status") != "ready"
-                or build.get("source_commit") != result["runtime"]["source_commit"]
-                or build.get("reviewed_source_files")
-                != result["runtime"]["reviewed_source_files"]
-            ):
-                raise ValueError("runtime build is not reviewed and ready")
-            for key in _RUNTIME_BINDINGS:
-                result["runtime"][key] = (
-                    digest(build) if key == "build_manifest_digest" else build[key]
-                )
-            for role in ROLES:
-                result["model"][role]["materialized"] = read_json(
-                    getattr(args, f"{role}_measurement")
-                )
-            result["budget"] = {
-                "maximum_wall_seconds": args.maximum_wall_seconds,
-                "maximum_output_tokens": args.maximum_output_tokens,
-            }
-            require_ready(result)
+            result = _freeze_plan(args)
         else:
             from cryptography.hazmat.primitives import serialization
 
@@ -771,29 +794,20 @@ def main(argv=None) -> int:
             )
             if args.command == "publish":
                 result = publish(plan, baseline, candidate, args.key, args.output)
-            else:
-                key = serialization.load_pem_public_key(args.key.read_bytes())
-                result = verify(
-                    plan,
-                    baseline,
-                    candidate,
-                    args.evidence,
-                    key,
-                    expected_plan=args.expected_plan,
-                    expected_baseline_capture=args.expected_baseline_capture,
-                    expected_candidate_capture=args.expected_candidate_capture,
-                    receipts=args.receipts,
-                    verifier_signing_key_path=args.verifier_signing_key,
-                    verifier_identity=args.verifier_identity,
-                )
-        if args.command == "publish":
-            decisions = [v.policy_verdict for v in result.values()]
-            return (
-                3
-                if "insufficient_evidence" in decisions
-                else 1
-                if "regression" in decisions
-                else 0
+                return _publication_status(result)
+            key = serialization.load_pem_public_key(args.key.read_bytes())
+            result = verify(
+                plan,
+                baseline,
+                candidate,
+                args.evidence,
+                key,
+                expected_plan=args.expected_plan,
+                expected_baseline_capture=args.expected_baseline_capture,
+                expected_candidate_capture=args.expected_candidate_capture,
+                receipts=args.receipts,
+                verifier_signing_key_path=args.verifier_signing_key,
+                verifier_identity=args.verifier_identity,
             )
         write_json(args.output, result)
         return 0

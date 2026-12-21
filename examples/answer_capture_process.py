@@ -113,55 +113,8 @@ class ProcessAdapter:
             start_new_session=True,
         )
         assert process.stdin and process.stdout and process.stderr
-        output, errors = bytearray(), bytearray()
         try:
-            with selectors.DefaultSelector() as streams:
-                for stream in (process.stdin, process.stdout, process.stderr):
-                    os.set_blocking(stream.fileno(), False)
-                    streams.register(
-                        stream,
-                        selectors.EVENT_WRITE
-                        if stream is process.stdin
-                        else selectors.EVENT_READ,
-                    )
-                offset = 0
-                while streams.get_map() or process.poll() is None:
-                    if cancelled.is_set() or time.monotonic() >= deadline:
-                        raise ValueError("pipeline operation cancelled or timed out")
-                    for key, _ in streams.select(
-                        min(0.05, max(0, deadline - time.monotonic()))
-                    ):
-                        stream = key.fileobj
-                        if stream is process.stdin:
-                            try:
-                                offset += os.write(
-                                    stream.fileno(), payload[offset : offset + 65536]
-                                )
-                            except BrokenPipeError:
-                                offset = len(payload)
-                            if offset == len(payload):
-                                streams.unregister(stream)
-                                stream.close()
-                        else:
-                            chunk = os.read(stream.fileno(), 65536)
-                            if not chunk:
-                                streams.unregister(stream)
-                                stream.close()
-                                continue
-                            target = output if stream is process.stdout else errors
-                            limit = (
-                                self.output_limit if stream is process.stdout else 65536
-                            )
-                            if len(target) + len(chunk) > limit:
-                                raise ValueError(
-                                    "pipeline stdout or stderr exceeded its byte cap"
-                                )
-                            target.extend(chunk)
-                if process.returncode:
-                    # Stderr can contain credentials; do not echo it in diagnostics.
-                    raise ValueError(
-                        f"pipeline process exited with status {process.returncode}"
-                    )
+            output = self._exchange(process, payload, deadline, cancelled)
             value = parse_json_bytes(bytes(output), label="pipeline response")
             exact(
                 value,
@@ -177,6 +130,61 @@ class ProcessAdapter:
             finally:
                 for stream in (process.stdin, process.stdout, process.stderr):
                     stream.close()
+
+    def _exchange(
+        self,
+        process: subprocess.Popen[bytes],
+        payload: bytes,
+        deadline: float,
+        cancelled: threading.Event,
+    ) -> bytearray:
+        """Write the request while draining both bounded response streams."""
+        output, errors = bytearray(), bytearray()
+        with selectors.DefaultSelector() as streams:
+            for stream in (process.stdin, process.stdout, process.stderr):
+                os.set_blocking(stream.fileno(), False)
+                streams.register(
+                    stream,
+                    selectors.EVENT_WRITE
+                    if stream is process.stdin
+                    else selectors.EVENT_READ,
+                )
+            offset = 0
+            while streams.get_map() or process.poll() is None:
+                if cancelled.is_set() or time.monotonic() >= deadline:
+                    raise ValueError("pipeline operation cancelled or timed out")
+                for key, _ in streams.select(
+                    min(0.05, max(0, deadline - time.monotonic()))
+                ):
+                    stream = key.fileobj
+                    if stream is process.stdin:
+                        try:
+                            offset += os.write(
+                                stream.fileno(), payload[offset : offset + 65536]
+                            )
+                        except BrokenPipeError:
+                            offset = len(payload)
+                        if offset != len(payload):
+                            continue
+                    elif chunk := os.read(stream.fileno(), 65536):
+                        if stream is process.stdout:
+                            target, limit = output, self.output_limit
+                        else:
+                            target, limit = errors, 65536
+                        if len(target) + len(chunk) > limit:
+                            raise ValueError(
+                                "pipeline stdout or stderr exceeded its byte cap"
+                            )
+                        target.extend(chunk)
+                        continue
+                    streams.unregister(stream)
+                    stream.close()
+            if process.returncode:
+                # Stderr can contain credentials; do not echo it in diagnostics.
+                raise ValueError(
+                    f"pipeline process exited with status {process.returncode}"
+                )
+        return output
 
     def count_input_tokens(self, request: dict) -> int:
         return positive(

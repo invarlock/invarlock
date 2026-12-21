@@ -233,6 +233,45 @@ def test_native_projection_keeps_failed_quality_as_measurable_results(bundle, tm
         )
 
 
+def _alter_inspect(row, fault):
+    if fault == "output":
+        row["output"]["choices"][0]["message"]["content"] = "forged"
+    elif fault == "reference":
+        row["target"] = "forged"
+    elif fault == "input":
+        row["input"] = "forged"
+    elif fault == "score":
+        row["scores"]["match"]["value"] = "C"
+    else:
+        row["messages"][0]["content"] = "forged"
+
+
+def _alter_harness(row, fault):
+    if fault == "output":
+        row["filtered_resps"] = ["forged"]
+    elif fault == "reference":
+        row["target"] = "forged"
+    elif fault == "input":
+        row["doc"]["input"] = "forged"
+    elif fault == "score":
+        row["exact_match"] = 1.0
+    else:
+        row["arguments"][0][0] = "forged"
+
+
+def _alter_promptfoo(row, fault):
+    if fault == "output":
+        row["response"]["output"] = "forged"
+    elif fault == "reference":
+        row["testCase"]["metadata"]["invarlock_expected"] = "forged"
+    elif fault == "input":
+        row["testCase"]["vars"]["input"] = "forged"
+    elif fault == "score":
+        row["score"] = 1
+    else:
+        row["prompt"]["raw"] = "forged"
+
+
 @pytest.mark.parametrize(
     "fault", ["output", "reference", "input", "order", "duplicate", "score", "prompt"]
 )
@@ -245,39 +284,12 @@ def test_even_newly_authenticated_bytes_cannot_contradict_declared_records(
             rows.reverse()
         elif fault == "duplicate":
             rows[1] = copy.deepcopy(row)
-        elif fault == "output":
-            if evaluator == "inspect":
-                row["output"]["choices"][0]["message"]["content"] = "forged"
-            elif evaluator == "lm-eval":
-                row["filtered_resps"] = ["forged"]
-            else:
-                row["response"]["output"] = "forged"
-        elif fault == "reference":
-            if evaluator == "promptfoo":
-                row["testCase"]["metadata"]["invarlock_expected"] = "forged"
-            else:
-                row["target"] = "forged"
-        elif fault == "input":
-            if evaluator == "inspect":
-                row["input"] = "forged"
-            elif evaluator == "lm-eval":
-                row["doc"]["input"] = "forged"
-            else:
-                row["testCase"]["vars"]["input"] = "forged"
-        elif fault == "score":
-            if evaluator == "inspect":
-                row["scores"]["match"]["value"] = "C"
-            elif evaluator == "lm-eval":
-                row["exact_match"] = 1.0
-            else:
-                row["score"] = 1
+        elif evaluator == "inspect":
+            _alter_inspect(row, fault)
+        elif evaluator == "lm-eval":
+            _alter_harness(row, fault)
         else:
-            if evaluator == "inspect":
-                row["messages"][0]["content"] = "forged"
-            elif evaluator == "lm-eval":
-                row["arguments"][0][0] = "forged"
-            else:
-                row["prompt"]["raw"] = "forged"
+            _alter_promptfoo(row, fault)
 
     edit_native(bundle, change, authorize_new_bytes=True)
     with pytest.raises(ValueError):

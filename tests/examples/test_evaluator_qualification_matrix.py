@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -831,6 +832,40 @@ def test_retained_independently_replayable_imports_replay_offline() -> None:
         assert raw["source_evaluation"]["model"]["model_id"] == "Qwen/Qwen3.5-0.8B"
         assert len(raw["records"]) == 102
         assert raw["entrypoint"] != "precomputed"
+
+
+@pytest.mark.parametrize(
+    "filename,change,message",
+    [
+        (
+            "upstream-output.json",
+            {"source_evaluation": {}},
+            "model execution provenance is stale",
+        ),
+        (
+            "qualification-result.json",
+            {"record_count": 101},
+            "replayable qualification is stale",
+        ),
+    ],
+)
+def test_replay_rejects_substituted_source_or_result(
+    filename: str,
+    change: dict[str, object],
+    message: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _matrix_module()
+    profile_id = module.replayable_profiles()[0]["profile_id"]
+    artifact = tmp_path / profile_id
+    shutil.copytree(AUTHORITATIVE / "artifacts" / profile_id, artifact)
+    path = artifact / filename
+    path.write_bytes(module.canonical_json_bytes(_load(path) | change))
+    monkeypatch.setattr(module, "REPLAYABLE_ARTIFACTS", tmp_path)
+
+    with pytest.raises(ValueError, match=message):
+        module.verify_replayable()
 
 
 def test_authoritative_import_rejects_post_qualification_record_tampering(

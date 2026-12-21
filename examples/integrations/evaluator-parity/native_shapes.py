@@ -33,6 +33,11 @@ class _ScalarProfile(NamedTuple):
     score_key: str = "score"
     name_key: str | None = None
 
+    def inputs(self, prompt: Any, output: Any, expected: Any) -> dict[str, Any]:
+        input_key, output_key, expected_key = self.fields
+        fields = {input_key: prompt, output_key: output, expected_key: expected}
+        return {self.container: fields} if self.container else fields
+
     def result(self, score: float) -> dict[str, Any]:
         result: dict[str, Any] = {}
         if self.name_key:
@@ -77,6 +82,17 @@ _TABLE_COLUMNS = {
 }
 
 
+def _record_metadata(evaluator, metadata, identifier, expected):
+    """Bind the case to attempts where the native record lacks a reference field."""
+    if evaluator in ("promptfoo", "garak"):
+        return {
+            **metadata,
+            "invarlock_id": identifier,
+            "invarlock_expected": expected,
+        }
+    return metadata
+
+
 def _native_records(
     evaluator: str, rows: list[dict[str, Any]], version: str
 ) -> list[dict[str, Any]]:
@@ -94,12 +110,7 @@ def _native_records(
         output = row["output"]
         metadata = _metadata(evaluator, row, version)
         score = float(output == expected) if output is not None else 0.0
-        if evaluator in ("promptfoo", "garak"):
-            metadata = {
-                **metadata,
-                "invarlock_id": identifier,
-                "invarlock_expected": expected,
-            }
+        metadata = _record_metadata(evaluator, metadata, identifier, expected)
         if evaluator == "inspect-ai":
             native = {
                 "id": identifier,
@@ -149,14 +160,12 @@ def _native_records(
                 "dataset_run_id": None,
             }
         elif scalar:
-            input_key, output_key, expected_key = scalar.fields
-            fields = {input_key: prompt, output_key: output, expected_key: expected}
-            native = {"id": identifier, "metadata": metadata}
-            if scalar.container:
-                native[scalar.container] = fields
-            else:
-                native.update(fields)
-            native["metric_result"] = scalar.result(score)
+            native = {
+                "id": identifier,
+                "metadata": metadata,
+                **scalar.inputs(prompt, output, expected),
+                "metric_result": scalar.result(score),
+            }
         elif evaluator == "lighteval":
             native = {
                 "id": identifier,
