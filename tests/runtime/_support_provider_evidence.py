@@ -18,9 +18,7 @@ from invarlock.core.runtime_provider import (
     artifact_identity_sha256,
     runtime_scoring_records_sha256,
 )
-from invarlock.runtime_provider_evidence import (
-    encode_scoring_observation,
-)
+from invarlock.runtime_provider_evidence import encode_scoring_observation
 
 _IMAGE_DIGEST = "sha256:" + "a" * 64
 
@@ -40,23 +38,7 @@ def _artifact() -> GGUFArtifactIdentity:
     )
 
 
-def _capabilities(*, provider_name: str = "llama_cpp") -> RuntimeProviderCapabilities:
-    return RuntimeProviderCapabilities(
-        provider_name=provider_name,
-        artifact_formats=("gguf",),
-        tasks=("text_causal",),
-        metrics=("exact_match",),
-        execution_modes=("container",),
-        required_extra=None,
-        required_image="ghcr.io/invarlock/runtime-llama-cpp@sha256:" + "b" * 64,
-    )
-
-
-def _observation(
-    artifact: GGUFArtifactIdentity,
-    *,
-    provider_name: str = "llama_cpp",
-) -> ScoringObservation:
+def _observation(artifact: GGUFArtifactIdentity) -> ScoringObservation:
     output = "A"
     record = RuntimeScoringRecord(
         record_id="sample-1",
@@ -66,7 +48,7 @@ def _observation(
         output_sha256=_sha256(output.encode("utf-8")),
     )
     return ScoringObservation(
-        provider_name=provider_name,
+        provider_name="llama_cpp",
         artifact_identity_sha256=artifact_identity_sha256(artifact),
         schedule_sha256="6" * 64,
         records=(record,),
@@ -74,16 +56,12 @@ def _observation(
     )
 
 
-def _receipt(
-    artifact: GGUFArtifactIdentity,
-    observation: ScoringObservation,
-    *,
-    capabilities: RuntimeProviderCapabilities | None = None,
-    observation_bytes: bytes | None = None,
-    outer_image_digest: str | None = _IMAGE_DIGEST,
-) -> RuntimeProviderReceipt:
-    encoded_observation = observation_bytes or encode_scoring_observation(observation)
-    return RuntimeProviderReceipt(
+def _bundle_values() -> tuple[
+    GGUFArtifactIdentity, ScoringObservation, RuntimeProviderReceipt
+]:
+    artifact = _artifact()
+    observation = _observation(artifact)
+    receipt = RuntimeProviderReceipt(
         plugin=RuntimeProviderPluginIdentity(
             name="llama_cpp",
             distribution="invarlock",
@@ -96,7 +74,15 @@ def _receipt(
             binary_sha256="8" * 64,
             build_sha256="9" * 64,
         ),
-        capabilities=capabilities or _capabilities(),
+        capabilities=RuntimeProviderCapabilities(
+            provider_name="llama_cpp",
+            artifact_formats=("gguf",),
+            tasks=("text_causal",),
+            metrics=("exact_match",),
+            execution_modes=("container",),
+            required_extra=None,
+            required_image="ghcr.io/invarlock/runtime-llama-cpp@sha256:" + "b" * 64,
+        ),
         artifact_identity=artifact,
         execution_settings=RuntimeExecutionSettings(
             seed=42,
@@ -110,14 +96,7 @@ def _receipt(
             device_kind="cpu",
             device_name="x86_64",
         ),
-        outer_image_digest=outer_image_digest,
-        scoring_observation_sha256=_sha256(encoded_observation),
+        outer_image_digest=_IMAGE_DIGEST,
+        scoring_observation_sha256=_sha256(encode_scoring_observation(observation)),
     )
-
-
-def _bundle_values() -> tuple[
-    GGUFArtifactIdentity, ScoringObservation, RuntimeProviderReceipt
-]:
-    artifact = _artifact()
-    observation = _observation(artifact)
-    return artifact, observation, _receipt(artifact, observation)
+    return artifact, observation, receipt
