@@ -304,6 +304,43 @@ class CapturedSnapshot:
         return self.files["manifest.json"]
 
 
+def _read_snapshot_file(
+    root: int,
+    name: str,
+    inventory: Mapping[str, tuple[int, ...]],
+    remaining_bytes: int,
+) -> bytes:
+    """Bind the opened parent and file to their identities from the inventory."""
+    path = Path(name)
+    parent = (
+        root
+        if path.parent == Path(".")
+        else _open_snapshot_directory(root, str(path.parent))
+    )
+    try:
+        if (
+            parent != root
+            and _identity(os.fstat(parent)) != inventory[str(path.parent)]
+        ):
+            raise CapturedIntegrityError("captured directory source was replaced")
+        try:
+            payload, identity = _read_at(
+                parent,
+                path.name,
+                min(file_limit(name), remaining_bytes),
+            )
+        except CapturedIntegrityError:
+            raise
+        except (CapturedContractError, FileNotFoundError) as exc:
+            raise CapturedIntegrityError(f"{name} changed during snapshot") from exc
+    finally:
+        if parent != root:
+            os.close(parent)
+    if identity != inventory[name]:
+        raise CapturedIntegrityError(f"{name} changed during snapshot")
+    return payload
+
+
 @contextmanager
 def captured_snapshot(pack: Path) -> Iterator[CapturedSnapshot]:
     with secure_directory(pack) as root:
@@ -324,37 +361,9 @@ def captured_snapshot(pack: Path) -> Iterator[CapturedSnapshot]:
             for name in inventory:
                 if name in DIRECTORIES:
                     continue
-                path = Path(name)
-                parent = (
-                    root
-                    if path.parent == Path(".")
-                    else _open_snapshot_directory(root, str(path.parent))
+                payload = _read_snapshot_file(
+                    root, name, inventory, TOTAL_LIMIT - total
                 )
-                try:
-                    if (
-                        parent != root
-                        and _identity(os.fstat(parent)) != inventory[str(path.parent)]
-                    ):
-                        raise CapturedIntegrityError(
-                            "captured directory source was replaced"
-                        )
-                    try:
-                        payload, identity = _read_at(
-                            parent,
-                            path.name,
-                            min(file_limit(name), TOTAL_LIMIT - total),
-                        )
-                    except CapturedIntegrityError:
-                        raise
-                    except (CapturedContractError, FileNotFoundError) as exc:
-                        raise CapturedIntegrityError(
-                            f"{name} changed during snapshot"
-                        ) from exc
-                finally:
-                    if parent != root:
-                        os.close(parent)
-                if identity != inventory[name]:
-                    raise CapturedIntegrityError(f"{name} changed during snapshot")
                 files[name] = payload
                 total += len(payload)
             if files["manifest.json"] != raw:

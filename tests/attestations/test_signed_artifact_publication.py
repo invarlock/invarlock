@@ -23,6 +23,30 @@ def writer(request: pytest.FixtureRequest) -> tuple[Callable, type[ValueError]]:
     return module._write_no_clobber, error
 
 
+def _assert_staged_payload(destination: Path, expected: bytes) -> None:
+    assert not destination.exists()
+    staged = list(destination.parent.glob(".invarlock-write-*/payload"))
+    assert len(staged) == 1
+    assert staged[0].read_bytes() == expected
+
+
+def _assert_failed_write(
+    writer: tuple[Callable, type[ValueError]],
+    destination: Path,
+    payload: bytes,
+    *,
+    replacement: bool,
+) -> None:
+    write, error = writer
+    with pytest.raises(error, match="could not write"):
+        write(destination, payload)
+    if replacement:
+        assert destination.read_bytes() == b"other writer"
+    else:
+        assert not destination.exists()
+    assert not list(destination.parent.glob(".invarlock-write-*"))
+
+
 @pytest.mark.parametrize("replacement", [False, True], ids=["absent", "other-writer"])
 def test_partial_signed_artifact_is_never_published_or_used_for_rollback(
     tmp_path: Path,
@@ -49,23 +73,13 @@ def test_partial_signed_artifact_is_never_published_or_used_for_rollback(
             assert value == payload
             self.stream.write(value[:7])
             self.stream.flush()
-            assert not destination.exists()
-            staged = list(tmp_path.glob(".invarlock-write-*/payload"))
-            assert len(staged) == 1
-            assert staged[0].read_bytes() == value[:7]
+            _assert_staged_payload(destination, value[:7])
             if replacement:
                 destination.write_bytes(b"other writer")
             raise OSError("partial write failure")
 
     monkeypatch.setattr(atomic_file.os, "fdopen", PartialWrite)
-    write, error = writer
-    with pytest.raises(error, match="could not write"):
-        write(destination, payload)
-    if replacement:
-        assert destination.read_bytes() == b"other writer"
-    else:
-        assert not destination.exists()
-    assert not list(tmp_path.glob(".invarlock-write-*"))
+    _assert_failed_write(writer, destination, payload, replacement=replacement)
 
 
 @pytest.mark.parametrize("replacement", [False, True], ids=["absent", "other-writer"])
@@ -80,23 +94,13 @@ def test_signed_artifact_fsync_failure_never_exposes_or_deletes_destination(
 
     def fail_sync(descriptor: int) -> None:
         assert stat.S_ISREG(atomic_file.os.fstat(descriptor).st_mode)
-        assert not destination.exists()
-        staged = list(tmp_path.glob(".invarlock-write-*/payload"))
-        assert len(staged) == 1
-        assert staged[0].read_bytes() == payload
+        _assert_staged_payload(destination, payload)
         if replacement:
             destination.write_bytes(b"other writer")
         raise OSError("durable write failure")
 
     monkeypatch.setattr(atomic_file.os, "fsync", fail_sync)
-    write, error = writer
-    with pytest.raises(error, match="could not write"):
-        write(destination, payload)
-    if replacement:
-        assert destination.read_bytes() == b"other writer"
-    else:
-        assert not destination.exists()
-    assert not list(tmp_path.glob(".invarlock-write-*"))
+    _assert_failed_write(writer, destination, payload, replacement=replacement)
 
 
 @pytest.mark.parametrize("replacement", [False, True], ids=["absent", "other-writer"])

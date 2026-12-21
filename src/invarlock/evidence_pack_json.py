@@ -66,6 +66,26 @@ def _regular_file_stat(path: Path, *, label: str) -> os.stat_result:
     return file_stat
 
 
+def _open_regular_file(
+    path: Path, *, label: str, max_bytes: int | None
+) -> tuple[os.stat_result, int]:
+    """Return the path identity and an owned descriptor for the caller to verify."""
+    before = _regular_file_stat(path, label=label)
+    if max_bytes is not None and before.st_size > max_bytes:
+        raise StrictJsonError(f"{label} exceeds the {max_bytes}-byte size limit")
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_CLOEXEC", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as exc:
+        raise StrictJsonError(f"{label} could not be opened safely") from exc
+    return before, descriptor
+
+
 def _read_bounded(handle: BinaryIO, size: int, max_bytes: int, label: str) -> bytes:
     """Read up to the limit without reserving it for every small file."""
     # The caller already rejected reported sizes above the limit. Read one
@@ -103,19 +123,7 @@ def read_regular_file_bytes(
         isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes <= 0
     ):
         raise StrictJsonError("max_bytes must be a positive integer")
-    before = _regular_file_stat(path, label=label)
-    if max_bytes is not None and before.st_size > max_bytes:
-        raise StrictJsonError(f"{label} exceeds the {max_bytes}-byte size limit")
-    flags = (
-        os.O_RDONLY
-        | getattr(os, "O_CLOEXEC", 0)
-        | getattr(os, "O_NOFOLLOW", 0)
-        | getattr(os, "O_NONBLOCK", 0)
-    )
-    try:
-        descriptor = os.open(path, flags)
-    except OSError as exc:
-        raise StrictJsonError(f"{label} could not be opened safely") from exc
+    before, descriptor = _open_regular_file(path, label=label, max_bytes=max_bytes)
     try:
         opened = os.fstat(descriptor)
         if not stat.S_ISREG(opened.st_mode):
@@ -139,6 +147,26 @@ def read_regular_file_bytes(
     return payload
 
 
+def _copy_contents(
+    descriptor: int, output: BinaryIO, *, label: str, max_bytes: int | None
+) -> None:
+    """Probe one byte past the limit to detect growth before writing it."""
+    copied = 0
+    while True:
+        amount = 1024 * 1024
+        if max_bytes is not None:
+            amount = min(amount, max_bytes - copied + 1)
+        chunk = os.read(descriptor, amount)
+        if not chunk:
+            break
+        copied += len(chunk)
+        if max_bytes is not None and copied > max_bytes:
+            raise StrictJsonError(f"{label} exceeds the {max_bytes}-byte size limit")
+        output.write(chunk)
+    output.flush()
+    os.fsync(output.fileno())
+
+
 def copy_regular_file_snapshot(
     source: Path,
     destination: Path,
@@ -159,19 +187,7 @@ def copy_regular_file_snapshot(
         isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 0
     ):
         raise StrictJsonError("max_bytes must be a non-negative integer")
-    before = _regular_file_stat(source, label=label)
-    if max_bytes is not None and before.st_size > max_bytes:
-        raise StrictJsonError(f"{label} exceeds the {max_bytes}-byte size limit")
-    flags = (
-        os.O_RDONLY
-        | getattr(os, "O_CLOEXEC", 0)
-        | getattr(os, "O_NOFOLLOW", 0)
-        | getattr(os, "O_NONBLOCK", 0)
-    )
-    try:
-        descriptor = os.open(source, flags)
-    except OSError as exc:
-        raise StrictJsonError(f"{label} could not be opened safely") from exc
+    before, descriptor = _open_regular_file(source, label=label, max_bytes=max_bytes)
     created = False
     try:
         try:
@@ -183,23 +199,7 @@ def copy_regular_file_snapshot(
             try:
                 with destination.open("xb") as output:
                     created = True
-                    copied = 0
-                    while chunk := os.read(
-                        descriptor,
-                        (
-                            1024 * 1024
-                            if max_bytes is None
-                            else min(1024 * 1024, max_bytes - copied + 1)
-                        ),
-                    ):
-                        copied += len(chunk)
-                        if max_bytes is not None and copied > max_bytes:
-                            raise StrictJsonError(
-                                f"{label} exceeds the {max_bytes}-byte size limit"
-                            )
-                        output.write(chunk)
-                    output.flush()
-                    os.fsync(output.fileno())
+                    _copy_contents(descriptor, output, label=label, max_bytes=max_bytes)
             except OSError as exc:
                 raise StrictJsonError(f"{label} could not be copied safely") from exc
             after_read = os.fstat(descriptor)

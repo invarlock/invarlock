@@ -182,6 +182,49 @@ class _PreparedCapture:
     preflight: CapturedEvaluationPreflightResult
 
 
+def _authored_request(request: CapturedEvaluationRequest) -> dict[str, Any]:
+    """Reconstruct request-relative intent before binding detached run digests."""
+    authored: dict[str, Any] = {
+        "format_version": request.format_version,
+        "execution": {"mode": request.execution_mode},
+        "comparison": {"policy": request.policy.relative_to(request.root).as_posix()},
+        "output": {"evidence": request.evidence.relative_to(request.root).as_posix()},
+    }
+    for side in ("baseline", "subject"):
+        source = getattr(request, side)
+        spec = {
+            "path": source.path.relative_to(request.root).as_posix(),
+            "adapter": source.adapter,
+        }
+        for name in (
+            "source",
+            "run_id",
+            "artifact_digest",
+            "service_identity",
+            "score_provenance",
+            "expected_run_digest",
+            "input_projection",
+        ):
+            value = getattr(source, name)
+            # A service has an explicit null artifact digest in the authored request.
+            if value is None and not (
+                name == "artifact_digest" and source.service_identity is not None
+            ):
+                continue
+            if name in {
+                "source",
+                "score_provenance",
+                "input_projection",
+                "service_identity",
+            }:
+                value = dict(value)
+            spec[name] = value
+        authored["comparison"][side] = spec
+    if request.metric is not None:
+        authored["comparison"]["metric"] = request.metric
+    return authored
+
+
 def _prepare_captured_request(
     request: CapturedEvaluationRequest,
     *,
@@ -218,45 +261,7 @@ def _prepare_captured_request(
     baseline = _run(request, "baseline")
     subject = _run(request, "subject")
     policy = _json(_read_input(request, request.policy), label="captured policy")
-    authored: dict[str, Any] = {
-        "format_version": request.format_version,
-        "execution": {"mode": request.execution_mode},
-        "comparison": {"policy": request.policy.relative_to(request.root).as_posix()},
-        "output": {"evidence": request.evidence.relative_to(request.root).as_posix()},
-    }
-    for side in ("baseline", "subject"):
-        source = getattr(request, side)
-        spec = {
-            "path": source.path.relative_to(request.root).as_posix(),
-            "adapter": source.adapter,
-        }
-        for name in (
-            "source",
-            "run_id",
-            "artifact_digest",
-            "service_identity",
-            "score_provenance",
-            "expected_run_digest",
-            "input_projection",
-        ):
-            value = getattr(source, name)
-            if value is not None or (
-                name == "artifact_digest" and source.service_identity is not None
-            ):
-                spec[name] = (
-                    dict(value)
-                    if name
-                    in {
-                        "source",
-                        "score_provenance",
-                        "input_projection",
-                        "service_identity",
-                    }
-                    else value
-                )
-        authored["comparison"][side] = spec
-    if request.metric is not None:
-        authored["comparison"]["metric"] = request.metric
+    authored = _authored_request(request)
 
     def resolve_run(side: str) -> tuple[dict[str, Any], str]:
         # Each adapter has validated its detached records, including projections.

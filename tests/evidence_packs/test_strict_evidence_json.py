@@ -284,6 +284,41 @@ def test_snapshot_copy_removes_partial_destination_when_source_changes(
     assert not destination.exists()
 
 
+@pytest.mark.parametrize("fail_on", [1, 2], ids=["before-copy", "after-copy"])
+def test_snapshot_stat_failure_removes_only_the_new_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fail_on: int
+) -> None:
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"source")
+    destination = tmp_path / "snapshot.bin"
+    if fail_on == 1:
+        destination.write_bytes(b"other writer")
+
+    real_fstat = os.fstat
+    failure = OSError("source metadata unavailable")
+    checks: list[int] = []
+
+    def fail_check(descriptor: int) -> os.stat_result:
+        checks.append(descriptor)
+        if len(checks) == fail_on:
+            raise failure
+        return real_fstat(descriptor)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(strict_json.os, "fstat", fail_check)
+        with pytest.raises(
+            StrictJsonError, match="source could not be copied safely"
+        ) as exc:
+            copy_regular_file_snapshot(source, destination, label="source")
+    assert exc.value.__cause__ is failure
+    with pytest.raises(OSError):
+        real_fstat(checks[-1])
+    if fail_on == 1:
+        assert destination.read_bytes() == b"other writer"
+    else:
+        assert not destination.exists()
+
+
 def test_regular_reader_rejects_open_and_initial_identity_failures(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
