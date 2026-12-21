@@ -260,6 +260,46 @@ def _target_row_derivative(
     return target_id, margin
 
 
+@dataclass(frozen=True)
+class _Baseline:
+    """Keep the saved checkpoint identity independent of the mutable model."""
+
+    path: Path
+    tokenizer_digest: str
+    tree_digest: str
+
+    def save_subject(
+        self, model: Any, tokenizer: Any, *, library: str, identical_error: str
+    ) -> tuple[Path, str]:
+        subject = self.path.with_name("subject")
+        observed_digest = compact_model_profile.save_checkpoint(
+            model, tokenizer, subject
+        )
+        if observed_digest != self.tokenizer_digest:
+            raise RuntimeError(
+                f"the {library} baseline and subject tokenizers do not match"
+            )
+        subject_digest = checkpoint_tree_sha256(subject)
+        if self.tree_digest == subject_digest:
+            raise RuntimeError(identical_error)
+        return subject, subject_digest
+
+
+def _load_baseline(
+    paths: ExamplePaths, *, torch: Any, transformers: Any
+) -> tuple[Any, Any, _Baseline]:
+    model, tokenizer = compact_model_profile.load_model_and_tokenizer(
+        torch=torch, transformers=transformers
+    )
+    path = paths.evaluation / "models" / "baseline"
+    tokenizer_digest = compact_model_profile.save_checkpoint(model, tokenizer, path)
+    return (
+        model,
+        tokenizer,
+        _Baseline(path, tokenizer_digest, checkpoint_tree_sha256(path)),
+    )
+
+
 def _create_hf_checkpoints(
     paths: ExamplePaths, *, expected_output: str
 ) -> tuple[dict[str, Path], str]:
@@ -273,27 +313,21 @@ def _create_hf_checkpoints(
         ) from exc
 
     torch.manual_seed(_SEED)
-    model, tokenizer = compact_model_profile.load_model_and_tokenizer(
-        torch=torch, transformers=transformers
+    model, tokenizer, baseline = _load_baseline(
+        paths, torch=torch, transformers=transformers
     )
-    baseline = paths.evaluation / "models" / "baseline"
-    tokenizer_digest = compact_model_profile.save_checkpoint(model, tokenizer, baseline)
-    baseline_digest = checkpoint_tree_sha256(baseline)
     target_id, margin = _target_row_derivative(
         model,
         tokenizer,
         torch,
         expected_output=expected_output,
     )
-    subject = paths.evaluation / "models" / "subject"
-    observed_digest = compact_model_profile.save_checkpoint(model, tokenizer, subject)
-    if observed_digest != tokenizer_digest:
-        raise RuntimeError("the Qwen3.5 baseline and subject tokenizers do not match")
-    subject_digest = checkpoint_tree_sha256(subject)
-    if baseline_digest == subject_digest:
-        raise RuntimeError(
-            "the transformed Qwen3.5 subject is identical to its baseline"
-        )
+    subject, subject_digest = baseline.save_subject(
+        model,
+        tokenizer,
+        library="Qwen3.5",
+        identical_error="the transformed Qwen3.5 subject is identical to its baseline",
+    )
     (paths.evaluation / "inputs" / "subject-transformation.json").write_bytes(
         canonical_json_bytes(
             {
@@ -301,7 +335,7 @@ def _create_hf_checkpoints(
                 "library": "transformers",
                 "library_version": str(transformers.__version__),
                 **compact_model_profile.provenance(
-                    checkpoint_tree_sha256=baseline_digest
+                    checkpoint_tree_sha256=baseline.tree_digest
                 ),
                 "method": "causal-output-row-fit",
                 "expected_output": expected_output,
@@ -311,7 +345,7 @@ def _create_hf_checkpoints(
             }
         )
     )
-    return {"baseline": baseline, "subject": subject}, tokenizer_digest
+    return {"baseline": baseline.path, "subject": subject}, baseline.tokenizer_digest
 
 
 def _create_peft_checkpoints(paths: ExamplePaths) -> tuple[dict[str, Path], str]:
@@ -328,14 +362,9 @@ def _create_peft_checkpoints(paths: ExamplePaths) -> tuple[dict[str, Path], str]
 
     torch.manual_seed(_SEED)
     torch.cuda.manual_seed_all(_SEED)
-    baseline_model, tokenizer = compact_model_profile.load_model_and_tokenizer(
-        torch=torch, transformers=transformers
+    baseline_model, tokenizer, baseline = _load_baseline(
+        paths, torch=torch, transformers=transformers
     )
-    baseline = paths.evaluation / "models" / "baseline"
-    tokenizer_digest = compact_model_profile.save_checkpoint(
-        baseline_model, tokenizer, baseline
-    )
-    baseline_digest = checkpoint_tree_sha256(baseline)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model_dtype = next(baseline_model.parameters()).dtype
 
@@ -397,13 +426,13 @@ def _create_peft_checkpoints(paths: ExamplePaths) -> tuple[dict[str, Path], str]
 
     adapter = paths.root / "upstream" / "peft-adapter"
     adapter.parent.mkdir(parents=True)
-    training_model.peft_config["default"].base_model_name_or_path = str(baseline)
+    training_model.peft_config["default"].base_model_name_or_path = str(baseline.path)
     training_model.save_pretrained(adapter, safe_serialization=True)
     del training_model, baseline_model
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
     reloaded_base = transformers.AutoModelForCausalLM.from_pretrained(
-        baseline,
+        baseline.path,
         local_files_only=True,
         dtype=model_dtype,
         trust_remote_code=False,
@@ -412,15 +441,12 @@ def _create_peft_checkpoints(paths: ExamplePaths) -> tuple[dict[str, Path], str]
         reloaded_base, adapter, is_trainable=False
     )
     subject_model = reloaded.merge_and_unload().to("cpu")
-    subject = paths.evaluation / "models" / "subject"
-    observed_digest = compact_model_profile.save_checkpoint(
-        subject_model, tokenizer, subject
+    subject, subject_digest = baseline.save_subject(
+        subject_model,
+        tokenizer,
+        library="PEFT",
+        identical_error="the merged PEFT subject is identical to its baseline",
     )
-    if observed_digest != tokenizer_digest:
-        raise RuntimeError("the PEFT baseline and subject tokenizers do not match")
-    subject_digest = checkpoint_tree_sha256(subject)
-    if baseline_digest == subject_digest:
-        raise RuntimeError("the merged PEFT subject is identical to its baseline")
     (paths.evaluation / "inputs" / "subject-transformation.json").write_bytes(
         canonical_json_bytes(
             {
@@ -428,7 +454,7 @@ def _create_peft_checkpoints(paths: ExamplePaths) -> tuple[dict[str, Path], str]
                 "library": "peft",
                 "library_version": str(peft.__version__),
                 **compact_model_profile.provenance(
-                    checkpoint_tree_sha256=baseline_digest
+                    checkpoint_tree_sha256=baseline.tree_digest
                 ),
                 "target_modules": list(compact_model_profile.PEFT_TARGET_MODULES),
                 "training_record_count": len(_example_records()),
@@ -441,7 +467,7 @@ def _create_peft_checkpoints(paths: ExamplePaths) -> tuple[dict[str, Path], str]
             }
         )
     )
-    return {"baseline": baseline, "subject": subject}, tokenizer_digest
+    return {"baseline": baseline.path, "subject": subject}, baseline.tokenizer_digest
 
 
 def _create_torchao_checkpoints(paths: ExamplePaths) -> tuple[dict[str, Path], str]:
@@ -458,14 +484,9 @@ def _create_torchao_checkpoints(paths: ExamplePaths) -> tuple[dict[str, Path], s
         ) from exc
 
     torch.manual_seed(_SEED)
-    baseline_model, tokenizer = compact_model_profile.load_model_and_tokenizer(
-        torch=torch, transformers=transformers
+    baseline_model, tokenizer, baseline = _load_baseline(
+        paths, torch=torch, transformers=transformers
     )
-    baseline = paths.evaluation / "models" / "baseline"
-    tokenizer_digest = compact_model_profile.save_checkpoint(
-        baseline_model, tokenizer, baseline
-    )
-    baseline_digest = checkpoint_tree_sha256(baseline)
     model_dtype = next(baseline_model.parameters()).dtype
 
     quantized_model = baseline_model.eval()
@@ -507,7 +528,7 @@ def _create_torchao_checkpoints(paths: ExamplePaths) -> tuple[dict[str, Path], s
     ):
         raise RuntimeError("TorchAO materialization produced a non-finite tensor")
     subject_model = transformers.AutoModelForCausalLM.from_pretrained(
-        baseline,
+        baseline.path,
         local_files_only=True,
         dtype=model_dtype,
         trust_remote_code=False,
@@ -582,15 +603,12 @@ def _create_torchao_checkpoints(paths: ExamplePaths) -> tuple[dict[str, Path], s
         materialized_digest.update(len(payload).to_bytes(8, "big"))
         materialized_digest.update(payload)
 
-    subject = paths.evaluation / "models" / "subject"
-    observed_digest = compact_model_profile.save_checkpoint(
-        subject_model, tokenizer, subject
+    subject, subject_digest = baseline.save_subject(
+        subject_model,
+        tokenizer,
+        library="TorchAO",
+        identical_error="the materialized TorchAO subject is identical to baseline",
     )
-    if observed_digest != tokenizer_digest:
-        raise RuntimeError("the TorchAO baseline and subject tokenizers do not match")
-    subject_digest = checkpoint_tree_sha256(subject)
-    if baseline_digest == subject_digest:
-        raise RuntimeError("the materialized TorchAO subject is identical to baseline")
     persisted_model = transformers.AutoModelForCausalLM.from_pretrained(
         subject,
         local_files_only=True,
@@ -620,7 +638,7 @@ def _create_torchao_checkpoints(paths: ExamplePaths) -> tuple[dict[str, Path], s
                 "torch_version": str(torch.__version__),
                 "transformers_version": str(transformers.__version__),
                 **compact_model_profile.provenance(
-                    checkpoint_tree_sha256=baseline_digest
+                    checkpoint_tree_sha256=baseline.tree_digest
                 ),
                 "quantization": {
                     "configuration": "Int8WeightOnlyConfig(version=2)",
@@ -651,7 +669,7 @@ def _create_torchao_checkpoints(paths: ExamplePaths) -> tuple[dict[str, Path], s
             }
         )
     )
-    return {"baseline": baseline, "subject": subject}, tokenizer_digest
+    return {"baseline": baseline.path, "subject": subject}, baseline.tokenizer_digest
 
 
 def _create_checkpoints(
