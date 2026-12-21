@@ -715,6 +715,62 @@ def test_transaction_binds_cross_runtime_source_lineage_and_predeclared_policy(
     assert request["observations"][0]["scope"] == "subject"
 
 
+def test_deployment_defers_external_trust_until_the_request_is_bound(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "transaction"
+    runtime_root = root / "evaluation/runtime"
+    source = runtime_root / "models/source"
+    source.mkdir(parents=True)
+    profile = example.deployment_profile()
+    subject = runtime_root / "models" / profile.subject_name
+    subject.write_bytes(b"GGUF-subject")
+    baseline_image_id = "sha256:" + "a" * 64
+    subject_image_id = "sha256:" + "b" * 64
+    evidence_key = tmp_path / "evidence.pem"
+    verifier_key = tmp_path / "verifier.pem"
+    trust_root = tmp_path / "trust"
+    signer = example._write_private_key(evidence_key)
+    verifier = example._write_private_key(verifier_key)
+    monkeypatch.setattr(
+        example, "_artifact_anchor", lambda *_args: "sha256:" + "1" * 64
+    )
+
+    paths, pending = example._prepare_transaction(
+        root,
+        profile=profile,
+        runtime_root=runtime_root,
+        source_checkpoint=source,
+        subject=subject,
+        baseline_spec=_baseline_spec(),
+        subject_spec=_subject_spec(subject),
+        transformation=_transformation(
+            profile, subject, baseline_image_id, subject_image_id
+        ),
+        baseline_image_id=baseline_image_id,
+        subject_image_id=subject_image_id,
+        evidence_signing_key=evidence_key,
+        verifier_signing_key=verifier_key,
+        trust_root=trust_root,
+        ephemeral_trust_root=False,
+    )
+
+    assert not trust_root.exists()
+    assert paths.evidence_key == evidence_key
+    assert pending.evidence_fingerprint == signer
+    assert pending.verifier_fingerprint == verifier
+    assert pending.verifier_key_bytes == verifier_key.read_bytes()
+
+    request_digest = "sha256:" + "9" * 64
+    example._materialize_trust(
+        paths, pending, request_digest, verifier_identity=example._VERIFIER_IDENTITY
+    )
+    trust = json.loads((trust_root / "trusted-inputs.json").read_bytes())
+    assert trust["anchors"]["request_digest"] == request_digest
+    assert trust["anchors"]["evidence_signer_fingerprint"] == signer
+    assert (trust_root / "verifier.pem").read_bytes() == verifier_key.read_bytes()
+
+
 def test_transaction_rejects_a_transformation_not_bound_to_the_current_subject(
     tmp_path: Path,
 ) -> None:
