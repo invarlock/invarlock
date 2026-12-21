@@ -326,17 +326,7 @@ def _assert_provider_requests(requests, provider, model_name, reasoning_effort):
             assert wire["temperature"] == 0
 
 
-def _exercise_configured_provider(
-    tmp_path,
-    monkeypatch,
-    provider,
-    model_name,
-    credential,
-    *,
-    reasoning_effort=None,
-    outcome="success",
-    prompt_variant=None,
-):
+def _isolate_configured_provider(monkeypatch):
     from invarlock.judge_measurements import configured
 
     required = os.environ.get("INVARLOCK_REQUIRE_INSPECT_SDK") == "1"
@@ -352,7 +342,6 @@ def _exercise_configured_provider(
     import aiohttp
     import httpx
     import httpx2
-    import inspect_ai.model
 
     async def forbid_network(*args, **kwargs):
         raise AssertionError("SDK qualification attempted a real network request")
@@ -377,25 +366,16 @@ def _exercise_configured_provider(
     for config in configured._PROVIDERS.values():
         for name in (*config.endpoint_variables, *config.forbidden_variables):
             monkeypatch.delenv(name, raising=False)
-    plan, exported, frozen, runs = _collection_inputs(
-        provider, model_name, prompt_variant=prompt_variant
-    )
-    if reasoning_effort is not None:
-        plan["judge"]["config"].update(
-            reasoning_effort=reasoning_effort,
-            temperature="1" if reasoning_effort == "high" else "0",
-            **({"max_output_tokens": 20000} if reasoning_effort == "high" else {}),
-        )
-    plan = bind_requests(plan, frozen)
-    options = replace(
-        CollectionOptions.from_mapping(exported["collection"]),
-        grader=f"{provider}/{model_name}",
-        requests_per_minute=10000,
-        max_calls=2,
-        max_input_tokens=200,
-        max_output_tokens=40000 if reasoning_effort == "high" else 256,
-        max_cost_microusd=200,
-    )
+
+
+def _mock_provider_clients(monkeypatch, provider, model_name, outcome):
+    """Capture wire requests and keep the replaced clients for async cleanup."""
+    import httpx
+    import httpx2
+    import inspect_ai.model
+
+    from invarlock.judge_measurements import configured
+
     requests = []
     transport_module = httpx2 if provider == "anthropic" else httpx
 
@@ -451,6 +431,43 @@ def _exercise_configured_provider(
         return model
 
     monkeypatch.setattr(inspect_ai.model, "get_model", get_model)
+    return requests, original_clients
+
+
+def _exercise_configured_provider(
+    tmp_path,
+    monkeypatch,
+    provider,
+    model_name,
+    credential,
+    *,
+    reasoning_effort=None,
+    outcome="success",
+    prompt_variant=None,
+):
+    _isolate_configured_provider(monkeypatch)
+    plan, exported, frozen, runs = _collection_inputs(
+        provider, model_name, prompt_variant=prompt_variant
+    )
+    if reasoning_effort is not None:
+        plan["judge"]["config"].update(
+            reasoning_effort=reasoning_effort,
+            temperature="1" if reasoning_effort == "high" else "0",
+            **({"max_output_tokens": 20000} if reasoning_effort == "high" else {}),
+        )
+    plan = bind_requests(plan, frozen)
+    options = replace(
+        CollectionOptions.from_mapping(exported["collection"]),
+        grader=f"{provider}/{model_name}",
+        requests_per_minute=10000,
+        max_calls=2,
+        max_input_tokens=200,
+        max_output_tokens=40000 if reasoning_effort == "high" else 256,
+        max_cost_microusd=200,
+    )
+    requests, original_clients = _mock_provider_clients(
+        monkeypatch, provider, model_name, outcome
+    )
     runner = RunnerOptions(tmp_path / "checkpoint", "correctness", 30)
 
     async def run():
@@ -656,18 +673,7 @@ def _chat_replay_samples(measurements, finish_reason, parse_status):
     return samples
 
 
-def _exercise_live_chat_completion(
-    tmp_path,
-    monkeypatch,
-    finish_reason,
-    completion,
-    parse_status,
-    judge_model,
-    reference_mode,
-    service_tier,
-    *,
-    stop_after_batches=None,
-):
+def _load_offline_chat_sdk(monkeypatch):
     required = os.environ.get("INVARLOCK_REQUIRE_INSPECT_SDK") == "1"
     try:
         version = importlib.metadata.version("inspect-ai")
@@ -693,6 +699,49 @@ def _exercise_live_chat_completion(
     monkeypatch.setattr(
         httpx.AsyncHTTPTransport, "handle_async_request", forbid_network
     )
+    return version, model_module, openai, httpx
+
+
+async def _collect_chat_and_resume(runner, requests, stop_after_batches, **args):
+    if stop_after_batches is not None:
+        stops: list[str] = []
+        first = await collect(runner=runner, on_stop=stops.append, **args)
+        assert stops == ["requested"]
+        assert len(requests) == 1
+        assert sum(bool(trial["attempts"]) for trial in first["trials"]) == 1
+        for prefix in ("admission", "result"):
+            assert len(list(runner.checkpoint_directory.glob(f"{prefix}-*.json"))) == 1
+        original = {
+            path.name: path.read_bytes()
+            for path in runner.checkpoint_directory.glob("*.json")
+        }
+        runner = replace(runner, stop_after_batches=None)
+    measurements = await collect(runner=runner, **args)
+    assert len(requests) == 2
+    if stop_after_batches is not None:
+        assert all(
+            (runner.checkpoint_directory / name).read_bytes() == raw
+            for name, raw in original.items()
+        )
+    resumed = await collect(runner=runner, **args)
+    assert resumed == measurements
+    assert len(requests) == 2
+    return measurements
+
+
+def _exercise_live_chat_completion(
+    tmp_path,
+    monkeypatch,
+    finish_reason,
+    completion,
+    parse_status,
+    judge_model,
+    reference_mode,
+    service_tier,
+    *,
+    stop_after_batches=None,
+):
+    version, model_module, openai, httpx = _load_offline_chat_sdk(monkeypatch)
     plan, exported, frozen, runs = _collection_inputs("openai", judge_model)
     if reference_mode is not None:
         plan["prompt"]["reference_mode"] = reference_mode
@@ -749,33 +798,9 @@ def _exercise_live_chat_completion(
         )
         try:
             args = {"plan": plan, "options": options, "model": model, **runs}
-            if stop_after_batches is not None:
-                stops: list[str] = []
-                first = await collect(runner=runner, on_stop=stops.append, **args)
-                assert stops == ["requested"]
-                assert len(requests) == 1
-                assert sum(bool(trial["attempts"]) for trial in first["trials"]) == 1
-                for prefix in ("admission", "result"):
-                    assert (
-                        len(list(runner.checkpoint_directory.glob(f"{prefix}-*.json")))
-                        == 1
-                    )
-                original = {
-                    path.name: path.read_bytes()
-                    for path in runner.checkpoint_directory.glob("*.json")
-                }
-                runner = replace(runner, stop_after_batches=None)
-            measurements = await collect(runner=runner, **args)
-            assert len(requests) == 2
-            if stop_after_batches is not None:
-                assert all(
-                    (runner.checkpoint_directory / name).read_bytes() == raw
-                    for name, raw in original.items()
-                )
-            resumed = await collect(runner=runner, **args)
-            assert resumed == measurements
-            assert len(requests) == 2
-            return measurements
+            return await _collect_chat_and_resume(
+                runner, requests, stop_after_batches, **args
+            )
         finally:
             await model.api.client.close()
             await original_client.close()
