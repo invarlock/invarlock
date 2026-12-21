@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import gzip
+import hashlib
 import json
 import time
 from copy import deepcopy
@@ -269,7 +270,6 @@ def test_http_blob_decoder_rejects_hostile_shapes(blob):
 
 def test_http_blob_decoder_accepts_exact_base64():
     import base64
-    import hashlib
 
     payload = b"\xff"
     assert (
@@ -685,7 +685,7 @@ def _rehash_source(
     retained.update(
         content=payload.decode("utf-8"),
         byte_size=len(payload),
-        sha256=__import__("hashlib").sha256(payload).hexdigest(),
+        sha256=hashlib.sha256(payload).hexdigest(),
     )
 
 
@@ -694,8 +694,15 @@ def _response_blob(payload: bytes) -> dict[str, Any]:
         "media_type": "application/json",
         "encoding": "utf-8",
         "text": payload.decode(),
-        "sha256": __import__("hashlib").sha256(payload).hexdigest(),
+        "sha256": hashlib.sha256(payload).hexdigest(),
     }
+
+
+def _assert_http_replay_error(source, plan, expected, **changes):
+    changed = deepcopy(source)
+    changed["http"].update(changes)
+    errors = _openai_compatible_source_errors(changed, plan)
+    assert any(expected in error for error in errors), (expected, errors)
 
 
 def test_pure_replay_rejects_closed_endpoint_source_failure_shapes(
@@ -755,64 +762,44 @@ def test_pure_replay_rejects_closed_endpoint_source_failure_shapes(
         in _openai_compatible_source_errors(non_object_request, plan)[0]
     )
 
-    noncanonical_wire = deepcopy(success)
-    noncanonical_wire["http"]["request"] = {"nonfinite": float("nan")}
-    assert any(
-        "wire request differs" in error
-        for error in _openai_compatible_source_errors(noncanonical_wire, plan)
+    _assert_http_replay_error(
+        success, plan, "wire request differs", request={"nonfinite": float("nan")}
     )
-
-    invalid_headers = deepcopy(success)
-    invalid_headers["http"]["response_headers"] = []
-    assert any(
-        "response headers are invalid" in error
-        for error in _openai_compatible_source_errors(invalid_headers, plan)
+    _assert_http_replay_error(
+        success, plan, "response headers are invalid", response_headers=[]
     )
-
-    invalid_status = deepcopy(success)
-    invalid_status["http"]["response_status"] = None
-    assert any(
-        "HTTP status is invalid" in error
-        for error in _openai_compatible_source_errors(invalid_status, plan)
+    _assert_http_replay_error(
+        success, plan, "HTTP status is invalid", response_status=None
     )
-
-    oversized = deepcopy(success)
-    oversized["http"]["response_body"] = _response_blob(b"x" * (2 * 1024 * 1024 + 1))
-    assert any(
-        "exceeds its byte limit" in error
-        for error in _openai_compatible_source_errors(oversized, plan)
+    _assert_http_replay_error(
+        success,
+        plan,
+        "exceeds its byte limit",
+        response_body=_response_blob(b"x" * (2 * 1024 * 1024 + 1)),
     )
-
-    credential_body = deepcopy(success)
-    credential_body["http"]["response_body"] = _response_blob(
-        b'{"authorization":"secret"}'
+    _assert_http_replay_error(
+        success,
+        plan,
+        "contains credential material",
+        response_body=_response_blob(b'{"authorization":"secret"}'),
     )
-    assert any(
-        "contains credential material" in error
-        for error in _openai_compatible_source_errors(credential_body, plan)
+    _assert_http_replay_error(
+        success, plan, "success response is incomplete", response_body=None
     )
-
-    incomplete_success = deepcopy(success)
-    incomplete_success["http"]["response_body"] = None
-    assert any(
-        "success response is incomplete" in error
-        for error in _openai_compatible_source_errors(incomplete_success, plan)
+    _assert_http_replay_error(
+        success,
+        plan,
+        "success response is invalid",
+        response_body=_response_blob(b"{}"),
     )
-
-    invalid_success = deepcopy(success)
-    invalid_success["http"]["response_body"] = _response_blob(b"{}")
-    assert any(
-        "success response is invalid" in error
-        for error in _openai_compatible_source_errors(invalid_success, plan)
+    over_budget = _success_payload(
+        usage={"prompt_tokens": 20, "completion_tokens": 129}
     )
-
-    over_budget_success = deepcopy(success)
-    over_budget_success["http"]["response_body"] = _response_blob(
-        _success_payload(usage={"prompt_tokens": 20, "completion_tokens": 129})
-    )
-    assert any(
-        "success response is invalid" in error
-        for error in _openai_compatible_source_errors(over_budget_success, plan)
+    _assert_http_replay_error(
+        success,
+        plan,
+        "success response is invalid",
+        response_body=_response_blob(over_budget),
     )
 
     failure_root = tmp_path / "failure"
@@ -822,27 +809,22 @@ def test_pure_replay_rejects_closed_endpoint_source_failure_shapes(
     )
     failure = json.loads(failed_measurements["sources"][0]["content"])
 
-    invalid_http_error = deepcopy(failure)
-    invalid_http_error["http"]["response_status"] = 200
-    assert any(
-        "HTTP error outcome is invalid" in error
-        for error in _openai_compatible_source_errors(invalid_http_error, plan)
+    _assert_http_replay_error(
+        failure, plan, "HTTP error outcome is invalid", response_status=200
     )
-
-    unsafe_body = deepcopy(failure)
-    unsafe_body["http"]["outcome"] = "response_too_large"
-    assert any(
-        "unsafe failure retained a response body" in error
-        for error in _openai_compatible_source_errors(unsafe_body, plan)
+    _assert_http_replay_error(
+        failure,
+        plan,
+        "unsafe failure retained a response body",
+        outcome="response_too_large",
     )
-
-    unsafe_headers = deepcopy(failure)
-    unsafe_headers["http"].update(
-        outcome="transport_error", response_status=None, response_body=None
-    )
-    assert any(
-        "unsafe failure retained response headers" in error
-        for error in _openai_compatible_source_errors(unsafe_headers, plan)
+    _assert_http_replay_error(
+        failure,
+        plan,
+        "unsafe failure retained response headers",
+        outcome="transport_error",
+        response_status=None,
+        response_body=None,
     )
 
     invalid_failure = deepcopy(failure)
@@ -924,8 +906,6 @@ def test_replay_rejects_forged_sources_after_hash_recomputation(
 def test_replay_rejects_repeated_non_null_compatible_response_ids(
     tmp_path, monkeypatch
 ):
-    import hashlib
-
     measurements, artifacts, _ = _collect(tmp_path, monkeypatch)
     plan, _, baseline, subject = artifacts
     forged = deepcopy(measurements)
@@ -1034,6 +1014,20 @@ def test_checkpoint_rejects_non_object_attempt_before_pending_request(
     assert not calls
 
 
+def _expected_trial_identity(trial):
+    return {
+        name: trial[name]
+        for name in (
+            "trial_id",
+            "case_id",
+            "side",
+            "repetition",
+            "answer_sha256",
+            "plan_sha256",
+        )
+    }
+
+
 @pytest.mark.parametrize(
     "fault", ["source_error", "configuration", "trials", "slot", "mapping"]
 )
@@ -1046,17 +1040,7 @@ def test_cached_source_validation_rejects_each_substitution(
     plan, collection, *_ = artifacts
     source = json.loads(measurements["sources"][0]["content"])
     trial = source["trials"][0]
-    expected = {
-        name: trial[name]
-        for name in (
-            "trial_id",
-            "case_id",
-            "side",
-            "repetition",
-            "answer_sha256",
-            "plan_sha256",
-        )
-    }
+    expected = _expected_trial_identity(trial)
     request = trial["attempts"][0]["request"]["text"].encode()
     pending = [(expected, request, source["http"]["request"])] * 4
     if fault == "source_error":
@@ -1127,17 +1111,7 @@ def test_cached_sources_reject_repeated_non_null_response_ids(tmp_path, monkeypa
                 }
             ],
         }
-        expected = {
-            name: trial[name]
-            for name in (
-                "trial_id",
-                "case_id",
-                "side",
-                "repetition",
-                "answer_sha256",
-                "plan_sha256",
-            )
-        }
+        expected = _expected_trial_identity(trial)
         pending.append((expected, b"{}", {}))
         sources.append({"collection": collection, "trials": [trial]})
     with pytest.raises(
