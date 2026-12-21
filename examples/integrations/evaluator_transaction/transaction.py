@@ -11,6 +11,7 @@ import re
 import stat
 import sys
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal, TypedDict, cast
 
@@ -74,7 +75,7 @@ from invarlock.runtime_import_authoring import (
 )
 from invarlock.runtime_providers.hf_transformers import HFTransformersProvider
 
-from . import adapters, bridge_cli
+from . import adapters, bridge_cli, completion
 from .config import (
     EVALUATORS,
     MAX_GENERATION_TOKENS,
@@ -108,6 +109,11 @@ IMAGE_ID = re.compile(r"^sha256:[0-9a-f]{64}$")
 SOURCE_COMMIT = re.compile(r"^[0-9a-f]{40}$")
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 _ROLES: tuple[Literal["baseline", "subject"], ...] = ("baseline", "subject")
+
+
+_validate_completion_paths = partial(
+    completion.validate_completion_paths, error_type=BridgeError
+)
 
 
 def digest(payload: bytes) -> str:
@@ -645,26 +651,6 @@ def validate_completed_outputs(
         raise BridgeError("the completed transaction did not verify a passing result")
 
 
-def _validate_completion_paths(
-    root: Path,
-    *,
-    build_attestation: Path,
-    trust_root: Path,
-    key_paths: tuple[tuple[Path, str], ...],
-) -> None:
-    if build_attestation.is_symlink():
-        raise BridgeError("build attestation must not be a symlink")
-    if build_attestation.is_relative_to(root):
-        raise BridgeError("build attestation must remain outside the transaction")
-    if trust_root.exists() or trust_root.is_symlink():
-        raise BridgeError("trust root must be new and outside the transaction")
-    if trust_root.is_relative_to(root):
-        raise BridgeError("trust root must remain outside the transaction")
-    for key_path, label in key_paths:
-        if key_path.is_relative_to(root):
-            raise BridgeError(f"{label} must remain outside the transaction")
-
-
 def _prepared_profile(payload: bytes) -> CorpusProfile:
     try:
         return profile_for_dataset(payload)
@@ -862,24 +848,16 @@ def complete(
         raise BridgeError("transaction workspace must be new")
     if not prepared.is_dir() or prepared.is_symlink():
         raise BridgeError("prepared workspace must be a real directory")
-    _validate_completion_paths(
+    evidence_key, verifier_key, builder_key = completion.load_signers(
         root,
         build_attestation=build_attestation,
         trust_root=trust_root,
-        key_paths=(
-            (evidence_signing_key, "evidence signing key"),
-            (verifier_signing_key, "verifier signing key"),
-            (builder_public_key, "builder public key"),
-        ),
-    )
-    evidence_key = _external_ed25519_key(
-        evidence_signing_key, label="evidence signing key"
-    )
-    verifier_key = _external_ed25519_key(
-        verifier_signing_key, label="verifier signing key"
-    )
-    builder_key = _external_ed25519_public_key(
-        builder_public_key, label="builder public key"
+        evidence=evidence_signing_key,
+        verifier=verifier_signing_key,
+        builder=builder_public_key,
+        validate_paths=_validate_completion_paths,
+        private_key=_external_ed25519_key,
+        public_key=_external_ed25519_public_key,
     )
     _require_distinct_signers(evidence_key, verifier_key, builder_key)
     dataset_path = prepared / "evaluation/inputs/records.jsonl"

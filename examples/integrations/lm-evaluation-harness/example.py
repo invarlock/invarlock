@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -54,7 +55,7 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 if not TYPE_CHECKING and Path(__file__).with_name("evaluator_transaction").is_dir():
     # The image installs the transaction package and helpers beside this script.
     from bounded_command import run_bounded_command
-    from evaluator_transaction import bridge_cli
+    from evaluator_transaction import bridge_cli, completion
     from evaluator_transaction.corpora import (
         CorpusProfile,
         corpus_profile,
@@ -78,7 +79,7 @@ else:
         sys.path.insert(0, str(REPOSITORY_ROOT))
 
     from examples.integrations.bounded_command import run_bounded_command
-    from examples.integrations.evaluator_transaction import bridge_cli
+    from examples.integrations.evaluator_transaction import bridge_cli, completion
     from examples.integrations.evaluator_transaction.corpora import (
         CorpusProfile,
         corpus_profile,
@@ -181,6 +182,11 @@ SAMPLE_FIELDS = {
 
 class BridgeError(ValueError):
     """The harness output cannot support verifier replay."""
+
+
+_validate_completion_paths = partial(
+    completion.validate_completion_paths, error_type=BridgeError
+)
 
 
 def digest(payload: bytes) -> str:
@@ -914,29 +920,16 @@ def complete(
             "an inspected image and caller-owned evidence, verifier, and trust roots "
             "builder public key, and build attestation are required"
         )
-    if build_attestation.is_symlink():
-        raise BridgeError("build attestation must not be a symlink")
-    if build_attestation.is_relative_to(root):
-        raise BridgeError("build attestation must remain outside the transaction")
-    if trust_root.exists() or trust_root.is_symlink():
-        raise BridgeError("trust root must be new and outside the transaction")
-    if trust_root.is_relative_to(root):
-        raise BridgeError("trust root must remain outside the transaction")
-    for key_path, label in (
-        (evidence_signing_key, "evidence signing key"),
-        (verifier_signing_key, "verifier signing key"),
-        (builder_public_key, "builder public key"),
-    ):
-        if key_path.is_relative_to(root):
-            raise BridgeError(f"{label} must remain outside the transaction")
-    evidence_key = _external_ed25519_key(
-        evidence_signing_key, label="evidence signing key"
-    )
-    verifier_key = _external_ed25519_key(
-        verifier_signing_key, label="verifier signing key"
-    )
-    builder_key = _external_ed25519_public_key(
-        builder_public_key, label="builder public key"
+    evidence_key, verifier_key, builder_key = completion.load_signers(
+        root,
+        build_attestation=build_attestation,
+        trust_root=trust_root,
+        evidence=evidence_signing_key,
+        verifier=verifier_signing_key,
+        builder=builder_public_key,
+        validate_paths=_validate_completion_paths,
+        private_key=_external_ed25519_key,
+        public_key=_external_ed25519_public_key,
     )
     _require_distinct_signers(evidence_key, verifier_key, builder_key)
     request0 = yaml.safe_load(
