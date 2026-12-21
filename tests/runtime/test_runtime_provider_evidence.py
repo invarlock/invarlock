@@ -46,6 +46,7 @@ from invarlock.runtime_provider_evidence import (
     runtime_request_binding_errors,
     write_runtime_provider_evidence,
 )
+from tests.filesystem._support_atomic_file import fail_payload_fdopen
 
 _IMAGE_DIGEST = "sha256:" + "a" * 64
 
@@ -1087,20 +1088,7 @@ def test_atomic_write_closes_descriptor_when_stream_creation_fails(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    real_open = atomic_file.os.open
-    opened: list[int] = []
-
-    def _tracked_open(path, flags, *args, **kwargs):
-        descriptor = real_open(path, flags, *args, **kwargs)
-        if path == "payload":
-            opened.append(descriptor)
-        return descriptor
-
-    def _fail_fdopen(_descriptor: int, _mode: str, **_kwargs):
-        raise RuntimeError("injected stream construction failure")
-
-    monkeypatch.setattr(atomic_file.os, "open", _tracked_open)
-    monkeypatch.setattr(atomic_file.os, "fdopen", _fail_fdopen)
+    opened = fail_payload_fdopen(monkeypatch)
 
     with pytest.raises(RuntimeError, match="stream construction"):
         evidence_module._atomic_write_bytes(tmp_path / "sidecar.json", b"{}")
