@@ -7,328 +7,75 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-21
+
+### Breaking changes and migration
+
+- Native verification, reporting and acceptance now require
+  `invarlock/comparison-report-v3`. Preserve v1 and v2 packs intact.
+  [Rebuild the comparison](docs/reference/compatibility.md) from the original
+  paired records and provider observations or run a new evaluation. Verify
+  the new pack against independently approved inputs and issue a new receipt.
+- Remove `require_signed` from calls to `verify_signed_verification_receipt`.
+  Unsigned inputs fail. Native receipts still use v1 or v2, with v2 required
+  for GGUF and other requests checked against an independent request digest.
+  Captured receipts use v3.
+- Move client handoffs to [the context v2 template](examples/client-review/context.example.json).
+  Specify intended use, exclusions, conditions and the owner’s decision state.
+  Python callers should replace `CLIENT_REVIEW_CONTEXT_FORMAT` with
+  `CLIENT_REVIEW_CONTEXT_FORMAT_V2` in imports from `invarlock.engine`.
+- `evaluate --init` now creates an 80-pair review with gains, losses and a
+  slower latency tail. JSON consumers must accept `review` in `details.example`.
+  Use `--example classification` to keep the 40 matching pairs.
+- Set `cpu_threads`, `prompt_batch_size` and `prompt_microbatch_size` in GGUF
+  requests. Strict Hugging Face loading rejects unmatched GPT-2 attention
+  masks. TensorRT-LLM engine mappings require integer rank counts.
+- Use the supplied v2 bundles directly in the K2 frozen-answer and pilot
+  examples. The v1 upgrade command has been removed.
+
 ### Added
 
-- Judge preflight shows ratings per answer and flags identical frozen inputs.
-  Reports show which scores varied, what the last rating revealed and
-  whether shorter schedules would change any checks.
-- Judge reports separate changed answers from different ratings on identical
-  inputs. Reports also link to cases that moved in opposite directions across
-  metrics or declined on several metrics.
-- Use `report --compare-with` to spot repeated evidence and follow exact-match
-  losses and recoveries across two aligned, signed comparisons. Each report
-  keeps its own decision.
-- Check the estimated minimum error for a linear rank limit or account for
-  a declared axis permutation in optional diagnostics. Use
-  `invarlock.diagnostics.paired_settings` in the core package to check
-  whether cases cross a loss limit only when two changes are combined.
-- The review starter demonstrates gains, regressions and a slower latency
-  tail. Reports identify the comparison up front and connect findings
-  to filtered cases, local answer differences and a downloadable retest list.
-- Review built-in agreement, group uncertainty, source weighting, repeated
-  judge ratings and quality alongside timing. Select cases beyond the HTML
-  preview with `--case-id`. Use `--insights` or the SDK to export the full
-  case table without copying the original answers.
-- The report heading shows changed settings alongside the comparison.
-  Follow findings to matching cases, inspect measurement gaps by side and
-  search the full retained case list offline. On phones, open supporting
-  checks from the result. Screen reader links announce the group and count.
-- GitHub Actions job summaries show verification, policy and unmet checks
-  for native gates and for captured, judge and evidence-set verification.
-
-- Start a local comparison from CLI help. The starter prints commands for
-  the generated files. The first report screen shows limits, scoring
-  caveats and a next check. HTML adds direct links to results and suggested
-  cases, copyable case IDs and compact comparisons on phones.
-- Reports and client guides distinguish unsigned local evidence from signed
-  evidence that recipients can verify with their own trust inputs.
-
-- Reports now highlight repeated answer changes, groups with high regression
-  rates, shared sources and individual timing changes. Review side-by-side
-  differences, outliers and a shortlist of cases to retest without changing
-  the recorded decision.
-
-- Default reports show per-case changes, formatting sensitivity, recurring
-  regressions and evidence gaps. Compare quality with retained latency,
-  memory and token measurements, and filter cases offline in HTML. Client
-  briefs and reviews link to the same findings in the technical appendix.
-
-- Measure lost gate mass and optionally the raw and gate-weighted output
-  magnitudes of experts rejected during capacity admission.
-
-- Compare mixture-of-experts routing by token and expert ID. The optional
-  observation reports changes in assignment, gate weight and expert load,
-  including tokens that lose every expert and assignments over capacity.
-
-- Add optional rounding error and signed accumulator overflow observations.
-  They distinguish individual wrapping additions from errors that remain
-  in the final sum and leave acceptance decisions unchanged.
+- Follow report findings to individual cases, compare answers and filter
+  regressions offline. Review repeated changes, shared sources, scoring
+  sensitivity and resource use. Download a retest list or export the full
+  case table with `--insights` without copying the original answers.
+- Use `report --compare-with` on aligned signed comparisons to spot reused
+  evidence and trace lost and recovered matches. Each comparison keeps its
+  own decision.
+- Judge preflight flags identical inputs and shows the rating schedule.
+  Reports distinguish answer changes from rating variation, show how fewer
+  ratings would affect checks and link to cases where metrics disagree.
+- GitHub Actions summaries separate verification from the policy decision
+  and show unmet checks.
+- Inspect rounding error, accumulator overflow, expert routing and capacity
+  losses with optional diagnostics. Check rank limits and axis permutations,
+  or use `paired_settings` in core to find losses specific to two changes
+  applied together. These observations leave acceptance decisions unchanged.
 
 ### Changed
 
-- Captured reports reuse run identifiers checked against the evidence files.
-  Opening a captured report also skips loading the judge collection modules.
-  Pairing compares simple text metadata without encoding each field as JSON.
-
-- `evaluate --init` creates the same 80-pair review with or without `--json`.
-  Use `--example classification` for 40 matching pairs. Validators of setup
-  JSON must accept `review` in `details.example` for the default starter.
-
-- Hugging Face likelihood scoring builds the token history once for
-  multi-token targets. Each prediction still uses the same context window.
-
-- Strict Hugging Face loading rejects GPT-2 checkpoints with attention
-  masks that have no matching tensor in the loaded model. GGUF requests
-  require CPU thread count and both prompt batch sizes.
-
-- Large paired comparisons use NumPy for scalar resampling when available.
-  The default installation still computes the same intervals with Python.
-  Captured record validation checks keys and field values together.
-
+- Large comparisons, overlapping slices, judge replay and report generation
+  use less repeated work and memory. Verification still reconstructs each
+  comparison independently from the evidence.
 - Four public examples now use signed imports of recorded observations.
-  Each import has a new request, signature and receipt. The model outputs
-  and policy results are unchanged.
-
-- Speed up mixed-sign variance and rounding error summaries for large
-  arrays that support exact block sums.
-
-- Reduce the time to sum gate-weighted expert losses when individual
-  products underflow. Totals and averages still round independently.
-
-- Read small evidence files without reserving the entire size limit. If a
-  file grows, reads stay bounded and the original identity checks apply.
-  Extremely large limits can now work for small files without overflowing
-  the requested read size. Comparison records use the same buffer limits
-  with less repeated traversal.
-- Limit case selection memory to the requested IDs, even in large reports.
-  The report formats share publication checks and retain the requested case
-  order within each metric.
-- Compute judge intervals with a running exact sum and collapse complete
-  repetitions once per unit. The pilot example now checks each saved analysis
-  against the fresh signed replay before reporting it. It no longer repeats
-  the full replay to retrieve the same analysis.
-- Reuse the validated pairs and work limits within one captured evaluation.
-  Preflight and execution each load current inputs. Publication checks the
-  serialized evidence again and verification independently rebuilds the
-  comparison from those files.
-- Share native import and worker receipt checks while reading imported
-  evidence again after preflight. When wins and losses differ by at most one,
-  the exact two-sided test returns a probability of one without summing
-  the binomial tails.
-- Validate case-pinned runs once per comparison, evidence load or judge
-  replay. Each operation still checks both runs against the full planned
-  case set, including inputs, expected values and metadata.
-- Use each captured run's canonical bytes for size and digest checks when
-  loading evidence. Verification still checks schemas, record identities,
-  input projections and bindings, then independently replays the comparison.
-- Speed up canonical size checks for long lists of token IDs while preserving
-  the encoded bytes, digests and memory limit.
-- Reduce time and memory use for comparisons with overlapping slices.
-  Metrics in each slice share the paired records and compute the bootstrap
-  seed only when needed. The full policy still counts toward the work budget.
-- Align documentation titles with navigation and give each page type a
-  consistent opening. The assurance notes walk through a verified rejection
-  and explain how to check pairing, uncertainty and the limits of a decision.
-- Show the paired interval from a retained comparison and make the evidence
-  and trust diagrams readable on phones. Clarify which checks run during
-  evaluation, verification and reporting for each evidence type.
-
-### Removed
-
-- Native verification, reporting and acceptance no longer support
-  comparison reports v1 or v2. This ends the v0.13 compatibility commitment.
-  To generate report v3, import the original provider observations and
-  paired records or run a new evaluation.
-
-- `verify_signed_verification_receipt` no longer accepts `require_signed`.
-  Unsigned inputs always return an error explaining the missing signature.
-
-- The K2 frozen-answer and pilot examples now read only v2 bundles. Use
-  the supplied archives directly. The separate upgrade command was removed.
-
-- Client handoffs require `client-review-context-v2`. Use the single
-  `context.example.json` template to specify intended use, exclusions,
-  conditions and the owner’s decision state.
+  Each has a new request, signature and receipt. Model outputs and policy
+  outcomes are unchanged.
 
 ### Fixed
 
-- Captured evaluations clean up incomplete staging directories after setup
-  failures and preserve other writers’ files when publication fails.
-- Judge replay reports validation errors for malformed Inspect versions
-  and runtime provider receipts. Collection also checks that the Inspect
-  version is a string.
-- Vision-text scoring closes the image when the chat template fails or
-  returns no text.
-- Native reports now return a validation error before writing output when an
-  array or object replaces the comparison kind, verdict or reason for
-  unavailable perplexity.
-- Podman runtime builds read the Dockerfile from the authenticated archive
-  even when a different file exists in the working directory.
-- Live judge collection discards responses that arrive after the request
-  deadline, including when the provider suppresses cancellation.
-- The answer capture example stops scheduling work after a failed call,
-  rejects late answers and requires a complete pair before publishing runs.
-- The TensorRT-LLM runner rejects boolean rank counts in engine mappings,
-  matching the checks performed during inspection.
-- Maintained Inspect and Evidently qualification uses the same compatible
-  dependencies as the boundary checks. The Python evaluators run in isolated
-  environments so packages in the calling environment cannot mask missing
-  dependencies.
-- Judge collection rejects malformed runtime and OpenAI-compatible
-  checkpoints before making any further calls.
-- Retained Inspect requests with oversized integer sampling values now produce
-  a validation error for `temperature` or `top_p` instead of an overflow.
-- Subprocess output stops before a chunk would exceed the configured byte
-  limit, including when output is streamed to a file.
-- The evaluator qualification example requires positive integer record
-  counts. The ModelKit example rejects a recipient result when its JSON
-  status or acceptance flag disagrees with the process exit status.
-- OCI cleanup now checks the worker output directory's identity before
-  changing permissions. A replacement detected at that check keeps its
-  original permissions.
-- The vision-text example now finds its trust helpers when launched with
-  `PYTHONPATH=src`, including preparation with caller-owned signing keys.
-- The prepared TensorRT-LLM example finds its shared helpers through
-  `make example-tensorrt-llm-prepared` and when launched directly from
-  another working directory.
-- The SPDX example rejects arrays and objects in type fields with a clear
-  validation message.
-- Verification checks each local run record against the declared input
-  mapping. It rejects missing or extra content, mismatched roles and
-  reordered input parts.
-- Reports keep recurring answer changes and their case links visible
-  alongside judge findings and earlier comparisons.
-- Incomplete judge reports identify missing ratings and recommend more
-  units only for a shortfall. Zero change limits display as `0`.
-- Report checks convert rates such as `0.555` to `55.5%` without extra
-  digits from floating-point multiplication. Close limits remain distinct.
-  The HTML summary gives longer scores room to fit on one line.
-
-- CLI help keeps all three commands visible and lists positional arguments
-  under their own heading across supported Typer installations.
-
-- Native receipt creation, verification and acceptance reject malformed
-  verdict fields consistently. A successful receipt requires an explicit
-  policy pass.
-
-- When an acceptance envelope contradicts its authenticated receipt, the
-  decision reports the receipt’s technical verdict and rejects the envelope.
-
-- The Inspect AI, OpenAI Evals and LM Evaluation Harness launchers now
-  find their local helpers when run directly from another directory.
-
-- The policy engine example checks that the declared receipt format
-  matches the signed receipt and that the contract is supported.
-
-- Reject MLflow tables where a plural column name causes one column to
-  supply both the predicted answer and its reference.
-
-- Keep small residuals in mixed-sign variance means and in gate-weighted
-  expert output totals. Respect caller settings for NumPy arithmetic
-  when normalizing inputs with very different magnitudes.
-
-- Distinguish close baseline and candidate scores, interval endpoints
-  and limits in the summary. Keep near-perfect accuracy below 100%.
-
-- Keep units on exported 95th-percentile latency, distinguish nearby
-  percentiles and retain seconds when conversion would hide a change.
-  Group reference ranges include the observed rate even when every
-  case regressed.
-
-- Show captured likelihood scores, the ratio and any unmet upper limit
-  in GitHub Actions verification summaries.
-
-- Preserve correlations when column means round to an endpoint or tiny
-  squared deviations lose precision. Both covariance methods use the same
-  corrected standardization.
-
-- Preserve small residuals in the signed mean rounding error. Accept mixed
-  Python and NumPy integers for overflow terms and expert IDs without
-  rounding them through floating point.
-
-- Show distinct values when an interval barely exceeds its limit. Use the
-  comparison's scoring precision for recorded case outcomes throughout a
-  report. The terminal now reserves 0% and 100% group regression rates for
-  exact counts.
-
-- Captured preflight now checks the original inputs and projection settings
-  for each pair. It rejects mismatches before scoring, even when both
-  projections selected the same text.
-
-- Keep small changes in loss and perplexity visible when rounding a ratio
-  would suggest no change. Fix an HTML chart failure for very small limits.
-
-- Correct the mean in a scalar variance summary when rounding puts it
-  outside the range of nearly equal values.
-
-- Show extra decimal places when rounding would hide rare changes, show a
-  partial count as 100%, or make distinct regression rates look equal
-  in group and source comparisons.
-
-- Apply the exact integer range check to scalar tensors mixed with floats
-  in rounding, routing and capacity drop diagnostics. Previously, a change
-  of one could disappear during conversion.
-
-- Reject booleans mixed with numbers in diagnostic inputs. Previously,
-  a flag could count as a measurement, an expert ID or an increment.
-
-- Keep credit for matching JSON fields when another answer field contains
-  an unpaired Unicode surrogate. Previously this stopped the comparison.
-
-- Reject masked entries in diagnostic inputs. Previously, the values stored
-  under a NumPy mask could change an observation.
-
-- Preserve rank, stable rank and condition number for very small matrices
-  by computing them before rounding singular values back to the input units.
-
-- Keep metric and slice names distinct in captured comparison reports when
-  formatting would give different results the same label.
-
-- Keep distinct policy values visible when converting to percentages
-  would show a false tie. Accuracy checks and captured binary results
-  use the original scale in these cases.
-
-- Explain why a positive McNemar p-value can appear as zero in the
-  technical details of an exact-match report. The recorded value and
-  decision stay unchanged.
-
-- Point reviewers to a case with the highlighted repeated answer, even
-  when the most frequent transition ends with a different answer.
-
-- Flag repeated or missing source identifiers for each supplied field
-  in case reports. The warnings show counts without exposing ID values.
-
-- Preserve the local answer capture error when the pipeline process group
-  exits during cleanup. Report permission failures if the group still
-  exists or its exit cannot be confirmed.
-
-- Preserve small standard deviations even when the variance rounds to
-  zero. Scale tiny differences before squaring to avoid losing or
-  overstating small population and sample variances.
-
-- Report finite scalar variances even when squaring a deviation or adding
-  the squared deviations would overflow. Identify which variance is too
-  large if the final result cannot be represented.
-
-- Correct inflated population variance, sample variance and standard
-  deviation for closely spaced values in the scalar variance diagnostic.
-
-- Exclude constant columns from covariance diagnostics even when their mean
-  rounds or overflows. Reuse the input copy during normalization and report
-  an error if a varying column's deviation rounds to zero. Constant inputs
-  now have exactly zero population variance.
-
-- The Changed answers page now opens the largest group of lost matches
-  when exact matches decline or the exact-match metric reports a regression.
-  The headline follows the selected group.
-
-- Reject integers outside the exact float64 range in mixed numeric
-  sequences for rounding, expert routing and capacity drop diagnostics.
-  Previously, conversion could hide a difference of one.
-
-- Correct two documentation examples that showed a passing loss ratio
-  despite an interval wider than the policy allows. The decision rule
-  itself is unchanged.
+- Reject mismatched original inputs and projections before scoring, ambiguous
+  MLflow columns and local records that disagree with the input mapping.
+  Preserve credit for valid JSON fields when another field cannot be encoded.
+- Reject malformed verdicts and contradictory acceptance envelopes. Preserve
+  the authenticated receipt’s technical verdict when an envelope disagrees.
+- Stop scheduling answer captures after a failure, discard late responses
+  and reject malformed judge checkpoints before resuming collection.
+- Keep close scores, rare changes, interval bounds and policy limits distinct
+  in reports. Correct case links, missing-rating guidance and latency units.
+- Preserve small differences and avoid intermediate overflow in numerical
+  diagnostics. Reject masked values, booleans and lossy integer conversions.
+- Enforce streamed output limits, preserve other writers’ files on failed
+  publication and use the authenticated Dockerfile for Podman builds.
 
 ## [0.17.6] - 2026-12-13
 
