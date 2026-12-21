@@ -162,42 +162,45 @@ def test_spdx_subset_rejects_bounded_structural_mutations(
     creation = _graph_item(document, "CreationInfo")
     spdx_document = _graph_item(document, "SpdxDocument")
     package = _graph_item(document, "ai_AIPackage")
-    relationships = [
-        item
-        for item in graph
-        if isinstance(item, dict) and item.get("type") == "Relationship"
-    ]
+    relationship = _graph_item(document, "Relationship")
+    other_model = "https://example.invalid/spdx/model/other"
+    replacements: dict[str, tuple[dict[str, object], str, object]] = {
+        "extra_root_field": (document, "unexpected", True),
+        "wrong_context": (document, "@context", "https://example.invalid/context"),
+        "wrong_spec_version": (creation, "specVersion", "3.0.0"),
+        "invalid_created_by": (creation, "createdBy", "agent"),
+        "invalid_created": (creation, "created", 1),
+        "missing_profile": (spdx_document, "profileConformance", ["core"]),
+        "wrong_creation_binding": (package, "creationInfo", "_:other"),
+        "wrong_primary_purpose": (package, "software_primaryPurpose", "application"),
+        "invalid_model_types": (package, "ai_typeOfModel", []),
+        "invalid_supplier_type": (package, "suppliedBy", 1),
+        "missing_supplier": (
+            package,
+            "suppliedBy",
+            "https://example.invalid/spdx/agent/missing",
+        ),
+        "wrong_root": (spdx_document, "rootElement", [other_model]),
+        "wrong_relationship_source": (relationship, "from", other_model),
+        "irrelevant_relationship_type": (relationship, "relationshipType", "describes"),
+        "wrong_license_target": (
+            relationship,
+            "to",
+            ["https://example.invalid/license"],
+        ),
+    }
 
-    if case == "extra_root_field":
-        document["unexpected"] = True
-    elif case == "wrong_context":
-        document["@context"] = "https://example.invalid/context"
+    if case in replacements:
+        target, field, value = replacements[case]
+        target[field] = value
     elif case == "duplicate_id":
         package["spdxId"] = _graph_item(document, "SoftwareAgent")["spdxId"]
     elif case == "duplicate_creation":
         duplicate = copy.deepcopy(creation)
         duplicate["@id"] = "_:other-creation-info"
         graph.append(duplicate)
-    elif case == "wrong_spec_version":
-        creation["specVersion"] = "3.0.0"
-    elif case == "invalid_created_by":
-        creation["createdBy"] = "agent"
-    elif case == "invalid_created":
-        creation["created"] = 1
-    elif case == "missing_profile":
-        spdx_document["profileConformance"] = ["core"]
     elif case == "missing_package_field":
         package.pop("name")
-    elif case == "wrong_creation_binding":
-        package["creationInfo"] = "_:other"
-    elif case == "wrong_primary_purpose":
-        package["software_primaryPurpose"] = "application"
-    elif case == "invalid_model_types":
-        package["ai_typeOfModel"] = []
-    elif case == "invalid_supplier_type":
-        package["suppliedBy"] = 1
-    elif case == "missing_supplier":
-        package["suppliedBy"] = "https://example.invalid/spdx/agent/missing"
     elif case == "multiple_hashes":
         hashes = package["verifiedUsing"]
         assert isinstance(hashes, list)
@@ -210,18 +213,10 @@ def test_spdx_subset_rejects_bounded_structural_mutations(
         hashes = package["verifiedUsing"]
         assert isinstance(hashes, list) and isinstance(hashes[0], dict)
         hashes[0]["hashValue"] = "A" * 64
-    elif case == "wrong_root":
-        spdx_document["rootElement"] = ["https://example.invalid/spdx/model/other"]
-    elif case == "wrong_relationship_source":
-        relationships[0]["from"] = "https://example.invalid/spdx/model/other"
-    elif case == "irrelevant_relationship_type":
-        relationships[0]["relationshipType"] = "describes"
-    elif case == "wrong_license_target":
-        relationships[0]["to"] = ["https://example.invalid/license"]
     elif case == "unlisted_relationship":
         elements = spdx_document["element"]
         assert isinstance(elements, list)
-        elements.remove(relationships[0]["spdxId"])
+        elements.remove(relationship["spdxId"])
     else:  # pragma: no cover - the parameter list is closed above
         raise AssertionError(case)
 
