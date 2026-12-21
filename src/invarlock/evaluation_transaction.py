@@ -8,7 +8,7 @@ import os
 import re
 import stat
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, overload
@@ -394,7 +394,7 @@ def _read_request_file(
 
 
 def _prepare_output_parent(root: Path, destination: Path) -> _OutputParentAnchor:
-    """Create and retain an inode anchor for the no-follow output parent."""
+    """Return a checked parent anchor for a still-absent destination."""
 
     parts = _root_relative_parts(root, destination, label="output.evidence")
     root_fd = os.open(root, _DIRECTORY_FLAGS)
@@ -442,6 +442,7 @@ def _prepare_output_parent(root: Path, destination: Path) -> _OutputParentAnchor
                     os.close(current_fd)
             finally:
                 os.close(root_fd)
+        _revalidate_output_parent(anchor, destination, published=False)
     except BaseException:
         if anchor_fd is not None:
             os.close(anchor_fd)
@@ -507,13 +508,11 @@ def _revalidate_output_parent(
 @contextmanager
 def _publishing_output(request: EvaluationRequest) -> Iterator[None]:
     """Hold the output parent open and verify its identity around publication."""
-    anchor = _prepare_output_parent(request.root, request.output.evidence)
-    try:
-        _revalidate_output_parent(anchor, request.output.evidence, published=False)
+    with closing(
+        _prepare_output_parent(request.root, request.output.evidence)
+    ) as anchor:
         yield
         _revalidate_output_parent(anchor, request.output.evidence, published=True)
-    finally:
-        anchor.close()
 
 
 def _parse_object(payload: bytes, *, label: str) -> dict[str, Any]:
@@ -1726,15 +1725,8 @@ def evaluate_request_file(
             resource_resolver=preflight_resolver,
             registry=prepared.registry,
         )
-        output_probe = _prepare_output_parent(request.root, request.output.evidence)
-        try:
-            _revalidate_output_parent(
-                output_probe,
-                request.output.evidence,
-                published=False,
-            )
-        finally:
-            os.close(output_probe.descriptor)
+        # Probe before execution. Publication must acquire and check a fresh anchor.
+        _prepare_output_parent(request.root, request.output.evidence).close()
         normalized = _normalized_request(
             request, prepared.schedule, prepared.observations
         )
