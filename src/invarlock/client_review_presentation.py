@@ -346,23 +346,142 @@ def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -
     return "\n".join(lines)
 
 
-def _client_html(
-    view: ReportView, content: _ClientContent, *, digest: str, full: bool
-) -> str:
+def _entries(rows: _Rows) -> str:
+    return "".join(
+        f'<dl class="entry"><dt>{escape(k)}</dt><dd>{escape(v)}</dd></dl>'
+        for k, v in rows
+    )
+
+
+def _owner_html(view: ReportView, content: _ClientContent) -> tuple[str, str]:
+    """Keep long decisions and exceptions with their scope before the next action."""
     review = view.review
     assert review is not None
     conditions = content.conditions
     e = escape
     is_exception = is_owner_exception(review.decision_state, view.decision)
     use_headline = len(review.decision) <= 160 and not is_exception
-    title = review.decision if use_headline else view.title
-    subtitle = (
-        view.title
-        if use_headline
-        else "Owner exception"
-        if is_exception
-        else "Decision brief"
+    if use_headline:
+        title, subtitle = review.decision, view.title
+    else:
+        title = view.title
+        subtitle = "Owner exception" if is_exception else "Decision brief"
+        conditions = (("Owner decision", review.decision),) + conditions
+    if is_exception:
+        conditions = (
+            ("Decision status", content.facts["Owner decision state"]),
+        ) + conditions
+    else:
+        conditions = tuple(
+            ("Owner scope", f"{review.decision_state.capitalize()} · {v}")
+            if k == "Intended use"
+            else (k, v)
+            for k, v in conditions
+        )
+    action = (
+        f'<div class="action"><strong>Next action</strong>{e(review.next_action)}</div>'
     )
+    heading = (
+        f'<h1>{e(title)}</h1><div class="subhead"><span>{e(subtitle)}</span>'
+        f"<span>{e(review.byline)}</span></div>"
+    )
+    follow_up = _entries(conditions)
+    if use_headline:
+        return f'<div class="decision"><div>{heading}</div>{action}</div>', follow_up
+    return heading, follow_up + action
+
+
+def _recipient_html(view: ReportView, content: _ClientContent) -> str:
+    trust = (
+        content.recipient
+        if content.authenticated
+        else "Not performed for this recipient."
+    )
+    if view.unsigned:
+        trust += " Unsigned local evidence. A signed copy is required."
+    if content.authenticated:
+        trust += " Current authorization and freshness are unconfirmed."
+    guide = (
+        f'<a class="screen-only" href="verification.html">{"How to request signed evidence" if view.unsigned else "How to verify"}</a>'
+        if any(target == "verification.html" for _, target in view.handoff_links)
+        else ""
+    )
+    return f'<div class="recipient"><p><strong>Recipient verification</strong> {escape(trust)}</p>{guide}</div>'
+
+
+def _supporting_html(
+    view: ReportView,
+    content: _ClientContent,
+    *,
+    current: str,
+    identities: str,
+    full: bool,
+) -> str:
+    review = view.review
+    assert review is not None
+    e = escape
+    rationale = (
+        _entries(review.summary)
+        if review.summary
+        else f'<p class="scope">{e(_MISSING_INTERPRETATION)}</p>'
+    )
+    owner = rationale + _rows(content.owner_detail)
+    navigation = _handoff_links(view, omit=(current, "verification.receipt.json"))
+    attachments = _handoff_links(
+        view,
+        omit=(
+            "brief.html",
+            "review.html",
+            "technical-report.html",
+            "verification.html",
+            "changes.html",
+            "policy.html",
+        ),
+    )
+    facts = tuple((k, v) for k, v in content.essentials if k.startswith("Result "))
+    tools = (
+        '<details><summary>Generated facts</summary><div class="detail">'
+        f"{attachments}<p>{e(content.receipt_note)}</p>"
+        f"{_rows(facts + content.deferred)}{identities}</div></details>"
+        f'<nav aria-label="Review package">{navigation}</nav>'
+    )
+    limits = "<ul>" + "".join(f"<li>{e(v)}</li>" for v in content.limits) + "</ul>"
+    if full:
+        basis = (
+            '<details class="support print-open"><summary>Review basis</summary>'
+            '<div><section class="basis"><h2>Review basis</h2>'
+            f"{_rows(review.basis)}</section></div></details>"
+            if review.basis
+            else ""
+        )
+        return (
+            f"<h2>Decision rationale</h2>{owner}{basis}"
+            f"{_supporting_record(view, content.metrics)}"
+            f'<h2>Scope and limitations</h2>{limits}<div class="tools">{tools}</div>'
+        )
+
+    details = "".join(
+        _metric_detail(m)
+        + f'<a href="technical-report.html#metric-result-{i}">See result {i}: evidence and checks</a>'
+        for i, m in content.metrics
+    )
+    return (
+        '<div class="tools"><details><summary>Results at a glance</summary><div class="detail">'
+        f"<p>{e(view.summary)}</p>{_rows(view.subjects)}{details}{limits}</div></details>"
+        '<details><summary>Decision rationale</summary><div class="detail">'
+        f"{owner}</div></details>{tools}</div>"
+        f'<section class="paper"><h2>Decision rationale</h2>{rationale}</section>'
+    )
+
+
+def _client_html(
+    view: ReportView, content: _ClientContent, *, digest: str, full: bool
+) -> str:
+    review = view.review
+    assert review is not None
+    e = escape
+    current = "review.html" if full else "brief.html"
+    heading, follow_up = _owner_html(view, content)
     single = len(view.metrics) == 1
     policy = ""
     if (
@@ -380,138 +499,13 @@ def _client_html(
         for _, m in content.metrics
     )
 
-    def entries(rows: tuple[tuple[str, str], ...]) -> str:
-        return "".join(
-            f'<dl class="entry"><dt>{e(k)}</dt><dd>{e(v)}</dd></dl>' for k, v in rows
-        )
-
-    if not use_headline:
-        conditions = (("Owner decision", review.decision),) + conditions
-    if is_exception:
-        conditions = (
-            ("Decision status", content.facts["Owner decision state"]),
-        ) + conditions
-    else:
-        conditions = tuple(
-            ("Owner scope", f"{review.decision_state.capitalize()} · {v}")
-            if k == "Intended use"
-            else (k, v)
-            for k, v in conditions
-        )
-    trust = (
-        content.recipient
-        if content.authenticated
-        else "Not performed for this recipient."
-    )
-    if view.unsigned:
-        trust += " Unsigned local evidence. A signed copy is required."
-    if content.authenticated:
-        trust += " Current authorization and freshness are unconfirmed."
-    guide = (
-        f'<a class="screen-only" href="verification.html">{"How to request signed evidence" if view.unsigned else "How to verify"}</a>'
-        if any(target == "verification.html" for _, target in view.handoff_links)
-        else ""
-    )
-    verification = f'<div class="recipient"><p><strong>Recipient verification</strong> {e(trust)}</p>{guide}</div>'
-    snapshot = content.facts.get("Report snapshot identity")
     identities = (
         f'<strong>Evidence statement</strong><div class="identity">{e(digest)}</div>'
-        + (
+    )
+    if snapshot := content.facts.get("Report snapshot identity"):
+        identities += (
             f'<strong>Report snapshot</strong><div class="identity">{e(snapshot)}</div>'
-            if snapshot
-            else ""
         )
-    )
-    rationale = (
-        entries(review.summary)
-        if review.summary
-        else f'<p class="scope">{e(_MISSING_INTERPRETATION)}</p>'
-    )
-    navigation = _handoff_links(
-        view,
-        omit=("review.html" if full else "brief.html", "verification.receipt.json"),
-    )
-    attachments = _handoff_links(
-        view,
-        omit=(
-            "brief.html",
-            "review.html",
-            "technical-report.html",
-            "verification.html",
-            "changes.html",
-            "policy.html",
-        ),
-    )
-    fact_details = (
-        '<details><summary>Generated facts</summary><div class="detail">'
-        + attachments
-        + f"<p>{e(content.receipt_note)}</p>"
-        + _rows(
-            tuple((k, v) for k, v in content.essentials if k.startswith("Result "))
-            + content.deferred
-        )
-        + identities
-        + "</div></details>"
-    )
-    nav = f'<nav aria-label="Review package">{navigation}</nav>'
-    limit_list = "<ul>" + "".join(f"<li>{e(v)}</li>" for v in content.limits) + "</ul>"
-    if full:
-        supporting = (
-            "<h2>Decision rationale</h2>"
-            + rationale
-            + _rows(content.owner_detail)
-            + (
-                '<details class="support print-open"><summary>Review basis</summary>'
-                '<div><section class="basis"><h2>Review basis</h2>'
-                + _rows(review.basis)
-                + "</section></div></details>"
-                if review.basis
-                else ""
-            )
-            + _supporting_record(view, content.metrics)
-            + "<h2>Scope and limitations</h2>"
-            + limit_list
-            + '<div class="tools">'
-            + fact_details
-            + nav
-            + "</div>"
-        )
-    else:
-        supporting = (
-            '<div class="tools"><details><summary>Results at a glance</summary><div class="detail">'
-            + f"<p>{e(view.summary)}</p>"
-            + _rows(view.subjects)
-            + "".join(
-                _metric_detail(m)
-                + f'<a href="technical-report.html#metric-result-{i}">See result {i}: evidence and checks</a>'
-                for i, m in content.metrics
-            )
-            + limit_list
-            + "</div></details>"
-            + '<details><summary>Decision rationale</summary><div class="detail">'
-            + rationale
-            + _rows(content.owner_detail)
-            + "</div></details>"
-            + fact_details
-            + nav
-            + "</div>"
-            + '<section class="paper"><h2>Decision rationale</h2>'
-            + rationale
-            + "</section>"
-        )
-    action = (
-        f'<div class="action"><strong>Next action</strong>{e(review.next_action)}</div>'
-    )
-    # Keep long decisions and exceptions ahead of the next action.
-    heading = (
-        f'<h1>{e(title)}</h1><div class="subhead"><span>{e(subtitle)}</span>'
-        f"<span>{e(review.byline)}</span></div>"
-    )
-    follow_up = entries(conditions)
-    if use_headline:
-        heading = f'<div class="decision"><div>{heading}</div>{action}</div>'
-    else:
-        follow_up += action
     insights = ""
     leads = opening_findings(view)
     finding = _opening_findings_html(view, leads, companion=True)
@@ -524,9 +518,9 @@ def _client_html(
         )
     body = (
         f'<header class="masthead">{_BRAND_MARK}InvarLock<span class="family">{e(review.label)}</span></header>'
-        + _review_navigation(view, "review.html" if full else "brief.html")
+        + _review_navigation(view, current)
         + heading
-        + verification
+        + _recipient_html(view, content)
         + f'<section aria-label="Recorded policy result" class="{"single" if single else "multi"}">'
         + policy
         + finding
@@ -535,7 +529,9 @@ def _client_html(
         + "</section>"
         + follow_up
         + insights
-        + supporting
+        + _supporting_html(
+            view, content, current=current, identities=identities, full=full
+        )
         + '<footer class="identity-block paper">Use the companion package for the original evidence and verification instructions.'
         + identities
         + "</footer>"
