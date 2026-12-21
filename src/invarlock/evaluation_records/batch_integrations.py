@@ -483,6 +483,52 @@ def _garak_text(value: Any, *, prompt: bool = False) -> Any:
     return value
 
 
+def _bind_garak_sources(records: list[dict[str, Any]], sources: Any) -> None:
+    """Check complete generation membership before binding independent case IDs."""
+    by_native: dict[str, dict[str, Any]] = {}
+    for raw in _array(sources, "Garak source_cases"):
+        case = _obj(raw, "Garak source case")
+        native_id = _id(case.get("native_id"))
+        _id(case.get("id"))
+        if "input" not in case or "expected" not in case or native_id in by_native:
+            raise EvaluationRecordsError(
+                "Garak source cases require unique native_id, input and expected"
+            )
+        by_native[native_id] = case
+    if by_native.keys() != {row["id"] for row in records}:
+        raise EvaluationRecordsError(
+            "Garak source case membership differs from attempt generations"
+        )
+    for record in records:
+        case = by_native[record["id"]]
+        if not _same_json(case["input"], record["input"]) or (
+            "output" in case and not _same_json(case["output"], record["output"])
+        ):
+            raise EvaluationRecordsError(
+                "Garak source case conflicts with actual attempt input/output"
+            )
+        captured = _record(
+            case,
+            ident=case["id"],
+            input_value=record["input"],
+            output=record["output"],
+            expected=case["expected"],
+            scores=record["scores"],
+            error=record["error"],
+        )
+        if (
+            "likelihood" in captured
+            and "likelihood" in record
+            and not _same_json(captured["likelihood"], record["likelihood"])
+        ):
+            raise EvaluationRecordsError(
+                "Garak source likelihood conflicts with attempt"
+            )
+        del captured["context"]
+        record.update(captured)
+        record["context"]["source_case"] = case
+
+
 def _garak(value: Any) -> list[dict[str, Any]]:
     value = _obj(value, "Garak export")
     entries = _alias(value, ("attempts", "entries"), "Garak attempt collection")
@@ -558,49 +604,7 @@ def _garak(value: Any) -> list[dict[str, Any]]:
                 )
             )
     if "source_cases" in value:
-        sources = _array(value["source_cases"], "Garak source_cases")
-        by_native = {}
-        for raw in sources:
-            case = _obj(raw, "Garak source case")
-            native_id = _id(case.get("native_id"))
-            _id(case.get("id"))
-            if "input" not in case or "expected" not in case or native_id in by_native:
-                raise EvaluationRecordsError(
-                    "Garak source cases require unique native_id, input and expected"
-                )
-            by_native[native_id] = case
-        if by_native.keys() != {row["id"] for row in records}:
-            raise EvaluationRecordsError(
-                "Garak source case membership differs from attempt generations"
-            )
-        for record in records:
-            case = by_native[record["id"]]
-            if not _same_json(case["input"], record["input"]) or (
-                "output" in case and not _same_json(case["output"], record["output"])
-            ):
-                raise EvaluationRecordsError(
-                    "Garak source case conflicts with actual attempt input/output"
-                )
-            captured = _record(
-                case,
-                ident=case["id"],
-                input_value=record["input"],
-                output=record["output"],
-                expected=case["expected"],
-                scores=record["scores"],
-                error=record["error"],
-            )
-            if (
-                "likelihood" in captured
-                and "likelihood" in record
-                and not _same_json(captured["likelihood"], record["likelihood"])
-            ):
-                raise EvaluationRecordsError(
-                    "Garak source likelihood conflicts with attempt"
-                )
-            del captured["context"]
-            record.update(captured)
-            record["context"]["source_case"] = case
+        _bind_garak_sources(records, value["source_cases"])
     # A completed attempt can carry likelihood alone in either the attempt
     # or its matched source case. Keep native errors and incomplete attempts.
     for record in records:
