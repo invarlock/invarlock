@@ -281,6 +281,32 @@ def test_render_rejects_authenticated_nonclosed_report(tmp_path: Path) -> None:
         render_evidence(evidence)
 
 
+@pytest.mark.parametrize("field", ["comparison", "verdict"])
+@pytest.mark.parametrize("invalid", [[], {}], ids=["array", "object"])
+def test_render_rejects_structured_comparison_kind_and_verdict(
+    tmp_path: Path, field: str, invalid: object
+) -> None:
+    report = _report()
+    if field == "comparison":
+        comparison = report["comparison"]
+        assert isinstance(comparison, dict)
+        comparison["kind"] = invalid
+    else:
+        report["verdict"] = invalid
+    evidence, _ = _evidence(tmp_path, report_payload=report)
+    output = tmp_path / "report.html"
+    message = f"canonical report {field} is invalid"
+
+    with pytest.raises(EvidenceReportError, match=message) as caught:
+        render_evidence(evidence, html_path=output)
+
+    assert caught.value.exit_code == 2
+    assert caught.value.payload is not None
+    assert caught.value.payload["errors"] == [message]
+    assert caught.value.written_outputs == {}
+    assert not output.exists()
+
+
 def test_render_rejects_authenticated_semantically_false_verdict(
     tmp_path: Path,
 ) -> None:

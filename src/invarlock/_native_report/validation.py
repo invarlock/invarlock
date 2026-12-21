@@ -78,27 +78,19 @@ def _comparison_report_shape(
     if not isinstance(comparison, dict):
         raise EvidenceReportError("canonical report comparison is invalid")
     kind = comparison.get("kind")
-    expected_comparison_fields = (
-        {"kind", "value", "minimum"}
-        if kind in {"exact_match_delta_pp", "scorer_extension_delta_pp"}
-        else {"kind", "value", "maximum"}
-    )
+    limit_field = "maximum" if kind == "normalized_nll_ratio" else "minimum"
     if (
-        kind
+        not isinstance(kind, str)
+        or kind
         not in {
             "exact_match_delta_pp",
             "normalized_nll_ratio",
             "scorer_extension_delta_pp",
         }
-        or set(comparison) != expected_comparison_fields
+        or set(comparison) != {"kind", "value", limit_field}
     ):
         raise EvidenceReportError("canonical report comparison is invalid")
     comparison_value = checks.number(comparison["value"], field="comparison.value")
-    limit_field = (
-        "minimum"
-        if kind in {"exact_match_delta_pp", "scorer_extension_delta_pp"}
-        else "maximum"
-    )
     limit = checks.number(comparison[limit_field], field=f"comparison.{limit_field}")
     expected_kind = {
         "exact_match": "exact_match_delta_pp",
@@ -121,7 +113,8 @@ def _comparison_report_shape(
         raise EvidenceReportError(
             "canonical report metric and comparison kind do not agree"
         )
-    if report.get("verdict") not in {"pass", "fail"}:
+    verdict = report.get("verdict")
+    if not isinstance(verdict, str) or verdict not in {"pass", "fail"}:
         raise EvidenceReportError("canonical report verdict is invalid")
     return _Comparison(
         metric=metric,

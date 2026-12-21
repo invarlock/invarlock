@@ -60,6 +60,25 @@ def _nll_report(*, subject: float = 1.05, maximum: float = 1.1) -> dict[str, obj
     )
 
 
+@pytest.mark.parametrize("reason", [[], {}], ids=["array", "object"])
+def test_render_rejects_structured_perplexity_unavailability_reason(
+    tmp_path: Path, reason: object
+) -> None:
+    report = _nll_report()
+    report["derived_measurements"]["perplexity_ratio"]["reason"] = reason
+    evidence, _ = _evidence(tmp_path, report_payload=report)
+    output = tmp_path / "report.md"
+
+    with pytest.raises(
+        EvidenceReportError, match="derived perplexity_ratio unavailability is invalid"
+    ) as caught:
+        render_evidence(evidence, markdown_path=output)
+
+    assert caught.value.exit_code == 2
+    assert caught.value.written_outputs == {}
+    assert not output.exists()
+
+
 def test_closed_report_renderer_covers_normalized_nll_and_html_escaping() -> None:
     report = _nll_report()
     report["comparison_id"] = "<comparison>"

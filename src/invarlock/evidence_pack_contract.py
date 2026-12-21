@@ -1154,12 +1154,16 @@ def validated_derived_measurements(value: object) -> dict[str, object]:
     if measurement.get("method") != DERIVED_PERPLEXITY_METHOD:
         raise EvidencePackError("derived perplexity_ratio method is invalid")
     if measurement.get("status") == "unavailable":
-        if set(measurement) != common | {"reason"} or measurement.get("reason") not in {
+        reasons = (
             "tokenizer_contracts_differ",
             "target_token_counts_unavailable",
             "target_token_counts_differ",
             "derived_value_non_finite",
-        }:
+        )
+        if (
+            set(measurement) != common | {"reason"}
+            or measurement.get("reason") not in reasons
+        ):
             raise EvidencePackError(
                 "derived perplexity_ratio unavailability is invalid"
             )
