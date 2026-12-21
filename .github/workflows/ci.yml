@@ -45,7 +45,7 @@ jobs:
           enable-cache: false
       - name: Install dependencies
         run: |
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/coverage-report-py313.txt
+          bash scripts/ci/install_dependencies.sh report py313
           python -m build --wheel --no-isolation
           python -m pip install --no-deps --force-reinstall dist/*.whl
           python -m pip check
@@ -124,8 +124,7 @@ jobs:
           enable-cache: false
       - name: Install dependencies
         run: |
-          python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
+          bash scripts/ci/install_dependencies.sh full py313
           python -m build --wheel --no-isolation
           python -m pip install --no-deps --force-reinstall dist/*.whl
       - name: Install actionlint
@@ -178,8 +177,7 @@ jobs:
           enable-cache: false
       - name: Install dependencies
         run: |
-          python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
+          bash scripts/ci/install_dependencies.sh full py313
           python -m build --wheel --no-isolation
           python -m pip install --no-deps --force-reinstall dist/*.whl
       - name: Build, install, and validate distributions
@@ -218,8 +216,7 @@ jobs:
           enable-cache: false
       - name: Install dependencies
         run: |
-          python scripts/ci/parity.py --tools requirements/workflows/ci-hf-py313.txt > "$RUNNER_TEMP/parity-tools.txt"
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/release-install-py313.txt -r "$RUNNER_TEMP/parity-tools.txt"
+          bash scripts/ci/install_dependencies.sh parity py313
           python -m build --wheel --no-isolation
           python -m pip install --no-deps --force-reinstall dist/*.whl
           python -m pip check
@@ -272,8 +269,7 @@ jobs:
           enable-cache: false
       - name: Install dependencies
         run: |
-          python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py312.txt
+          bash scripts/ci/install_dependencies.sh full py312
           python -m build --wheel --no-isolation
           python -m pip install --no-deps --force-reinstall dist/*.whl
       - name: Check command surface
@@ -312,8 +308,7 @@ jobs:
           enable-cache: false
       - name: Install dependencies
         run: |
-          python scripts/ci/parity.py --tools requirements/workflows/ci-hf-py312.txt > "$RUNNER_TEMP/parity-tools.txt"
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/release-install-py312.txt -r "$RUNNER_TEMP/parity-tools.txt"
+          bash scripts/ci/install_dependencies.sh parity py312
           python -m build --wheel --no-isolation
           python -m pip install --no-deps --force-reinstall dist/*.whl
           python -m pip check
@@ -356,16 +351,7 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          case "$SHARD" in
-            core|core-capacity|core-reporting|core-evidence|judge-offline|examples-comparisons|examples-parity|examples-journeys|examples-judge|examples-judge-review|examples-judge-priority|support)
-              python scripts/ci/parity.py --suite-tools requirements/workflows/ci-hf-py312.txt > "$RUNNER_TEMP/suite-tools.txt"
-              uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/release-install-py312.txt -r "$RUNNER_TEMP/suite-tools.txt"
-              ;;
-            *)
-              python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-              uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py312.txt
-              ;;
-          esac
+          bash scripts/ci/install_dependencies.sh shard py312
           python -m build --wheel --no-isolation
           python -m pip install --no-deps --force-reinstall dist/*.whl
           python -m pip check
@@ -422,16 +408,7 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          case "$SHARD" in
-            core|core-capacity|core-reporting|core-evidence|judge-offline|examples-comparisons|examples-parity|examples-journeys|examples-judge|examples-judge-review|examples-judge-priority|support|evidence-replay)
-              python scripts/ci/parity.py --suite-tools requirements/workflows/ci-hf-py313.txt > "$RUNNER_TEMP/suite-tools.txt"
-              uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/release-install-py313.txt -r "$RUNNER_TEMP/suite-tools.txt"
-              ;;
-            *)
-              python scripts/security/build_hardened_accelerate_wheel.py bootstrap
-              uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
-              ;;
-          esac
+          bash scripts/ci/install_dependencies.sh shard py313
           python -m build --wheel --no-isolation
           python -m pip install --no-deps --force-reinstall dist/*.whl
           python -m pip check
@@ -492,7 +469,7 @@ jobs:
           enable-cache: false
       - name: Install dependencies
         run: |
-          uv pip install --python "$(command -v python)" --compile-bytecode --require-hashes --no-config -r requirements/workflows/coverage-report-py313.txt
+          bash scripts/ci/install_dependencies.sh report py313
           python -m build --wheel --no-isolation
           python -m pip install --no-deps --force-reinstall dist/*.whl
           python -m pip check

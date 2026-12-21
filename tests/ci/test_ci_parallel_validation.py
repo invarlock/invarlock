@@ -224,10 +224,10 @@ def test_reporting_lock_preserves_versions_without_restoring_the_runtime_cache()
     setup = next(step for step in report["steps"] if step["name"] == "Set up Python")
     assert "cache" not in setup["with"]
     commands = "\n".join(step.get("run", "") for step in report["steps"])
-    assert (
-        "--require-hashes --no-config -r requirements/workflows/coverage-report-py313.txt"
-        in commands
-    )
+    assert "bash scripts/ci/install_dependencies.sh report py313" in commands
+    installer = Path("scripts/ci/install_dependencies.sh").read_text()
+    assert "--require-hashes --no-config" in installer
+    assert '"$locks/coverage-report-$tag.txt"' in installer
     assert "make coverage-report" in commands
     locks = Path("requirements/workflows")
 

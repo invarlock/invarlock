@@ -39,6 +39,9 @@ Workflow YAML is linted with `make workflow-lint`.
   replays. Python 3.12 keeps them in `judge-offline` and `support`.
 - Standard CI installs the locked wheel dependencies, test tools, Pillow and
   AnyIO for core, offline comparison, reporting, reference and support tests.
+  `scripts/ci/install_dependencies.sh` selects the lock files for each job
+  from its Python version and shard. The full environment builds the hardened
+  Accelerate wheel before resolving the locked dependencies.
   The offline judge exercises real deadlines with simulated providers.
   The installed parity checks use only the wheel dependencies and test tools.
   The runtime group runs link, wheel and rendering checks and the offline
