@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol, TypedDict
 
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from invarlock.core.runtime_provider import (
+    RuntimeBackendIdentity,
     RuntimeBehavioralSchedule,
+    RuntimeDeviceFacts,
+    RuntimeExecutionSettings,
+    RuntimeProviderCapabilities,
+    RuntimeProviderPluginIdentity,
     canonical_runtime_behavioral_schedule_json,
     load_runtime_behavioral_schedule,
 )
@@ -17,6 +23,7 @@ from invarlock.core.schedule_preparation import (
     LocalDatasetRequest,
     prepare_local_evaluation_schedule_bytes,
 )
+from invarlock.runtime_providers.hf_transformers import HFTransformersProvider
 
 
 class BoundRun(TypedDict):
@@ -113,3 +120,60 @@ def initialize_workspace(
     schedule_path = root / "inputs/schedule.json"
     schedule_path.write_bytes(canonical_runtime_behavioral_schedule_json(schedule))
     return load_runtime_behavioral_schedule(schedule_path)
+
+
+def execution_matches(settings: dict[str, Any], execution: dict[str, Any]) -> bool:
+    return (
+        settings.get("seed") == execution["seed"]
+        and settings.get("batch_size") == execution["batch_size"]
+        and settings.get("max_output_tokens") == execution["max_generation_tokens"]
+    )
+
+
+class _RuntimeFacts(TypedDict):
+    plugin: RuntimeProviderPluginIdentity
+    backend: RuntimeBackendIdentity
+    capabilities: RuntimeProviderCapabilities
+    execution_settings: RuntimeExecutionSettings
+    device: RuntimeDeviceFacts
+    runtime_image_ref: str
+    runtime_image_digest: str
+    generated_at_utc: str
+
+
+def runtime_facts(
+    *,
+    provider: HFTransformersProvider,
+    invarlock_version: str,
+    backend: str,
+    version: str,
+    provenance_digest: str,
+    manifest: dict[str, Any],
+    settings: dict[str, Any],
+    image: str,
+) -> _RuntimeFacts:
+    """Describe the authenticated worker execution for one runtime import side."""
+    execution = manifest["execution_config"]
+    return _RuntimeFacts(
+        plugin=RuntimeProviderPluginIdentity(
+            "hf_transformers", "invarlock", invarlock_version
+        ),
+        backend=RuntimeBackendIdentity(
+            backend, version, provenance_digest, None, manifest["task_config_sha256"]
+        ),
+        capabilities=provider.capabilities(),
+        execution_settings=RuntimeExecutionSettings(
+            settings["seed"],
+            settings["context_length"],
+            settings["batch_size"],
+            settings["max_output_tokens"],
+            settings["timeout_seconds"],
+            False,
+        ),
+        device=RuntimeDeviceFacts(
+            str(execution["device"]), f"container-{execution['device']}"
+        ),
+        runtime_image_ref=image,
+        runtime_image_digest=image,
+        generated_at_utc=datetime.now(tz=UTC).isoformat(),
+    )

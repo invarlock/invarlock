@@ -11,7 +11,6 @@ import re
 import stat
 import sys
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -42,7 +41,6 @@ except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibili
     if not exc.name or not exc.name.startswith("examples"):
         raise
     from launch import inspect_evaluator_image  # type: ignore[no-redef]
-from invarlock import __version__ as INVARLOCK_VERSION
 
 try:
     from examples.integrations.bounded_command import run_bounded_command
@@ -50,14 +48,11 @@ except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibili
     if not exc.name or not exc.name.startswith("examples"):
         raise
     from bounded_command import run_bounded_command  # type: ignore[no-redef]
+from invarlock import __version__ as INVARLOCK_VERSION
 from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
 from invarlock.core.runtime_provider import (
     ModelRuntimeSpec,
-    RuntimeBackendIdentity,
     RuntimeBehavioralSchedule,
-    RuntimeDeviceFacts,
-    RuntimeExecutionSettings,
-    RuntimeProviderPluginIdentity,
 )
 from invarlock.evaluation_oci import OciEvaluationError
 from invarlock.evidence_pack_contract import canonical_json_bytes, sha256_digest
@@ -994,12 +989,7 @@ def complete(
         manifest = runs[role]["manifest"]
         if manifest["model_tree_sha256"] != settings.get("checkpoint_tree_sha256"):
             raise BridgeError(f"{role} run used a different authenticated checkpoint")
-        execution = manifest["execution_config"]
-        if (
-            settings.get("seed") != execution["seed"]
-            or settings.get("batch_size") != execution["batch_size"]
-            or settings.get("max_output_tokens") != execution["max_generation_tokens"]
-        ):
+        if not completion.execution_matches(settings, manifest["execution_config"]):
             raise BridgeError(
                 f"{role} runtime settings do not match evaluator execution"
             )
@@ -1012,31 +1002,16 @@ def complete(
             records=load_external_scoring_records_jsonl(
                 records_path, schedule=schedule
             ),
-            plugin=RuntimeProviderPluginIdentity(
-                "hf_transformers", "invarlock", INVARLOCK_VERSION
+            **completion.runtime_facts(
+                provider=provider,
+                invarlock_version=INVARLOCK_VERSION,
+                backend=f"{selected}-hf",
+                version=EVALUATORS[selected]["version"],
+                provenance_digest=provenance_digest,
+                manifest=manifest,
+                settings=settings,
+                image=image,
             ),
-            backend=RuntimeBackendIdentity(
-                f"{selected}-hf",
-                EVALUATORS[selected]["version"],
-                provenance_digest,
-                None,
-                manifest["task_config_sha256"],
-            ),
-            capabilities=provider.capabilities(),
-            execution_settings=RuntimeExecutionSettings(
-                settings["seed"],
-                settings["context_length"],
-                settings["batch_size"],
-                settings["max_output_tokens"],
-                settings["timeout_seconds"],
-                False,
-            ),
-            device=RuntimeDeviceFacts(
-                str(execution["device"]), f"container-{execution['device']}"
-            ),
-            runtime_image_ref=image,
-            runtime_image_digest=image,
-            generated_at_utc=datetime.now(tz=UTC).isoformat(),
         )
         sides[role] = side
         anchors[role] = sha256_digest(side.provider_evidence.artifact_identity_bytes)

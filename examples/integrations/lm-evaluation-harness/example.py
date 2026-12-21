@@ -11,7 +11,6 @@ import re
 import shutil
 import subprocess
 import sys
-from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -25,11 +24,7 @@ from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
 from invarlock.core.runtime_provider import (
     HFSnapshotArtifactIdentity,
     ModelRuntimeSpec,
-    RuntimeBackendIdentity,
     RuntimeBehavioralSchedule,
-    RuntimeDeviceFacts,
-    RuntimeExecutionSettings,
-    RuntimeProviderPluginIdentity,
 )
 from invarlock.evaluation_oci import OciEvaluationError
 from invarlock.evidence_pack_contract import canonical_json_bytes, sha256_digest
@@ -1042,12 +1037,7 @@ def complete(
             selected_models,
             provider,
         )
-        execution = manifest["execution_config"]
-        if (
-            settings.get("seed") != execution["seed"]
-            or settings.get("batch_size") != execution["batch_size"]
-            or settings.get("max_output_tokens") != execution["max_generation_tokens"]
-        ):
+        if not completion.execution_matches(settings, manifest["execution_config"]):
             raise BridgeError(f"{role} runtime settings do not match Harness execution")
         side = write_runtime_import_side(
             root / f"imports/{role}",
@@ -1058,31 +1048,16 @@ def complete(
             records=load_external_scoring_records_jsonl(
                 records_path, schedule=schedule
             ),
-            plugin=RuntimeProviderPluginIdentity(
-                "hf_transformers", "invarlock", INVARLOCK_VERSION
+            **completion.runtime_facts(
+                provider=provider,
+                invarlock_version=INVARLOCK_VERSION,
+                backend="lm-evaluation-harness-hf",
+                version=VERSION,
+                provenance_digest=provenance_digest,
+                manifest=manifest,
+                settings=settings,
+                image=image,
             ),
-            backend=RuntimeBackendIdentity(
-                "lm-evaluation-harness-hf",
-                VERSION,
-                provenance_digest,
-                None,
-                manifest["task_config_sha256"],
-            ),
-            capabilities=provider.capabilities(),
-            execution_settings=RuntimeExecutionSettings(
-                settings["seed"],
-                settings["context_length"],
-                settings["batch_size"],
-                settings["max_output_tokens"],
-                settings["timeout_seconds"],
-                False,
-            ),
-            device=RuntimeDeviceFacts(
-                str(execution["device"]), f"container-{execution['device']}"
-            ),
-            runtime_image_ref=image,
-            runtime_image_digest=image,
-            generated_at_utc=datetime.now(tz=UTC).isoformat(),
         )
         sides[role] = side
         anchors[role] = sha256_digest(side.provider_evidence.artifact_identity_bytes)
