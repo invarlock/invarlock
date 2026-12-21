@@ -147,14 +147,21 @@ reject substituted trust pins and confirm the pack remains unchanged.
 
 ## Reproduce model capture
 
-Use a separate evaluator environment and the capture script from this source
-revision. The exact package versions and implementation hashes are retained in
-each capture manifest. Stage only the model files enumerated in the protocol;
-symlinks to complete local snapshot files are accepted and their target bytes
-are hashed. The script downloads nothing and refuses remote model code.
+Both retained protocols pin the [original Python capture script](../../../hosted-service/references/mistral-7b-http/capture/checkpoint-loader-source.txt).
+The HTTP reference reused its checkpoint loader and archives the full script
+with a `.txt` extension. Python can run it directly. Before running it, check
+that its SHA-256 matches `capture_script_sha256` in the independently pinned
+[protocol](capture/baseline/protocol.json). A different script requires a new
+protocol digest.
+
+Use a separate evaluator environment with the versions and implementation
+hashes recorded in the [baseline](capture/baseline/manifest.json) and
+[subject](capture/subject/manifest.json) manifests. Stage only the model files
+listed in the protocol. The script accepts symlinks to complete local snapshot
+files, hashes their target bytes, downloads nothing and refuses remote model code.
 
 ```bash
-python examples/captured-results/harness_model_comparison.py \
+python -I examples/hosted-service/references/mistral-7b-http/capture/checkpoint-loader-source.txt \
   --protocol examples/captured-results/references/mistral-7b-likelihood/capture/baseline/protocol.json \
   --protocol-sha256 sha256:245ac509709ed5741c97078a7e6a660cf3dcb7d429de0501a2082202f332d324 \
   --baseline-model /absolute/path/to/staged-baseline \
@@ -163,14 +170,17 @@ python examples/captured-results/harness_model_comparison.py \
 ```
 
 Preflight validates all text/token boundaries without loading model weights or
-making inference calls. Use a different output directory for actual capture and
-run each `--role baseline` and `--role subject` in a separate process, omitting
-`--preflight`. The profile fixes Apple MPS, float16 weights, float32 log probability
-calculations,
-batch size one, seed zero, deterministic algorithms and four CPU threads. It
-disables caches and asynchronous weight loading. Each role has a one-hour cap
-and an MPS memory fraction of 0.42, or 20.16 GiB on the measured host. These are
-this rehearsal's resource settings, not InvarLock-wide evaluation limits.
+making inference calls. To collect new measurements, choose a fresh output
+directory and replace `--preflight` with `--role baseline`, then run a separate
+process with `--role subject` under the same new directory. Keep these results
+separate from the retained capture. To verify the original 400 pairs, use
+[offline replay](#replay-with-the-core-package).
+
+The profile fixes Apple MPS, float16 weights, float32 log probability
+calculations, batch size one, seed zero, deterministic algorithms and four CPU
+threads. It disables caches and asynchronous weight loading. Each role has a
+one-hour cap and an MPS memory fraction of 0.42, or 20.16 GiB on the measured
+host. These limits apply only to this rehearsal.
 
 The completed baseline and subject captures took about 171 and 163 seconds,
 including inventory checks and loading. These local observations are not a

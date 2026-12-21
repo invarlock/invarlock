@@ -7,6 +7,7 @@ import json
 import re
 import shutil
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -21,6 +22,7 @@ from tests.examples._support_handoff import module
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = ROOT / "examples/captured-results/references/mistral-7b-likelihood"
+HOSTED_REFERENCE = ROOT / "examples/hosted-service/references/mistral-7b-http"
 FILES = {
     f"capture/{role}/{name}.json"
     for role in ("baseline", "subject")
@@ -68,8 +70,10 @@ def reference():
 
 
 @pytest.fixture
-def protocol():
-    return json.loads((REFERENCE / "capture/baseline/protocol.json").read_bytes())
+def protocol(reference):
+    raw = (REFERENCE / "capture/baseline/protocol.json").read_bytes()
+    assert _digest(raw) == reference["capture_pins"]["protocol_sha256"]
+    return json.loads(raw)
 
 
 @pytest.fixture
@@ -136,9 +140,20 @@ def test_real_capture_binds_distinct_models_source_and_complete_schedule(
     reference, protocol
 ):
     assert protocol["source"] == {"name": "lm-eval", "version": "0.4.12"}
-    assert protocol["capture_script_sha256"] == _digest(
-        (ROOT / "examples/captured-results/harness_model_comparison.py").read_bytes()
-    )
+    source_name = "capture/checkpoint-loader-source.txt"
+    source_path = HOSTED_REFERENCE / source_name
+    archive = json.loads((HOSTED_REFERENCE / "reference.json").read_bytes())
+    source_pin = archive["files"][source_name]
+    source = source_path.read_bytes()
+    assert len(source) == source_pin["byte_size"]
+    assert _digest(source) == source_pin["sha256"] == protocol["capture_script_sha256"]
+
+    # Run only the authenticated source bytes, without invoking the model CLI.
+    capture = ModuleType("retained_mistral_capture")
+    capture.__file__ = str(source_path)
+    exec(compile(source, capture.__file__, "exec"), capture.__dict__)
+    assert protocol["source_implementations"] == capture.UPSTREAM_HASHES
+    protocol_pin = reference["capture_pins"]["protocol_sha256"]
     assert len(protocol["cases"]) == 400
     for role, (model_id, revision) in MODELS.items():
         model = protocol["models"][role]
@@ -147,9 +162,15 @@ def test_real_capture_binds_distinct_models_source_and_complete_schedule(
             field: model[field]
             for field in ("id", "revision", "artifact_digest", "tokenizer_digest")
         }
-        raw_protocol = (REFERENCE / f"capture/{role}/protocol.json").read_bytes()
-        assert _digest(raw_protocol) == reference["capture_pins"]["protocol_sha256"]
-        raw_bytes = (REFERENCE / f"capture/{role}/raw-results.json").read_bytes()
+        directory = REFERENCE / "capture" / role
+        raw_protocol = (directory / "protocol.json").read_bytes()
+        assert _digest(raw_protocol) == protocol_pin
+        capture.validate_protocol(json.loads(raw_protocol), raw_protocol, protocol_pin)
+        manifest = json.loads((directory / "manifest.json").read_bytes())
+        assert manifest["role"] == role
+        assert manifest["protocol_sha256"] == protocol_pin
+        assert manifest["capture_script_sha256"] == source_pin["sha256"]
+        raw_bytes = (directory / "raw-results.json").read_bytes()
         assert _digest(raw_bytes) == reference["capture_pins"][f"{role}_sha256"]
         raw = json.loads(raw_bytes)
         assert raw["metadata"]["status"] == "complete"
