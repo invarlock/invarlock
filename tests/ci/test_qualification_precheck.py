@@ -113,6 +113,25 @@ def test_qualification_precheck_loads_trust_and_reserves_fresh_receipt(
     assert result["verifier_identity"] == "invarlock-verifier/qualification"
 
 
+@pytest.mark.parametrize("missing_runtimes", [False, True])
+def test_qualification_precheck_rejects_a_different_pinned_request(
+    tmp_path: Path,
+    missing_runtimes: bool,
+) -> None:
+    profile, policy = _trust_profile(tmp_path, request_digest=_digest("2"))
+    receipt = tmp_path / "receipt.json"
+    preflight = _preflight(policy)
+    # A request mismatch takes precedence over a subsequent runtime error.
+    if missing_runtimes:
+        preflight["runtime_image_digests"] = None
+
+    with pytest.raises(
+        ValueError, match="trust profile request digest does not match preflight"
+    ):
+        validate(preflight=preflight, trust_profile=profile, receipt=receipt)
+    assert not receipt.exists()
+
+
 def test_qualification_precheck_requires_and_matches_gguf_request_anchor(
     tmp_path: Path,
 ) -> None:

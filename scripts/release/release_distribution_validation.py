@@ -11,22 +11,28 @@ import os
 import re
 import stat
 import tarfile
-import tomllib
 import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
-from email import policy
-from email.parser import BytesParser
 from pathlib import Path, PurePosixPath
 
-from packaging.markers import InvalidMarker, Marker
-from packaging.requirements import InvalidRequirement, Requirement
-from packaging.specifiers import InvalidSpecifier, SpecifierSet
-from packaging.utils import canonicalize_name
+if __package__:
+    from . import distribution_metadata
+else:
+    import distribution_metadata
 
+# Keep the release tools' shared types and checkout checks available here.
+ReleasePreflightError = distribution_metadata.ReleasePreflightError
+ExpectedPackageMetadata = distribution_metadata.ExpectedPackageMetadata
+RequirementIdentity = distribution_metadata.RequirementIdentity
+read_distribution_project = distribution_metadata.read_distribution_project
+_is_within = distribution_metadata.is_within
+_normalize_description = distribution_metadata.normalize_description
+_require_regular_file = distribution_metadata.require_regular_file
+
+MAX_METADATA_BYTES = distribution_metadata.MAX_METADATA_BYTES
 PACKAGE_NAME = "invarlock"
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-MAX_METADATA_BYTES = 1_048_576
 MAX_ARCHIVE_MEMBERS = 50_000
 RUNTIME_PACKAGE_SUFFIXES = frozenset({".json", ".py", ".pyi", ".yaml", ".yml"})
 RUNTIME_PACKAGE_FILENAMES = frozenset({"py.typed"})
@@ -42,16 +48,6 @@ IMPORT_AFFECTING_SUFFIXES = frozenset({".pth"})
 EXECUTABLE_PAYLOAD_SUFFIXES = frozenset(
     {".dll", ".dylib", ".exe", ".pyd", ".py", ".pyc", ".pyo", ".so"}
 )
-RequirementIdentity = tuple[str, tuple[str, ...], str, str, str]
-
-
-class ReleasePreflightError(RuntimeError):
-    """Raised when a candidate fails a release preflight invariant."""
-
-
-class _CaseSensitiveConfigParser(configparser.ConfigParser):
-    def optionxform(self, optionstr: str) -> str:
-        return optionstr
 
 
 @dataclass(frozen=True)
@@ -103,38 +99,12 @@ class CheckoutSource:
 
 
 @dataclass(frozen=True)
-class ExpectedPackageMetadata:
-    """Install-relevant metadata derived from one exact pyproject.toml."""
-
-    name: str
-    version: str
-    requires_python: str | None
-    requires_dist: tuple[RequirementIdentity, ...]
-    provides_extra: tuple[str, ...]
-    description_content_type: str | None = None
-    description_body: str | None = None
-
-
-@dataclass(frozen=True)
 class InstalledWheelImport:
     module_file: Path
     module_version: str
     distribution_name: str
     distribution_version: str
     distribution_root: Path
-
-
-def _is_within(path: Path, root: Path) -> bool:
-    try:
-        path.resolve().relative_to(root.resolve())
-    except ValueError:
-        return False
-    return True
-
-
-def _require_regular_file(path: Path, label: str) -> None:
-    if path.is_symlink() or not path.is_file():
-        raise ReleasePreflightError(f"{label} must be a regular file")
 
 
 def _require_executable_file(path: Path, label: str) -> None:
@@ -152,369 +122,6 @@ def _sha256(path: Path) -> str:
         for block in iter(lambda: handle.read(1_048_576), b""):
             digest.update(block)
     return digest.hexdigest()
-
-
-def _safe_archive_member_name(name: str) -> bool:
-    member = PurePosixPath(name)
-    return (
-        bool(name)
-        and not member.is_absolute()
-        and "\\" not in name
-        and all(part not in {"", ".", ".."} for part in member.parts)
-    )
-
-
-def _parse_package_metadata(
-    raw: bytes,
-    *,
-    label: str,
-    expected: ExpectedPackageMetadata,
-) -> None:
-    if len(raw) > MAX_METADATA_BYTES:
-        raise ReleasePreflightError(f"{label} metadata is too large")
-    message = BytesParser(policy=policy.default).parsebytes(raw)
-    if message.defects:
-        raise ReleasePreflightError(f"{label} metadata is malformed")
-    names = message.get_all("Name", [])
-    versions = message.get_all("Version", [])
-    if (
-        len(names) != 1
-        or re.sub(r"[-_.]+", "-", str(names[0])).casefold()
-        != re.sub(r"[-_.]+", "-", expected.name).casefold()
-    ):
-        raise ReleasePreflightError(
-            f"{label} metadata package name does not match {expected.name}"
-        )
-    if len(versions) != 1 or str(versions[0]) != expected.version:
-        raise ReleasePreflightError(
-            f"{label} metadata version does not match expected version"
-        )
-    requires_python = message.get_all("Requires-Python", [])
-    if expected.requires_python is None:
-        if requires_python:
-            raise ReleasePreflightError(
-                f"{label} metadata Requires-Python does not match checkout"
-            )
-    elif (
-        len(requires_python) != 1
-        or _canonical_specifier(
-            str(requires_python[0]), label=f"{label} Requires-Python"
-        )
-        != expected.requires_python
-    ):
-        raise ReleasePreflightError(
-            f"{label} metadata Requires-Python does not match checkout"
-        )
-    observed_requirements = tuple(
-        sorted(
-            _requirement_identity(str(value), label=f"{label} Requires-Dist")
-            for value in message.get_all("Requires-Dist", [])
-        )
-    )
-    if observed_requirements != expected.requires_dist:
-        raise ReleasePreflightError(
-            f"{label} metadata Requires-Dist does not match checkout"
-        )
-    observed_extras = tuple(
-        sorted(
-            _canonical_extra(str(value), label=f"{label} Provides-Extra")
-            for value in message.get_all("Provides-Extra", [])
-        )
-    )
-    if observed_extras != expected.provides_extra:
-        raise ReleasePreflightError(
-            f"{label} metadata Provides-Extra does not match checkout"
-        )
-    if expected.description_content_type is not None:
-        content_types = message.get_all("Description-Content-Type", [])
-        if (
-            len(content_types) != 1
-            or str(content_types[0]) != expected.description_content_type
-        ):
-            raise ReleasePreflightError(
-                f"{label} metadata Description-Content-Type does not match checkout"
-            )
-    if expected.description_body is not None:
-        # Core metadata is UTF-8, even when the email parser defaults to ASCII.
-        payload = message.get_payload(decode=True)
-        try:
-            if not isinstance(payload, bytes):
-                raise ValueError("description is not a text payload")
-            description = payload.decode("utf-8")
-        except (UnicodeDecodeError, ValueError) as exc:
-            raise ReleasePreflightError(
-                f"{label} metadata README body is malformed"
-            ) from exc
-        if _normalize_description(description) != _normalize_description(
-            expected.description_body
-        ):
-            raise ReleasePreflightError(
-                f"{label} metadata README body does not match checkout"
-            )
-
-
-def _normalize_description(value: str) -> str:
-    # Archive writers may use CRLF and add a final newline. Preserve all other
-    # whitespace, including Markdown's meaningful trailing spaces/blank lines.
-    value = value.replace("\r\n", "\n").replace("\r", "\n")
-    return value + "\n" if value and not value.endswith("\n") else value
-
-
-def _expected_readme(
-    project_root: Path, project: dict[str, object]
-) -> tuple[str | None, str | None]:
-    readme = project.get("readme")
-    if readme is None:
-        return None, None
-    filename: object
-    if isinstance(readme, str):
-        filename = readme
-        content_type = {
-            ".md": "text/markdown",
-            ".rst": "text/x-rst",
-        }.get(Path(filename).suffix.lower())
-        text = None
-    elif isinstance(readme, dict):
-        filename = readme.get("file")
-        text = readme.get("text")
-        content_type = readme.get("content-type")
-        if (filename is None) == (text is None):
-            raise ReleasePreflightError("checkout project readme is invalid")
-    else:
-        raise ReleasePreflightError("checkout project readme is invalid")
-    if not isinstance(content_type, str) or not content_type.strip():
-        raise ReleasePreflightError("checkout readme content type is invalid")
-    if filename is not None:
-        if not isinstance(filename, str) or not _safe_archive_member_name(filename):
-            raise ReleasePreflightError("checkout readme file is invalid")
-        path = project_root / filename
-        if not _is_within(path, project_root):
-            raise ReleasePreflightError("checkout readme file is outside the project")
-        _require_regular_file(path, "checkout readme")
-        try:
-            text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as exc:
-            raise ReleasePreflightError("checkout readme is unreadable") from exc
-    if not isinstance(text, str):
-        raise ReleasePreflightError("checkout readme text is invalid")
-    return content_type, text
-
-
-def _canonical_specifier(value: str, *, label: str) -> str:
-    try:
-        return str(SpecifierSet(value))
-    except InvalidSpecifier as exc:
-        raise ReleasePreflightError(f"{label} is invalid") from exc
-
-
-def _canonical_extra(value: str, *, label: str) -> str:
-    if not value or value != value.strip():
-        raise ReleasePreflightError(f"{label} is invalid")
-    normalized = str(canonicalize_name(value))
-    if not normalized:
-        raise ReleasePreflightError(f"{label} is invalid")
-    return normalized
-
-
-def _requirement_identity(
-    value: str, *, label: str, extra: str | None = None
-) -> RequirementIdentity:
-    try:
-        requirement = Requirement(value)
-        marker = requirement.marker
-        if extra is not None:
-            extra_marker = f'extra == "{extra}"'
-            marker = Marker(
-                extra_marker if marker is None else f"({marker}) and {extra_marker}"
-            )
-    except (InvalidMarker, InvalidRequirement) as exc:
-        raise ReleasePreflightError(f"{label} is invalid") from exc
-    return (
-        str(canonicalize_name(requirement.name)),
-        tuple(sorted(str(canonicalize_name(item)) for item in requirement.extras)),
-        str(requirement.specifier),
-        requirement.url or "",
-        str(marker) if marker is not None else "",
-    )
-
-
-def _project_table(project_root: Path) -> dict[str, object]:
-    pyproject = project_root / "pyproject.toml"
-    _require_regular_file(pyproject, "checkout pyproject.toml")
-    try:
-        payload = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-        project = payload["project"]
-    except (KeyError, OSError, TypeError, tomllib.TOMLDecodeError) as exc:
-        raise ReleasePreflightError("checkout project metadata is unreadable") from exc
-    if not isinstance(project, dict):
-        raise ReleasePreflightError("checkout project metadata is unreadable")
-    return project
-
-
-def _expected_package_metadata(project_root: Path) -> ExpectedPackageMetadata:
-    project = _project_table(project_root)
-    name = project.get("name")
-    version = project.get("version")
-    if (
-        not isinstance(name, str)
-        or not name
-        or not isinstance(version, str)
-        or not version
-    ):
-        raise ReleasePreflightError("checkout project identity is invalid")
-    requires_python_value = project.get("requires-python")
-    if requires_python_value is not None and not isinstance(requires_python_value, str):
-        raise ReleasePreflightError("checkout requires-python is invalid")
-    requires_python = (
-        _canonical_specifier(
-            requires_python_value, label="checkout project requires-python"
-        )
-        if requires_python_value is not None
-        else None
-    )
-    dependencies = project.get("dependencies", [])
-    if not isinstance(dependencies, list) or any(
-        not isinstance(value, str) for value in dependencies
-    ):
-        raise ReleasePreflightError("checkout project dependencies are invalid")
-    requirements = [
-        _requirement_identity(value, label="checkout project dependency")
-        for value in dependencies
-    ]
-    optional = project.get("optional-dependencies", {})
-    if not isinstance(optional, dict):
-        raise ReleasePreflightError(
-            "checkout project optional dependencies are invalid"
-        )
-    extras: list[str] = []
-    for extra_name, values in optional.items():
-        if not isinstance(extra_name, str):
-            raise ReleasePreflightError(
-                "checkout project optional dependency name is invalid"
-            )
-        extra = _canonical_extra(
-            extra_name, label="checkout project optional dependency name"
-        )
-        if extra in extras:
-            raise ReleasePreflightError(
-                "checkout project optional dependency names are ambiguous"
-            )
-        if not isinstance(values, list) or any(
-            not isinstance(value, str) for value in values
-        ):
-            raise ReleasePreflightError(
-                "checkout project optional dependencies are invalid"
-            )
-        extras.append(extra)
-        requirements.extend(
-            _requirement_identity(
-                value,
-                label="checkout project optional dependency",
-                extra=extra,
-            )
-            for value in values
-        )
-    description_content_type, description_body = _expected_readme(project_root, project)
-    return ExpectedPackageMetadata(
-        name=name,
-        version=version,
-        requires_python=requires_python,
-        requires_dist=tuple(sorted(requirements)),
-        provides_extra=tuple(sorted(extras)),
-        description_content_type=description_content_type,
-        description_body=description_body,
-    )
-
-
-def _entry_point_group(value: object, *, label: str) -> dict[str, str]:
-    if not isinstance(value, dict):
-        raise ReleasePreflightError(f"{label} entry points must be a table")
-    entries: dict[str, str] = {}
-    for name, target in value.items():
-        if (
-            not isinstance(name, str)
-            or not name.strip()
-            or not isinstance(target, str)
-            or not target.strip()
-        ):
-            raise ReleasePreflightError(f"{label} entry point is invalid")
-        entries[name] = target.strip()
-    return entries
-
-
-def read_distribution_project(project_root: Path) -> tuple[str, str]:
-    """Read one first-party distribution name and version from its checkout."""
-
-    metadata = _expected_package_metadata(project_root)
-    return metadata.name, metadata.version
-
-
-def _expected_entry_points(repo_root: Path) -> dict[str, dict[str, str]]:
-    pyproject = repo_root / "pyproject.toml"
-    _require_regular_file(pyproject, "checkout pyproject.toml")
-    try:
-        payload = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError) as exc:
-        raise ReleasePreflightError("checkout pyproject.toml is unreadable") from exc
-    project = payload.get("project")
-    if not isinstance(project, dict):
-        raise ReleasePreflightError("checkout pyproject.toml has no project table")
-    expected: dict[str, dict[str, str]] = {}
-    for project_key, group_name in (
-        ("scripts", "console_scripts"),
-        ("gui-scripts", "gui_scripts"),
-    ):
-        if project_key in project:
-            group = _entry_point_group(
-                project[project_key], label=f"project.{project_key}"
-            )
-            if group:
-                expected[group_name] = group
-    if "entry-points" in project:
-        custom_groups = project["entry-points"]
-        if not isinstance(custom_groups, dict):
-            raise ReleasePreflightError("project.entry-points must be a table")
-        for group_name, entries in custom_groups.items():
-            if not isinstance(group_name, str) or not group_name.strip():
-                raise ReleasePreflightError("project entry-point group is invalid")
-            group = _entry_point_group(
-                entries, label=f"project.entry-points.{group_name}"
-            )
-            if group:
-                expected[group_name] = group
-    return expected
-
-
-def _parse_entry_points(raw: bytes, *, label: str) -> dict[str, dict[str, str]]:
-    if len(raw) > MAX_METADATA_BYTES:
-        raise ReleasePreflightError(f"{label} entry points are too large")
-    parser = _CaseSensitiveConfigParser(interpolation=None, strict=True)
-    try:
-        parser.read_string(raw.decode("utf-8"))
-    except (UnicodeDecodeError, configparser.Error) as exc:
-        raise ReleasePreflightError(f"{label} entry points are unreadable") from exc
-    if parser.defaults():
-        raise ReleasePreflightError(f"{label} entry points must not use defaults")
-    entries: dict[str, dict[str, str]] = {}
-    for group_name in parser.sections():
-        group: dict[str, str] = {}
-        for name, target in parser.items(group_name, raw=True):
-            if not name.strip() or not target.strip() or name in group:
-                raise ReleasePreflightError(f"{label} entry point is invalid")
-            group[name] = target.strip()
-        entries[group_name] = group
-    return entries
-
-
-def _validate_entry_points(
-    raw: bytes | None,
-    *,
-    expected: dict[str, dict[str, str]],
-    label: str,
-) -> None:
-    observed = _parse_entry_points(raw, label=label) if raw is not None else {}
-    if observed != expected:
-        raise ReleasePreflightError(f"{label} entry points do not match checkout")
 
 
 def _zip_member_sha256(archive: zipfile.ZipFile, member: zipfile.ZipInfo) -> str:
@@ -542,7 +149,11 @@ def _validate_wheel_record(
     }
     recorded: dict[str, tuple[str, str]] = {}
     for row in rows:
-        if len(row) != 3 or not _safe_archive_member_name(row[0]) or row[0] in recorded:
+        if (
+            len(row) != 3
+            or not distribution_metadata.safe_archive_member_name(row[0])
+            or row[0] in recorded
+        ):
             raise ReleasePreflightError("wheel RECORD has invalid or duplicate entries")
         recorded[row[0]] = (row[1], row[2])
     if set(recorded) != set(archive_files):
@@ -603,7 +214,9 @@ def _validate_generated_sdist_setup_cfg(
     raw = extracted.read(MAX_METADATA_BYTES + 1)
     if len(raw) > MAX_METADATA_BYTES:
         raise ReleasePreflightError("generated sdist setup.cfg is too large")
-    parser = _CaseSensitiveConfigParser(interpolation=None, strict=True)
+    parser = distribution_metadata.CaseSensitiveConfigParser(
+        interpolation=None, strict=True
+    )
     try:
         parser.read_string(raw.decode("utf-8"))
     except (UnicodeDecodeError, configparser.Error) as exc:
@@ -633,7 +246,7 @@ def _is_os_metadata_path(value: str) -> bool:
 def _checkout_package_files(
     spec: DistributionValidationSpec,
 ) -> dict[str, CheckoutSource]:
-    if not _safe_archive_member_name(spec.package_path):
+    if not distribution_metadata.safe_archive_member_name(spec.package_path):
         raise ReleasePreflightError("distribution package path is invalid")
     source_root = spec.project_root.joinpath(
         "src", *PurePosixPath(spec.package_path).parts
@@ -728,7 +341,7 @@ def _index_archive_members[T](
 
 
 def _validate_archive_member_name(name: str, *, label: str) -> None:
-    if not _safe_archive_member_name(name):
+    if not distribution_metadata.safe_archive_member_name(name):
         raise ReleasePreflightError(f"{label} has an unsafe archive member name")
     if _is_os_metadata_path(name):
         raise ReleasePreflightError(
@@ -823,7 +436,7 @@ def _validate_wheel_distribution(
             )
             metadata = _validate_wheel_layout(spec, by_name)
             _validate_wheel_record(archive, members, f"{spec.dist_info_root}/RECORD")
-            _parse_package_metadata(
+            distribution_metadata.validate_package_metadata(
                 _read_zip_metadata(archive, metadata, label="wheel metadata"),
                 label="wheel",
                 expected=expected_metadata,
@@ -835,7 +448,7 @@ def _validate_wheel_distribution(
                 if entry_member is not None
                 else None
             )
-            _validate_entry_points(
+            distribution_metadata.validate_entry_points(
                 entry_raw, expected=expected_entry_points, label="wheel"
             )
             package_prefix = f"{spec.package_path}/"
@@ -982,7 +595,7 @@ def _validate_sdist_distribution(
                 archive.getmembers(), lambda member: member.name, label="sdist"
             )
             metadata = _validate_sdist_layout(spec, archive, by_name, sources)
-            _parse_package_metadata(
+            distribution_metadata.validate_package_metadata(
                 _read_tar_metadata(archive, metadata, label="sdist metadata"),
                 label="sdist",
                 expected=expected_metadata,
@@ -994,7 +607,7 @@ def _validate_sdist_distribution(
                 if entry_member is not None
                 else None
             )
-            _validate_entry_points(
+            distribution_metadata.validate_entry_points(
                 entry_raw, expected=expected_entry_points, label="sdist"
             )
             package_prefix = f"{spec.sdist_root}/src/{spec.package_path}/"
@@ -1030,7 +643,9 @@ def validate_distribution_pair(
     _require_regular_file(
         spec.project_root / "pyproject.toml", "checkout pyproject.toml"
     )
-    expected_metadata = _expected_package_metadata(spec.project_root)
+    expected_metadata = distribution_metadata.expected_package_metadata(
+        spec.project_root
+    )
     if (
         expected_metadata.name != spec.distribution_name
         or expected_metadata.version != spec.version
@@ -1038,7 +653,9 @@ def validate_distribution_pair(
         raise ReleasePreflightError(
             "distribution validation identity does not match checkout metadata"
         )
-    expected_entry_points = _expected_entry_points(spec.project_root)
+    expected_entry_points = distribution_metadata.expected_entry_points(
+        spec.project_root
+    )
     sources = _checkout_package_files(spec)
     _validate_wheel_distribution(
         spec,
@@ -1096,7 +713,7 @@ def _load_hash_manifest(path: Path, expected_names: set[str]) -> dict[str, str]:
         if (
             not name
             or Path(name).name != name
-            or not _safe_archive_member_name(name)
+            or not distribution_metadata.safe_archive_member_name(name)
             or name in entries
         ):
             raise ReleasePreflightError(

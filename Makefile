@@ -261,6 +261,7 @@ coverage-release-report:  ## Enforce retained release coverage measurements
 	$(call coverage_reports,$(COVERAGE_RELEASE_FILE),reports/release-cov.xml,--fail-under=95)
 	COVERAGE_FILE=$(COVERAGE_RELEASE_FILE) $(PYTHON) scripts/ci/coverage_files.py --rcfile=scripts/release.coveragerc --fail-under=95 \
 		scripts/release/core_wheel_consumers.py \
+		scripts/release/distribution_metadata.py \
 		scripts/release/first_party_distribution_validation.py \
 		scripts/release/package_rendering.py \
 		scripts/release/release_distribution_validation.py \

@@ -14,6 +14,14 @@ from datetime import date
 from pathlib import Path
 
 MAX_ALLOWLIST_DAYS = 30
+_BINDING_OPTIONS = (
+    "installed_lock",
+    "installed_lock_sha256",
+    "installed_wheel",
+    "installed_bootstrap_lock",
+    "installed_bootstrap_lock_sha256",
+    "installed_project_wheel",
+)
 _GITHUB_ISSUE_RE = re.compile(r"^https://github\.com/[^/]+/[^/]+/issues/[1-9]\d*$")
 
 
@@ -136,7 +144,26 @@ def load_pip_audit_allowlist(path: Path) -> tuple[str, list[AllowlistEntry]]:
     return owner, entries
 
 
-def main(argv: list[str] | None = None) -> int:
+def _requirement_pins(requirements: list[str]) -> set[tuple[str, str, str]]:
+    """Keep each exact version bound to the file that pins it."""
+    requirement_pins: set[tuple[str, str, str]] = set()
+    for requirement in requirements:
+        requirement_path = Path(requirement)
+        try:
+            source = (
+                requirement_path.resolve().relative_to(Path.cwd().resolve()).as_posix()
+            )
+        except ValueError:
+            source = requirement_path.as_posix()
+        for line in requirement_path.read_text(encoding="utf-8").splitlines():
+            match = re.match(r"^\s*([A-Za-z0-9][A-Za-z0-9_.-]*)==([^\s\\;]+)", line)
+            if match:
+                package = re.sub(r"[-_.]+", "-", match.group(1)).lower()
+                requirement_pins.add((package, match.group(2), source))
+    return requirement_pins
+
+
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--allowlist",
@@ -161,25 +188,13 @@ def main(argv: list[str] | None = None) -> int:
             "May be supplied multiple times."
         ),
     )
-    for option in (
-        "installed-lock",
-        "installed-lock-sha256",
-        "installed-wheel",
-        "installed-bootstrap-lock",
-        "installed-bootstrap-lock-sha256",
-        "installed-project-wheel",
-        "report",
-    ):
-        parser.add_argument("--" + option)
-    args = parser.parse_args(argv)
-    bound_options = (
-        "installed_lock",
-        "installed_lock_sha256",
-        "installed_wheel",
-        "installed_bootstrap_lock",
-        "installed_bootstrap_lock_sha256",
-        "installed_project_wheel",
-    )
+    for option in (*_BINDING_OPTIONS, "report"):
+        parser.add_argument("--" + option.replace("_", "-"))
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
     remediated_requirements = any(
         any(
             re.match(r"^\s*accelerate\s*(?:==[^\s;]*\+|@)", line, re.IGNORECASE)
@@ -189,32 +204,24 @@ def main(argv: list[str] | None = None) -> int:
         == "requirements/workflows/accelerate-upstream-wheel.txt"
         for requirement in args.requirement
     )
-    if remediated_requirements and not any(
-        getattr(args, option) for option in bound_options
-    ):
+    has_binding = any(getattr(args, option) for option in _BINDING_OPTIONS)
+    if remediated_requirements and not has_binding:
         if __package__:
             from .hardened_accelerate_audit import run_requirement_audit
         else:
             from hardened_accelerate_audit import run_requirement_audit
         return run_requirement_audit(args)
-    if any(
-        getattr(args, option)
-        for option in (
-            "installed_lock",
-            "installed_lock_sha256",
-            "installed_wheel",
-            "installed_bootstrap_lock",
-            "installed_bootstrap_lock_sha256",
-            "installed_project_wheel",
-            "report",
-        )
-    ):
+    if has_binding or args.report:
         if __package__:
             from .installed_audit_binding import run_bound_audit
         else:
             from installed_audit_binding import run_bound_audit
         return run_bound_audit(args, load_pip_audit_allowlist)
 
+    return _run_standard_audit(args)
+
+
+def _run_standard_audit(args: argparse.Namespace) -> int:
     distributions = importlib.metadata.distributions(
         **({"path": args.path} if args.path else {})
     )
@@ -246,20 +253,7 @@ def main(argv: list[str] | None = None) -> int:
         cmd.extend(["--path", path])
     for requirement in args.requirement:
         cmd.extend(["-r", requirement])
-    requirement_pins: set[tuple[str, str, str]] = set()
-    for requirement in args.requirement:
-        requirement_path = Path(requirement)
-        try:
-            source = (
-                requirement_path.resolve().relative_to(Path.cwd().resolve()).as_posix()
-            )
-        except ValueError:
-            source = requirement_path.as_posix()
-        for line in requirement_path.read_text(encoding="utf-8").splitlines():
-            match = re.match(r"^\s*([A-Za-z0-9][A-Za-z0-9_.-]*)==([^\s\\;]+)", line)
-            if match:
-                package = re.sub(r"[-_.]+", "-", match.group(1)).lower()
-                requirement_pins.add((package, match.group(2), source))
+    requirement_pins = _requirement_pins(args.requirement)
     for entry in entries:
         package_pins = {
             (package, version, source)

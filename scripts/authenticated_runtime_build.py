@@ -142,6 +142,31 @@ def _inspect_payload(raw: bytes) -> dict[str, object]:
     return payload
 
 
+def _descriptor_config_digest(descriptor: object, identity: str) -> str | None:
+    if descriptor is None:
+        return None
+    if not isinstance(descriptor, dict):
+        raise SystemExit("container image inspection has an invalid descriptor")
+    descriptor_digest = descriptor.get("digest")
+    if (
+        not isinstance(descriptor_digest, str)
+        or _DIGEST.fullmatch(descriptor_digest) is None
+        or descriptor_digest != identity
+    ):
+        raise SystemExit("container image descriptor does not match its image identity")
+    annotations = descriptor.get("annotations")
+    if annotations is None:
+        return None
+    if not isinstance(annotations, dict):
+        raise SystemExit("container image descriptor annotations are invalid")
+    config_digest = annotations.get("config.digest")
+    if config_digest is None:
+        return None
+    if not isinstance(config_digest, str) or _DIGEST.fullmatch(config_digest) is None:
+        raise SystemExit("container image descriptor config digest is invalid")
+    return config_digest
+
+
 def _image_metadata(
     engine: str, image: str
 ) -> tuple[str, frozenset[str], dict[str, str], tuple[str, ...]]:
@@ -163,34 +188,11 @@ def _image_metadata(
         identity = "sha256:" + identity
     if not isinstance(identity, str) or _DIGEST.fullmatch(identity) is None:
         raise SystemExit("container image inspection is missing its image identity")
-    build_identities = {identity}
     descriptor = payload.get("Descriptor", payload.get("descriptor"))
-    if descriptor is not None:
-        if not isinstance(descriptor, dict):
-            raise SystemExit("container image inspection has an invalid descriptor")
-        descriptor_digest = descriptor.get("digest")
-        if (
-            not isinstance(descriptor_digest, str)
-            or _DIGEST.fullmatch(descriptor_digest) is None
-            or descriptor_digest != identity
-        ):
-            raise SystemExit(
-                "container image descriptor does not match its image identity"
-            )
-        annotations = descriptor.get("annotations")
-        if annotations is not None:
-            if not isinstance(annotations, dict):
-                raise SystemExit("container image descriptor annotations are invalid")
-            config_digest = annotations.get("config.digest")
-            if config_digest is not None:
-                if (
-                    not isinstance(config_digest, str)
-                    or _DIGEST.fullmatch(config_digest) is None
-                ):
-                    raise SystemExit(
-                        "container image descriptor config digest is invalid"
-                    )
-                build_identities.add(config_digest)
+    config_digest = _descriptor_config_digest(descriptor, identity)
+    build_identities = {identity}
+    if config_digest is not None:
+        build_identities.add(config_digest)
     config = payload.get("Config", payload.get("config"))
     if not isinstance(config, dict):
         raise SystemExit("container image inspection is missing Config")

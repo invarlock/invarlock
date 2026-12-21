@@ -6,7 +6,7 @@ import json
 import re
 import urllib.error
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import pytest
 
@@ -239,9 +239,25 @@ def test_verify_hosted_distributions_rejects_invalid_project_subset(
         )
 
 
-def test_verify_hosted_distributions_materializes_only_ledger_selected_wheels(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+class _HostedRelease(NamedTuple):
+    ledger: Path
+    ledger_digest: str
+    target: str
+    downloads: dict[str, bytes]
+
+    def materialize(self, wheelhouse: Path) -> None:
+        verifier.verify_hosted_distributions(
+            ledger_path=self.ledger,
+            expected_ledger_sha256=self.ledger_digest,
+            target=self.target,
+            version="v1.2.3",
+            attempts=1,
+            wheelhouse=wheelhouse,
+        )
+
+
+@pytest.fixture
+def hosted_release(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _HostedRelease:
     target = "testpypi"
     ledger, ledger_digest, metadata, downloads = _release_fixture(
         tmp_path, target=target
@@ -251,16 +267,15 @@ def test_verify_hosted_distributions_materializes_only_ledger_selected_wheels(
         metadata=metadata,
         downloads=downloads,
     )
+    return _HostedRelease(ledger, ledger_digest, target, downloads)
+
+
+def test_verify_hosted_distributions_materializes_only_ledger_selected_wheels(
+    hosted_release: _HostedRelease, tmp_path: Path
+) -> None:
     wheelhouse = tmp_path / "wheelhouse"
 
-    verifier.verify_hosted_distributions(
-        ledger_path=ledger,
-        expected_ledger_sha256=ledger_digest,
-        target=target,
-        version="v1.2.3",
-        attempts=1,
-        wheelhouse=wheelhouse,
-    )
+    hosted_release.materialize(wheelhouse)
 
     materialized = sorted(wheelhouse.iterdir())
     assert len(materialized) == len(verifier.PROJECTS)
@@ -268,24 +283,15 @@ def test_verify_hosted_distributions_materializes_only_ledger_selected_wheels(
     for path in materialized:
         expected = next(
             payload
-            for url, payload in downloads.items()
+            for url, payload in hosted_release.downloads.items()
             if url.endswith("/" + path.name)
         )
         assert path.read_bytes() == expected
 
 
 def test_verify_hosted_distributions_refuses_existing_wheelhouse(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    hosted_release: _HostedRelease, tmp_path: Path
 ) -> None:
-    target = "testpypi"
-    ledger, ledger_digest, metadata, downloads = _release_fixture(
-        tmp_path, target=target
-    )
-    _install_fake_network(
-        monkeypatch,
-        metadata=metadata,
-        downloads=downloads,
-    )
     wheelhouse = tmp_path / "wheelhouse"
     wheelhouse.mkdir()
 
@@ -293,14 +299,7 @@ def test_verify_hosted_distributions_refuses_existing_wheelhouse(
         verifier.HostedDistributionVerificationError,
         match="wheel destination already exists",
     ):
-        verifier.verify_hosted_distributions(
-            ledger_path=ledger,
-            expected_ledger_sha256=ledger_digest,
-            target=target,
-            version="v1.2.3",
-            attempts=1,
-            wheelhouse=wheelhouse,
-        )
+        hosted_release.materialize(wheelhouse)
 
 
 def test_conflict_check_cannot_materialize_an_incomplete_wheelhouse(
@@ -321,17 +320,8 @@ def test_conflict_check_cannot_materialize_an_incomplete_wheelhouse(
 
 
 def test_materialization_failure_leaves_no_partial_wheelhouse(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    hosted_release: _HostedRelease, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    target = "testpypi"
-    ledger, ledger_digest, metadata, downloads = _release_fixture(
-        tmp_path, target=target
-    )
-    _install_fake_network(
-        monkeypatch,
-        metadata=metadata,
-        downloads=downloads,
-    )
     monkeypatch.setattr(verifier, "_MAX_DISTRIBUTION_BYTES", 4)
     wheelhouse = tmp_path / "wheelhouse"
 
@@ -339,14 +329,7 @@ def test_materialization_failure_leaves_no_partial_wheelhouse(
         verifier.HostedDistributionVerificationError,
         match="hosted artifact is too large",
     ):
-        verifier.verify_hosted_distributions(
-            ledger_path=ledger,
-            expected_ledger_sha256=ledger_digest,
-            target=target,
-            version="v1.2.3",
-            attempts=1,
-            wheelhouse=wheelhouse,
-        )
+        hosted_release.materialize(wheelhouse)
 
     assert not wheelhouse.exists()
     assert list(tmp_path.glob(".invarlock-hosted-wheels-*")) == []

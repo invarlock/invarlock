@@ -92,6 +92,7 @@ def test_release_helpers_have_an_individual_branch_coverage_ratchet() -> None:
         1,
     )[1].split()
     for script in (
+        "distribution_metadata.py",
         "first_party_distribution_validation.py",
         "release_distribution_validation.py",
         "release_preflight.py",

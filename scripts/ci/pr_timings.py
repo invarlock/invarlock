@@ -76,6 +76,23 @@ def _recent_summary(seconds: list[int], late: Counter[str]) -> list[str]:
     return lines
 
 
+def _exclusion_reason(group: list[dict]) -> str | None:
+    # Release PRs also dispatch the main guard on title and readiness edits.
+    # Those edits are independent of the time taken to validate a revision.
+    names = {r["name"] for r in group}
+    if "Main branch guard" in names:
+        return "main"
+    if any(r["status"] != "completed" for r in group):
+        return "pending"
+    if any(r["conclusion"] == "cancelled" for r in group):
+        return "cancelled"
+    if any(r["conclusion"] != "success" for r in group):
+        return "failed"
+    if EXPECTED - names:
+        return "incomplete"
+    return None
+
+
 def summarize(runs: list[dict], repository_url: str) -> str:
     """Use one observation per head and ignore duplicated pages of the API."""
     latest = {}
@@ -92,23 +109,9 @@ def summarize(runs: list[dict], repository_url: str) -> str:
     for group in by_head.values():
         if len(durations) == WINDOW:
             break
-        # Release PRs also dispatch the main guard on title and readiness edits.
-        # Those edits are independent of the time taken to validate a revision.
-        names = {r["name"] for r in group}
-        if "Main branch guard" in names:
-            outcomes["main"] += 1
-            continue
-        if any(r["status"] != "completed" for r in group):
-            outcomes["pending"] += 1
-            continue
-        if any(r["conclusion"] == "cancelled" for r in group):
-            outcomes["cancelled"] += 1
-            continue
-        if any(r["conclusion"] != "success" for r in group):
-            outcomes["failed"] += 1
-            continue
-        if EXPECTED - names:
-            outcomes["incomplete"] += 1
+        excluded = _exclusion_reason(group)
+        if excluded:
+            outcomes[excluded] += 1
             continue
         first = min(r["created_at"] for r in group)
         last = max(group, key=lambda r: r["updated_at"])

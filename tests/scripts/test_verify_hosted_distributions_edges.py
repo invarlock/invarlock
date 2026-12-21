@@ -101,9 +101,8 @@ def test_build_ledger_requires_one_wheel_and_sdist_per_project(
         verifier._parse_build_ledger(ledger, expected_ledger_sha256=digest)
 
 
-def test_hosted_download_failure_removes_partial_wheel(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+@pytest.fixture
+def unavailable_download(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     expected = _expected_files()
     metadata_url = f"{verifier.API_ROOTS['pypi']}/invarlock/1.2.3/json"
 
@@ -114,6 +113,12 @@ def test_hosted_download_failure_removes_partial_wheel(
         raise urllib.error.URLError("download unavailable")
 
     monkeypatch.setattr(verifier, "_open_url", fake_open_url)
+    return expected
+
+
+def test_hosted_download_failure_removes_partial_wheel(
+    unavailable_download: dict[str, str], tmp_path: Path
+) -> None:
     wheel_staging = tmp_path / "staging"
     wheel_staging.mkdir()
 
@@ -122,7 +127,7 @@ def test_hosted_download_failure_removes_partial_wheel(
             api_root=verifier.API_ROOTS["pypi"],
             project="invarlock",
             version="1.2.3",
-            expected=expected,
+            expected=unavailable_download,
             timeout=30,
             wheel_destination=wheel_staging,
         )
@@ -181,25 +186,14 @@ def test_hosted_missing_mode_propagates_non_not_found_http_errors(
 
 
 def test_hosted_download_failure_without_materialization_propagates(
-    monkeypatch: pytest.MonkeyPatch,
+    unavailable_download: dict[str, str],
 ) -> None:
-    expected = _expected_files()
-    metadata_url = f"{verifier.API_ROOTS['pypi']}/invarlock/1.2.3/json"
-
-    def fake_open_url(url: str, *, timeout: float) -> io.BytesIO:
-        assert timeout == 30
-        if url == metadata_url:
-            return io.BytesIO(_metadata(expected))
-        raise urllib.error.URLError("download unavailable")
-
-    monkeypatch.setattr(verifier, "_open_url", fake_open_url)
-
     with pytest.raises(urllib.error.URLError, match="download unavailable"):
         verifier._verify_project(
             api_root=verifier.API_ROOTS["pypi"],
             project="invarlock",
             version="1.2.3",
-            expected=expected,
+            expected=unavailable_download,
             timeout=30,
         )
 

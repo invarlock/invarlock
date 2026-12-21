@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization
@@ -34,6 +35,46 @@ def _receipt_destination(path: Path) -> Path:
     return destination
 
 
+def _check_role_digests(
+    observed: object,
+    expected: Mapping[str, str],
+    *,
+    label: str,
+    field: str,
+) -> None:
+    if not isinstance(observed, dict):
+        raise ValueError(f"preflight {field} are missing")
+    for role in ("baseline", "subject"):
+        if observed.get(role) != expected[role]:
+            raise ValueError(
+                f"trust profile {role} {label} digest does not match preflight"
+            )
+
+
+def _request_digest(preflight: dict[str, object], expected: str | None) -> str:
+    request_digest = preflight.get("request_digest")
+    if (
+        not isinstance(request_digest, str)
+        or len(request_digest) != 71
+        or not request_digest.startswith("sha256:")
+        or any(character not in "0123456789abcdef" for character in request_digest[7:])
+    ):
+        raise ValueError("preflight normalized request digest is invalid")
+    providers = preflight.get("providers")
+    if (
+        not isinstance(providers, dict)
+        or set(providers) != {"baseline", "subject"}
+        or any(not isinstance(value, str) or not value for value in providers.values())
+    ):
+        raise ValueError("preflight runtime providers are invalid")
+    if expected is not None:
+        if request_digest != expected:
+            raise ValueError("trust profile request digest does not match preflight")
+    elif "llama_cpp" in providers.values():
+        raise ValueError("trust profile request digest is required for llama_cpp")
+    return request_digest
+
+
 def validate(
     *,
     preflight: object,
@@ -50,14 +91,12 @@ def validate(
     expected_policy = f"sha256:{hashlib.sha256(trust.policy_bytes).hexdigest()}"
     if preflight.get("policy_digest") != expected_policy:
         raise ValueError("trust profile policy does not match preflight")
-    observed_artifacts = preflight.get("artifact_digests")
-    if not isinstance(observed_artifacts, dict):
-        raise ValueError("preflight artifact digests are missing")
-    for role in ("baseline", "subject"):
-        if observed_artifacts.get(role) != trust.expected_artifact_digests[role]:
-            raise ValueError(
-                f"trust profile {role} artifact digest does not match preflight"
-            )
+    _check_role_digests(
+        preflight.get("artifact_digests"),
+        trust.expected_artifact_digests,
+        label="artifact",
+        field="artifact digests",
+    )
     if (
         preflight.get("evidence_signer_fingerprint")
         != trust.expected_signer_fingerprint
@@ -65,34 +104,13 @@ def validate(
         raise ValueError(
             "trust profile evidence signer fingerprint does not match preflight"
         )
-    request_digest = preflight.get("request_digest")
-    if (
-        not isinstance(request_digest, str)
-        or len(request_digest) != 71
-        or not request_digest.startswith("sha256:")
-        or any(character not in "0123456789abcdef" for character in request_digest[7:])
-    ):
-        raise ValueError("preflight normalized request digest is invalid")
-    providers = preflight.get("providers")
-    if (
-        not isinstance(providers, dict)
-        or set(providers) != {"baseline", "subject"}
-        or any(not isinstance(value, str) or not value for value in providers.values())
-    ):
-        raise ValueError("preflight runtime providers are invalid")
-    if trust.expected_request_digest is not None:
-        if request_digest != trust.expected_request_digest:
-            raise ValueError("trust profile request digest does not match preflight")
-    elif "llama_cpp" in providers.values():
-        raise ValueError("trust profile request digest is required for llama_cpp")
-    observed_runtimes = preflight.get("runtime_image_digests")
-    if not isinstance(observed_runtimes, dict):
-        raise ValueError("preflight runtime image digests are missing")
-    for role in ("baseline", "subject"):
-        if observed_runtimes.get(role) != trust.expected_runtime_digests[role]:
-            raise ValueError(
-                f"trust profile {role} runtime digest does not match preflight"
-            )
+    request_digest = _request_digest(preflight, trust.expected_request_digest)
+    _check_role_digests(
+        preflight.get("runtime_image_digests"),
+        trust.expected_runtime_digests,
+        label="runtime",
+        field="runtime image digests",
+    )
     try:
         verifier_key = serialization.load_pem_private_key(
             trust.verifier_signing_key_bytes,

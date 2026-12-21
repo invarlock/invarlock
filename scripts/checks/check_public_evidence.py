@@ -478,6 +478,23 @@ def _check_local_entry(errors: list[str], entry_root: Path) -> None:
         value=receipt_value,
         manifest_path=manifest_path,
     )
+    _check_manifest_bindings(
+        errors,
+        manifest_path=manifest_path,
+        manifest=manifest,
+        receipt=receipt,
+        receipt_value=receipt_value,
+    )
+
+
+def _check_manifest_bindings(
+    errors: list[str],
+    *,
+    manifest_path: Path,
+    manifest: dict[str, Any],
+    receipt: Path,
+    receipt_value: dict[str, Any],
+) -> None:
     statement = receipt_value.get("statement")
     anchors = statement.get("anchors") if isinstance(statement, dict) else None
     if not isinstance(anchors, dict):
@@ -487,55 +504,55 @@ def _check_local_entry(errors: list[str], entry_root: Path) -> None:
     runtimes = anchors.get("runtime_digests")
     policy_digest = anchors.get("policy_digest")
     signer = anchors.get("pack_signer_fingerprint")
-    if (
+    if not (
         _valid_digest_pair(artifacts)
         and _valid_digest(schedule)
         and _valid_digest_pair(runtimes)
         and _valid_digest(policy_digest)
         and _valid_digest(signer)
     ):
-        inputs = manifest.get("inputs")
-        expected_materials = {
-            "baseline": artifacts["baseline"],
-            "subject": artifacts["subject"],
-            "dataset": schedule,
-            "policy": policy_digest,
-            "baseline_runtime": runtimes["baseline"],
-            "subject_runtime": runtimes["subject"],
-        }
-        if not isinstance(inputs, dict):
-            errors.append(f"{manifest_path}: manifest inputs are invalid")
-        else:
-            for role, expected_digest in expected_materials.items():
-                reference = inputs.get(role)
-                observed_digest = (
-                    reference.get("material_digest")
-                    if isinstance(reference, dict)
-                    else None
-                )
-                if observed_digest != expected_digest:
-                    errors.append(
-                        f"{receipt}: signed receipt {role} anchor does not bind "
-                        "the pack manifest"
-                    )
-        if manifest.get("signing_key_fingerprint") != signer:
-            errors.append(
-                f"{receipt}: signed receipt signer anchor does not bind the pack"
+        return
+    inputs = manifest.get("inputs")
+    expected_materials = {
+        "baseline": artifacts["baseline"],
+        "subject": artifacts["subject"],
+        "dataset": schedule,
+        "policy": policy_digest,
+        "baseline_runtime": runtimes["baseline"],
+        "subject_runtime": runtimes["subject"],
+    }
+    if not isinstance(inputs, dict):
+        errors.append(f"{manifest_path}: manifest inputs are invalid")
+    else:
+        for role, expected_digest in expected_materials.items():
+            reference = inputs.get(role)
+            observed_digest = (
+                reference.get("material_digest")
+                if isinstance(reference, dict)
+                else None
             )
-        try:
-            rendered = render_evidence(pack)
-        except EvidenceReportError as exc:
-            errors.append(f"{pack}: signed pack validation failed: {exc}")
-        else:
-            # The authenticated report binds the manifest containing the signer
-            # fingerprint already matched to the independent receipt anchor.
-            if rendered.pack_manifest_digest != _sha256_bytes(
-                _canonical_json_bytes(manifest)
-            ):
+            if observed_digest != expected_digest:
                 errors.append(
-                    f"{receipt}: signed receipt manifest does not match "
-                    "the verified pack manifest"
+                    f"{receipt}: signed receipt {role} anchor does not bind "
+                    "the pack manifest"
                 )
+    if manifest.get("signing_key_fingerprint") != signer:
+        errors.append(f"{receipt}: signed receipt signer anchor does not bind the pack")
+    pack = manifest_path.parent
+    try:
+        rendered = render_evidence(pack)
+    except EvidenceReportError as exc:
+        errors.append(f"{pack}: signed pack validation failed: {exc}")
+    else:
+        # The authenticated report binds the manifest containing the signer
+        # fingerprint already matched to the independent receipt anchor.
+        if rendered.pack_manifest_digest != _sha256_bytes(
+            _canonical_json_bytes(manifest)
+        ):
+            errors.append(
+                f"{receipt}: signed receipt manifest does not match "
+                "the verified pack manifest"
+            )
 
 
 def _check_index_entry(errors: list[str], raw_entry: object, root: Path) -> None:
@@ -600,6 +617,19 @@ def _check_local_evidence_tree(
         )
 
 
+def _check_index_markers(errors: list[str], index_path: Path) -> None:
+    encoded = index_path.read_text(encoding="utf-8")
+    for category, markers in (
+        ("private", _PRIVATE_MARKERS),
+        ("obsolete", _OBSOLETE_MARKERS),
+    ):
+        for marker in markers:
+            if marker in encoded:
+                errors.append(
+                    f"public evidence index contains {category} marker {marker!r}"
+                )
+
+
 def check_public_evidence(root: Path = SOURCE_ROOT) -> list[str]:
     errors: list[str] = []
     root = root.resolve()
@@ -619,13 +649,7 @@ def check_public_evidence(root: Path = SOURCE_ROOT) -> list[str]:
         return errors
     if index.get("format_version") != INDEX_FORMAT_VERSION:
         errors.append("public evidence index format is invalid")
-    encoded = index_path.read_text(encoding="utf-8")
-    for marker in _PRIVATE_MARKERS:
-        if marker in encoded:
-            errors.append(f"public evidence index contains private marker {marker!r}")
-    for marker in _OBSOLETE_MARKERS:
-        if marker in encoded:
-            errors.append(f"public evidence index contains obsolete marker {marker!r}")
+    _check_index_markers(errors, index_path)
     entries = index.get("entries")
     assert isinstance(entries, list)
     for raw_entry in entries:
