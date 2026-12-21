@@ -249,3 +249,33 @@ def test_trial_source_position_must_match_retained_record_index():
         c.JudgeMeasurementContractError, match="position mapping is inconsistent"
     ):
         validate(value)
+
+
+def test_two_trials_cannot_claim_the_same_source_record() -> None:
+    value = _measurements()
+    validate(value)
+    first, second = value["trials"]
+    second["attempts"][0]["source"]["record_index"] = first["attempts"][0]["source"][
+        "record_index"
+    ]
+    with pytest.raises(
+        c.JudgeMeasurementContractError, match="source record positions must be unique"
+    ):
+        validate(value)
+
+
+def test_retained_source_cannot_append_an_unreported_trial() -> None:
+    value = _measurements()
+    validate(value)
+    extra = copy.deepcopy(value["trials"][0])
+    extra["trial_id"] = "trial-" + "0" * 64
+    extra["attempts"][0]["source"].update(
+        record_index=len(value["trials"]), model_event_id="extra-event"
+    )
+    _replace_source(
+        value, {"format": c.SOURCE_FORMAT, "trials": [*value["trials"], extra]}
+    )
+    with pytest.raises(
+        c.JudgeMeasurementContractError, match="omitted or extra trials"
+    ):
+        validate(value)
