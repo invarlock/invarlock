@@ -9,6 +9,7 @@ import pytest
 
 from invarlock.judge_measurements.analysis import (
     JudgeAnalysisPolicy,
+    _interval_decision,
     analyze_measurements,
     combine_analysis_results,
 )
@@ -233,6 +234,19 @@ def test_advisory_regression_keeps_own_result_without_overriding_required_pass()
         )
         == "regression"
     )
+
+
+@pytest.mark.parametrize(
+    "changes", [{"alpha": D(".01")}, {"comparison_family_size": 4}]
+)
+def test_threshold_checks_cannot_mix_interval_families(changes):
+    result = _analyze(*_bundle(), _policy())
+    effect, subject = result.effect_interval, result.subject_interval
+    with pytest.raises(ValueError, match="alpha and comparison family"):
+        _interval_decision(effect, subject, _policy(**changes))
+    altered = replace(subject, alpha=D(".02"))
+    with pytest.raises(ValueError, match="alpha and comparison family"):
+        _interval_decision(effect, altered, result.policy)
 
 
 def test_larger_declared_family_widens_both_published_intervals():
