@@ -201,7 +201,7 @@ def _image_metadata(
     ):
         raise SystemExit("container image inspection is missing source labels")
     rootfs = payload.get("RootFS", payload.get("rootfs"))
-    layers = []
+    layers: object = []
     if rootfs is not None:
         if not isinstance(rootfs, dict):
             raise SystemExit("container image inspection has an invalid RootFS")
@@ -259,10 +259,12 @@ def _built_image_identity(path: Path) -> str:
 
 
 def _deterministic_build_options(
-    engine: str, *, uncompressed_export: bool = False
+    engine: str, *, source_timestamp: int, uncompressed_export: bool = False
 ) -> tuple[str, ...]:
-    """Disable BuildKit metadata whose timestamp changes the image identity."""
+    """Avoid wall-clock timestamps in engine-generated image metadata."""
 
+    if Path(engine).name == "podman":
+        return (f"--timestamp={source_timestamp}",)
     if Path(engine).name != "docker":
         return ()
     options = ["--provenance=false"]
@@ -396,11 +398,21 @@ def build(argv: list[str] | None = None) -> int:
 
     with tempfile.TemporaryDirectory(prefix="invarlock-runtime-build-") as temporary:
         image_identity = Path(temporary) / "image-id"
+        build_file = dockerfile
+        if Path(engine).name == "podman":
+            # Podman can resolve --file against the caller's working directory
+            # even when the build context is a tar stream. Give it only the
+            # verified bytes, keeping the archive path in the build statement.
+            private_file = Path(temporary).resolve() / "Dockerfile"
+            private_file.write_bytes(dockerfile_bytes)
+            build_file = str(private_file)
         command = [
             engine,
             "build",
             *_deterministic_build_options(
-                engine, uncompressed_export=arguments.uncompressed_docker_export
+                engine,
+                source_timestamp=int(dockerfile_member.mtime),
+                uncompressed_export=arguments.uncompressed_docker_export,
             ),
             "--iidfile",
             str(image_identity),
@@ -416,7 +428,7 @@ def build(argv: list[str] | None = None) -> int:
                 "--build-arg",
                 f"INVARLOCK_SOURCE_BUNDLE_SHA256={result['source_bundle_sha256']}",
                 "--file",
-                dockerfile,
+                build_file,
                 "--tag",
                 image,
                 "-",
