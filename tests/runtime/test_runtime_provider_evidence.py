@@ -5,6 +5,7 @@ import os
 from collections.abc import Callable
 from dataclasses import asdict, replace
 from functools import partial
+from inspect import signature
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,10 @@ from invarlock.core.runtime_provider import (
     canonical_artifact_identity_json,
 )
 from invarlock.filesystem import atomic_file
+from invarlock.public_contracts import (
+    load_runtime_provider_receipt_schema,
+    load_runtime_scoring_observation_schema,
+)
 from invarlock.runtime_provider_evidence import (
     ARTIFACT_IDENTITY_FILENAME,
     MAX_RUNTIME_PROVIDER_SIDECAR_BYTES,
@@ -54,6 +59,52 @@ def test_observation_rejects_log_probability_outside_float_range() -> None:
     )
     with pytest.raises(RuntimeProviderEvidenceError, match="finite"):
         decode_scoring_observation(json.dumps(payload).encode())
+
+
+def test_closed_sidecar_fields_match_constructor_parameters() -> None:
+    _, observation, receipt = _bundle_values()
+    definitions = load_runtime_provider_receipt_schema()["$defs"]
+    record = load_runtime_scoring_observation_schema()["$defs"]["record"]
+    for schema, value in (
+        (record, observation.records[0]),
+        (definitions["backend"], receipt.backend),
+        (definitions["executionSettings"], receipt.execution_settings),
+        (definitions["device"], receipt.device),
+    ):
+        fields = schema["properties"].keys()
+        assert schema["additionalProperties"] is False
+        assert fields == set(schema["required"])
+        assert fields == signature(type(value)).parameters.keys()
+
+
+@pytest.mark.parametrize(
+    "section", ["records", "backend", "execution_settings", "device", "plugin"]
+)
+def test_sidecar_decoder_rejects_missing_and_extra_fields(section: str) -> None:
+    _, observation, receipt = _bundle_values()
+    decode: Callable[[bytes], object]
+    if section == "records":
+        payload = asdict(observation)
+        fields = payload["records"][0]
+        decode = decode_scoring_observation
+    else:
+        payload = asdict(receipt)
+        fields = payload[section]
+        decode = decode_runtime_provider_receipt
+
+    for name in tuple(fields):
+        original = fields.pop(name)
+        with pytest.raises(
+            RuntimeProviderEvidenceError, match=f"schema validation failed.*{name}"
+        ):
+            decode(json.dumps(payload).encode())
+        fields[name] = original
+
+    fields["unexpected"] = True
+    with pytest.raises(
+        RuntimeProviderEvidenceError, match="schema validation failed.*unexpected"
+    ):
+        decode(json.dumps(payload).encode())
 
 
 def test_typed_codecs_round_trip_canonical_contract_values() -> None:
