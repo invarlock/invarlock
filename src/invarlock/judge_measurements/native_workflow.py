@@ -31,6 +31,9 @@ from invarlock.judge_measurements.native_recipe import (
 from invarlock.judge_measurements.workflow import (
     JudgeWorkflowError,
     JudgeWorkflowResult,
+    _collection_integration,
+    _local_collection,
+    _service_collection,
 )
 from invarlock.security import network_policy_allows
 
@@ -46,31 +49,6 @@ def collection_api() -> Any:
     from invarlock import judge_measurements
 
     return judge_measurements
-
-
-def _local_collection(configuration: dict[str, Any]) -> bool:
-    return configuration.get("profile") == "runtime-provider-text-frozen-answer-v1"
-
-
-def _service_collection(configuration: dict[str, Any]) -> bool:
-    return configuration.get("profile") == "openai-compatible-text-frozen-answer-v1"
-
-
-def _collection_integration(
-    configuration: dict[str, Any], *, expected: str | None = None
-) -> str:
-    """Require an explicit integration to agree with the collection profile."""
-    if _local_collection(configuration):
-        integration = "runtime-provider-judge"
-    elif _service_collection(configuration):
-        integration = "openai-compatible-judge"
-    else:
-        integration = "inspect-judge"
-    if expected is not None and expected != integration:
-        raise JudgeWorkflowError(
-            "judge integration differs from its collection profile"
-        )
-    return integration
 
 
 def _judge_network_authorized() -> bool:

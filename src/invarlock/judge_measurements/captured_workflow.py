@@ -40,7 +40,7 @@ from invarlock.judge_measurements.workflow import (
     MAX_WORKFLOW_BYTES,
     JudgeWorkflowError,
     JudgeWorkflowResult,
-    _collection_budgets,
+    _collection_capacity,
     _frozen_preflight,
 )
 
@@ -216,41 +216,7 @@ def _prepare(
         metadata["collection_available"] = False
         metadata["measurements"] = measurements["completeness"]
     else:
-        local = (
-            recipe["collection"].get("profile")
-            == "runtime-provider-text-frozen-answer-v1"
-        )
-        if local:
-            from invarlock.judge_measurements.runtime_provider import (
-                validate_runtime_provider_collection,
-            )
-
-            budgets = validate_runtime_provider_collection(recipe["collection"], plan)
-            capacity = min(
-                budgets["max_calls"],
-                budgets["max_output_tokens"]
-                // plan["judge"]["config"]["max_output_tokens"],
-            )
-        elif native_workflow._service_collection(recipe["collection"]):
-            from invarlock.judge_measurements.openai_compatible import (
-                validate_openai_compatible_collection,
-            )
-
-            budgets = validate_openai_compatible_collection(recipe["collection"], plan)
-            capacity = min(
-                budgets["max_calls"],
-                budgets["max_output_tokens"]
-                // plan["judge"]["config"]["max_output_tokens"],
-            )
-        else:
-            budgets = _collection_budgets(recipe["collection"], plan)
-            capacity = min(
-                budgets["max_calls"],
-                budgets["max_input_tokens"] // budgets["input_tokens_per_call"],
-                budgets["max_output_tokens"]
-                // plan["judge"]["config"]["max_output_tokens"],
-                budgets["max_cost_microusd"] // budgets["cost_microusd_per_call"],
-            )
+        budgets, capacity = _collection_capacity(recipe["collection"], plan)
         if capacity < plan["schedule"]["expected_trials"]:
             raise JudgeWorkflowError(
                 "Judge collection budgets must reserve every planned call"

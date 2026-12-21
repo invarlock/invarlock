@@ -421,6 +421,31 @@ def _read_inputs(request: JudgeEvaluationRequest) -> tuple[dict[str, Any], list[
     return values, missing
 
 
+def _local_collection(configuration: dict[str, Any]) -> bool:
+    return configuration.get("profile") == "runtime-provider-text-frozen-answer-v1"
+
+
+def _service_collection(configuration: dict[str, Any]) -> bool:
+    return configuration.get("profile") == "openai-compatible-text-frozen-answer-v1"
+
+
+def _collection_integration(
+    configuration: dict[str, Any], *, expected: str | None = None
+) -> str:
+    """Require an explicit integration to agree with the collection profile."""
+    if _local_collection(configuration):
+        integration = "runtime-provider-judge"
+    elif _service_collection(configuration):
+        integration = "openai-compatible-judge"
+    else:
+        integration = "inspect-judge"
+    if expected is not None and expected != integration:
+        raise JudgeWorkflowError(
+            "judge integration differs from its collection profile"
+        )
+    return integration
+
+
 def _collection_budgets(
     value: dict[str, Any], plan: JudgeMeasurementPlan
 ) -> dict[str, int]:
@@ -478,6 +503,42 @@ def _collection_budgets(
     except ValueError as exc:
         raise JudgeWorkflowError(str(exc)) from exc
     return budgets
+
+
+def _collection_capacity(
+    configuration: dict[str, Any],
+    plan: JudgeMeasurementPlan,
+    *,
+    integration: str | None = None,
+) -> tuple[dict[str, int], int]:
+    """Validate reserves against the declared integration or the recipe profile."""
+    if integration is None:
+        integration = _collection_integration(configuration)
+    if integration == "runtime-provider-judge":
+        from invarlock.judge_measurements.runtime_provider import (
+            validate_runtime_provider_collection,
+        )
+
+        budgets = validate_runtime_provider_collection(configuration, plan)
+    elif integration == "openai-compatible-judge":
+        from invarlock.judge_measurements.openai_compatible import (
+            validate_openai_compatible_collection,
+        )
+
+        budgets = validate_openai_compatible_collection(configuration, plan)
+    else:
+        budgets = _collection_budgets(configuration, plan)
+        return budgets, min(
+            budgets["max_calls"],
+            budgets["max_input_tokens"] // budgets["input_tokens_per_call"],
+            budgets["max_output_tokens"]
+            // plan["judge"]["config"]["max_output_tokens"],
+            budgets["max_cost_microusd"] // budgets["cost_microusd_per_call"],
+        )
+    return budgets, min(
+        budgets["max_calls"],
+        budgets["max_output_tokens"] // plan["judge"]["config"]["max_output_tokens"],
+    )
 
 
 def _prepare(request: JudgeEvaluationRequest) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -569,41 +630,9 @@ def _prepare(request: JudgeEvaluationRequest) -> tuple[dict[str, Any], dict[str,
             )
         else:
             plan = cast(JudgeMeasurementPlan, values["plan"])
-            if request.integration == "runtime-provider-judge":
-                from invarlock.judge_measurements.runtime_provider import (
-                    validate_runtime_provider_collection,
-                )
-
-                budgets = validate_runtime_provider_collection(
-                    values["collection"], plan
-                )
-                capacity = min(
-                    budgets["max_calls"],
-                    budgets["max_output_tokens"]
-                    // plan["judge"]["config"]["max_output_tokens"],
-                )
-            elif request.integration == "openai-compatible-judge":
-                from invarlock.judge_measurements.openai_compatible import (
-                    validate_openai_compatible_collection,
-                )
-
-                budgets = validate_openai_compatible_collection(
-                    values["collection"], plan
-                )
-                capacity = min(
-                    budgets["max_calls"],
-                    budgets["max_output_tokens"]
-                    // plan["judge"]["config"]["max_output_tokens"],
-                )
-            else:
-                budgets = _collection_budgets(values["collection"], plan)
-                capacity = min(
-                    budgets["max_calls"],
-                    budgets["max_input_tokens"] // budgets["input_tokens_per_call"],
-                    budgets["max_output_tokens"]
-                    // plan["judge"]["config"]["max_output_tokens"],
-                    budgets["max_cost_microusd"] // budgets["cost_microusd_per_call"],
-                )
+            budgets, capacity = _collection_capacity(
+                values["collection"], plan, integration=request.integration
+            )
             result["budgets"] = budgets
             result["budget_capacity"] = {
                 "maximum_admitted_calls": capacity,

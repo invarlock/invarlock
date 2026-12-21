@@ -216,41 +216,9 @@ def prepare_native_judge(
         "score_provenance": {},
     }
     plan, policy = finalize_native_plan(recipe, preview, preview)
-    if recipe["collection"].get("profile") == "runtime-provider-text-frozen-answer-v1":
-        from invarlock.judge_measurements.runtime_provider import (
-            validate_runtime_provider_collection,
-        )
+    from invarlock.judge_measurements.workflow import _collection_capacity
 
-        budgets = validate_runtime_provider_collection(recipe["collection"], plan)
-        capacity = min(
-            budgets["max_calls"],
-            budgets["max_output_tokens"]
-            // plan["judge"]["config"]["max_output_tokens"],
-        )
-    elif (
-        recipe["collection"].get("profile") == "openai-compatible-text-frozen-answer-v1"
-    ):
-        from invarlock.judge_measurements.openai_compatible import (
-            validate_openai_compatible_collection,
-        )
-
-        budgets = validate_openai_compatible_collection(recipe["collection"], plan)
-        capacity = min(
-            budgets["max_calls"],
-            budgets["max_output_tokens"]
-            // plan["judge"]["config"]["max_output_tokens"],
-        )
-    else:
-        from invarlock.judge_measurements.workflow import _collection_budgets
-
-        budgets = _collection_budgets(recipe["collection"], plan)
-        capacity = min(
-            budgets["max_calls"],
-            budgets["max_input_tokens"] // budgets["input_tokens_per_call"],
-            budgets["max_output_tokens"]
-            // plan["judge"]["config"]["max_output_tokens"],
-            budgets["max_cost_microusd"] // budgets["cost_microusd_per_call"],
-        )
+    budgets, capacity = _collection_capacity(recipe["collection"], plan)
     planned = plan["schedule"]["expected_trials"]
     if capacity < planned:
         raise ValueError("judge collection budgets must reserve every planned call")
