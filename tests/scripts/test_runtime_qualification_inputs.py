@@ -21,10 +21,10 @@ from tests.scripts._support_runtime_qualification import (
     ROOT,
     SOURCE_COMMIT,
     _Candidate,
-    _command,
     _execute,
     _fake_python,
     _inputs,
+    _run_driver,
     _write_control,
     build_candidate,
 )
@@ -45,7 +45,10 @@ def test_qualification_shares_only_immutable_build_inputs(
     first, second = (_inputs(workspace, candidate) for workspace in workspaces)
     shared = {name for name in first if first[name] == second[name]}
     assert shared == {"source_bundle", "candidate_manifest"}
-    assert all(path.stat().st_mode & 0o222 == 0 for path in candidate)
+    assert all(
+        path.stat().st_mode & 0o222 == 0
+        for path in (candidate.source, candidate.wheel, candidate.manifest)
+    )
 
 
 def test_qualification_python_preserves_a_venv_symlink(tmp_path: Path) -> None:
@@ -67,26 +70,21 @@ def test_source_bundle_mismatch_fails_before_any_qualification_command(
 ) -> None:
     python, log = _fake_python(tmp_path)
     paths = _inputs(tmp_path, candidate)
-    original_digest = (
-        "sha256:" + hashlib.sha256(paths["source_bundle"].read_bytes()).hexdigest()
-    )
     paths["source_bundle"] = tmp_path / "substitute.tar"
     paths["source_bundle"].write_bytes(b"substituted bundle\n")
-    _write_control(tmp_path, paths)
+    _write_control(
+        tmp_path,
+        paths,
+        source_bundle_digest="sha256:"
+        + hashlib.sha256(paths["source_bundle"].read_bytes()).hexdigest(),
+    )
 
-    completed = subprocess.run(
-        _command(
-            tmp_path,
-            mode="readiness",
-            python=python,
-            paths=paths,
-            source_bundle_digest=original_digest,
-        ),
-        cwd=ROOT,
-        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
-        capture_output=True,
-        text=True,
-        check=False,
+    completed = _run_driver(
+        tmp_path,
+        python,
+        paths,
+        mode="readiness",
+        source_bundle_digest=candidate.source_digest,
     )
 
     assert completed.returncode == 2
@@ -100,17 +98,13 @@ def test_source_bundle_and_runtime_image_must_identify_the_declared_commit(
     tmp_path: Path,
     candidate: _Candidate,
 ) -> None:
-    paths = _inputs(tmp_path, candidate)
-    bundle_digest = (
-        "sha256:" + hashlib.sha256(paths["source_bundle"].read_bytes()).hexdigest()
-    )
     with pytest.raises(
         runtime_qualification.QualificationError,
         match="source reference does not identify",
     ):
         runtime_qualification._authenticate_source_bundle(  # noqa: SLF001
-            paths["source_bundle"],
-            declared_digest=bundle_digest,
+            candidate.source,
+            declared_digest=candidate.source_digest,
             source_commit="a" * 40,
             root=ROOT,
         )
@@ -194,13 +188,19 @@ def test_live_qualification_code_must_match_authenticated_source(
         )
 
 
-def test_source_bundle_pax_comment_cannot_forge_git_commit_bytes(
-    tmp_path: Path,
-    candidate: _Candidate,
-) -> None:
-    committed = runtime_qualification._source_archive_files(  # noqa: SLF001
+@pytest.fixture(scope="module")
+def source_inventory(candidate: _Candidate) -> tuple[tuple[str, bytes], ...]:
+    files = runtime_qualification._source_archive_files(
         candidate.source.read_bytes(), source_commit=SOURCE_COMMIT
     )
+    return tuple(files.items())
+
+
+def test_source_bundle_pax_comment_cannot_forge_git_commit_bytes(
+    tmp_path: Path,
+    source_inventory: tuple[tuple[str, bytes], ...],
+) -> None:
+    committed = dict(source_inventory)
     relative = sorted(committed)[0]
     committed[relative] += b"\nforged\n"
     source_bundle = tmp_path / "forged-source.tar"
@@ -445,15 +445,11 @@ def test_isolated_bootstrap_does_not_execute_site_hooks(tmp_path: Path) -> None:
 def test_candidate_wheel_digest_mismatch_fails_before_extraction(
     tmp_path: Path,
     candidate: _Candidate,
+    source_inventory: tuple[tuple[str, bytes], ...],
 ) -> None:
-    source_bundle = candidate.source
     wheel = shutil.copyfile(candidate.wheel, tmp_path / candidate.wheel.name)
     candidate_site = tmp_path / "candidate-site"
     candidate_site.mkdir()
-    archived = runtime_qualification._source_archive_files(  # noqa: SLF001
-        source_bundle.read_bytes(),
-        source_commit=SOURCE_COMMIT,
-    )
 
     with pytest.raises(
         runtime_qualification.QualificationError,
@@ -464,7 +460,7 @@ def test_candidate_wheel_digest_mismatch_fails_before_extraction(
                 path=wheel,
                 sha256="sha256:" + "0" * 64,
             ),
-            archived=archived,
+            archived=dict(source_inventory),
             candidate_site=candidate_site,
         )
 
@@ -520,8 +516,8 @@ def test_candidate_wheel_manifest_rejects_malformed_or_incomplete_input(
 def test_candidate_wheel_source_substitution_fails_with_matching_digest(
     tmp_path: Path,
     candidate: _Candidate,
+    source_inventory: tuple[tuple[str, bytes], ...],
 ) -> None:
-    source_bundle = candidate.source
     wheel = shutil.copyfile(candidate.wheel, tmp_path / candidate.wheel.name)
     substituted = tmp_path / "substituted.whl"
     with (
@@ -533,10 +529,6 @@ def test_candidate_wheel_source_substitution_fails_with_matching_digest(
             if member.filename == "invarlock/__init__.py":
                 payload += b"\nTAMPERED = True\n"
             target.writestr(member, payload)
-    archived = runtime_qualification._source_archive_files(  # noqa: SLF001
-        source_bundle.read_bytes(),
-        source_commit=SOURCE_COMMIT,
-    )
     candidate_site = tmp_path / "candidate-site"
     candidate_site.mkdir()
 
@@ -549,7 +541,7 @@ def test_candidate_wheel_source_substitution_fails_with_matching_digest(
                 path=substituted,
                 sha256="sha256:" + hashlib.sha256(substituted.read_bytes()).hexdigest(),
             ),
-            archived=archived,
+            archived=dict(source_inventory),
             candidate_site=candidate_site,
         )
 
@@ -557,14 +549,10 @@ def test_candidate_wheel_source_substitution_fails_with_matching_digest(
 def test_candidate_wheel_change_during_capture_fails_closed(
     tmp_path: Path,
     candidate: _Candidate,
+    source_inventory: tuple[tuple[str, bytes], ...],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    source_bundle = candidate.source
     wheel = shutil.copyfile(candidate.wheel, tmp_path / candidate.wheel.name)
-    archived = runtime_qualification._source_archive_files(  # noqa: SLF001
-        source_bundle.read_bytes(),
-        source_commit=SOURCE_COMMIT,
-    )
     candidate_site = tmp_path / "candidate-site"
     candidate_site.mkdir()
     real_write = runtime_qualification._write_candidate_member  # noqa: SLF001
@@ -593,7 +581,7 @@ def test_candidate_wheel_change_during_capture_fails_closed(
                 path=wheel,
                 sha256="sha256:" + hashlib.sha256(wheel.read_bytes()).hexdigest(),
             ),
-            archived=archived,
+            archived=dict(source_inventory),
             candidate_site=candidate_site,
         )
 

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import stat
 import subprocess
 from pathlib import Path
@@ -17,10 +16,10 @@ from tests.scripts._support_runtime_qualification import (
     RUNTIME_DIGEST,
     SOURCE_COMMIT,
     _Candidate,
-    _command,
     _execute,
     _fake_python,
     _inputs,
+    _run_driver,
     _write_control,
     build_candidate,
 )
@@ -215,14 +214,13 @@ def test_readiness_accepts_a_request_in_a_read_only_directory(
     paths["request"] = request
     request_root.chmod(0o500)
     try:
-        _write_control(tmp_path, paths)
-        completed = subprocess.run(
-            _command(tmp_path, mode="readiness", python=python, paths=paths),
-            cwd=ROOT,
-            env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
-            capture_output=True,
-            text=True,
-            check=False,
+        _write_control(tmp_path, paths, source_bundle_digest=candidate.source_digest)
+        completed = _run_driver(
+            tmp_path,
+            python,
+            paths,
+            mode="readiness",
+            source_bundle_digest=candidate.source_digest,
         )
     finally:
         request_root.chmod(0o700)
@@ -284,15 +282,13 @@ def test_existing_summary_fails_before_any_qualification_command(
     python, log = _fake_python(tmp_path)
     paths = _inputs(tmp_path, candidate)
     paths["summary"].write_text("existing\n", encoding="utf-8")
-    _write_control(tmp_path, paths)
-
-    completed = subprocess.run(
-        _command(tmp_path, mode="run", python=python, paths=paths),
-        cwd=ROOT,
-        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
-        capture_output=True,
-        text=True,
-        check=False,
+    _write_control(tmp_path, paths, source_bundle_digest=candidate.source_digest)
+    completed = _run_driver(
+        tmp_path,
+        python,
+        paths,
+        mode="run",
+        source_bundle_digest=candidate.source_digest,
     )
 
     assert completed.returncode == 2
