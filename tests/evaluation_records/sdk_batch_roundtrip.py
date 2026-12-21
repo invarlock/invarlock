@@ -199,9 +199,16 @@ def roundtrip(evaluator: str, payload: Any, *, tmp_path: Path) -> Any:
     else:
         raise ValueError(f"unsupported batch SDK roundtrip: {evaluator}")
     serialized = serialize_results(evaluator, value)
-    actual = export_records(evaluator, serialized)
+    _assert_case_facts(evaluator, original, export_records(evaluator, serialized))
+    return serialized
+
+
+def _assert_case_facts(
+    evaluator: str, original: list[dict[str, Any]], actual: list[dict[str, Any]]
+) -> None:
+    """Compare retained case facts by ID, allowing the SDK to reorder rows."""
     actual_by_id = {row["id"]: row for row in actual}
-    if set(actual_by_id) != {row["id"] for row in original}:
+    if actual_by_id.keys() != {row["id"] for row in original}:
         raise AssertionError("SDK serialization changed complete case membership")
     for row in original:
         captured = actual_by_id[row["id"]]
@@ -216,7 +223,6 @@ def roundtrip(evaluator: str, payload: Any, *, tmp_path: Path) -> Any:
         ):
             if row.get(key) != captured.get(key):
                 raise AssertionError(f"{evaluator} SDK changed {row['id']} field {key}")
-    return serialized
 
 
 def _capture_metadata(row: dict[str, Any]) -> dict[str, Any]:
