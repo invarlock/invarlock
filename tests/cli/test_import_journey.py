@@ -23,6 +23,7 @@ from invarlock.core.schedule_preparation import (
     prepare_local_evaluation_schedule_bytes,
 )
 from invarlock.core.scorer_extension import (
+    ScorerExtensionBinding,
     ScorerExtensionRegistry,
     scorer_binding_payload,
 )
@@ -77,13 +78,57 @@ def _rewrite_provider_receipt(
     manifest_path.write_bytes(canonical_json_bytes(manifest))
 
 
-def test_text_scorer_extension_evaluate_verify_report_transaction(
+def _text_scorer_request(
     tmp_path: Path,
-) -> None:
+) -> tuple[dict[str, object], ScorerExtensionRegistry, ScorerExtensionBinding]:
     registry, binding = _text_scorer_registry_and_binding()
     material = _materialize_request(
         tmp_path, scorer_binding=binding, scorer_registry=registry
     )
+    return material, registry, binding
+
+
+def _verify_arguments(
+    evidence: Path,
+    *,
+    policy: object,
+    anchors: dict[str, str],
+    runtimes: dict[str, object],
+    evidence_fingerprint: str,
+    receipt: Path,
+    verifier_key: Path,
+    verifier_identity: str = "invarlock-verifier/fixture",
+) -> list[str]:
+    return [
+        "verify",
+        str(evidence),
+        "--policy",
+        str(policy),
+        "--expected-baseline-artifact",
+        anchors["baseline"],
+        "--expected-subject-artifact",
+        anchors["subject"],
+        "--expected-schedule",
+        anchors["dataset"],
+        "--expected-baseline-runtime",
+        str(runtimes["baseline"]),
+        "--expected-subject-runtime",
+        str(runtimes["subject"]),
+        "--expected-signer",
+        evidence_fingerprint,
+        "--receipt",
+        str(receipt),
+        "--verifier-signing-key",
+        str(verifier_key),
+        "--verifier-identity",
+        verifier_identity,
+    ]
+
+
+def test_text_scorer_extension_evaluate_verify_report_transaction(
+    tmp_path: Path,
+) -> None:
+    material, registry, binding = _text_scorer_request(tmp_path)
     evidence_key, evidence_fingerprint = _key(tmp_path / "evidence.pem")
     verifier_key, _verifier_fingerprint = _key(tmp_path / "verifier.pem")
 
@@ -155,10 +200,7 @@ def test_text_scorer_extension_evaluate_verify_report_transaction(
 def test_text_scorer_extension_fails_closed_without_authorized_registry(
     tmp_path: Path,
 ) -> None:
-    registry, binding = _text_scorer_registry_and_binding()
-    material = _materialize_request(
-        tmp_path, scorer_binding=binding, scorer_registry=registry
-    )
+    material, _registry, _binding = _text_scorer_request(tmp_path)
     evidence_key, _fingerprint = _key(tmp_path / "evidence.pem")
     with pytest.raises(
         EvaluationTransactionError, match="explicitly authorized scorer registry"
@@ -172,10 +214,7 @@ def test_text_scorer_extension_fails_closed_without_authorized_registry(
 def test_text_scorer_extension_fails_closed_when_authorized_scorer_is_unavailable(
     tmp_path: Path,
 ) -> None:
-    registry, binding = _text_scorer_registry_and_binding()
-    material = _materialize_request(
-        tmp_path, scorer_binding=binding, scorer_registry=registry
-    )
+    material, _registry, _binding = _text_scorer_request(tmp_path)
     evidence_key, _fingerprint = _key(tmp_path / "evidence.pem")
 
     with pytest.raises(EvaluationTransactionError, match="not installed or enabled"):
@@ -190,10 +229,7 @@ def test_text_scorer_extension_fails_closed_when_authorized_scorer_is_unavailabl
 def test_text_scorer_extension_rejects_policy_pin_mismatch(
     tmp_path: Path, pin: str
 ) -> None:
-    registry, binding = _text_scorer_registry_and_binding()
-    material = _materialize_request(
-        tmp_path, scorer_binding=binding, scorer_registry=registry
-    )
+    material, registry, _binding = _text_scorer_request(tmp_path)
     policy_path = material["policy"]
     assert isinstance(policy_path, Path)
     policy = json.loads(policy_path.read_bytes())
@@ -211,10 +247,7 @@ def test_text_scorer_extension_rejects_policy_pin_mismatch(
 def test_text_scorer_extension_rejects_cross_phase_state_drift(
     tmp_path: Path,
 ) -> None:
-    fixture_registry, binding = _text_scorer_registry_and_binding()
-    material = _materialize_request(
-        tmp_path, scorer_binding=binding, scorer_registry=fixture_registry
-    )
+    material, _registry, _binding = _text_scorer_request(tmp_path)
     drift_registry = ScorerExtensionRegistry(
         allow_installed=False,
         authorized=(_PhaseDriftTextScorer(),),
@@ -235,10 +268,7 @@ def test_text_scorer_extension_rejects_cross_phase_state_drift(
 def test_installed_text_scorer_runs_through_public_cli(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    fixture_registry, binding = _text_scorer_registry_and_binding()
-    material = _materialize_request(
-        tmp_path, scorer_binding=binding, scorer_registry=fixture_registry
-    )
+    material, _registry, _binding = _text_scorer_request(tmp_path)
     _install_casefold_scorer_entry_point(tmp_path, monkeypatch)
     evidence_key, evidence_fingerprint = _key(tmp_path / "evidence.pem")
     verifier_key, _verifier_fingerprint = _key(tmp_path / "verifier.pem")
@@ -263,31 +293,17 @@ def test_installed_text_scorer_runs_through_public_cli(
 
     verified = runner.invoke(
         app,
-        [
-            "verify",
-            str(evidence),
-            "--policy",
-            str(material["policy"]),
-            "--expected-baseline-artifact",
-            anchors["baseline"],
-            "--expected-subject-artifact",
-            anchors["subject"],
-            "--expected-schedule",
-            anchors["dataset"],
-            "--expected-baseline-runtime",
-            str(runtimes["baseline"]),
-            "--expected-subject-runtime",
-            str(runtimes["subject"]),
-            "--expected-signer",
-            evidence_fingerprint,
-            "--receipt",
-            str(receipt),
-            "--verifier-signing-key",
-            str(verifier_key),
-            "--verifier-identity",
-            "invarlock-verifier/installed-scorer",
-            "--allow-installed-scorers",
-        ],
+        _verify_arguments(
+            evidence,
+            policy=material["policy"],
+            anchors=anchors,
+            runtimes=runtimes,
+            evidence_fingerprint=evidence_fingerprint,
+            receipt=receipt,
+            verifier_key=verifier_key,
+            verifier_identity="invarlock-verifier/installed-scorer",
+        )
+        + ["--allow-installed-scorers"],
     )
     assert verified.exit_code == 0, verified.stdout
     assert receipt.is_file()
@@ -304,10 +320,7 @@ def test_installed_text_scorer_runs_through_public_cli(
 def test_text_scorer_extension_rejects_stored_result_tampering(
     tmp_path: Path, relative: str
 ) -> None:
-    registry, binding = _text_scorer_registry_and_binding()
-    material = _materialize_request(
-        tmp_path, scorer_binding=binding, scorer_registry=registry
-    )
+    material, registry, _binding = _text_scorer_request(tmp_path)
     evidence_key, evidence_fingerprint = _key(tmp_path / "evidence.pem")
     evidence = evaluate_request_file(
         material["request"],  # type: ignore[arg-type]
@@ -425,30 +438,15 @@ def test_cli_import_verify_report_is_a_real_signed_transaction(
 
     verified = runner.invoke(
         app,
-        [
-            "verify",
-            str(evidence),
-            "--policy",
-            str(material["policy"]),
-            "--expected-baseline-artifact",
-            input_anchors["baseline"],
-            "--expected-subject-artifact",
-            input_anchors["subject"],
-            "--expected-schedule",
-            input_anchors["dataset"],
-            "--expected-baseline-runtime",
-            str(runtime_digests["baseline"]),
-            "--expected-subject-runtime",
-            str(runtime_digests["subject"]),
-            "--expected-signer",
-            evidence_fingerprint,
-            "--receipt",
-            str(receipt),
-            "--verifier-signing-key",
-            str(verifier_key),
-            "--verifier-identity",
-            "invarlock-verifier/fixture",
-        ],
+        _verify_arguments(
+            evidence,
+            policy=material["policy"],
+            anchors=input_anchors,
+            runtimes=runtime_digests,
+            evidence_fingerprint=evidence_fingerprint,
+            receipt=receipt,
+            verifier_key=verifier_key,
+        ),
     )
     assert verified.exit_code == 0, verified.stdout
     assert f"Receipt: {receipt}" in verified.stdout.splitlines()
@@ -990,30 +988,15 @@ def test_failed_verdict_still_discloses_its_signed_receipt(
 
     result = runner.invoke(
         app,
-        [
-            "verify",
-            str(tmp_path / "artifacts/evidence"),
-            "--policy",
-            str(policy_path),
-            "--expected-baseline-artifact",
-            input_anchors["baseline"],
-            "--expected-subject-artifact",
-            input_anchors["subject"],
-            "--expected-schedule",
-            input_anchors["dataset"],
-            "--expected-baseline-runtime",
-            str(runtimes["baseline"]),
-            "--expected-subject-runtime",
-            str(runtimes["subject"]),
-            "--expected-signer",
-            evidence_fingerprint,
-            "--receipt",
-            str(receipt),
-            "--verifier-signing-key",
-            str(verifier_key),
-            "--verifier-identity",
-            "invarlock-verifier/fixture",
-        ],
+        _verify_arguments(
+            evidence,
+            policy=policy_path,
+            anchors=input_anchors,
+            runtimes=runtimes,
+            evidence_fingerprint=evidence_fingerprint,
+            receipt=receipt,
+            verifier_key=verifier_key,
+        ),
     )
 
     assert result.exit_code != 0

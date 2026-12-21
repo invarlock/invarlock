@@ -1050,16 +1050,9 @@ def report(
         if json_out:
             _echo_json(json.dumps(handoff))
         else:
-            console.print(
-                f"Client handoff: {terminal_value(handoff['output'])}", style="bold"
-            )
-            console.print(
-                f"Recipient verification: {handoff['recipient_verification']}"
-            )
-            console.print(
-                "Open brief.html for the decision and verification.html for verification status and next steps."
-            )
-            console.print(SHARING_NOTICE, style="bold")
+            from invarlock.cli.report_output import print_handoff
+
+            print_handoff(console, handoff, SHARING_NOTICE)
         return
 
     from invarlock.evidence_reporting import (
@@ -1080,60 +1073,24 @@ def report(
         )
     except EvidenceReportError as exc:
         if json_out:
+            from invarlock.cli.report_output import report_error_json
+
             _echo_json(
-                json.dumps(
-                    exc.payload
-                    or {
-                        "format_version": "invarlock/evidence-report-v2",
-                        "kind": None,
-                        "ok": False,
-                        "pack_manifest_digest": None,
-                        "requested_outputs": {
-                            name: str(path)
-                            for name, path in (
-                                ("html", html),
-                                ("markdown", markdown),
-                                ("junit", junit),
-                                ("insights", insights),
-                            )
-                            if path is not None
-                        },
-                        "written_outputs": {},
-                        "failed_output": None,
-                        "errors": [str(exc)],
-                    },
-                    allow_nan=False,
-                    separators=(",", ":"),
-                    sort_keys=True,
+                report_error_json(
+                    exc, html=html, markdown=markdown, junit=junit, insights=insights
                 )
             )
         else:
-            console.print(f"FAIL {terminal_value(exc)}")
-            report_hint(console, str(exc))
-            for name, destination in exc.written_outputs.items():
-                console.print(
-                    f"Written {terminal_value(name)}: {terminal_value(destination)}",
-                    soft_wrap=True,
-                )
-            if exc.failed_output is not None:
-                console.print(f"Failed output: {terminal_value(exc.failed_output)}")
+            from invarlock.cli.report_output import print_report_error
+
+            print_report_error(console, exc)
         raise typer.Exit(exc.exit_code) from exc
     if json_out:
         _echo_json(result.as_json())
     else:
-        if explain or case_id or result._terminal_view is None:
-            from rich.markdown import Markdown
+        from invarlock.cli.report_output import print_report
 
-            console.print(Markdown(result.text))
-        else:
-            from invarlock.cli.report_summary import print_summary
-
-            print_summary(console, result._terminal_view)
-        for name, destination in result.written_outputs.items():
-            console.print(
-                f"{terminal_value(name.upper())} {terminal_value(destination)}",
-                soft_wrap=True,
-            )
+        print_report(console, result, detailed=explain or bool(case_id))
 
 
 def main() -> None:

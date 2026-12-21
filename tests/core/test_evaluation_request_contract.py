@@ -191,6 +191,22 @@ def test_native_judge_workspace_rejects_unsafe_existing_destination(tmp_path, ki
         load_evaluation_request(request_path)
 
 
+def _run_comparison(tmp_path: Path) -> tuple[dict[str, object], dict[str, object]]:
+    _materialize_run_inputs(tmp_path)
+    payload = _request_payload()
+    comparison = payload["comparison"]
+    assert isinstance(comparison, dict)
+    return payload, comparison
+
+
+def _runtime(comparison: dict[str, object], side_name: str) -> dict[str, object]:
+    side = comparison[side_name]
+    assert isinstance(side, dict)
+    runtime = side["runtime"]
+    assert isinstance(runtime, dict)
+    return runtime
+
+
 class _TaskContractProvider:
     abi_version = "1"
 
@@ -378,10 +394,7 @@ def test_load_import_request_requires_all_authenticated_replay_inputs(
 
 
 def test_run_requires_pinned_local_dataset_object(tmp_path: Path) -> None:
-    _materialize_run_inputs(tmp_path)
-    payload = _request_payload()
-    comparison = payload["comparison"]
-    assert isinstance(comparison, dict)
+    payload, comparison = _run_comparison(tmp_path)
     comparison["dataset"] = "datasets/acceptance.jsonl"
 
     with pytest.raises(EvaluationRequestError, match="pinned local dataset object"):
@@ -442,10 +455,7 @@ def test_run_requires_real_local_artifact_bytes(tmp_path: Path) -> None:
 
 
 def test_run_requires_artifact_path_field(tmp_path: Path) -> None:
-    _materialize_run_inputs(tmp_path)
-    payload = _request_payload()
-    comparison = payload["comparison"]
-    assert isinstance(comparison, dict)
+    payload, comparison = _run_comparison(tmp_path)
     baseline = comparison["baseline"]
     assert isinstance(baseline, dict)
     artifact = baseline["artifact"]
@@ -457,10 +467,7 @@ def test_run_requires_artifact_path_field(tmp_path: Path) -> None:
 
 
 def test_artifact_requires_stable_locator_metadata(tmp_path: Path) -> None:
-    _materialize_run_inputs(tmp_path)
-    payload = _request_payload()
-    comparison = payload["comparison"]
-    assert isinstance(comparison, dict)
+    payload, comparison = _run_comparison(tmp_path)
     subject = comparison["subject"]
     assert isinstance(subject, dict)
     artifact = subject["artifact"]
@@ -533,14 +540,8 @@ def test_run_rejects_import_only_fields(tmp_path: Path) -> None:
 def test_provider_owned_settings_reject_capability_grants(
     tmp_path: Path, setting: str
 ) -> None:
-    _materialize_run_inputs(tmp_path)
-    payload = _request_payload()
-    comparison = payload["comparison"]
-    assert isinstance(comparison, dict)
-    baseline = comparison["baseline"]
-    assert isinstance(baseline, dict)
-    runtime = baseline["runtime"]
-    assert isinstance(runtime, dict)
+    payload, comparison = _run_comparison(tmp_path)
+    runtime = _runtime(comparison, "baseline")
     settings = runtime["settings"]
     assert isinstance(settings, dict)
     settings[setting] = True
@@ -550,14 +551,8 @@ def test_provider_owned_settings_reject_capability_grants(
 
 
 def test_provider_owned_settings_reject_unknown_setting(tmp_path: Path) -> None:
-    _materialize_run_inputs(tmp_path)
-    payload = _request_payload()
-    comparison = payload["comparison"]
-    assert isinstance(comparison, dict)
-    subject = comparison["subject"]
-    assert isinstance(subject, dict)
-    runtime = subject["runtime"]
-    assert isinstance(runtime, dict)
+    payload, comparison = _run_comparison(tmp_path)
+    runtime = _runtime(comparison, "subject")
     settings = runtime["settings"]
     assert isinstance(settings, dict)
     settings["socket_access"] = True
@@ -567,14 +562,8 @@ def test_provider_owned_settings_reject_unknown_setting(tmp_path: Path) -> None:
 
 
 def test_runtime_settings_are_model_runtime_spec_scalars(tmp_path: Path) -> None:
-    _materialize_run_inputs(tmp_path)
-    payload = _request_payload()
-    comparison = payload["comparison"]
-    assert isinstance(comparison, dict)
-    baseline = comparison["baseline"]
-    assert isinstance(baseline, dict)
-    runtime = baseline["runtime"]
-    assert isinstance(runtime, dict)
+    payload, comparison = _run_comparison(tmp_path)
+    runtime = _runtime(comparison, "baseline")
     settings = runtime["settings"]
     assert isinstance(settings, dict)
     settings["batch_size"] = [1]
@@ -584,14 +573,8 @@ def test_runtime_settings_are_model_runtime_spec_scalars(tmp_path: Path) -> None
 
 
 def test_unknown_runtime_provider_fails_closed(tmp_path: Path) -> None:
-    _materialize_run_inputs(tmp_path)
-    payload = _request_payload()
-    comparison = payload["comparison"]
-    assert isinstance(comparison, dict)
-    subject = comparison["subject"]
-    assert isinstance(subject, dict)
-    runtime = subject["runtime"]
-    assert isinstance(runtime, dict)
+    payload, comparison = _run_comparison(tmp_path)
+    runtime = _runtime(comparison, "subject")
     runtime["provider"] = "missing_provider"
 
     with pytest.raises(EvaluationRequestError, match="not installed or authorized"):
@@ -633,10 +616,7 @@ def test_provider_resolution_rejects_identity_abi_and_unexpected_loader_failures
 def test_all_input_references_must_be_request_relative(
     tmp_path: Path, reference: str
 ) -> None:
-    _materialize_run_inputs(tmp_path)
-    payload = _request_payload()
-    comparison = payload["comparison"]
-    assert isinstance(comparison, dict)
+    payload, comparison = _run_comparison(tmp_path)
     subject = comparison["subject"]
     assert isinstance(subject, dict)
     artifact = subject["artifact"]
@@ -667,10 +647,7 @@ def test_output_reference_must_be_request_relative(
     "metric", ["loss", "accuracy", "python:custom_metric", "exact_match_v2"]
 )
 def test_metric_is_closed(tmp_path: Path, metric: str) -> None:
-    _materialize_run_inputs(tmp_path)
-    payload = _request_payload()
-    comparison = payload["comparison"]
-    assert isinstance(comparison, dict)
+    payload, comparison = _run_comparison(tmp_path)
     comparison["metric"] = metric
 
     with pytest.raises(EvaluationRequestError, match="metric"):
@@ -678,10 +655,7 @@ def test_metric_is_closed(tmp_path: Path, metric: str) -> None:
 
 
 def test_normalized_nll_is_supported_by_both_hf_runtime_sides(tmp_path: Path) -> None:
-    _materialize_run_inputs(tmp_path)
-    payload = _request_payload()
-    comparison = payload["comparison"]
-    assert isinstance(comparison, dict)
+    payload, comparison = _run_comparison(tmp_path)
     comparison["metric"] = "normalized_nll_per_utf8_byte"
 
     request = load_evaluation_request(
@@ -692,10 +666,7 @@ def test_normalized_nll_is_supported_by_both_hf_runtime_sides(tmp_path: Path) ->
 
 
 def test_request_selects_exactly_one_text_scorer_extension(tmp_path: Path) -> None:
-    _materialize_run_inputs(tmp_path)
-    payload = _request_payload()
-    comparison = payload["comparison"]
-    assert isinstance(comparison, dict)
+    payload, comparison = _run_comparison(tmp_path)
     comparison.pop("metric")
     comparison["scorer_extension"] = {
         "format_version": "invarlock/scorer-extension-binding-v1",
@@ -729,10 +700,7 @@ def test_request_selects_exactly_one_text_scorer_extension(tmp_path: Path) -> No
 def test_request_task_must_be_canonical_and_declared_by_both_providers(
     tmp_path: Path,
 ) -> None:
-    _materialize_run_inputs(tmp_path)
-    payload = _request_payload()
-    comparison = payload["comparison"]
-    assert isinstance(comparison, dict)
+    payload, comparison = _run_comparison(tmp_path)
     comparison["task"] = "vision_text_generation"
     with pytest.raises(EvaluationRequestError, match="does not support task"):
         load_evaluation_request(_write_request(tmp_path / "vision.yaml", payload))
@@ -745,21 +713,10 @@ def test_request_task_must_be_canonical_and_declared_by_both_providers(
 def test_future_task_contract_accepts_matching_providers_and_names_mismatched_side(
     tmp_path: Path,
 ) -> None:
-    _materialize_run_inputs(tmp_path)
-    payload = _request_payload()
-    comparison = payload["comparison"]
-    assert isinstance(comparison, dict)
+    payload, comparison = _run_comparison(tmp_path)
     comparison["task"] = "audio_transcription_review"
-    baseline = comparison["baseline"]
-    subject = comparison["subject"]
-    assert isinstance(baseline, dict)
-    assert isinstance(subject, dict)
-    baseline_runtime = baseline["runtime"]
-    subject_runtime = subject["runtime"]
-    assert isinstance(baseline_runtime, dict)
-    assert isinstance(subject_runtime, dict)
-    baseline_runtime["provider"] = "baseline_future"
-    subject_runtime["provider"] = "subject_future"
+    _runtime(comparison, "baseline")["provider"] = "baseline_future"
+    _runtime(comparison, "subject")["provider"] = "subject_future"
     request_path = _write_request(tmp_path / "future.yaml", payload)
 
     matching = _task_provider_resolver(
@@ -790,17 +747,10 @@ def test_future_task_contract_accepts_matching_providers_and_names_mismatched_si
 def test_request_rejects_metric_not_declared_by_resolved_provider(
     tmp_path: Path,
 ) -> None:
-    _materialize_run_inputs(tmp_path)
-    payload = _request_payload()
-    comparison = payload["comparison"]
-    assert isinstance(comparison, dict)
+    payload, comparison = _run_comparison(tmp_path)
     comparison["metric"] = "normalized_nll_per_utf8_byte"
     for side_name in ("baseline", "subject"):
-        side = comparison[side_name]
-        assert isinstance(side, dict)
-        runtime = side["runtime"]
-        assert isinstance(runtime, dict)
-        runtime["provider"] = f"{side_name}_exact_only"
+        _runtime(comparison, side_name)["provider"] = f"{side_name}_exact_only"
     resolver = _task_provider_resolver(
         {
             "baseline_exact_only": ("text_causal",),
@@ -815,40 +765,47 @@ def test_request_rejects_metric_not_declared_by_resolved_provider(
         )
 
 
-def test_run_request_authenticates_content_role_with_all_content_mappings(
+def _content_request(
     tmp_path: Path,
-) -> None:
-    _materialize_run_inputs(tmp_path)
-    payload = _request_payload()
-    comparison = payload["comparison"]
-    assert isinstance(comparison, dict)
-    comparison["task"] = "vision_text_generation"
+    *,
+    task: str,
+    role: str,
+    baseline_provider: str,
+    subject_provider: str,
+) -> tuple[dict[str, object], dict[str, object], ProviderResolver]:
+    payload, comparison = _run_comparison(tmp_path)
+    comparison["task"] = task
     dataset = comparison["dataset"]
-    baseline = comparison["baseline"]
-    subject = comparison["subject"]
     assert isinstance(dataset, dict)
-    assert isinstance(baseline, dict)
-    assert isinstance(subject, dict)
     dataset.update(
         {
-            "content_role": "image",
+            "content_role": role,
             "content_id_field": "content_id",
             "content_sha256_field": "content_sha256",
             "content_byte_length_field": "content_bytes",
             "content_media_type_field": "content_media_type",
         }
     )
-    baseline_runtime = baseline["runtime"]
-    subject_runtime = subject["runtime"]
-    assert isinstance(baseline_runtime, dict)
-    assert isinstance(subject_runtime, dict)
-    baseline_runtime["provider"] = "baseline_vision"
-    subject_runtime["provider"] = "subject_vision"
+    _runtime(comparison, "baseline")["provider"] = baseline_provider
+    _runtime(comparison, "subject")["provider"] = subject_provider
     resolver = _task_provider_resolver(
         {
-            "baseline_vision": ("vision_text_generation",),
-            "subject_vision": ("vision_text_generation",),
+            baseline_provider: (task,),
+            subject_provider: (task,),
         }
+    )
+    return payload, dataset, resolver
+
+
+def test_run_request_authenticates_content_role_with_all_content_mappings(
+    tmp_path: Path,
+) -> None:
+    payload, dataset, resolver = _content_request(
+        tmp_path,
+        task="vision_text_generation",
+        role="image",
+        baseline_provider="baseline_vision",
+        subject_provider="subject_vision",
     )
 
     request = load_evaluation_request(
@@ -870,37 +827,12 @@ def test_run_request_authenticates_content_role_with_all_content_mappings(
 def test_run_request_accepts_future_content_role_and_rejects_mapping_collision(
     tmp_path: Path,
 ) -> None:
-    _materialize_run_inputs(tmp_path)
-    payload = _request_payload()
-    comparison = payload["comparison"]
-    assert isinstance(comparison, dict)
-    comparison["task"] = "audio_text_generation"
-    dataset = comparison["dataset"]
-    baseline = comparison["baseline"]
-    subject = comparison["subject"]
-    assert isinstance(dataset, dict)
-    assert isinstance(baseline, dict)
-    assert isinstance(subject, dict)
-    dataset.update(
-        {
-            "content_role": "audio",
-            "content_id_field": "content_id",
-            "content_sha256_field": "content_sha256",
-            "content_byte_length_field": "content_bytes",
-            "content_media_type_field": "content_media_type",
-        }
-    )
-    baseline_runtime = baseline["runtime"]
-    subject_runtime = subject["runtime"]
-    assert isinstance(baseline_runtime, dict)
-    assert isinstance(subject_runtime, dict)
-    baseline_runtime["provider"] = "baseline_audio"
-    subject_runtime["provider"] = "subject_audio"
-    resolver = _task_provider_resolver(
-        {
-            "baseline_audio": ("audio_text_generation",),
-            "subject_audio": ("audio_text_generation",),
-        }
+    payload, dataset, resolver = _content_request(
+        tmp_path,
+        task="audio_text_generation",
+        role="audio",
+        baseline_provider="baseline_audio",
+        subject_provider="subject_audio",
     )
 
     request = load_evaluation_request(
@@ -1017,10 +949,7 @@ def test_request_rejects_more_than_ten_thousand_yaml_nodes(tmp_path: Path) -> No
     payload = _request_payload()
     comparison = payload["comparison"]
     assert isinstance(comparison, dict)
-    baseline = comparison["baseline"]
-    assert isinstance(baseline, dict)
-    runtime = baseline["runtime"]
-    assert isinstance(runtime, dict)
+    runtime = _runtime(comparison, "baseline")
     runtime["settings"] = {f"setting_{index}": index for index in range(10_001)}
 
     with pytest.raises(EvaluationRequestError, match="10,000-node"):
