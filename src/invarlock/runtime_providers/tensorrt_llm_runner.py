@@ -26,12 +26,18 @@ from typing import BinaryIO
 from invarlock.runtime_providers._tensorrt_llm_generation import (
     TensorRTLLMRunnerError,
     _Backend,
+    _checked_prompt_tokens,
     _ExecutionSettings,
-    _prompt_token_ids,
     _sampling_parameters,
     _tokenizer_from_contract,
     _TokenizerContract,
-    _validated_generation_output,
+    _validated_outputs,
+)
+from invarlock.runtime_providers._tensorrt_llm_generation import (
+    _prompt_token_ids as _prompt_token_ids,
+)
+from invarlock.runtime_providers._tensorrt_llm_generation import (
+    _validated_generation_output as _validated_generation_output,
 )
 
 _PROTOCOL_VERSION = "invarlock/tensorrt-llm-runner-v1"
@@ -856,62 +862,6 @@ def _silence_backend_output() -> Iterator[None]:
                             pass
         finally:
             os.close(sink)
-
-
-def _checked_prompt_tokens(
-    prompts: tuple[str, ...],
-    tokenizer: object,
-    *,
-    add_special_tokens: bool,
-    settings: _ExecutionSettings,
-    max_seq_len: int,
-) -> list[tuple[int, ...]]:
-    prompt_token_ids: list[tuple[int, ...]] = []
-    for prompt in prompts:
-        token_ids = _prompt_token_ids(
-            tokenizer,
-            prompt,
-            add_special_tokens=add_special_tokens,
-        )
-        prompt_token_ids.append(token_ids)
-        if len(token_ids) > settings.context_length:
-            raise TensorRTLLMRunnerError(
-                "prompt exceeds the authenticated context length"
-            )
-        if len(token_ids) + settings.max_output_tokens > max_seq_len:
-            raise TensorRTLLMRunnerError(
-                "prompt and output exceed the engine sequence limit"
-            )
-    return prompt_token_ids
-
-
-def _validated_outputs(
-    output: object,
-    prompts: tuple[str, ...],
-    prompt_token_ids: list[tuple[int, ...]],
-    *,
-    batched: bool,
-) -> tuple[str, ...]:
-    if not batched and isinstance(output, list):
-        raise TensorRTLLMRunnerError(
-            "single-record generation returned a batched response"
-        )
-    if batched:
-        if not isinstance(output, list) or len(output) != len(prompts):
-            raise TensorRTLLMRunnerError(
-                "batched generation output count does not match the request"
-            )
-        return tuple(
-            _validated_generation_output(
-                item,
-                expected_prompt=prompt,
-                expected_prompt_token_ids=token_ids,
-            )
-            for item, prompt, token_ids in zip(
-                output, prompts, prompt_token_ids, strict=True
-            )
-        )
-    return (_validated_generation_output(output),)
 
 
 def _execute_prompts(

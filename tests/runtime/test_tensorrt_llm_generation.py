@@ -1,4 +1,4 @@
-"""Check the runner's handling of inconsistent or incomplete tokenizer APIs."""
+"""Check TensorRT tokenizer bindings and single-record and batch generation."""
 
 from types import SimpleNamespace
 
@@ -49,3 +49,34 @@ def test_missing_tokenizer_methods_preserve_the_original_cause() -> None:
         runner._prompt_token_ids(object(), "prompt", add_special_tokens=False)
     assert isinstance(prompt.value.__cause__, AttributeError)
     assert prompt.value.__cause__.name == "encode"
+
+
+@pytest.mark.parametrize(
+    ("context_length", "error"),
+    [(1, "authenticated context length"), (2, "engine sequence limit")],
+)
+def test_prompt_context_is_checked_before_combined_sequence_length(
+    context_length: int, error: str
+) -> None:
+    settings = runner._ExecutionSettings(
+        allow_network=False,
+        batch_size=1,
+        context_length=context_length,
+        max_output_tokens=2,
+        seed=1,
+        timeout_seconds=5,
+    )
+    tokenizer = SimpleNamespace(encode=lambda *_args, **_kwargs: [1, 2])
+    with pytest.raises(runner.TensorRTLLMRunnerError, match=error):
+        runner._checked_prompt_tokens(
+            ("prompt",),
+            tokenizer,
+            add_special_tokens=False,
+            settings=settings,
+            max_seq_len=3,
+        )
+
+
+def test_single_record_rejects_a_batch_before_inspecting_completions() -> None:
+    with pytest.raises(runner.TensorRTLLMRunnerError, match="batched response"):
+        runner._validated_outputs([object()], ("prompt",), [(1, 2)], batched=False)
