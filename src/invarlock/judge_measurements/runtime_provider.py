@@ -153,6 +153,38 @@ def _admission(index: int) -> bytes:
     )
 
 
+def _read_admitted_result(
+    index: int, admission_path: Path, result_path: Path
+) -> dict[str, Any]:
+    """Require matching admission before reading a retained batch result."""
+    if not admission_path.exists():
+        raise RuntimeProviderJudgeError(
+            "runtime judge checkpoint result lacks prior admission"
+        )
+    admission = read_regular_file_bytes(
+        admission_path,
+        label="runtime judge checkpoint admission",
+        max_bytes=1024,
+    )
+    if admission != _admission(index):
+        raise RuntimeProviderJudgeError("runtime judge checkpoint admission is invalid")
+    raw = read_regular_file_bytes(
+        result_path,
+        label="runtime judge checkpoint result",
+        max_bytes=_SOURCE_MAX_BYTES,
+    )
+    decoded = parse_json_bytes(raw, label="runtime judge checkpoint result")
+    if not isinstance(decoded, dict):
+        raise RuntimeProviderJudgeError(
+            "runtime judge checkpoint result must be an object"
+        )
+    if canonical_payload(decoded) != raw:
+        raise RuntimeProviderJudgeError(
+            "runtime judge checkpoint result must use canonical JSON"
+        )
+    return cast(dict[str, Any], decoded)
+
+
 def _prepare_checkpoint(
     options: RuntimeProviderJudgeOptions, identity: bytes, *, batch_count: int
 ) -> list[dict[str, Any]]:
@@ -209,34 +241,7 @@ def _prepare_checkpoint(
                 "runtime judge checkpoint contains a non-contiguous shard"
             )
         if result_path.exists():
-            if not admission_path.exists():
-                raise RuntimeProviderJudgeError(
-                    "runtime judge checkpoint result lacks prior admission"
-                )
-            admission = read_regular_file_bytes(
-                admission_path,
-                label="runtime judge checkpoint admission",
-                max_bytes=1024,
-            )
-            if admission != _admission(index):
-                raise RuntimeProviderJudgeError(
-                    "runtime judge checkpoint admission is invalid"
-                )
-            raw = read_regular_file_bytes(
-                result_path,
-                label="runtime judge checkpoint result",
-                max_bytes=_SOURCE_MAX_BYTES,
-            )
-            decoded = parse_json_bytes(raw, label="runtime judge checkpoint result")
-            if not isinstance(decoded, dict):
-                raise RuntimeProviderJudgeError(
-                    "runtime judge checkpoint result must be an object"
-                )
-            if canonical_payload(decoded) != raw:
-                raise RuntimeProviderJudgeError(
-                    "runtime judge checkpoint result must use canonical JSON"
-                )
-            completed.append(cast(dict[str, Any], decoded))
+            completed.append(_read_admitted_result(index, admission_path, result_path))
             continue
         if admission_path.exists():
             raise RuntimeProviderJudgeError(
