@@ -239,6 +239,13 @@ def test_writer_rejects_receipt_bound_to_a_different_manifest(tmp_path: Path) ->
         )
 
 
+def _write_resigned_receipt(tmp_path: Path, receipt: dict[str, Any]) -> Path:
+    _resign_receipt(receipt, _private_key())
+    path = tmp_path / "receipt.json"
+    path.write_bytes(_canonical(receipt))
+    return path
+
+
 @pytest.mark.parametrize(
     ("anchors", "message"),
     [
@@ -262,15 +269,41 @@ def test_writer_rejects_resigned_receipt_with_conflicting_anchors(
         receipt["statement"]["anchors"] = None
     else:
         receipt["statement"]["anchors"].update(anchors)
-    _resign_receipt(receipt, _private_key())
-    path = tmp_path / "receipt.json"
-    path.write_bytes(_canonical(receipt))
+    path = _write_resigned_receipt(tmp_path, receipt)
     output = tmp_path / "acceptance.json"
     private = tmp_path / "envelope-signer.pem"
     _write_private_key(private, _private_key(7))
 
     with pytest.raises(AcceptanceAttestationError, match=message):
         _write_attestation(output, signing_key_path=private, receipt=path)
+    assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    ("integrity_ok", "verdict", "message"),
+    [
+        (False, None, "only integrity-verified receipts"),
+        (True, None, "no completed technical policy verdict"),
+        (True, "fail", "comparison report verdict disagrees"),
+    ],
+)
+def test_writer_checks_receipt_verdict_before_opening_signing_key(
+    tmp_path: Path, integrity_ok: bool, verdict: str | None, message: str
+) -> None:
+    receipt = _object(RECEIPT)
+    receipt["statement"]["verdict"].update(
+        ok=False,
+        integrity_ok=integrity_ok,
+        policy_verdict=verdict,
+        verification_status=7,
+    )
+    path = _write_resigned_receipt(tmp_path, receipt)
+    output = tmp_path / "acceptance.json"
+
+    with pytest.raises(AcceptanceAttestationError, match=message):
+        _write_attestation(
+            output, signing_key_path=tmp_path / "absent.pem", receipt=path
+        )
     assert not output.exists()
 
 
