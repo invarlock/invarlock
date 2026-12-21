@@ -58,6 +58,37 @@ class ClientReviewError(ValueError):
     """The handoff could not be prepared without weakening its boundaries."""
 
 
+def _valid_text(value: object, limit: int) -> bool:
+    return (
+        isinstance(value, str)
+        and bool(value.strip())
+        and len(value) <= limit
+        and all(ord(c) >= 32 or c in "\n\t" for c in value)
+    )
+
+
+def _validate_rows(value: dict[str, Any]) -> None:
+    for key, row_limit, text_limit in (
+        ("context", 32, 4000),
+        ("basis", 32, 4000),
+        ("summary", 4, 600),
+    ):
+        rows = value.get(key, [])
+        if not isinstance(rows, list) or len(rows) > row_limit:
+            raise ClientReviewError(
+                f"review context {key} must contain at most {row_limit} labeled rows"
+            )
+        for row in rows:
+            if (
+                not isinstance(row, list)
+                or len(row) != 2
+                or not all(_valid_text(cell, text_limit) for cell in row)
+            ):
+                raise ClientReviewError(
+                    f"review context {key} rows require two nonempty strings of at most {text_limit} characters"
+                )
+
+
 def load_review_context(path: Path) -> tuple[dict[str, Any], bytes]:
     """Require explicit owner scope and state, independent of any free text."""
     raw = read_file(path, CONTEXT_LIMIT)
@@ -91,12 +122,7 @@ def load_review_context(path: Path) -> tuple[dict[str, Any], bytes]:
     for key, field in value.items():
         if key in {"format", "context", "basis", "summary"}:
             continue
-        if (
-            not isinstance(field, str)
-            or not field.strip()
-            or len(field) > 4000
-            or any(ord(c) < 32 and c not in "\n\t" for c in field)
-        ):
+        if not _valid_text(field, 4000):
             raise ClientReviewError(
                 f"review context {key} must be nonempty text of at most 4000 characters"
             )
@@ -110,29 +136,7 @@ def load_review_context(path: Path) -> tuple[dict[str, Any], bytes]:
         raise ClientReviewError("unknown owner decision_state")
     if value["decision_state"] == "exception" and not value.get("exception_rationale"):
         raise ClientReviewError("an exception requires exception_rationale")
-    for key in ("context", "basis", "summary"):
-        rows = value.get(key, [])
-        row_limit = 4 if key == "summary" else 32
-        text_limit = 600 if key == "summary" else 4000
-        if not isinstance(rows, list) or len(rows) > row_limit:
-            raise ClientReviewError(
-                f"review context {key} must contain at most {row_limit} labeled rows"
-            )
-        for row in rows:
-            if (
-                not isinstance(row, list)
-                or len(row) != 2
-                or any(
-                    not isinstance(x, str)
-                    or not x.strip()
-                    or len(x) > text_limit
-                    or any(ord(c) < 32 and c not in "\n\t" for c in x)
-                    for x in row
-                )
-            ):
-                raise ClientReviewError(
-                    f"review context {key} rows require two nonempty strings of at most {text_limit} characters"
-                )
+    _validate_rows(value)
     if not value["context"]:
         raise ClientReviewError("review context requires at least one labeled row")
     try:
