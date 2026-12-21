@@ -16,7 +16,6 @@ from invarlock.cli.guidance import (
     WorkflowCommand,
     evaluation_hint,
     report_hint,
-    show_command,
     terminal_value,
 )
 from invarlock.evaluation_comparison.defaults import DEFAULT_MAX_BOOTSTRAP_DRAWS
@@ -58,6 +57,12 @@ def _setup_result(
     }
     Draft202012Validator(load_evaluation_setup_result_schema()).validate(result)
     return result
+
+
+def _echo_setup_json(result: dict[str, Any]) -> None:
+    from invarlock.evidence_pack_contract import canonical_json_bytes
+
+    _echo_json(canonical_json_bytes(result).decode("utf-8"))
 
 
 def _write_setup_file(path: Path, payload: bytes) -> None:
@@ -170,37 +175,11 @@ def _run_setup_action(
     except (OSError, TypeError, ValueError, RuntimeError) as exc:
         setup_result = _setup_result(action, errors=[str(exc)])
     if json_out:
-        from invarlock.evidence_pack_contract import canonical_json_bytes
-
-        _echo_json(canonical_json_bytes(setup_result).decode("utf-8"))
-    elif setup_result["ok"]:
-        assert setup_result["details"] is not None
-        for key, value in setup_result["details"].items():
-            console.print(f"{terminal_value(key)}: {terminal_value(value)}")
-        if action == "init" and directory:
-            if example == "native-judge":
-                console.print(
-                    "Read README.md in the new directory before configuring the models and judge."
-                )
-            else:
-                console.print(
-                    "Run these commands here to review the synthetic results offline."
-                )
-                show_command(
-                    console, "evaluate", directory / "request.yaml", "--unsigned"
-                )
-                show_command(
-                    console,
-                    "report",
-                    directory / "artifacts/evidence",
-                    "--html",
-                    str(directory / "artifacts/report.html"),
-                )
+        _echo_setup_json(setup_result)
     else:
-        for error in setup_result["errors"]:
-            console.print(f"FAIL {terminal_value(error)}")
-            if "exist" in error:
-                console.print("Choose a new destination and keep the existing files.")
+        from invarlock.cli.evaluation_output import print_setup_result
+
+        print_setup_result(console, setup_result)
     if not setup_result["ok"]:
         raise typer.Exit(2)
 
@@ -546,10 +525,7 @@ def evaluate(
         )
     except ValueError as exc:
         if json_out:
-            from invarlock.evidence_pack_contract import canonical_json_bytes
-
-            errors = _setup_result(None, errors=[str(exc)])
-            _echo_json(canonical_json_bytes(errors).decode("utf-8"))
+            _echo_setup_json(_setup_result(None, errors=[str(exc)]))
         else:
             console.print(f"FAIL {terminal_value(exc)}")
             console.print(
