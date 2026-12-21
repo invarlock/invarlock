@@ -14,27 +14,41 @@ IMAGE = "sha256:" + "a" * 64
 ENTRYPOINT = ("python", "/opt/evaluator.py", "worker")
 
 
-def test_evaluator_transaction_command_keeps_control_file_private_and_output_bounded(
-    tmp_path: Path,
-) -> None:
+def _worker_inputs(tmp_path: Path) -> dict:
+    """Run starts without an output directory or a container control file."""
     model = tmp_path / "model"
     model.mkdir()
     dataset = tmp_path / "records.jsonl"
     dataset.write_text("{}\n", encoding="utf-8")
-    output = tmp_path / "transaction" / "result"
-    output.parent.mkdir()
+    return {
+        "image": IMAGE,
+        "entrypoint": ENTRYPOINT,
+        "worker_arguments": ("--output", "/outputs/result"),
+        "model_source": model,
+        "dataset_source": dataset,
+        "output": tmp_path / "transaction" / "result",
+    }
+
+
+def _command_inputs(tmp_path: Path, *, control_mode: int = 0o777) -> dict:
+    """Command composition takes an existing workspace and control root."""
+    inputs = _worker_inputs(tmp_path)
+    inputs["output"].parent.mkdir()
     control = tmp_path / "control"
-    control.mkdir(mode=0o700)
+    control.mkdir(mode=control_mode)
+    return {**inputs, "control_root": control}
+
+
+def test_evaluator_transaction_command_keeps_control_file_private_and_output_bounded(
+    tmp_path: Path,
+) -> None:
+    inputs = _command_inputs(tmp_path, control_mode=0o700)
+    control = inputs["control_root"]
+    output = inputs["output"]
 
     command = oci.compose_evaluator_worker_command(
         engine="docker",
-        image=IMAGE,
-        entrypoint=ENTRYPOINT,
-        worker_arguments=("--output", "/outputs/result"),
-        model_source=model,
-        dataset_source=dataset,
-        output=output,
-        control_root=control,
+        **inputs,
         environment={"INVARLOCK_TEST": "1"},
         timeout_seconds=30,
         output_limit_bytes=1024 * 1024,
@@ -70,24 +84,11 @@ def test_evaluator_transaction_command_keeps_control_file_private_and_output_bou
 def test_evaluator_worker_routes_only_closed_cuda_selectors(
     tmp_path: Path, engine: str, device: str, expected: list[str]
 ) -> None:
-    model = tmp_path / "model"
-    model.mkdir()
-    dataset = tmp_path / "records.jsonl"
-    dataset.write_text("{}\n", encoding="utf-8")
-    output = tmp_path / "transaction" / "result"
-    output.parent.mkdir()
-    control = tmp_path / "control"
-    control.mkdir(mode=0o700)
+    inputs = _command_inputs(tmp_path, control_mode=0o700)
 
     command = oci.compose_evaluator_worker_command(
         engine=engine,
-        image=IMAGE,
-        entrypoint=ENTRYPOINT,
-        worker_arguments=("--output", "/outputs/result"),
-        model_source=model,
-        dataset_source=dataset,
-        output=output,
-        control_root=control,
+        **inputs,
         timeout_seconds=30,
         device=device,
     )
@@ -101,25 +102,12 @@ def test_evaluator_worker_routes_only_closed_cuda_selectors(
 def test_evaluator_worker_rejects_ambiguous_device_selectors(
     tmp_path: Path, device: str
 ) -> None:
-    model = tmp_path / "model"
-    model.mkdir()
-    dataset = tmp_path / "records.jsonl"
-    dataset.write_text("{}\n", encoding="utf-8")
-    output = tmp_path / "transaction" / "result"
-    output.parent.mkdir()
-    control = tmp_path / "control"
-    control.mkdir(mode=0o700)
+    inputs = _command_inputs(tmp_path, control_mode=0o700)
 
     with pytest.raises(oci.OciEvaluationError, match="device"):
         oci.compose_evaluator_worker_command(
             engine="docker",
-            image=IMAGE,
-            entrypoint=ENTRYPOINT,
-            worker_arguments=("--output", "/outputs/result"),
-            model_source=model,
-            dataset_source=dataset,
-            output=output,
-            control_root=control,
+            **inputs,
             timeout_seconds=30,
             device=device,
         )
@@ -128,11 +116,8 @@ def test_evaluator_worker_rejects_ambiguous_device_selectors(
 def test_evaluator_transaction_worker_transfers_then_removes_preserved_container(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    model = tmp_path / "model"
-    model.mkdir()
-    dataset = tmp_path / "records.jsonl"
-    dataset.write_text("{}\n", encoding="utf-8")
-    output = tmp_path / "transaction" / "result"
+    inputs = _worker_inputs(tmp_path)
+    output = inputs["output"]
     observed_handles: list[str] = []
     observed: list[list[str]] = []
 
@@ -173,12 +158,7 @@ def test_evaluator_transaction_worker_transfers_then_removes_preserved_container
 
     result = oci.run_evaluator_worker(
         engine="docker",
-        image=IMAGE,
-        entrypoint=ENTRYPOINT,
-        worker_arguments=("--output", "/outputs/result"),
-        model_source=model,
-        dataset_source=dataset,
-        output=output,
+        **inputs,
         timeout_seconds=30,
     )
 
@@ -195,11 +175,7 @@ def test_evaluator_transaction_worker_transfers_then_removes_preserved_container
 def test_evaluator_transaction_worker_returns_bounded_container_diagnostics_on_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    model = tmp_path / "model"
-    model.mkdir()
-    dataset = tmp_path / "records.jsonl"
-    dataset.write_text("{}\n", encoding="utf-8")
-    output = tmp_path / "transaction" / "result"
+    inputs = _worker_inputs(tmp_path)
     observed_handle: list[str] = []
 
     def fake_run_side_worker(
@@ -229,12 +205,7 @@ def test_evaluator_transaction_worker_returns_bounded_container_diagnostics_on_f
 
     result = oci.run_evaluator_worker(
         engine="docker",
-        image=IMAGE,
-        entrypoint=ENTRYPOINT,
-        worker_arguments=("--output", "/outputs/result"),
-        model_source=model,
-        dataset_source=dataset,
-        output=output,
+        **inputs,
         timeout_seconds=30,
     )
 
@@ -279,23 +250,9 @@ def test_evaluator_transaction_output_archive_rejects_links(tmp_path: Path) -> N
 def test_compose_worker_rejects_untrusted_boundary_values(
     tmp_path: Path, field: str, value: object, match: str
 ) -> None:
-    model = tmp_path / "model"
-    model.mkdir()
-    dataset = tmp_path / "records.jsonl"
-    dataset.write_text("{}\n", encoding="utf-8")
-    output = tmp_path / "transaction" / "result"
-    output.parent.mkdir()
-    control = tmp_path / "control"
-    control.mkdir()
     values: dict[str, object] = {
+        **_command_inputs(tmp_path),
         "engine": "docker",
-        "image": IMAGE,
-        "entrypoint": ENTRYPOINT,
-        "worker_arguments": ("--output", "/outputs/result"),
-        "model_source": model,
-        "dataset_source": dataset,
-        "output": output,
-        "control_root": control,
         "timeout_seconds": 30,
         "output_limit_bytes": 1024,
     }
@@ -308,25 +265,13 @@ def test_compose_worker_rejects_untrusted_boundary_values(
 def test_compose_worker_rejects_symlink_and_existing_destinations(
     tmp_path: Path,
 ) -> None:
-    model = tmp_path / "model"
-    model.mkdir()
-    dataset = tmp_path / "records.jsonl"
-    dataset.write_text("{}\n", encoding="utf-8")
-    control = tmp_path / "control"
-    control.mkdir()
-    output = tmp_path / "transaction" / "result"
-    output.parent.mkdir()
     base = {
+        **_command_inputs(tmp_path),
         "engine": "docker",
-        "image": IMAGE,
-        "entrypoint": ENTRYPOINT,
-        "worker_arguments": ("--output", "/outputs/result"),
-        "model_source": model,
-        "dataset_source": dataset,
-        "output": output,
-        "control_root": control,
         "timeout_seconds": 30,
     }
+    model = base["model_source"]
+    control = base["control_root"]
 
     (tmp_path / "model-link").symlink_to(model, target_is_directory=True)
     with pytest.raises(oci.OciEvaluationError, match="not a symlink"):
@@ -334,7 +279,7 @@ def test_compose_worker_rejects_symlink_and_existing_destinations(
             **{**base, "model_source": tmp_path / "model-link"}
         )
 
-    existing_output = output
+    existing_output = base["output"]
     existing_output.mkdir()
     with pytest.raises(oci.OciEvaluationError, match="must be new"):
         oci.compose_evaluator_worker_command(**base)
@@ -587,11 +532,8 @@ def test_worker_removal_command_propagates_cleanup_failures(
 def test_worker_discards_private_transfer_files_on_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
-    model = tmp_path / "model"
-    model.mkdir()
-    dataset = tmp_path / "records.jsonl"
-    dataset.write_text("{}\n", encoding="utf-8")
-    output = tmp_path / "transaction" / "result"
+    inputs = _worker_inputs(tmp_path)
+    output = inputs["output"]
     control_files: list[Path] = []
 
     def failed_launch(
@@ -614,12 +556,7 @@ def test_worker_discards_private_transfer_files_on_failure(
     with pytest.raises(oci.OciEvaluationError, match=failure):
         oci.run_evaluator_worker(
             engine="docker",
-            image=IMAGE,
-            entrypoint=ENTRYPOINT,
-            worker_arguments=("--output", "/outputs/result"),
-            model_source=model,
-            dataset_source=dataset,
-            output=output,
+            **inputs,
             timeout_seconds=30 if failure == "cleanup failed" else 0,
         )
     assert all(not path.parent.exists() for path in control_files)
@@ -629,11 +566,7 @@ def test_worker_discards_private_transfer_files_on_failure(
 def test_worker_returns_engine_failures_and_rejects_missing_handles(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    model = tmp_path / "model"
-    model.mkdir()
-    dataset = tmp_path / "records.jsonl"
-    dataset.write_text("{}\n", encoding="utf-8")
-    output = tmp_path / "transaction" / "result"
+    inputs = _worker_inputs(tmp_path)
 
     monkeypatch.setattr(
         oci,
@@ -650,12 +583,7 @@ def test_worker_returns_engine_failures_and_rejects_missing_handles(
     )
     failed = oci.run_evaluator_worker(
         engine="docker",
-        image=IMAGE,
-        entrypoint=ENTRYPOINT,
-        worker_arguments=("--output", "/outputs/result"),
-        model_source=model,
-        dataset_source=dataset,
-        output=output,
+        **inputs,
         timeout_seconds=30,
     )
     assert failed.returncode == 9
@@ -669,11 +597,6 @@ def test_worker_returns_engine_failures_and_rejects_missing_handles(
     with pytest.raises(oci.OciEvaluationError, match="container handle"):
         oci.run_evaluator_worker(
             engine="docker",
-            image=IMAGE,
-            entrypoint=ENTRYPOINT,
-            worker_arguments=("--output", "/outputs/result"),
-            model_source=model,
-            dataset_source=dataset,
-            output=output,
+            **inputs,
             timeout_seconds=30,
         )
