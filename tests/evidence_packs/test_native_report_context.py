@@ -213,6 +213,25 @@ def test_context_tampering_is_rejected_before_html_publication(tmp_path):
     assert not output.exists()
 
 
+@pytest.mark.parametrize(
+    ("limits", "decision", "estimate"),
+    [(None, "pass", False), ((2, 200.0), "pass", False), ((2, 50.0), "fail", True)],
+)
+def test_native_precision_estimate_requires_a_missed_width_limit(
+    tmp_path: Path, limits: tuple[int, float] | None, decision: str, estimate: bool
+) -> None:
+    pack, *_ = _publish(tmp_path, sample_limits=limits)
+    output = tmp_path / "report.html"
+    result = render_evidence(pack, html_path=output)
+
+    assert result.insights["decision"] == decision
+    for text in (result.text, output.read_text()):
+        assert ("Planning estimate" in text) is estimate
+        if estimate:
+            assert "About 12 pairs" in text
+            assert "Neither the width nor a pass is guaranteed" in text
+
+
 @pytest.fixture(scope="module")
 def signed_case_pack(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
     pack, _, _, _, key, _ = _publish(tmp_path_factory.mktemp("signed-cases"))

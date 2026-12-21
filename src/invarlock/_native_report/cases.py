@@ -40,10 +40,10 @@ def attach_insights(
         return by_id
 
     metric = view.metrics[0]
-    sample = report.get("sample_qualification")
+    sample = report.get("sample_qualification", {})
+    width = sample.get("interval_width")
     guidance: tuple[str, ...] = ()
-    if sample:
-        width = sample["interval_width"]
+    if width is not None:
         guidance = evidence_gaps(
             report["record_count"],
             sample["record_count"]["minimum"],
@@ -98,7 +98,7 @@ def attach_insights(
             ):
                 raise ValueError("unreconciled tally")
         if (
-            sample
+            width is not None
             and report["metric"] == "exact_match"
             and all(row.delta is not None for row in rows)
         ):

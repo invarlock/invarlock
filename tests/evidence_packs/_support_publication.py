@@ -322,14 +322,16 @@ def _request(metric: str = "exact_match") -> dict[str, object]:
     }
 
 
-def _policy_bytes(delta_min_pp: float) -> bytes:
+def _policy_bytes(
+    delta_min_pp: float, *, sample_limits: tuple[int, float] | None = None
+) -> bytes:
+    metric = {"delta_min_pp": delta_min_pp}
+    if sample_limits is not None:
+        minimum, width = sample_limits
+        metric.update(minimum_record_count=minimum, maximum_interval_width_pp=width)
     return (
         json.dumps(
-            {
-                "resolved_policy": {
-                    "metrics": {"exact_match": {"delta_min_pp": delta_min_pp}}
-                }
-            },
+            {"resolved_policy": {"metrics": {"exact_match": metric}}},
             allow_nan=False,
             separators=(",", ":"),
             sort_keys=True,
@@ -343,13 +345,14 @@ def _publish(
     *,
     destination_name: str = "evidence",
     delta_min_pp: float = -100.0,
+    sample_limits: tuple[int, float] | None = None,
     observations: tuple[EvidenceObservation, ...] = (),
 ) -> tuple[Path, Path, str, dict[str, str], Path, dict[str, object]]:
     schedule = _schedule()
     baseline_runtime = _digest("a")
     subject_runtime = _digest("b")
     policy_path = tmp_path / "acceptance-policy.json"
-    policy_path.write_bytes(_policy_bytes(delta_min_pp))
+    policy_path.write_bytes(_policy_bytes(delta_min_pp, sample_limits=sample_limits))
     policy_digest = sha256_digest(policy_path.read_bytes())
     baseline_side = _side_evidence(
         tmp_path / "evaluation-baseline",
