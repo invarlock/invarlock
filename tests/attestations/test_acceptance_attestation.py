@@ -20,7 +20,6 @@ from invarlock.acceptance_attestation import (
     IN_TOTO_STATEMENT_TYPE,
     AcceptanceDecision,
     verify_acceptance_attestation,
-    write_acceptance_attestation,
 )
 from invarlock.evidence_pack_integrity import public_key_fingerprint
 from invarlock.public_contracts import (
@@ -28,7 +27,6 @@ from invarlock.public_contracts import (
     load_recipient_acceptance_policy_schema,
 )
 from tests.attestations._support_acceptance import (
-    EVIDENCE,
     ISSUED_AT,
     RECEIPT,
     RECEIPT_VERIFIER_FINGERPRINT,
@@ -36,7 +34,6 @@ from tests.attestations._support_acceptance import (
     SUBJECT_DIGEST,
     _canonical,
     _envelope,
-    _key,
     _payload,
     _policy,
     _replace_embedded_receipt,
@@ -58,22 +55,6 @@ def _verify_subject(
         expected_subject_digest=SUBJECT_DIGEST,
         now=now,
     )
-
-
-def _envelope_for_receipt_edit(tmp_path: Path) -> tuple[Path, Path, Path, str]:
-    """Keep the outer signing key available to re-sign a modified statement."""
-    private, public, fingerprint = _key(tmp_path, "envelope-signer")
-    envelope = tmp_path / "acceptance.dsse.json"
-    write_acceptance_attestation(
-        RECEIPT,
-        EVIDENCE,
-        envelope,
-        signing_key_path=private,
-        signer_identity="envelope-signer.example/release-assurance",
-        policy_identity="evaluation.example/policies/release-regression-v3",
-        issued_at=ISSUED_AT,
-    )
-    return envelope, private, public, fingerprint
 
 
 def _resign_embedded_receipt(
@@ -360,7 +341,7 @@ def test_duplicate_trust_pair_is_rejected_independent_of_record_order(
 def test_trusted_envelope_signer_cannot_introduce_unknown_receipt_verifier(
     tmp_path: Path,
 ) -> None:
-    envelope, private, public, fingerprint = _envelope_for_receipt_edit(tmp_path)
+    envelope, public, fingerprint = _envelope(tmp_path, evaluation_completed_at=None)
     statement = _payload(envelope)
     receipt_block = statement["predicate"]["receipt"]
     receipt = receipt_block["content"]
@@ -377,7 +358,7 @@ def test_trusted_envelope_signer_cannot_introduce_unknown_receipt_verifier(
         "fingerprint": unknown_fingerprint,
     }
     statement["predicate"]["signers"]["relationship"] = "countersigned"
-    _resign(envelope, private, statement)
+    _resign(envelope, tmp_path / "envelope-signer.private.pem", statement)
 
     decision = _verify_subject(envelope, {fingerprint: public}, _policy(fingerprint))
 
@@ -439,17 +420,8 @@ def test_fresh_rewrap_cannot_renew_receipt_without_authoritative_evidence_time(
     tmp_path: Path,
 ) -> None:
     fresh_issue = ISSUED_AT + timedelta(days=365)
-    private, public, fingerprint = _key(tmp_path, "envelope-signer")
-    envelope = tmp_path / "rewrapped.dsse.json"
-    write_acceptance_attestation(
-        RECEIPT,
-        EVIDENCE,
-        envelope,
-        signing_key_path=private,
-        signer_identity="envelope-signer.example/release-assurance",
-        policy_identity="evaluation.example/policies/release-regression-v3",
-        issued_at=fresh_issue,
-        evaluation_completed_at=ISSUED_AT,
+    envelope, public, fingerprint = _envelope(
+        tmp_path, issued_at=fresh_issue, evaluation_completed_at=ISSUED_AT
     )
     policy = _policy(
         fingerprint,
@@ -519,20 +491,7 @@ def test_noncanonical_receipt_bytes_are_preserved_in_wrapper(
     receipt_path = tmp_path / "noncanonical.receipt.json"
     receipt_path.write_bytes(noncanonical)
     envelope, public, fingerprint = _envelope(
-        tmp_path,
-        signer_identity="envelope-signer.example/release-assurance",
-        seed=17,
-    )
-    envelope.unlink()
-    private = tmp_path / "envelope-signer.private.pem"
-    write_acceptance_attestation(
-        receipt_path,
-        EVIDENCE,
-        envelope,
-        signing_key_path=private,
-        signer_identity="envelope-signer.example/release-assurance",
-        policy_identity="evaluation.example/policies/release-regression-v3",
-        issued_at=ISSUED_AT,
+        tmp_path, seed=17, receipt_path=receipt_path, evaluation_completed_at=None
     )
     receipt_block = _payload(envelope)["predicate"]["receipt"]
 
@@ -583,12 +542,12 @@ def test_contradictory_receipt_and_predicate_is_rejected_even_when_resigned(
 def test_inner_receipt_tampering_is_rejected_even_when_outer_envelope_is_resigned(
     tmp_path: Path,
 ) -> None:
-    envelope, private, public, fingerprint = _envelope_for_receipt_edit(tmp_path)
+    envelope, public, fingerprint = _envelope(tmp_path, evaluation_completed_at=None)
     statement = _payload(envelope)
     statement["predicate"]["receipt"]["content"]["statement"]["verdict"]["ok"] = False
     receipt = statement["predicate"]["receipt"]
     _replace_embedded_receipt(receipt, receipt["content"])
-    _resign(envelope, private, statement)
+    _resign(envelope, tmp_path / "envelope-signer.private.pem", statement)
 
     decision = _verify_subject(envelope, {fingerprint: public}, _policy(fingerprint))
 
