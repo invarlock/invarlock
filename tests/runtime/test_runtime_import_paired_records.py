@@ -9,6 +9,7 @@ import pytest
 
 from invarlock.runtime_import_authoring import (
     RuntimeImportAuthoringError,
+    RuntimeImportPairedRecords,
     RuntimeImportSideEvidence,
     write_runtime_import_paired_records,
 )
@@ -43,18 +44,28 @@ def _write_pair(
     return baseline, subject
 
 
+def _write_records(
+    destination: Path,
+    baseline: RuntimeImportSideEvidence,
+    subject: RuntimeImportSideEvidence,
+    *,
+    metric: str = "exact_match",
+) -> RuntimeImportPairedRecords:
+    return write_runtime_import_paired_records(
+        destination,
+        schedule=_schedule(),
+        metric=metric,
+        baseline=baseline,
+        subject=subject,
+    )
+
+
 def test_paired_records_are_rederived_from_verified_side_evidence(
     tmp_path: Path,
 ) -> None:
     baseline, subject = _write_pair(tmp_path, subject_outputs=("A", "wrong"))
 
-    paired = write_runtime_import_paired_records(
-        tmp_path / "paired-records.json",
-        schedule=_schedule(),
-        metric="exact_match",
-        baseline=baseline,
-        subject=subject,
-    )
+    paired = _write_records(tmp_path / "paired-records.json", baseline, subject)
 
     assert paired.payload["metric"] == "exact_match"
     records = paired.payload["records"]
@@ -73,12 +84,11 @@ def test_paired_records_reject_metric_outside_receipt_capabilities(
         RuntimeImportAuthoringError,
         match="does not declare metric 'normalized_nll_per_utf8_byte'",
     ):
-        write_runtime_import_paired_records(
+        _write_records(
             tmp_path / "paired-records.json",
-            schedule=_schedule(),
+            baseline,
+            subject,
             metric="normalized_nll_per_utf8_byte",
-            baseline=baseline,
-            subject=subject,
         )
 
 
@@ -98,13 +108,7 @@ def test_paired_records_publish_only_after_complete_staging(
     )
 
     with pytest.raises(RuntimeImportAuthoringError, match="new and writable"):
-        write_runtime_import_paired_records(
-            destination,
-            schedule=_schedule(),
-            metric="exact_match",
-            baseline=baseline,
-            subject=subject,
-        )
+        _write_records(destination, baseline, subject)
 
     assert not destination.exists()
     assert not list(tmp_path.glob(".invarlock-write-*"))
@@ -163,13 +167,7 @@ def test_paired_records_reject_unsafe_destinations(
         message = "destination parent must exist"
 
     with pytest.raises(RuntimeImportAuthoringError, match=message):
-        write_runtime_import_paired_records(
-            destination,
-            schedule=_schedule(),
-            metric="exact_match",
-            baseline=baseline,
-            subject=subject,
-        )
+        _write_records(destination, baseline, subject)
 
 
 def test_paired_records_no_clobber_preserves_existing_evidence(tmp_path: Path) -> None:
@@ -178,13 +176,7 @@ def test_paired_records_no_clobber_preserves_existing_evidence(tmp_path: Path) -
     destination.write_text('{"owner":"existing"}\n', encoding="utf-8")
 
     with pytest.raises(RuntimeImportAuthoringError, match="new and writable"):
-        write_runtime_import_paired_records(
-            destination,
-            schedule=_schedule(),
-            metric="exact_match",
-            baseline=baseline,
-            subject=subject,
-        )
+        _write_records(destination, baseline, subject)
 
     assert destination.read_text(encoding="utf-8") == '{"owner":"existing"}\n'
 
@@ -206,13 +198,7 @@ def test_paired_records_cleanup_failure_preserves_success_and_closes_descriptors
 
     monkeypatch.setattr(os, "open", open_parent)
     monkeypatch.setattr(os, "rmdir", fail_cleanup)
-    paired = write_runtime_import_paired_records(
-        tmp_path / "paired.json",
-        schedule=_schedule(),
-        metric="exact_match",
-        baseline=baseline,
-        subject=subject,
-    )
+    paired = _write_records(tmp_path / "paired.json", baseline, subject)
     assert hashlib.sha256(paired.path.read_bytes()).hexdigest() == paired.sha256
     assert len(list(tmp_path.glob(".invarlock-write-*"))) == 1
     assert opened
@@ -247,13 +233,7 @@ def test_paired_records_detect_post_rename_change_without_deleting_destination(
         RuntimeImportAuthoringError,
         match="paired-record destination must be new and writable",
     ):
-        write_runtime_import_paired_records(
-            destination,
-            schedule=_schedule(),
-            metric="exact_match",
-            baseline=baseline,
-            subject=subject,
-        )
+        _write_records(destination, baseline, subject)
 
     assert destination.read_bytes() == b"{}\n"
 
@@ -273,12 +253,6 @@ def test_paired_records_preserve_destination_created_at_publication_instant(
 
     monkeypatch.setattr(atomic_file, "_rename_no_replace", race_then_rename)
     with pytest.raises(RuntimeImportAuthoringError, match="new and writable"):
-        write_runtime_import_paired_records(
-            destination,
-            schedule=_schedule(),
-            metric="exact_match",
-            baseline=baseline,
-            subject=subject,
-        )
+        _write_records(destination, baseline, subject)
     assert destination.read_bytes() == b"concurrent output"
     assert not list(tmp_path.glob(".invarlock-write-*"))

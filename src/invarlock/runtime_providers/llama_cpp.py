@@ -30,6 +30,7 @@ from invarlock.core.runtime_provider.request_bindings import (
 from invarlock.core.runtime_provider.request_bindings import (
     llama_cpp_execution_profile_errors,
 )
+from invarlock.runtime_providers._network_routes import require_loopback_routes
 from invarlock.runtime_providers._settings import (
     required_digest as _required_digest,
 )
@@ -203,42 +204,9 @@ def _require_isolated_network_namespace(
 ) -> None:
     """Fail closed unless every kernel route is bound to loopback."""
 
-    try:
-        ipv4_lines = ipv4_route_path.read_text(
-            encoding="ascii", errors="strict"
-        ).splitlines()
-        ipv6_lines = ipv6_route_path.read_text(
-            encoding="ascii", errors="strict"
-        ).splitlines()
-    except (OSError, UnicodeError) as exc:
-        raise ValueError("llama_cpp cannot verify the network namespace") from exc
-
-    if (
-        not ipv4_lines
-        or not ipv4_lines[0].split()
-        or ipv4_lines[0].split()[0] != "Iface"
-    ):
-        raise ValueError("llama_cpp cannot verify the IPv4 route table")
-    ipv4_interfaces: set[str] = set()
-    for line in ipv4_lines[1:]:
-        fields = line.split()
-        if not fields:
-            continue
-        if len(fields) < 11:
-            raise ValueError("llama_cpp cannot verify the IPv4 route table")
-        ipv4_interfaces.add(fields[0])
-
-    ipv6_interfaces: set[str] = set()
-    for line in ipv6_lines:
-        fields = line.split()
-        if not fields:
-            continue
-        if len(fields) != 10:
-            raise ValueError("llama_cpp cannot verify the IPv6 route table")
-        ipv6_interfaces.add(fields[-1])
-
-    if (ipv4_interfaces | ipv6_interfaces) - {"lo"}:
-        raise ValueError("llama_cpp requires a network-disabled container")
+    require_loopback_routes(
+        ipv4_route_path, ipv6_route_path, label="llama_cpp", error=ValueError
+    )
 
 
 def _require_strict_container_boundary(context: RuntimeExecutionContext) -> None:
@@ -246,51 +214,32 @@ def _require_strict_container_boundary(context: RuntimeExecutionContext) -> None
         raise ValueError(
             "strict llama_cpp execution requires a pinned outer container image"
         )
-    if not strict_container_boundary_present():
-        raise ValueError(
-            "strict llama_cpp execution requires the authenticated container boundary"
-        )
-    runtime_image_digest = os.environ.get(RUNTIME_IMAGE_DIGEST_ENV, "")
-    if _IMAGE_DIGEST.fullmatch(runtime_image_digest) is None:
-        raise ValueError(
-            f"strict llama_cpp execution requires canonical {RUNTIME_IMAGE_DIGEST_ENV}"
-        )
-    if runtime_image_digest != context.container_image_digest:
-        raise ValueError(
-            "strict llama_cpp runtime image digest does not match the container context"
-        )
-    runtime_image = os.environ.get(RUNTIME_IMAGE_ENV, "")
-    repository, separator, embedded_digest = runtime_image.rpartition("@")
-    if runtime_image != runtime_image_digest and not (
-        repository and separator and embedded_digest == runtime_image_digest
-    ):
-        raise ValueError(
-            f"strict llama_cpp execution requires {RUNTIME_IMAGE_ENV} to embed "
-            "the exact runtime image digest"
-        )
-    _require_isolated_network_namespace()
+    _require_container_boundary("strict llama_cpp execution", context=context)
 
 
 def _require_inspection_container_boundary() -> None:
     """Authenticate the current immutable runtime before probing native code."""
 
+    _require_container_boundary("llama_cpp inspection", context=None)
+
+
+def _require_container_boundary(
+    operation: str, *, context: RuntimeExecutionContext | None
+) -> None:
     if not strict_container_boundary_present():
+        raise ValueError(f"{operation} requires the authenticated container boundary")
+    digest = os.environ.get(RUNTIME_IMAGE_DIGEST_ENV, "")
+    if _IMAGE_DIGEST.fullmatch(digest) is None:
+        raise ValueError(f"{operation} requires canonical {RUNTIME_IMAGE_DIGEST_ENV}")
+    if context is not None and digest != context.container_image_digest:
         raise ValueError(
-            "llama_cpp inspection requires the authenticated container boundary"
+            "strict llama_cpp runtime image digest does not match the container context"
         )
-    runtime_image_digest = os.environ.get(RUNTIME_IMAGE_DIGEST_ENV, "")
-    if _IMAGE_DIGEST.fullmatch(runtime_image_digest) is None:
+    image = os.environ.get(RUNTIME_IMAGE_ENV, "")
+    repository, separator, embedded_digest = image.rpartition("@")
+    if image != digest and not (repository and separator and embedded_digest == digest):
         raise ValueError(
-            f"llama_cpp inspection requires canonical {RUNTIME_IMAGE_DIGEST_ENV}"
-        )
-    runtime_image = os.environ.get(RUNTIME_IMAGE_ENV, "")
-    repository, separator, embedded_digest = runtime_image.rpartition("@")
-    if runtime_image != runtime_image_digest and not (
-        repository and separator and embedded_digest == runtime_image_digest
-    ):
-        raise ValueError(
-            f"llama_cpp inspection requires {RUNTIME_IMAGE_ENV} to embed the "
-            "exact runtime image digest"
+            f"{operation} requires {RUNTIME_IMAGE_ENV} to embed the exact runtime image digest"
         )
     _require_isolated_network_namespace()
 

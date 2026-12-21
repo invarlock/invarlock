@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
+from invarlock.runtime_providers._network_routes import require_loopback_routes
 from invarlock.runtime_providers._tensorrt_llm_generation import (
     TensorRTLLMRunnerError,
     _Backend,
@@ -402,16 +403,20 @@ def _engine_limits(config: Mapping[str, object]) -> tuple[int, int, int]:
     )
 
 
+def _canonical_json(value: object) -> str:
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        allow_nan=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
 def _canonical_request(payload: bytes) -> dict[str, object]:
     request = _strict_json_object(payload, label="runner request")
     try:
-        canonical = json.dumps(
-            request,
-            ensure_ascii=False,
-            allow_nan=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8", errors="strict")
+        canonical = _canonical_json(request).encode("utf-8", errors="strict")
     except UnicodeEncodeError as exc:
         raise TensorRTLLMRunnerError("runner request is not canonical JSON") from exc
     if payload != canonical:
@@ -582,41 +587,9 @@ def _require_isolated_network_namespace(
     ipv4_route_path: Path = _IPV4_ROUTE_PATH,
     ipv6_route_path: Path = _IPV6_ROUTE_PATH,
 ) -> None:
-    try:
-        ipv4_lines = ipv4_route_path.read_text(
-            encoding="ascii", errors="strict"
-        ).splitlines()
-        ipv6_lines = ipv6_route_path.read_text(
-            encoding="ascii", errors="strict"
-        ).splitlines()
-    except (OSError, UnicodeError) as exc:
-        raise TensorRTLLMRunnerError(
-            "runner cannot verify the network namespace"
-        ) from exc
-    if (
-        not ipv4_lines
-        or not ipv4_lines[0].split()
-        or ipv4_lines[0].split()[0] != "Iface"
-    ):
-        raise TensorRTLLMRunnerError("runner cannot verify the IPv4 route table")
-    ipv4_interfaces: set[str] = set()
-    for line in ipv4_lines[1:]:
-        fields = line.split()
-        if not fields:
-            continue
-        if len(fields) < 11:
-            raise TensorRTLLMRunnerError("runner cannot verify the IPv4 route table")
-        ipv4_interfaces.add(fields[0])
-    ipv6_interfaces: set[str] = set()
-    for line in ipv6_lines:
-        fields = line.split()
-        if not fields:
-            continue
-        if len(fields) != 10:
-            raise TensorRTLLMRunnerError("runner cannot verify the IPv6 route table")
-        ipv6_interfaces.add(fields[-1])
-    if (ipv4_interfaces | ipv6_interfaces) - {"lo"}:
-        raise TensorRTLLMRunnerError("runner requires a network-disabled container")
+    require_loopback_routes(
+        ipv4_route_path, ipv6_route_path, label="runner", error=TensorRTLLMRunnerError
+    )
 
 
 def _require_runtime_boundary() -> None:
@@ -711,13 +684,7 @@ def _observed_backend_build_sha256() -> str:
         path = Path(str(distribution.locate_file(available[name])))
         size, sha256 = _hash_regular_backend_file(path, logical_name=name)
         inventory.append({"byte_length": size, "name": name, "sha256": sha256})
-    encoded = json.dumps(
-        inventory,
-        ensure_ascii=False,
-        allow_nan=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
+    encoded = _canonical_json(inventory).encode("utf-8")
     return hashlib.sha256(
         b"invarlock/tensorrt-llm-backend-build-v1\0" + encoded
     ).hexdigest()
@@ -987,13 +954,7 @@ def _write_json(
     *,
     max_bytes: int | None = None,
 ) -> None:
-    encoded = json.dumps(
-        value,
-        ensure_ascii=False,
-        allow_nan=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
+    encoded = _canonical_json(value)
     if max_bytes is not None and len(encoded.encode("utf-8")) + 1 > max_bytes:
         raise TensorRTLLMRunnerError("batch runner response exceeds the byte limit")
     sys.stdout.write(encoded + "\n")

@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from invarlock.core.runtime_provider import ModelRuntimeSpec
 from invarlock.runtime_providers import (
     _tensorrt_llm_inspection as tensorrt_llm_inspection,
 )
@@ -14,6 +15,7 @@ from invarlock.runtime_providers import tensorrt_llm_session as tensorrt_llm_ses
 from invarlock.runtime_providers.tensorrt_llm import TensorRTLLMProvider
 from invarlock.runtime_providers.tensorrt_llm_session import (
     TensorRTLLMExecutionError,
+    TensorRTLLMRuntimeBindings,
 )
 from tests.runtime._support import (
     _BACKEND_BUILD_SHA256,
@@ -31,20 +33,30 @@ def _authenticated_container_boundary(
     _configure_tensorrt_boundary(monkeypatch, tmp_path)
 
 
+def _inspect_runtime_spec(
+    bindings: TensorRTLLMRuntimeBindings,
+    *,
+    batch_size: int = 1,
+    context_length: int = 256,
+    max_output_tokens: int = 16,
+) -> ModelRuntimeSpec:
+    return TensorRTLLMProvider().inspect_runtime_spec(
+        bindings,
+        seed=7,
+        context_length=context_length,
+        batch_size=batch_size,
+        max_output_tokens=max_output_tokens,
+        timeout_seconds=1,
+    )
+
+
 @_REQUIRES_POSIX_PINNING
 def test_tensorrt_llm_inspection_derives_complete_path_free_spec(
     tmp_path: Path,
 ) -> None:
     expected, bindings, _context = _runtime_inputs(tmp_path)
 
-    observed = TensorRTLLMProvider().inspect_runtime_spec(
-        bindings,
-        seed=7,
-        context_length=256,
-        batch_size=4,
-        max_output_tokens=16,
-        timeout_seconds=1,
-    )
+    observed = _inspect_runtime_spec(bindings, batch_size=4)
 
     assert observed == expected
     assert all(str(tmp_path) not in str(value) for value in observed.settings.values())
@@ -61,14 +73,7 @@ def test_tensorrt_llm_inspection_rejects_unexpected_runner_info(
     )
 
     with pytest.raises(TensorRTLLMExecutionError, match="unexpected fields"):
-        TensorRTLLMProvider().inspect_runtime_spec(
-            bindings,
-            seed=7,
-            context_length=256,
-            batch_size=1,
-            max_output_tokens=16,
-            timeout_seconds=1,
-        )
+        _inspect_runtime_spec(bindings)
 
 
 def test_tensorrt_llm_static_inputs_remain_pinned_across_runner_probe(
@@ -89,14 +94,7 @@ def test_tensorrt_llm_static_inputs_remain_pinned_across_runner_probe(
     )
 
     with pytest.raises(TensorRTLLMExecutionError, match="pinned file identity changed"):
-        TensorRTLLMProvider().inspect_runtime_spec(
-            bindings,
-            seed=7,
-            context_length=256,
-            batch_size=1,
-            max_output_tokens=16,
-            timeout_seconds=1,
-        )
+        _inspect_runtime_spec(bindings)
 
 
 @pytest.mark.parametrize(
@@ -136,14 +134,7 @@ def test_tensorrt_llm_inspection_rejects_noncanonical_runner_identity(
     )
 
     with pytest.raises(TensorRTLLMExecutionError, match=message):
-        TensorRTLLMProvider().inspect_runtime_spec(
-            bindings,
-            seed=7,
-            context_length=256,
-            batch_size=1,
-            max_output_tokens=16,
-            timeout_seconds=1,
-        )
+        _inspect_runtime_spec(bindings)
 
 
 @pytest.mark.parametrize(
@@ -183,14 +174,7 @@ def test_tensorrt_llm_inspection_rejects_malformed_or_placeholder_tokenizer(
     )
 
     with pytest.raises(TensorRTLLMExecutionError, match=message):
-        TensorRTLLMProvider().inspect_runtime_spec(
-            bindings,
-            seed=7,
-            context_length=256,
-            batch_size=1,
-            max_output_tokens=16,
-            timeout_seconds=1,
-        )
+        _inspect_runtime_spec(bindings)
 
 
 def test_tensorrt_llm_inspection_json_rejects_float_overflow() -> None:
@@ -394,14 +378,7 @@ def test_tensorrt_llm_inspection_rejects_runner_incompatible_engine_metadata(
     )
 
     with pytest.raises(TensorRTLLMExecutionError, match=message):
-        TensorRTLLMProvider().inspect_runtime_spec(
-            bindings,
-            seed=7,
-            context_length=128,
-            batch_size=1,
-            max_output_tokens=16,
-            timeout_seconds=1,
-        )
+        _inspect_runtime_spec(bindings, context_length=128)
 
 
 @pytest.mark.parametrize(
@@ -421,14 +398,7 @@ def test_tensorrt_llm_inspection_rejects_settings_incompatible_with_engine(
     message: str,
 ) -> None:
     _expected, bindings, _context = _runtime_inputs(tmp_path)
-    arguments = {
-        "seed": 7,
-        "context_length": 128,
-        "batch_size": 1,
-        "max_output_tokens": 16,
-        "timeout_seconds": 1,
-        **settings,
-    }
+    arguments = {"context_length": 128, **settings}
 
     with pytest.raises(ValueError, match=message):
-        TensorRTLLMProvider().inspect_runtime_spec(bindings, **arguments)
+        _inspect_runtime_spec(bindings, **arguments)

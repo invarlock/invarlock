@@ -286,12 +286,18 @@ def test_normalized_nll_rejects_missing_and_malformed_targets() -> None:
             **common,
         )
 
-    with pytest.raises(RuntimeError, match="invalid target input_ids"):
-        scoring._hf_normalized_nll(
-            record=_record(),
-            tokenizer_call=lambda *_args, **_kwargs: {"input_ids": object()},
-            **common,
-        )
+    for invalid in (
+        object(),
+        _EncodedIds(ndim=1, shape=(1,)),
+        _EncodedIds(shape=(2, 1)),
+        _EncodedIds(shape=(1, 0)),
+    ):
+        with pytest.raises(RuntimeError, match="invalid target input_ids"):
+            scoring._hf_normalized_nll(
+                record=_record(),
+                tokenizer_call=Mock(return_value={"input_ids": invalid}),
+                **common,
+            )
 
     with pytest.raises(ValueError, match="target exceeds max_output_tokens"):
         scoring._hf_normalized_nll(
@@ -303,13 +309,15 @@ def test_normalized_nll_rejects_missing_and_malformed_targets() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("prompt_size", "target"), [(3, [1]), (8, [1, 2]), (7, [1, 2, 0, 2])]
+)
 def test_normalized_nll_scores_rolling_context_without_scalar_token_reads(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, prompt_size: int, target: list[int]
 ) -> None:
     torch = provider.importlib.import_module("torch")
     settings = _settings()
-    prompt = [0] * settings.context_length
-    target = [1, 2]
+    prompt = [0] * prompt_size
     windows = []
 
     def decode(ids, **_kwargs):
@@ -317,7 +325,7 @@ def test_normalized_nll_scores_rolling_context_without_scalar_token_reads(
         return "prompt" if ids == prompt else "prompté"
 
     def model(*, input_ids, **_kwargs):
-        windows.append(input_ids[0].tolist())
+        windows.append(input_ids.tolist())
         logits = torch.tensor([0.0, 1.0, 2.0]).expand(1, input_ids.shape[1], 3)
         return SimpleNamespace(logits=logits)
 
@@ -331,6 +339,8 @@ def test_normalized_nll_scores_rolling_context_without_scalar_token_reads(
 
     with monkeypatch.context() as patch:
         patch.setattr(torch.Tensor, "item", checked_item)
+        concatenate = Mock(wraps=torch.cat)
+        patch.setattr(torch, "cat", concatenate)
         logprob, tokens, byte_count = scoring._hf_normalized_nll(
             record=_record(expected_output="é"),
             tokenizer_call=lambda *_args, **_kwargs: {
@@ -345,12 +355,18 @@ def test_normalized_nll_scores_rolling_context_without_scalar_token_reads(
             deadline=math.inf,
         )
 
-    assert windows == [prompt, prompt[1:] + [1]]
-    assert logprob == pytest.approx(3 - 2 * math.log(1 + math.exp(1) + math.exp(2)))
-    assert (tokens, byte_count) == (2, 2)
+    assert windows == [
+        [(prompt + target[:i])[-settings.context_length :]] for i in range(len(target))
+    ]
+    normalizer = math.log(1 + math.exp(1) + math.exp(2))
+    assert logprob == pytest.approx(sum(target) - len(target) * normalizer)
+    assert (tokens, byte_count) == (len(target), 2)
+    assert concatenate.call_count <= (0 if len(target) == 1 else 1)
 
 
-def test_normalized_nll_rejects_timeout_and_out_of_vocabulary_token() -> None:
+def test_normalized_nll_rejects_timeout_and_out_of_vocabulary_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     torch = provider.importlib.import_module("torch")
     input_ids = torch.tensor([[1]])
     target_ids = torch.tensor([[2]])
@@ -384,6 +400,15 @@ def test_normalized_nll_rejects_timeout_and_out_of_vocabulary_token() -> None:
             deadline=math.inf,
             **common,
         )
+
+    # At the exact deadline, stop before predicting the second target.
+    clock = SimpleNamespace(monotonic=Mock(side_effect=[0.0, 1.0]))
+    monkeypatch.setattr(scoring, "time", clock)
+    observed = Mock(wraps=model)
+    common["tokenizer_call"] = Mock(return_value={"input_ids": torch.tensor([[1, 2]])})
+    with pytest.raises(TimeoutError, match="scoring timed out"):
+        scoring._hf_normalized_nll(model=observed, deadline=1.0, **common)
+    assert observed.call_count == 1
 
 
 def test_causal_scorer_rejects_non_unit_batch_before_runtime_import() -> None:

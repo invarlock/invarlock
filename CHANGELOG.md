@@ -74,6 +74,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Use `--example classification` for 40 matching pairs. Validators of setup
   JSON must accept `review` in `details.example` for the default starter.
 
+- Hugging Face likelihood scoring builds the token history once for
+  multi-token targets. Each prediction still uses the same context window.
+
 - Strict Hugging Face loading rejects GPT-2 checkpoints with attention
   masks that have no matching tensor in the loaded model. GGUF requests
   require CPU thread count and both prompt batch sizes.

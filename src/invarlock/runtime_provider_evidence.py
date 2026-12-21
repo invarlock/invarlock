@@ -239,49 +239,28 @@ def _capabilities_from_payload(
     )
 
 
-def _scoring_record_from_payload(payload: Mapping[str, object]) -> RuntimeScoringRecord:
-    return RuntimeScoringRecord(
-        record_id=cast(str, payload["record_id"]),
-        input_sha256=cast(str, payload["input_sha256"]),
-        status=cast(Any, payload["status"]),
-        output_text=_optional_text(payload["output_text"]),
-        output_sha256=_optional_text(payload["output_sha256"]),
-        logprob_sum=cast(int | float | None, payload["logprob_sum"]),
-        token_count=cast(int | None, payload["token_count"]),
-        utf8_byte_count=cast(int | None, payload["utf8_byte_count"]),
-        error_code=_optional_text(payload["error_code"]),
-    )
-
-
 def _observation_from_payload(payload: dict[str, object]) -> ScoringObservation:
-    records = cast(list[Mapping[str, object]], payload["records"])
+    # Record validation requires every constructor field, even nullable ones.
+    records = cast(list[dict[str, Any]], payload["records"])
     return ScoringObservation(
         provider_name=cast(str, payload["provider_name"]),
         artifact_identity_sha256=cast(str, payload["artifact_identity_sha256"]),
         schedule_sha256=cast(str, payload["schedule_sha256"]),
-        records=tuple(_scoring_record_from_payload(record) for record in records),
+        records=tuple(RuntimeScoringRecord(**record) for record in records),
         aggregate_source_sha256=cast(str, payload["aggregate_source_sha256"]),
     )
 
 
 def _receipt_from_payload(payload: dict[str, object]) -> RuntimeProviderReceipt:
+    # The schema checks provider_abi. RuntimeProviderPluginIdentity sets it internally.
     plugin = cast(dict[str, object], payload["plugin"])
-    backend = cast(dict[str, object], payload["backend"])
-    execution = cast(dict[str, object], payload["execution_settings"])
-    device = cast(dict[str, object], payload["device"])
     return RuntimeProviderReceipt(
         plugin=RuntimeProviderPluginIdentity(
             name=cast(str, plugin["name"]),
             distribution=cast(str, plugin["distribution"]),
             distribution_version=cast(str, plugin["distribution_version"]),
         ),
-        backend=RuntimeBackendIdentity(
-            name=cast(str, backend["name"]),
-            version=cast(str, backend["version"]),
-            source_sha256=_optional_text(backend["source_sha256"]),
-            binary_sha256=_optional_text(backend["binary_sha256"]),
-            build_sha256=_optional_text(backend["build_sha256"]),
-        ),
+        backend=RuntimeBackendIdentity(**cast(dict[str, Any], payload["backend"])),
         capabilities=_capabilities_from_payload(
             cast(dict[str, object], payload["capabilities"])
         ),
@@ -289,20 +268,9 @@ def _receipt_from_payload(payload: dict[str, object]) -> RuntimeProviderReceipt:
             cast(dict[str, object], payload["artifact_identity"])
         ),
         execution_settings=RuntimeExecutionSettings(
-            seed=cast(int, execution["seed"]),
-            context_length=cast(int, execution["context_length"]),
-            batch_size=cast(int, execution["batch_size"]),
-            max_output_tokens=cast(int, execution["max_output_tokens"]),
-            timeout_seconds=cast(int, execution["timeout_seconds"]),
-            allow_network=cast(bool, execution["allow_network"]),
+            **cast(dict[str, Any], payload["execution_settings"])
         ),
-        device=RuntimeDeviceFacts(
-            device_kind=cast(str, device["device_kind"]),
-            device_name=cast(str, device["device_name"]),
-            compute_capability=_optional_text(device["compute_capability"]),
-            driver_version=_optional_text(device["driver_version"]),
-            cuda_runtime_version=_optional_text(device["cuda_runtime_version"]),
-        ),
+        device=RuntimeDeviceFacts(**cast(dict[str, Any], payload["device"])),
         outer_image_digest=_optional_text(payload["outer_image_digest"]),
         scoring_observation_sha256=cast(str, payload["scoring_observation_sha256"]),
     )

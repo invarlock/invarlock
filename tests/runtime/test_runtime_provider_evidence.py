@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Callable
 from dataclasses import asdict, replace
+from functools import partial
+from inspect import signature
 from pathlib import Path
 
 import pytest
@@ -15,11 +18,16 @@ from invarlock.core.runtime_provider import (
     canonical_artifact_identity_json,
 )
 from invarlock.filesystem import atomic_file
+from invarlock.public_contracts import (
+    load_runtime_provider_receipt_schema,
+    load_runtime_scoring_observation_schema,
+)
 from invarlock.runtime_provider_evidence import (
     ARTIFACT_IDENTITY_FILENAME,
     MAX_RUNTIME_PROVIDER_SIDECAR_BYTES,
     PROVIDER_RECEIPT_FILENAME,
     SCORING_OBSERVATION_FILENAME,
+    PersistedRuntimeProviderEvidence,
     RuntimeProviderEvidenceError,
     RuntimeProviderEvidencePaths,
     decode_artifact_identity,
@@ -51,6 +59,52 @@ def test_observation_rejects_log_probability_outside_float_range() -> None:
     )
     with pytest.raises(RuntimeProviderEvidenceError, match="finite"):
         decode_scoring_observation(json.dumps(payload).encode())
+
+
+def test_closed_sidecar_fields_match_constructor_parameters() -> None:
+    _, observation, receipt = _bundle_values()
+    definitions = load_runtime_provider_receipt_schema()["$defs"]
+    record = load_runtime_scoring_observation_schema()["$defs"]["record"]
+    for schema, value in (
+        (record, observation.records[0]),
+        (definitions["backend"], receipt.backend),
+        (definitions["executionSettings"], receipt.execution_settings),
+        (definitions["device"], receipt.device),
+    ):
+        fields = schema["properties"].keys()
+        assert schema["additionalProperties"] is False
+        assert fields == set(schema["required"])
+        assert fields == signature(type(value)).parameters.keys()
+
+
+@pytest.mark.parametrize(
+    "section", ["records", "backend", "execution_settings", "device", "plugin"]
+)
+def test_sidecar_decoder_rejects_missing_and_extra_fields(section: str) -> None:
+    _, observation, receipt = _bundle_values()
+    decode: Callable[[bytes], object]
+    if section == "records":
+        payload = asdict(observation)
+        fields = payload["records"][0]
+        decode = decode_scoring_observation
+    else:
+        payload = asdict(receipt)
+        fields = payload[section]
+        decode = decode_runtime_provider_receipt
+
+    for name in tuple(fields):
+        original = fields.pop(name)
+        with pytest.raises(
+            RuntimeProviderEvidenceError, match=f"schema validation failed.*{name}"
+        ):
+            decode(json.dumps(payload).encode())
+        fields[name] = original
+
+    fields["unexpected"] = True
+    with pytest.raises(
+        RuntimeProviderEvidenceError, match="schema validation failed.*unexpected"
+    ):
+        decode(json.dumps(payload).encode())
 
 
 def test_typed_codecs_round_trip_canonical_contract_values() -> None:
@@ -222,6 +276,22 @@ def test_cross_binding_rejects_noncanonical_expected_image_digest() -> None:
     assert errors == ("expected outer image digest is not canonical",)
 
 
+type _BundleWriter = Callable[[], PersistedRuntimeProviderEvidence]
+
+
+@pytest.fixture
+def write_bundle(tmp_path: Path) -> _BundleWriter:
+    """Prepare fresh inputs before fault injection and defer only publication."""
+    artifact, observation, receipt = _bundle_values()
+    return partial(
+        write_runtime_provider_evidence,
+        tmp_path,
+        artifact_identity=artifact,
+        scoring_observation=observation,
+        receipt=receipt,
+    )
+
+
 @pytest.mark.parametrize(
     ("filename", "payload", "message"),
     [
@@ -235,18 +305,13 @@ def test_cross_binding_rejects_noncanonical_expected_image_digest() -> None:
     ],
 )
 def test_reload_rejects_ambiguous_or_nonobject_json(
+    write_bundle: _BundleWriter,
     tmp_path: Path,
     filename: str,
     payload: bytes,
     message: str,
 ) -> None:
-    artifact, observation, receipt = _bundle_values()
-    write_runtime_provider_evidence(
-        tmp_path,
-        artifact_identity=artifact,
-        scoring_observation=observation,
-        receipt=receipt,
-    )
+    write_bundle()
     (tmp_path / filename).write_bytes(payload)
 
     with pytest.raises(RuntimeProviderEvidenceError, match=message):
@@ -255,14 +320,10 @@ def test_reload_rejects_ambiguous_or_nonobject_json(
         )
 
 
-def test_reload_rejects_schema_invalid_sidecar(tmp_path: Path) -> None:
-    artifact, observation, receipt = _bundle_values()
-    write_runtime_provider_evidence(
-        tmp_path,
-        artifact_identity=artifact,
-        scoring_observation=observation,
-        receipt=receipt,
-    )
+def test_reload_rejects_schema_invalid_sidecar(
+    write_bundle: _BundleWriter, tmp_path: Path
+) -> None:
+    write_bundle()
     (tmp_path / PROVIDER_RECEIPT_FILENAME).write_bytes(b"{}")
 
     with pytest.raises(RuntimeProviderEvidenceError, match="schema validation failed"):
@@ -299,23 +360,17 @@ def test_reload_rejects_oversized_regular_sidecar(tmp_path: Path) -> None:
 
 
 def test_atomic_write_failure_removes_temporary_file(
+    write_bundle: _BundleWriter,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    artifact, observation, receipt = _bundle_values()
-
     def _fail_rename(**_kwargs) -> int:
         raise OSError("injected link failure")
 
     monkeypatch.setattr(atomic_file, "_rename_no_replace", _fail_rename)
 
     with pytest.raises(RuntimeProviderEvidenceError, match="atomically write"):
-        write_runtime_provider_evidence(
-            tmp_path,
-            artifact_identity=artifact,
-            scoring_observation=observation,
-            receipt=receipt,
-        )
+        write_bundle()
 
     assert list(tmp_path.iterdir()) == []
 
@@ -336,10 +391,10 @@ def test_atomic_write_closes_descriptor_when_stream_creation_fails(
 
 
 def test_late_publication_failure_retains_completed_sidecars(
+    write_bundle: _BundleWriter,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    artifact, observation, receipt = _bundle_values()
     real_rename = atomic_file._rename_no_replace
     calls = 0
 
@@ -353,21 +408,16 @@ def test_late_publication_failure_retains_completed_sidecars(
     monkeypatch.setattr(atomic_file, "_rename_no_replace", _fail_second_rename)
 
     with pytest.raises(RuntimeProviderEvidenceError, match="atomically write"):
-        write_runtime_provider_evidence(
-            tmp_path,
-            artifact_identity=artifact,
-            scoring_observation=observation,
-            receipt=receipt,
-        )
+        write_bundle()
 
     assert [p.name for p in tmp_path.iterdir()] == [ARTIFACT_IDENTITY_FILENAME]
 
 
 def test_publication_race_does_not_replace_existing_target(
+    write_bundle: _BundleWriter,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    artifact, observation, receipt = _bundle_values()
     real_rename = atomic_file._rename_no_replace
     raced_target = tmp_path / ARTIFACT_IDENTITY_FILENAME
 
@@ -378,27 +428,18 @@ def test_publication_race_does_not_replace_existing_target(
     monkeypatch.setattr(atomic_file, "_rename_no_replace", _race_rename)
 
     with pytest.raises(RuntimeProviderEvidenceError, match="atomically write"):
-        write_runtime_provider_evidence(
-            tmp_path,
-            artifact_identity=artifact,
-            scoring_observation=observation,
-            receipt=receipt,
-        )
+        write_bundle()
 
     assert raced_target.read_text(encoding="utf-8") == "created concurrently"
 
 
-def test_write_rejects_existing_canonical_sidecar(tmp_path: Path) -> None:
-    artifact, observation, receipt = _bundle_values()
+def test_write_rejects_existing_canonical_sidecar(
+    write_bundle: _BundleWriter, tmp_path: Path
+) -> None:
     (tmp_path / ARTIFACT_IDENTITY_FILENAME).write_text("do not replace")
 
     with pytest.raises(RuntimeProviderEvidenceError, match="already exist"):
-        write_runtime_provider_evidence(
-            tmp_path,
-            artifact_identity=artifact,
-            scoring_observation=observation,
-            receipt=receipt,
-        )
+        write_bundle()
 
     assert (tmp_path / ARTIFACT_IDENTITY_FILENAME).read_text() == "do not replace"
 
