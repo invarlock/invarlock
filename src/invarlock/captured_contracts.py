@@ -75,11 +75,16 @@ def sha(payload: bytes) -> str:
     return "sha256:" + hashlib.sha256(payload).hexdigest()
 
 
-def checksums(files: Mapping[str, bytes]) -> bytes:
+def _checksum_ledger(by_path: Mapping[str, str]) -> bytes:
+    """Format locally computed digests in the fixed checksum file order."""
     return "".join(
-        f"{hashlib.sha256(payload).hexdigest()}  {name}\n"
-        for name, payload in sorted(files.items())
+        f"{digest.removeprefix('sha256:')}  {name}\n"
+        for name, digest in sorted(by_path.items())
     ).encode("ascii")
+
+
+def checksums(files: Mapping[str, bytes]) -> bytes:
+    return _checksum_ledger({name: sha(raw) for name, raw in files.items()})
 
 
 def file_limit(name: str) -> int:
@@ -567,7 +572,10 @@ def load_payloads(
     ledger = files["checksums.sha256"]
     if hashlib.sha256(ledger).hexdigest() != manifest["checksums_sha256_digest"]:
         raise CapturedIntegrityError("captured checksum ledger binding is invalid")
-    if ledger != checksums({name: files[name] for name in PAYLOADS.values()}):
+    # Reconstruct the ledger from the bytes just hashed in _decode_payloads.
+    # The supplied manifest cannot provide values for this check.
+    by_path = {name: digests[role] for role, name in PAYLOADS.items()}
+    if ledger != _checksum_ledger(by_path):
         raise CapturedIntegrityError("captured checksum ledger inventory is invalid")
     from invarlock.captured_normalization import captured_comparison_id
 

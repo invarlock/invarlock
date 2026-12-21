@@ -5,7 +5,8 @@ from __future__ import annotations
 import hashlib
 import math
 import struct
-from collections.abc import Callable, Mapping
+import sys
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from functools import cache, partial
 from typing import Any, cast
@@ -39,6 +40,7 @@ from invarlock.paired_exact_match import paired_exact_match_statistics
 
 _Pair = tuple[dict[str, Any], dict[str, Any]]
 BOOTSTRAP_REPLICATES = 2048
+_NATIVE_LITTLE_ENDIAN_UINT64 = sys.byteorder == "little" and struct.calcsize("Q") == 8
 _BINARY_METRICS = frozenset(
     ("exact_match", "normalized_match", "numeric_tolerance", "json_exact")
 )
@@ -165,6 +167,42 @@ def _bootstrap_seed(pairs: list[_Pair]) -> str:
     )
 
 
+def _bootstrap_words(stream: bytes) -> Iterable[int]:
+    """Read unsigned little-endian words directly when the native layout matches."""
+    if _NATIVE_LITTLE_ENDIAN_UINT64:
+        return memoryview(stream).cast("Q")
+    return (word for (word,) in struct.iter_unpack("<Q", stream))
+
+
+def _bootstrap_mean(
+    differences: list[float], seed: str, replicate: int, ceiling: int
+) -> float:
+    count = len(differences)
+    sample: list[float] = []
+    block = 0
+    while len(sample) < count:
+        stream = hashlib.shake_256(f"{seed}:{replicate}:{block}".encode()).digest(
+            count * 8
+        )
+        accepted = [
+            differences[word % count]
+            for word in _bootstrap_words(stream)
+            if word < ceiling
+        ]
+        if sample:
+            # A rejected word requires a fresh block, but only fill the shortfall.
+            sample.extend(accepted[: count - len(sample)])
+        else:
+            sample = accepted
+        block += 1
+    try:
+        return math.fsum(sample) / count
+    except OverflowError as exc:
+        raise EvaluationRecordsError(
+            "metric arithmetic exceeded finite numeric range"
+        ) from exc
+
+
 def _interval(
     baseline: list[float],
     candidate: list[float],
@@ -190,30 +228,13 @@ def _interval(
         lower = upper = differences[0]
     else:
         seed = bootstrap_seed()
-        draws = []
         # Fixed SHAKE stream and little-endian uint64 mapping make replay independent
         # of Python's random module. Rejection sampling avoids modulo bias.
         ceiling = (2**64 // count) * count
-        for replicate in range(BOOTSTRAP_REPLICATES):
-            values: list[float] = []
-            block = 0
-            while len(values) < count:
-                stream = hashlib.shake_256(
-                    f"{seed}:{replicate}:{block}".encode()
-                ).digest(count * 8)
-                values.extend(
-                    differences[v % count]
-                    for (v,) in struct.iter_unpack("<Q", stream)
-                    if v < ceiling
-                )
-                block += 1
-            try:
-                draws.append(math.fsum(values[:count]) / count)
-            except OverflowError as exc:
-                raise EvaluationRecordsError(
-                    "metric arithmetic exceeded finite numeric range"
-                ) from exc
-        draws.sort()
+        draws = sorted(
+            _bootstrap_mean(differences, seed, replicate, ceiling)
+            for replicate in range(BOOTSTRAP_REPLICATES)
+        )
 
         def percentile(q: float) -> float:
             position = (len(draws) - 1) * q
@@ -365,6 +386,14 @@ class ComparisonPlan:
     missing_id_bytes: int
 
 
+def _same_paired_value(left: object, right: object) -> bool:
+    """Compare validated JSON values without conflating numbers and booleans."""
+    if type(left) is str and type(right) is str:
+        # JSON escaping is injective for validated Unicode text.
+        return left == right
+    return canonical_json_bytes(left) == canonical_json_bytes(right)
+
+
 def plan_comparison(
     baseline: dict[str, Any],
     subject: dict[str, Any],
@@ -386,7 +415,7 @@ def plan_comparison(
         left, right = baseline_rows[record_id], candidate_rows[record_id]
         verify_input_pair(left, right)
         for key in ("input", "expected", "metadata"):
-            if canonical_json_bytes(left[key]) != canonical_json_bytes(right[key]):
+            if not _same_paired_value(left[key], right[key]):
                 raise EvaluationRecordsError(
                     f"record {record_id}: {key} changed between runs"
                 )

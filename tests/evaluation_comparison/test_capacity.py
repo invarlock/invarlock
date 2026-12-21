@@ -178,6 +178,43 @@ def test_capacity_plus_one_rejected_before_metric_arithmetic(monkeypatch):
         compare_runs(baseline, candidate, policy)
 
 
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [
+        (True, 1),
+        (0, 0.0),
+        (0.0, -0.0),
+        ({"tokens": [1]}, {"tokens": [1.0]}),
+        ("café", "cafe\u0301"),
+        ("line\nbreak", "line\\nbreak"),
+    ],
+)
+def test_pairing_keeps_wire_distinctions_even_for_equal_python_values(left, right):
+    baseline, candidate, policy = material(2)
+    baseline["records"][0]["input"] = left
+    candidate["records"][0]["input"] = right
+    policy.pop("expected_case_set_digest")
+    with pytest.raises(EvaluationRecordsError, match="case-00000: input changed"):
+        compare_runs(baseline, candidate, policy)
+
+
+def test_pairing_checks_text_without_serializing_each_validated_field(monkeypatch):
+    baseline, candidate, policy = material(4)
+    for run in (baseline, candidate):
+        run["records"][0]["input"] = 'café "quoted"\n'
+    original = comparison.canonical_json_bytes
+
+    def encode(value):
+        assert type(value) is not str, "validated text can be compared directly"
+        return original(value)
+
+    monkeypatch.setattr(comparison, "canonical_json_bytes", encode)
+    plan = comparison.plan_comparison(
+        baseline, candidate, policy, max_bootstrap_draws=None
+    )
+    assert len(plan.scopes[0][1]) == 4
+
+
 def test_capacity_nonconstant_recorded_scalar_interval():
     baseline, candidate, policy = material()
     provenance = {

@@ -18,14 +18,19 @@ CASE_SET_FORMAT = "invarlock/evaluation-case-set-v1"
 _CASE_FIELDS = ("id", "input", "expected", "metadata")
 
 
-def canonical_case_set(value: dict[str, Any]) -> dict[str, Any]:
-    """Validate and detach a planned artifact, sorting only its outer case list."""
+def _canonical_case_set_bytes(value: dict[str, Any]) -> bytes:
+    """Validate the current document and sort only the outer case list."""
     validate(value, "case_set")
     ids = [row["id"] for row in value["cases"]]
     if len(ids) != len(set(ids)):
         raise EvaluationRecordsError("planned case set has duplicate case IDs")
     ordered = {**value, "cases": sorted(value["cases"], key=lambda row: row["id"])}
-    return cast(dict[str, Any], json.loads(canonical_json_bytes(ordered)))
+    return canonical_json_bytes(ordered)
+
+
+def canonical_case_set(value: dict[str, Any]) -> dict[str, Any]:
+    """Return a detached planned artifact in canonical order."""
+    return cast(dict[str, Any], json.loads(_canonical_case_set_bytes(value)))
 
 
 def case_set_digest(value: dict[str, Any]) -> str:

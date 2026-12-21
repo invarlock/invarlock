@@ -105,8 +105,8 @@ def _run_setup_action(
         MAX_INPUT_BYTES,
         EvaluationRecordsError,
     )
-    from invarlock.evaluation_records.cases import canonical_case_set, case_set_digest
-    from invarlock.evidence_pack_contract import canonical_json_bytes
+    from invarlock.evaluation_records.cases import _canonical_case_set_bytes
+    from invarlock.evidence_pack_contract import canonical_json_bytes, sha256_digest
     from invarlock.evidence_pack_integrity import public_key_fingerprint
     from invarlock.evidence_pack_json import parse_json_bytes
 
@@ -153,14 +153,14 @@ def _run_setup_action(
             )
             if not isinstance(document, dict):
                 raise EvaluationRecordsError("planned case set must be an object")
-            cases = canonical_case_set(document)
+            case_bytes = _canonical_case_set_bytes(document)
             output = None
             if case_set_output is not None:
-                _write_setup_file(case_set_output, canonical_json_bytes(cases))
+                _write_setup_file(case_set_output, case_bytes)
                 output = str(case_set_output)
             details = {
-                "case_count": len(cases["cases"]),
-                "case_set_digest": case_set_digest(cases),
+                "case_count": len(document["cases"]),
+                "case_set_digest": sha256_digest(case_bytes),
                 "output": output,
             }
         setup_result = _setup_result(action, details=details)

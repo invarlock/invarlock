@@ -305,6 +305,32 @@ def write_json(path, value):
     return path
 
 
+def test_freeze_checks_each_source_once_and_hashes_the_exact_output(
+    tmp_path, monkeypatch
+):
+    value = planned(example_project("extraction")[0])
+    value["cases"].reverse()
+    value["cases"][0]["input"] = {"text": "café", "values": [1, 1.0, -0.0, True]}
+    source = write_json(tmp_path / "source.json", value)
+    target = tmp_path / "cases.json"
+    validator = Mock(wraps=contracts._validator)
+    monkeypatch.setattr(contracts, "_validator", validator)
+    arguments = ["evaluate", "--freeze-cases", str(source), "--json"]
+    for extra in (["--case-set-output", str(target)], []):
+        validator.reset_mock()
+        result = CliRunner().invoke(app, arguments + extra)
+        assert result.exit_code == 0, result.output
+        computed = json.loads(result.output)["details"]["case_set_digest"]
+        assert computed == "sha256:" + hashlib.sha256(target.read_bytes()).hexdigest()
+        assert [c.args[0] for c in validator.call_args_list].count("case_set") == 1
+
+    value["cases"][0]["id"] = value["cases"][1]["id"]
+    write_json(source, value)
+    rejected = CliRunner().invoke(app, arguments)
+    assert rejected.exit_code != 0
+    assert "duplicate case IDs" in rejected.output
+
+
 def test_cli_case_set_roundtrip_and_no_replace(tmp_path):
     value = planned(example_project("extraction")[0])
     value["cases"].reverse()
