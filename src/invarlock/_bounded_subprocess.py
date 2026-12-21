@@ -40,6 +40,33 @@ def close_selector_stream(
     stream.close()
 
 
+def _write_stdin(
+    selector: selectors.BaseSelector, stream: BinaryIO, data: bytes, offset: int
+) -> int:
+    """Keep stdin open after a partial write unless the child has stopped reading."""
+    try:
+        written = os.write(stream.fileno(), data[offset : offset + _IO_CHUNK_BYTES])
+    except BrokenPipeError:
+        pass
+    else:
+        offset += written
+        if offset != len(data):
+            return offset
+    close_selector_stream(selector, stream)
+    return offset
+
+
+def _read_output(selector: selectors.BaseSelector, stream: BinaryIO) -> bytes | None:
+    """Keep the pipe registered if a read would block and close it at EOF."""
+    try:
+        chunk = os.read(stream.fileno(), _IO_CHUNK_BYTES)
+    except BlockingIOError:
+        return None
+    if not chunk:
+        close_selector_stream(selector, stream)
+    return chunk
+
+
 def communicate_bounded(
     process: subprocess.Popen[bytes],
     *,
@@ -90,33 +117,19 @@ def communicate_bounded(
 
         while selector.get_map():
             remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise error_type(f"{timeout_label} timed out")
-            events = selector.select(remaining)
+            events = () if remaining <= 0 else selector.select(remaining)
             if not events:
                 raise error_type(f"{timeout_label} timed out")
             for key, _mask in events:
                 stream = cast(BinaryIO, key.fileobj)
                 if key.data == "stdin":
-                    try:
-                        written = os.write(
-                            stream.fileno(),
-                            input_bytes[input_offset : input_offset + _IO_CHUNK_BYTES],
-                        )
-                    except BrokenPipeError:
-                        close_selector_stream(selector, stream)
-                        continue
-                    input_offset += written
-                    if input_offset == len(input_bytes):
-                        close_selector_stream(selector, stream)
+                    input_offset = _write_stdin(
+                        selector, stream, input_bytes, input_offset
+                    )
                     continue
 
-                try:
-                    chunk = os.read(stream.fileno(), _IO_CHUNK_BYTES)
-                except BlockingIOError:
-                    continue
+                chunk = _read_output(selector, stream)
                 if not chunk:
-                    close_selector_stream(selector, stream)
                     continue
                 if key.data == "stderr":
                     if len(stderr) + len(chunk) > stderr_limit:
