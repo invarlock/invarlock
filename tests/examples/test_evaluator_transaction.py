@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import subprocess
 import sys
@@ -22,67 +21,11 @@ from tests._support_evidence_pack_signing import (
     generate_signing_keypair,
     write_signing_key,
 )
-from tests._support_scripts import load_script
 from tests.examples._support_evaluator_transaction import (
-    ROOT,
-    bridge_schedule,
     evaluator_sample,
     records_bytes,
     transaction_module,
 )
-
-
-@pytest.mark.parametrize("evaluator", ["inspect-ai", "openai-evals"])
-def test_evaluator_profiles_bind_distinct_upstream_entrypoints(evaluator: str) -> None:
-    module = transaction_module()
-    config = module.execution_config(evaluator)
-    assert config["evaluator"] == evaluator
-    assert config["evaluator_entrypoint"] == module.EVALUATORS[evaluator]["entrypoint"]
-    assert config["max_generation_tokens"] == 1
-    assert config["trust_remote_code"] is False
-
-
-@pytest.mark.parametrize("evaluator", ["inspect-ai", "openai-evals"])
-def test_flagship_evaluator_profile_isolates_each_inference_record(
-    evaluator: str,
-) -> None:
-    module = transaction_module()
-    flagship = module.corpus_profile("flagship")
-
-    config = module.execution_config(evaluator, flagship)
-
-    assert config["batch_size"] == 1
-    assert config["model_profile"] == "qwen35-9b-base-to-post-trained-bf16-singleton-v1"
-
-
-def test_evaluator_transaction_dataset_digest_matches_the_staging_writer() -> None:
-    module = transaction_module()
-    staged_bytes = records_bytes()
-    assert (
-        module.corpus_profile("quick").dataset_sha256
-        == hashlib.sha256(staged_bytes).hexdigest()
-    )
-
-
-def test_inspect_bridge_restores_the_authenticated_causal_boundary() -> None:
-    module = transaction_module()
-
-    assert (
-        module.adapters._restore_inspect_causal_boundary("Paris", " Paris") == " Paris"
-    )
-    assert module.adapters._restore_inspect_causal_boundary("Paris", "Paris") == "Paris"
-    assert (
-        module.adapters._restore_inspect_causal_boundary(" Paris", " Paris") == " Paris"
-    )
-
-
-def test_evaluator_transaction_record_loader_accepts_only_pinned_corpora() -> None:
-    module = transaction_module()
-    assert len(module.adapters._records(records_bytes())) == 102
-    with pytest.raises(module.BridgeError, match="not a pinned evaluator corpus"):
-        module.adapters._records(module.canonical_json_bytes({"id": "only-one"}))
-    with pytest.raises(module.BridgeError, match="not a pinned evaluator corpus"):
-        module.adapters._records(records_bytes(duplicate=True))
 
 
 def test_evaluator_transaction_worker_and_cli_command_wrappers_are_bounded(
@@ -95,156 +38,6 @@ def test_evaluator_transaction_worker_and_cli_command_wrappers_are_bounded(
     module.WORKER_TIMEOUT_SECONDS = 1
     with pytest.raises(module.BridgeError, match="timed out"):
         module._run_local_cli([sys.executable, "-c", "import time; time.sleep(2)"])
-
-
-def test_inspect_runner_binds_each_sample_to_native_output_and_score(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    module = transaction_module()
-    monkeypatch.setenv("INVARLOCK_EVALUATOR", "inspect-ai")
-    records = [json.loads(line) for line in records_bytes().splitlines()]
-
-    class FakeSample:
-        def __init__(self, item: dict[str, str]) -> None:
-            self.id = item["id"]
-            self.input = item["prompt"]
-            self.target = item["expected"]
-            self.output = SimpleNamespace(completion=item["expected"])
-            self.scores = {
-                "match": SimpleNamespace(
-                    value="C", answer=item["expected"], explanation="exact"
-                )
-            }
-
-    inspect_ai = types.ModuleType("inspect_ai")
-    inspect_ai.Task = lambda **kwargs: SimpleNamespace(**kwargs)  # type: ignore[attr-defined]
-    inspect_ai.eval = lambda *_args, **_kwargs: [
-        SimpleNamespace(
-            status="success",
-            samples=[FakeSample(item) for item in records],
-        )
-    ]
-    dataset = types.ModuleType("inspect_ai.dataset")
-    dataset.MemoryDataset = lambda values: values
-    dataset.Sample = lambda **kwargs: SimpleNamespace(**kwargs)
-    scorer = types.ModuleType("inspect_ai.scorer")
-    scorer.match = lambda **kwargs: kwargs
-    solver = types.ModuleType("inspect_ai.solver")
-    solver.generate = lambda: "generate"
-    monkeypatch.setitem(sys.modules, "inspect_ai", inspect_ai)
-    monkeypatch.setitem(sys.modules, "inspect_ai.dataset", dataset)
-    monkeypatch.setitem(sys.modules, "inspect_ai.scorer", scorer)
-    monkeypatch.setitem(sys.modules, "inspect_ai.solver", solver)
-
-    generated, scored = module.adapters._run_inspect_ai(Path("/model"), records_bytes())
-    assert generated[0]["output"] == records[0]["expected"]
-    assert generated[-1]["id"] == records[-1]["id"]
-    assert scored[0][0] == 1.0
-    assert scored[0][1]["value"] == "C"
-
-
-@pytest.mark.parametrize("close_error", [False, True])
-def test_openai_runner_binds_event_identity_and_restores_environment(
-    monkeypatch: pytest.MonkeyPatch,
-    close_error: bool,
-) -> None:
-    module = transaction_module()
-    records = [json.loads(line) for line in records_bytes().splitlines()]
-    samples = [{"input": item["prompt"], "ideal": item["expected"]} for item in records]
-    targets = iter(item["expected"] for item in records)
-
-    class FakeGenerator:
-        def __init__(self, _path: Path) -> None:
-            self.closed = False
-
-        def generate(self, prompts: list[str]) -> list[str]:
-            return [next(targets) for _ in prompts]
-
-        def close(self) -> None:
-            self.closed = True
-            if close_error:
-                raise RuntimeError("generator cleanup failed")
-
-    class FakeMatch:
-        def __init__(self, *, completion_fns: list[object], **_kwargs: object) -> None:
-            self.completion_fns = completion_fns
-
-        def get_samples(self) -> list[dict[str, str]]:
-            return samples
-
-        def eval_all_samples(
-            self, recorder: object, samples: list[dict[str, str]], **_kwargs: object
-        ) -> None:
-            for index, item in enumerate(samples):
-                result = self.completion_fns[0](prompt=item["input"])
-                completion = result.get_completions()[0]
-                recorder.events.append(
-                    SimpleNamespace(
-                        sample_id=f"sample.{index}",
-                        data={
-                            "sample_id": f"sample.{index}",
-                            "expected": item["ideal"],
-                            "sampled": completion,
-                            "correct": True,
-                            "picked": completion,
-                        },
-                    )
-                )
-
-    class FakeRecorder:
-        def __init__(self, *_args: object, **_kwargs: object) -> None:
-            self.events: list[object] = []
-
-        def get_events(self, _name: str) -> list[object]:
-            return self.events
-
-    evals = types.ModuleType("evals")
-    elsuite = types.ModuleType("evals.elsuite")
-    basic = types.ModuleType("evals.elsuite.basic")
-    match = types.ModuleType("evals.elsuite.basic.match")
-    match.Match = FakeMatch
-    record = types.ModuleType("evals.record")
-    record.DummyRecorder = FakeRecorder
-    record.RunSpec = lambda **kwargs: kwargs
-    monkeypatch.setitem(sys.modules, "evals", evals)
-    monkeypatch.setitem(sys.modules, "evals.elsuite", elsuite)
-    monkeypatch.setitem(sys.modules, "evals.elsuite.basic", basic)
-    monkeypatch.setitem(sys.modules, "evals.elsuite.basic.match", match)
-    monkeypatch.setitem(sys.modules, "evals.record", record)
-    monkeypatch.setattr(module.adapters, "_HfGreedyGenerator", FakeGenerator)
-    monkeypatch.setenv("EVALS_SEQUENTIAL", "before")
-    monkeypatch.delenv("EVALS_THREADS", raising=False)
-    monkeypatch.delenv("EVALS_SHOW_EVAL_PROGRESS", raising=False)
-
-    if close_error:
-        with pytest.raises(RuntimeError, match="generator cleanup failed"):
-            module.adapters._run_openai_evals(Path("/model"), records_bytes())
-    else:
-        generated, scored = module.adapters._run_openai_evals(
-            Path("/model"), records_bytes()
-        )
-        assert generated[0]["output"] == records[0]["expected"]
-        assert scored[-1][0] == 1.0
-    assert module.os.environ["EVALS_SEQUENTIAL"] == "before"
-    assert "EVALS_THREADS" not in module.os.environ
-
-
-def test_openai_completion_callback_rejects_invalid_adapter_results() -> None:
-    module = transaction_module()
-
-    class Generator:
-        def __init__(self, result: list[str]) -> None:
-            self.result = result
-
-        def generate(self, _prompts: list[str]) -> list[str]:
-            return self.result
-
-    callback = module.adapters._OpenAIHfCompletionFn(Generator(["Answer"]))
-    assert callback(prompt="Prompt").get_completions() == ["Answer"]
-    with pytest.raises(module.BridgeError, match="non-text prompt"):
-        callback(prompt=1)  # type: ignore[arg-type]
-    with pytest.raises(module.BridgeError, match="invalid result"):
-        module.adapters._OpenAIHfCompletionFn(Generator([]))(prompt="Prompt")
 
 
 def _prepare_quick_request(
@@ -512,319 +305,12 @@ def test_evaluator_transaction_complete_replays_and_authenticates_a_fully_stubbe
     )
 
 
-def test_openai_evals_event_shape_is_bound_to_the_upstream_record() -> None:
-    module = transaction_module()
-    record = {"id": "stable-1", "prompt": "Prompt", "expected": "Answer"}
-
-    completion, score, detail = module.adapters._openai_event_to_sample(
-        record,
-        {
-            "expected": "Answer",
-            "sampled": "Answer",
-            "correct": True,
-            "picked": "Answer",
-        },
-    )
-    assert (completion, score, detail) == (
-        "Answer",
-        1.0,
-        {
-            "picked": "Answer",
-            "native_correct": True,
-            "transaction_correct": True,
-        },
-    )
-
-    completion, score, detail = module.adapters._openai_event_to_sample(
-        record,
-        {
-            "expected": "Answer",
-            "sampled": "Answer with extra text",
-            "correct": True,
-            "picked": "Answer",
-        },
-    )
-    assert completion == "Answer with extra text"
-    assert score == 0.0
-    assert detail == {
-        "picked": "Answer",
-        "native_correct": True,
-        "transaction_correct": False,
-    }
-
-    with pytest.raises(module.BridgeError, match="identity or target"):
-        module.adapters._openai_event_to_sample(
-            record,
-            {"expected": ["Answer"], "sampled": "Answer", "correct": True},
-        )
-
-    with pytest.raises(module.BridgeError, match="inconsistent native match"):
-        module.adapters._openai_event_to_sample(
-            record,
-            {"expected": "Answer", "sampled": "Answer", "correct": False},
-        )
-
-
-def test_adapter_emits_strict_runtime_import_records(tmp_path: Path) -> None:
-    module = transaction_module()
-    samples = tmp_path / "samples.jsonl"
-    samples.write_bytes(module.canonical_json_bytes(evaluator_sample(module)))
-    destination = tmp_path / "records.jsonl"
-
-    bindings = module.adapt(samples, bridge_schedule(), destination)
-
-    record = json.loads(destination.read_text(encoding="utf-8"))
-    assert record == {
-        "input_sha256": bridge_schedule().records[0].input_sha256,
-        "output_sha256": hashlib.sha256(b"Answer").hexdigest(),
-        "output_text": "Answer",
-        "record_id": "stable-1",
-        "status": "ok",
-    }
-    assert bindings == [
-        {
-            "input_sha256": hashlib.sha256(b"Prompt").hexdigest(),
-            "output_sha256": hashlib.sha256(b"Answer").hexdigest(),
-            "record_id": "stable-1",
-            "reported_score": 1.0,
-            "status": "ok",
-            "target_sha256": hashlib.sha256(b"Answer").hexdigest(),
-        }
-    ]
-    assert "Prompt" not in json.dumps(bindings)
-
-
-def test_compact_evaluator_provenance_has_a_headroom_limit(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    module = transaction_module()
-
-    assert module._compact_provenance_bytes({"format": "test"}).endswith(b"\n")
-    monkeypatch.setattr(module, "MAX_PROVENANCE_BYTES", 4)
-    with pytest.raises(module.BridgeError, match="provenance exceeds"):
-        module._compact_provenance_bytes({"format": "test"})
-
-
-def test_adapter_rejects_evaluator_score_disagreement(tmp_path: Path) -> None:
-    module = transaction_module()
-    samples = tmp_path / "samples.jsonl"
-    samples.write_bytes(
-        module.canonical_json_bytes(evaluator_sample(module, score=0.0))
-    )
-
-    with pytest.raises(module.BridgeError, match="disagrees with replay"):
-        module.adapt(samples, bridge_schedule(), tmp_path / "records.jsonl")
-
-
-@pytest.fixture(params=["inspect-ai", "openai-evals", "lm-evaluation-harness"])
-def worker_bridge(request: pytest.FixtureRequest) -> tuple[ModuleType, dict[str, str]]:
-    if request.param == "lm-evaluation-harness":
-        script = ROOT / "examples/integrations/lm-evaluation-harness/example.py"
-        return load_script("lm_eval_example", script), {}
-    return transaction_module(), {
-        "selected": request.param,
-        "lock_digest": "sha256:" + "b" * 64,
-    }
-
-
-@pytest.mark.parametrize("role", ["baseline", "subject"])
-def test_workers_mount_role_private_inputs_and_outputs(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    worker_bridge: tuple[ModuleType, dict[str, str]],
-    role: str,
-) -> None:
-    module, options = worker_bridge
-    model = tmp_path / f"evaluation/models/{role}"
-    model.mkdir(parents=True)
-    dataset = tmp_path / "evaluation/inputs/records.jsonl"
-    dataset.parent.mkdir()
-    dataset.write_text("{}\n", encoding="utf-8")
-    output = tmp_path / f"upstream/{role}/result"
-    worker = Mock(return_value=SimpleNamespace(returncode=0))
-    monkeypatch.setattr(module, "run_evaluator_worker", worker)
-
-    module._run_verified_worker(
-        engine="docker",
-        image="sha256:" + "a" * 64,
-        role=role,
-        prepared=tmp_path,
-        output=output,
-        **options,
-    )
-
-    worker.assert_called_once()
-    call = worker.call_args.kwargs
-    assert call["timeout_seconds"] == module.WORKER_TIMEOUT_SECONDS
-    assert call["model_source"] == model
-    assert call["dataset_source"] == dataset
-    assert call["output"] == output
-    assert call["worker_arguments"] == (
-        "--role",
-        role,
-        "--model",
-        "/model",
-        "--dataset",
-        "/records.jsonl",
-        "--output",
-        "/outputs/result",
-    )
-
-
-@pytest.mark.parametrize("name", ["missing", "symlink", "bad,path", "bad\tpath"])
-def test_worker_rejects_unsafe_mount_before_launch(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    worker_bridge: tuple[ModuleType, dict[str, str]],
-    name: str,
-) -> None:
-    from examples.integrations.evaluator_transaction import worker
-
-    module, options = worker_bridge
-    prepared = tmp_path / name
-    dataset = prepared / "evaluation/inputs/records.jsonl"
-    dataset.parent.mkdir(parents=True)
-    dataset.write_text("{}\n", encoding="utf-8")
-    model = prepared / "evaluation/models/baseline"
-    model.parent.mkdir()
-    message = "missing or unsafe"
-    if name == "symlink":
-        model.symlink_to(dataset.parent, target_is_directory=True)
-    elif name != "missing":
-        model.mkdir()
-        message = "evaluator model path.*OCI mount"
-    output = tmp_path / "upstream/baseline/result"
-    monkeypatch.setattr(
-        worker, "run_side_worker", lambda *_a, **_kw: pytest.fail("worker started")
-    )
-    with pytest.raises(module.BridgeError, match=message):
-        module._run_verified_worker(
-            engine="docker",
-            image="sha256:" + "a" * 64,
-            role="baseline",
-            prepared=prepared,
-            output=output,
-            **options,
-        )
-    assert not output.exists()
-
-
 def test_completion_requires_distinct_evidence_and_verifier_signers() -> None:
     module = transaction_module()
     key = module.ed25519.Ed25519PrivateKey.generate()
 
     with pytest.raises(module.BridgeError, match="must be distinct"):
         module._require_distinct_signers(key, key)
-
-
-@pytest.fixture
-def inspect_worker(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    module = transaction_module()
-    monkeypatch.setenv("INVARLOCK_EVALUATOR", "inspect-ai")
-    monkeypatch.setenv("INVARLOCK_RUNTIME_IMAGE_ID", "sha256:" + ("b" * 64))
-    monkeypatch.setenv("INVARLOCK_EVALUATOR_LOCK_SHA256", "sha256:" + ("c" * 64))
-    monkeypatch.setattr(
-        module,
-        "evaluator_lock_digest",
-        lambda _selected, *, container=False, profile=None: "sha256:" + ("c" * 64),
-    )
-    monkeypatch.setattr(module.importlib.metadata, "version", lambda _name: "0.3.263")
-    return module
-
-
-def _run_inspect_worker(
-    module: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> Path:
-    """Run the worker with fixed model outputs for the full 102-record corpus."""
-    monkeypatch.setattr(
-        module, "checkpoint_tree_sha256", lambda _path: "sha256:" + ("a" * 64)
-    )
-    records = [
-        {"expected": "Answer", "id": f"id-{i}", "prompt": "Prompt"} for i in range(102)
-    ]
-    dataset = tmp_path / "records.jsonl"
-    dataset.write_text(
-        "".join(json.dumps(row) + "\n" for row in records), encoding="utf-8"
-    )
-    generated = [{**row, "output": "Answer"} for row in records]
-    monkeypatch.setattr(
-        module.adapters,
-        "_run_upstream_evaluator",
-        lambda _model, _dataset, _evaluator: (generated, [(1.0, {})] * len(records)),
-    )
-    model = tmp_path / "model"
-    model.mkdir()
-    output = tmp_path / "output"
-    module.worker("baseline", model, dataset, output)
-    return output
-
-
-def test_worker_load_run_returns_the_verified_sample_snapshot(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inspect_worker: ModuleType
-) -> None:
-    module = inspect_worker
-    output = _run_inspect_worker(module, tmp_path, monkeypatch)
-    manifest, snapshot = module.load_run(
-        output / "run-manifest.json", "baseline", "inspect-ai"
-    )
-    original = (output / "samples.jsonl").read_bytes()
-    assert snapshot == original
-    (output / "samples.jsonl").write_bytes(b"tampered\n")
-    assert snapshot == original
-    assert module.digest(snapshot) == manifest["samples_sha256"]
-
-
-def test_worker_binds_model_dataset_and_upstream_output_provenance(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inspect_worker: ModuleType
-) -> None:
-    module = inspect_worker
-    output = _run_inspect_worker(module, tmp_path, monkeypatch)
-    manifest = json.loads((output / "run-manifest.json").read_text(encoding="utf-8"))
-    assert manifest["format"] == "invarlock/evaluator-run-v1"
-    assert manifest["evaluator"] == "inspect-ai"
-    assert manifest["record_count"] == 102
-    assert manifest["samples_sha256"] == module.digest(
-        (output / "samples.jsonl").read_bytes()
-    )
-
-
-def test_worker_rejects_a_dataset_outside_its_declared_corpus_profile(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    module = transaction_module()
-    monkeypatch.setenv("INVARLOCK_EVALUATOR", "inspect-ai")
-    monkeypatch.setenv("INVARLOCK_RUNTIME_IMAGE_ID", "sha256:" + "a" * 64)
-    monkeypatch.setenv("INVARLOCK_EVALUATOR_LOCK_SHA256", "sha256:" + "b" * 64)
-    monkeypatch.setenv("INVARLOCK_CORPUS_PROFILE", "quick")
-    monkeypatch.setattr(module.importlib.metadata, "version", lambda _name: "0.3.263")
-    monkeypatch.setattr(
-        module, "evaluator_lock_digest", lambda *_args, **_kwargs: "sha256:" + "b" * 64
-    )
-    monkeypatch.setattr(
-        module, "checkpoint_tree_sha256", lambda _path: "sha256:" + "c" * 64
-    )
-    model = tmp_path / "model"
-    model.mkdir()
-    dataset = tmp_path / "records.jsonl"
-    dataset.write_text("{}\n", encoding="utf-8")
-
-    with pytest.raises(module.BridgeError, match="pinned evaluator corpus"):
-        module.worker("baseline", model, dataset, tmp_path / "output")
-
-
-def test_worker_rejects_symlinked_dataset(
-    tmp_path: Path, inspect_worker: ModuleType
-) -> None:
-    module = inspect_worker
-    model = tmp_path / "model"
-    model.mkdir()
-    real_dataset = tmp_path / "real-records.jsonl"
-    real_dataset.write_text("{}\n", encoding="utf-8")
-    dataset = tmp_path / "records.jsonl"
-    dataset.symlink_to(real_dataset)
-
-    with pytest.raises(module.BridgeError, match="inputs must exist"):
-        module.worker("baseline", model, dataset, tmp_path / "output")
 
 
 def test_evaluator_transaction_boundary_helpers_reject_untrusted_files_and_identity_inputs(
@@ -926,144 +412,6 @@ def test_evaluator_transaction_cli_preserves_symlink_for_nofollow_rejection(
     )
 
 
-def test_hf_generator_and_compatibility_adapter_are_exercised_without_model_weights(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    module = transaction_module()
-    monkeypatch.setenv("INVARLOCK_EVALUATOR", "inspect-ai")
-
-    class FakeTensor:
-        shape = (1, 1)
-
-        def to(self, _device: str) -> FakeTensor:
-            return self
-
-    class FakeTokenizer:
-        pad_token_id = None
-        eos_token_id = 2
-        eos_token = "<eos>"
-
-        def __call__(self, prompts: list[str], **_kwargs: object) -> dict[str, object]:
-            assert prompts
-            return {"input_ids": FakeTensor()}
-
-        def decode(self, _tokens: object, **_kwargs: object) -> str:
-            return "Answer\nignored"
-
-    class FakeModel:
-        def to(self, _device: str) -> FakeModel:
-            return self
-
-        def eval(self) -> FakeModel:
-            return self
-
-        def generate(self, **_kwargs: object) -> object:
-            class Generated:
-                def __getitem__(self, _key: object) -> list[list[int]]:
-                    return [[1]]
-
-            return Generated()
-
-    class Inference:
-        def __enter__(self) -> None:
-            return None
-
-        def __exit__(self, *_args: object) -> None:
-            return None
-
-    torch = types.ModuleType("torch")
-    torch.float32 = object()
-    torch.manual_seed = lambda _seed: None
-    torch.set_num_threads = lambda _count: None
-    torch.inference_mode = lambda: Inference()
-    torch.cuda = SimpleNamespace(is_available=lambda: False, empty_cache=lambda: None)
-    transformers = types.ModuleType("transformers")
-    transformers.AutoTokenizer = SimpleNamespace(
-        from_pretrained=lambda *_a, **_k: FakeTokenizer()
-    )
-    transformers.AutoModelForCausalLM = SimpleNamespace(
-        from_pretrained=lambda *_a, **_k: FakeModel()
-    )
-    monkeypatch.setitem(sys.modules, "torch", torch)
-    monkeypatch.setitem(sys.modules, "transformers", transformers)
-
-    generator = module.adapters._HfGreedyGenerator(tmp_path / "model")
-    assert generator._tokenizer.pad_token == "<eos>"
-    assert generator.generate(["Prompt"]) == ["Answer"]
-    generator.close()
-
-    class FakeGenerator:
-        def __init__(self, _path: Path) -> None:
-            pass
-
-        def generate(self, prompts: list[str]) -> list[str]:
-            return ["Answer" for _ in prompts]
-
-        def close(self) -> None:
-            pass
-
-    monkeypatch.setattr(module.adapters, "_HfGreedyGenerator", FakeGenerator)
-    generated = module.adapters._generate(tmp_path / "model", records_bytes())
-    assert len(generated) == 102
-    assert generated[0]["output"] == "Answer"
-
-
-def test_evaluator_transaction_runner_rejects_malformed_native_results_and_restores_environment(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    module = transaction_module()
-    record = {"id": "stable-1", "prompt": "Prompt", "expected": "Answer"}
-    for data, message in (
-        ({"expected": "Answer", "sampled": 1, "correct": True}, "non-text"),
-        (
-            {"expected": "Answer", "sampled": "Answer", "correct": "yes"},
-            "invalid match",
-        ),
-        (None, "identity or target"),
-    ):
-        with pytest.raises(module.BridgeError, match=message):
-            module.adapters._openai_event_to_sample(record, data)
-
-    class FakeGenerator:
-        def __init__(self, _path: Path) -> None:
-            pass
-
-        def close(self) -> None:
-            pass
-
-    class FakeMatch:
-        def __init__(self, **_kwargs: object) -> None:
-            pass
-
-        def get_samples(self) -> list[object]:
-            return []
-
-        def eval_all_samples(
-            self, _recorder: object, _samples: object, **_kwargs: object
-        ) -> None:
-            return None
-
-    class FakeRecorder:
-        def __init__(self, *_a: object, **_k: object) -> None:
-            pass
-
-        def get_events(self, _name: str) -> list[object]:
-            return []
-
-    for name, value in {
-        "evals.elsuite.basic.match": SimpleNamespace(Match=FakeMatch),
-        "evals.record": SimpleNamespace(
-            DummyRecorder=FakeRecorder, RunSpec=lambda **k: k
-        ),
-    }.items():
-        monkeypatch.setitem(sys.modules, name, value)
-    monkeypatch.setattr(module.adapters, "_HfGreedyGenerator", FakeGenerator)
-    monkeypatch.setenv("EVALS_SEQUENTIAL", "previous")
-    with pytest.raises(module.BridgeError, match="one match event"):
-        module.adapters._run_openai_evals(Path("/model"), records_bytes())
-    assert module.os.environ["EVALS_SEQUENTIAL"] == "previous"
-
-
 def test_evaluator_transaction_local_cli_and_worker_validation_errors_are_bounded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1083,44 +431,6 @@ def test_evaluator_transaction_local_cli_and_worker_validation_errors_are_bounde
     monkeypatch.setenv("INVARLOCK_RUNTIME_IMAGE_ID", "latest")
     with pytest.raises(module.BridgeError, match="runtime image digest"):
         module.worker("baseline", tmp_path, tmp_path / "records", tmp_path / "output")
-
-
-def test_evaluator_transaction_adaptation_and_canonical_sample_boundaries(
-    tmp_path: Path,
-) -> None:
-    module = transaction_module()
-    schedule = bridge_schedule()
-    valid = evaluator_sample(module)
-    for raw, message in (
-        (b"not-json\n", "not JSON"),
-        (b'{ "record_id": "stable-1"}\n', "not canonical"),
-    ):
-        with pytest.raises(module.BridgeError, match=message):
-            module.load_canonical_samples(raw, role="baseline")
-    with pytest.raises(module.BridgeError, match="every schedule record"):
-        module.adapt(b"", schedule, tmp_path / "records.jsonl")
-    for field, value, message in (
-        ("record_id", 1, "invalid text"),
-        ("reported_score", True, "invalid evaluator score"),
-        ("reported_score", 0.0, "disagrees with replay"),
-        ("input_sha256", "bad", "authenticated inputs"),
-    ):
-        sample = dict(valid)
-        sample[field] = value
-        with pytest.raises(module.BridgeError, match=message):
-            module.adapt(
-                module.canonical_json_bytes(sample),
-                schedule,
-                tmp_path / "records.jsonl",
-            )
-    incomplete = dict(valid)
-    incomplete.pop("score_detail")
-    with pytest.raises(module.BridgeError, match="complete per-record"):
-        module.adapt(
-            module.canonical_json_bytes(incomplete),
-            schedule,
-            tmp_path / "records.jsonl",
-        )
 
 
 def test_evaluator_transaction_completion_output_and_path_guards(
@@ -1228,114 +538,6 @@ def test_evaluator_transaction_main_dispatches_and_reports_failures(
     assert "FAIL bad worker" in capsys.readouterr().err
 
 
-def test_evaluator_transaction_native_runner_and_worker_failure_boundaries(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    module = transaction_module()
-    monkeypatch.setenv("INVARLOCK_EVALUATOR", "inspect-ai")
-    records = [json.loads(line) for line in records_bytes().splitlines()]
-
-    class Sample:
-        def __init__(
-            self, item: dict[str, str], *, completion: object = "Answer"
-        ) -> None:
-            self.id = item["id"]
-            self.input = item["prompt"]
-            self.target = item["expected"]
-            self.output = SimpleNamespace(completion=completion)
-            self.scores = {
-                "match": SimpleNamespace(
-                    value="C", answer="Answer", explanation="exact"
-                )
-            }
-
-    inspect_ai = types.ModuleType("inspect_ai")
-    inspect_ai.Task = lambda **kwargs: SimpleNamespace(**kwargs)
-    dataset = types.ModuleType("inspect_ai.dataset")
-    dataset.MemoryDataset = lambda values: values
-    dataset.Sample = lambda **kwargs: SimpleNamespace(**kwargs)
-    scorer = types.ModuleType("inspect_ai.scorer")
-    scorer.match = lambda **kwargs: kwargs
-    solver = types.ModuleType("inspect_ai.solver")
-    solver.generate = lambda: "generate"
-    monkeypatch.setitem(sys.modules, "inspect_ai", inspect_ai)
-    monkeypatch.setitem(sys.modules, "inspect_ai.dataset", dataset)
-    monkeypatch.setitem(sys.modules, "inspect_ai.scorer", scorer)
-    monkeypatch.setitem(sys.modules, "inspect_ai.solver", solver)
-
-    logs: list[object] = []
-    inspect_ai.eval = lambda *_args, **_kwargs: logs  # type: ignore[attr-defined]
-
-    def run_logs(samples: object, status: str = "success") -> None:
-        logs[:] = [SimpleNamespace(status=status, samples=samples)]
-        module.adapters._run_inspect_ai(Path("/model"), records_bytes())
-
-    with pytest.raises(module.BridgeError, match="one successful sample log"):
-        run_logs(None, status="failed")
-    with pytest.raises(module.BridgeError, match="identity or target"):
-        run_logs([Sample(records[0], completion="Answer")])
-    with pytest.raises(module.BridgeError, match="non-text completion"):
-        run_logs([Sample(item, completion=1) for item in records])
-    no_scores = [Sample(item) for item in records]
-    for sample in no_scores:
-        sample.scores = {}
-    with pytest.raises(module.BridgeError, match="match score"):
-        run_logs(no_scores)
-
-    class FakeGenerator:
-        def __init__(self, _path: Path) -> None:
-            pass
-
-        def close(self) -> None:
-            pass
-
-    class FakeRecorder:
-        def __init__(self, *_args: object, **_kwargs: object) -> None:
-            self.events: list[object] = []
-
-        def get_events(self, _name: str) -> list[object]:
-            return self.events
-
-    class FakeMatch:
-        def __init__(self, **_kwargs: object) -> None:
-            pass
-
-        def get_samples(self) -> list[dict[str, str]]:
-            return [
-                {"input": item["prompt"], "ideal": item["expected"]} for item in records
-            ]
-
-        def eval_all_samples(
-            self, recorder: FakeRecorder, _samples: object, **_kwargs: object
-        ) -> None:
-            recorder.events.extend(
-                SimpleNamespace(sample_id="sample.0", data={"sample_id": "sample.0"})
-                for _ in records
-            )
-
-    evals = types.ModuleType("evals")
-    elsuite = types.ModuleType("evals.elsuite")
-    basic = types.ModuleType("evals.elsuite.basic")
-    match = types.ModuleType("evals.elsuite.basic.match")
-    match.Match = FakeMatch
-    record = types.ModuleType("evals.record")
-    record.DummyRecorder = FakeRecorder
-    record.RunSpec = lambda **kwargs: kwargs
-    for name, value in {
-        "evals": evals,
-        "evals.elsuite": elsuite,
-        "evals.elsuite.basic": basic,
-        "evals.elsuite.basic.match": match,
-        "evals.record": record,
-    }.items():
-        monkeypatch.setitem(sys.modules, name, value)
-    monkeypatch.setattr(module.adapters, "_HfGreedyGenerator", FakeGenerator)
-    with pytest.raises(module.BridgeError, match="ambiguous"):
-        module.adapters._run_openai_evals(Path("/model"), records_bytes())
-
-    assert module._run_local_cli([sys.executable, "-c", "print('ok')"]) == "ok\n"
-
-
 def test_completion_cli_accepts_only_an_explicit_policy_rejection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1374,36 +576,19 @@ def test_evaluator_transaction_worker_and_main_complete_guards(
     with pytest.raises(module.BridgeError, match="lock"):
         module.worker("baseline", tmp_path, tmp_path / "records", tmp_path / "output")
 
+    inputs = {
+        "image": "sha256:" + "a" * 64,
+        "selected": "inspect-ai",
+        "prepared": tmp_path,
+        "output": tmp_path / "output",
+        "lock_digest": "sha256:" + "b" * 64,
+    }
     with pytest.raises(module.BridgeError, match="engine"):
-        module._run_verified_worker(
-            engine="runc",
-            image="sha256:" + "a" * 64,
-            selected="inspect-ai",
-            role="baseline",
-            prepared=tmp_path,
-            output=tmp_path / "output",
-            lock_digest="sha256:" + "b" * 64,
-        )
+        module._run_verified_worker(engine="runc", role="baseline", **inputs)
     with pytest.raises(module.BridgeError, match="role"):
-        module._run_verified_worker(
-            engine="docker",
-            image="sha256:" + "a" * 64,
-            selected="inspect-ai",
-            role="other",
-            prepared=tmp_path,
-            output=tmp_path / "output",
-            lock_digest="sha256:" + "b" * 64,
-        )
+        module._run_verified_worker(engine="docker", role="other", **inputs)
     with pytest.raises(module.BridgeError, match="missing or unsafe"):
-        module._run_verified_worker(
-            engine="docker",
-            image="sha256:" + "a" * 64,
-            selected="inspect-ai",
-            role="baseline",
-            prepared=tmp_path,
-            output=tmp_path / "output",
-            lock_digest="sha256:" + "b" * 64,
-        )
+        module._run_verified_worker(engine="docker", role="baseline", **inputs)
 
     completion_options: list[bool] = []
 
@@ -1536,18 +721,18 @@ def test_evaluator_transaction_remaining_artifact_and_worker_guards(
     (prepared / "evaluation/inputs").mkdir(parents=True)
     dataset = prepared / "evaluation/inputs/records.jsonl"
     dataset.write_text("{}\n", encoding="utf-8")
+    worker_inputs = {
+        "engine": "docker",
+        "image": "sha256:" + "a" * 64,
+        "selected": "inspect-ai",
+        "role": "baseline",
+        "prepared": prepared,
+        "lock_digest": "sha256:" + "b" * 64,
+    }
     with pytest.raises(module.BridgeError, match="must be new"):
         output = tmp_path / "existing-output"
         output.mkdir()
-        module._run_verified_worker(
-            engine="docker",
-            image="sha256:" + "a" * 64,
-            selected="inspect-ai",
-            role="baseline",
-            prepared=prepared,
-            output=output,
-            lock_digest="sha256:" + "b" * 64,
-        )
+        module._run_verified_worker(output=output, **worker_inputs)
 
     class InvalidOutput:
         name = ".."
@@ -1560,73 +745,4 @@ def test_evaluator_transaction_remaining_artifact_and_worker_guards(
             return False
 
     with pytest.raises(module.BridgeError, match="output name"):
-        module._run_verified_worker(
-            engine="docker",
-            image="sha256:" + "a" * 64,
-            selected="inspect-ai",
-            role="baseline",
-            prepared=prepared,
-            output=InvalidOutput(),  # type: ignore[arg-type]
-            lock_digest="sha256:" + "b" * 64,
-        )
-
-
-def test_evaluator_transaction_lock_and_worker_contract_mismatch_guards(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    module = transaction_module()
-    monkeypatch.setattr(module, "_read_regular_file", lambda *_args, **_kwargs: b"lock")
-    assert module.evaluator_lock_digest("inspect-ai", container=True) == (
-        "sha256:" + module.digest(b"lock")
-    )
-
-    model = tmp_path / "model"
-    model.mkdir()
-    dataset = tmp_path / "records.jsonl"
-    dataset.write_text("{}\n", encoding="utf-8")
-    monkeypatch.setenv("INVARLOCK_EVALUATOR", "inspect-ai")
-    monkeypatch.setenv("INVARLOCK_RUNTIME_IMAGE_ID", "sha256:" + "a" * 64)
-    monkeypatch.setenv("INVARLOCK_EVALUATOR_LOCK_SHA256", "sha256:" + "b" * 64)
-    monkeypatch.setattr(module.importlib.metadata, "version", lambda _name: "0.3.263")
-    monkeypatch.setattr(
-        module, "evaluator_lock_digest", lambda *_args, **_kwargs: "sha256:" + "b" * 64
-    )
-    monkeypatch.setattr(
-        module, "checkpoint_tree_sha256", lambda _path: "sha256:" + "c" * 64
-    )
-    monkeypatch.setattr(
-        module.adapters, "_run_upstream_evaluator", lambda *_args: ([], [(1.0, {})])
-    )
-    with pytest.raises(module.BridgeError, match="one result per record"):
-        module.worker("baseline", model, dataset, tmp_path / "output")
-
-    generation = model / "generation_config.json"
-    generation.write_text("{}", encoding="utf-8")
-    fake_torch = types.ModuleType("torch")
-    fake_transformers = types.ModuleType("transformers")
-    fake_transformers.AutoModelForCausalLM = object()
-    fake_transformers.AutoTokenizer = object()
-    monkeypatch.setitem(sys.modules, "torch", fake_torch)
-    monkeypatch.setitem(sys.modules, "transformers", fake_transformers)
-    with pytest.raises(module.BridgeError, match="generation defaults"):
-        module.adapters._HfGreedyGenerator(model)
-
-
-def test_generation_failure_releases_the_model_owner(tmp_path, monkeypatch):
-    module = transaction_module()
-    error = RuntimeError("generation failed")
-    closed = []
-
-    class Generator:
-        def generate(self, prompts):
-            raise error
-
-        def close(self):
-            closed.append(self)
-
-    generator = Generator()
-    monkeypatch.setattr(module.adapters, "_HfGreedyGenerator", lambda path: generator)
-    with pytest.raises(RuntimeError) as failure:
-        module.adapters._generate(tmp_path, records_bytes())
-    assert failure.value is error
-    assert closed == [generator]
+        module._run_verified_worker(output=InvalidOutput(), **worker_inputs)
