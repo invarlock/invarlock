@@ -34,7 +34,27 @@ def test_rejected_words_refill_only_the_missing_draws(
 ) -> None:
     if force_portable:
         monkeypatch.setattr(comparison, "_NATIVE_LITTLE_ENDIAN_UINT64", False)
+    _check_rejected_words(monkeypatch)
 
+
+def _require_numpy_sampling(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("numpy")
+
+    def unexpected_scalar_path(stream: bytes) -> None:
+        pytest.fail("expected the array path to consume the sample")
+
+    monkeypatch.setattr(comparison, "_bootstrap_words", unexpected_scalar_path)
+
+
+def test_numpy_replays_rejected_words_and_cancellation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _require_numpy_sampling(monkeypatch)
+    monkeypatch.setattr(comparison, "_NUMPY_BOOTSTRAP_MIN_PAIRS", 6)
+    _check_rejected_words(monkeypatch)
+
+
+def _check_rejected_words(monkeypatch: pytest.MonkeyPatch) -> None:
     # For six scores the last four uint64 values must be rejected.
     ceiling = 2**64 - 4
     blocks = [
@@ -68,7 +88,7 @@ def test_rejected_words_refill_only_the_missing_draws(
 def test_large_scalar_draws_replay_each_sample_with_numpy(
     monkeypatch: pytest.MonkeyPatch, count: int
 ) -> None:
-    pytest.importorskip("numpy")
+    _require_numpy_sampling(monkeypatch)
     scores = [1e16, 1.0, -1e16, 0.1, 0.0] * (count // 5) + [1.25] * (count % 5)
     original_fsum = math.fsum
     calls = 0
@@ -82,11 +102,7 @@ def test_large_scalar_draws_replay_each_sample_with_numpy(
         calls += 1
         return original_fsum(sample)
 
-    def unexpected_scalar_path(stream: bytes) -> None:
-        pytest.fail("a large varying sample should use the available array path")
-
     monkeypatch.setattr(comparison, "BOOTSTRAP_REPLICATES", 4)
-    monkeypatch.setattr(comparison, "_bootstrap_words", unexpected_scalar_path)
     monkeypatch.setattr(comparison.math, "fsum", check_sample)
     result = comparison._interval([0.0] * count, scores, lambda: _SEED, False)
     assert calls == result["replicates"] == 4
