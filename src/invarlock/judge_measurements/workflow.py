@@ -134,6 +134,61 @@ def _frozen_preflight(
     return JudgeWorkflowResult(payload, matching_input_cases=matches)
 
 
+def _collection_settings(
+    collection: dict[str, Any] | None,
+    *,
+    root: Path,
+    output_reference: str,
+    evidence: Path,
+) -> tuple[Path | None, Mapping[str, Any] | None]:
+    if collection is None:
+        return None, None
+    workspace = root.joinpath(
+        *_reference_parts(
+            collection.get("workspace", output_reference + ".judge-work"),
+            label="execution.collection.workspace",
+        )
+    )
+    if workspace.is_relative_to(evidence) or evidence.is_relative_to(workspace):
+        raise EvaluationRequestError(
+            "judge workspace and evidence destination must be separate"
+        )
+    runner = {"scorer_id": collection.get("scorer_id", "judge")}
+    if collection["integration"] == "inspect-judge":
+        runner["invocation_timeout_seconds"] = collection.get(
+            "invocation_timeout_seconds", 3600
+        )
+    return workspace, MappingProxyType(runner)
+
+
+def _check_input_locations(
+    inputs: Mapping[str, Path],
+    *,
+    model: ComparisonSideRequest | None,
+    workspace: Path | None,
+    evidence: Path,
+) -> None:
+    if model is not None:
+        artifact = model.artifact.path
+        assert artifact is not None and workspace is not None
+        if any(
+            destination.is_relative_to(artifact) or artifact.is_relative_to(destination)
+            for destination in (workspace, evidence)
+        ):
+            raise EvaluationRequestError(
+                "judge model must not overlap workspace or evidence destination"
+            )
+    for source in inputs.values():
+        if workspace is not None and source.is_relative_to(workspace):
+            raise EvaluationRequestError(
+                "input files must remain outside the judge workspace"
+            )
+        if source.is_relative_to(evidence):
+            raise EvaluationRequestError(
+                "input files must remain outside the evidence destination"
+            )
+
+
 def load_judge_request(
     path: Path,
     *,
@@ -197,59 +252,12 @@ def load_judge_request(
         evidence = _resolve_output_reference(
             root, output_reference, label="output.evidence"
         )
-        workspace = None
-        runner = None
-        if collection is not None:
-            workspace = root.joinpath(
-                *_reference_parts(
-                    collection.get("workspace", output_reference + ".judge-work"),
-                    label="execution.collection.workspace",
-                )
-            )
-            if (
-                workspace == evidence
-                or workspace.is_relative_to(evidence)
-                or evidence.is_relative_to(workspace)
-            ):
-                raise EvaluationRequestError(
-                    "judge workspace and evidence destination must be separate"
-                )
-            runner = MappingProxyType(
-                {
-                    "scorer_id": collection.get("scorer_id", "judge"),
-                    **(
-                        {
-                            "invocation_timeout_seconds": collection.get(
-                                "invocation_timeout_seconds", 3600
-                            )
-                        }
-                        if collection["integration"] == "inspect-judge"
-                        else {}
-                    ),
-                }
-            )
-        if model is not None:
-            artifact = model.artifact.path
-            assert artifact is not None and workspace is not None
-            if any(
-                destination.is_relative_to(artifact)
-                or artifact.is_relative_to(destination)
-                for destination in (workspace, evidence)
-            ):
-                raise EvaluationRequestError(
-                    "judge model must not overlap workspace or evidence destination"
-                )
-        for source in inputs.values():
-            if workspace is not None and (
-                source == workspace or source.is_relative_to(workspace)
-            ):
-                raise EvaluationRequestError(
-                    "input files must remain outside the judge workspace"
-                )
-            if source == evidence or source.is_relative_to(evidence):
-                raise EvaluationRequestError(
-                    "input files must remain outside the evidence destination"
-                )
+        workspace, runner = _collection_settings(
+            collection, root=root, output_reference=output_reference, evidence=evidence
+        )
+        _check_input_locations(
+            inputs, model=model, workspace=workspace, evidence=evidence
+        )
         return JudgeEvaluationRequest(
             root,
             value["execution"]["mode"],

@@ -62,6 +62,27 @@ def prepare_evaluator_judge(
     return finalize_native_plan(recipe, baseline, subject)
 
 
+def _check_workspace(workspace: Path) -> None:
+    if workspace.exists() and not workspace.is_dir():
+        raise JudgeWorkflowError("Judge workspace must be a private directory")
+    if workspace.exists():
+        metadata = workspace.stat()
+        if metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) & 0o077:
+            raise JudgeWorkflowError(
+                "Judge workspace must be caller-owned and private (0700)"
+            )
+    # Walk the existing workspace ancestry before even a collection preflight.
+    for part in (workspace, *workspace.parents):
+        if part.is_symlink():
+            raise JudgeWorkflowError(
+                "Judge workspace ancestry must not contain symlinks"
+            )
+        if part.exists() and not part.is_dir():
+            raise JudgeWorkflowError(
+                "Judge workspace ancestry must contain real directories"
+            )
+
+
 def _locations(request: CapturedEvaluationRequest, signing_key: Path | None) -> None:
     judge = request.judge
     if request.metric != "judge" or judge is None:
@@ -109,24 +130,7 @@ def _locations(request: CapturedEvaluationRequest, signing_key: Path | None) -> 
             raise JudgeWorkflowError(
                 "Judge workspace and evidence must remain separate from input files and signing keys"
             )
-    if workspace.exists() and not workspace.is_dir():
-        raise JudgeWorkflowError("Judge workspace must be a private directory")
-    if workspace.exists():
-        metadata = workspace.stat()
-        if metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) & 0o077:
-            raise JudgeWorkflowError(
-                "Judge workspace must be caller-owned and private (0700)"
-            )
-    # Walk the existing workspace ancestry before even a collection preflight.
-    for part in (workspace, *workspace.parents):
-        if part.is_symlink():
-            raise JudgeWorkflowError(
-                "Judge workspace ancestry must not contain symlinks"
-            )
-        if part.exists() and not part.is_dir():
-            raise JudgeWorkflowError(
-                "Judge workspace ancestry must contain real directories"
-            )
+    _check_workspace(workspace)
 
 
 def _prepare(
