@@ -30,10 +30,13 @@ CORE_PARTITIONS = {
     ),
     "core-evidence": (
         "tests/core/test_captured_security_contracts.py",
+        "tests/core/test_captured_receipt_contracts.py",
         "tests/evidence_packs",
         "tests/evidence_sets",
         "tests/evaluation_records/test_evidence_and_adapters.py",
         "tests/cli/test_import_journey.py",
+        "tests/cli/test_import_validation.py",
+        "tests/cli/test_import_scorer.py",
         "tests/docs/offline/test_capture.py",
         "tests/docs/test_receipt_examples.py",
         "tests/docs/offline/test_replay.py",
@@ -124,6 +127,9 @@ EXAMPLE_TESTS = (
 REPLAY_TESTS = (
     "tests/scripts/test_release_reference_journey.py",
     "tests/judge_measurements/test_inspect_judge.py",
+    "tests/judge_measurements/test_inspect_collection.py",
+    "tests/judge_measurements/test_inspect_capacity.py",
+    "tests/judge_measurements/test_inspect_checkpoints.py",
     "tests/judge_measurements/test_judge_policy_boundary_matrix.py",
     "tests/judge_measurements/test_langfuse_journeys.py",
     "tests/judge_measurements/test_evaluator_capture_journeys.py",
@@ -146,6 +152,8 @@ RUNTIME_SUPPORT_TESTS = (
     "tests/scripts/test_core_wheel_consumers.py",
     "tests/scripts/test_package_rendering.py",
     "tests/scripts/test_qualification_render_preflight.py",
+    "tests/scripts/test_qualification_render_gguf.py",
+    "tests/scripts/test_qualification_render_multimodal.py",
 )
 # Coverage shares Inspect setup with the judge review tests. Minimum Python
 # keeps these tests in the runtime job, without a marker filter.
@@ -157,6 +165,10 @@ COVERAGE_JUDGE_REVIEW = (INSPECT_SDK_TEST, CONFIGURED_JUDGE_TEST, JUDGE_TUTORIAL
 JUDGE_RUNTIME_TESTS = (
     INSPECT_SDK_TEST,
     f"{JUDGE_ROOT}/test_openai_compatible_collector.py",
+    f"{JUDGE_ROOT}/test_openai_compatible_contract.py",
+    f"{JUDGE_ROOT}/test_openai_compatible_replay.py",
+    f"{JUDGE_ROOT}/test_openai_compatible_checkpoints.py",
+    f"{JUDGE_ROOT}/test_openai_compatible_transport.py",
     f"{JUDGE_ROOT}/test_openai_compatible_workflows.py",
     f"{JUDGE_ROOT}/test_runner_diagnostics.py",
     CONFIGURED_JUDGE_TEST,
@@ -186,6 +198,7 @@ SUPPORT_TESTS = (
     "tests/ci/test_installed_parity.py",
     "tests/ci/test_pr_timings.py",
     "tests/ci/test_public_evidence_audit.py",
+    "tests/ci/test_public_evidence_receipts.py",
     "tests/ci/test_public_text_check.py",
     "tests/ci/test_qualification_precheck.py",
     "tests/judge_measurements/test_statistics_calibration.py",
@@ -215,6 +228,7 @@ SUPPORT_TESTS = (
     "tests/scripts/test_release_reference_journey.py",
     "tests/scripts/test_run_pip_audit.py",
     "tests/scripts/test_runtime_qualification.py",
+    "tests/scripts/test_runtime_qualification_inputs.py",
     "tests/scripts/test_runtime_qualification_edges.py",
     "tests/scripts/test_runtime_qualification_security.py",
     "tests/runtime/test_tensorrt_llm_canary_preflight.py",

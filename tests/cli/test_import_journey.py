@@ -1,11 +1,11 @@
+"""Check signed import journeys and equivalent publication from runtime workers."""
+
 from __future__ import annotations
 
 import hashlib
 import importlib
 import json
-from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 import pytest
 import yaml
@@ -22,337 +22,25 @@ from invarlock.core.schedule_preparation import (
     LocalDatasetRequest,
     prepare_local_evaluation_schedule_bytes,
 )
-from invarlock.core.scorer_extension import (
-    ScorerExtensionBinding,
-    ScorerExtensionRegistry,
-    scorer_binding_payload,
-)
 from invarlock.evaluation_run import EvaluationRunResult, load_runtime_side_evidence
 from invarlock.evaluation_runtime import CallerRuntimeResources
 from invarlock.evaluation_transaction import (
     EvaluationTransactionError,
-    _prepare_output_parent,
-    _revalidate_output_parent,
     evaluate_request_file,
 )
 from invarlock.evidence_pack_contract import (
-    MAX_OBSERVATION_BYTES,
     canonical_json_bytes,
     sha256_digest,
 )
-from invarlock.evidence_pack_verification import verify_comparison_evidence
 from invarlock.evidence_receipt import verify_signed_verification_receipt
-from invarlock.evidence_reporting import render_evidence
-from invarlock.evidence_verification import verify_evidence
 from tests._support_evidence_pack_signing import write_signing_key as _key
 from tests._support_native import (
     _input_anchors,
-    _install_casefold_scorer_entry_point,
     _materialize_request,
-    _PhaseDriftTextScorer,
     _settings,
     _side_evidence,
-    _text_scorer_registry_and_binding,
 )
-
-
-def _rewrite_provider_receipt(
-    tmp_path: Path,
-    *,
-    side: str,
-    mutate: Callable[[dict[str, Any]], object],
-) -> None:
-    """Mutate a provider receipt while preserving its transport manifest binding."""
-
-    side_root = tmp_path / "imports" / side
-    receipt_path = side_root / "runtime-provider.receipt.json"
-    receipt = json.loads(receipt_path.read_bytes())
-    mutate(receipt)
-    receipt_path.write_bytes(canonical_json_bytes(receipt))
-
-    manifest_path = side_root / "runtime.manifest.json"
-    manifest = json.loads(manifest_path.read_bytes())
-    manifest["runtime_provider"]["receipt"]["sha256"] = hashlib.sha256(
-        receipt_path.read_bytes()
-    ).hexdigest()
-    manifest_path.write_bytes(canonical_json_bytes(manifest))
-
-
-def _text_scorer_request(
-    tmp_path: Path,
-) -> tuple[dict[str, object], ScorerExtensionRegistry, ScorerExtensionBinding]:
-    registry, binding = _text_scorer_registry_and_binding()
-    material = _materialize_request(
-        tmp_path, scorer_binding=binding, scorer_registry=registry
-    )
-    return material, registry, binding
-
-
-def _verify_arguments(
-    evidence: Path,
-    *,
-    policy: object,
-    anchors: dict[str, str],
-    runtimes: dict[str, object],
-    evidence_fingerprint: str,
-    receipt: Path,
-    verifier_key: Path,
-    verifier_identity: str = "invarlock-verifier/fixture",
-) -> list[str]:
-    return [
-        "verify",
-        str(evidence),
-        "--policy",
-        str(policy),
-        "--expected-baseline-artifact",
-        anchors["baseline"],
-        "--expected-subject-artifact",
-        anchors["subject"],
-        "--expected-schedule",
-        anchors["dataset"],
-        "--expected-baseline-runtime",
-        str(runtimes["baseline"]),
-        "--expected-subject-runtime",
-        str(runtimes["subject"]),
-        "--expected-signer",
-        evidence_fingerprint,
-        "--receipt",
-        str(receipt),
-        "--verifier-signing-key",
-        str(verifier_key),
-        "--verifier-identity",
-        verifier_identity,
-    ]
-
-
-def test_text_scorer_extension_evaluate_verify_report_transaction(
-    tmp_path: Path,
-) -> None:
-    material, registry, binding = _text_scorer_request(tmp_path)
-    evidence_key, evidence_fingerprint = _key(tmp_path / "evidence.pem")
-    verifier_key, _verifier_fingerprint = _key(tmp_path / "verifier.pem")
-
-    evaluated = evaluate_request_file(
-        material["request"],  # type: ignore[arg-type]
-        signing_key_path=evidence_key,
-        scorer_registry=registry,
-    )
-    evidence = evaluated.evidence_path
-    normalized = json.loads((evidence / "request.json").read_bytes())
-    assert "metric" not in normalized["comparison"]
-    assert normalized["comparison"]["scorer_extension"] == scorer_binding_payload(
-        binding
-    )
-    paired = json.loads((evidence / "records/paired-records.json").read_bytes())
-    assert paired["metric"] == binding.scorer_id
-    assert set(paired["scorer_replay"]) == {"baseline", "subject"}
-    report_payload = json.loads(
-        (evidence / "reports/evaluation.report.json").read_bytes()
-    )
-    assert report_payload["baseline"]["mean_score"] == 1.0
-    assert report_payload["subject"]["mean_score"] == 0.5
-    assert report_payload["comparison"] == {
-        "kind": "scorer_extension_delta_pp",
-        "minimum": -100.0,
-        "value": -50.0,
-    }
-    assert report_payload["verdict"] == "pass"
-
-    anchors = _input_anchors(evidence)
-    runtimes = material["runtime_digests"]
-    assert isinstance(runtimes, dict)
-    missing_registry = verify_comparison_evidence(
-        evidence,
-        policy_path=material["policy"],  # type: ignore[arg-type]
-        expected_artifact_digests={
-            "baseline": anchors["baseline"],
-            "subject": anchors["subject"],
-        },
-        expected_schedule_digest=anchors["dataset"],
-        expected_runtime_digests=runtimes,
-        expected_signer_fingerprint=evidence_fingerprint,
-    )
-    assert missing_registry.payload["ok"] is False
-    assert any(
-        "explicitly authorized scorer registry" in str(error)
-        for error in missing_registry.payload["errors"]
-    )
-    verified = verify_evidence(
-        evidence,
-        policy_path=material["policy"],  # type: ignore[arg-type]
-        expected_baseline_artifact=anchors["baseline"],
-        expected_subject_artifact=anchors["subject"],
-        expected_schedule=anchors["dataset"],
-        expected_baseline_runtime=str(runtimes["baseline"]),
-        expected_subject_runtime=str(runtimes["subject"]),
-        expected_signer=evidence_fingerprint,
-        receipt_path=tmp_path / "extension.receipt.json",
-        verifier_signing_key_path=verifier_key,
-        verifier_identity="invarlock-verifier/extension-fixture",
-        scorer_registry=registry,
-    )
-    assert verified.payload["ok"] is True
-    rendered = render_evidence(evidence)
-    assert "finite-schedule" in rendered.text
-    assert binding.scorer_id in rendered.text
-
-
-def test_text_scorer_extension_fails_closed_without_authorized_registry(
-    tmp_path: Path,
-) -> None:
-    material, _registry, _binding = _text_scorer_request(tmp_path)
-    evidence_key, _fingerprint = _key(tmp_path / "evidence.pem")
-    with pytest.raises(
-        EvaluationTransactionError, match="explicitly authorized scorer registry"
-    ):
-        evaluate_request_file(
-            material["request"],  # type: ignore[arg-type]
-            signing_key_path=evidence_key,
-        )
-
-
-def test_text_scorer_extension_fails_closed_when_authorized_scorer_is_unavailable(
-    tmp_path: Path,
-) -> None:
-    material, _registry, _binding = _text_scorer_request(tmp_path)
-    evidence_key, _fingerprint = _key(tmp_path / "evidence.pem")
-
-    with pytest.raises(EvaluationTransactionError, match="not installed or enabled"):
-        evaluate_request_file(
-            material["request"],  # type: ignore[arg-type]
-            signing_key_path=evidence_key,
-            scorer_registry=ScorerExtensionRegistry(),
-        )
-
-
-@pytest.mark.parametrize("pin", ["descriptor_sha256", "configuration_sha256"])
-def test_text_scorer_extension_rejects_policy_pin_mismatch(
-    tmp_path: Path, pin: str
-) -> None:
-    material, registry, _binding = _text_scorer_request(tmp_path)
-    policy_path = material["policy"]
-    assert isinstance(policy_path, Path)
-    policy = json.loads(policy_path.read_bytes())
-    policy["resolved_policy"]["metrics"]["scorer_extension"][pin] = "f" * 64
-    policy_path.write_bytes(canonical_json_bytes(policy))
-    evidence_key, _fingerprint = _key(tmp_path / "evidence.pem")
-    with pytest.raises(EvaluationTransactionError, match="pin does not match"):
-        evaluate_request_file(
-            material["request"],  # type: ignore[arg-type]
-            signing_key_path=evidence_key,
-            scorer_registry=registry,
-        )
-
-
-def test_text_scorer_extension_rejects_cross_phase_state_drift(
-    tmp_path: Path,
-) -> None:
-    material, _registry, _binding = _text_scorer_request(tmp_path)
-    drift_registry = ScorerExtensionRegistry(
-        allow_installed=False,
-        authorized=(_PhaseDriftTextScorer(),),
-    )
-    evidence_key, _fingerprint = _key(tmp_path / "evidence.pem")
-
-    with pytest.raises(
-        EvaluationTransactionError,
-        match="publication paired records do not match transaction-derived records",
-    ):
-        evaluate_request_file(
-            material["request"],  # type: ignore[arg-type]
-            signing_key_path=evidence_key,
-            scorer_registry=drift_registry,
-        )
-
-
-def test_installed_text_scorer_runs_through_public_cli(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    material, _registry, _binding = _text_scorer_request(tmp_path)
-    _install_casefold_scorer_entry_point(tmp_path, monkeypatch)
-    evidence_key, evidence_fingerprint = _key(tmp_path / "evidence.pem")
-    verifier_key, _verifier_fingerprint = _key(tmp_path / "verifier.pem")
-    runner = CliRunner()
-
-    evaluated = runner.invoke(
-        app,
-        [
-            "evaluate",
-            str(material["request"]),
-            "--signing-key",
-            str(evidence_key),
-            "--allow-installed-scorers",
-        ],
-    )
-    assert evaluated.exit_code == 0, evaluated.stdout
-    evidence = tmp_path / "artifacts/evidence"
-    anchors = _input_anchors(evidence)
-    runtimes = material["runtime_digests"]
-    assert isinstance(runtimes, dict)
-    receipt = tmp_path / "installed-scorer.receipt.json"
-
-    verified = runner.invoke(
-        app,
-        _verify_arguments(
-            evidence,
-            policy=material["policy"],
-            anchors=anchors,
-            runtimes=runtimes,
-            evidence_fingerprint=evidence_fingerprint,
-            receipt=receipt,
-            verifier_key=verifier_key,
-            verifier_identity="invarlock-verifier/installed-scorer",
-        )
-        + ["--allow-installed-scorers"],
-    )
-    assert verified.exit_code == 0, verified.stdout
-    assert receipt.is_file()
-
-    rendered = runner.invoke(app, ["report", str(evidence)])
-    assert rendered.exit_code == 0, rendered.stdout
-    assert "finite-schedule" in rendered.stdout
-
-
-@pytest.mark.parametrize(
-    "relative",
-    ["records/paired-records.json", "reports/evaluation.report.json"],
-)
-def test_text_scorer_extension_rejects_stored_result_tampering(
-    tmp_path: Path, relative: str
-) -> None:
-    material, registry, _binding = _text_scorer_request(tmp_path)
-    evidence_key, evidence_fingerprint = _key(tmp_path / "evidence.pem")
-    evidence = evaluate_request_file(
-        material["request"],  # type: ignore[arg-type]
-        signing_key_path=evidence_key,
-        scorer_registry=registry,
-    ).evidence_path
-    target = evidence / relative
-    payload = json.loads(target.read_bytes())
-    if relative.startswith("records/"):
-        payload["records"][0]["subject"]["score"] = 0.25
-    else:
-        payload["comparison"]["value"] = 25.0
-    target.chmod(0o644)
-    target.write_bytes(canonical_json_bytes(payload))
-
-    anchors = _input_anchors(evidence)
-    runtimes = material["runtime_digests"]
-    assert isinstance(runtimes, dict)
-    verified = verify_comparison_evidence(
-        evidence,
-        policy_path=material["policy"],  # type: ignore[arg-type]
-        expected_artifact_digests={
-            "baseline": anchors["baseline"],
-            "subject": anchors["subject"],
-        },
-        expected_schedule_digest=anchors["dataset"],
-        expected_runtime_digests=runtimes,
-        expected_signer_fingerprint=evidence_fingerprint,
-        scorer_registry=registry,
-    )
-    assert verified.payload["ok"] is False
-    assert verified.payload["errors"]
+from tests.cli._support_transactions import _verify_arguments
 
 
 @pytest.mark.parametrize("terminal_width", [80, 120])
@@ -479,128 +167,53 @@ def test_cli_import_verify_report_is_a_real_signed_transaction(
     assert "complete acceptance calculation" in " ".join(rendered.stdout.split())
 
 
-@pytest.mark.parametrize(
-    ("payload", "message"),
-    [
-        (b'{"status": "observation"}\n', "canonical JSON"),
-        (b'{"status":"observation","status":"changed"}\n', "duplicate key"),
-        (b'["observation"]\n', "JSON object"),
-        (
-            b'{"blob":"' + (b"x" * MAX_OBSERVATION_BYTES) + b'"}\n',
-            "size limit",
-        ),
-    ],
-)
-def test_evaluate_rejects_invalid_observation_before_import_replay(
-    tmp_path: Path,
-    payload: bytes,
-    message: str,
+@pytest.mark.parametrize("terminal_width", [40, 80, 120])
+def test_failed_verdict_still_discloses_its_signed_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, terminal_width: int
 ) -> None:
+    monkeypatch.setattr(
+        importlib.import_module("invarlock.cli.app"),
+        "console",
+        Console(width=terminal_width, markup=False, highlight=False),
+    )
     material = _materialize_request(tmp_path)
-    observation = tmp_path / "inputs/subject-variance.json"
-    observation.write_bytes(payload)
-    evidence_key, _fingerprint = _key(tmp_path / "evidence.pem")
-
-    with pytest.raises(EvaluationTransactionError, match=message):
-        evaluate_request_file(
-            material["request"],  # type: ignore[arg-type]
-            signing_key_path=evidence_key,
+    evidence_key, evidence_fingerprint = _key(tmp_path / "evidence.pem")
+    verifier_key, _verifier_fingerprint = _key(tmp_path / "verifier.pem")
+    runner = CliRunner()
+    evaluated = runner.invoke(
+        app,
+        ["evaluate", str(material["request"]), "--signing-key", str(evidence_key)],
+    )
+    assert evaluated.exit_code == 0, evaluated.stdout
+    policy_path = material["policy"]
+    assert isinstance(policy_path, Path)
+    policy_path.write_bytes(
+        canonical_json_bytes(
+            {"resolved_policy": {"metrics": {"exact_match": {"delta_min_pp": 0.0}}}}
         )
+    )
+    runtimes = material["runtime_digests"]
+    assert isinstance(runtimes, dict)
+    receipt = tmp_path / "failed.verification.receipt.json"
+    evidence = tmp_path / "artifacts/evidence"
+    input_anchors = _input_anchors(evidence)
 
-    assert not (tmp_path / "artifacts/evidence").exists()
-
-
-def test_import_rejects_schedule_for_a_different_task(tmp_path: Path) -> None:
-    material = _materialize_request(tmp_path)
-    schedule_path = tmp_path / "inputs/schedule.json"
-    schedule = json.loads(schedule_path.read_bytes())
-    schedule["task"] = "text_seq2seq"
-    schedule_path.write_bytes(canonical_json_bytes(schedule))
-    evidence_key, _fingerprint = _key(tmp_path / "evidence.pem")
-
-    with pytest.raises(
-        EvaluationTransactionError,
-        match="imported schedule task does not match comparison.task",
-    ):
-        evaluate_request_file(
-            material["request"],  # type: ignore[arg-type]
-            signing_key_path=evidence_key,
-        )
-
-    assert not (tmp_path / "artifacts/evidence").exists()
-
-
-def test_import_rejects_noncanonical_schedule_encoding(tmp_path: Path) -> None:
-    material = _materialize_request(tmp_path)
-    schedule_path = tmp_path / "inputs/schedule.json"
-    schedule_path.write_bytes(schedule_path.read_bytes() + b"\n")
-    evidence_key, _fingerprint = _key(tmp_path / "evidence.pem")
-
-    with pytest.raises(EvaluationTransactionError, match="bytes are not canonical"):
-        evaluate_request_file(
-            material["request"],  # type: ignore[arg-type]
-            signing_key_path=evidence_key,
-        )
-
-    assert not (tmp_path / "artifacts/evidence").exists()
-
-
-def test_import_rejects_dataset_that_differs_from_schedule(tmp_path: Path) -> None:
-    material = _materialize_request(tmp_path)
-    request_path = material["request"]
-    assert isinstance(request_path, Path)
-    request = yaml.safe_load(request_path.read_text(encoding="utf-8"))
-    dataset_path = tmp_path / "inputs/dataset.json"
-    dataset_path.write_bytes((tmp_path / "inputs/schedule.json").read_bytes() + b"\n")
-    request["comparison"]["dataset"] = "inputs/dataset.json"
-    request_path.write_text(yaml.safe_dump(request, sort_keys=False), encoding="utf-8")
-    evidence_key, _fingerprint = _key(tmp_path / "evidence.pem")
-
-    with pytest.raises(
-        EvaluationTransactionError,
-        match="dataset input must be the exact canonical imported schedule",
-    ):
-        evaluate_request_file(request_path, signing_key_path=evidence_key)
-
-    assert not (tmp_path / "artifacts/evidence").exists()
-
-
-@pytest.mark.parametrize(
-    ("mutate", "message"),
-    [
-        (
-            lambda receipt: (
-                receipt["plugin"].update(name="gguf_cpp"),
-                receipt["capabilities"].update(provider_name="gguf_cpp"),
-            ),
-            "provider evidence does not match the requested runtime",
+    result = runner.invoke(
+        app,
+        _verify_arguments(
+            evidence,
+            policy=policy_path,
+            anchors=input_anchors,
+            runtimes=runtimes,
+            evidence_fingerprint=evidence_fingerprint,
+            receipt=receipt,
+            verifier_key=verifier_key,
         ),
-        (
-            lambda receipt: receipt["capabilities"].update(tasks=["text_seq2seq"]),
-            "provider evidence does not declare requested task",
-        ),
-        (
-            lambda receipt: receipt.update(outer_image_digest=None),
-            "provider receipt lacks a strict outer runtime image digest",
-        ),
-    ],
-)
-def test_import_rejects_semantically_unbound_provider_receipt(
-    tmp_path: Path,
-    mutate: Callable[[dict[str, Any]], object],
-    message: str,
-) -> None:
-    material = _materialize_request(tmp_path)
-    _rewrite_provider_receipt(tmp_path, side="baseline", mutate=mutate)
-    evidence_key, _fingerprint = _key(tmp_path / "evidence.pem")
+    )
 
-    with pytest.raises(EvaluationTransactionError, match=message):
-        evaluate_request_file(
-            material["request"],  # type: ignore[arg-type]
-            signing_key_path=evidence_key,
-        )
-
-    assert not (tmp_path / "artifacts/evidence").exists()
+    assert result.exit_code != 0
+    assert receipt.is_file()
+    assert f"Receipt {receipt}" in result.stdout.splitlines()
 
 
 @pytest.mark.parametrize("runtime_binding_matches", [True, False])
@@ -810,195 +423,3 @@ def test_run_executor_converges_through_the_same_host_verifier_and_publication(
     }
     assert "path" not in preparation
     assert str(tmp_path) not in json.dumps(normalized)
-
-
-def test_import_rejects_attacker_supplied_paired_scores(tmp_path: Path) -> None:
-    material = _materialize_request(tmp_path)
-    records_path = material["records"]
-    assert isinstance(records_path, Path)
-    records = json.loads(records_path.read_text(encoding="utf-8"))
-    records["records"][0]["subject"]["score"] = 0.0
-    records_path.write_bytes(canonical_json_bytes(records))
-    evidence_key, _fingerprint = _key(tmp_path / "evidence.pem")
-
-    result = CliRunner().invoke(
-        app,
-        ["evaluate", str(material["request"]), "--signing-key", str(evidence_key)],
-    )
-
-    assert result.exit_code == 2
-    assert "do not equal verifier-derived pairs" in result.stdout
-    assert not (tmp_path / "artifacts/evidence").exists()
-
-
-def test_import_preflight_rejects_noncanonical_paired_record_encoding(
-    tmp_path: Path,
-) -> None:
-    material = _materialize_request(tmp_path)
-    records_path = material["records"]
-    assert isinstance(records_path, Path)
-    records_path.write_bytes(
-        (json.dumps(json.loads(records_path.read_bytes()), indent=2) + "\n").encode()
-    )
-    evidence_key, _fingerprint = _key(tmp_path / "evidence.pem")
-
-    with pytest.raises(
-        EvaluationTransactionError,
-        match="imported paired records must use canonical JSON",
-    ):
-        evaluate_request_file(
-            material["request"],  # type: ignore[arg-type]
-            signing_key_path=evidence_key,
-        )
-
-    assert not (tmp_path / "artifacts/evidence").exists()
-
-
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        ("role", "subject"),
-        ("policy_digest", "sha256:" + "9" * 64),
-    ],
-)
-def test_import_rejects_semantically_false_runtime_config(
-    tmp_path: Path,
-    field: str,
-    value: str,
-) -> None:
-    material = _materialize_request(tmp_path)
-    config_path = tmp_path / "imports/baseline/run.yaml"
-    config = json.loads(config_path.read_bytes())
-    config[field] = value
-    config_path.write_bytes(canonical_json_bytes(config))
-    manifest_path = tmp_path / "imports/baseline/runtime.manifest.json"
-    manifest = json.loads(manifest_path.read_bytes())
-    manifest["config"]["sha256"] = hashlib.sha256(config_path.read_bytes()).hexdigest()
-    manifest_path.write_bytes(canonical_json_bytes(manifest))
-    evidence_key, _fingerprint = _key(tmp_path / "evidence.pem")
-
-    result = CliRunner().invoke(
-        app,
-        ["evaluate", str(material["request"]), "--signing-key", str(evidence_key)],
-    )
-
-    assert result.exit_code == 2
-    assert "runtime config does not bind" in result.stdout
-    assert not (tmp_path / "artifacts/evidence").exists()
-
-
-def test_import_rejects_metric_not_declared_by_provider_receipts(
-    tmp_path: Path,
-) -> None:
-    material = _materialize_request(
-        tmp_path,
-        capability_metrics=("exact_match",),
-    )
-    request_path = material["request"]
-    assert isinstance(request_path, Path)
-    request = yaml.safe_load(request_path.read_text(encoding="utf-8"))
-    request["comparison"]["metric"] = "normalized_nll_per_utf8_byte"
-    request_path.write_text(yaml.safe_dump(request, sort_keys=False), encoding="utf-8")
-    policy_path = material["policy"]
-    assert isinstance(policy_path, Path)
-    policy_path.write_bytes(
-        canonical_json_bytes(
-            {
-                "resolved_policy": {
-                    "metrics": {"normalized_nll_per_utf8_byte": {"ratio_max": 1.05}}
-                }
-            }
-        )
-    )
-    evidence_key, _fingerprint = _key(tmp_path / "evidence.pem")
-
-    result = CliRunner().invoke(
-        app,
-        ["evaluate", str(request_path), "--signing-key", str(evidence_key)],
-    )
-
-    assert result.exit_code == 2
-    assert "does not declare requested metric" in result.stdout
-    assert not (tmp_path / "artifacts/evidence").exists()
-
-
-def test_import_repeats_no_follow_reads_after_request_load(tmp_path: Path) -> None:
-    material = _materialize_request(tmp_path)
-    records_path = material["records"]
-    assert isinstance(records_path, Path)
-    original = records_path.with_suffix(".real.json")
-    records_path.rename(original)
-    records_path.symlink_to(original.name)
-    evidence_key, _fingerprint = _key(tmp_path / "evidence.pem")
-
-    result = CliRunner().invoke(
-        app,
-        ["evaluate", str(material["request"]), "--signing-key", str(evidence_key)],
-    )
-
-    assert result.exit_code == 2
-    assert "symlink" in result.stdout or "without following links" in result.stdout
-    assert not (tmp_path / "artifacts/evidence").exists()
-
-
-def test_output_parent_inode_anchor_rejects_parent_swap(tmp_path: Path) -> None:
-    destination = tmp_path / "artifacts/evidence"
-    anchor = _prepare_output_parent(tmp_path, destination)
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    (tmp_path / "artifacts").rename(tmp_path / "moved-artifacts")
-    (tmp_path / "artifacts").symlink_to(outside, target_is_directory=True)
-    try:
-        with pytest.raises(EvaluationTransactionError, match="parent changed"):
-            _revalidate_output_parent(anchor, destination, published=False)
-    finally:
-        anchor.close()
-
-
-@pytest.mark.parametrize("terminal_width", [40, 80, 120])
-def test_failed_verdict_still_discloses_its_signed_receipt(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, terminal_width: int
-) -> None:
-    monkeypatch.setattr(
-        importlib.import_module("invarlock.cli.app"),
-        "console",
-        Console(width=terminal_width, markup=False, highlight=False),
-    )
-    material = _materialize_request(tmp_path)
-    evidence_key, evidence_fingerprint = _key(tmp_path / "evidence.pem")
-    verifier_key, _verifier_fingerprint = _key(tmp_path / "verifier.pem")
-    runner = CliRunner()
-    evaluated = runner.invoke(
-        app,
-        ["evaluate", str(material["request"]), "--signing-key", str(evidence_key)],
-    )
-    assert evaluated.exit_code == 0, evaluated.stdout
-    policy_path = material["policy"]
-    assert isinstance(policy_path, Path)
-    policy_path.write_bytes(
-        canonical_json_bytes(
-            {"resolved_policy": {"metrics": {"exact_match": {"delta_min_pp": 0.0}}}}
-        )
-    )
-    runtimes = material["runtime_digests"]
-    assert isinstance(runtimes, dict)
-    receipt = tmp_path / "failed.verification.receipt.json"
-    evidence = tmp_path / "artifacts/evidence"
-    input_anchors = _input_anchors(evidence)
-
-    result = runner.invoke(
-        app,
-        _verify_arguments(
-            evidence,
-            policy=policy_path,
-            anchors=input_anchors,
-            runtimes=runtimes,
-            evidence_fingerprint=evidence_fingerprint,
-            receipt=receipt,
-            verifier_key=verifier_key,
-        ),
-    )
-
-    assert result.exit_code != 0
-    assert receipt.is_file()
-    assert f"Receipt {receipt}" in result.stdout.splitlines()

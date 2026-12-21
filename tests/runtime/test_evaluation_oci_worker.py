@@ -356,28 +356,33 @@ def test_worker_outer_deadline_terminates_a_hung_process() -> None:
     assert "1-second outer deadline" in completed.stderr
 
 
-def test_worker_cancellation_event_terminates_a_running_process() -> None:
+def test_worker_cancellation_event_terminates_a_running_process(tmp_path: Path) -> None:
+    ready = tmp_path / "worker-ready"
     cancellation_event = threading.Event()
-    trigger = threading.Timer(0.1, cancellation_event.set)
-    trigger.start()
-    started = time.monotonic()
-    try:
-        completed = evaluation_oci.run_side_worker(
-            [
-                sys.executable,
-                "-c",
-                "import sys, time; sys.stderr.write('partial'); "
-                "sys.stderr.flush(); time.sleep(60)",
-            ],
+    worker = (
+        "import pathlib, sys, time\n"
+        "sys.stderr.write('partial')\n"
+        "sys.stderr.flush()\n"
+        "pathlib.Path(sys.argv[1]).touch()\n"
+        "time.sleep(60)\n"
+    )
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        result = executor.submit(
+            evaluation_oci.run_side_worker,
+            [sys.executable, "-c", worker, str(ready)],
             timeout_seconds=10,
             cancellation_event=cancellation_event,
         )
-    finally:
-        trigger.cancel()
+        # Measure cancellation after the worker writes, independent of startup time.
+        deadline = time.monotonic() + 10
+        while not ready.is_file() and not result.done() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        cancellation_event.set()
+        completed = result.result(timeout=2)
 
+    assert ready.is_file()
     assert completed.returncode == evaluation_oci._WORKER_CANCELLED_STATUS  # noqa: SLF001
-    assert "cancelled after paired side failure" in completed.stderr
-    assert time.monotonic() - started < 2
+    assert completed.stderr == "partial\nworker cancelled after paired side failure"
 
 
 def test_worker_honors_cancellation_before_starting_process(

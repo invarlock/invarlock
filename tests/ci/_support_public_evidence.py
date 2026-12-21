@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import base64
+import importlib.util
 import json
 import shutil
+import sys
 from pathlib import Path
 from types import ModuleType
 
@@ -15,6 +17,17 @@ from invarlock.engine import evaluate_request_file, verify_evidence
 from invarlock.evidence_pack_integrity import public_key_fingerprint
 
 DIGEST = "sha256:" + "a" * 64
+
+
+def _load() -> ModuleType:
+    root = Path(__file__).resolve().parents[2]
+    path = root / "scripts" / "checks" / "check_public_evidence.py"
+    spec = importlib.util.spec_from_file_location("public_evidence_audit", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def _write_index(root: Path, **updates: object) -> None:
