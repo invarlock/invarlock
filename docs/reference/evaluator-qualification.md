@@ -216,10 +216,11 @@ candidate package installation cannot reuse this profile identity. The runner
 also freezes its inputs before scoring and publication.
 
 Run the pinned 28-case differential corpus and a fresh qualification of the
-retained 102 model outputs.
+retained 102 model outputs. The maintained Inspect environment pins
+`agent-client-protocol==0.12.1` because this release imports `acp.helpers`.
 
 ```bash
-uv run --no-project --with-requirements examples/evaluator-qualification/locks/inspect-ai.txt python examples/evaluator-qualification/maintained/inspect_differential.py --output /tmp/inspect-boundaries.json
+uv run --isolated --no-project --with-requirements examples/evaluator-qualification/maintained/locks/inspect-ai.txt python examples/evaluator-qualification/maintained/inspect_differential.py --output /tmp/inspect-boundaries.json
 PYTHONPATH=src python examples/evaluator-qualification/maintained/qualify_inspect.py --output /tmp/inspect-literal-qualification
 ```
 
@@ -278,11 +279,12 @@ final newline. Output or reference text containing template opening delimiters,
 and internal whitespace remain supported. Multiple targets and non-string
 outputs are outside all five profiles.
 
-For example, run the pinned Evidently boundary audit and separately qualify
-the retained model outputs.
+Run the Evidently boundary audit and separately qualify the retained model
+outputs. Both use the maintained environment with pandas 3.0.6, which
+provides the dtype helper this version of Evidently imports.
 
 ```bash
-uv run --no-project --with-requirements examples/evaluator-qualification/locks/evidently.txt python examples/evaluator-qualification/maintained/batch_differential.py --provider evidently --output /tmp/evidently-boundaries.json
+uv run --isolated --no-project --with-requirements examples/evaluator-qualification/maintained/locks/evidently.txt python examples/evaluator-qualification/maintained/batch_differential.py --provider evidently --output /tmp/evidently-boundaries.json
 PYTHONPATH=src python examples/evaluator-qualification/maintained/qualify_batch.py --provider evidently --output /tmp/evidently-batch-qualification
 ```
 
@@ -355,18 +357,27 @@ new outputs or the retained 102-record corpus.
 repo_root="$PWD"
 audit_dir="$(mktemp -d)"
 cd "$audit_dir"
-uv run --no-project --python python3.12 --with-requirements "$repo_root/examples/evaluator-qualification/locks/lm-evaluation-harness.txt" python "$repo_root/examples/evaluator-qualification/maintained/scalar_differential.py" --provider lm-evaluation-harness --output "$audit_dir/observation.json"
+uv run --isolated --no-project --python python3.12 --with-requirements "$repo_root/examples/evaluator-qualification/locks/lm-evaluation-harness.txt" python "$repo_root/examples/evaluator-qualification/maintained/scalar_differential.py" --provider lm-evaluation-harness --output "$audit_dir/observation.json"
 cd "$repo_root"
 PYTHONPATH=src python examples/evaluator-qualification/maintained/qualify_scalar.py --provider lm-evaluation-harness --output /tmp/lm-literal-qualification
 ```
 
-Choose the matching provider and lock for each row. The qualification command
-uses the invoking Python interpreter for its isolated upstream environment.
+Choose the matching provider and lock for each row. The maintained Inspect,
+batch and scalar commands use the invoking Python version and isolate the
+Python evaluator dependencies from the calling environment. The upstream
+output records the packages actually installed. A pinned evaluator version
+alone does not fix every transitive dependency.
 Use `make evaluator-scalar-semantics PYTHON=python3.12` to audit all eleven
 providers in a temporary working directory with their matching dependency locks.
 Pass `--cases cases.json --schedule schedule.json` to qualify a new evaluation.
 Both inputs are frozen before execution, and the destination must be new.
 Atomic publication refuses to replace even a directory created concurrently.
+
+When changing an evaluator runner, rerun its boundary audit and qualification
+in fresh directories. Compare the ordered native results, score vector and
+record digest with the retained run. Keep the original inputs and the actual
+environment of each execution. A new source digest on its own cannot establish
+that a scorer ran.
 
 The 39-case differential checks both historical and current native semantics,
 including whitespace, case, Unicode, empty strings, multiple targets and NUL

@@ -377,8 +377,8 @@ evaluator-inspect-semantics:  ## Check the pinned Inspect scorer's literal-pair 
 	@set -eu; \
 		audit_dir="$$(mktemp -d)"; \
 		trap 'rm -rf "$$audit_dir"' EXIT; \
-		uv run --no-project --python "$(PYTHON)" \
-			--with-requirements examples/evaluator-qualification/locks/inspect-ai.txt \
+		uv run --isolated --no-project --python "$(PYTHON)" \
+			--with-requirements examples/evaluator-qualification/maintained/locks/inspect-ai.txt \
 			python examples/evaluator-qualification/maintained/inspect_differential.py \
 			--output "$$audit_dir/observation.json"
 
@@ -389,9 +389,9 @@ evaluator-batch-semantics:  ## Check the five pinned batch scorers against liter
 		for provider in evidently langfuse azure-ai-evaluation pydantic-evals; do \
 			sdk_lock="examples/evaluator-qualification/locks/$$provider.txt"; \
 			if [ "$$provider" = evidently ]; then \
-				sdk_lock="examples/integrations/evaluator-live/locks/evidently.txt"; \
+				sdk_lock="examples/evaluator-qualification/maintained/locks/evidently.txt"; \
 			fi; \
-			uv run --no-project --python "$(PYTHON)" \
+			uv run --isolated --no-project --python "$(PYTHON)" \
 				--with-requirements "$$sdk_lock" \
 				python examples/evaluator-qualification/maintained/batch_differential.py \
 				--provider "$$provider" --output "$$audit_dir/$$provider.json"; \
@@ -407,7 +407,7 @@ evaluator-scalar-semantics:  ## Check the eleven pinned scalar scorers against l
 		trap 'rm -rf "$$audit_dir"' EXIT; \
 		cd "$$audit_dir"; \
 		for provider in lm-evaluation-harness deepeval ragas lighteval hugging-face-evaluate autoevals openevals openai-evals arize-phoenix-evals opik trulens; do \
-			uv run --no-project --python "$$qualification_python" \
+			uv run --isolated --no-project --python "$$qualification_python" \
 				--with-requirements "$$repo_root/examples/evaluator-qualification/locks/$$provider.txt" \
 				python "$$repo_root/examples/evaluator-qualification/maintained/scalar_differential.py" \
 				--provider "$$provider" --output "$$audit_dir/$$provider.json"; \

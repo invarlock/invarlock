@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import subprocess
 from pathlib import Path
@@ -168,7 +167,6 @@ def test_qualification_cli_reports_failure_and_success(
 def test_retained_current_native_proofs_replay_all_historical_scores(fixture, provider):
     import matrix
     from maintained.batch_semantics import project
-    from maintained.profile_binding import require_current_profile
 
     maintained = EXAMPLE / "maintained"
     definition = next(
@@ -177,20 +175,9 @@ def test_retained_current_native_proofs_replay_all_historical_scores(fixture, pr
         if item["historical_profile"] == provider
     )
     artifact = maintained / "artifacts" / definition["profile_id"]
-    require_current_profile(matrix.load(artifact / "profile.json"), definition, EXAMPLE)
-    replayed = matrix.qualify(
-        definition, artifacts=artifact.parent, schedule=artifact / "schedule.json"
-    ).as_dict()
-    assert (
-        matrix.canonical_json_bytes(replayed)
-        == (artifact / "qualification-result.json").read_bytes()
+    replayed, _ = fixture.assert_retained_qualification(
+        artifact, definition, kind="batch"
     )
-    historical = matrix.load(
-        EXAMPLE / "authoritative/artifacts" / provider / "qualification-result.json"
-    )
-    assert replayed["record_count"] == 102
-    assert replayed["scores"] == historical["scores"]
-    assert replayed["records_sha256"] == historical["records_sha256"]
     cases = matrix.load(artifact / "cases.json")["records"]
     native = fixture.native(provider, cases)
     rows = fixture.rows_for(provider, native)
@@ -199,20 +186,3 @@ def test_retained_current_native_proofs_replay_all_historical_scores(fixture, pr
         for row in matrix.load(artifact / "upstream-output.json")["records"]
     ]
     assert project(provider, cases, native)[0] == replayed["scores"]
-    manifest = matrix.load(artifact / "execution-manifest.json")
-    for name, digest in manifest["sources_sha256"].items():
-        assert (
-            "sha256:" + hashlib.sha256((maintained / name).read_bytes()).hexdigest()
-            == digest
-        )
-    for name, digest in manifest["artifacts_sha256"].items():
-        assert (
-            "sha256:" + hashlib.sha256((artifact / name).read_bytes()).hexdigest()
-            == digest
-        )
-    observation = matrix.load(artifact / "boundary-observation.json")
-    assert observation["authority"] == "none" and not observation["semantic_drift"]
-    assert len(observation["cases"]) == 34
-    for path in artifact.iterdir():
-        data = path.read_bytes().lower()
-        assert b"/users/" not in data and b"/private/tmp/" not in data

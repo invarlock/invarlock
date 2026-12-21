@@ -609,6 +609,28 @@ def test_evaluator_transaction_complete_replays_and_authenticates_a_fully_stubbe
     assert evidence == tmp_path / "transaction/evidence"
     assert receipt == tmp_path / "transaction/verifier/verification.receipt.json"
     assert report == tmp_path / "transaction/comparison-report.html"
+    imported_request = yaml.safe_load((evidence.parent / "request.yaml").read_bytes())
+    assert imported_request["observations"] == [
+        {
+            "id": "inspect-ai-provenance",
+            "kind": "evaluator_provenance",
+            "scope": "comparison",
+            "path": "inputs/evaluator-provenance.json",
+        }
+    ]
+    for role in ("baseline", "subject"):
+        side = imported_request["comparison"][role]
+        snapshot = models.snapshot(role)
+        assert side["artifact"] == {
+            "model_id": snapshot.repository,
+            "locator": snapshot.locator,
+        }
+        assert (
+            side["runtime"]["settings"]["checkpoint_tree_sha256"] == tree_digests[role]
+        )
+        assert imported_request["execution"][role]["receipt"] == (
+            f"imports/{role}/runtime-provider.receipt.json"
+        )
     provenance = json.loads(
         (tmp_path / "transaction/inputs/evaluator-provenance.json").read_text(
             encoding="utf-8"

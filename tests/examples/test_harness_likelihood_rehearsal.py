@@ -258,10 +258,17 @@ def orchestration(rehearsal, tmp_path, monkeypatch):
 def test_launcher_independent_calls_and_immutable_publication(
     rehearsal, orchestration, tmp_path
 ):
+    import hashlib
     import json
 
     output = tmp_path / "output"
     manifest, raw = rehearsal.run(tmp_path / "model", output)
+    source = Path(rehearsal.__file__).read_bytes()
+    assert manifest["capture_script"] == {
+        "path": "examples/captured-results/harness_likelihood_rehearsal.py",
+        "byte_size": len(source),
+        "sha256": "sha256:" + hashlib.sha256(source).hexdigest(),
+    }
     assert len(orchestration.instances) == 2
     assert orchestration.instances[0] is not orchestration.instances[1]
     assert manifest["configuration_digest"] == rehearsal.digest(

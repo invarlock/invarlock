@@ -19,6 +19,7 @@ from examples.integrations import (
     trust_material,
 )
 from examples.integrations import run as integration
+from tests._support_compact_model import install_tiny_compact_profile
 
 ZERO_DIGEST = "sha256:" + ("0" * 64)
 REAL_COMPACT_LOADER = compact_model_profile.load_model_and_tokenizer
@@ -28,53 +29,7 @@ REAL_COMPACT_LOADER = compact_model_profile.load_model_and_tokenizer
 def tiny_compact_profile(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep focused tests offline while production uses the pinned checkpoint."""
 
-    def load_model_and_tokenizer(
-        *, torch: object, transformers: object
-    ) -> tuple[object, object]:
-        import tokenizers
-
-        torch.manual_seed(integration._SEED)  # type: ignore[attr-defined]
-        vocabulary = {
-            "<pad>": 0,
-            "<bos>": 1,
-            "<eos>": 2,
-            "<unk>": 3,
-            "alpha": 4,
-            "beta": 5,
-            "target": 6,
-            "other": 7,
-        }
-        backend = tokenizers.Tokenizer(
-            tokenizers.models.WordLevel(vocabulary, unk_token="<unk>")
-        )
-        backend.pre_tokenizer = tokenizers.pre_tokenizers.Whitespace()
-        tokenizer = transformers.PreTrainedTokenizerFast(  # type: ignore[attr-defined]
-            tokenizer_object=backend,
-            bos_token="<bos>",
-            eos_token="<eos>",
-            pad_token="<pad>",
-            unk_token="<unk>",
-        )
-        config = transformers.Qwen3Config(  # type: ignore[attr-defined]
-            vocab_size=8,
-            hidden_size=64,
-            intermediate_size=128,
-            num_hidden_layers=1,
-            num_attention_heads=4,
-            num_key_value_heads=2,
-            head_dim=16,
-            max_position_embeddings=64,
-            bos_token_id=1,
-            eos_token_id=2,
-            pad_token_id=0,
-            use_cache=False,
-            tie_word_embeddings=False,
-        )
-        return transformers.Qwen3ForCausalLM(config), tokenizer  # type: ignore[attr-defined]
-
-    monkeypatch.setattr(
-        compact_model_profile, "load_model_and_tokenizer", load_model_and_tokenizer
-    )
+    install_tiny_compact_profile(integration, monkeypatch)
 
 
 def test_hf_preparation_creates_closed_distinct_transaction(tmp_path: Path) -> None:

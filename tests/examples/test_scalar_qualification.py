@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import copy
-import hashlib
 import json
 import sys
 from pathlib import Path
@@ -10,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from tests._support_scripts import load_script as load
+from tests.examples._support_qualification import assert_retained_qualification
 from tests.examples._support_qualification import result as scalar_result
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -247,6 +247,32 @@ def test_current_scalar_qualification_uses_atomic_no_replace(
     )
 
 
+def _assert_retained_boundaries(observation, definition):
+    import matrix
+    from maintained.scalar_semantics import validate_result
+
+    provider = definition["historical_profile"]
+    assert observation["source_bindings"] == definition["source_bindings"]
+    cases = matrix.load(MAINTAINED / "scalar-boundaries.json")["cases"]
+    for case, row in zip(cases, observation["cases"], strict=True):
+        assert row["record_id"] == case["record_id"]
+        supported = provider in case["supported_for"]
+        assert row["supported"] is supported
+        if supported:
+            current = row["current"]
+            assert current["score"] == validate_result(
+                provider, case, current["native"]
+            )
+        else:
+            assert row["current"] is None
+        historical = None
+        if all(isinstance(case[k], str) for k in ("input", "output", "reference")):
+            historical = case["historical_overrides"].get(
+                provider, {"score": float(case["output"] == case["reference"])}
+            )
+        assert row["historical"] == historical
+
+
 @pytest.mark.parametrize(
     "provider",
     [
@@ -267,49 +293,31 @@ def test_retained_current_scalar_proofs_bind_native_calls_and_replay_all_scores(
     definitions, provider
 ):
     import matrix
-    from maintained.profile_binding import require_current_profile
     from maintained.scalar_semantics import validate_result
 
     definition = next(d for d in definitions if d["historical_profile"] == provider)
     artifact = MAINTAINED / "artifacts" / definition["profile_id"]
-    require_current_profile(matrix.load(artifact / "profile.json"), definition, EXAMPLE)
-    result = matrix.qualify(
-        definition, artifacts=artifact.parent, schedule=artifact / "schedule.json"
-    ).as_dict()
-    assert (
-        matrix.canonical_json_bytes(result)
-        == (artifact / "qualification-result.json").read_bytes()
+    result, observation = assert_retained_qualification(
+        artifact, definition, kind="scalar"
     )
-    historical = matrix.load(
-        EXAMPLE / "authoritative/artifacts" / provider / "qualification-result.json"
-    )
-    assert result["record_count"] == 102
-    assert result["scores"] == historical["scores"]
-    assert result["records_sha256"] == historical["records_sha256"]
-    cases = matrix.load(artifact / "cases.json")["records"]
-    rows = matrix.load(artifact / "upstream-output.json")["records"]
-    scores = []
-    for case, row in zip(cases, rows, strict=True):
+    cases = matrix.load(artifact / "cases.json")
+    raw = matrix.load(artifact / "upstream-output.json")
+    package = definition["upstream"]
+    assert raw["format"] == "invarlock/upstream-evaluator-execution-v1"
+    assert raw["profile_id"] == definition["profile_id"]
+    assert raw["entrypoint"] == f"current literal {provider} scalar"
+    assert raw["upstream"] == package
+    assert [
+        item["version"]
+        for item in raw["environment"]
+        if item["name"] == package["name"]
+    ] == [package["version"]]
+    assert raw["source_evaluation"] == cases["source_evaluation"]
+    for case, row, score in zip(
+        cases["records"], raw["records"], result["scores"], strict=True
+    ):
         assert row["record_id"] == case["record_id"]
         assert row["detail"]["source_bindings"] == definition["source_bindings"]
-        scores.append(validate_result(provider, case, row["detail"]["native"]))
-    assert scores == result["scores"]
-    manifest = matrix.load(artifact / "execution-manifest.json")
-    assert len(manifest["sources_sha256"]) == 9
-    assert len(manifest["artifacts_sha256"]) == 7
-    for name, digest in manifest["sources_sha256"].items():
-        assert (
-            "sha256:" + hashlib.sha256((MAINTAINED / name).read_bytes()).hexdigest()
-            == digest
-        )
-    for name, digest in manifest["artifacts_sha256"].items():
-        assert (
-            "sha256:" + hashlib.sha256((artifact / name).read_bytes()).hexdigest()
-            == digest
-        )
-    observation = matrix.load(artifact / "boundary-observation.json")
-    assert observation["authority"] == "none" and not observation["semantic_drift"]
-    assert len(observation["cases"]) == 39
-    for path in artifact.iterdir():
-        data = path.read_bytes().lower()
-        assert b"/users/" not in data and b"/private/tmp/" not in data
+        assert row["score"] == score
+        assert validate_result(provider, case, row["detail"]["native"]) == score
+    _assert_retained_boundaries(observation, definition)

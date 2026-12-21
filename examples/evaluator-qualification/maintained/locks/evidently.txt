@@ -1,0 +1,2 @@
+evidently==0.7.21
+pandas==3.0.6

@@ -4,11 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
-import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -16,46 +13,16 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parent))
 
 import matrix  # noqa: E402
-
-from invarlock.filesystem import publish_directory_no_replace  # noqa: E402
+from maintained.publication import run_and_publish  # noqa: E402
 
 
 def execute(*, cases: Path, schedule: Path, output: Path) -> dict[str, Any]:
     if output.exists() or output.is_symlink():
         raise ValueError("fresh Inspect qualification output already exists")
     definition = matrix.load(ROOT / "inspect-profile.json")
-    environment = os.environ.copy()
-    environment["PYTHONPATH"] = str(ROOT.parent)
-    environment["UV_PYTHON"] = sys.executable
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(
-        prefix=".inspect-qualification-", dir=output.parent
-    ) as temporary:
-        artifacts = Path(temporary)
-        profile_path = matrix.write_profile(definition, artifacts=artifacts)
-        artifact = profile_path.parent
-        captured_cases = artifact / "cases.json"
-        captured_schedule = artifact / "schedule.json"
-        shutil.copyfile(cases, captured_cases)
-        shutil.copyfile(schedule, captured_schedule)
-        subprocess.run(
-            matrix.runner_command(
-                definition,
-                profile_path,
-                cases=captured_cases,
-                schedule=captured_schedule,
-            ),
-            check=True,
-            env=environment,
-        )
-        result = matrix.qualify(
-            definition, artifacts=artifacts, schedule=captured_schedule
-        ).as_dict()
-        (artifact / "qualification-result.json").write_bytes(
-            matrix.canonical_json_bytes(result)
-        )
-        publish_directory_no_replace(artifact, output)
-    return result
+    return run_and_publish(
+        definition, kind="inspect", cases=cases, schedule=schedule, output=output
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

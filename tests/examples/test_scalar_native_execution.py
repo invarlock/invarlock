@@ -13,42 +13,47 @@ from tests._support_scripts import load_script
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / "examples/evaluator-qualification"
-PROVIDERS = [
-    "lm-evaluation-harness",
-    "deepeval",
-    "ragas",
-    "lighteval",
-    "hugging-face-evaluate",
-    "autoevals",
-    "openevals",
-    "openai-evals",
-    "arize-phoenix-evals",
-    "opik",
-    "trulens",
-]
+IMPLEMENTATION = "scalar_fixture_implementation"
+
+# Each tuple lists the scorer's source module first, followed by any SDK entry points.
+PROVIDERS = {
+    "lm-evaluation-harness": ("lm_eval.api.metrics",),
+    "deepeval": (IMPLEMENTATION, "deepeval.metrics", "deepeval.test_case"),
+    "ragas": (IMPLEMENTATION, "ragas.metrics.collections"),
+    "lighteval": (
+        IMPLEMENTATION,
+        "lighteval.metrics.metrics_sample",
+        "lighteval.models.model_output",
+        "lighteval.tasks.requests",
+    ),
+    "hugging-face-evaluate": (IMPLEMENTATION, "evaluate"),
+    "autoevals": (IMPLEMENTATION, "autoevals"),
+    "openevals": ("openevals.exact",),
+    "openai-evals": ("evals.elsuite.modelgraded.classify_utils",),
+    "arize-phoenix-evals": (
+        "phoenix.evals.metrics.exact_match",
+        "phoenix.evals.metrics",
+    ),
+    "opik": (IMPLEMENTATION, "opik.evaluation.metrics"),
+    "trulens": ("runners.trulens_metric", "trulens.core"),
+}
 
 
 def load():
     return load_script("scalar_native_test", EXAMPLE / "maintained/scalar_native.py")
 
 
-@pytest.mark.parametrize("provider", PROVIDERS)
-@pytest.mark.parametrize("historical", [False, True])
-def test_explicit_native_configuration_preserves_each_call_input(
-    monkeypatch, tmp_path, provider, historical
-):
-    module = load()
-    calls = []
-    configuration = []
-    case = {"input": "question", "output": "a\0", "reference": "a", "record_id": "one"}
-
+def _metric_class(provider, case, calls, configuration):
     class Metric:
+        __module__ = IMPLEMENTATION
+
         def __init__(self, **kwargs):
             configuration.append(kwargs)
             self.threshold = kwargs.get("threshold", 1)
             self.error = None
 
         def measure(self, test, **kwargs):
+            assert test.input == case["input"]
             assert kwargs == {
                 "_show_indicator": False,
                 "_log_metric_to_confident": False,
@@ -67,6 +72,7 @@ def test_explicit_native_configuration_preserves_each_call_input(
         def compute(self, **kwargs):
             if "doc" in kwargs:
                 doc, response = kwargs["doc"], kwargs["model_response"]
+                assert doc.query == case["input"]
                 assert (
                     doc.gold_index == 0 and len(doc.choices) == len(response.text) == 1
                 )
@@ -100,6 +106,10 @@ def test_explicit_native_configuration_preserves_each_call_input(
                 value=float(output == reference), name="equals_metric"
             )
 
+    return Metric
+
+
+def _sdk_exports(metric, historical, calls):
     def lm(predictions, references, **kwargs):
         assert kwargs == {
             "regexes_to_ignore": None,
@@ -126,16 +136,16 @@ def test_explicit_native_configuration_preserves_each_call_input(
         calls.append((output, reference))
         return float(output == reference)
 
-    mapping = {
+    return {
         "lm_eval.api.metrics": {"exact_match_hf_evaluate": lm},
-        "deepeval.metrics": {"ExactMatchMetric": Metric},
+        "deepeval.metrics": {"ExactMatchMetric": metric},
         "deepeval.test_case": {"LLMTestCase": SimpleNamespace},
-        "ragas.metrics.collections": {"ExactMatch": Metric},
-        "lighteval.metrics.metrics_sample": {"ExactMatches": Metric},
+        "ragas.metrics.collections": {"ExactMatch": metric},
+        "lighteval.metrics.metrics_sample": {"ExactMatches": metric},
         "lighteval.models.model_output": {"ModelResponse": SimpleNamespace},
         "lighteval.tasks.requests": {"Doc": SimpleNamespace},
-        "evaluate": {"load": lambda name: Metric() if name == "exact_match" else None},
-        "autoevals": {"ExactMatch": Metric},
+        "evaluate": {"load": lambda name: metric() if name == "exact_match" else None},
+        "autoevals": {"ExactMatch": metric},
         "openevals.exact": {"exact_match": named},
         "evals.elsuite.modelgraded.classify_utils": {"MATCH_FNS": {"exact": primitive}},
         "phoenix.evals.metrics": {
@@ -143,32 +153,67 @@ def test_explicit_native_configuration_preserves_each_call_input(
                 score=primitive(output, reference)
             )
         },
-        "opik.evaluation.metrics": {"Equals": Metric},
-        "trulens.core": {"Metric": Metric},
+        "opik.evaluation.metrics": {"Equals": metric},
+        "trulens.core": {"Metric": metric},
         "runners.trulens_metric": {"exact_match": primitive},
     }
-    for name, values in mapping.items():
+
+
+def _load_with_sdk(monkeypatch, tmp_path, provider, mapping):
+    # Discovery must work before any optional evaluator is available.
+    for name in mapping:
+        monkeypatch.setitem(sys.modules, name.partition(".")[0], None)
+        monkeypatch.setitem(sys.modules, name, None)
+    module = load()
+    # Give the implementation and its re-exports distinct bytes.
+    modules = PROVIDERS[provider]
+    for name in modules:
+        path = tmp_path / f"{name}.py"
+        path.write_text(f"captured {provider} module {name}")
         fake = ModuleType(name)
-        fake.__dict__.update(values)
+        fake.__file__ = str(path)
+        fake.__dict__.update(mapping.get(name, {}))
         monkeypatch.setitem(sys.modules, name, fake)
-    monkeypatch.setattr(module, "source_binding", lambda _: {"module_sha256": "pinned"})
-    source = tmp_path / "metric.py"
-    source.write_text("captured module")
-    monkeypatch.setattr(module.inspect, "getfile", lambda _: str(source))
-    monkeypatch.setattr(
-        module.importlib.metadata,
-        "distribution",
-        lambda _: SimpleNamespace(
-            read_text=lambda _: json.dumps({"vcs_info": {"commit_id": "revision"}})
-        ),
-    )
+
+    def distribution(name):
+        assert provider == "openai-evals" and name == "evals"
+
+        def read_text(filename):
+            assert filename == "direct_url.json"
+            return json.dumps({"vcs_info": {"commit_id": "revision"}})
+
+        return SimpleNamespace(read_text=read_text)
+
+    monkeypatch.setenv("OPENAI_API_KEY", "unused")
+    monkeypatch.setattr(module.importlib.metadata, "distribution", distribution)
+    return module
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+@pytest.mark.parametrize("historical", [False, True])
+def test_explicit_native_configuration_preserves_each_call_input(
+    monkeypatch, tmp_path, provider, historical
+):
+    calls = []
+    configuration = []
+    case = {"input": "question", "output": "a\0", "reference": "a", "record_id": "one"}
+
+    metric = _metric_class(provider, case, calls, configuration)
+    mapping = _sdk_exports(metric, historical, calls)
+    module = _load_with_sdk(monkeypatch, tmp_path, provider, mapping)
     score, sources = module.build_scorer(provider, historical=historical)
     native = score(case)
     assert calls == [("a\0", "a")]
     assert native["score"] == (
         1.0 if provider == "lm-evaluation-harness" and historical else 0.0
     )
-    assert sources["module_sha256"]
+    source = tmp_path / f"{PROVIDERS[provider][0]}.py"
+    assert sources["module_sha256"] == (
+        "sha256:" + hashlib.sha256(source.read_bytes()).hexdigest()
+    )
+    if provider == "trulens":
+        primitive = mapping["runners.trulens_metric"]["exact_match"]
+        assert configuration == [{"implementation": primitive, "name": "exact_match"}]
     if provider == "opik":
         assert configuration == [
             {"case_sensitive": not historical, "name": "equals_metric", "track": False}

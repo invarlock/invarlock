@@ -928,6 +928,15 @@ def test_complete_replays_real_import_transaction(
     assert statement["verdict"]["ok"] is True
     assert statement["verdict"]["policy_verdict"] == "pass"
     assert report.is_file()
+    request = yaml.safe_load((evidence.parent / "request.yaml").read_bytes())
+    assert request["observations"] == [
+        {
+            "id": "lm-evaluation-harness-provenance",
+            "kind": "harness_provenance",
+            "scope": "comparison",
+            "path": "inputs/harness-provenance.json",
+        }
+    ]
     observation = json.loads(
         (evidence / "observations/lm-evaluation-harness-provenance.json").read_text(
             encoding="utf-8"
@@ -948,6 +957,7 @@ def test_complete_replays_real_import_transaction(
         for run in provenance["runs"].values()
     )
     for role in ("baseline", "subject"):
+        assert set(request["comparison"][role]["artifact"]) == {"model_id", "locator"}
         provider_receipt = json.loads(
             (evidence / f"providers/{role}/runtime-provider.receipt.json").read_text(
                 encoding="utf-8"
@@ -1011,7 +1021,8 @@ def test_complete_rejects_tampered_prepared_acceptance_inputs(
 
 
 @pytest.mark.parametrize(
-    "tamper", ["checkpoint", "policy-pointer", "dataset-name", "timeout"]
+    "tamper",
+    ["checkpoint", "policy-pointer", "dataset-name", "artifact-path", "timeout"],
 )
 def test_complete_rejects_changed_prepared_identity(
     tmp_path: Path, tamper: str, monkeypatch: pytest.MonkeyPatch
@@ -1036,6 +1047,9 @@ def test_complete_rejects_changed_prepared_identity(
         elif tamper == "dataset-name":
             request["comparison"]["dataset"]["name"] = "other"
             error = "dataset descriptor"
+        elif tamper == "artifact-path":
+            request["comparison"]["subject"]["artifact"]["path"] = "../other"
+            error = "subject is not the canonical pinned"
         else:
             request["comparison"]["baseline"]["runtime"]["settings"][
                 "timeout_seconds"

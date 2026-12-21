@@ -63,7 +63,7 @@ def test_current_inspect_binds_complete_profile_before_scoring(
     profile_path.write_bytes(matrix.canonical_json_bytes(profile))
     args = argparse.Namespace(
         profile=profile_path,
-        dependency_lock=EXAMPLE / "locks/inspect-ai.txt",
+        dependency_lock=EXAMPLE / definition["lock"],
         cases=mutable_cases,
         schedule=EXAMPLE / "schedule.json",
         export=profile_path.parent / "export.json",
