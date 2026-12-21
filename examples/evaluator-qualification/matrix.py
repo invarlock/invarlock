@@ -184,6 +184,10 @@ def demonstration_levels() -> dict[str, dict[str, object]]:
     return values
 
 
+def _positive_count(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+
+
 def retained_transactions(value: object, *, profile_id: str) -> list[dict[str, object]]:
     """Validate every explicitly retained signed transaction for one adapter."""
 
@@ -205,9 +209,7 @@ def retained_transactions(value: object, *, profile_id: str) -> list[dict[str, o
             or not isinstance(package_id, str)
             or _PACKAGE_ID.fullmatch(package_id) is None
             or package_id in package_ids
-            or not isinstance(record_count, int)
-            or isinstance(record_count, bool)
-            or record_count < 1
+            or not _positive_count(record_count)
             or role not in _RETAINED_ROLES
             or role in roles
         ):
@@ -401,12 +403,16 @@ def verify_signed_transaction(profile_id: str, retained: dict[str, object]) -> N
     schedule = load(root / "evidence/schedule/runtime-behavioral-schedule.json")
     dataset_identity = schedule.get("dataset_identity")
     records = schedule.get("records")
+    declared_count = retained["record_count"]
+    reported_count = report.get("record_count")
     if (
-        report.get("record_count") != retained["record_count"]
+        not _positive_count(declared_count)
+        or not _positive_count(reported_count)
+        or reported_count != declared_count
         or not isinstance(dataset_identity, dict)
         or dataset_identity.get("dataset_name") != retained["dataset_name"]
         or not isinstance(records, list)
-        or len(records) != retained["record_count"]
+        or len(records) != declared_count
     ):
         raise ValueError(
             f"{profile_id}: retained signed transaction does not match its "
@@ -443,7 +449,7 @@ def _signed_result(package_id: str) -> dict[str, object]:
     )
     if (
         report.get("verdict") not in {"pass", "fail"}
-        or not isinstance(report.get("record_count"), int)
+        or not _positive_count(report.get("record_count"))
         or not isinstance(report.get("baseline"), dict)
         or not isinstance(report.get("subject"), dict)
         or not isinstance(paired, dict)
@@ -538,7 +544,7 @@ def write_profile(
     *,
     artifacts: Path = ARTIFACTS,
 ) -> Path:
-    artifact = artifacts / profile["profile_id"]
+    artifact = artifacts.joinpath(profile["profile_id"])
     artifact.mkdir(parents=True, exist_ok=True)
     destination = artifact / "profile.json"
     destination.write_bytes(canonical_json_bytes(qualification_profile(profile)))
@@ -657,7 +663,7 @@ def qualify(
     artifacts: Path = ARTIFACTS,
     schedule: Path = ROOT / "schedule.json",
 ):
-    artifact = artifacts / profile["profile_id"]
+    artifact = artifacts.joinpath(profile["profile_id"])
     return qualify_evaluator_export(
         profile_path=artifact / "profile.json",
         schedule_path=schedule,
@@ -668,8 +674,8 @@ def qualify(
 
 def verify() -> None:
     matrix_profiles = profiles()
-    identifiers = [profile["profile_id"] for profile in matrix_profiles]
-    if not identifiers or len(set(identifiers)) != len(identifiers):
+    profiles_by_id = {profile["profile_id"]: profile for profile in matrix_profiles}
+    if not profiles_by_id or len(profiles_by_id) != len(matrix_profiles):
         raise ValueError("the matrix must contain unique profile identifiers")
     category_ids = categories()
     for profile in matrix_profiles:
@@ -679,10 +685,8 @@ def verify() -> None:
         if profile.get("support_status") != "maintained_adapter":
             raise ValueError(f"{profile['profile_id']}: support status is invalid")
     selection = selection_policy()
-    if (
-        not isinstance(selection.get("reviewed_on"), str)
-        or not isinstance(selection.get("minimum_activity_window_months"), int)
-        or selection["minimum_activity_window_months"] < 1
+    if not isinstance(selection.get("reviewed_on"), str) or not _positive_count(
+        selection.get("minimum_activity_window_months")
     ):
         raise ValueError("matrix selection review metadata is invalid")
     authority_modes = {profile["authority"]["mode"] for profile in matrix_profiles}
@@ -691,7 +695,7 @@ def verify() -> None:
             "the catalog must demonstrate replayable and observation-only authority"
         )
     levels = demonstration_levels()
-    if set(levels) != set(identifiers):
+    if levels.keys() != profiles_by_id.keys():
         raise ValueError("demonstration levels must cover exactly the matrix profiles")
     retained_claims: dict[str, list[dict[str, object]]] = {}
     for profile_id, status in levels.items():
@@ -700,13 +704,12 @@ def verify() -> None:
         retained_claims[profile_id] = retained_transactions(
             status["retained_signed_transactions"], profile_id=profile_id
         )
-    profiles_by_id = {profile["profile_id"]: profile for profile in matrix_profiles}
     focus = release_focus()
     for profile_id in focus:
-        profile = profiles_by_id.get(profile_id)
-        if profile is None:
+        focused_profile = profiles_by_id.get(profile_id)
+        if focused_profile is None:
             raise ValueError(f"release-focus profile is missing: {profile_id}")
-        if profile["authority"]["mode"] != "deterministic_per_record":
+        if focused_profile["authority"]["mode"] != "deterministic_per_record":
             raise ValueError(f"release-focus profile is not replayable: {profile_id}")
         flagship_claims = [
             claim
@@ -719,7 +722,7 @@ def verify() -> None:
                 f"transaction: {profile_id}"
             )
     for profile in matrix_profiles:
-        artifact = ARTIFACTS / profile["profile_id"]
+        artifact = ARTIFACTS.joinpath(profile["profile_id"])
         expected_profile = canonical_json_bytes(qualification_profile(profile))
         if (artifact / "profile.json").read_bytes() != expected_profile:
             raise ValueError(f"{profile['profile_id']}: profile is stale")
@@ -790,7 +793,7 @@ def verify_replayable() -> None:
     if not matrix_profiles:
         raise ValueError("at least one independently replayable profile is required")
     for profile in matrix_profiles:
-        artifact = REPLAYABLE_ARTIFACTS / profile["profile_id"]
+        artifact = REPLAYABLE_ARTIFACTS.joinpath(profile["profile_id"])
         expected_profile = canonical_json_bytes(qualification_profile(profile))
         if (artifact / "profile.json").read_bytes() != expected_profile:
             raise ValueError(f"{profile['profile_id']}: replayable profile is stale")

@@ -141,6 +141,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Subprocess output stops before a chunk would exceed the configured byte
+  limit, including when output is streamed to a file.
+- The evaluator qualification example requires positive integer record
+  counts. The ModelKit example rejects a recipient result when its JSON
+  status or acceptance flag disagrees with the process exit status.
 - Verification checks each local run record against the declared input
   mapping. It rejects missing or extra content, mismatched roles and
   reordered input parts.

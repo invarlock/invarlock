@@ -3,6 +3,7 @@
 import hashlib
 import json
 import sys
+from subprocess import CompletedProcess
 from types import SimpleNamespace
 
 import pytest
@@ -718,6 +719,49 @@ def test_run_rejects_unsafe_or_changed_source_before_pack(
 
 
 @pytest.mark.parametrize(
+    ("process_exit", "reported_exit", "accepted"),
+    [
+        (0, 1, False),
+        (1, 0, True),
+        (0, False, True),
+        (1, 1.0, False),
+        (0, 0, "false"),
+        (1, 1, 0),
+    ],
+)
+def test_run_rejects_inconsistent_recipient_decisions_before_repack_check(
+    real_native_journey, monkeypatch, process_exit, reported_exit, accepted
+):
+    args = real_native_journey
+    original = journey.run_bounded_command
+    decision = {
+        "accepted": accepted,
+        "exit_code": reported_exit,
+        "technical_integrity_ok": True,
+        "envelope_evidence_bound": True,
+    }
+
+    def run_command(argv, **options):
+        if argv[-1] == str(args.output / "recipient/recipient-decision.json"):
+            return CompletedProcess(argv, process_exit, json.dumps(decision), "")
+        return original(argv, **options)
+
+    monkeypatch.setattr(journey, "run_bounded_command", run_command)
+    with pytest.raises(
+        RuntimeError, match="recipient decision contradicts process result"
+    ):
+        journey.run(args)
+    logs = args.output / "logs"
+    assert (
+        journey.read_json(logs / "recipient-decision.command.json")["exit_code"]
+        == process_exit
+    )
+    assert journey.read_json(logs / "recipient-decision.stdout") == decision
+    assert not (logs / "repacked.command.json").exists()
+    assert not (args.output / "result.json").exists()
+
+
+@pytest.mark.parametrize(
     "failure",
     ["unchanged_repack", "contradictory", "invalid_exit", "unbound", "untrusted"],
 )
@@ -725,23 +769,24 @@ def test_run_refuses_false_green_external_results(
     real_native_journey, monkeypatch, failure
 ):
     args = real_native_journey
-    original_command = journey.command
+    original_command = journey.run_bounded_command
 
-    def command(argv, log, cwd, **options):
+    def command(argv, **options):
         if failure == "unchanged_repack" and "inspect" in argv:
-            return json.dumps({"digest": "sha256:" + "a" * 64})
-        if log.name == "recipient-decision":
-            return json.dumps(
-                {
-                    "accepted": failure == "contradictory",
-                    "exit_code": 3 if failure == "invalid_exit" else 1,
-                    "technical_integrity_ok": failure != "untrusted",
-                    "envelope_evidence_bound": failure != "unbound",
-                }
+            return CompletedProcess(
+                argv, 0, json.dumps({"digest": "sha256:" + "a" * 64}), ""
             )
-        return original_command(argv, log, cwd, **options)
+        if argv[-1] == str(args.output / "recipient/recipient-decision.json"):
+            decision = {
+                "accepted": failure == "contradictory",
+                "exit_code": 3 if failure == "invalid_exit" else 1,
+                "technical_integrity_ok": failure != "untrusted",
+                "envelope_evidence_bound": failure != "unbound",
+            }
+            return CompletedProcess(argv, 1, json.dumps(decision), "")
+        return original_command(argv, **options)
 
-    monkeypatch.setattr(journey, "command", command)
+    monkeypatch.setattr(journey, "run_bounded_command", command)
     with pytest.raises(RuntimeError, match="repack|contradicts|authentic bound"):
         journey.run(args)
     assert not (args.output / "result.json").exists()
@@ -755,14 +800,14 @@ def test_run_restores_delivered_bytes_when_negative_probe_fails(
     from pathlib import Path
 
     args = real_native_journey
-    original_command = journey.command
+    original_command = journey.run_bounded_command
 
-    def command(argv, log, cwd, **options):
-        if log.name == scenario:
+    def command(argv, **options):
+        if argv[-1] == str(args.output / "recipient" / f"{scenario}.json"):
             raise RuntimeError("injected probe failure")
-        return original_command(argv, log, cwd, **options)
+        return original_command(argv, **options)
 
-    monkeypatch.setattr(journey, "command", command)
+    monkeypatch.setattr(journey, "run_bounded_command", command)
     with pytest.raises(RuntimeError, match="injected probe failure"):
         journey.run(args)
     source = journey.read_json(args.request)

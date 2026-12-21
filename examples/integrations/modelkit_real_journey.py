@@ -11,6 +11,7 @@ import re
 import shutil
 import time
 from pathlib import Path
+from subprocess import CompletedProcess
 
 from examples.integrations.bounded_command import run_bounded_command
 from invarlock.core.checkpoint_identity import checkpoint_tree_observation
@@ -35,6 +36,12 @@ def digest(path: Path) -> str:
 def command(
     argv: list[str], log: Path, cwd: Path, *, expected: int | tuple[int, ...] = 0
 ) -> str:
+    return _logged_command(argv, log, cwd, expected=expected).stdout
+
+
+def _logged_command(
+    argv: list[str], log: Path, cwd: Path, *, expected: int | tuple[int, ...]
+) -> CompletedProcess[str]:
     started = time.monotonic()
     result = run_bounded_command(
         argv,
@@ -58,7 +65,7 @@ def command(
         raise RuntimeError(
             f"{log.name}: expected exit {expected}, got exit {result.returncode}"
         )
-    return result.stdout
+    return result
 
 
 def check_kit(binary: Path, expected: str, workspace: Path) -> str:
@@ -381,23 +388,24 @@ def run(args) -> dict:
     def verify(name: str, value: dict, expected: int | tuple[int, ...]) -> dict:
         path = recipient / (name + ".json")
         write_json(path, value)
-        result = json.loads(
-            command(
-                [
-                    str(args.python.absolute()),
-                    "-I",
-                    str(helper),
-                    "--request",
-                    str(path),
-                ],
-                logs / name,
-                recipient,
-                expected=expected,
-            )
+        process = _logged_command(
+            [
+                str(args.python.absolute()),
+                "-I",
+                str(helper),
+                "--request",
+                str(path),
+            ],
+            logs / name,
+            recipient,
+            expected=expected,
         )
-        allowed = (expected,) if isinstance(expected, int) else expected
-        if result["exit_code"] not in allowed or bool(result["accepted"]) != (
-            result["exit_code"] == 0
+        result = json.loads(process.stdout)
+        if (
+            not isinstance(result, dict)
+            or type(result.get("exit_code")) is not int
+            or result["exit_code"] != process.returncode
+            or result.get("accepted") is not (process.returncode == 0)
         ):
             raise RuntimeError("recipient decision contradicts process result")
         return result

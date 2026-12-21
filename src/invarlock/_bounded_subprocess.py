@@ -118,20 +118,20 @@ def communicate_bounded(
                 if not chunk:
                     close_selector_stream(selector, stream)
                     continue
-                if key.data == "stdout":
-                    stdout_size += len(chunk)
-                    if stdout_destination is None:
-                        stdout.extend(chunk)
-                    else:
-                        stdout_destination.write(chunk)
-                    observed_size = stdout_size
-                    limit = stdout_limit
-                else:
+                if key.data == "stderr":
+                    if len(stderr) + len(chunk) > stderr_limit:
+                        raise error_type(f"{output_label} stderr limit exceeded")
                     stderr.extend(chunk)
-                    observed_size = len(stderr)
-                    limit = stderr_limit
-                if observed_size > limit:
-                    raise error_type(f"{output_label} {key.data} limit exceeded")
+                    continue
+
+                # A write to the caller's stream cannot be rolled back.
+                stdout_size += len(chunk)
+                if stdout_size > stdout_limit:
+                    raise error_type(f"{output_label} stdout limit exceeded")
+                if stdout_destination is None:
+                    stdout.extend(chunk)
+                else:
+                    stdout_destination.write(chunk)
 
         try:
             status = process.wait(timeout=max(0.1, deadline - time.monotonic()))

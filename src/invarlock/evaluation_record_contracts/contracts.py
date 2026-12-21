@@ -48,18 +48,18 @@ def _fits_canonical_buffer(value: Any, remaining: int) -> bool:
                 remaining -= 4 if item else 5
             elif kind is int:
                 # 30103 / 100000 is an upper bound on log10(2).
-                remaining -= max(1, (item.bit_length() * 30103) // 100000 + 1) + (
-                    item < 0
-                )
+                remaining -= (item.bit_length() * 30103) // 100000 + 1 + (item < 0)
             elif kind is float:
                 if not math.isfinite(item):
                     return False
                 remaining -= 32
             elif kind in (dict, list):
-                remaining -= 2 + len(item)
-                if remaining < 0:
+                count = len(item)
+                remaining -= 2 + count
+                # Every child needs at least one byte, even before dictionary keys.
+                if remaining < count:
                     return False
-                if not item:
+                if not count:
                     continue
                 identity = id(item)
                 if identity in ancestors:
@@ -73,13 +73,15 @@ def _fits_canonical_buffer(value: Any, remaining: int) -> bool:
                             return False
                 if (
                     kind is list
-                    and len(item) >= 16
+                    and count >= 16
                     and all(map(is_, map(type, item), repeat(int)))
                 ):
                     # Token ID arrays have a common upper bound. Account for
                     # the widest possible signed element on every position.
+                    if remaining < 2 * count:
+                        return False
                     bits = max(min(item).bit_length(), max(item).bit_length())
-                    remaining -= len(item) * ((bits * 30103) // 100000 + 2)
+                    remaining -= count * ((bits * 30103) // 100000 + 2)
                     if remaining < 0:
                         return False
                     continue
@@ -143,10 +145,23 @@ def _canonical_chunks(value: Any) -> Iterator[bytes]:
             if raw:
                 yield item
                 continue
-            if _fits_canonical_buffer(item, _CANONICAL_BUFFER_BYTES):
+            kind = type(item)
+            # Exact integers use decimal JSON spelling, including streamed token
+            # IDs. Booleans and integer subclasses stay with the JSON encoder.
+            if kind is int:
+                yield str(item).encode("ascii")
+                continue
+            # Plain scalars already encode as one chunk. Keep iterencode's
+            # diagnostics for nonfinite floats and unusual Python types.
+            if (
+                kind is str
+                or kind is bool
+                or item is None
+                or (kind is float and math.isfinite(item))
+                or _fits_canonical_buffer(item, _CANONICAL_BUFFER_BYTES)
+            ):
                 yield encoder.encode(item).encode("utf-8")
                 continue
-            kind = type(item)
             if kind not in (dict, list) or (
                 kind is dict and any(type(key) is not str for key in item)
             ):
