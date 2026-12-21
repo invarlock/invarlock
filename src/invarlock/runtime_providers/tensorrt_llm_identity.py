@@ -19,7 +19,9 @@ import math
 import os
 import re
 import stat
-from dataclasses import dataclass
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -59,13 +61,6 @@ class _HashedFile:
     logical_name: str
     byte_length: int
     sha256: str
-
-
-@dataclass
-class _TreeBudget:
-    files: int = 0
-    directories: int = 0
-    total_bytes: int = 0
 
 
 @dataclass
@@ -163,15 +158,57 @@ def _open_root_without_symlinks(path: str | os.PathLike[str]) -> int:
         raise
 
 
-def _collect_files(root_descriptor: int) -> tuple[_FileRecord, ...]:
-    budget = _TreeBudget()
-    casefold_names: set[str] = set()
-    inode_names: dict[tuple[int, int], str] = {}
-    records: list[_FileRecord] = []
+@contextmanager
+def _open_child_directory(
+    directory_descriptor: int,
+    entry: str,
+    logical_name: str,
+    before: os.stat_result,
+) -> Iterator[int]:
+    flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        child_descriptor = os.open(
+            entry,
+            flags,
+            dir_fd=directory_descriptor,
+        )
+    except OSError as exc:
+        raise TensorRTLLMIdentityError(
+            f"engine bundle directory {logical_name!r} cannot be opened safely"
+        ) from exc
+    try:
+        try:
+            opened = os.fstat(child_descriptor)
+        except OSError as exc:
+            raise TensorRTLLMIdentityError(
+                f"engine bundle directory {logical_name!r} cannot be opened safely"
+            ) from exc
+        if not stat.S_ISDIR(opened.st_mode) or stat_identity(before) != stat_identity(
+            opened
+        ):
+            raise TensorRTLLMIdentityError(
+                f"engine bundle directory {logical_name!r} changed while opening"
+            )
+        yield child_descriptor
+    finally:
+        os.close(child_descriptor)
 
-    def visit(directory_descriptor: int, parts: tuple[str, ...]) -> None:
-        budget.directories += 1
-        if budget.directories > _MAX_DIRECTORY_COUNT:
+
+@dataclass
+class _TreeInventory:
+    """Track names, inodes and resource limits across one descriptor walk."""
+
+    directories: int = 0
+    total_bytes: int = 0
+    casefold_names: set[str] = field(default_factory=set)
+    inode_names: dict[tuple[int, int], str] = field(default_factory=dict)
+    records: list[_FileRecord] = field(default_factory=list)
+
+    def _entries(
+        self, directory_descriptor: int, parts: tuple[str, ...]
+    ) -> list[tuple[str, str]]:
+        self.directories += 1
+        if self.directories > _MAX_DIRECTORY_COUNT:
             raise TensorRTLLMIdentityError(
                 "engine bundle directory count exceeds the configured bound"
             )
@@ -188,12 +225,51 @@ def _collect_files(root_descriptor: int) -> tuple[_FileRecord, ...]:
         logical_entries = [(entry, _logical_name((*parts, entry))) for entry in entries]
         for _entry, logical_name in logical_entries:
             folded = logical_name.casefold()
-            if folded in casefold_names:
+            if folded in self.casefold_names:
                 raise TensorRTLLMIdentityError(
                     f"engine bundle contains a casefold collision at {logical_name!r}"
                 )
-            casefold_names.add(folded)
-        for entry, logical_name in logical_entries:
+            self.casefold_names.add(folded)
+        return logical_entries
+
+    def _record_file(self, logical_name: str, before: os.stat_result) -> None:
+        if not stat.S_ISREG(before.st_mode):
+            raise TensorRTLLMIdentityError(
+                f"engine bundle entry {logical_name!r} must be a regular file"
+            )
+        if before.st_nlink != 1:
+            raise TensorRTLLMIdentityError(
+                f"engine bundle entry {logical_name!r} must not be hard-linked"
+            )
+        inode = (before.st_dev, before.st_ino)
+        previous = self.inode_names.setdefault(inode, logical_name)
+        if previous != logical_name:
+            raise TensorRTLLMIdentityError(
+                f"engine bundle entry {logical_name!r} aliases another file"
+            )
+        if before.st_size < 0 or before.st_size > _MAX_FILE_BYTES:
+            raise TensorRTLLMIdentityError(
+                f"engine bundle entry {logical_name!r} exceeds the file-size bound"
+            )
+        self.total_bytes += before.st_size
+        if len(self.records) >= _MAX_FILE_COUNT:
+            raise TensorRTLLMIdentityError(
+                "engine bundle file count exceeds the configured bound"
+            )
+        if self.total_bytes > _MAX_TOTAL_BYTES:
+            raise TensorRTLLMIdentityError(
+                "engine bundle total bytes exceed the configured bound"
+            )
+        self.records.append(
+            _FileRecord(
+                logical_name=logical_name,
+                byte_length=before.st_size,
+                initial_stat=before,
+            )
+        )
+
+    def visit(self, directory_descriptor: int, parts: tuple[str, ...]) -> None:
+        for entry, logical_name in self._entries(directory_descriptor, parts):
             try:
                 before = os.stat(
                     entry,
@@ -209,77 +285,18 @@ def _collect_files(root_descriptor: int) -> tuple[_FileRecord, ...]:
                     f"engine bundle entry {logical_name!r} must not be a symlink"
                 )
             if stat.S_ISDIR(before.st_mode):
-                flags = (
-                    os.O_RDONLY
-                    | getattr(os, "O_CLOEXEC", 0)
-                    | os.O_DIRECTORY
-                    | os.O_NOFOLLOW
-                )
-                try:
-                    child_descriptor = os.open(
-                        entry,
-                        flags,
-                        dir_fd=directory_descriptor,
-                    )
-                except OSError as exc:
-                    raise TensorRTLLMIdentityError(
-                        f"engine bundle directory {logical_name!r} cannot be opened safely"
-                    ) from exc
-                try:
-                    try:
-                        opened = os.fstat(child_descriptor)
-                    except OSError as exc:
-                        raise TensorRTLLMIdentityError(
-                            f"engine bundle directory {logical_name!r} cannot be opened safely"
-                        ) from exc
-                    if not stat.S_ISDIR(opened.st_mode) or stat_identity(
-                        before
-                    ) != stat_identity(opened):
-                        raise TensorRTLLMIdentityError(
-                            f"engine bundle directory {logical_name!r} changed while opening"
-                        )
-                    visit(child_descriptor, (*parts, entry))
-                finally:
-                    os.close(child_descriptor)
-                continue
-            if not stat.S_ISREG(before.st_mode):
-                raise TensorRTLLMIdentityError(
-                    f"engine bundle entry {logical_name!r} must be a regular file"
-                )
-            if before.st_nlink != 1:
-                raise TensorRTLLMIdentityError(
-                    f"engine bundle entry {logical_name!r} must not be hard-linked"
-                )
-            inode = (before.st_dev, before.st_ino)
-            previous = inode_names.setdefault(inode, logical_name)
-            if previous != logical_name:
-                raise TensorRTLLMIdentityError(
-                    f"engine bundle entry {logical_name!r} aliases another file"
-                )
-            if before.st_size < 0 or before.st_size > _MAX_FILE_BYTES:
-                raise TensorRTLLMIdentityError(
-                    f"engine bundle entry {logical_name!r} exceeds the file-size bound"
-                )
-            budget.files += 1
-            budget.total_bytes += before.st_size
-            if budget.files > _MAX_FILE_COUNT:
-                raise TensorRTLLMIdentityError(
-                    "engine bundle file count exceeds the configured bound"
-                )
-            if budget.total_bytes > _MAX_TOTAL_BYTES:
-                raise TensorRTLLMIdentityError(
-                    "engine bundle total bytes exceed the configured bound"
-                )
-            records.append(
-                _FileRecord(
-                    logical_name=logical_name,
-                    byte_length=before.st_size,
-                    initial_stat=before,
-                )
-            )
+                with _open_child_directory(
+                    directory_descriptor, entry, logical_name, before
+                ) as child_descriptor:
+                    self.visit(child_descriptor, (*parts, entry))
+            else:
+                self._record_file(logical_name, before)
 
-    visit(root_descriptor, ())
-    return tuple(sorted(records, key=lambda record: record.logical_name))
+
+def _collect_files(root_descriptor: int) -> tuple[_FileRecord, ...]:
+    inventory = _TreeInventory()
+    inventory.visit(root_descriptor, ())
+    return tuple(sorted(inventory.records, key=lambda record: record.logical_name))
 
 
 def _same_authenticated_records(
