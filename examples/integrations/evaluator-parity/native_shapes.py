@@ -77,20 +77,16 @@ _TABLE_COLUMNS = {
 }
 
 
-def payload(
-    evaluator: str,
-    rows: list[dict[str, Any]],
-    version: str,
-    *,
-    run_id: str = "retained-contract-replay",
-) -> Any:
-    """Express the same retained cases in each explicitly supported native shape."""
+def _native_records(
+    evaluator: str, rows: list[dict[str, Any]], version: str
+) -> list[dict[str, Any]]:
+    """Build ordered records, including both events for each OpenAI Evals case."""
     # Unsupported profiles are rejected only after reading the first case.
     scalar = columns = None
     if isinstance(evaluator, str):
         scalar = _SCALAR_PROFILES.get(evaluator)
         columns = _TABLE_COLUMNS.get(evaluator)
-    results = []
+    results: list[dict[str, Any]] = []
     for row in rows:
         identifier = row["id"]
         prompt = row["input"]
@@ -98,6 +94,12 @@ def payload(
         output = row["output"]
         metadata = _metadata(evaluator, row, version)
         score = float(output == expected) if output is not None else 0.0
+        if evaluator in ("promptfoo", "garak"):
+            metadata = {
+                **metadata,
+                "invarlock_id": identifier,
+                "invarlock_expected": expected,
+            }
         if evaluator == "inspect-ai":
             native = {
                 "id": identifier,
@@ -127,11 +129,7 @@ def payload(
                 "prompt": {"raw": prompt},
                 "testCase": {
                     "vars": {"prompt": prompt},
-                    "metadata": {
-                        **metadata,
-                        "invarlock_id": identifier,
-                        "invarlock_expected": expected,
-                    },
+                    "metadata": metadata,
                 },
                 "response": {"output": output},
                 "success": True,
@@ -206,11 +204,7 @@ def payload(
                 "prompt": prompt,
                 "outputs": [output],
                 "detector_results": {"exact_match": [score]},
-                "metadata": {
-                    **metadata,
-                    "invarlock_id": identifier,
-                    "invarlock_expected": expected,
-                },
+                "metadata": metadata,
             }
         elif evaluator == "trulens":
             native = {
@@ -244,6 +238,18 @@ def payload(
         else:
             raise ValueError(f"unsupported evaluator profile: {evaluator}")
         results.append(native)
+    return results
+
+
+def payload(
+    evaluator: str,
+    rows: list[dict[str, Any]],
+    version: str,
+    *,
+    run_id: str = "retained-contract-replay",
+) -> Any:
+    """Express the same retained cases in each explicitly supported native shape."""
+    results = _native_records(evaluator, rows, version)
     if evaluator == "inspect-ai":
         return {"version": 2, "status": "success", "samples": results}
     if evaluator == "langfuse":
@@ -261,6 +267,7 @@ def payload(
     if evaluator == "pydantic-evals":
         return {"cases": results, "failures": []}
     if evaluator == "garak":
+        # Source cases retain the original metadata without the attempt fields.
         cases = []
         for row in rows:
             metadata = _metadata(evaluator, row, version)
