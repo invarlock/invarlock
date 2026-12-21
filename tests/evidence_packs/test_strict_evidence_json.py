@@ -240,12 +240,7 @@ def test_regular_file_reader_rejects_named_pipe_without_opening_it(
         read_regular_file_bytes(fifo, label="input")
 
 
-def test_regular_file_reader_rejects_metadata_drift_during_read(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    source = tmp_path / "mutable.json"
-    source.write_bytes(b'{"status":"observation"}\n')
+def _simulate_metadata_drift_after_open(monkeypatch: pytest.MonkeyPatch) -> None:
     real_fstat = strict_json.os.fstat
     calls = 0
 
@@ -255,11 +250,20 @@ def test_regular_file_reader_rejects_metadata_drift_during_read(
         file_stat = real_fstat(descriptor)
         if calls >= 2:
             values = list(file_stat)
-            values[9] = file_stat.st_ctime + 1
+            values[stat.ST_CTIME] = file_stat.st_ctime + 1
             return os.stat_result(values)
         return file_stat
 
     monkeypatch.setattr(strict_json.os, "fstat", drifting_fstat)
+
+
+def test_regular_file_reader_rejects_metadata_drift_during_read(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = tmp_path / "mutable.json"
+    source.write_bytes(b'{"status":"observation"}\n')
+    _simulate_metadata_drift_after_open(monkeypatch)
 
     with pytest.raises(StrictJsonError, match="changed while being read"):
         read_regular_file_bytes(source, label="observation")
@@ -272,20 +276,7 @@ def test_snapshot_copy_removes_partial_destination_when_source_changes(
     source = tmp_path / "mutable.bin"
     source.write_bytes(b"authenticated observation bytes")
     destination = tmp_path / "snapshot.bin"
-    real_fstat = strict_json.os.fstat
-    calls = 0
-
-    def drifting_fstat(descriptor: int) -> os.stat_result:
-        nonlocal calls
-        calls += 1
-        file_stat = real_fstat(descriptor)
-        if calls >= 2:
-            values = list(file_stat)
-            values[9] = file_stat.st_ctime + 1
-            return os.stat_result(values)
-        return file_stat
-
-    monkeypatch.setattr(strict_json.os, "fstat", drifting_fstat)
+    _simulate_metadata_drift_after_open(monkeypatch)
 
     with pytest.raises(StrictJsonError, match="changed while being copied"):
         copy_regular_file_snapshot(source, destination, label="observation")
