@@ -24,6 +24,11 @@ def test_hosted_report_forms_show_windows_configuration_and_unknown_weights():
     ):
         assert "example-8b" in str(view.subjects)
         assert "service identity" in str(view.identity)
+        for label, run in (("Baseline", baseline), ("Subject", subject)):
+            assert dict(view.identity)[label + " run digest"] == digest(run)
+            assert dict(view.identity)[label + " service identity"] == digest(
+                run["service_identity"]
+            )
         assert "attributed artifact" not in str(view.identity)
         for rendered in (
             render_html(view),
