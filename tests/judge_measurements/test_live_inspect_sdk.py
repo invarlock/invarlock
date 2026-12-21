@@ -278,6 +278,54 @@ def test_configured_provider_binds_optional_prompt_shapes(
     )
 
 
+def _intercept_model_events(monkeypatch, provider, outcome):
+    """Inject wire faults after SDK conversion and before independent projection."""
+    from invarlock.judge_measurements import runner as live_runner
+
+    original_project = live_runner._project_event
+
+    def project(event, **kwargs):
+        if outcome == "success":
+            assert event.error is None
+        elif outcome.startswith("response_"):
+            assert event.error is None
+            _corrupt_wire_response(event.call.response, provider, outcome)
+        elif outcome == "request_normalized":
+            assert event.error is None
+            event.call.request = copy.deepcopy(kwargs["expected_request"])
+        elif outcome.startswith("request_"):
+            assert event.error is None
+            _corrupt_wire_request(event.call.request, provider, outcome)
+        return original_project(event, **kwargs)
+
+    monkeypatch.setattr(live_runner, "_project_event", project)
+
+
+def _assert_provider_requests(requests, provider, model_name, reasoning_effort):
+    from invarlock.judge_measurements import configured
+
+    for request in requests:
+        assert str(request.url).startswith(
+            configured._PROVIDERS[provider].base_url + "/"
+        )
+        wire = json.loads(request.content)
+        assert wire.get("tools") in (None, [])
+        if provider == "google":
+            assert wire["generationConfig"]["maxOutputTokens"] == (
+                20000 if reasoning_effort == "high" else 128
+            )
+            continue
+        assert wire["model"] == model_name
+        if provider != "anthropic":
+            continue
+        assert "top_p" not in wire
+        if reasoning_effort == "high":
+            assert wire["thinking"]["budget_tokens"] == 16000
+            assert "temperature" not in wire
+        else:
+            assert wire["temperature"] == 0
+
+
 def _exercise_configured_provider(
     tmp_path,
     monkeypatch,
@@ -370,25 +418,7 @@ def _exercise_configured_provider(
 
     original_get_model = inspect_ai.model.get_model
     original_clients = []
-    from invarlock.judge_measurements import runner as live_runner
-
-    original_project = live_runner._project_event
-
-    def project(event, **kwargs):
-        if outcome == "success":
-            assert event.error is None
-        if outcome.startswith("response_"):
-            assert event.error is None
-            _corrupt_wire_response(event.call.response, provider, outcome)
-        if outcome == "request_normalized":
-            assert event.error is None
-            event.call.request = copy.deepcopy(kwargs["expected_request"])
-        elif outcome.startswith("request_"):
-            assert event.error is None
-            _corrupt_wire_request(event.call.request, provider, outcome)
-        return original_project(event, **kwargs)
-
-    monkeypatch.setattr(live_runner, "_project_event", project)
+    _intercept_model_events(monkeypatch, provider, outcome)
 
     def get_model(*args, **kwargs):
         model = original_get_model(*args, **kwargs)
@@ -454,25 +484,7 @@ def _exercise_configured_provider(
     measurements = asyncio.run(run())
     assert len(requests) == 2
     assert b"offline-test-key" not in canonical_payload(measurements)
-    for request in requests:
-        assert str(request.url).startswith(
-            configured._PROVIDERS[provider].base_url + "/"
-        )
-        wire = json.loads(request.content)
-        assert wire.get("tools") in (None, [])
-        if provider == "google":
-            assert wire["generationConfig"]["maxOutputTokens"] == (
-                20000 if reasoning_effort == "high" else 128
-            )
-        else:
-            assert wire["model"] == model_name
-            if provider == "anthropic":
-                assert "top_p" not in wire
-                if reasoning_effort == "high":
-                    assert wire["thinking"]["budget_tokens"] == 16000
-                    assert "temperature" not in wire
-                else:
-                    assert wire["temperature"] == 0
+    _assert_provider_requests(requests, provider, model_name, reasoning_effort)
     successful = outcome != "rate_limit" and not (
         provider in {"google", "anthropic"} and outcome == "malformed_function"
     )
