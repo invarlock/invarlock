@@ -712,6 +712,70 @@ def _check_retained_inspect_usage(
             )
 
 
+def _check_retained_inspect_request(
+    request: dict[str, Any], event: dict[str, Any], collection: dict[str, Any]
+) -> dict[str, Any]:
+    try:
+        normalized_request = parse_json_bytes(
+            request["text"].encode("utf-8"),
+            label="retained Inspect normalized request",
+        )
+    except (KeyError, AttributeError, StrictJsonError) as exc:
+        raise JudgeMeasurementContractError(
+            "retained Inspect normalized request is invalid"
+        ) from exc
+    if (
+        not isinstance(normalized_request, dict)
+        or event.get("model") != normalized_request.get("model")
+        or event.get("input") != normalized_request.get("messages")
+    ):
+        _fail("retained Inspect input differs from its normalized request")
+    expected_config = normalized_request.get("config")
+    observed_config = event.get("config")
+    if not isinstance(expected_config, dict) or set(expected_config) != {
+        "temperature",
+        "top_p",
+        "max_output_tokens",
+        "seed",
+        "reasoning_effort",
+    }:
+        _fail("retained Inspect normalized config must be an object")
+    temperature_value = expected_config["temperature"]
+    top_p_value = expected_config["top_p"]
+    for value in (temperature_value, top_p_value):
+        if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+            _fail("retained Inspect normalized config is invalid")
+    try:
+        temperature = float(temperature_value)
+        top_p = float(top_p_value)
+    except (TypeError, ValueError) as exc:
+        raise JudgeMeasurementContractError(
+            "retained Inspect normalized config is invalid"
+        ) from exc
+    timeout = collection.get("request_timeout_seconds")
+    if observed_config != {
+        "temperature": temperature,
+        "top_p": top_p,
+        "max_tokens": expected_config["max_output_tokens"],
+        "seed": expected_config["seed"],
+        "reasoning_effort": expected_config["reasoning_effort"],
+        "max_retries": 0,
+        "timeout": timeout,
+        "attempt_timeout": timeout,
+        "max_connections": collection.get("concurrency"),
+        "adaptive_connections": False,
+        "num_choices": 1,
+        "internal_tools": False,
+        "parallel_tool_calls": False,
+        "reasoning_summary": "none",
+        "reasoning_history": "none",
+        "cache": False,
+        "batch": False,
+    }:
+        _fail("retained Inspect generation config differs from its request")
+    return normalized_request
+
+
 def _check_retained_inspect_event(
     attempt: object, event: object, collection: dict[str, Any]
 ) -> None:
@@ -765,67 +829,8 @@ def _check_retained_inspect_event(
         _fail("retained Inspect model events cannot use cache or SDK retries")
     if event.get("tools") != [] or event.get("tool_choice") != "none":
         _fail("retained Inspect model events cannot use tools")
-    try:
-        normalized_request = parse_json_bytes(
-            request["text"].encode("utf-8"),
-            label="retained Inspect normalized request",
-        )
-    except (KeyError, AttributeError, StrictJsonError) as exc:
-        raise JudgeMeasurementContractError(
-            "retained Inspect normalized request is invalid"
-        ) from exc
-    if (
-        not isinstance(normalized_request, dict)
-        or event.get("model") != normalized_request.get("model")
-        or event.get("input") != normalized_request.get("messages")
-    ):
-        _fail("retained Inspect input differs from its normalized request")
-    expected_config = normalized_request.get("config")
-    observed_config = event.get("config")
-    if not isinstance(expected_config, dict) or set(expected_config) != {
-        "temperature",
-        "top_p",
-        "max_output_tokens",
-        "seed",
-        "reasoning_effort",
-    }:
-        _fail("retained Inspect normalized config must be an object")
-    temperature_value = expected_config.get("temperature")
-    top_p_value = expected_config.get("top_p")
-    if (
-        isinstance(temperature_value, bool)
-        or not isinstance(temperature_value, (str, int, float))
-        or isinstance(top_p_value, bool)
-        or not isinstance(top_p_value, (str, int, float))
-    ):
-        _fail("retained Inspect normalized config is invalid")
-    try:
-        temperature = float(temperature_value)
-        top_p = float(top_p_value)
-    except (TypeError, ValueError) as exc:
-        raise JudgeMeasurementContractError(
-            "retained Inspect normalized config is invalid"
-        ) from exc
-    if observed_config != {
-        "temperature": temperature,
-        "top_p": top_p,
-        "max_tokens": expected_config.get("max_output_tokens"),
-        "seed": expected_config.get("seed"),
-        "reasoning_effort": expected_config.get("reasoning_effort"),
-        "max_retries": 0,
-        "timeout": collection.get("request_timeout_seconds"),
-        "attempt_timeout": collection.get("request_timeout_seconds"),
-        "max_connections": collection.get("concurrency"),
-        "adaptive_connections": False,
-        "num_choices": 1,
-        "internal_tools": False,
-        "parallel_tool_calls": False,
-        "reasoning_summary": "none",
-        "reasoning_history": "none",
-        "cache": False,
-        "batch": False,
-    }:
-        _fail("retained Inspect generation config differs from its request")
+
+    normalized_request = _check_retained_inspect_request(request, event, collection)
     if set(call) != {"request", "response", "error"} or not isinstance(
         call.get("request"), dict
     ):
@@ -848,25 +853,27 @@ def _check_retained_inspect_event(
         attempt.get("usage"),
         completed=completed,
         maximum_input_tokens=collection["input_tokens_per_call"],
-        maximum_output_tokens=observed_config["max_tokens"],
+        maximum_output_tokens=event["config"]["max_tokens"],
     )
-    if completed and (
-        event.get("error") is not None
-        or call.get("error") not in (None, False)
-        or not isinstance(call.get("response"), dict)
-    ):
-        _fail("completed retained Inspect call has an inconsistent outcome")
-    if not completed and (
-        event.get("error") is None
-        or call.get("error") is not True
-        or (
-            call.get("response") is not None
-            and not isinstance(call.get("response"), dict)
-        )
-    ):
-        _fail("failed retained Inspect call has an inconsistent outcome")
-    if not completed:
-        event_error = event["error"]
+
+    event_error = event.get("error")
+    if completed:
+        if (
+            event_error is not None
+            or call.get("error") not in (None, False)
+            or not isinstance(call.get("response"), dict)
+        ):
+            _fail("completed retained Inspect call has an inconsistent outcome")
+    else:
+        if (
+            event_error is None
+            or call.get("error") is not True
+            or (
+                call.get("response") is not None
+                and not isinstance(call.get("response"), dict)
+            )
+        ):
+            _fail("failed retained Inspect call has an inconsistent outcome")
         attempt_error = attempt.get("error")
         if (
             not isinstance(event_error, dict)
@@ -880,6 +887,7 @@ def _check_retained_inspect_event(
             != attempt_error
         ):
             _fail("retained Inspect error differs from its attempt")
+
     if response is not None:
         completion = output.get("completion")
         decoded_completion = (
