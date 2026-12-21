@@ -13,7 +13,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 
-from tests._support_scripts import load_script
+from tests._support_scripts import load_script, run_standalone_verifier
 from tests.examples._support_policy_engine import EXAMPLE, ROOT, _verifier_module
 
 GOLDEN = ROOT / "examples" / "acceptance-handoff" / "golden"
@@ -46,29 +46,33 @@ def _fixture_builder_module() -> ModuleType:
             sys.modules["verify_envelope"] = previous
 
 
-def test_standalone_verifier_reproduces_positive_fixture() -> None:
-    completed = subprocess.run(
-        [
-            sys.executable,
-            str(EXAMPLE / "verify_envelope.py"),
-            "--envelope",
-            str(GOLDEN / "acceptance.dsse.json"),
-            "--envelope-key",
-            str(GOLDEN / "envelope-signer.public.pem"),
-            "--recipient-policy",
-            str(GOLDEN / "recipient-policy.json"),
-            "--expected-subject-name",
-            "artifact.example/subject",
-            "--expected-subject-sha256",
-            SUBJECT_SHA256,
-            "--now",
-            "2026-07-25T12:30:00Z",
-        ],
-        check=True,
-        capture_output=True,
+def test_standalone_verifier_reproduces_fresh_and_stale_fixtures(
+    tmp_path: Path,
+) -> None:
+    script = EXAMPLE / "verify_envelope.py"
+    arguments = (
+        "--envelope",
+        str(GOLDEN / "acceptance.dsse.json"),
+        "--envelope-key",
+        str(GOLDEN / "envelope-signer.public.pem"),
+        "--recipient-policy",
+        str(GOLDEN / "recipient-policy.json"),
+        "--expected-subject-name",
+        "artifact.example/subject",
+        "--expected-subject-sha256",
+        SUBJECT_SHA256,
+        "--now",
     )
+    fresh = run_standalone_verifier(
+        script, tmp_path, *arguments, "2026-07-25T12:30:00Z"
+    )
+    assert fresh == (EXAMPLE / "fixtures" / "positive.json").read_bytes()
 
-    assert completed.stdout == (EXAMPLE / "fixtures" / "positive.json").read_bytes()
+    # Authentic evidence still yields a policy input one second after expiry.
+    stale = subprocess.check_output(
+        [sys.executable, str(script), *arguments, "2026-07-26T12:00:01Z"]
+    )
+    assert stale == (EXAMPLE / "fixtures" / "stale-evidence.json").read_bytes()
 
 
 def test_standalone_verifier_rejects_tampered_subject(tmp_path: Path) -> None:
