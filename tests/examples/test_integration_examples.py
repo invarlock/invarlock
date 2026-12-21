@@ -604,6 +604,7 @@ def test_peft_checkpoint_authoring_rejects_training_and_identity_failures(
 @pytest.mark.parametrize(
     ("case", "message"),
     (
+        ("tied-projection", "quantized the tied output projection"),
         ("no-quantized", "did not create any quantized tensors"),
         ("incomplete", "state is incomplete"),
         ("mismatch", "does not preserve TorchAO materialization"),
@@ -624,6 +625,14 @@ def test_torchao_checkpoint_authoring_rejects_invalid_materialization_state(
             "quantize_",
             lambda *_args, **_kwargs: None,
         )
+    elif case == "tied-projection":
+        quantize = torchao.quantization.quantize_
+
+        def quantize_projection(model, config, *, filter_fn):
+            assert not filter_fn(model.lm_head, "lm_head")
+            quantize(model, config, filter_fn=lambda _module, name: name == "lm_head")
+
+        monkeypatch.setattr(torchao.quantization, "quantize_", quantize_projection)
     else:
 
         class SubjectModel:
