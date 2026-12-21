@@ -37,8 +37,10 @@ Workflow YAML is linted with `make workflow-lint`.
   The client and runtime diagnostic tests stay in `runtime` on both versions.
   PR and release coverage use `evidence-replay` for longer judge and CLI
   replays. Python 3.12 keeps them in `judge-offline` and `support`.
-- Standard CI installs the locked wheel dependencies, test tools and Pillow
-  for core, offline comparison, reporting, reference and support tests.
+- Standard CI installs the locked wheel dependencies, test tools, Pillow and
+  AnyIO for core, offline comparison, reporting, reference and support tests.
+  The offline judge exercises real deadlines with simulated providers.
+  The installed parity checks use only the wheel dependencies and test tools.
   The runtime group runs link, wheel and rendering checks and the offline
   Python tutorial. Coverage also runs the Harness example and integration
   entry points there. Python 3.12 keeps those two files in the examples group

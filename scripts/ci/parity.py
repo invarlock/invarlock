@@ -64,11 +64,11 @@ def main(argv: list[str] | None = None) -> None:
     action.add_argument("--check", type=Path)
     args = parser.parse_args(argv)
     if args.tools or args.suite_tools:
-        # Offline workflows also collect coverage and exercise the documented
-        # vision preflight. Wheel-only recipient tests need neither dependency.
-        names = (
-            TOOLS | {"coverage", "pytest-cov", "pillow"} if args.suite_tools else TOOLS
-        )
+        # Offline collection exercises the real AnyIO deadline around fake
+        # providers. The installed recipient stays independent of this runtime.
+        names = TOOLS
+        if args.suite_tools:
+            names = TOOLS | {"anyio", "coverage", "idna", "pillow", "pytest-cov"}
         print(_tools(args.tools or args.suite_tools, names), end="")
         return
     expected = cases(args.part)
