@@ -107,9 +107,8 @@ def test_root_operator_rejected_before_plan_engine_or_output(tmp_path, monkeypat
     assert not output.exists()
 
 
-def test_container_timeout_removes_only_its_named_worker(tmp_path, monkeypatch):
-    monkeypatch.setattr(capture_worker.os, "getuid", lambda: 1234)
-    monkeypatch.setattr(capture_worker.os, "getgid", lambda: 2345)
+@pytest.fixture
+def container_plan(tmp_path, monkeypatch):
     plan = _ready_plan()
     plan_path = tmp_path / "plan.json"
     campaign.write_json(plan_path, plan)
@@ -118,6 +117,13 @@ def test_container_timeout_removes_only_its_named_worker(tmp_path, monkeypatch):
         "measure_snapshot",
         lambda *args: plan["model"]["baseline"]["materialized"],
     )
+    return plan_path, plan
+
+
+def test_container_timeout_removes_only_its_named_worker(
+    tmp_path, monkeypatch, container_plan
+):
+    plan_path, plan = container_plan
     calls = []
 
     def run(arguments, **kwargs):
@@ -147,15 +153,10 @@ def test_container_timeout_removes_only_its_named_worker(tmp_path, monkeypatch):
     assert calls[1][1]["timeout"] == plan["budget"]["maximum_wall_seconds"]
 
 
-def test_missing_preflight_cannot_start_decision_container(tmp_path, monkeypatch):
-    plan = _ready_plan()
-    plan_path = tmp_path / "plan.json"
-    campaign.write_json(plan_path, plan)
-    monkeypatch.setattr(
-        campaign,
-        "measure_snapshot",
-        lambda *args: plan["model"]["baseline"]["materialized"],
-    )
+def test_missing_preflight_cannot_start_decision_container(
+    tmp_path, monkeypatch, container_plan
+):
+    plan_path, _ = container_plan
     monkeypatch.setattr(
         subprocess,
         "run",
@@ -246,10 +247,9 @@ def test_plan_cli_writes_an_unqualified_plan(tmp_path):
 
 @pytest.mark.parametrize("mutation", ["short_schedule", "request", "final_config"])
 def test_decision_refuses_altered_preflight_before_container_start(
-    tmp_path, monkeypatch, mutation
+    tmp_path, monkeypatch, mutation, container_plan
 ):
-    plan = _ready_plan()
-    campaign.write_json(tmp_path / "plan.json", plan)
+    plan_path, plan = container_plan
     request, _ = _transport(plan)
     captured = capture_worker.collect(
         plan, "baseline", phase="preflight", request=request
@@ -262,11 +262,6 @@ def test_decision_refuses_altered_preflight_before_container_start(
         captured["final_native_server_info"]["trust_remote_code"] = True
     campaign.write_json(tmp_path / "preflight.json", captured)
     monkeypatch.setattr(
-        campaign,
-        "measure_snapshot",
-        lambda *args: plan["model"]["baseline"]["materialized"],
-    )
-    monkeypatch.setattr(
         subprocess,
         "run",
         lambda *args, **kwargs: pytest.fail(
@@ -275,7 +270,7 @@ def test_decision_refuses_altered_preflight_before_container_start(
     )
     with pytest.raises(ValueError):
         capture_worker.run_container(
-            tmp_path / "plan.json",
+            plan_path,
             "baseline",
             tmp_path,
             tmp_path / "output",
