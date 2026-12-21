@@ -9,7 +9,10 @@ import pytest
 
 from invarlock.judge_measurements import _plan_contract, _trial_contract
 from invarlock.judge_measurements import contracts as c
-from invarlock.judge_measurements._contract_support import _bounded_canonical_payload
+from invarlock.judge_measurements._contract_support import (
+    _bounded_canonical_payload,
+    _validate_schema,
+)
 from tests.judge_measurements.support import (
     _measurements,
     _plan,
@@ -26,6 +29,17 @@ def validate(value, plan=None):
         baseline_run=_run("baseline"),
         subject_run=_run("subject"),
     )
+
+
+def test_unknown_validator_kind_cannot_fall_back_to_a_supported_schema():
+    plan = _plan()
+    measurements = _measurements()
+    _validate_schema(plan, "plan")
+    _validate_schema(measurements, "measurements")
+
+    for value in (plan, measurements):
+        with pytest.raises(AssertionError, match="unknown validator kind"):
+            _validate_schema(value, "measurement")
 
 
 @pytest.mark.parametrize(
