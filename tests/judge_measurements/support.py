@@ -7,7 +7,7 @@ import copy
 import hashlib
 import json
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -18,6 +18,10 @@ from invarlock.evaluation_records.cases import case_set_digest
 from invarlock.evaluation_records.io import run_digest
 from invarlock.judge_measurement_types import JudgeMeasurementPlan, JudgeMeasurements
 from invarlock.judge_measurements import contracts
+from invarlock.judge_measurements.acceptance import (
+    verify_judge_evidence_with_policy,
+    write_signed_judge_verification_receipt,
+)
 from invarlock.judge_measurements.analysis import analyze_measurements
 from invarlock.judge_measurements.contracts import (
     canonical_payload,
@@ -271,6 +275,29 @@ def _publish(
     policy_path = tmp_path / "recipient.json"
     _write(policy_path, recipient)
     return publication, policy_path
+
+
+class _IssuedJudgeReceipt(NamedTuple):
+    path: Path
+    evidence_path: Path
+    policy_path: Path
+    verifier_fingerprint: str
+
+
+def _issue_judge_receipt(tmp_path: Path) -> _IssuedJudgeReceipt:
+    """Issue a fresh receipt for a newly published and locally verified comparison."""
+    publication, policy_path = _publish(tmp_path)
+    local = verify_judge_evidence_with_policy(publication.path, policy_path)
+    receipt_path = tmp_path / "signed-receipt.json"
+    fingerprint = write_signed_judge_verification_receipt(
+        publication.path,
+        local,
+        receipt_path,
+        recipient_policy_path=policy_path,
+        verifier_identity="example-verifier",
+        verifier_signing_key_path=_verifier_key_path(tmp_path),
+    )
+    return _IssuedJudgeReceipt(receipt_path, publication.path, policy_path, fingerprint)
 
 
 def _resign(path):

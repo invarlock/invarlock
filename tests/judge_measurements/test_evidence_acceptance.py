@@ -41,6 +41,7 @@ from tests.judge_measurements.support import (
     KEY,
     VERIFIER_KEY,
     _bundle,
+    _issue_judge_receipt,
     _json,
     _publish,
     _resign,
@@ -400,14 +401,17 @@ def test_stored_result_inside_evidence_is_rejected(tmp_path):
     assert "outside" in result.errors[0]
 
 
+def _expected_verifier_fingerprint() -> str:
+    """Derive the trust anchor from the test key independently of the receipt."""
+    public_key = VERIFIER_KEY.public_key().public_bytes_raw()
+    return "sha256:" + hashlib.sha256(public_key).hexdigest()
+
+
 def test_signed_receipt_authenticates_and_fresh_replays(tmp_path):
     publication, policy_path = _publish(tmp_path)
     local = verify_judge_evidence_with_policy(publication.path, policy_path)
     receipt_path = tmp_path / "signed-receipt.json"
-    fingerprint = (
-        "sha256:"
-        + hashlib.sha256(VERIFIER_KEY.public_key().public_bytes_raw()).hexdigest()
-    )
+    fingerprint = _expected_verifier_fingerprint()
     returned = write_signed_judge_verification_receipt(
         publication.path,
         local,
@@ -440,28 +444,14 @@ def test_signed_receipt_authenticates_and_fresh_replays(tmp_path):
     ["result", "policy", "identity", "fingerprint", "signature"],
 )
 def test_signed_receipt_rejects_tampering_and_wrong_anchors(tmp_path, mutation):
-    publication, policy_path = _publish(tmp_path)
-    local = verify_judge_evidence_with_policy(publication.path, policy_path)
-    receipt_path = tmp_path / "signed-receipt.json"
-    write_signed_judge_verification_receipt(
-        publication.path,
-        local,
-        receipt_path,
-        recipient_policy_path=policy_path,
-        verifier_identity="example-verifier",
-        verifier_signing_key_path=_verifier_key_path(tmp_path),
-    )
-    fingerprint = (
-        "sha256:"
-        + hashlib.sha256(VERIFIER_KEY.public_key().public_bytes_raw()).hexdigest()
-    )
-    expected_policy = object_sha256(_json(policy_path))
-    value = _json(receipt_path)
+    issued = _issue_judge_receipt(tmp_path)
+    expected_fingerprint = _expected_verifier_fingerprint()
+    expected_policy = object_sha256(_json(issued.policy_path))
+    value = _json(issued.path)
     expected_identity = "example-verifier"
-    expected_fingerprint = fingerprint
     if mutation == "result":
         value["statement"]["result"]["signer_identity"] = "substituted-signer"
-        _write(receipt_path, value)
+        _write(issued.path, value)
     elif mutation == "policy":
         expected_policy = "f" * 64
     elif mutation == "identity":
@@ -470,10 +460,10 @@ def test_signed_receipt_rejects_tampering_and_wrong_anchors(tmp_path, mutation):
         expected_fingerprint = "sha256:" + "f" * 64
     else:
         value["signature"]["value"] = base64.b64encode(b"x" * 64).decode()
-        _write(receipt_path, value)
+        _write(issued.path, value)
 
     checked = verify_signed_judge_verification_receipt(
-        receipt_path,
+        issued.path,
         expected_verifier_identity=expected_identity,
         expected_verifier_fingerprint=expected_fingerprint,
         expected_recipient_policy_sha256=expected_policy,
@@ -483,79 +473,47 @@ def test_signed_receipt_rejects_tampering_and_wrong_anchors(tmp_path, mutation):
 
 
 def test_signature_from_undomained_canonical_statement_is_rejected(tmp_path):
-    publication, policy_path = _publish(tmp_path)
-    local = verify_judge_evidence_with_policy(publication.path, policy_path)
-    receipt_path = tmp_path / "signed-receipt.json"
-    write_signed_judge_verification_receipt(
-        publication.path,
-        local,
-        receipt_path,
-        recipient_policy_path=policy_path,
-        verifier_identity="example-verifier",
-        verifier_signing_key_path=_verifier_key_path(tmp_path),
-    )
-    value = _json(receipt_path)
+    issued = _issue_judge_receipt(tmp_path)
+    value = _json(issued.path)
     value["signature"]["value"] = base64.b64encode(
         VERIFIER_KEY.sign(canonical_payload(value["statement"]))
     ).decode()
-    _write(receipt_path, value)
+    _write(issued.path, value)
 
     checked = verify_signed_judge_verification_receipt(
-        receipt_path,
+        issued.path,
         expected_verifier_identity="example-verifier",
-        expected_verifier_fingerprint="sha256:"
-        + hashlib.sha256(VERIFIER_KEY.public_key().public_bytes_raw()).hexdigest(),
-        expected_recipient_policy_sha256=object_sha256(_json(policy_path)),
+        expected_verifier_fingerprint=_expected_verifier_fingerprint(),
+        expected_recipient_policy_sha256=object_sha256(_json(issued.policy_path)),
     )
 
     assert not checked.ok
 
 
 def test_signed_receipt_rejects_unsupported_public_key_algorithm(tmp_path):
-    publication, policy_path = _publish(tmp_path)
-    local = verify_judge_evidence_with_policy(publication.path, policy_path)
-    receipt_path = tmp_path / "signed-receipt.json"
-    write_signed_judge_verification_receipt(
-        publication.path,
-        local,
-        receipt_path,
-        recipient_policy_path=policy_path,
-        verifier_identity="example-verifier",
-        verifier_signing_key_path=_verifier_key_path(tmp_path),
-    )
-    value = _json(receipt_path)
+    issued = _issue_judge_receipt(tmp_path)
+    value = _json(issued.path)
     unsupported_der = bytes.fromhex("300c300506032a03040303000102")
     value["signature"]["public_key"]["value"] = (
         "-----BEGIN PUBLIC KEY-----\n"
         + base64.b64encode(unsupported_der).decode("ascii")
         + "\n-----END PUBLIC KEY-----\n"
     )
-    _write(receipt_path, value)
+    _write(issued.path, value)
 
     checked = verify_signed_judge_verification_receipt(
-        receipt_path,
+        issued.path,
         expected_verifier_identity="example-verifier",
-        expected_verifier_fingerprint="sha256:"
-        + hashlib.sha256(VERIFIER_KEY.public_key().public_bytes_raw()).hexdigest(),
-        expected_recipient_policy_sha256=object_sha256(_json(policy_path)),
+        expected_verifier_fingerprint=_expected_verifier_fingerprint(),
+        expected_recipient_policy_sha256=object_sha256(_json(issued.policy_path)),
     )
 
     assert not checked.ok and checked.result is None
 
 
 def test_signed_receipt_rejects_a_supported_non_ed25519_public_key(tmp_path):
-    publication, policy_path = _publish(tmp_path)
-    local = verify_judge_evidence_with_policy(publication.path, policy_path)
-    receipt_path = tmp_path / "signed-receipt.json"
-    write_signed_judge_verification_receipt(
-        publication.path,
-        local,
-        receipt_path,
-        recipient_policy_path=policy_path,
-        verifier_identity="example-verifier",
-        verifier_signing_key_path=_verifier_key_path(tmp_path),
-    )
-    value = _json(receipt_path)
+    issued = _issue_judge_receipt(tmp_path)
+    value = _json(issued.path)
     value["signature"]["public_key"]["value"] = (
         generate_private_key(public_exponent=65537, key_size=2048)
         .public_key()
@@ -565,14 +523,13 @@ def test_signed_receipt_rejects_a_supported_non_ed25519_public_key(tmp_path):
         )
         .decode("ascii")
     )
-    _write(receipt_path, value)
+    _write(issued.path, value)
 
     checked = verify_signed_judge_verification_receipt(
-        receipt_path,
+        issued.path,
         expected_verifier_identity="example-verifier",
-        expected_verifier_fingerprint="sha256:"
-        + hashlib.sha256(VERIFIER_KEY.public_key().public_bytes_raw()).hexdigest(),
-        expected_recipient_policy_sha256=object_sha256(_json(policy_path)),
+        expected_verifier_fingerprint=_expected_verifier_fingerprint(),
+        expected_recipient_policy_sha256=object_sha256(_json(issued.policy_path)),
     )
 
     assert not checked.ok
@@ -588,21 +545,11 @@ def test_signed_receipt_rejects_a_supported_non_ed25519_public_key(tmp_path):
     ],
 )
 def test_signed_receipt_rejects_malformed_caller_anchors(tmp_path, field, value, error):
-    publication, policy_path = _publish(tmp_path)
-    local = verify_judge_evidence_with_policy(publication.path, policy_path)
-    receipt_path = tmp_path / "signed-receipt.json"
-    fingerprint = write_signed_judge_verification_receipt(
-        publication.path,
-        local,
-        receipt_path,
-        recipient_policy_path=policy_path,
-        verifier_identity="example-verifier",
-        verifier_signing_key_path=_verifier_key_path(tmp_path),
-    )
+    issued = _issue_judge_receipt(tmp_path)
     expected = {
         "expected_verifier_identity": "example-verifier",
-        "expected_verifier_fingerprint": fingerprint,
-        "expected_recipient_policy_sha256": object_sha256(_json(policy_path)),
+        "expected_verifier_fingerprint": issued.verifier_fingerprint,
+        "expected_recipient_policy_sha256": object_sha256(_json(issued.policy_path)),
     }
     expected[
         {
@@ -612,36 +559,26 @@ def test_signed_receipt_rejects_malformed_caller_anchors(tmp_path, field, value,
         }[field]
     ] = value
 
-    checked = verify_signed_judge_verification_receipt(receipt_path, **expected)
+    checked = verify_signed_judge_verification_receipt(issued.path, **expected)
 
     assert not checked.ok
     assert error in checked.errors[0]
 
 
 def test_signed_receipt_rejects_an_internally_inconsistent_policy_digest(tmp_path):
-    publication, policy_path = _publish(tmp_path)
-    local = verify_judge_evidence_with_policy(publication.path, policy_path)
-    receipt_path = tmp_path / "signed-receipt.json"
-    fingerprint = write_signed_judge_verification_receipt(
-        publication.path,
-        local,
-        receipt_path,
-        recipient_policy_path=policy_path,
-        verifier_identity="example-verifier",
-        verifier_signing_key_path=_verifier_key_path(tmp_path),
-    )
-    value = _json(receipt_path)
+    issued = _issue_judge_receipt(tmp_path)
+    value = _json(issued.path)
     value["statement"]["result"]["recipient_policy_sha256"] = "0" * 64
     value["signature"]["value"] = base64.b64encode(
         VERIFIER_KEY.sign(acceptance._signed_receipt_bytes(value["statement"]))
     ).decode("ascii")
-    _write(receipt_path, value)
+    _write(issued.path, value)
 
     checked = verify_signed_judge_verification_receipt(
-        receipt_path,
+        issued.path,
         expected_verifier_identity="example-verifier",
-        expected_verifier_fingerprint=fingerprint,
-        expected_recipient_policy_sha256=object_sha256(_json(policy_path)),
+        expected_verifier_fingerprint=issued.verifier_fingerprint,
+        expected_recipient_policy_sha256=object_sha256(_json(issued.policy_path)),
     )
 
     assert not checked.ok
@@ -733,27 +670,17 @@ def test_receipt_writer_enforces_the_serialized_size_bound(tmp_path, monkeypatch
 
 
 def test_receipt_replay_rejects_an_invalid_receipt(tmp_path):
-    publication, policy_path = _publish(tmp_path)
-    local = verify_judge_evidence_with_policy(publication.path, policy_path)
-    receipt_path = tmp_path / "signed-receipt.json"
-    fingerprint = write_signed_judge_verification_receipt(
-        publication.path,
-        local,
-        receipt_path,
-        recipient_policy_path=policy_path,
-        verifier_identity="example-verifier",
-        verifier_signing_key_path=_verifier_key_path(tmp_path),
-    )
-    value = _json(receipt_path)
+    issued = _issue_judge_receipt(tmp_path)
+    value = _json(issued.path)
     value["signature"]["value"] = base64.b64encode(b"x" * 64).decode("ascii")
-    _write(receipt_path, value)
+    _write(issued.path, value)
 
     replayed = replay_signed_judge_verification_receipt(
-        receipt_path,
-        evidence_path=publication.path,
-        recipient_policy_path=policy_path,
+        issued.path,
+        evidence_path=issued.evidence_path,
+        recipient_policy_path=issued.policy_path,
         expected_verifier_identity="example-verifier",
-        expected_verifier_fingerprint=fingerprint,
+        expected_verifier_fingerprint=issued.verifier_fingerprint,
     )
 
     assert not replayed.verified
@@ -761,18 +688,8 @@ def test_receipt_replay_rejects_an_invalid_receipt(tmp_path):
 
 
 def test_receipt_replay_detects_evidence_changed_after_issuance(tmp_path):
-    publication, policy_path = _publish(tmp_path)
-    local = verify_judge_evidence_with_policy(publication.path, policy_path)
-    receipt_path = tmp_path / "signed-receipt.json"
-    fingerprint = write_signed_judge_verification_receipt(
-        publication.path,
-        local,
-        receipt_path,
-        recipient_policy_path=policy_path,
-        verifier_identity="example-verifier",
-        verifier_signing_key_path=_verifier_key_path(tmp_path),
-    )
-    envelope_path = publication.path / "envelope.json"
+    issued = _issue_judge_receipt(tmp_path)
+    envelope_path = issued.evidence_path / "envelope.json"
     envelope = _json(envelope_path)
     envelope["intended_subject"] = "sha256:" + "f" * 64
     envelope["signature"] = base64.b64encode(
@@ -781,11 +698,11 @@ def test_receipt_replay_detects_evidence_changed_after_issuance(tmp_path):
     _write(envelope_path, envelope)
 
     replayed = replay_signed_judge_verification_receipt(
-        receipt_path,
-        evidence_path=publication.path,
-        recipient_policy_path=policy_path,
+        issued.path,
+        evidence_path=issued.evidence_path,
+        recipient_policy_path=issued.policy_path,
         expected_verifier_identity="example-verifier",
-        expected_verifier_fingerprint=fingerprint,
+        expected_verifier_fingerprint=issued.verifier_fingerprint,
     )
 
     assert not replayed.verified
@@ -821,8 +738,7 @@ def test_signed_receipt_cannot_be_written_or_replayed_inside_evidence(tmp_path):
         evidence_path=publication.path,
         recipient_policy_path=policy_path,
         expected_verifier_identity="example-verifier",
-        expected_verifier_fingerprint="sha256:"
-        + hashlib.sha256(VERIFIER_KEY.public_key().public_bytes_raw()).hexdigest(),
+        expected_verifier_fingerprint=_expected_verifier_fingerprint(),
     )
     assert not replayed.accepted and "outside" in replayed.errors[0]
 
