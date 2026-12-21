@@ -44,6 +44,25 @@ from tests.evidence_packs._support_publication import (
 )
 
 
+def _publish_for_verification(
+    tmp_path: Path,
+    *,
+    delta_min_pp: float = -100.0,
+    observations: tuple[EvidenceObservation, ...] = (),
+) -> tuple[Path, Path, dict[str, Any]]:
+    """Keep the original publication inputs as anchors even after a pack is edited."""
+    pack, policy, fingerprint, runtimes, key, arguments = _publish(
+        tmp_path, delta_min_pp=delta_min_pp, observations=observations
+    )
+    anchors = {
+        "policy_path": policy,
+        **_verification_anchors(arguments),
+        "expected_runtime_digests": runtimes,
+        "expected_signer_fingerprint": fingerprint,
+    }
+    return pack, key, anchors
+
+
 def _nll_policy_bytes(ratio_limit: float) -> bytes:
     return (
         json.dumps(
@@ -82,7 +101,7 @@ def test_resigned_noncanonical_payloads_fail_semantic_replay(
     relative: str,
     message: str,
 ) -> None:
-    pack, policy, fingerprint, runtimes, key, arguments = _publish(tmp_path)
+    pack, key, anchors = _publish_for_verification(tmp_path)
     target_path = pack / relative
     target_path.chmod(0o644)
     target_path.write_bytes(
@@ -90,13 +109,7 @@ def test_resigned_noncanonical_payloads_fail_semantic_replay(
     )
     _rebind_and_resign_pack(pack, key)
 
-    result = verify_comparison_evidence(
-        pack,
-        policy_path=policy,
-        **_verification_anchors(arguments),
-        expected_runtime_digests=runtimes,
-        expected_signer_fingerprint=fingerprint,
-    )
+    result = verify_comparison_evidence(pack, **anchors)
 
     assert result.payload["ok"] is False
     assert message in " ".join(result.payload["errors"])
@@ -105,7 +118,7 @@ def test_resigned_noncanonical_payloads_fail_semantic_replay(
 def test_resigned_manifest_cannot_misstate_paired_record_count(
     tmp_path: Path,
 ) -> None:
-    pack, policy, fingerprint, runtimes, key, arguments = _publish(tmp_path)
+    pack, key, anchors = _publish_for_verification(tmp_path)
     manifest_path = pack / "manifest.json"
     manifest_path.chmod(0o644)
     manifest = json.loads(manifest_path.read_bytes())
@@ -113,13 +126,7 @@ def test_resigned_manifest_cannot_misstate_paired_record_count(
     manifest_path.write_bytes(canonical_json_bytes(manifest))
     _resign_manifest(pack, key)
 
-    result = verify_comparison_evidence(
-        pack,
-        policy_path=policy,
-        **_verification_anchors(arguments),
-        expected_runtime_digests=runtimes,
-        expected_signer_fingerprint=fingerprint,
-    )
+    result = verify_comparison_evidence(pack, **anchors)
 
     assert result.payload["ok"] is False
     assert "paired records count does not match manifest" in " ".join(
@@ -128,7 +135,7 @@ def test_resigned_manifest_cannot_misstate_paired_record_count(
 
 
 def test_resigned_report_claim_must_equal_verifier_replay(tmp_path: Path) -> None:
-    pack, policy, fingerprint, runtimes, key, arguments = _publish(tmp_path)
+    pack, key, anchors = _publish_for_verification(tmp_path)
     report_path = pack / "reports/evaluation.report.json"
     report_path.chmod(0o644)
     report = json.loads(report_path.read_bytes())
@@ -136,13 +143,7 @@ def test_resigned_report_claim_must_equal_verifier_replay(tmp_path: Path) -> Non
     report_path.write_bytes(canonical_json_bytes(report))
     _rebind_and_resign_pack(pack, key)
 
-    result = verify_comparison_evidence(
-        pack,
-        policy_path=policy,
-        **_verification_anchors(arguments),
-        expected_runtime_digests=runtimes,
-        expected_signer_fingerprint=fingerprint,
-    )
+    result = verify_comparison_evidence(pack, **anchors)
 
     assert result.payload["ok"] is False
     assert "comparison report does not match verifier replay" in " ".join(
@@ -151,7 +152,7 @@ def test_resigned_report_claim_must_equal_verifier_replay(tmp_path: Path) -> Non
 
 
 def test_publish_and_verify_real_runtime_provider_snapshots(tmp_path: Path) -> None:
-    pack, policy, fingerprint, runtimes, _key, arguments = _publish(tmp_path)
+    pack, _key, anchors = _publish_for_verification(tmp_path)
 
     manifest = json.loads((pack / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["format"] == EVIDENCE_PACK_FORMAT
@@ -171,13 +172,7 @@ def test_publish_and_verify_real_runtime_provider_snapshots(tmp_path: Path) -> N
     assert [item["baseline"]["score"] for item in paired["records"]] == [1.0, 1.0]
     assert [item["subject"]["score"] for item in paired["records"]] == [1.0, 0.0]
 
-    result = verify_comparison_evidence(
-        pack,
-        policy_path=policy,
-        **_verification_anchors(arguments),
-        expected_runtime_digests=runtimes,
-        expected_signer_fingerprint=fingerprint,
-    )
+    result = verify_comparison_evidence(pack, **anchors)
 
     assert result.status == 0
     assert result.payload["ok"] is True
@@ -245,18 +240,12 @@ def test_authenticated_observation_is_verified_without_decision_authority(
             }
         ),
     )
-    pack, policy, fingerprint, runtimes, _key, arguments = _publish(
+    pack, _key, anchors = _publish_for_verification(
         tmp_path,
         observations=(observation,),
     )
 
-    result = verify_comparison_evidence(
-        pack,
-        policy_path=policy,
-        **_verification_anchors(arguments),
-        expected_runtime_digests=runtimes,
-        expected_signer_fingerprint=fingerprint,
-    )
+    result = verify_comparison_evidence(pack, **anchors)
 
     assert result.status == 0
     assert result.payload["policy_verdict"] == "pass"
@@ -282,7 +271,7 @@ def test_authenticated_observation_with_rebound_acceptance_authority_fails(
         kind="variance",
         payload=canonical_json_bytes({"population_variance": 0.5}),
     )
-    pack, policy, fingerprint, runtimes, key, arguments = _publish(
+    pack, key, anchors = _publish_for_verification(
         tmp_path,
         observations=(observation,),
     )
@@ -293,13 +282,7 @@ def test_authenticated_observation_with_rebound_acceptance_authority_fails(
     path.write_bytes(canonical_json_bytes(payload))
     _rebind_and_resign_pack(pack, key)
 
-    result = verify_comparison_evidence(
-        pack,
-        policy_path=policy,
-        **_verification_anchors(arguments),
-        expected_runtime_digests=runtimes,
-        expected_signer_fingerprint=fingerprint,
-    )
+    result = verify_comparison_evidence(pack, **anchors)
 
     assert result.payload["ok"] is False
     assert result.payload["integrity_ok"] is False
@@ -483,7 +466,7 @@ def test_signed_observation_cannot_be_rebound_to_other_evaluation_inputs(
         kind="variance",
         payload=canonical_json_bytes({"population_variance": 0.5}),
     )
-    pack, policy, fingerprint, runtimes, key, arguments = _publish(
+    pack, key, anchors = _publish_for_verification(
         tmp_path,
         observations=(observation,),
     )
@@ -499,13 +482,7 @@ def test_signed_observation_cannot_be_rebound_to_other_evaluation_inputs(
     path.write_bytes(canonical_json_bytes(envelope))
     _rebind_and_resign_pack(pack, key)
 
-    result = verify_comparison_evidence(
-        pack,
-        policy_path=policy,
-        **_verification_anchors(arguments),
-        expected_runtime_digests=runtimes,
-        expected_signer_fingerprint=fingerprint,
-    )
+    result = verify_comparison_evidence(pack, **anchors)
 
     assert result.payload["ok"] is False
     assert "does not bind the comparison, schedule, policy, and artifacts" in " ".join(
@@ -522,7 +499,7 @@ def test_signed_observation_must_match_normalized_request_descriptor(
         kind="variance",
         payload=canonical_json_bytes({"population_variance": 0.5}),
     )
-    pack, policy, fingerprint, runtimes, key, arguments = _publish(
+    pack, key, anchors = _publish_for_verification(
         tmp_path,
         observations=(observation,),
     )
@@ -533,13 +510,7 @@ def test_signed_observation_must_match_normalized_request_descriptor(
     request_path.write_bytes(canonical_json_bytes(request))
     _rebind_and_resign_pack(pack, key)
 
-    result = verify_comparison_evidence(
-        pack,
-        policy_path=policy,
-        **_verification_anchors(arguments),
-        expected_runtime_digests=runtimes,
-        expected_signer_fingerprint=fingerprint,
-    )
+    result = verify_comparison_evidence(pack, **anchors)
 
     assert result.payload["ok"] is False
     assert "does not match normalized request" in " ".join(result.payload["errors"])
@@ -554,7 +525,7 @@ def test_verifier_rejects_signed_noncanonical_observation_envelope(
         kind="variance",
         payload=canonical_json_bytes({"population_variance": 0.5}),
     )
-    pack, policy, fingerprint, runtimes, key, arguments = _publish(
+    pack, key, anchors = _publish_for_verification(
         tmp_path,
         observations=(observation,),
     )
@@ -567,13 +538,7 @@ def test_verifier_rejects_signed_noncanonical_observation_envelope(
     )
     _rebind_and_resign_pack(pack, key)
 
-    result = verify_comparison_evidence(
-        pack,
-        policy_path=policy,
-        **_verification_anchors(arguments),
-        expected_runtime_digests=runtimes,
-        expected_signer_fingerprint=fingerprint,
-    )
+    result = verify_comparison_evidence(pack, **anchors)
 
     assert result.payload["ok"] is False
     assert "must use canonical JSON" in " ".join(result.payload["errors"])
@@ -588,7 +553,7 @@ def test_verifier_rejects_duplicate_signed_observation_request_entries(
         kind="variance",
         payload=canonical_json_bytes({"population_variance": 0.5}),
     )
-    pack, policy, fingerprint, runtimes, key, arguments = _publish(
+    pack, key, anchors = _publish_for_verification(
         tmp_path,
         observations=(observation,),
     )
@@ -599,13 +564,7 @@ def test_verifier_rejects_duplicate_signed_observation_request_entries(
     request_path.write_bytes(canonical_json_bytes(request))
     _rebind_and_resign_pack(pack, key)
 
-    result = verify_comparison_evidence(
-        pack,
-        policy_path=policy,
-        **_verification_anchors(arguments),
-        expected_runtime_digests=runtimes,
-        expected_signer_fingerprint=fingerprint,
-    )
+    result = verify_comparison_evidence(pack, **anchors)
 
     assert result.payload["ok"] is False
     assert "normalized request observation entry is invalid" in " ".join(
@@ -622,7 +581,7 @@ def test_verifier_rejects_signed_observation_payload_over_publisher_limit(
         kind="variance",
         payload=canonical_json_bytes({"population_variance": 0.5}),
     )
-    pack, policy, fingerprint, runtimes, key, arguments = _publish(
+    pack, key, anchors = _publish_for_verification(
         tmp_path,
         observations=(observation,),
     )
@@ -640,13 +599,7 @@ def test_verifier_rejects_signed_observation_payload_over_publisher_limit(
     request_path.write_bytes(canonical_json_bytes(request))
     _rebind_and_resign_pack(pack, key)
 
-    result = verify_comparison_evidence(
-        pack,
-        policy_path=policy,
-        **_verification_anchors(arguments),
-        expected_runtime_digests=runtimes,
-        expected_signer_fingerprint=fingerprint,
-    )
+    result = verify_comparison_evidence(pack, **anchors)
 
     assert result.payload["ok"] is False
     assert f"payload exceeds the {MAX_OBSERVATION_BYTES}-byte limit" in " ".join(
@@ -729,17 +682,9 @@ def test_caller_policy_bytes_override_embedded_identity(tmp_path: Path) -> None:
 
 
 def test_policy_failure_is_not_an_integrity_failure(tmp_path: Path) -> None:
-    pack, policy, fingerprint, runtimes, _key, arguments = _publish(
-        tmp_path, delta_min_pp=-10.0
-    )
+    pack, _key, anchors = _publish_for_verification(tmp_path, delta_min_pp=-10.0)
 
-    result = verify_comparison_evidence(
-        pack,
-        policy_path=policy,
-        **_verification_anchors(arguments),
-        expected_runtime_digests=runtimes,
-        expected_signer_fingerprint=fingerprint,
-    )
+    result = verify_comparison_evidence(pack, **anchors)
 
     assert result.payload["ok"] is False
     assert result.payload["integrity_ok"] is True
@@ -750,7 +695,7 @@ def test_policy_failure_is_not_an_integrity_failure(tmp_path: Path) -> None:
 def test_signed_tampering_of_pair_score_is_rejected_by_observation_replay(
     tmp_path: Path,
 ) -> None:
-    pack, policy, fingerprint, runtimes, key, arguments = _publish(tmp_path)
+    pack, key, anchors = _publish_for_verification(tmp_path)
     paired_path = pack / "records/paired-records.json"
     paired_path.chmod(0o644)
     paired = json.loads(paired_path.read_text(encoding="utf-8"))
@@ -761,13 +706,7 @@ def test_signed_tampering_of_pair_score_is_rejected_by_observation_replay(
     )
     _rebind_and_resign_pack(pack, key)
 
-    result = verify_comparison_evidence(
-        pack,
-        policy_path=policy,
-        **_verification_anchors(arguments),
-        expected_runtime_digests=runtimes,
-        expected_signer_fingerprint=fingerprint,
-    )
+    result = verify_comparison_evidence(pack, **anchors)
 
     assert result.payload["ok"] is False
     assert "scores derived from provider observations" in " ".join(
@@ -776,7 +715,7 @@ def test_signed_tampering_of_pair_score_is_rejected_by_observation_replay(
 
 
 def test_resigned_input_locator_rebind_is_rejected(tmp_path: Path) -> None:
-    pack, policy, fingerprint, runtimes, key, arguments = _publish(tmp_path)
+    pack, key, anchors = _publish_for_verification(tmp_path)
     identity_path = pack / "inputs/baseline.json"
     identity_path.chmod(0o644)
     identity = json.loads(identity_path.read_text(encoding="utf-8"))
@@ -784,20 +723,14 @@ def test_resigned_input_locator_rebind_is_rejected(tmp_path: Path) -> None:
     identity_path.write_bytes(canonical_json_bytes(identity))
     _rebind_and_resign_pack(pack, key)
 
-    result = verify_comparison_evidence(
-        pack,
-        policy_path=policy,
-        **_verification_anchors(arguments),
-        expected_runtime_digests=runtimes,
-        expected_signer_fingerprint=fingerprint,
-    )
+    result = verify_comparison_evidence(pack, **anchors)
 
     assert result.payload["ok"] is False
     assert "baseline input locator" in " ".join(result.payload["errors"])
 
 
 def test_resigned_request_locator_swap_is_rejected(tmp_path: Path) -> None:
-    pack, policy, fingerprint, runtimes, key, arguments = _publish(tmp_path)
+    pack, key, anchors = _publish_for_verification(tmp_path)
     request_path = pack / "request.json"
     request_path.chmod(0o644)
     request = json.loads(request_path.read_text(encoding="utf-8"))
@@ -805,20 +738,14 @@ def test_resigned_request_locator_swap_is_rejected(tmp_path: Path) -> None:
     request_path.write_bytes(canonical_json_bytes(request))
     _rebind_and_resign_pack(pack, key)
 
-    result = verify_comparison_evidence(
-        pack,
-        policy_path=policy,
-        **_verification_anchors(arguments),
-        expected_runtime_digests=runtimes,
-        expected_signer_fingerprint=fingerprint,
-    )
+    result = verify_comparison_evidence(pack, **anchors)
 
     assert result.payload["ok"] is False
     assert "baseline input locator" in " ".join(result.payload["errors"])
 
 
 def test_resigned_request_model_id_swap_is_rejected(tmp_path: Path) -> None:
-    pack, policy, fingerprint, runtimes, key, arguments = _publish(tmp_path)
+    pack, key, anchors = _publish_for_verification(tmp_path)
     request_path = pack / "request.json"
     request_path.chmod(0o644)
     request = json.loads(request_path.read_text(encoding="utf-8"))
@@ -826,13 +753,7 @@ def test_resigned_request_model_id_swap_is_rejected(tmp_path: Path) -> None:
     request_path.write_bytes(canonical_json_bytes(request))
     _rebind_and_resign_pack(pack, key)
 
-    result = verify_comparison_evidence(
-        pack,
-        policy_path=policy,
-        **_verification_anchors(arguments),
-        expected_runtime_digests=runtimes,
-        expected_signer_fingerprint=fingerprint,
-    )
+    result = verify_comparison_evidence(pack, **anchors)
 
     assert result.payload["ok"] is False
     assert "request model_id" in " ".join(result.payload["errors"])
@@ -1190,7 +1111,7 @@ def test_comparison_math_and_derived_contract_reject_invalid_boundaries() -> Non
 
 
 def test_resigned_runtime_config_role_swap_is_rejected(tmp_path: Path) -> None:
-    pack, policy, fingerprint, runtimes, key, arguments = _publish(tmp_path)
+    pack, key, anchors = _publish_for_verification(tmp_path)
     config_path = pack / "providers/baseline/run.yaml"
     manifest_path = pack / "providers/baseline/runtime.manifest.json"
     config_path.chmod(0o644)
@@ -1205,13 +1126,7 @@ def test_resigned_runtime_config_role_swap_is_rejected(tmp_path: Path) -> None:
     manifest_path.write_bytes(canonical_json_bytes(runtime_manifest))
     _rebind_and_resign_pack(pack, key)
 
-    result = verify_comparison_evidence(
-        pack,
-        policy_path=policy,
-        **_verification_anchors(arguments),
-        expected_runtime_digests=runtimes,
-        expected_signer_fingerprint=fingerprint,
-    )
+    result = verify_comparison_evidence(pack, **anchors)
 
     assert result.payload["ok"] is False
     assert "runtime config does not bind" in " ".join(result.payload["errors"])
