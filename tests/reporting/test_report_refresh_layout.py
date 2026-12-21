@@ -313,6 +313,7 @@ def test_summary_emphasis_is_escaped_and_does_not_split_other_numbers():
         (0, 0, 0, None),
         (-1e308, 1e308, 0, 1e307),
         (1e-320, 2e-320, 1.5e-320, None),
+        (0.0, 2e-323, 1e-323, None),  # The tick magnitude rounds down to zero.
     ],
 )
 def test_chart_annotations_remain_finite_and_show_the_actual_bounds(bounds):

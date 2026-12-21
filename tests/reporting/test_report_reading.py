@@ -463,6 +463,7 @@ def test_match_bars_use_one_scale_for_both_sides(lost, gained, widths):
 
 def test_limit_without_a_neutral_reference_and_zero_span():
     from invarlock.client_review_presentation import _quick_result
+    from invarlock.report_presentation import render_html
 
     value = metric(
         interval=IntervalView(1, 2, 1, 1, "Paired interval", "pp", "minimum"),
@@ -472,6 +473,11 @@ def test_limit_without_a_neutral_reference_and_zero_span():
     assert 'class="plot inside"' in result
     assert 'class="origin"' not in result
     assert "Minimum +1 pp" in result
+
+    html = render_html(ReportView("Review", "Captured", "pass", "", (value,), ()))
+    assert 'class="boundary-track"' in html
+    assert 'class="zero"' not in html
+    assert "Limit equals no change" not in html
 
     tied = replace(value, interval=replace(value.interval, upper=1))
     result = _quick_result(tied, multiple=False)

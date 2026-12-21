@@ -30,6 +30,7 @@ from invarlock.evidence_pack_contract import (
     evidence_observation_bytes,
     sha256_digest,
 )
+from invarlock.evidence_reporting import render_evidence
 from tests.evidence_packs._support_publication import (
     _digest,
     _policy_bytes,
@@ -871,6 +872,17 @@ def test_normalized_nll_is_replayed_from_typed_observations(tmp_path: Path) -> N
         2.5,
         2.0,
     ]
+
+    rendered = render_evidence(destination)
+    metric = rendered.insights["metrics"][0]
+    assert metric["decision"] == "pass"
+    assert metric["counts"] == {"Regressed": 1, "Unchanged": 1}
+    assert {row["id"]: row["delta"] for row in metric["cases"]} == {
+        "example-001": 0.5,
+        "example-002": 0.0,
+    }
+    assert "Paired median +0.25 nats/byte" in rendered.text
+    assert "Planning estimate" not in rendered.text
 
 
 def test_normalized_nll_reports_derived_perplexity_when_token_facts_are_comparable(

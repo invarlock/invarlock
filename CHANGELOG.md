@@ -141,6 +141,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Native reports now return a validation error before writing output when an
+  array or object replaces the comparison kind, verdict or reason for
+  unavailable perplexity.
 - Podman runtime builds read the Dockerfile from the authenticated archive
   even when a different file exists in the working directory.
 - Live judge collection discards responses that arrive after the request
