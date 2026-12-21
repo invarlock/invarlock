@@ -399,13 +399,19 @@ def _native_transformers_model() -> Any:
     return model
 
 
+class _Renaming:
+    pass
+
+
+class _Converter:
+    pass
+
+
 def _install_checkpoint_conversion_api(
     monkeypatch: pytest.MonkeyPatch,
     *,
     conversions: list[object],
     rename: object,
-    weight_renaming: type[object],
-    weight_converter: type[object],
 ) -> None:
     real_import = importlib.import_module
     conversion_module = SimpleNamespace(
@@ -413,8 +419,8 @@ def _install_checkpoint_conversion_api(
     )
     core_module = SimpleNamespace(
         rename_source_key=rename,
-        WeightRenaming=weight_renaming,
-        WeightConverter=weight_converter,
+        WeightRenaming=_Renaming,
+        WeightConverter=_Converter,
     )
     monkeypatch.setattr(
         importlib,
@@ -436,21 +442,13 @@ def test_safetensors_binding_uses_authoritative_pure_renames(
     torch = pytest.importorskip("torch")
     safetensors_torch = pytest.importorskip("safetensors.torch")
 
-    class Renaming:
-        pass
-
-    class Converter:
-        pass
-
     _install_checkpoint_conversion_api(
         monkeypatch,
-        conversions=[Renaming()],
+        conversions=[_Renaming()],
         rename=lambda source, *_args: (
             "model.current.weight" if source == "model.legacy.weight" else source,
             None,
         ),
-        weight_renaming=Renaming,
-        weight_converter=Converter,
     )
     model = _native_transformers_model()
     live_weight = torch.tensor([1.0, 2.0])
@@ -486,18 +484,10 @@ def test_safetensors_binding_rejects_unmapped_authoritative_rename(
     torch = pytest.importorskip("torch")
     safetensors_torch = pytest.importorskip("safetensors.torch")
 
-    class Renaming:
-        pass
-
-    class Converter:
-        pass
-
     _install_checkpoint_conversion_api(
         monkeypatch,
-        conversions=[Renaming()],
+        conversions=[_Renaming()],
         rename=lambda _source, *_args: ("model.absent.weight", None),
-        weight_renaming=Renaming,
-        weight_converter=Converter,
     )
     model = _native_transformers_model()
     model.state_dict = lambda: {"model.other.weight": torch.tensor([1.0])}
@@ -513,19 +503,11 @@ def test_safetensors_binding_rejects_unmapped_authoritative_rename(
 def test_safetensors_binding_rejects_conversion_and_rename_collision(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class Renaming:
-        pass
-
-    class Converter:
-        pass
-
     model = _native_transformers_model()
     _install_checkpoint_conversion_api(
         monkeypatch,
-        conversions=[Converter()],
+        conversions=[_Converter()],
         rename=lambda source, *_args: (source, None),
-        weight_renaming=Renaming,
-        weight_converter=Converter,
     )
     with pytest.raises(ValueError, match="unsupported tensor conversion"):
         binding._authoritative_checkpoint_key_targets(
@@ -534,10 +516,8 @@ def test_safetensors_binding_rejects_conversion_and_rename_collision(
 
     _install_checkpoint_conversion_api(
         monkeypatch,
-        conversions=[Renaming()],
+        conversions=[_Renaming()],
         rename=lambda _source, *_args: ("model.weight", None),
-        weight_renaming=Renaming,
-        weight_converter=Converter,
     )
     with pytest.raises(ValueError, match="not one-to-one"):
         binding._authoritative_checkpoint_key_targets(
