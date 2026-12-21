@@ -386,6 +386,14 @@ class ComparisonPlan:
     missing_id_bytes: int
 
 
+def _same_paired_value(left: object, right: object) -> bool:
+    """Compare validated JSON values without conflating numbers and booleans."""
+    if type(left) is str and type(right) is str:
+        # JSON escaping is injective for validated Unicode text.
+        return left == right
+    return canonical_json_bytes(left) == canonical_json_bytes(right)
+
+
 def plan_comparison(
     baseline: dict[str, Any],
     subject: dict[str, Any],
@@ -407,7 +415,7 @@ def plan_comparison(
         left, right = baseline_rows[record_id], candidate_rows[record_id]
         verify_input_pair(left, right)
         for key in ("input", "expected", "metadata"):
-            if canonical_json_bytes(left[key]) != canonical_json_bytes(right[key]):
+            if not _same_paired_value(left[key], right[key]):
                 raise EvaluationRecordsError(
                     f"record {record_id}: {key} changed between runs"
                 )
