@@ -227,6 +227,7 @@ def test_numeric_lexical_forms_follow_parsed_json_semantics():
         lambda v: v["cases"][0].update(id="bad\nID"),
         lambda v: v["cases"][0].update(metadata={"cluster": 3}),
         lambda v: v["cases"][0].update(input=float("nan")),
+        lambda v: v["cases"][0].update(output=v["cases"][0].pop("expected")),
     ],
 )
 def test_closed_case_contract_rejects_invalid_values(mutation):

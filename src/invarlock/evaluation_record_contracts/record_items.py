@@ -58,11 +58,16 @@ def _field_check(rule: Any) -> _Check | None:
     if member is None:
         return None
     maximum = rule["maxProperties"]
-    return lambda values: (
-        type(values) is dict
-        and len(values) <= maximum
-        and all(type(key) is str and member(value) for key, value in values.items())
-    )
+
+    def check_members(values: Any) -> bool:
+        if type(values) is not dict or len(values) > maximum:
+            return False
+        for key, value in values.items():
+            if type(key) is not str or not member(value):
+                return False
+        return True
+
+    return check_members
 
 
 def _row_check(items: Any) -> _Check | None:
@@ -78,21 +83,28 @@ def _row_check(items: Any) -> _Check | None:
     properties = items["properties"]
     if not required <= properties.keys():
         return None
-    fields = []
+    fields: dict[str, _Check | None] = dict.fromkeys(required)
     for key, rule in properties.items():
-        if key not in required or rule == {}:
+        if key not in fields or rule == {}:
             continue
         check = _field_check(rule)
         if check is None:
             return None
-        fields.append((key, check))
-    return lambda row: (
-        type(row) is dict
-        and len(row) == len(required)
-        and all(type(key) is str for key in row)
-        and row.keys() == required
-        and all(check(row[key]) for key, check in fields)
-    )
+        fields[key] = check
+
+    def check_row(row: Any) -> bool:
+        if type(row) is not dict or len(row) != len(fields):
+            return False
+        # At equal length, checking every key also proves none are missing.
+        for key, value in row.items():
+            if type(key) is not str or key not in fields:
+                return False
+            check = fields[key]
+            if check is not None and not check(value):
+                return False
+        return True
+
+    return check_row
 
 
 def _items(
