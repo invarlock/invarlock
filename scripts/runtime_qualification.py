@@ -999,10 +999,10 @@ def _read_regular_bytes(
 
 
 @contextmanager
-def _captured_request(
+def _captured_execution(
     inputs: QualificationInputs,
-) -> Iterator[tuple[QualificationInputs, bytes]]:
-    """Keep preflight and execution on one private request-byte snapshot."""
+) -> Iterator[tuple[QualificationInputs, ExecutionContext, str]]:
+    """Bind readiness and execution to a private request and its authenticated environment."""
 
     request_bytes = _read_regular_bytes(
         inputs.request,
@@ -1029,7 +1029,9 @@ def _captured_request(
                 if descriptor >= 0:
                     os.close(descriptor)
             os.chmod(snapshot, stat.S_IRUSR)
-            yield replace(inputs, request=snapshot), request_bytes
+            captured = replace(inputs, request=snapshot)
+            with _frozen_execution_context(captured) as context:
+                yield captured, context, _sha256_bytes(request_bytes)
     except OSError as exc:
         raise QualificationError(
             "configuration", "private request snapshot could not be created"
@@ -1661,47 +1663,31 @@ def _base_result(
     }
 
 
-def _readiness_captured(
-    inputs: QualificationInputs,
-    *,
-    request_bytes: bytes,
-    context: ExecutionContext,
-) -> dict[str, object]:
-    if inputs.report is not None:
-        _fresh_destination(inputs.report, label="qualification report")
-    canary = _canary_prerequisite(inputs, context=context)
-    preflight, verification_inputs = _preflight(inputs, context=context)
-    result = _base_result(
-        inputs,
-        context=context,
-        request_sha256=_sha256_bytes(request_bytes),
-        verification_inputs=verification_inputs,
-    )
-    result.update(
-        {
-            "stage": "ready",
-            "evidence": str(inputs.evidence),
-            "schedule_digest": preflight.get("schedule_digest"),
-            "policy_digest": preflight.get("policy_digest"),
-            "runtime_image_digests": preflight.get("runtime_image_digests"),
-            "canary": canary,
-        }
-    )
-    return result
-
-
 def readiness(inputs: QualificationInputs) -> dict[str, object]:
     """Perform execution-free qualification and bind the resolved identities."""
 
-    with (
-        _captured_request(inputs) as (captured, request_bytes),
-        _frozen_execution_context(captured) as context,
-    ):
-        return _readiness_captured(
+    with _captured_execution(inputs) as (captured, context, request_sha256):
+        if captured.report is not None:
+            _fresh_destination(captured.report, label="qualification report")
+        canary = _canary_prerequisite(captured, context=context)
+        preflight, verification_inputs = _preflight(captured, context=context)
+        result = _base_result(
             captured,
-            request_bytes=request_bytes,
             context=context,
+            request_sha256=request_sha256,
+            verification_inputs=verification_inputs,
         )
+        result.update(
+            {
+                "stage": "ready",
+                "evidence": str(captured.evidence),
+                "schedule_digest": preflight.get("schedule_digest"),
+                "policy_digest": preflight.get("policy_digest"),
+                "runtime_image_digests": preflight.get("runtime_image_digests"),
+                "canary": canary,
+            }
+        )
+        return result
 
 
 def _atomic_no_clobber(path: Path, payload: bytes) -> None:
@@ -1853,14 +1839,13 @@ def _verify_report_binding(
 def _run_captured(
     inputs: QualificationInputs,
     *,
-    request_bytes: bytes,
+    request_sha256: str,
     context: ExecutionContext,
 ) -> dict[str, object]:
     assert inputs.summary is not None
     _fresh_destination(inputs.summary, label="qualification summary")
     if inputs.report is not None:
         _fresh_destination(inputs.report, label="qualification report")
-    request_sha256 = _sha256_bytes(request_bytes)
     canary = (
         None
         if inputs.mode == "canary"
@@ -1897,14 +1882,17 @@ def _run_captured(
         label="published pack-manifest digest",
         stage="evaluation_binding",
     )
-    if _sha256_bytes(
-        _read_regular_bytes(
-            inputs.request,
-            label="captured request",
-            stage="evaluation_binding",
-            max_bytes=_MAX_REQUEST_BYTES,
+    if (
+        _sha256_bytes(
+            _read_regular_bytes(
+                inputs.request,
+                label="captured request",
+                stage="evaluation_binding",
+                max_bytes=_MAX_REQUEST_BYTES,
+            )
         )
-    ) != _sha256_bytes(request_bytes):
+        != request_sha256
+    ):
         raise QualificationError(
             "evaluation_binding", "captured request changed during qualification"
         )
@@ -2021,15 +2009,8 @@ def _run_captured(
 def run(inputs: QualificationInputs) -> dict[str, object]:
     """Run evaluate, independently verify, optionally report, and summarize."""
 
-    with (
-        _captured_request(inputs) as (captured, request_bytes),
-        _frozen_execution_context(captured) as context,
-    ):
-        return _run_captured(
-            captured,
-            request_bytes=request_bytes,
-            context=context,
-        )
+    with _captured_execution(inputs) as (captured, context, request_sha256):
+        return _run_captured(captured, context=context, request_sha256=request_sha256)
 
 
 def _parser() -> argparse.ArgumentParser:
