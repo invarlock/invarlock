@@ -14,7 +14,7 @@ from scripts.checks import benchmarks
 
 def test_source_startup_reports_distinct_launches() -> None:
     result = subprocess.run(
-        [sys.executable, benchmarks.__file__, "help", "version"],
+        [sys.executable, benchmarks.__file__, "help", "version", "report"],
         cwd=benchmarks.ROOT,
         text=True,
         capture_output=True,
@@ -24,19 +24,20 @@ def test_source_startup_reports_distinct_launches() -> None:
     assert report["source"] == "checkout"
     assert report["python"] == sys.version.split()[0]
     runs = report["runs"]
-    assert [run["workload"] for run in runs] == ["help", "version"]
+    assert [run["workload"] for run in runs] == ["help", "version", "report"]
     for run in runs:
         assert run["exit_code"] == 0
         assert run["wall_seconds"] > 0
         assert run["peak_rss_bytes"] > 0
     assert "Usage" in result.stderr
     assert "InvarLock" in result.stderr
+    assert "Recorded policy result: Policy not met" in result.stderr
 
 
 def test_failed_startup_keeps_other_measurements(
     monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setitem(benchmarks.STARTUP, "help", "--invalid-option")
+    monkeypatch.setitem(benchmarks.STARTUP, "help", ("--invalid-option",))
     assert benchmarks.main(["help", "version"]) == 1
     runs = json.loads(capfd.readouterr().out)["runs"]
     assert [run["exit_code"] for run in runs] == [2, 0]
