@@ -62,6 +62,8 @@ if not TYPE_CHECKING and Path(__file__).with_name("evaluator_transaction").is_di
         profile_for_dataset,
         profile_for_descriptor,
     )
+    from evaluator_transaction.import_request import build_import_request
+    from evaluator_transaction.import_request import imported as imported
     from evaluator_transaction.model_profiles import ModelProfile, model_profile
     from evaluator_transaction.worker import run_evaluator_worker
     from launch import inspect_evaluator_image
@@ -82,6 +84,12 @@ else:
         corpus_provenance,
         profile_for_dataset,
         profile_for_descriptor,
+    )
+    from examples.integrations.evaluator_transaction.import_request import (
+        build_import_request,
+    )
+    from examples.integrations.evaluator_transaction.import_request import (
+        imported as imported,
     )
     from examples.integrations.evaluator_transaction.model_profiles import (
         ModelProfile,
@@ -658,19 +666,6 @@ def adapt(samples: Path, schedule: Any, destination: Path) -> list[dict[str, obj
     return bindings
 
 
-def imported(role: str) -> dict[str, str]:
-    root = f"imports/{role}"
-    names = {
-        "identity": "model-artifact.identity.json",
-        "receipt": "runtime-provider.receipt.json",
-        "observation": "runtime-scoring.observation.json",
-        "run_report": "report.json",
-        "runtime_manifest": "runtime.manifest.json",
-        "runtime_config": "run.yaml",
-    }
-    return {key: f"{root}/{name}" for key, name in names.items()}
-
-
 def validate_completed_outputs(
     evidence: Path,
     receipt: Path,
@@ -1104,42 +1099,15 @@ def complete(
         subject=sides["subject"],
     )
 
-    def request_side(role: _Role) -> dict[str, Any]:
-        original = comparison0[role]
-        return {
-            "artifact": {
-                key: original["artifact"][key] for key in ("model_id", "locator")
-            },
-            "runtime": original["runtime"],
-        }
-
-    request = {
-        "format_version": "invarlock/evaluation-request-v1",
-        "comparison": {
-            "baseline": request_side("baseline"),
-            "subject": request_side("subject"),
-            "dataset": "inputs/schedule.json",
-            "policy": "inputs/acceptance.json",
-            "task": "text_causal",
-            "metric": "exact_match",
+    request = build_import_request(
+        comparison0,
+        observation={
+            "id": "lm-evaluation-harness-provenance",
+            "kind": "harness_provenance",
+            "scope": "comparison",
+            "path": "inputs/harness-provenance.json",
         },
-        "execution": {
-            "mode": "import",
-            "records": "imports/paired-records.json",
-            "schedule": "inputs/schedule.json",
-            "baseline": imported("baseline"),
-            "subject": imported("subject"),
-        },
-        "observations": [
-            {
-                "id": "lm-evaluation-harness-provenance",
-                "kind": "harness_provenance",
-                "scope": "comparison",
-                "path": "inputs/harness-provenance.json",
-            }
-        ],
-        "output": {"evidence": "evidence"},
-    }
+    )
     request_path = root / "request.yaml"
     request_path.write_text(yaml.safe_dump(request, sort_keys=False))
     evidence_fingerprint = public_key_fingerprint(evidence_key.public_key())

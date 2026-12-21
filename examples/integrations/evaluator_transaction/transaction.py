@@ -100,6 +100,8 @@ from .corpora import (
     profile_for_dataset,
     profile_for_descriptor,
 )
+from .import_request import build_import_request
+from .import_request import imported as imported
 from .model_profiles import ModelProfile, model_profile
 from .worker import run_evaluator_worker
 
@@ -594,21 +596,6 @@ def adapt(
     return bindings
 
 
-def imported(role: str) -> dict[str, str]:
-    root = f"imports/{role}"
-    return {
-        key: f"{root}/{name}"
-        for key, name in {
-            "identity": "model-artifact.identity.json",
-            "receipt": "runtime-provider.receipt.json",
-            "observation": "runtime-scoring.observation.json",
-            "run_report": "report.json",
-            "runtime_manifest": "runtime.manifest.json",
-            "runtime_config": "run.yaml",
-        }.items()
-    }
-
-
 def validate_completed_outputs(
     evidence: Path,
     receipt: Path,
@@ -1091,42 +1078,15 @@ def complete(
         subject=sides["subject"],
     )
 
-    def side_descriptor(role: str) -> dict[str, Any]:
-        original = comparison[role]
-        return {
-            "artifact": {
-                key: original["artifact"][key] for key in ("model_id", "locator")
-            },
-            "runtime": original["runtime"],
-        }
-
-    request = {
-        "format_version": "invarlock/evaluation-request-v1",
-        "comparison": {
-            "baseline": side_descriptor("baseline"),
-            "subject": side_descriptor("subject"),
-            "dataset": "inputs/schedule.json",
-            "policy": "inputs/acceptance.json",
-            "task": "text_causal",
-            "metric": "exact_match",
+    request = build_import_request(
+        comparison,
+        observation={
+            "id": f"{selected}-provenance",
+            "kind": "evaluator_provenance",
+            "scope": "comparison",
+            "path": "inputs/evaluator-provenance.json",
         },
-        "execution": {
-            "mode": "import",
-            "records": "imports/paired-records.json",
-            "schedule": "inputs/schedule.json",
-            "baseline": imported("baseline"),
-            "subject": imported("subject"),
-        },
-        "observations": [
-            {
-                "id": f"{selected}-provenance",
-                "kind": "evaluator_provenance",
-                "scope": "comparison",
-                "path": "inputs/evaluator-provenance.json",
-            }
-        ],
-        "output": {"evidence": "evidence"},
-    }
+    )
     request_path = root / "request.yaml"
     request_path.write_text(yaml.safe_dump(request, sort_keys=False))
     evidence_fingerprint = public_key_fingerprint(evidence_key.public_key())
