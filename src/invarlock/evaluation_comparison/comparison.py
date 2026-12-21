@@ -174,21 +174,31 @@ def _bootstrap_words(stream: bytes) -> Iterable[int]:
     return (word for (word,) in struct.iter_unpack("<Q", stream))
 
 
-def _bootstrap_mean(
-    differences: list[float], seed: str, replicate: int, ceiling: int
-) -> float:
+def _bootstrap_sampler(differences: list[float]) -> Callable[[bytes], list[float]]:
+    """Map each SHAKE block to paired differences without modulo bias."""
     count = len(differences)
+    ceiling = (2**64 // count) * count
+
+    def sample(stream: bytes) -> list[float]:
+        return [
+            differences[word % count]
+            for word in _bootstrap_words(stream)
+            if word < ceiling
+        ]
+
+    return sample
+
+
+def _bootstrap_mean(
+    sample_block: Callable[[bytes], list[float]], count: int, seed: str, replicate: int
+) -> float:
     sample: list[float] = []
     block = 0
     while len(sample) < count:
         stream = hashlib.shake_256(f"{seed}:{replicate}:{block}".encode()).digest(
             count * 8
         )
-        accepted = [
-            differences[word % count]
-            for word in _bootstrap_words(stream)
-            if word < ceiling
-        ]
+        accepted = sample_block(stream)
         if sample:
             # A rejected word requires a fresh block, but only fill the shortfall.
             sample.extend(accepted[: count - len(sample)])
@@ -228,11 +238,9 @@ def _interval(
         lower = upper = differences[0]
     else:
         seed = bootstrap_seed()
-        # Fixed SHAKE stream and little-endian uint64 mapping make replay independent
-        # of Python's random module. Rejection sampling avoids modulo bias.
-        ceiling = (2**64 // count) * count
+        sample_block = _bootstrap_sampler(differences)
         draws = sorted(
-            _bootstrap_mean(differences, seed, replicate, ceiling)
+            _bootstrap_mean(sample_block, count, seed, replicate)
             for replicate in range(BOOTSTRAP_REPLICATES)
         )
 
