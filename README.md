@@ -180,7 +180,10 @@ weights, internal instructions or overall model safety.
 
 Native verification requires `invarlock/comparison-report-v3`. See
 [supported formats and how to regenerate evidence](docs/reference/compatibility.md).
-Acceptance follows the recipient's current policy.
+Acceptance follows the recipient's current policy. Keep earlier signed packs
+intact. To rebuild a comparison, import the original paired records and
+provider observations or run a new evaluation. Verify the new pack using
+independently approved inputs.
 
 ## Documentation and contributing
 

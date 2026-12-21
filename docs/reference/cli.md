@@ -229,6 +229,12 @@ perform no evaluation and establish no assurance.
 `--init` defaults to `review`, with gains, losses and a slower tail
 on 80 synthetic pairs. Use `--example classification` for 40 matching pairs.
 `--json` changes the setup output only. Both modes create identical files.
+If you validate setup JSON, allow `review` in `details.example`. Scripts
+that rely on the smaller fixture can select it explicitly.
+
+```bash
+invarlock evaluate --init matching --example classification --json
+```
 
 ```bash
 invarlock evaluate --freeze-cases cases.json --case-set-output frozen-cases.json --json
