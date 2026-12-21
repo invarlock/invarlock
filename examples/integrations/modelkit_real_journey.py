@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import time
+from collections.abc import Callable
 from pathlib import Path
 from subprocess import CompletedProcess
 
@@ -249,6 +250,100 @@ def inference_smoke(
     }
 
 
+def _pack_versions(
+    role: str, context: Path, publisher: Path, kit_command: Callable[..., str]
+) -> dict[str, str]:
+    """Repack under the same tag and retain both immutable package identities."""
+    tag = f"example.invalid/modelkit/{role}:review"
+    digests = {}
+    for label in ("original", "repacked"):
+        (context / "Kitfile").write_text(
+            "manifestVersion: 1.0.0\npackage:\n  name: " + role + "\n"
+            "  description: " + label + " evaluated model\nmodel:\n  path: model\n"
+        )
+        kit_command(
+            publisher,
+            f"{role}-{label}-pack",
+            "pack",
+            str(context),
+            "--tag",
+            tag,
+            "--compression",
+            "none",
+        )
+        inspected = json.loads(
+            kit_command(publisher, f"{role}-{label}-inspect", "inspect", tag)
+        )
+        digests[label] = inspected["digest"]
+    if digests["original"] == digests["repacked"]:
+        raise RuntimeError("repack did not change the package identity")
+    return {**digests, "tag": tag}
+
+
+def _recipient_scenarios(
+    recipient: Path,
+    request: dict,
+    packages: dict[str, dict[str, str]],
+    expected_decision: int,
+    verify: Callable[[str, dict, int], dict],
+) -> dict:
+    """Check the repack and adverse inputs, restoring delivered bytes after each probe."""
+    variants = {}
+    repacked = copy.deepcopy(request)
+    for role, package in packages.items():
+        repacked["sides"][role]["package_digest"] = package["repacked"]
+    variants["repacked_same_contents"] = verify("repacked", repacked, expected_decision)
+    wrong_runtime = copy.deepcopy(request)
+    wrong_runtime["technical_anchors"]["runtime_digests"]["subject"] = (
+        "sha256:" + "0" * 64
+    )
+    variants["wrong_runtime"] = verify("wrong-runtime", wrong_runtime, 2)
+    revoked = read_json(recipient / "recipient_policy")
+    for signer in revoked["trusted_signers"]:
+        signer["status"] = "revoked"
+    write_json(recipient / "revoked-policy.json", revoked)
+    revoked_request = {**request, "recipient_policy": "revoked-policy.json"}
+    variants["revoked_signer"] = verify("revoked-signer", revoked_request, 1)
+    evidence_copy = recipient / "altered-evidence"
+    transfer(recipient / "evidence", evidence_copy)
+    manifest = evidence_copy / "manifest.json"
+    manifest.chmod(0o600)
+    manifest.write_bytes(manifest.read_bytes() + b"\n")
+    variants["altered_evidence"] = verify(
+        "altered-evidence-request", {**request, "evidence": "altered-evidence"}, 2
+    )
+    blob = (
+        recipient
+        / request["sides"]["subject"]["blobs"]
+        / packages["subject"]["original"].removeprefix("sha256:")
+    )
+    hidden = blob.with_suffix(".withheld")
+    blob.rename(hidden)
+    try:
+        variants["missing_package"] = verify("missing-package", request, 2)
+    finally:
+        hidden.rename(blob)
+    model = recipient / request["sides"]["subject"]["candidate"]
+    artifact_file = request["sides"]["subject"].get("artifact_file")
+    selected = (
+        model / artifact_file
+        if artifact_file
+        else next(path for path in sorted(model.rglob("*")) if path.is_file())
+    )
+    with selected.open("r+b") as stream:
+        original_byte = stream.read(1)
+        stream.seek(0)
+        stream.write(bytes([(original_byte[0] if original_byte else 0) ^ 1]))
+    try:
+        variants["candidate_changed"] = verify("candidate-changed", request, 2)
+    finally:
+        with selected.open("r+b") as stream:
+            stream.write(original_byte)
+            if not original_byte:
+                stream.truncate(0)
+    return variants
+
+
 def run(args) -> dict:
     workspace = args.output.absolute()
     workspace.mkdir(parents=True, exist_ok=False)
@@ -259,16 +354,10 @@ def run(args) -> dict:
     original = read_json(args.request)
     source_root = args.request.absolute().parent
     inputs = {
-        "evidence": _selected_source(source_root, original["evidence"], directory=True),
-        "technical_policy": _selected_source(
-            source_root, original["technical_policy"], directory=False
-        ),
-        "envelope": _selected_source(
-            source_root, original["envelope"], directory=False
-        ),
-        "recipient_policy": _selected_source(
-            source_root, original["recipient_policy"], directory=False
-        ),
+        name: _selected_source(
+            source_root, original[name], directory=name == "evidence"
+        )
+        for name in ("evidence", "technical_policy", "envelope", "recipient_policy")
     }
     keys = _selected_keys(source_root, original["trusted_public_keys"])
     candidates = {
@@ -280,7 +369,7 @@ def run(args) -> dict:
     from examples.integrations.modelkit_handoff import _relative
 
     selected_files = {}
-    for role in ("baseline", "subject"):
+    for role in candidates:
         selected = original["sides"][role].get("artifact_file")
         if selected is not None:
             member = _relative(selected)
@@ -296,8 +385,7 @@ def run(args) -> dict:
     shutil.copy2(HELPER, helper)
     request = copy.deepcopy(original)
     # Technical choices come from the caller's independent input, never the pack.
-    for key in ("evidence", "technical_policy", "envelope", "recipient_policy"):
-        source = inputs[key]
+    for key, source in inputs.items():
         target = recipient / key
         if source.is_dir():
             transfer(source, target)
@@ -319,15 +407,15 @@ def run(args) -> dict:
             workspace,
         )
 
-    for role in ("baseline", "subject"):
+    for role, source in candidates.items():
         side = original["sides"][role]
-        source = candidates[role]
         observation = checkpoint_tree_observation(source.absolute())
-        member = selected_files.get(role)
-        if member is not None:
-            actual = digest(source.joinpath(*member.parts))
-        else:
-            actual = observation.digest
+        artifact = selected_files.get(role)
+        actual = (
+            digest(source.joinpath(*artifact.parts))
+            if artifact is not None
+            else observation.digest
+        )
         if actual != side["content_digest"]:
             raise ValueError(
                 f"{role} model differs from independently selected content"
@@ -335,36 +423,13 @@ def run(args) -> dict:
         context = workspace / (role + "-context")
         context.mkdir()
         transfer(source, context / "model")
-        tag = f"example.invalid/modelkit/{role}:review"
-        digests = []
-        for label in ("original", "repacked"):
-            (context / "Kitfile").write_text(
-                "manifestVersion: 1.0.0\npackage:\n  name: " + role + "\n"
-                "  description: " + label + " evaluated model\nmodel:\n  path: model\n"
-            )
-            kit_command(
-                publisher,
-                f"{role}-{label}-pack",
-                "pack",
-                str(context),
-                "--tag",
-                tag,
-                "--compression",
-                "none",
-            )
-            inspected = json.loads(
-                kit_command(publisher, f"{role}-{label}-inspect", "inspect", tag)
-            )
-            digests.append(inspected["digest"])
-        if digests[0] == digests[1]:
-            raise RuntimeError("repack did not change the package identity")
-        packages[role] = {"original": digests[0], "repacked": digests[1], "tag": tag}
+        packages[role] = _pack_versions(role, context, publisher, kit_command)
         # The chosen original digest is frozen before delivery. The tag already
         # points elsewhere, so recipient selection cannot silently follow it.
         request["sides"][role].update(
             {
                 "blobs": "kit-store/storage/blobs/sha256",
-                "package_digest": digests[0],
+                "package_digest": packages[role]["original"],
                 "candidate": role + "/model",
             }
         )
@@ -418,62 +483,11 @@ def run(args) -> dict:
             "authentic bound evidence is required even for policy rejection"
         )
     expected_decision = accepted["exit_code"]
-    variants = {}
-    repacked = copy.deepcopy(request)
-    for role in packages:
-        repacked["sides"][role]["package_digest"] = packages[role]["repacked"]
-    variants["repacked_same_contents"] = verify("repacked", repacked, expected_decision)
-    wrong_runtime = copy.deepcopy(request)
-    wrong_runtime["technical_anchors"]["runtime_digests"]["subject"] = (
-        "sha256:" + "0" * 64
+    variants = _recipient_scenarios(
+        recipient, request, packages, expected_decision, verify
     )
-    variants["wrong_runtime"] = verify("wrong-runtime", wrong_runtime, 2)
-    revoked = read_json(recipient / "recipient_policy")
-    for signer in revoked["trusted_signers"]:
-        signer["status"] = "revoked"
-    write_json(recipient / "revoked-policy.json", revoked)
-    revoked_request = {**request, "recipient_policy": "revoked-policy.json"}
-    variants["revoked_signer"] = verify("revoked-signer", revoked_request, 1)
-    evidence_copy = recipient / "altered-evidence"
-    transfer(recipient / "evidence", evidence_copy)
-    manifest = evidence_copy / "manifest.json"
-    manifest.chmod(0o600)
-    manifest.write_bytes(manifest.read_bytes() + b"\n")
-    variants["altered_evidence"] = verify(
-        "altered-evidence-request", {**request, "evidence": "altered-evidence"}, 2
-    )
-    blob = (
-        recipient
-        / request["sides"]["subject"]["blobs"]
-        / packages["subject"]["original"].removeprefix("sha256:")
-    )
-    hidden = blob.with_suffix(".withheld")
-    blob.rename(hidden)
-    try:
-        variants["missing_package"] = verify("missing-package", request, 2)
-    finally:
-        hidden.rename(blob)
-    model = recipient / request["sides"]["subject"]["candidate"]
-    artifact_file = request["sides"]["subject"].get("artifact_file")
-    selected = (
-        model / artifact_file
-        if artifact_file
-        else next(path for path in sorted(model.rglob("*")) if path.is_file())
-    )
-    with selected.open("r+b") as stream:
-        original_byte = stream.read(1)
-        stream.seek(0)
-        stream.write(bytes([(original_byte[0] if original_byte else 0) ^ 1]))
-    try:
-        variants["candidate_changed"] = verify("candidate-changed", request, 2)
-    finally:
-        with selected.open("r+b") as stream:
-            stream.write(original_byte)
-            if not original_byte:
-                stream.truncate(0)
     # Recheck current acceptance immediately before the actual recipient load.
     final = verify("before-inference", request, expected_decision)
-    smoke = None
     if not final["accepted"] and not args.smoke_on_policy_rejection:
         smoke = {"executed": False, "reason": "recipient policy rejected"}
     else:
