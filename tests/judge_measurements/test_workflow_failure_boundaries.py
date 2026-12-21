@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 
 from invarlock.cli.app import app
 from invarlock.judge_measurements import acceptance, analysis, evidence, workflow
+from tests.judge_measurements._support_workflow import stage_collection
 from tests.judge_measurements._support_workflow import staged as staged
 from tests.judge_measurements.support import (
     KEY,
@@ -223,16 +224,7 @@ def test_missing_inputs_keep_preflight_and_evaluation_unready(staged, filename):
 
 
 def test_collection_without_a_plan_reports_configuration_not_yet_validated(staged):
-    path, value = staged
-    value["execution"] = {
-        "mode": "judge_collect",
-        "collection": {
-            "integration": "inspect-judge",
-            "configuration": "collection.json",
-        },
-    }
-    value["comparison"]["measurements"] = None
-    path.write_text(json.dumps(value))
+    path = stage_collection(staged)
     (path.parent / "collection.json").write_text("{}")
     (path.parent / "plan.json").unlink()
     result = workflow.preflight_judge_request(workflow.load_judge_request(path)).payload
@@ -262,6 +254,11 @@ def test_workflow_failures_are_bounded_and_do_not_publish(staged, monkeypatch, k
     assert not loaded.evidence.exists()
 
 
+def _example_collection():
+    path = Path(__file__).parents[2] / "examples/judge-measurements/collection.json"
+    return json.loads(path.read_text())
+
+
 @pytest.mark.parametrize(
     "field,value",
     [
@@ -273,11 +270,7 @@ def test_workflow_failures_are_bounded_and_do_not_publish(staged, monkeypatch, k
     ],
 )
 def test_collection_preflight_rejects_unsupported_controls(field, value):
-    collection = json.loads(
-        (
-            Path(__file__).parents[2] / "examples/judge-measurements/collection.json"
-        ).read_text()
-    )
+    collection = _example_collection()
     collection[field] = value
     with pytest.raises(
         workflow.JudgeWorkflowError, match="settings differ|bounded positive integer"
@@ -288,11 +281,7 @@ def test_collection_preflight_rejects_unsupported_controls(field, value):
 def test_collection_preflight_cannot_enable_transport_retries():
     plan = _plan()
     plan["schedule"]["max_attempts"] = 2
-    collection = json.loads(
-        (
-            Path(__file__).parents[2] / "examples/judge-measurements/collection.json"
-        ).read_text()
-    )
+    collection = _example_collection()
     with pytest.raises(workflow.JudgeWorkflowError, match="one attempt per trial"):
         workflow._collection_budgets(collection, plan)
 
