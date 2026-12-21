@@ -206,6 +206,66 @@ def _validate_models(models):
         raise ValueError("comparison requires distinct model artifacts")
 
 
+def _validated_case_set_digest(cases):
+    if not isinstance(cases, list) or len(cases) != 400:
+        raise ValueError("comparison requires the complete 400-case protocol")
+    ids = set()
+    for case in cases:
+        exact(case, {"id", "input", "expected", "metadata"}, "case")
+        if not isinstance(case["id"], str) or not case["id"] or case["id"] in ids:
+            raise ValueError("case identities must be nonempty and unique")
+        ids.add(case["id"])
+        context, reference = case["input"], case["expected"]
+        if not isinstance(context, str) or not context or context != context.rstrip():
+            raise ValueError("context must be nonempty without trailing whitespace")
+        if (
+            not isinstance(reference, str)
+            or not reference
+            or not isinstance(case["metadata"], dict)
+        ):
+            raise ValueError("case requires original string reference and metadata")
+        if len((context + reference).encode("utf-8")) > 65536:
+            raise ValueError("case exceeds the fixed text allowance")
+
+    # Sort for the membership digest only. Execution follows the pinned order.
+    return digest(
+        {
+            "format": "invarlock/evaluation-case-set-v1",
+            "cases": sorted(cases, key=lambda case: case["id"]),
+        }
+    )
+
+
+def _validate_policy(protocol, case_set_digest):
+    models = protocol["models"]
+    expected_policy = {
+        "format": "invarlock/comparison-policy-v1",
+        "expected_case_set_digest": case_set_digest,
+        "metrics": [
+            {
+                "name": "reference_nll",
+                "kind": "normalized_nll_per_utf8_byte",
+                "direction": "lower",
+                "unit": "nats_per_utf8_byte",
+                "aggregation": "mean",
+                "minimum_count": 400,
+                "ratio_max": 1.05,
+                "maximum_interval_width": 0.10,
+                "configuration": {
+                    "configuration_digest": digest(protocol["configuration"]),
+                    "baseline_tokenizer_digest": models["baseline"]["tokenizer_digest"],
+                    "subject_tokenizer_digest": models["subject"]["tokenizer_digest"],
+                },
+            }
+        ],
+        "slices": [],
+    }
+    if canonical_bytes(protocol["policy"]) != canonical_bytes(expected_policy):
+        raise ValueError(
+            "policy differs from the predeclared case/configuration/ratio bindings"
+        )
+
+
 def validate_protocol(protocol, raw, expected_hash):
     if bytes_digest(raw) != expected_hash:
         raise ValueError("protocol differs from its independent byte pin")
@@ -239,62 +299,8 @@ def validate_protocol(protocol, raw, expected_hash):
         if not isinstance(protocol[name], dict) or not protocol[name]:
             raise ValueError(f"protocol requires explicit {name}")
     _validate_models(protocol["models"])
-    cases = protocol["cases"]
-    if not isinstance(cases, list) or len(cases) != 400:
-        raise ValueError("comparison requires the complete 400-case protocol")
-    ids = set()
-    for case in cases:
-        exact(case, {"id", "input", "expected", "metadata"}, "case")
-        if not isinstance(case["id"], str) or not case["id"] or case["id"] in ids:
-            raise ValueError("case identities must be nonempty and unique")
-        ids.add(case["id"])
-        context, reference = case["input"], case["expected"]
-        if not isinstance(context, str) or not context or context != context.rstrip():
-            raise ValueError("context must be nonempty without trailing whitespace")
-        if (
-            not isinstance(reference, str)
-            or not reference
-            or not isinstance(case["metadata"], dict)
-        ):
-            raise ValueError("case requires original string reference and metadata")
-        if len((context + reference).encode("utf-8")) > 65536:
-            raise ValueError("case exceeds the fixed text allowance")
-
-    expected_policy = {
-        "format": "invarlock/comparison-policy-v1",
-        "expected_case_set_digest": digest(
-            {
-                "format": "invarlock/evaluation-case-set-v1",
-                "cases": sorted(cases, key=lambda case: case["id"]),
-            }
-        ),
-        "metrics": [
-            {
-                "name": "reference_nll",
-                "kind": "normalized_nll_per_utf8_byte",
-                "direction": "lower",
-                "unit": "nats_per_utf8_byte",
-                "aggregation": "mean",
-                "minimum_count": 400,
-                "ratio_max": 1.05,
-                "maximum_interval_width": 0.10,
-                "configuration": {
-                    "configuration_digest": digest(protocol["configuration"]),
-                    "baseline_tokenizer_digest": protocol["models"]["baseline"][
-                        "tokenizer_digest"
-                    ],
-                    "subject_tokenizer_digest": protocol["models"]["subject"][
-                        "tokenizer_digest"
-                    ],
-                },
-            }
-        ],
-        "slices": [],
-    }
-    if canonical_bytes(protocol["policy"]) != canonical_bytes(expected_policy):
-        raise ValueError(
-            "policy differs from the predeclared case/configuration/ratio bindings"
-        )
+    case_set_digest = _validated_case_set_digest(protocol["cases"])
+    _validate_policy(protocol, case_set_digest)
 
 
 def inventory(model_path, model):
