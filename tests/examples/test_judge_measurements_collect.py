@@ -145,15 +145,21 @@ def collector():
     return load_script("judge_collector_test", SCRIPT)
 
 
-def test_input_loader_rejects_nonobject_and_enforces_size(tmp_path, collector):
+def test_input_loader_rejects_nonobject_and_enforces_size(tmp_path):
+    from invarlock.judge_measurements.collector import read_collection_input
+
     path = tmp_path / "input.json"
     path.write_text("[]")
-    with pytest.raises(ValueError, match="JSON object"):
-        collector._input(path, maximum=10)
+    with pytest.raises(
+        ValueError, match=re.escape(f"{path} must contain a JSON object")
+    ):
+        read_collection_input(path, maximum=10)
     path.write_text('{"value":100}')
-    with pytest.raises(ValueError):
-        collector._input(path, maximum=2)
-    assert collector._input(path, maximum=100) == {"value": 100}
+    with pytest.raises(
+        ValueError, match=re.escape(f"{path} exceeds the 2-byte size limit")
+    ):
+        read_collection_input(path, maximum=2)
+    assert read_collection_input(path, maximum=100) == {"value": 100}
 
 
 @pytest.mark.parametrize("fail", [False, True])
@@ -163,7 +169,7 @@ def test_collector_delegates_frozen_inputs_to_installed_api_without_loading_sdk(
     import argparse
     import asyncio
     import json
-    from types import ModuleType, SimpleNamespace
+    from types import SimpleNamespace
 
     for name in ("plan", "collection", "baseline", "subject"):
         (tmp_path / f"{name}.json").write_text(json.dumps({"identity": name}))
@@ -172,11 +178,13 @@ def test_collector_delegates_frozen_inputs_to_installed_api_without_loading_sdk(
     # Model construction and lifetime belong to the installed API. The example
     # must remain usable with a delegated implementation and no SDK import.
     monkeypatch.setitem(sys.modules, "inspect_ai.model", None)
-    module = ModuleType("invarlock.judge_measurements")
-    module.CollectionOptions = SimpleNamespace(
+    from invarlock import judge_measurements
+
+    options = SimpleNamespace(
         from_mapping=lambda value: SimpleNamespace(grader="openai/pinned", config=value)
     )
-    module.RunnerOptions = lambda **kwargs: kwargs
+    monkeypatch.setattr(judge_measurements, "CollectionOptions", options)
+    monkeypatch.setattr(judge_measurements, "RunnerOptions", lambda **kwargs: kwargs)
 
     async def collect_configured(**kwargs):
         observed["call"] = kwargs
@@ -184,8 +192,7 @@ def test_collector_delegates_frozen_inputs_to_installed_api_without_loading_sdk(
             raise ValueError("retained failure")
         return {"completed": 1}
 
-    module.collect_configured = collect_configured
-    monkeypatch.setitem(sys.modules, "invarlock.judge_measurements", module)
+    monkeypatch.setattr(judge_measurements, "collect_configured", collect_configured)
     monkeypatch.setenv("OPENAI_API_KEY", "fixture-only")
     args = argparse.Namespace(
         root=tmp_path,

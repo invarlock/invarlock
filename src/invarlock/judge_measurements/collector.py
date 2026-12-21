@@ -7,9 +7,14 @@ import hashlib
 import importlib
 import importlib.metadata
 from dataclasses import asdict, dataclass, fields
+from pathlib import Path
 from typing import Any, cast
 
-from invarlock.evidence_pack_json import StrictJsonError, parse_json_bytes
+from invarlock.evidence_pack_json import (
+    StrictJsonError,
+    parse_json_bytes,
+    read_regular_file_bytes,
+)
 from invarlock.judge_measurement_types import (
     JudgeMeasurementPlan,
     JudgeMeasurements,
@@ -50,6 +55,16 @@ MAX_ADMISSION_GROWTH_BYTES = 20 * 1024 * 1024
 
 class InspectJudgeError(ValueError):
     """Collection configuration or exported material is unsupported."""
+
+
+def read_collection_input(path: Path, *, maximum: int) -> dict[str, Any]:
+    """Read one bounded plan, collection configuration or frozen run."""
+    label = str(path)
+    payload = read_regular_file_bytes(path, label=label, max_bytes=maximum)
+    value = parse_json_bytes(payload, label=label)
+    if not isinstance(value, dict):
+        raise ValueError(f"{label} must contain a JSON object")
+    return value
 
 
 def _require(condition: bool, message: str) -> None:
