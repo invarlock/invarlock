@@ -247,6 +247,19 @@ def parse_json_bytes(payload: bytes, *, label: str) -> Any:
         raise StrictJsonError(f"{label} is not valid JSON") from exc
 
 
+def _parse_object_bytes(
+    payload: bytes, error_type: type[ValueError], *, label: str
+) -> dict[str, Any]:
+    """Keep decoding errors as causes and report shape errors directly."""
+    try:
+        value = parse_json_bytes(payload, label=label)
+    except ValueError as exc:
+        raise error_type(str(exc)) from exc
+    if not isinstance(value, dict):
+        raise error_type(f"{label} must be a JSON object")
+    return value
+
+
 def load_json(path: Path, *, label: str) -> Any:
     """Load strict JSON from a regular local file."""
 

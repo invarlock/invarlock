@@ -84,7 +84,7 @@ from invarlock.evidence_pack_contract import (
     sha256_digest,
 )
 from invarlock.evidence_pack_integrity import public_key_fingerprint
-from invarlock.evidence_pack_json import parse_json_bytes
+from invarlock.evidence_pack_json import _parse_object_bytes
 from invarlock.evidence_pack_publication import _load_private_key
 from invarlock.evidence_receipt import _OMITTED, _Omitted
 from invarlock.runtime_provider_evidence import (
@@ -510,13 +510,7 @@ def _publishing_output(request: EvaluationRequest) -> Iterator[None]:
 
 
 def _parse_object(payload: bytes, *, label: str) -> dict[str, Any]:
-    try:
-        value = parse_json_bytes(payload, label=label)
-    except ValueError as exc:
-        raise EvaluationTransactionError(str(exc)) from exc
-    if not isinstance(value, dict):
-        raise EvaluationTransactionError(f"{label} must be a JSON object")
-    return value
+    return _parse_object_bytes(payload, EvaluationTransactionError, label=label)
 
 
 def _stable_locator(value: str | None, *, label: str) -> str:
