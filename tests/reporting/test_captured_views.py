@@ -189,9 +189,14 @@ def test_standalone_and_judge_identities_follow_the_supplied_runs():
         assert judge.sides[side]["run_digest"] == expected
 
 
-def test_captured_report_includes_mandatory_run_identities(tmp_path):
+def test_captured_report_includes_mandatory_run_identities(tmp_path, monkeypatch):
     pack = _pack(tmp_path)
     manifest, payloads, signer, _ = captured_reporting._load(pack)
+    # A validated snapshot already binds each canonical run to its file digest.
+    monkeypatch.setattr(
+        "invarlock._report.captured_context.digest",
+        Mock(side_effect=AssertionError("presentation re-encoded a checked run")),
+    )
     view = captured_reporting._view(manifest, payloads, signer)
     identities = dict(view.identity)
     for role in ("Baseline", "Subject"):

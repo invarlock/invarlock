@@ -639,15 +639,17 @@ def _assemble_view(
         {m["name"]: m for m in inputs["policy"]["metrics"]} if inputs else {}
     )
     identity: list[tuple[str, str]] = []
+    captured_runs = None
     if inputs is not None and manifest is not None:
-        identity.extend(
-            (
-                ("Manifest", digest(manifest)),
-                ("Comparison", str(manifest.get("comparison_id"))),
-                ("Evidence signer", str(signer)),
-                *_captured_identities(inputs),
-            )
-        )
+        # load_payloads checked the digests against these exact canonical runs.
+        files = manifest["files"]
+        captured_runs = (files["baseline"]["digest"], files["subject"]["digest"])
+        identity = [
+            ("Manifest", digest(manifest)),
+            ("Comparison", str(manifest.get("comparison_id"))),
+            ("Evidence signer", str(signer)),
+            *_captured_identities(inputs, checked_digests=captured_runs),
+        ]
         signing = (
             "Unsigned local evidence; no signer authentication."
             if manifest["authentication"] == "unsigned_local"
@@ -683,12 +685,7 @@ def _assemble_view(
     view = ReportView(
         unsigned=unsigned,
         explanations=captured_case_readings(inputs, comparison) if inputs else (),
-        captured_runs=(
-            manifest["files"]["baseline"]["digest"],
-            manifest["files"]["subject"]["digest"],
-        )
-        if inputs and manifest
-        else None,
+        captured_runs=captured_runs,
         title="InvarLock captured comparison",
         family="Captured evaluation evidence",
         decision=comparison["decision"],
