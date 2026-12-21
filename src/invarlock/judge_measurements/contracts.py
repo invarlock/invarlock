@@ -19,6 +19,7 @@ from jsonschema import Draft202012Validator
 from invarlock.core.runtime_provider import (
     EvaluationInputPart,
     ModelRuntimeSpec,
+    RuntimeScoringRecord,
     artifact_identity_sha256,
     evaluation_input_parts_sha256,
 )
@@ -1442,6 +1443,8 @@ def _runtime_provider_source_errors(
     execution = receipt.execution_settings
     config = judge["config"]
     settings = spec.settings
+    seed = settings.get("seed")
+    batch_size = settings.get("batch_size")
     context_length = settings.get("context_length")
     max_output_tokens = settings.get("max_output_tokens")
     timeout_seconds = settings.get("timeout_seconds")
@@ -1455,12 +1458,12 @@ def _runtime_provider_source_errors(
     ):
         errors.append("retained runtime judge generation settings differ from the plan")
     if (
-        type(settings.get("seed")) is not int
-        or settings.get("seed") != config["seed"]
+        type(seed) is not int
+        or seed != config["seed"]
         or type(max_output_tokens) is not int
         or max_output_tokens != config["max_output_tokens"]
-        or type(settings.get("batch_size")) is not int
-        or settings.get("batch_size") != 1
+        or type(batch_size) is not int
+        or batch_size != 1
         or type(context_length) is not int
         or not 1 <= context_length <= 1024 * 1024
         or max_output_tokens > context_length
@@ -1477,13 +1480,27 @@ def _runtime_provider_source_errors(
     if observation.aggregate_source_sha256 != aggregate:
         errors.append("retained runtime judge observation aggregate is invalid")
 
-    trials = cast(list[dict[str, Any]], source["trials"])
-    if len(observation.records) != len(trials):
-        errors.append("retained runtime judge observation coverage is incomplete")
-        return errors
-    for index, (record, trial) in enumerate(
-        zip(observation.records, trials, strict=True)
-    ):
+    errors.extend(
+        _runtime_trial_errors(
+            observation.records, source["trials"], plan=cast(JudgeMeasurementPlan, plan)
+        )
+    )
+    return errors
+
+
+def _runtime_trial_errors(
+    records: tuple[RuntimeScoringRecord, ...],
+    trials: list[dict[str, Any]],
+    *,
+    plan: JudgeMeasurementPlan,
+) -> list[str]:
+    """Match each scoring record to the prompt and outcome of its retained trial."""
+
+    if len(records) != len(trials):
+        return ["retained runtime judge observation coverage is incomplete"]
+
+    errors: list[str] = []
+    for index, (record, trial) in enumerate(zip(records, trials, strict=True)):
         attempts = trial.get("attempts")
         if not isinstance(attempts, list) or len(attempts) != 1:
             errors.append("retained runtime judge trial must contain one attempt")
@@ -1495,9 +1512,7 @@ def _runtime_provider_source_errors(
             continue
         prompt = request["text"]
         try:
-            runtime_prompt = render_runtime_prompt(
-                cast(JudgeMeasurementPlan, plan), prompt.encode("utf-8")
-            )
+            runtime_prompt = render_runtime_prompt(plan, prompt.encode("utf-8"))
         except (UnicodeError, ValueError) as exc:
             errors.append(f"retained runtime judge prompt is invalid: {str(exc)[:240]}")
             continue
@@ -1507,11 +1522,12 @@ def _runtime_provider_source_errors(
             text=runtime_prompt.decode("utf-8"),
             sha256=_sha256(runtime_prompt),
         )
+        source_ref = attempt.get("source", {})
         if (
             record.record_id != trial.get("trial_id")
             or record.input_sha256 != evaluation_input_parts_sha256((part,))
-            or attempt.get("source", {}).get("record_index") != index
-            or attempt.get("source", {}).get("model_event_id") != record.record_id
+            or source_ref.get("record_index") != index
+            or source_ref.get("model_event_id") != record.record_id
         ):
             errors.append("retained runtime judge record does not match its trial")
         if record.status == "ok":
