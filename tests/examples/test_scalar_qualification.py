@@ -247,6 +247,53 @@ def test_current_scalar_qualification_uses_atomic_no_replace(
     )
 
 
+def _file_digests(root, names):
+    return {
+        name: "sha256:" + hashlib.sha256((root / name).read_bytes()).hexdigest()
+        for name in names
+    }
+
+
+def _assert_retained_manifest(artifact, definition):
+    import matrix
+
+    sources = (
+        "batch_semantics.py",
+        "profile_binding.py",
+        "qualify_scalar.py",
+        "scalar-boundaries.json",
+        "scalar-profiles.json",
+        "scalar_differential.py",
+        "scalar_native.py",
+        "scalar_runner.py",
+        "scalar_semantics.py",
+    )
+    outputs = (
+        "boundary-observation.json",
+        "cases.json",
+        "export.json",
+        "profile.json",
+        "qualification-result.json",
+        "schedule.json",
+        "upstream-output.json",
+    )
+    manifest = matrix.load(artifact / "execution-manifest.json")
+    assert manifest["format"] == "invarlock/scalar-maintenance-execution-v1"
+    assert manifest["profile_id"] == definition["profile_id"]
+    assert manifest["upstream_version"] == definition["upstream"]["version"]
+    assert manifest["model_output_count"] == 102
+    assert manifest["differential_case_count"] == 39
+    assert manifest["native_batch_identity_assurance"] is False
+    assert manifest["new_model_inference"] is False
+    assert manifest["signed_transaction"] is False
+    assert manifest["sources_sha256"] == _file_digests(MAINTAINED, sources)
+    assert manifest["artifacts_sha256"] == _file_digests(artifact, outputs)
+    for name in ("cases.json", "schedule.json"):
+        assert (artifact / name).read_bytes() == (
+            EXAMPLE / "authoritative" / name
+        ).read_bytes()
+
+
 @pytest.mark.parametrize(
     "provider",
     [
@@ -272,6 +319,7 @@ def test_retained_current_scalar_proofs_bind_native_calls_and_replay_all_scores(
 
     definition = next(d for d in definitions if d["historical_profile"] == provider)
     artifact = MAINTAINED / "artifacts" / definition["profile_id"]
+    _assert_retained_manifest(artifact, definition)
     require_current_profile(matrix.load(artifact / "profile.json"), definition, EXAMPLE)
     result = matrix.qualify(
         definition, artifacts=artifact.parent, schedule=artifact / "schedule.json"
@@ -294,19 +342,6 @@ def test_retained_current_scalar_proofs_bind_native_calls_and_replay_all_scores(
         assert row["detail"]["source_bindings"] == definition["source_bindings"]
         scores.append(validate_result(provider, case, row["detail"]["native"]))
     assert scores == result["scores"]
-    manifest = matrix.load(artifact / "execution-manifest.json")
-    assert len(manifest["sources_sha256"]) == 9
-    assert len(manifest["artifacts_sha256"]) == 7
-    for name, digest in manifest["sources_sha256"].items():
-        assert (
-            "sha256:" + hashlib.sha256((MAINTAINED / name).read_bytes()).hexdigest()
-            == digest
-        )
-    for name, digest in manifest["artifacts_sha256"].items():
-        assert (
-            "sha256:" + hashlib.sha256((artifact / name).read_bytes()).hexdigest()
-            == digest
-        )
     observation = matrix.load(artifact / "boundary-observation.json")
     assert observation["authority"] == "none" and not observation["semantic_drift"]
     assert len(observation["cases"]) == 39
