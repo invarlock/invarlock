@@ -12,9 +12,10 @@ import json
 import math
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass
 from typing import Any, Literal
 
+from invarlock._report.context import _comparison_view as _comparison_view
+from invarlock._report.context import comparison_label as comparison_label
 from invarlock._report.formatting import display_explanation as display_explanation
 from invarlock._report.formatting import display_label as display_label
 from invarlock._report.formatting import escape as escape
@@ -23,6 +24,30 @@ from invarlock._report.formatting import number as number
 from invarlock._report.formatting import terminal_text as terminal_text
 from invarlock._report.formatting import visible_controls as visible_controls
 from invarlock._report.formatting import xml_text as xml_text
+from invarlock._report.interpretation import (
+    _DECISION_CONTEXT,
+    _MISSING_ASSURANCE,
+    _MISSING_CHECKS,
+    _MISSING_LIMITATIONS,
+    _NEXT_DECISION,
+    _UNSIGNED_DECISION,
+    _change_summary,
+    _evidence_sections,
+    _interpretation_note,
+    _interval_label,
+    _recommendation,
+    _review_sections,
+)
+from invarlock._report.interpretation import UNSIGNED_ACTION as UNSIGNED_ACTION
+from invarlock._report.interpretation import _findings as _findings
+from invarlock._report.interpretation import _interval_reading as _interval_reading
+from invarlock._report.interpretation import _interval_summary as _interval_summary
+from invarlock._report.interpretation import _result_counts as _result_counts
+from invarlock._report.interpretation import _review_action as _review_action
+from invarlock._report.interpretation import _status as _status
+from invarlock._report.interpretation import _tone as _tone
+from invarlock._report.interpretation import decision_label as decision_label
+from invarlock._report.interpretation import decision_reading as decision_reading
 from invarlock._report.views import AnswerGroup as AnswerGroup
 from invarlock._report.views import AuthoredReview as AuthoredReview
 from invarlock._report.views import CaseComparison as CaseComparison
@@ -212,139 +237,6 @@ def _record_link(source: str) -> str:
     ):
         return escape(source or _MISSING_RECORD)
     return f'<a href="{escape(file)}">{escape(source)}</a>'
-
-
-def _evidence_sections(
-    view: ReportView, *, include_details: bool
-) -> Iterator[tuple[str, Any]]:
-    """Always retain raw identifiers when display names differ."""
-    identifiers = [
-        {
-            "result": index,
-            "metric": metric.name,
-            "scope": metric.scope,
-            "display_metric": metric.display_name,
-            "display_scope": metric.display_scope,
-        }
-        for index, metric in enumerate(view.metrics, 1)
-        if metric.display_name != metric.name or metric.display_scope != metric.scope
-    ]
-    if identifiers:
-        yield "Recorded metric and scope identifiers", identifiers
-    if include_details:
-        yield from view.details
-        yield "Exact comparison data", view.technical
-
-
-@dataclass(frozen=True)
-class _PolicyOutcome:
-    """Keep the visible label, explanation and visual cue in agreement."""
-
-    label: str
-    reading: str
-    tone: str
-
-
-_UNAVAILABLE = _PolicyOutcome(
-    "Decision unavailable",
-    "The recorded outcome is unavailable. Establish it before drawing a conclusion.",
-    "unavailable",
-)
-_UNMET = _PolicyOutcome(
-    "Policy not met",
-    "Inspect the unmet checks before considering release.",
-    "fail",
-)
-_POLICY_OUTCOMES = {
-    "pass": _PolicyOutcome(
-        "Policy satisfied",
-        "The recorded checks passed. Release approval is separate.",
-        "pass",
-    ),
-    "fail": _UNMET,
-    "regression": _UNMET,
-    "insufficient_evidence": _PolicyOutcome(
-        "More evidence needed",
-        "The recorded evidence cannot support a conclusion yet.",
-        "insufficient",
-    ),
-}
-
-
-def decision_label(value: str) -> str:
-    return _POLICY_OUTCOMES.get(value, _UNAVAILABLE).label
-
-
-def decision_reading(value: str) -> str:
-    return _POLICY_OUTCOMES.get(value, _UNAVAILABLE).reading
-
-
-def _tone(value: str) -> str:
-    return _POLICY_OUTCOMES.get(value, _UNAVAILABLE).tone
-
-
-def _status(check: CheckView) -> str:
-    return (
-        "Passed"
-        if check.passed is True
-        else "Not met"
-        if check.passed is False
-        else "Unavailable"
-    )
-
-
-def _interval_label(view: IntervalView, *, compact: bool = False) -> str:
-    """Name the interval without repeating its measured bounds."""
-    label = view.label
-    if compact:
-        label = label.replace("confidence interval", "CI")
-    elif view.method:
-        label += f" ({view.method})"
-    return label
-
-
-def _interval_summary(view: IntervalView, *, compact: bool = False) -> str:
-    """Format interval values for the change tile and accessible description."""
-    label = _interval_label(view, compact=compact)
-    lower = view.display(view.lower, signed=view.neutral == 0)
-    upper = view.display(view.upper, signed=view.neutral == 0)
-    return f"{label}: {lower} to {upper} {view.unit}".strip()
-
-
-def _interval_reading(view: IntervalView) -> tuple[tuple[str, str], ...]:
-    """Explain geometry and endpoint rules without recalculating a verdict."""
-    change = "The marker shows the observed change between candidate and baseline."
-    if view.unit == "pp":
-        change += " A change in percentage points (pp) is the candidate percentage minus the baseline percentage."
-    elif view.unit == "ratio":
-        change += " A ratio divides the candidate value by the baseline value; 1 means no change."
-    reading = [
-        ("Change", change),
-        (
-            "Interval",
-            "The bar shows uncertainty around that change. Its left endpoint is the lower bound; its right endpoint is the upper bound. The interval level does not tell you how often model runs would pass or fail the policy.",
-        ),
-    ]
-    if view.threshold is not None and view.threshold_direction in {
-        "minimum",
-        "maximum",
-    }:
-        reading.append(
-            (
-                "Policy rule",
-                "The paired lower bound (left endpoint) must be at least the policy minimum. The whole interval must lie on the allowed side of the threshold for this bound check to pass."
-                if view.threshold_direction == "minimum"
-                else "The upper bound (right endpoint) must be at most the policy maximum. The whole interval must lie on the allowed side of the threshold for this bound check to pass.",
-            )
-        )
-    if view.neutral is not None:
-        reading.append(
-            (
-                "No change",
-                "The dashed line marks no change. An interval crossing it includes changes in either direction. A worse observed score describes this run; policy rejection alone does not prove worse performance beyond these cases.",
-            )
-        )
-    return tuple(reading)
 
 
 def _interval_reading_html(view: IntervalView) -> str:
@@ -793,114 +685,6 @@ def _results_overview(metrics: tuple[MetricView, ...]) -> str:
     return "".join(parts)
 
 
-@dataclass(frozen=True)
-class _ComparisonContext:
-    rows: tuple[tuple[str, str, str, bool], ...]
-    matching: tuple[tuple[str, str], ...]
-    additional: tuple[tuple[str, str], ...]
-
-    def field_sections(self) -> Iterator[tuple[str, str, tuple[tuple[str, str], ...]]]:
-        if self.matching:
-            yield "Matching displayed fields", _MATCHING_CONTEXT_NOTE, self.matching
-        if self.additional:
-            yield "Additional fields", "", self.additional
-
-
-def _comparison_view(view: ReportView) -> _ComparisonContext:
-    """Align unambiguous sides and compare displayed text, not hidden full values."""
-    side_names = {"Baseline": "Baseline", "Subject": "Subject", "Candidate": "Subject"}
-    grouped: dict[str, list[tuple[str, str, str]]] = {}
-    shared = []
-    matching = []
-    for label, value in view.context:
-        side, separator, name = label.partition(" ")
-        if separator and name and side in side_names:
-            grouped.setdefault(name, []).append((label, side_names[side], value))
-        else:
-            shared.append((label, value))
-    paired = {}
-    for name, entries in grouped.items():
-        if len(entries) == 2 and {side for _, side, _ in entries} == {
-            "Baseline",
-            "Subject",
-        }:
-            paired[name] = {side: value for _, side, value in entries}
-        else:
-            # Repeated fields and competing Subject/Candidate labels cannot be
-            # resolved by choosing whichever appeared first or last.
-            shared.extend((label, value) for label, _, value in entries)
-    rows = []
-    subject_entries = []
-    for label, value in view.subjects:
-        side, _, name = label.partition(" ")
-        subject_entries.append((side_names.get(side, side), name, value))
-    unambiguous_subjects = (
-        len(subject_entries) == 2
-        and {side for side, _, _ in subject_entries} == {"Baseline", "Subject"}
-        and len({name for _, name, _ in subject_entries}) == 1
-    )
-    subjects = (
-        {side: value for side, _, value in subject_entries}
-        if unambiguous_subjects
-        else {}
-    )
-    subject_field = subject_entries[0][1] if unambiguous_subjects else ""
-    if unambiguous_subjects and not subject_field:
-        for field_name in ("Recorded model ID", "Recorded model key", "Recorded run"):
-            prefix = field_name + ": "
-            if all(
-                value.startswith(prefix) and value[len(prefix) :]
-                for value in subjects.values()
-            ):
-                subject_field = field_name
-                subjects = {
-                    side: value[len(prefix) :] for side, value in subjects.items()
-                }
-                break
-    observed = paired.get("observed model", {})
-    deployment = paired.get("deployment", {})
-    represented = (
-        unambiguous_subjects
-        and not subject_field
-        and all(
-            side in observed
-            and side in deployment
-            and subjects.get(side)
-            == f"Observed model: {observed[side]} · Deployment: {deployment[side]}"
-            for side in ("Baseline", "Subject")
-        )
-    )
-    if represented:
-        # The complete displayed subject labels are already represented by rows.
-        paired = {"observed model": paired["observed model"], **paired}
-    elif unambiguous_subjects:
-        rows.append(
-            (
-                subject_field[:1].upper() + subject_field[1:]
-                if subject_field
-                else "Subject identity",
-                subjects["Baseline"],
-                subjects["Subject"],
-                subjects["Baseline"] != subjects["Subject"],
-            )
-        )
-    else:
-        shared.extend(view.subjects)
-    for name, sides in paired.items():
-        if sides["Baseline"] == sides["Subject"]:
-            matching.append((name[:1].upper() + name[1:], sides["Baseline"]))
-        else:
-            rows.append(
-                (name[:1].upper() + name[1:], sides["Baseline"], sides["Subject"], True)
-            )
-    return _ComparisonContext(tuple(rows), tuple(matching), tuple(shared))
-
-
-_MATCHING_CONTEXT_NOTE = (
-    "Matching previews do not establish equality of the complete retained fields."
-)
-
-
 def _comparison_context(view: ReportView) -> str:
     context = _comparison_view(view)
     rows = context.rows
@@ -1010,168 +794,6 @@ def _summary_html(view: ReportView) -> str:
         "<strong>" + escape(part) + "</strong>" if index % 2 else escape(part)
         for index, part in enumerate(pattern.split(view.summary))
     )
-
-
-_INTERPRETATION_NOTE = (
-    "Generated interpretation of recorded evidence. Use the signed evidence for "
-    "verification and the owner's decision record for approval."
-)
-_DECISION_CONTEXT = (
-    "Intended use and business context: Not supplied",
-    "Decision owner and recommendation: Not supplied",
-    "Organizational approval: Not recorded by this report",
-)
-_UNSIGNED_DECISION = (
-    "Review the recorded limits and compare the tested cases with the intended use. "
-    "Keep the original evidence unchanged. Recipient verification requires a new signed package."
-)
-UNSIGNED_ACTION = (
-    "For recipient verification, ask the evaluator to use the original inputs and "
-    "--signing-key to create new signed evidence in a fresh directory. Keep this copy unchanged."
-)
-_NEXT_DECISION = (
-    "Compare the tested cases and requirements with the intended workload. "
-    "Resolve required findings and verify the evidence with independently approved inputs. "
-    "Record who accepts the remaining risks and which uses are excluded. "
-    "Before rollout, name the monitoring owner, the trigger for restoring the baseline "
-    "and the changes that require another review."
-)
-_MISSING_LIMITATIONS = (
-    "Limitations were not supplied with this view. Their absence does not establish "
-    "that the evaluated scope covers the intended use."
-)
-_MISSING_ASSURANCE = "Reporting checks were not supplied with this view."
-_MISSING_CHECKS = (
-    "Decision check details were not supplied with this view. Consult the original "
-    "evidence before interpreting the recorded result."
-)
-
-
-def _interpretation_note(view: ReportView) -> str:
-    if view.review:
-        return (
-            "Decision context, recommendation and review rationale are separately "
-            "authored commentary. Technical results come from the retained evidence."
-        )
-    if view.unsigned:
-        return "Generated interpretation · Recipient verification requires signed evidence."
-    return _INTERPRETATION_NOTE
-
-
-def _review_action(view: ReportView) -> str:
-    from invarlock.report_explorer import first_check
-
-    if action := first_check(view):
-        return action
-    if view.decision == "pass":
-        return (
-            "Confirm the intended use and inspect the retained results locally."
-            if view.unsigned
-            else "Confirm the intended use. Verify independently if you have not already."
-        )
-    if view.decision in {"fail", "regression"}:
-        return "Review the unmet requirements before considering release."
-    if view.decision == "insufficient_evidence":
-        return "Resolve the missing or insufficient evidence before drawing a release conclusion."
-    return "Establish the recorded outcome and evidence coverage before drawing a release conclusion."
-
-
-def _recommendation(view: ReportView) -> tuple[str, str]:
-    if view.review:
-        return "Owner recommendation", view.review.recommendation
-    return "Review action", _review_action(view)
-
-
-def _result_counts(view: ReportView) -> str:
-    counts = dict.fromkeys(("pass", "fail", "insufficient", "unavailable"), 0)
-    for metric in view.metrics:
-        counts[_tone(metric.decision)] += 1
-    return " · ".join(
-        f"{counts[tone]} {label}"
-        for tone, label in (
-            ("pass", "satisfied"),
-            ("fail", "not met"),
-            (
-                "insufficient",
-                "needs more evidence"
-                if counts["insufficient"] == 1
-                else "need more evidence",
-            ),
-            ("unavailable", "unavailable"),
-        )
-        if counts[tone]
-    )
-
-
-def _change_summary(view: ReportView) -> str:
-    if not view.changes:
-        return "No change description was supplied with this view."
-    extra = len(view.changes) - 1
-    return view.changes[0] + (
-        f" {extra} additional comparison note{'s' if extra != 1 else ''} under What was compared."
-        if extra
-        else ""
-    )
-
-
-def _findings(view: ReportView) -> tuple[list[tuple[int, MetricView]], str]:
-    from invarlock.report_reading import needs_review
-
-    findings = [(i, m) for i, m in enumerate(view.metrics, 1) if needs_review(m)]
-    findings.sort(key=lambda pair: not pair[1].required)
-    if findings:
-        note = (
-            "One result needs review."
-            if len(view.metrics) == 1
-            else f"{len(findings)} of {len(view.metrics)} metric / scope results {'needs' if len(findings) == 1 else 'need'} review."
-        )
-    elif view.metrics:
-        note = "No failed or unresolved metric results are recorded."
-    else:
-        note = "Metric results are unavailable in this view."
-    return findings, note
-
-
-def _review_sections(view: ReportView) -> list[tuple[str, tuple[tuple[str, str], ...]]]:
-    """Keep authored restrictions out of generated facts, even in the appendix."""
-    # The opening covers the comparison and assurance, and the limits have
-    # their own section. Never deduplicate free-form author rows by label.
-    repeated = {
-        "Comparison",
-        "Recorded policy result",
-        "Evidence authentication",
-        "Evidence limit",
-    }
-    facts = tuple(
-        (k, v)
-        for k, v in view.critical_facts
-        if k not in repeated
-        and (k, v) not in view.assurance
-        and (view.review or (k, v) not in view.subjects)
-    )
-    owner = view.owner_facts
-    sections = []
-    if facts:
-        sections.append(("Generated facts", facts))
-    if view.review:
-        owner = (
-            tuple(
-                row
-                for row in owner
-                if row[0]
-                not in {
-                    "Review attribution",
-                    "Authored review date",
-                    "Owner next action",
-                }
-            )
-            + view.review.context
-        )
-    if owner:
-        sections.append(("Owner scope and conditions", owner))
-    if view.review and view.review.summary:
-        sections.append(("Decision rationale", view.review.summary))
-    return sections
 
 
 def _review_context_html(view: ReportView) -> str:
@@ -1658,79 +1280,6 @@ def _insight_links(view: ReportView) -> str:
             )
             break
     return "".join(links)
-
-
-def comparison_label(view: ReportView) -> str:
-    """Only promote already displayed, unambiguous identity and configuration fields."""
-    context = _comparison_view(view)
-
-    def short(value: str) -> str:
-        value = " ".join(value.split())
-        return value if len(value) <= 58 else value[:24] + "…" + value[-28:]
-
-    parts = []
-    rows = {name: (a, b, diff) for name, a, b, diff in context.rows}
-    for label in (
-        "Observed model",
-        "Recorded model ID",
-        "Recorded model key",
-        "Model ID",
-        "Recorded run",
-        "Artifact",
-        "Subject identity",
-    ):
-        if label in rows:
-            a, b, different = rows[label]
-            parts.append(
-                f"{short(a)} → {short(b)}" if different else f"{short(a)} · both sides"
-            )
-            break
-    for name in ("Workflow", "Task", "Dataset"):
-        parts.extend(
-            short(v)
-            for k, v in (*context.matching, *context.additional)
-            if k == name and not v.startswith(("Unavailable", "schedule/"))
-        )
-    # Prefer the settings that define what ran. Only use already-displayed
-    # pairs, and never make a comparison between ambiguous or hidden values.
-    skip = {
-        "Observation window",
-        "Recorded run",
-        "Model ID",
-        "Recorded model key",
-        "Subject identity",
-        "Recorded model ID",
-        "Artifact",
-        "Observed model",
-    }
-    priority = (
-        "configuration",
-        "quantization",
-        "precision",
-        "prompt",
-        "role",
-        "runtime",
-        "deployment",
-    )
-    changes = [(k, a, b) for k, a, b, diff in context.rows if diff and k not in skip]
-
-    def rank(item: tuple[str, str, str]) -> int:
-        return next(
-            (i for i, term in enumerate(priority) if term in item[0].lower()),
-            len(priority),
-        )
-
-    for name, before, after in sorted(changes, key=rank)[:2]:
-        a, b = short(before), short(after)
-        if a == b:
-            parts.append(f"Changed {short(name).lower()} (see recorded context)")
-        else:
-            if "→" in a or "→" in b:
-                a, b = f"“{a}”", f"“{b}”"
-            parts.append(f"{short(name)} {a} → {b}")
-    if len(changes) > 2:
-        parts.append(f"+{len(changes) - 2} more in recorded context")
-    return " · ".join(parts)
 
 
 def _opening_findings_html(
