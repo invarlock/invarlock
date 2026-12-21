@@ -22,6 +22,7 @@ from invarlock.judge_measurement_types import (
 )
 from invarlock.security import network_policy_allows, temporarily_allow_network
 
+from ._deadline import request_deadline
 from ._retained import RetainedTrials, parse_rating, planned_trial
 from .contracts import (
     JUDGE_REQUEST_MAX_BYTES,
@@ -525,7 +526,7 @@ async def _bounded_exchange(
 ) -> dict[str, Any]:
     """Stream one bounded response under a monotonic whole-call deadline."""
 
-    async with asyncio.timeout(timeout_seconds):
+    with request_deadline(timeout_seconds):
         async with client.stream("POST", "chat/completions", content=body) as response:
             status = response.status_code
             content_encoding = response.headers.get("content-encoding")

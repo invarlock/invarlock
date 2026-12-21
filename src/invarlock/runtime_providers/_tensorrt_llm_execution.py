@@ -20,7 +20,11 @@ from pathlib import Path
 
 from invarlock._bounded_subprocess import communicate_bounded
 from invarlock._bounded_subprocess import kill_process_group as _kill_process_group
-from invarlock.runtime_providers._pinned_file import PinnedFile, directory_identity
+from invarlock.runtime_providers._pinned_file import (
+    PinnedFile,
+    PinnedRunDirectory,
+    directory_identity,
+)
 
 _MAX_RUNNER_BYTES = 16 * 1024 * 1024
 _MAX_PROC_FACT_BYTES = 128 * 1024
@@ -285,55 +289,15 @@ class _ImmutableExecutionBoundary:
         os.close(self.root_descriptor)
 
 
-@dataclass
-class _RunDirectory:
-    path: Path = field(repr=False)
-    descriptor: int = field(repr=False)
-    initial_stat: os.stat_result = field(repr=False)
-    _closed: bool = field(default=False, init=False, repr=False)
+class _RunDirectory(PinnedRunDirectory):
+    error_type = TensorRTLLMExecutionError
 
     @classmethod
     def create(cls) -> _RunDirectory:
         path = Path(
             tempfile.mkdtemp(prefix="invarlock-tensorrt-llm-", dir="/tmp")
         ).resolve(strict=True)
-        path.chmod(0o700)
-        flags = (
-            os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | os.O_DIRECTORY | os.O_NOFOLLOW
-        )
-        try:
-            descriptor = os.open(path, flags)
-        except OSError:
-            shutil.rmtree(path, ignore_errors=True)
-            raise
-        try:
-            initial_stat = os.fstat(descriptor)
-        except OSError:
-            os.close(descriptor)
-            shutil.rmtree(path, ignore_errors=True)
-            raise
-        return cls(
-            path=path,
-            descriptor=descriptor,
-            initial_stat=initial_stat,
-        )
-
-    def recheck(self) -> None:
-        if self._closed:
-            raise TensorRTLLMExecutionError("isolated runtime directory is closed")
-        try:
-            opened = os.fstat(self.descriptor)
-            named = self.path.lstat()
-        except OSError as exc:
-            raise TensorRTLLMExecutionError(
-                "isolated runtime directory became unavailable"
-            ) from exc
-        if (
-            not stat.S_ISDIR(opened.st_mode)
-            or directory_identity(opened) != directory_identity(self.initial_stat)
-            or directory_identity(named) != directory_identity(self.initial_stat)
-        ):
-            raise TensorRTLLMExecutionError("isolated runtime directory changed")
+        return cls._open(path)
 
     def environment(self) -> dict[str, str]:
         self.recheck()

@@ -1,4 +1,4 @@
-"""Both native providers bind the opened file and its named entry."""
+"""Native providers bind open descriptors to their named files and directories."""
 
 from __future__ import annotations
 
@@ -65,3 +65,23 @@ def test_provider_pin_preserves_identity_and_error_type(
             os.fstat(descriptor)
     with pytest.raises(error, match="is closed"):
         pinned.recheck()
+
+
+@pytest.mark.parametrize("provider", [llama_cpp_session, _tensorrt_llm_execution])
+def test_run_directory_removes_an_unopened_workspace(
+    provider, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = tmp_path.resolve() / "run"
+    workspace.mkdir()
+    monkeypatch.setattr(provider.tempfile, "mkdtemp", lambda **_kwargs: str(workspace))
+    original_open = os.open
+
+    def fail_directory_open(path, flags, *args, **kwargs):
+        if path == workspace and flags & os.O_NOFOLLOW:
+            raise OSError("cannot pin runtime directory")
+        return original_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", fail_directory_open)
+    with pytest.raises(OSError, match="cannot pin runtime directory"):
+        provider._RunDirectory.create()
+    assert not workspace.exists()

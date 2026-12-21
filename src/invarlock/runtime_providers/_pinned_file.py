@@ -1,9 +1,10 @@
-"""File identities and descriptor ownership shared by native runtime providers."""
+"""Descriptor-backed files and run directories for native runtime providers."""
 
 from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import stat
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -223,3 +224,52 @@ class PinnedFile:
             os.close(self.descriptor)
         finally:
             os.close(self.parent_descriptor)
+
+
+@dataclass
+class PinnedRunDirectory:
+    """Bind a private workspace to its descriptor until provider-specific cleanup."""
+
+    error_type: ClassVar[type[RuntimeError]]
+
+    path: Path = field(repr=False)
+    descriptor: int = field(repr=False)
+    initial_stat: os.stat_result = field(repr=False)
+    _closed: bool = field(default=False, init=False, repr=False)
+
+    @classmethod
+    def _open(cls, path: Path) -> Self:
+        path.chmod(0o700)
+        flags = (
+            os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | os.O_DIRECTORY | os.O_NOFOLLOW
+        )
+        try:
+            descriptor = os.open(path, flags)
+        except OSError:
+            shutil.rmtree(path, ignore_errors=True)
+            raise
+        try:
+            initial_stat = os.fstat(descriptor)
+        except OSError:
+            os.close(descriptor)
+            shutil.rmtree(path, ignore_errors=True)
+            raise
+        return cls(path=path, descriptor=descriptor, initial_stat=initial_stat)
+
+    def recheck(self) -> None:
+        if self._closed:
+            raise self.error_type("isolated runtime directory is closed")
+        try:
+            opened = os.fstat(self.descriptor)
+            named = self.path.lstat()
+        except OSError as exc:
+            raise self.error_type(
+                "isolated runtime directory became unavailable"
+            ) from exc
+        expected = directory_identity(self.initial_stat)
+        if (
+            not stat.S_ISDIR(opened.st_mode)
+            or directory_identity(opened) != expected
+            or directory_identity(named) != expected
+        ):
+            raise self.error_type("isolated runtime directory changed")

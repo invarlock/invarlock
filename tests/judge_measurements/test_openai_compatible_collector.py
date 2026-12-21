@@ -1493,6 +1493,62 @@ def test_whole_call_timeout_cancels_a_hanging_stream():
     assert time.monotonic() - started < 0.5
 
 
+def test_whole_call_timeout_survives_connection_task_group_cancellation(monkeypatch):
+    import anyio
+
+    class Stream:
+        async def __aenter__(self):
+            async with anyio.create_task_group() as group:
+
+                async def connect():
+                    # The connection wins AnyIO's race in the same loop turn
+                    # that the whole-call deadline expires.
+                    loop = asyncio.get_running_loop()
+                    now = loop.time()
+                    monkeypatch.setattr(loop, "time", lambda: now + 2)
+                    await asyncio.sleep(0)
+                    group.cancel_scope.cancel()
+
+                group.start_soon(connect)
+                await asyncio.Event().wait()
+
+            async def chunks(chunk_size: int):
+                await asyncio.sleep(0)
+                yield b"{}"
+
+            return SimpleNamespace(status_code=200, headers={}, aiter_raw=chunks)
+
+        async def __aexit__(self, *_: object) -> bool:
+            return False
+
+    client = SimpleNamespace(stream=lambda *_args, **_kwargs: Stream())
+    with pytest.raises(TimeoutError):
+        asyncio.run(
+            _bounded_exchange(client, body=b"{}", timeout_seconds=1, credential=None)
+        )
+
+
+@pytest.mark.parametrize("mode", ["return", "error"])
+def test_whole_call_deadline_includes_stream_cleanup(monkeypatch, mode):
+    class Stream:
+        async def __aenter__(self):
+            return SimpleNamespace(status_code=307, headers={})
+
+        async def __aexit__(self, *_):
+            # Simulate synchronous cleanup that delays the timer callback.
+            loop = asyncio.get_running_loop()
+            now = loop.time()
+            monkeypatch.setattr(loop, "time", lambda: now + 2)
+            if mode == "error":
+                raise RuntimeError("late transport error")
+
+    client = SimpleNamespace(stream=lambda *_args, **_kwargs: Stream())
+    with pytest.raises(TimeoutError):
+        asyncio.run(
+            _bounded_exchange(client, body=b"{}", timeout_seconds=1, credential=None)
+        )
+
+
 class _LoopbackHandler(BaseHTTPRequestHandler):
     mode = "valid"
     release_response: threading.Event

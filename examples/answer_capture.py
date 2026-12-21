@@ -227,13 +227,11 @@ async def capture(
             os.close(lock)
 
 
-async def _capture_locked(
-    manifest: dict[str, Any],
-    jobs: list[dict[str, Any]],
-    limits: dict[str, int],
-    adapter: Adapter,
-    directory: Path,
-) -> dict[str, str]:
+def _restore_checkpoint(
+    manifest: dict[str, Any], directory: Path
+) -> tuple[str, dict[int, dict[str, Any]]]:
+    jobs = manifest["jobs"]
+    limits = manifest["config"]["limits"]
     allowed = {".lock", "manifest.json", "baseline_run.json", "subject_run.json"}
     allowed |= {
         f"{index:06}.{suffix}.json"
@@ -271,39 +269,76 @@ async def _capture_locked(
         for name in ("baseline_run.json", "subject_run.json")
     ):
         raise ValueError("published run exists without complete retained results")
+    return manifest_digest, completed
+
+
+async def _capture_locked(
+    manifest: dict[str, Any],
+    jobs: list[dict[str, Any]],
+    limits: dict[str, int],
+    adapter: Adapter,
+    directory: Path,
+) -> dict[str, str]:
+    manifest_digest, completed = _restore_checkpoint(manifest, directory)
     if len(completed) != len(jobs) and time.time() >= limits["deadline_unix_seconds"]:
         raise ValueError("fixed campaign deadline has elapsed")
-    semaphore = asyncio.Semaphore(limits["concurrency"])
 
-    async def run(index, job):
-        if index in completed:
-            return
-        async with semaphore:
-            remaining = limits["deadline_unix_seconds"] - time.time()
-            if remaining <= 0:
-                raise ValueError("fixed campaign deadline has elapsed")
-            write_file_no_replace(
-                directory / f"{index:06}.attempt.json",
-                canonical_json_bytes(
-                    {"manifest_sha256": manifest_digest, "job": index}
-                ),
-                create_parents=False,
-            )
-            async with asyncio.timeout(min(remaining, limits["call_timeout_seconds"])):
-                result = await adapter.generate(copy.deepcopy(job["request"]))
-            check_result(result, job, limits)
-            write_file_no_replace(
-                directory / f"{index:06}.result.json",
-                canonical_json_bytes(
-                    {"manifest_sha256": manifest_digest, "job": index, "result": result}
-                ),
-                create_parents=False,
-            )
-            completed[index] = result
+    async def run(index: int, job: dict[str, Any]) -> None:
+        campaign_deadline = limits["deadline_unix_seconds"]
+        if time.time() >= campaign_deadline:
+            raise ValueError("fixed campaign deadline has elapsed")
+        write_file_no_replace(
+            directory / f"{index:06}.attempt.json",
+            canonical_json_bytes({"manifest_sha256": manifest_digest, "job": index}),
+            create_parents=False,
+        )
+        remaining = campaign_deadline - time.time()
+        if remaining <= 0:
+            raise TimeoutError
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + min(remaining, limits["call_timeout_seconds"])
+        async with asyncio.timeout_at(deadline) as timeout:
+            result = await adapter.generate(copy.deepcopy(job["request"]))
+        # A late return must leave the dispatch unresolved, even if the
+        # adapter suppressed cancellation or blocked the event loop.
+        if (
+            timeout.expired()
+            or loop.time() >= deadline
+            or time.time() >= campaign_deadline
+        ):
+            raise TimeoutError
+        check_result(result, job, limits)
+        write_file_no_replace(
+            directory / f"{index:06}.result.json",
+            canonical_json_bytes(
+                {"manifest_sha256": manifest_digest, "job": index, "result": result}
+            ),
+            create_parents=False,
+        )
+        completed[index] = result
 
+    # Wait for space before scheduling more work. A failed task must not
+    # release a queued call while TaskGroup is cancelling its siblings.
+    pending: set[asyncio.Task[None]] = set()
     async with asyncio.TaskGroup() as group:
         for index, job in enumerate(jobs):
-            group.create_task(run(index, job))
+            if index in completed:
+                continue
+            if len(pending) == limits["concurrency"]:
+                done, pending = await asyncio.wait(
+                    pending, return_when=asyncio.FIRST_COMPLETED
+                )
+                if any(
+                    task.cancelled() or task.exception() is not None for task in done
+                ):
+                    break
+            pending.add(group.create_task(run(index, job)))
+
+    # TaskGroup treats a child that cancelled itself as finished. Require a
+    # complete pair before publishing either side of the comparison.
+    if len(completed) != len(jobs):
+        raise ValueError("unresolved dispatch after adapter cancellation")
+
     runs = {}
     for side in ("baseline", "subject"):
         records = []
@@ -367,16 +402,18 @@ def main() -> None:
         parser.error("review the frozen inputs and budget, then supply --execute")
     try:
         config = read(args.config)
+        adapter: Adapter
         if args.transport:
             from examples.answer_capture_process import ProcessAdapter
 
             adapter = ProcessAdapter(args.transport, config["limits"])
             adapter_sha256 = adapter.sha256
         else:
-            adapter = importlib.import_module(args.adapter)
-            if not adapter.__file__:
+            module = importlib.import_module(args.adapter)
+            if not module.__file__:
                 parser.error("adapter must have a source file")
-            adapter_sha256 = physical_file_digest(adapter.__file__)
+            adapter_sha256 = physical_file_digest(module.__file__)
+            adapter = module
         result = asyncio.run(
             capture(
                 config=config,

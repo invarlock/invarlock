@@ -30,7 +30,7 @@ from invarlock.core.scorer_extension import (
     scorer_binding_payload,
     scorer_result_payload,
 )
-from invarlock.evidence_pack_json import parse_json_bytes
+from invarlock.evidence_pack_json import _parse_object_bytes, parse_json_bytes
 from invarlock.paired_exact_match import (
     PairedConfidenceInterval,
     PairedExactMatchError,
@@ -183,20 +183,7 @@ class EvidenceObservation:
                 f"observation {self.observation_id!r} exceeds the "
                 f"{MAX_OBSERVATION_BYTES}-byte limit"
             )
-        try:
-            parsed = parse_json_bytes(
-                self.payload, label=f"observation {self.observation_id} payload"
-            )
-        except ValueError as exc:
-            raise EvidencePackError(str(exc)) from exc
-        if not isinstance(parsed, dict):
-            raise EvidencePackError(
-                f"observation {self.observation_id!r} payload must be a JSON object"
-            )
-        if canonical_json_bytes(parsed) != self.payload:
-            raise EvidencePackError(
-                f"observation {self.observation_id!r} payload must use canonical JSON"
-            )
+        _observation_payload(self)
 
 
 def canonical_json_bytes(value: object, *, newline: bool = True) -> bytes:
@@ -227,6 +214,26 @@ def _observation_schema_errors(payload: Mapping[str, object]) -> list[str]:
     return [issue] if issue else []
 
 
+def _observation_payload(observation: EvidenceObservation) -> dict[str, Any]:
+    observation_id = observation.observation_id
+    try:
+        payload = parse_json_bytes(
+            observation.payload,
+            label=f"observation {observation_id} payload",
+        )
+    except ValueError as exc:
+        raise EvidencePackError(str(exc)) from exc
+    if not isinstance(payload, dict):
+        raise EvidencePackError(
+            f"observation {observation_id!r} payload must be a JSON object"
+        )
+    if canonical_json_bytes(payload) != observation.payload:
+        raise EvidencePackError(
+            f"observation {observation_id!r} payload must use canonical JSON"
+        )
+    return payload
+
+
 def evidence_observation_bytes(
     observation: EvidenceObservation,
     *,
@@ -248,21 +255,7 @@ def evidence_observation_bytes(
         raise EvidencePackError(
             "observation artifact digests must contain baseline and subject"
         )
-    try:
-        payload = parse_json_bytes(
-            observation.payload,
-            label=f"observation {observation_id} payload",
-        )
-    except ValueError as exc:
-        raise EvidencePackError(str(exc)) from exc
-    if not isinstance(payload, dict):
-        raise EvidencePackError(
-            f"observation {observation_id!r} payload must be a JSON object"
-        )
-    if canonical_json_bytes(payload) != observation.payload:
-        raise EvidencePackError(
-            f"observation {observation_id!r} payload must use canonical JSON"
-        )
+    payload = _observation_payload(observation)
     envelope: dict[str, object] = {
         "format": EVIDENCE_OBSERVATION_FORMAT,
         "observation_id": observation_id,
@@ -357,11 +350,9 @@ def runtime_side_config_errors(
     """Validate the semantic bindings in one authenticated runtime config."""
 
     try:
-        parsed = parse_json_bytes(payload, label=f"{role} runtime config")
+        parsed = parse_json_object(payload, label=f"{role} runtime config")
     except ValueError as exc:
         return [str(exc)]
-    if not isinstance(parsed, dict):
-        return [f"{role} runtime config must be a JSON object"]
     expected = {
         "format": RUNTIME_SIDE_CONFIG_FORMAT,
         "role": role,
@@ -480,13 +471,7 @@ def request_scorer_binding(
 
 
 def parse_json_object(payload: bytes, *, label: str) -> dict[str, Any]:
-    try:
-        value = parse_json_bytes(payload, label=label)
-    except ValueError as exc:
-        raise EvidencePackError(str(exc)) from exc
-    if not isinstance(value, dict):
-        raise EvidencePackError(f"{label} must be a JSON object")
-    return value
+    return _parse_object_bytes(payload, EvidencePackError, label=label)
 
 
 def _record_digest(record: RuntimeScoringRecord) -> str:

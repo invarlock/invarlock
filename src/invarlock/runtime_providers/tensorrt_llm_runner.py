@@ -391,11 +391,14 @@ def _parse_engine_config(engine_bundle: Path) -> dict[str, object]:
     mapping = pretrained.get("mapping")
     if not isinstance(mapping, dict):
         raise TensorRTLLMRunnerError("engine mapping must be an object")
-    for name in ("world_size", "tp_size", "pp_size"):
-        if mapping.get(name) != 1:
+    for rank_count in (
+        mapping.get("world_size"),
+        mapping.get("tp_size"),
+        mapping.get("pp_size"),
+        mapping.get("cp_size", 1),
+    ):
+        if isinstance(rank_count, bool) or rank_count != 1:
             raise TensorRTLLMRunnerError("the runner supports only single-rank engines")
-    if mapping.get("cp_size", 1) != 1:
-        raise TensorRTLLMRunnerError("the runner supports only single-rank engines")
     return config
 
 

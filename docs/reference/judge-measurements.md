@@ -335,8 +335,10 @@ OpenAI `3.13.0`, Anthropic `1.6.0`, Google Gen AI `2.24.0`, and
 `anthropic/`, `google/`, and `openrouter/` graders with one attempt per trial,
 zero collector retries, no tools or Inspect result cache, and no inherited model
 settings.
-An admitted call without a retained result is an ambiguous timeout that cannot
-be retried. `verify` and `report` make no provider calls.
+If a provider returns after `request_timeout_seconds`, Inspect collection
+records an ambiguous timeout even when the response contains a rating. An
+admitted call without a retained result is also ambiguous. Neither case is
+retried. `verify` and `report` make no provider calls.
 
 Python collection callers can set `RunnerOptions.stop_after_batches` to a
 value from 1 to 1,000,000 to pause after that many completed batches in the
@@ -583,6 +585,10 @@ query parameters or fragments. Authentication is either `none` or `bearer_env`.
 The latter reads only `INVARLOCK_OPENAI_COMPATIBLE_API_KEY`. Keep credentials out
 of request files. Bearer authentication requires HTTPS except on an explicit
 loopback endpoint. Ambient OpenAI endpoint variables do not redirect this route.
+The request timeout covers connection setup and reading and closing the
+response stream. A response that arrives after the deadline produces a
+transport error and contributes no rating.
+
 Input-byte limits count aggregate canonical transmitted JSON bodies, excluding
 authorization headers. Output-token limits reserve the planned calls.
 When a service reports token usage, collection and replay reject a completion

@@ -118,11 +118,14 @@ def sdk(monkeypatch):
     module = SimpleNamespace(
         get_model=Mock(return_value=model), GenerateConfig=Mock(return_value=config)
     )
-    monkeypatch.setattr(
-        configured.importlib.metadata, "version", configured._SDK_VERSIONS.__getitem__
+    metadata = SimpleNamespace(
+        version=configured._SDK_VERSIONS.__getitem__,
+        PackageNotFoundError=importlib.metadata.PackageNotFoundError,
     )
     monkeypatch.setattr(
-        configured.importlib, "import_module", Mock(return_value=module)
+        configured,
+        "importlib",
+        SimpleNamespace(metadata=metadata, import_module=Mock(return_value=module)),
     )
     return module, model, client
 

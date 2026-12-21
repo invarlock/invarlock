@@ -109,7 +109,7 @@ def test_tool_pins_are_drawn_from_the_interpreter_lock_without_model_packages(
     assert {line.split("==")[0] for line in lines} == parity.TOOLS
     assert all(line in lock.read_text() for line in lines)
     assert {"pytest", "pytest-xdist", "build"} <= parity.TOOLS
-    assert not {"torch", "numpy", "accelerate"} & parity.TOOLS
+    assert not {"torch", "numpy", "accelerate", "anyio", "idna"} & parity.TOOLS
     assert constraints.count("--hash=sha256:") >= len(lines)
 
 
@@ -119,7 +119,13 @@ def test_offline_suite_uses_locked_tools_and_provider_image_support(version, cap
     parity.main(["--suite-tools", str(lock)])
     pins = capsys.readouterr().out
     selected = {line.split("==")[0] for line in pins.splitlines() if "==" in line}
-    assert selected == parity.TOOLS | {"coverage", "pytest-cov", "pillow"}
+    assert selected == parity.TOOLS | {
+        "anyio",
+        "coverage",
+        "idna",
+        "pillow",
+        "pytest-cov",
+    }
     assert all(line in lock.read_text() for line in pins.splitlines())
     assert pins.count("--hash=sha256:") >= len(selected)
 

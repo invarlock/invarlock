@@ -11,7 +11,11 @@ from unittest.mock import ANY
 
 import pytest
 
+from invarlock.runtime_providers import _tensorrt_llm_inspection as inspection
 from invarlock.runtime_providers import tensorrt_llm_runner as runner
+from invarlock.runtime_providers._tensorrt_llm_execution import (
+    TensorRTLLMExecutionError,
+)
 
 
 def _runtime_request(tmp_path: Path) -> tuple[bytes, Path]:
@@ -745,6 +749,55 @@ def test_runner_rejects_invalid_closed_requests(
         runner._parse_request(  # noqa: SLF001
             json.dumps(request, sort_keys=True, separators=(",", ":")).encode()
         )
+
+
+@pytest.mark.parametrize("field", ["world_size", "tp_size", "pp_size", "cp_size"])
+@pytest.mark.parametrize("value", [True, False, 2])
+def test_runner_and_inspector_reject_invalid_rank_counts(
+    tmp_path: Path, field: str, value: object
+) -> None:
+    payload, engine = _runtime_request(tmp_path)
+    path = engine / "config.json"
+    config = json.loads(path.read_text(encoding="utf-8"))
+    config["pretrained_config"]["mapping"][field] = value
+    path.write_text(json.dumps(config), encoding="utf-8")
+
+    with pytest.raises(TensorRTLLMExecutionError, match="single-rank engines"):
+        inspection._validate_engine_contract(config)
+    with pytest.raises(runner.TensorRTLLMRunnerError, match="single-rank engines"):
+        runner._parse_request(payload)
+
+
+@pytest.mark.parametrize(
+    ("field", "maximum"),
+    [
+        ("max_batch_size", 1024),
+        ("max_input_len", 1024 * 1024),
+        ("max_seq_len", 2 * 1024 * 1024),
+    ],
+)
+def test_runner_and_inspector_agree_on_engine_limits(
+    tmp_path: Path, field: str, maximum: int
+) -> None:
+    payload, engine = _runtime_request(tmp_path)
+    path = engine / "config.json"
+    config = json.loads(path.read_text(encoding="utf-8"))
+    del config["pretrained_config"]["mapping"]["cp_size"]
+    config["build_config"][field] = maximum
+    path.write_text(json.dumps(config), encoding="utf-8")
+
+    request = runner._parse_request(payload)
+    assert runner._engine_limits(
+        request.engine_config
+    ) == inspection._validate_engine_contract(config)
+
+    for invalid in (True, 0, maximum + 1):
+        config["build_config"][field] = invalid
+        message = f"engine {field} is outside the supported bound"
+        with pytest.raises(TensorRTLLMExecutionError, match=message):
+            inspection._validate_engine_contract(config)
+        with pytest.raises(runner.TensorRTLLMRunnerError, match=message):
+            runner._engine_limits(config)
 
 
 def test_runner_rejects_multi_rank_engine(tmp_path: Path) -> None:

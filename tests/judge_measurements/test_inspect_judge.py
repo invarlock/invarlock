@@ -5,6 +5,7 @@ import copy
 import hashlib
 import importlib.metadata
 import json
+import sys
 from contextlib import contextmanager
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -28,7 +29,12 @@ from invarlock.judge_measurements.contracts import (
     canonical_payload,
     validate_measurements,
 )
-from tests.judge_measurements._support_runner import _failure, frozen_runs, ingest
+from tests.judge_measurements._support_runner import (
+    Config,
+    _failure,
+    frozen_runs,
+    ingest,
+)
 from tests.judge_measurements._support_runner import data as data
 
 
@@ -522,9 +528,8 @@ def test_sdk_configuration_is_optional_and_uses_no_model_factory(data, monkeypat
         return SimpleNamespace(**kwargs)
 
     monkeypatch.setattr(importlib.metadata, "version", lambda _: "0.3.263")
-    monkeypatch.setattr(
-        "importlib.import_module",
-        lambda _: SimpleNamespace(GenerateConfig=generate_config),
+    monkeypatch.setitem(
+        sys.modules, "inspect_ai.model", SimpleNamespace(GenerateConfig=generate_config)
     )
     config = prepare_inspect_config(data[0], data[3])
     assert config.max_retries == 0
@@ -544,7 +549,9 @@ def test_sdk_missing_fails_without_importing_provider(data, monkeypatch):
         prepare_inspect_config(data[0], data[3])
 
 
-def test_live_collection_checkpoints_and_resumes(data, monkeypatch, tmp_path):
+@pytest.fixture
+def live_collection(data, monkeypatch, tmp_path):
+    """Bind a fresh plan, private checkpoint and fake Inspect model for each scenario."""
     plan = copy.deepcopy(data[0])
     plan["prompt"]["demonstrations"] = [
         {"input": "Two plus two?", "answer": "Four.", "rating": "correct"}
@@ -574,14 +581,6 @@ def test_live_collection_checkpoints_and_resumes(data, monkeypatch, tmp_path):
     class AssistantMessage(Message):
         role = "assistant"
 
-    class Config(SimpleNamespace):
-        def model_dump(self, *, exclude_none=False):
-            return {
-                key: value
-                for key, value in vars(self).items()
-                if not exclude_none or value is not None
-            }
-
     fake_module = SimpleNamespace(
         ChatMessageSystem=SystemMessage,
         ChatMessageUser=Message,
@@ -590,16 +589,8 @@ def test_live_collection_checkpoints_and_resumes(data, monkeypatch, tmp_path):
         use_model_event_sink=use_model_event_sink,
     )
     monkeypatch.setattr(importlib.metadata, "version", lambda _: "0.3.263")
-    original_import = importlib.import_module
-    monkeypatch.setattr(
-        importlib,
-        "import_module",
-        lambda name, *args, **kwargs: (
-            fake_module
-            if name in {"inspect_ai.model", "inspect_ai.model._model"}
-            else original_import(name, *args, **kwargs)
-        ),
-    )
+    monkeypatch.setitem(sys.modules, "inspect_ai.model", fake_module)
+    monkeypatch.setitem(sys.modules, "inspect_ai.model._model", fake_module)
 
     class Model:
         name = "example-judge"
@@ -616,6 +607,10 @@ def test_live_collection_checkpoints_and_resumes(data, monkeypatch, tmp_path):
 
         def __str__(self):
             return self.name
+
+        @property
+        def current_sink(self):
+            return current_sink
 
         def event(self, input, tools, tool_choice, config):
             output = SimpleNamespace(
@@ -670,21 +665,28 @@ def test_live_collection_checkpoints_and_resumes(data, monkeypatch, tmp_path):
             current_sink.on_complete(event)
             return output
 
-    model = Model()
     runner = RunnerOptions(
         checkpoint_directory=tmp_path / "checkpoint",
         scorer_id="correctness",
         invocation_timeout_seconds=30,
     )
-    result = asyncio.run(
-        collect(
-            plan=data[0],
-            options=data[3],
-            runner=runner,
-            model=model,
-            **frozen_runs(data),
-        )
+    return data, runner, Model
+
+
+def _collect_live(data, runner, model, *, options=None):
+    return collect(
+        plan=data[0],
+        options=data[3] if options is None else options,
+        runner=runner,
+        model=model,
+        **frozen_runs(data),
     )
+
+
+def test_live_collection_checkpoints_and_resumes(live_collection):
+    data, runner, Model = live_collection
+    model = Model()
+    result = asyncio.run(_collect_live(data, runner, model))
     assert result["completeness"]["status"] == "complete"
     assert result["source_profile"] == "retained-inspect-model-events-v1"
     assert model.calls == 2
@@ -694,78 +696,87 @@ def test_live_collection_checkpoints_and_resumes(data, monkeypatch, tmp_path):
     ] == ["system", "user", "assistant", "user"]
     assert len(list(runner.checkpoint_directory.glob("admission-*.json"))) == 2
     assert len(list(runner.checkpoint_directory.glob("result-*.json"))) == 2
-    resumed = asyncio.run(
-        collect(
-            plan=data[0],
-            options=data[3],
-            runner=runner,
-            model=model,
-            **frozen_runs(data),
-        )
-    )
+    resumed = asyncio.run(_collect_live(data, runner, model))
     assert resumed == result
     assert model.calls == 2
+
+
+def test_live_collection_resumes_ambiguous_timeout_without_retry(live_collection):
+    data, runner, Model = live_collection
 
     class SlowModel(Model):
         async def generate(self, *, input, tools, tool_choice, config, cache):
             self.calls += 1
             _, event = self.event(input, tools, tool_choice, config)
+            current_sink = self.current_sink
             assert current_sink is not None
             current_sink.on_pending(event)
             await asyncio.sleep(10)
 
     slow = SlowModel()
-    slow_runner = replace(
-        runner,
-        checkpoint_directory=tmp_path / "slow-checkpoint",
-        invocation_timeout_seconds=1,
-    )
+    slow_runner = replace(runner, invocation_timeout_seconds=1)
     limited = replace(data[3], concurrency=1, max_calls=1)
-    incomplete = asyncio.run(
-        collect(
-            plan=data[0],
-            options=limited,
-            runner=slow_runner,
-            model=slow,
-            **frozen_runs(data),
-        )
-    )
+    incomplete = asyncio.run(_collect_live(data, slow_runner, slow, options=limited))
     assert incomplete["trials"][0]["attempts"][0]["status"] == "timeout_ambiguous"
     assert slow.calls == 1
-    resumed = asyncio.run(
-        collect(
-            plan=data[0],
-            options=limited,
-            runner=slow_runner,
-            model=slow,
-            **frozen_runs(data),
-        )
-    )
+    resumed = asyncio.run(_collect_live(data, slow_runner, slow, options=limited))
     assert resumed == incomplete
     assert slow.calls == 1
+
+
+@pytest.mark.parametrize("late_error", [False, True])
+def test_live_collection_discards_completion_after_request_timeout(
+    live_collection, late_error
+):
+    data, runner, Model = live_collection
+
+    class LateModel(Model):
+        async def generate(self, **kwargs):
+            try:
+                await asyncio.sleep(2)
+            except asyncio.CancelledError:
+                result = await super().generate(**kwargs)
+                if late_error:
+                    raise RuntimeError("late wrapper error") from None
+                return result
+            pytest.fail("the provider was never cancelled")
+
+    model = LateModel()
+    options = replace(data[3], concurrency=1, max_calls=1, request_timeout_seconds=1)
+    result = asyncio.run(_collect_live(data, runner, model, options=options))
+    attempt = result["trials"][0]["attempts"][0]
+    assert attempt["status"] == "timeout_ambiguous"
+    assert attempt["response"] is None
+    assert result["completeness"]["completed_trials"] == 0
+    assert asyncio.run(_collect_live(data, runner, model, options=options)) == result
+    assert model.calls == 1
+
+
+def test_live_collection_keeps_completion_when_model_raises(live_collection):
+    data, runner, Model = live_collection
 
     class CompletedThenRaisedModel(Model):
         async def generate(self, *, input, tools, tool_choice, config, cache):
             self.calls += 1
             output, event = self.event(input, tools, tool_choice, config)
+            current_sink = self.current_sink
             assert current_sink is not None
             current_sink.on_pending(event)
             current_sink.on_complete(event)
             raise RuntimeError("wrapper failed after recording completion")
 
-    completed_then_raised = CompletedThenRaisedModel()
+    limited = replace(data[3], concurrency=1, max_calls=1)
     completed_result = asyncio.run(
-        collect(
-            plan=data[0],
-            options=replace(data[3], concurrency=1, max_calls=1),
-            runner=replace(
-                runner, checkpoint_directory=tmp_path / "complete-before-error"
-            ),
-            model=completed_then_raised,
-            **frozen_runs(data),
-        )
+        _collect_live(data, runner, CompletedThenRaisedModel(), options=limited)
     )
     assert completed_result["trials"][0]["attempts"][0]["status"] == "completed"
+
+
+def test_live_collection_locks_checkpoint_and_resumes_after_cancellation(
+    live_collection,
+):
+    data, runner, Model = live_collection
+    limited = replace(data[3], concurrency=1, max_calls=1)
 
     class BlockingModel(Model):
         def __init__(self, started):
@@ -776,6 +787,7 @@ def test_live_collection_checkpoints_and_resumes(data, monkeypatch, tmp_path):
         async def generate(self, *, input, tools, tool_choice, config, cache):
             self.calls += 1
             _, event = self.event(input, tools, tool_choice, config)
+            current_sink = self.current_sink
             assert current_sink is not None
             current_sink.on_pending(event)
             self.started.set()
@@ -788,45 +800,25 @@ def test_live_collection_checkpoints_and_resumes(data, monkeypatch, tmp_path):
     async def cancel_and_check_lock():
         started = asyncio.Event()
         blocking = BlockingModel(started)
-        blocking_runner = replace(
-            runner,
-            checkpoint_directory=tmp_path / "cancelled-checkpoint",
-            invocation_timeout_seconds=30,
-        )
-        limited_options = replace(data[3], concurrency=1, max_calls=1)
         task = asyncio.create_task(
-            collect(
-                plan=data[0],
-                options=limited_options,
-                runner=blocking_runner,
-                model=blocking,
-                **frozen_runs(data),
-            )
+            _collect_live(data, runner, blocking, options=limited)
         )
         await asyncio.wait_for(started.wait(), timeout=2)
         with pytest.raises(InspectJudgeError, match="another collector"):
-            await collect(
-                plan=data[0],
-                options=limited_options,
-                runner=blocking_runner,
-                model=Model(),
-                **frozen_runs(data),
-            )
+            await _collect_live(data, runner, Model(), options=limited)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
         assert blocking.cancelled
-        replayed = await collect(
-            plan=data[0],
-            options=limited_options,
-            runner=blocking_runner,
-            model=blocking,
-            **frozen_runs(data),
-        )
+        replayed = await _collect_live(data, runner, blocking, options=limited)
         assert replayed["trials"][0]["attempts"][0]["status"] == "timeout_ambiguous"
         assert blocking.calls == 1
 
     asyncio.run(cancel_and_check_lock())
+
+
+def test_live_collection_redacts_provider_failure_from_checkpoints(live_collection):
+    data, secret_runner, Model = live_collection
 
     class SecretFailureModel(Model):
         async def generate(self, *, input, tools, tool_choice, config, cache):
@@ -835,18 +827,12 @@ def test_live_collection_checkpoints_and_resumes(data, monkeypatch, tmp_path):
             event.call.response = {"error": "Bearer private-token-at-provider-url"}
             event.output.error = "Bearer private-token-at-provider-url"
             event.error = "Bearer private-token-at-provider-url"
-            current_sink.on_pending(event)
+            self.current_sink.on_pending(event)
             raise RuntimeError("Bearer private-token-at-provider-url")
 
-    secret_runner = replace(runner, checkpoint_directory=tmp_path / "secret-error")
+    limited = replace(data[3], concurrency=1, max_calls=1)
     secret_result = asyncio.run(
-        collect(
-            plan=data[0],
-            options=replace(data[3], concurrency=1, max_calls=1),
-            runner=secret_runner,
-            model=SecretFailureModel(),
-            **frozen_runs(data),
-        )
+        _collect_live(data, secret_runner, SecretFailureModel(), options=limited)
     )
     assert b"private-token" not in canonical_payload(secret_result)
     assert all(
@@ -857,84 +843,62 @@ def test_live_collection_checkpoints_and_resumes(data, monkeypatch, tmp_path):
     assert failed_attempt["status"] == "timeout_ambiguous"
     assert failed_attempt["error"]["code"] == "inspect-call-failed"
 
-    import invarlock.judge_measurements.runner as runner_module
+
+def test_live_collection_rejects_symlinked_checkpoint_parent(live_collection, tmp_path):
     from invarlock.filesystem.paths import UnsafePathError
 
+    data, runner, Model = live_collection
     actual_parent = tmp_path / "actual-parent"
     actual_parent.mkdir()
     alias_parent = tmp_path / "alias-parent"
     alias_parent.symlink_to(actual_parent, target_is_directory=True)
     alias_model = Model()
+    alias_runner = replace(runner, checkpoint_directory=alias_parent / "checkpoint")
     with pytest.raises(UnsafePathError):
-        asyncio.run(
-            collect(
-                plan=data[0],
-                options=data[3],
-                model=alias_model,
-                runner=replace(
-                    runner, checkpoint_directory=alias_parent / "checkpoint"
-                ),
-                **frozen_runs(data),
-            )
-        )
+        asyncio.run(_collect_live(data, alias_runner, alias_model))
     assert alias_model.calls == 0
     assert list(actual_parent.iterdir()) == []
 
-    shared_checkpoint = tmp_path / "shared-checkpoint"
-    shared_checkpoint.mkdir()
-    shared_checkpoint.chmod(0o755)
+
+def test_live_collection_rejects_nonprivate_checkpoint(live_collection):
+    data, runner, Model = live_collection
+    runner.checkpoint_directory.mkdir()
+    runner.checkpoint_directory.chmod(0o755)
     shared_model = Model()
     with pytest.raises(InspectJudgeError, match="caller-owned and private"):
-        asyncio.run(
-            collect(
-                plan=data[0],
-                options=data[3],
-                model=shared_model,
-                runner=replace(runner, checkpoint_directory=shared_checkpoint),
-                **frozen_runs(data),
-            )
-        )
+        asyncio.run(_collect_live(data, runner, shared_model))
     assert shared_model.calls == 0
 
-    # Replace a regular checkpoint directory while the pacer yields; dispatch
-    # must recheck the retained identity before allowing the provider call.
-    swapped_runner = replace(runner, checkpoint_directory=tmp_path / "swapped")
-    swapped_model = Model()
 
+def test_live_collection_rechecks_checkpoint_after_pacing(
+    live_collection, monkeypatch, tmp_path
+):
+    import invarlock.judge_measurements.runner as runner_module
+    from invarlock.filesystem.paths import UnsafePathError
+
+    data, swapped_runner, Model = live_collection
+    swapped_model = Model()
+    options = replace(data[3], concurrency=1)
+
+    # Replace the checkpoint while the pacer yields, after admission but before dispatch.
     async def swap_at_pacer(_self):
         swapped_runner.checkpoint_directory.rename(tmp_path / "original-checkpoint")
         swapped_runner.checkpoint_directory.mkdir()
 
-    with monkeypatch.context() as patch:
-        patch.setattr(runner_module._Pacer, "wait", swap_at_pacer)
-        with pytest.raises(UnsafePathError):
-            asyncio.run(
-                collect(
-                    plan=data[0],
-                    options=replace(data[3], concurrency=1),
-                    runner=swapped_runner,
-                    model=swapped_model,
-                    **frozen_runs(data),
-                )
-            )
+    monkeypatch.setattr(runner_module._Pacer, "wait", swap_at_pacer)
+    with pytest.raises(UnsafePathError):
+        asyncio.run(_collect_live(data, swapped_runner, swapped_model, options=options))
     assert swapped_model.calls == 0
     assert list(swapped_runner.checkpoint_directory.iterdir()) == []
     assert len(list((tmp_path / "original-checkpoint").glob("admission-*"))) == 1
 
+
+def test_live_collection_rejects_provider_retries(live_collection):
+    data, runner, Model = live_collection
     unbounded_provider = Model()
     unbounded_provider.api.client.max_retries = 2
     with pytest.raises(InspectJudgeError, match="provider client"):
-        asyncio.run(
-            collect(
-                plan=data[0],
-                options=data[3],
-                runner=replace(
-                    runner, checkpoint_directory=tmp_path / "unsafe-provider"
-                ),
-                model=unbounded_provider,
-                **frozen_runs(data),
-            )
-        )
+        asyncio.run(_collect_live(data, runner, unbounded_provider))
 
 
 def test_malformed_duplicate_json_rejected(data):

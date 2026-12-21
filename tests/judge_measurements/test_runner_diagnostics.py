@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -245,7 +246,7 @@ def test_call_one_preserves_safe_cause_even_when_inspect_completes_error_event(
     }
     exception = exceptions[kind]
     request = inputs["export"]["samples"][0]["events"][0]["call"]["request"]
-    state = {}
+    state = {"calls": 0}
 
     @contextmanager
     def sink(value):
@@ -254,6 +255,7 @@ def test_call_one_preserves_safe_cause_even_when_inspect_completes_error_event(
 
     class Model:
         async def generate(self, **kwargs):
+            state["calls"] += 1
             if phase == "absent":
                 raise exception
             sdk_event.error = SECRET
@@ -272,14 +274,11 @@ def test_call_one_preserves_safe_cause_even_when_inspect_completes_error_event(
             for name in ("ChatMessageSystem", "ChatMessageUser", "ChatMessageAssistant")
         }
     )
-    monkeypatch.setattr(
-        runner.importlib,
-        "import_module",
-        lambda name: (
-            SimpleNamespace(use_model_event_sink=sink)
-            if name.endswith("._model")
-            else model_module
-        ),
+    monkeypatch.setitem(sys.modules, "inspect_ai.model", model_module)
+    monkeypatch.setitem(
+        sys.modules,
+        "inspect_ai.model._model",
+        SimpleNamespace(use_model_event_sink=sink),
     )
 
     def call():
@@ -299,9 +298,11 @@ def test_call_one_preserves_safe_cause_even_when_inspect_completes_error_event(
             runner.InspectJudgeError, match="exception_chain"
         ) as observed:
             call()
+        assert state["calls"] == 1
         assert "secret-token" not in str(observed.value)
         return
     event = call()
+    assert state["calls"] == 1
     assert event["error"]["status"] == (
         "transport_error" if kind == "tls" else "timeout_ambiguous"
     )

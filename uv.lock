@@ -1535,6 +1535,7 @@ diagnostics = [
 ]
 judge = [
     { name = "anthropic" },
+    { name = "anyio" },
     { name = "google-genai" },
     { name = "httpx" },
     { name = "httpx2" },
@@ -1553,6 +1554,7 @@ build = [
     { name = "wheel" },
 ]
 ci = [
+    { name = "anyio" },
     { name = "build" },
     { name = "cyclonedx-bom" },
     { name = "dnspython" },
@@ -1576,6 +1578,7 @@ ci = [
     { name = "wheel" },
 ]
 dev = [
+    { name = "anyio" },
     { name = "build" },
     { name = "dnspython" },
     { name = "filelock" },
@@ -1677,6 +1680,7 @@ security = [
     { name = "pip-audit" },
 ]
 test = [
+    { name = "anyio" },
     { name = "hypothesis" },
     { name = "pytest" },
     { name = "pytest-cov" },
@@ -1687,6 +1691,7 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "anthropic", marker = "extra == 'judge'", specifier = "==1.6.0" },
+    { name = "anyio", marker = "extra == 'judge'", specifier = ">=4.14.0,<5" },
     { name = "click", specifier = ">=8.3.3" },
     { name = "cryptography", specifier = ">=50.0.0" },
     { name = "google-genai", marker = "extra == 'judge'", specifier = "==2.24.0" },
@@ -1711,6 +1716,7 @@ build = [
     { name = "wheel", specifier = ">=0.48.0" },
 ]
 ci = [
+    { name = "anyio", specifier = ">=4.14.0,<5" },
     { name = "build", specifier = ">=0.10.0" },
     { name = "cyclonedx-bom", specifier = ">=4.1" },
     { name = "dnspython", specifier = ">=2.9.2" },
@@ -1734,6 +1740,7 @@ ci = [
     { name = "wheel", specifier = ">=0.48.0" },
 ]
 dev = [
+    { name = "anyio", specifier = ">=4.14.0,<5" },
     { name = "build", specifier = ">=0.10.0" },
     { name = "dnspython", specifier = ">=2.9.2" },
     { name = "filelock", specifier = ">=4.5.1" },
@@ -1835,6 +1842,7 @@ security = [
     { name = "pip-audit", specifier = ">=2.8" },
 ]
 test = [
+    { name = "anyio", specifier = ">=4.14.0,<5" },
     { name = "hypothesis", specifier = ">=6.98" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "pytest-cov", specifier = ">=7.1.0" },
