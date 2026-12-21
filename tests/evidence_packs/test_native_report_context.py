@@ -1,7 +1,9 @@
 """Native report context stays within authenticated evidence and declared facts."""
 
 import json
+import shutil
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
@@ -20,6 +22,7 @@ from tests._support_native import (
     _text_scorer_registry_and_binding,
 )
 from tests.evidence_packs._support_publication import (
+    _publish,
     _rebind_and_resign_pack,
     _signing_key,
 )
@@ -208,6 +211,65 @@ def test_context_tampering_is_rejected_before_html_publication(tmp_path):
     with pytest.raises(EvidenceReportError):
         render_evidence(pack, html_path=output)
     assert not output.exists()
+
+
+@pytest.fixture(scope="module")
+def signed_case_pack(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
+    pack, _, _, _, key, _ = _publish(tmp_path_factory.mktemp("signed-cases"))
+    return pack, key
+
+
+@pytest.mark.parametrize(
+    "fault", ["none", "missing", "duplicate", "input", "output", "tally"]
+)
+def test_native_case_details_require_consistent_signed_records(
+    tmp_path: Path, signed_case_pack: tuple[Path, Path], fault: str
+) -> None:
+    source, key = signed_case_pack
+    pack = shutil.copytree(source, tmp_path / "evidence")
+    updates = {}
+
+    def edit_records(relative: str) -> list[dict[str, object]]:
+        path = pack / relative
+        updates[path] = json.loads(path.read_bytes())
+        return updates[path]["records"]
+
+    if fault in {"missing", "duplicate", "input"}:
+        rows = edit_records("schedule/runtime-behavioral-schedule.json")
+        if fault == "missing":
+            rows.pop()
+        elif fault == "duplicate":
+            rows[1]["record_id"] = rows[0]["record_id"]
+        else:
+            rows[1]["input_sha256"] = "0" * 64
+    elif fault in {"output", "tally"}:
+        results = edit_records("providers/subject/runtime-scoring.observation.json")
+        results[1]["output_text"] = "B"
+        if fault == "tally":
+            # Scores agree with both outputs but contradict the report's lost count.
+            subject = edit_records("records/paired-records.json")[1]["subject"]
+            assert isinstance(subject, dict)
+            subject["score"] = 1.0
+
+    if updates:
+        for path, payload in updates.items():
+            path.chmod(0o644)
+            path.write_bytes(canonical_json_bytes(payload))
+        _rebind_and_resign_pack(pack, key)
+
+    result = render_evidence(pack)
+    insights = result.insights
+    metric = insights["metrics"][0]
+    assert insights["decision"] == metric["decision"] == "pass"
+    assert metric["change"] == "-50 pp"
+    if fault == "none":
+        assert metric["counts"] == {"Lost": 1, "Both matched": 1}
+        assert {row["id"] for row in metric["cases"]} == {"example-001", "example-002"}
+    else:
+        assert "Case detail unavailable" in result.text
+        assert metric["counts"] == {}
+        assert metric["cases"] == []
+        assert insights["retest"] == []
 
 
 @pytest.mark.parametrize("variant", ["absent", "malformed", "long", "limited"])
