@@ -229,6 +229,34 @@ def print_summary(console: Console, view: ReportView) -> None:
     _assurance(view, console, line, comparison)
 
 
+def _metric_values_and_checks(
+    metric: MetricView,
+    line: Callable[..., None],
+    comparison: Callable[..., None],
+    *,
+    compact: bool,
+    kind: str | None,
+) -> list[str]:
+    """Print the comparison and return the checks still needed below it."""
+    comparison(
+        f"Baseline {metric.baseline}",
+        f"Candidate {metric.candidate}",
+        f"Change {metric.change}",
+    )
+    line(metric.count_summary or f"{metric.count_label}: {metric.count}")
+    pairs = metric.match_changes
+    if pairs and (pairs.lost or pairs.gained):
+        line(f"Matches lost {pairs.lost:,}   Gained {pairs.gained:,}")
+    if metric.interval:
+        line(_interval_summary(metric.interval, compact=True))
+    boundary = change_boundary(metric)
+    if boundary:
+        comparison(*(f"{label}: {value}" for label, value in boundary), bold=True)
+    if compact and kind == "accuracy":
+        line("No minimum accuracy required.")
+    return _check_rows(metric, boundary_shown=bool(boundary), rubric=kind == "rubric")
+
+
 def _results(
     view: ReportView,
     console: Console,
@@ -279,23 +307,9 @@ def _results(
                 comparison(label, decision_label(metric.decision), bold=True)
             else:
                 line(label, bold=True)
-        comparison(
-            f"Baseline {metric.baseline}",
-            f"Candidate {metric.candidate}",
-            f"Change {metric.change}",
+        checks = _metric_values_and_checks(
+            metric, line, comparison, compact=compact, kind=kind
         )
-        line(metric.count_summary or f"{metric.count_label}: {metric.count}")
-        pairs = metric.match_changes
-        if pairs and (pairs.lost or pairs.gained):
-            line(f"Matches lost {pairs.lost:,}   Gained {pairs.gained:,}")
-        if metric.interval:
-            line(_interval_summary(metric.interval, compact=True))
-        boundary = change_boundary(metric)
-        if boundary:
-            comparison(*(f"{label}: {value}" for label, value in boundary), bold=True)
-        if compact and kind == "accuracy":
-            line("No minimum accuracy required.")
-        checks = _check_rows(metric, boundary_shown=bool(boundary), rubric=rubric)
         for row in checks[:2]:
             line(row)
         if position == 0:
