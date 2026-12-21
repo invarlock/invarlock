@@ -36,6 +36,7 @@ def _repository(tmp_path: Path) -> tuple[Path, str]:
     repository.joinpath("runtime", "Dockerfile").write_text(
         "FROM scratch\nARG INVARLOCK_SOURCE_COMMIT\n"
         "ARG INVARLOCK_SOURCE_BUNDLE_SHA256\n"
+        "COPY source.txt /source.txt\n"
         'LABEL org.opencontainers.image.revision="${INVARLOCK_SOURCE_COMMIT}" \\\n'
         '  dev.invarlock.source-bundle-sha256="${INVARLOCK_SOURCE_BUNDLE_SHA256}"\n',
         encoding="utf-8",
