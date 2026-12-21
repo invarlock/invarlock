@@ -561,6 +561,23 @@ def _side_evidence(
     )
 
 
+def _runtime_sides(
+    request: EvaluationRequest,
+) -> tuple[tuple[RuntimeSideRole, ComparisonSideRequest], ...]:
+    return (
+        ("baseline", request.comparison.baseline),
+        ("subject", request.comparison.subject),
+    )
+
+
+def _runtime_spec(side: ComparisonSideRequest) -> ModelRuntimeSpec:
+    return ModelRuntimeSpec(
+        provider_name=side.runtime.provider,
+        model_id=side.artifact.model_id,
+        settings=side.runtime.settings,
+    )
+
+
 def _validate_side_evidence(
     comparison: ComparisonSideRequest,
     evidence: RuntimeSideEvidence,
@@ -605,13 +622,7 @@ def _validate_side_evidence(
             f"{side} provider evidence does not declare requested metric {metric!r}"
         )
     try:
-        expected_identity = provider.identify_artifact(
-            ModelRuntimeSpec(
-                provider_name=comparison.runtime.provider,
-                model_id=comparison.artifact.model_id,
-                settings=comparison.runtime.settings,
-            )
-        )
+        expected_identity = provider.identify_artifact(_runtime_spec(comparison))
     except (TypeError, ValueError) as exc:
         raise EvaluationTransactionError(
             f"{side} requested runtime cannot reproduce an artifact identity: {exc}"
@@ -1047,6 +1058,72 @@ def _validate_output_destination(request: EvaluationRequest) -> None:
         )
 
 
+def _prepare_schedule(
+    request: EvaluationRequest,
+) -> tuple[RuntimeBehavioralSchedule, bytes]:
+    """Bind the schedule to the provided dataset before checking policy."""
+
+    dataset = request.comparison.dataset
+    if request.execution.mode == "import":
+        schedule_path = request.execution.schedule
+        assert schedule_path is not None
+        raw = _read_request_file(
+            request.root, schedule_path, label="canonical schedule"
+        )
+        schedule = build_runtime_behavioral_schedule(
+            _parse_object(raw, label="canonical schedule")
+        )
+        if schedule.task != request.comparison.task:
+            raise EvaluationTransactionError(
+                "imported schedule task does not match comparison.task"
+            )
+        canonical = schedule_bytes(schedule)
+        if raw != canonical:
+            raise EvaluationTransactionError(
+                "canonical schedule bytes are not canonical"
+            )
+        assert isinstance(dataset, Path)
+        if (
+            _read_request_file(request.root, dataset, label="dataset input")
+            != canonical
+        ):
+            raise EvaluationTransactionError(
+                "dataset input must be the exact canonical imported schedule"
+            )
+        return schedule, canonical
+
+    assert isinstance(dataset, LocalDatasetRequest)
+    raw = _read_request_file(
+        request.root, dataset.path, label="local evaluation dataset"
+    )
+    schedule = prepare_local_evaluation_schedule_bytes(
+        dataset, raw, task=request.comparison.task
+    )
+    return schedule, schedule_bytes(schedule)
+
+
+def _authenticate_artifacts(
+    request: EvaluationRequest, registry: CoreRegistry
+) -> dict[str, str]:
+    """Authenticate both local artifacts during run preflight only."""
+
+    digests: dict[str, str] = {}
+    for role, side in _runtime_sides(request):
+        provider = registry.get_runtime_provider(side.runtime.provider)
+        artifact_path = side.artifact.path
+        assert artifact_path is not None
+        try:
+            identity = provider.authenticate_artifact(
+                _runtime_spec(side), artifact_path
+            )
+            digests[role] = sha256_digest(encode_artifact_identity(identity))
+        except (TypeError, ValueError) as exc:
+            raise EvaluationTransactionError(
+                f"{role} artifact could not be authenticated: {exc}"
+            ) from exc
+    return digests
+
+
 def _prepare_evaluation_inputs(
     request_path: Path | EvaluationRequest,
     *,
@@ -1073,83 +1150,19 @@ def _prepare_evaluation_inputs(
             "captured evaluation requests must use the captured evaluation path"
         )
     if request.execution.mode == "run":
-        for role in ("baseline", "subject"):
-            side = getattr(request.comparison, role)
+        for role, side in _runtime_sides(request):
             if side.runtime.settings.get("batch_size") != 1:
                 raise EvaluationTransactionError(
                     f"{role} strict paired execution requires batch_size=1"
                 )
     _validate_judge_workspace_inputs(request)
-    artifact_digests: dict[str, str] | None = None
-
-    if request.execution.mode == "import":
-        schedule_path = request.execution.schedule
-        assert schedule_path is not None
-        schedule_raw = _read_request_file(
-            request.root, schedule_path, label="canonical schedule"
-        )
-        schedule_payload = _parse_object(schedule_raw, label="canonical schedule")
-        schedule = build_runtime_behavioral_schedule(schedule_payload)
-        if schedule.task != request.comparison.task:
-            raise EvaluationTransactionError(
-                "imported schedule task does not match comparison.task"
-            )
-        canonical_schedule = schedule_bytes(schedule)
-        if schedule_raw != canonical_schedule:
-            raise EvaluationTransactionError(
-                "canonical schedule bytes are not canonical"
-            )
-        dataset_path = request.comparison.dataset
-        assert isinstance(dataset_path, Path)
-        dataset_raw = _read_request_file(
-            request.root, dataset_path, label="dataset input"
-        )
-        if dataset_raw != canonical_schedule:
-            raise EvaluationTransactionError(
-                "dataset input must be the exact canonical imported schedule"
-            )
-    else:
-        dataset_source = request.comparison.dataset
-        assert isinstance(dataset_source, LocalDatasetRequest)
-        dataset_raw = _read_request_file(
-            request.root,
-            dataset_source.path,
-            label="local evaluation dataset",
-        )
-        schedule = prepare_local_evaluation_schedule_bytes(
-            dataset_source,
-            dataset_raw,
-            task=request.comparison.task,
-        )
-        canonical_schedule = schedule_bytes(schedule)
-
+    schedule, canonical_schedule = _prepare_schedule(request)
     policy = _prepare_policy(request, schedule, scorer_registry)
-    if authenticate_artifacts and request.execution.mode == "run":
-        artifact_digests = {}
-        for side_name, side in (
-            ("baseline", request.comparison.baseline),
-            ("subject", request.comparison.subject),
-        ):
-            provider = selected_registry.get_runtime_provider(side.runtime.provider)
-            artifact_path = side.artifact.path
-            assert artifact_path is not None
-            try:
-                identity = provider.authenticate_artifact(
-                    ModelRuntimeSpec(
-                        provider_name=side.runtime.provider,
-                        model_id=side.artifact.model_id,
-                        settings=side.runtime.settings,
-                    ),
-                    artifact_path,
-                )
-                artifact_digests[side_name] = sha256_digest(
-                    encode_artifact_identity(identity)
-                )
-            except (TypeError, ValueError) as exc:
-                raise EvaluationTransactionError(
-                    f"{side_name} artifact could not be authenticated: {exc}"
-                ) from exc
-
+    artifact_digests = (
+        _authenticate_artifacts(request, selected_registry)
+        if authenticate_artifacts and request.execution.mode == "run"
+        else None
+    )
     observations = _load_request_observations(request)
     _validate_output_destination(request)
     return _PreparedEvaluation(
@@ -1257,17 +1270,13 @@ def _preflight_runtime(
         )
         for side in ("baseline", "subject")
     }
-    sides: tuple[tuple[RuntimeSideRole, ComparisonSideRequest], ...] = (
-        ("baseline", request.comparison.baseline),
-        ("subject", request.comparison.subject),
-    )
     providers = tuple(
         (
             side_name,
             side,
             prepared.registry.get_runtime_provider(side.runtime.provider),
         )
-        for side_name, side in sides
+        for side_name, side in _runtime_sides(request)
     )
     if resource_resolver is None:
         if any(
@@ -1281,11 +1290,7 @@ def _preflight_runtime(
         return normalized_runtime_digests
 
     for side_name, side, provider in providers:
-        spec = ModelRuntimeSpec(
-            provider_name=side.runtime.provider,
-            model_id=side.artifact.model_id,
-            settings=side.runtime.settings,
-        )
+        spec = _runtime_spec(side)
         try:
             resources = resource_resolver.resolve(
                 request_root=request.root,
