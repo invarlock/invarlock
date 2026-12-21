@@ -571,6 +571,8 @@ override qualification_runtime = --source-commit "$(SOURCE_COMMIT)" \
 	$(if $(strip $(QUALIFICATION_MEMORY_MIB)),--runtime-memory-mib "$(QUALIFICATION_MEMORY_MIB)") \
 	$(if $(strip $(QUALIFICATION_USER)),--runtime-user "$(QUALIFICATION_USER)")
 override qualification_report = $(if $(strip $(REPORT)),--report "$(REPORT)")
+unexport require_qualification_inputs qualification_driver qualification_inputs
+unexport qualification_canary qualification_runtime qualification_report
 
 runtime-qualification-canary:  ## Bootstrap one signed exact-image canary qualification
 	$(call require_qualification_inputs,SUMMARY)

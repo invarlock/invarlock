@@ -155,8 +155,17 @@ def test_core_operator_journey_preserves_one_explicit_runtime_contract(
 
 def test_core_operator_journey_requires_an_explicit_device(tmp_path: Path) -> None:
     values = _qualification_values(tmp_path)
-    values.pop("QUALIFICATION_DEVICE")
+    values["QUALIFICATION_DEVICE"] = ""
     completed = _make_preview("runtime-qualification-canary", values)
 
     assert completed.returncode != 0
     assert "QUALIFICATION_DEVICE is required" in completed.stderr
+
+
+def test_unrelated_targets_ignore_inherited_qualification_helpers(monkeypatch) -> None:
+    monkeypatch.setenv("require_qualification_inputs", "inherited")
+    subprocess.run(
+        ["make", "ensure-python", "REQUEST=", f"PYTHON={sys.executable}"],
+        cwd=ROOT,
+        check=True,
+    )
