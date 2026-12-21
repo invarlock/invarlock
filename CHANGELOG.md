@@ -168,6 +168,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The evaluator qualification example requires positive integer record
   counts. The ModelKit example rejects a recipient result when its JSON
   status or acceptance flag disagrees with the process exit status.
+- The vision-text example now finds its trust helpers when launched with
+  `PYTHONPATH=src`, including preparation with caller-owned signing keys.
 - The prepared TensorRT-LLM example finds its shared helpers through
   `make example-tensorrt-llm-prepared` and when launched directly from
   another working directory.

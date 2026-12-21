@@ -22,19 +22,29 @@ from huggingface_hub import snapshot_download
 
 try:
     from examples.integrations.bounded_command import run_bounded_command
-except ModuleNotFoundError as exc:  # pragma: no cover - flat-script compatibility
+    from examples.integrations.trust_material import (
+        add_ephemeral_trust_option,
+        add_external_trust_options,
+        create_trust_material,
+        load_external_key,
+        uses_external_trust,
+        validate_new_trust_root,
+        validate_trust_options,
+    )
+except ModuleNotFoundError as exc:
     if exc.name != "examples":
         raise
+    # The launcher runs this file with the integration helpers beside it.
     from bounded_command import run_bounded_command  # type: ignore[no-redef]
-from examples.integrations.trust_material import (
-    add_ephemeral_trust_option,
-    add_external_trust_options,
-    create_trust_material,
-    load_external_key,
-    uses_external_trust,
-    validate_new_trust_root,
-    validate_trust_options,
-)
+    from trust_material import (  # type: ignore[no-redef]
+        add_ephemeral_trust_option,
+        add_external_trust_options,
+        create_trust_material,
+        load_external_key,
+        uses_external_trust,
+        validate_new_trust_root,
+        validate_trust_options,
+    )
 from invarlock.core.checkpoint_identity import checkpoint_tree_sha256
 from invarlock.core.runtime_provider import (
     HFSnapshotArtifactIdentity,
