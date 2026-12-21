@@ -37,6 +37,7 @@ from invarlock.judge_measurements.contracts import (
     measurement_plan_digest,
 )
 
+from ._deadline import request_deadline
 from .collector import (
     EXPORT_FORMAT,
     EXPORT_PROFILE,
@@ -1268,15 +1269,17 @@ async def _call_one(
     failure_status = None
     failure_error = None
     try:
-        with sink_module.use_model_event_sink(sink):
-            async with asyncio.timeout(options.request_timeout_seconds):
-                await model.generate(
-                    input=messages,
-                    tools=[],
-                    tool_choice="none",
-                    config=config,
-                    cache=False,
-                )
+        with (
+            sink_module.use_model_event_sink(sink),
+            request_deadline(options.request_timeout_seconds),
+        ):
+            await model.generate(
+                input=messages,
+                tools=[],
+                tool_choice="none",
+                config=config,
+                cache=False,
+            )
     except TimeoutError as exc:
         failure_status, failure_error = _safe_failure(exc)
     except Exception as exc:

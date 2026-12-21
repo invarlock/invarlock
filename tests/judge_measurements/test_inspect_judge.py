@@ -732,6 +732,34 @@ def test_live_collection_resumes_ambiguous_timeout_without_retry(live_collection
     assert slow.calls == 1
 
 
+@pytest.mark.parametrize("late_error", [False, True])
+def test_live_collection_discards_completion_after_request_timeout(
+    live_collection, late_error
+):
+    data, runner, Model = live_collection
+
+    class LateModel(Model):
+        async def generate(self, **kwargs):
+            try:
+                await asyncio.sleep(2)
+            except asyncio.CancelledError:
+                result = await super().generate(**kwargs)
+                if late_error:
+                    raise RuntimeError("late wrapper error") from None
+                return result
+            pytest.fail("the provider was never cancelled")
+
+    model = LateModel()
+    options = replace(data[3], concurrency=1, max_calls=1, request_timeout_seconds=1)
+    result = asyncio.run(_collect_live(data, runner, model, options=options))
+    attempt = result["trials"][0]["attempts"][0]
+    assert attempt["status"] == "timeout_ambiguous"
+    assert attempt["response"] is None
+    assert result["completeness"]["completed_trials"] == 0
+    assert asyncio.run(_collect_live(data, runner, model, options=options)) == result
+    assert model.calls == 1
+
+
 def test_live_collection_keeps_completion_when_model_raises(live_collection):
     data, runner, Model = live_collection
 
