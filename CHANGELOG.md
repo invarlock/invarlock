@@ -141,6 +141,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Live judge collection discards responses that arrive after the request
+  deadline, including when the provider suppresses cancellation.
+- The answer capture example stops scheduling work after a failed call,
+  rejects late answers and requires a complete pair before publishing runs.
 - The TensorRT-LLM runner rejects boolean rank counts in engine mappings,
   matching the checks performed during inspection.
 - Maintained Inspect and Evidently qualification uses the same compatible
