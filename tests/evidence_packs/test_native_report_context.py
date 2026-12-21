@@ -5,13 +5,13 @@ from copy import deepcopy
 
 import pytest
 
+from invarlock._native_report.context import read_context
 from invarlock.evidence_pack_contract import (
     build_comparison_report,
     canonical_json_bytes,
 )
 from invarlock.evidence_reporting import (
     EvidenceReportError,
-    _native_report_context,
     _report_view,
     render_evidence,
 )
@@ -228,7 +228,7 @@ def test_context_projection_handles_missing_and_bounded_descriptions(tmp_path, v
     identities = {
         side: {"digest": "sha256:" + "a" * 64} for side in ("baseline", "subject")
     }
-    context, changes = _native_report_context(pack, report, identities)
+    context, changes = read_context(pack, report, identities)
     facts = dict(context)
     assert "same authenticated artifact digest" in changes[0]
     if variant == "long":

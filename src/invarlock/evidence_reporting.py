@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from xml.etree.ElementTree import Element, SubElement, tostring
 
-from invarlock._native_report.bindings import load_object_with_bytes, read_signed_report
-from invarlock._numeric import finite_float
+from invarlock._native_report.bindings import read_signed_report
+from invarlock._native_report.cases import attach_insights
+from invarlock._native_report.context import read_context, read_subjects
 from invarlock.evidence_explanation import core_policy_checks
 from invarlock.evidence_pack_contract import (
     canonical_json_bytes,
@@ -43,97 +43,6 @@ from invarlock.report_result import (
 
 if TYPE_CHECKING:
     from invarlock.report_trajectory import Trace
-
-
-def _native_report_context(
-    evidence: Path,
-    report: dict[str, Any],
-    identities: dict[str, dict[str, Any]],
-) -> tuple[tuple[tuple[str, str], ...], tuple[str, ...]]:
-    """Project descriptive facts only after the materialized pack is authenticated."""
-
-    def mapping(value: Any) -> dict[str, Any]:
-        return value if isinstance(value, dict) else {}
-
-    def text(value: Any) -> str:
-        if not isinstance(value, str) or not value.strip():
-            return "Unavailable in evidence"
-        return value[:256] + ("… (preview)" if len(value) > 256 else "")
-
-    request_path = evidence / "request.json"
-    request = (
-        load_object_with_bytes(request_path, label="normalized request")[0]
-        if request_path.exists()
-        else {}
-    )
-    comparison = mapping(request.get("comparison"))
-    mode = mapping(request.get("execution")).get("mode")
-    context = [
-        (
-            "Workflow",
-            {"run": "Runtime execution", "import": "Imported runtime evidence"}.get(
-                mode, "Unavailable in evidence"
-            )
-            if isinstance(mode, str)
-            else "Unavailable in evidence",
-        ),
-        ("Task", text(comparison.get("task"))),
-        ("Paired records", f"{report['record_count']:,}"),
-    ]
-    for side, label in (("baseline", "Baseline"), ("subject", "Candidate")):
-        selected = mapping(comparison.get(side))
-        context.extend(
-            (
-                (
-                    label + " model ID",
-                    text(mapping(selected.get("artifact")).get("model_id")),
-                ),
-                (
-                    label + " provider",
-                    text(mapping(selected.get("runtime")).get("provider")),
-                ),
-            )
-        )
-    dataset, _ = load_object_with_bytes(
-        evidence / "inputs" / "dataset.json",
-        label="dataset identity",
-    )
-    context.append(("Schedule digest", text(dataset.get("digest"))))
-    preparation = mapping(comparison.get("dataset"))
-    context.extend(
-        (
-            ("Dataset", text(preparation.get("name") or dataset.get("locator"))),
-            ("Dataset split", text(preparation.get("split"))),
-        )
-    )
-    if mode == "run" and preparation:
-        context.extend(
-            (
-                ("Dataset source SHA-256", text(preparation.get("source_sha256"))),
-                ("Dataset source format", text(preparation.get("source_format"))),
-            )
-        )
-        for key, label in (
-            ("selected_record_count", "Selected records"),
-            ("limit", "Selection limit"),
-        ):
-            value = preparation.get(key)
-            context.append(
-                (
-                    label,
-                    f"{value:,}"
-                    if type(value) is int and value >= 0
-                    else "Not specified",
-                )
-            )
-    baseline = identities["baseline"].get("digest")
-    subject = identities["subject"].get("digest")
-    changes = (
-        "Baseline and candidate have the same authenticated artifact digest."
-        if baseline == subject
-        else "Baseline and candidate have different authenticated artifact digests. These digests alone do not establish how the candidate was produced.",
-    )
-    return tuple(context), changes
 
 
 def _native_policy_summary(
@@ -456,127 +365,6 @@ def _render_html(
     )
 
 
-def _native_insights(
-    root: Path,
-    view: ReportView,
-    report: dict[str, Any],
-    observations: list[dict[str, Any]],
-) -> ReportView:
-    """Use only fixed members of the authenticated, materialized snapshot."""
-    from invarlock.report_analysis import precision_hint
-    from invarlock.report_cases import _literal_cases
-    from invarlock.report_insights import evidence_gaps, review_cases, scored_case
-    from invarlock.report_outputs import compare_outputs
-    from invarlock.report_resources import observed_resources
-
-    def records(path: str) -> dict[str, dict[str, Any]]:
-        data, _ = load_object_with_bytes(root / path, label="case records")
-        items = data["records"]
-        if not isinstance(items, list) or len(items) != report["record_count"]:
-            raise ValueError("inconsistent record count")
-        by_id = {
-            r["record_id"]: r
-            for r in items
-            if isinstance(r, dict) and isinstance(r.get("record_id"), str)
-        }
-        if len(by_id) != len(items):
-            raise ValueError("case identity unavailable")
-        return by_id
-
-    metric = view.metrics[0]
-    sample = report.get("sample_qualification")
-    guidance: tuple[str, ...] = ()
-    if sample:
-        width = sample["interval_width"]
-        guidance = evidence_gaps(
-            report["record_count"],
-            sample["record_count"]["minimum"],
-            0,
-            width=width["observed"],
-            maximum=width["maximum"],
-            unit=width["unit"].replace("_", " "),
-        )
-    try:
-        pairs = records("records/paired-records.json")
-        rows = [
-            scored_case(
-                k,
-                finite_float(r["baseline"]["score"]),
-                finite_float(r["subject"]["score"]),
-                report["metric"] != "normalized_nll_per_utf8_byte",
-            )
-            for k, r in pairs.items()
-        ]
-        notes: tuple[str, ...] = ("Recorded scores from records/paired-records.json.",)
-        outputs = {}
-        highlight = ""
-        if metric.match_changes:
-            schedule = records("schedule/runtime-behavioral-schedule.json")
-            before, after = (
-                records(f"providers/{side}/runtime-scoring.observation.json")
-                for side in ("baseline", "subject")
-            )
-            text = {}
-            for k, pair in pairs.items():
-                target = schedule[k]["expected_output"]
-                a, b = before[k]["output_text"], after[k]["output_text"]
-                if (
-                    not all(isinstance(v, str) for v in (a, b, target))
-                    or not pair["input_sha256"]
-                    == schedule[k]["input_sha256"]
-                    == before[k]["input_sha256"]
-                    == after[k]["input_sha256"]
-                    or (pair["baseline"]["score"], pair["subject"]["score"])
-                    != (int(a == target), int(b == target))
-                ):
-                    raise ValueError("unreconciled case")
-                text[k] = (target, a, b)
-            rows, notes, highlight = _literal_cases(text, metric.match_changes)
-            outputs = compare_outputs({k: (a, b) for k, (_, a, b) in text.items()})
-            if (
-                sum(r.outcome == "Lost" for r in rows) != metric.match_changes.lost
-                or sum(r.outcome == "Gained" for r in rows)
-                != metric.match_changes.gained
-                or sum(r.outcome == "Both matched" for r in rows)
-                != metric.match_changes.both_matched
-            ):
-                raise ValueError("unreconciled tally")
-        if (
-            sample
-            and report["metric"] == "exact_match"
-            and all(row.delta is not None for row in rows)
-        ):
-            hint = precision_hint(
-                len(rows),
-                width["observed"],
-                width["maximum"],
-                minimum=sample["record_count"]["minimum"],
-            )
-            if hint:
-                guidance += (hint,)
-        cases = review_cases(
-            rows,
-            notes=notes,
-            highlight=highlight,
-            outputs=outputs,
-            unit="match"
-            if metric.match_changes
-            else "nats/byte"
-            if report["metric"] == "normalized_nll_per_utf8_byte"
-            else "score",
-        )
-    except (ValueError, KeyError, TypeError, EvidenceReportError):
-        cases = None
-        guidance += (
-            "Case detail unavailable. Check the original paired records with the independent verifier.",
-        )
-    return replace(
-        view,
-        metrics=(replace(metric, cases=cases, guidance=guidance),),
-        resources=observed_resources(observations),
-    )
-
-
 def _render_native_evidence(evidence_path: Path) -> tuple[ReportView, str]:
     view, digest, _ = _native_snapshot(evidence_path, compare=False)
     return view, digest
@@ -596,34 +384,17 @@ def _native_snapshot(
     try:
         with snapshot.files.materialized() as snapshot_root:
             report, evidence_signer, observations = read_signed_report(snapshot_root)
-            subjects = []
-            identities = {}
-            for role, label in (
-                ("baseline", "Baseline artifact"),
-                ("subject", "Candidate artifact"),
-            ):
-                identity, _ = load_object_with_bytes(
-                    snapshot_root / "inputs" / f"{role}.json",
-                    label=f"{role} identity",
-                )
-                identities[role] = identity
-                locator = identity.get("locator")
-                display = (
-                    locator
-                    if isinstance(locator, str) and locator
-                    else str(identity["digest"])
-                )
-                subjects.append((label, display))
-            context, changes = _native_report_context(snapshot_root, report, identities)
+            subjects, identities = read_subjects(snapshot_root)
+            context, changes = read_context(snapshot_root, report, identities)
             view = _report_view(
                 report,
                 evidence_signer=evidence_signer,
                 observations=observations,
-                subjects=tuple(subjects),
+                subjects=subjects,
                 context=context,
                 changes=changes,
             )
-            view = _native_insights(snapshot_root, view, report, observations)
+            view = attach_insights(snapshot_root, view, report, observations)
             if compare:
                 from invarlock.report_trajectory import native_trace
 
