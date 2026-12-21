@@ -273,6 +273,8 @@ elif arguments[:3] == ["-m", "invarlock", "report"]:
     report = Path(arguments[arguments.index("--html") + 1])
     if control.get("binding_mutation") == "receipt_changed":
         Path(control["receipt"]).write_text("changed receipt\\n", encoding="utf-8")
+    if control.get("binding_mutation") == "summary_occupied":
+        Path(control["summary"]).write_bytes(b"concurrent writer\\n")
     report.write_text("<html>qualified</html>\\n", encoding="utf-8")
     report_pack = (
         "sha256:" + "9" * 64
@@ -409,6 +411,7 @@ def _write_control(
                 "failure_stage": failure_stage,
                 "preflight_output": preflight_output,
                 "receipt": str(paths["receipt"]),
+                "summary": str(paths["summary"]),
                 "runtime_source_commit": runtime_source_commit,
                 "source_bundle_digest": "sha256:"
                 + hashlib.sha256(paths["source_bundle"].read_bytes()).hexdigest(),
@@ -1097,6 +1100,7 @@ def test_successful_run_writes_a_private_complete_no_clobber_summary(
     result = json.loads(completed.stdout)
     summary = json.loads(paths["summary"].read_text(encoding="utf-8"))
     assert summary == result
+    assert paths["summary"].read_bytes() == completed.stdout.encode("utf-8")
     assert summary["stage"] == "complete"
     source_bundle_digest = (
         "sha256:" + hashlib.sha256(paths["source_bundle"].read_bytes()).hexdigest()
@@ -1197,6 +1201,25 @@ def test_successful_run_writes_a_private_complete_no_clobber_summary(
         )
         == 3
     )
+    assert invocations[-2]["arguments"][:3] == ["-m", "invarlock", "report"]
+    assert invocations[-1]["arguments"] == invocations[-3]["arguments"]
+    assert invocations[-1]["arguments"][0].endswith("qualification_receipt_check.py")
+
+
+def test_report_cannot_replace_a_summary_created_during_qualification(
+    tmp_path: Path, candidate: _Candidate
+) -> None:
+    completed, paths, _log = _execute(
+        tmp_path, candidate, report=True, binding_mutation="summary_occupied"
+    )
+
+    assert completed.returncode == 2
+    assert completed.stdout == ""
+    failure = json.loads(completed.stderr)
+    assert failure["stage"] == "configuration"
+    assert failure["errors"] == ["qualification summary already exists"]
+    assert paths["report"].is_file()
+    assert paths["summary"].read_bytes() == b"concurrent writer\n"
 
 
 def test_preflight_rejects_container_engine_mutation(

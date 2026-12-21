@@ -1935,8 +1935,14 @@ def _verify_pack(
 
 
 def _render_report(
-    inputs: QualificationInputs, *, context: ExecutionContext, pack_digest: str
+    inputs: QualificationInputs,
+    *,
+    context: ExecutionContext,
+    pack_digest: str,
+    receipt_digest: str,
+    verifier_fingerprint: object,
 ) -> dict[str, object]:
+    """Return the report identity only after rechecking the verified receipt."""
     assert inputs.report is not None
     rendered = _run_json(
         [
@@ -1955,14 +1961,20 @@ def _render_report(
         expected_format="invarlock/evidence-report-v2",
     )
     _verify_report_binding(rendered, pack_digest=pack_digest, report=inputs.report)
-    return {
-        "pack_manifest_digest": pack_digest,
-        "sha256": _sha256_bytes(
-            _read_regular_bytes(
-                inputs.report, label="qualification report", stage="report"
-            )
-        ),
-    }
+    report_digest = _sha256_bytes(
+        _read_regular_bytes(inputs.report, label="qualification report", stage="report")
+    )
+    repeated_receipt_digest = _receipt_check(
+        inputs,
+        context=context,
+        expected_pack_digest=pack_digest,
+        expected_verifier_fingerprint=verifier_fingerprint,
+    )
+    if repeated_receipt_digest != receipt_digest:
+        raise QualificationError(
+            "report_binding", "receipt changed while the report was rendered"
+        )
+    return {"pack_manifest_digest": pack_digest, "sha256": report_digest}
 
 
 def _run_captured(
@@ -1971,8 +1983,6 @@ def _run_captured(
     request_sha256: str,
     context: ExecutionContext,
 ) -> dict[str, object]:
-    assert inputs.summary is not None
-    _fresh_destination(inputs.summary, label="qualification summary")
     if inputs.report is not None:
         _fresh_destination(inputs.report, label="qualification report")
     canary = (
@@ -1989,21 +1999,15 @@ def _run_captured(
         verification_inputs=verification_inputs,
     )
 
-    report_identity: dict[str, object] | None = None
+    report_identity = None
     if inputs.report is not None:
         report_identity = _render_report(
-            inputs, context=context, pack_digest=pack_digest
-        )
-        repeated_receipt_digest = _receipt_check(
             inputs,
             context=context,
-            expected_pack_digest=pack_digest,
-            expected_verifier_fingerprint=verification_inputs["verifier_fingerprint"],
+            pack_digest=pack_digest,
+            receipt_digest=receipt_digest,
+            verifier_fingerprint=verification_inputs["verifier_fingerprint"],
         )
-        if repeated_receipt_digest != receipt_digest:
-            raise QualificationError(
-                "report_binding", "receipt changed while the report was rendered"
-            )
 
     result = _base_result(
         inputs,
@@ -2016,13 +2020,14 @@ def _run_captured(
             "stage": "complete",
             "evidence": {"pack_manifest_digest": pack_digest},
             "preflight": {
-                "artifact_digests": preflight_result.get("artifact_digests"),
-                "evidence_signer_fingerprint": preflight_result.get(
-                    "evidence_signer_fingerprint"
-                ),
-                "policy_digest": preflight_result.get("policy_digest"),
-                "runtime_image_digests": preflight_result.get("runtime_image_digests"),
-                "schedule_digest": preflight_result.get("schedule_digest"),
+                field: preflight_result.get(field)
+                for field in (
+                    "artifact_digests",
+                    "evidence_signer_fingerprint",
+                    "policy_digest",
+                    "runtime_image_digests",
+                    "schedule_digest",
+                )
             },
             "receipt": {"sha256": receipt_digest},
         }
@@ -2031,7 +2036,6 @@ def _run_captured(
         result["report"] = report_identity
     if canary is not None:
         result["canary"] = canary
-    _atomic_no_clobber(inputs.summary, _json_bytes(result))
     return result
 
 
@@ -2039,7 +2043,11 @@ def run(inputs: QualificationInputs) -> dict[str, object]:
     """Run evaluate, independently verify, optionally report, and summarize."""
 
     with _captured_execution(inputs) as (captured, context, request_sha256):
-        return _run_captured(captured, context=context, request_sha256=request_sha256)
+        assert captured.summary is not None
+        _fresh_destination(captured.summary, label="qualification summary")
+        result = _run_captured(captured, context=context, request_sha256=request_sha256)
+        _atomic_no_clobber(captured.summary, _json_bytes(result))
+        return result
 
 
 def _parser() -> argparse.ArgumentParser:
