@@ -166,6 +166,20 @@ def _write_new_file_at(
         os.close(descriptor)
 
 
+def write_ephemeral_key(path: Path) -> str:
+    """Write an example signing key and return its public fingerprint."""
+    key = ed25519.Ed25519PrivateKey.generate()
+    path.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    path.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    return public_key_fingerprint(key.public_key())
+
+
 def load_external_key(
     path: Path,
     *,
@@ -315,4 +329,5 @@ __all__ = [
     "load_external_key",
     "read_external_file",
     "validate_new_trust_root",
+    "write_ephemeral_key",
 ]
