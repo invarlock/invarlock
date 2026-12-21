@@ -53,7 +53,7 @@ from invarlock.filesystem import (
     AtomicDirectoryPublicationError,
     publish_directory_no_replace,
 )
-from invarlock.filesystem.staged_directory import staged_directory
+from invarlock.filesystem.staged_directory import StagedDirectory, staged_directory
 from invarlock.runtime_provider_evidence import (
     RuntimeProviderEvidenceError,
     decode_artifact_identity,
@@ -297,6 +297,38 @@ def _validate_input_bindings(
             )
 
 
+def _publish_staged_evidence(
+    stage: StagedDirectory,
+    payload_files: dict[str, bytes],
+    *,
+    checksums: bytes,
+    manifest_bytes: bytes,
+    signature_bytes: bytes,
+) -> None:
+    """Write signed controls after preflight and check the retained tree across rename."""
+    control_files = {
+        "checksums.sha256": checksums,
+        "manifest.json": manifest_bytes,
+        integrity.MANIFEST_SIGNATURE_FILENAME: signature_bytes,
+    }
+    for relative, payload in control_files.items():
+        _write_new(stage.path / relative, payload)
+    expected_files = payload_files | control_files
+    try:
+        stage.require_exact_files(expected_files)
+    except OSError as exc:
+        raise EvidencePackError(
+            f"could not validate staged evidence pack: {exc}"
+        ) from exc
+    stage.publish(_publish_directory_no_clobber)
+    try:
+        stage.make_read_only()
+        stage.require_exact_files(expected_files)
+        stage.require_published_binding()
+    except OSError as exc:
+        raise EvidencePackError(f"could not finalize evidence pack: {exc}") from exc
+
+
 def publish_comparison_evidence(
     destination: Path,
     *,
@@ -521,27 +553,13 @@ def publish_comparison_evidence(
                 policy_digest=policy.digest,
                 payload_files=payload_files,
             )
-        control_files = {
-            "checksums.sha256": checksums,
-            "manifest.json": manifest_bytes,
-            integrity.MANIFEST_SIGNATURE_FILENAME: signature_bytes,
-        }
-        for relative, payload in control_files.items():
-            _write_new(staging / relative, payload)
-        expected_files = payload_files | control_files
-        try:
-            stage.require_exact_files(expected_files)
-        except OSError as exc:
-            raise EvidencePackError(
-                f"could not validate staged evidence pack: {exc}"
-            ) from exc
-        stage.publish(_publish_directory_no_clobber)
-        try:
-            stage.make_read_only()
-            stage.require_exact_files(expected_files)
-            stage.require_published_binding()
-        except OSError as exc:
-            raise EvidencePackError(f"could not finalize evidence pack: {exc}") from exc
+        _publish_staged_evidence(
+            stage,
+            payload_files,
+            checksums=checksums,
+            manifest_bytes=manifest_bytes,
+            signature_bytes=signature_bytes,
+        )
     return EvidencePublication(
         evidence_path=destination,
         pack_manifest_digest=sha256_digest(manifest_bytes),
