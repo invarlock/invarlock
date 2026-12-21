@@ -54,7 +54,8 @@ def validate_completion_paths(
 
 
 class _KeyReader[T](Protocol):
-    def __call__(self, path: Path, *, label: str) -> T: ...
+    def __call__(self, path: Path, *, label: str) -> T:
+        """Load a key from a checked path and identify its role in any error."""
 
 
 def load_signers(
@@ -201,7 +202,8 @@ def trust_anchors(
 
 
 class _Runner(Protocol):
-    def __call__(self, command: list[str], *, allow_policy_failure: bool) -> object: ...
+    def __call__(self, command: list[str], *, allow_policy_failure: bool) -> object:
+        """Raise on command failure unless verification returned an allowed rejection."""
 
 
 def run_commands(

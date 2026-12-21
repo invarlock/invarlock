@@ -1,4 +1,4 @@
-"""Both evaluator bridges isolate caller-owned trust before reading keys."""
+"""Both evaluator bridges enforce the same trust and command boundaries."""
 
 from pathlib import Path
 
@@ -100,3 +100,28 @@ def test_only_verification_may_return_a_policy_rejection(tmp_path, allow_policy_
         ),
         (["report", str(evidence), "--html", str(report)], False),
     ]
+
+
+@pytest.mark.parametrize("failure", ["evaluate", "verify"])
+def test_failed_handoff_stops_before_report(tmp_path, failure):
+    commands = []
+
+    def run_cli(command, *, allow_policy_failure):
+        step = command[3]
+        commands.append(step)
+        if step == failure:
+            raise transaction.BridgeError("invalid evidence")
+
+    with pytest.raises(transaction.BridgeError, match="invalid evidence"):
+        completion.run_commands(
+            tmp_path,
+            request_path=tmp_path / "request.yaml",
+            evidence_signing_key=tmp_path / "signing.pem",
+            trust_path=tmp_path / "trust.json",
+            allow_policy_fail=True,
+            run_cli=run_cli,
+        )
+
+    assert commands == (
+        ["evaluate"] if failure == "evaluate" else ["evaluate", "verify"]
+    )
