@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import math
+import struct
+
 import pytest
 
 from invarlock.evaluation_comparison import comparison
@@ -57,3 +61,31 @@ def test_rejected_words_refill_only_the_missing_draws(
     # Accepted indices are 5, 1, 4, 0, 1, 3. The last two words are surplus.
     assert result["lower"] == result["upper"] == 14 / 6
     assert calls == 2048 * len(blocks)
+
+
+@pytest.mark.parametrize("count", [4096, 4097])
+def test_large_scalar_draws_replay_each_sample_with_numpy(
+    monkeypatch: pytest.MonkeyPatch, count: int
+) -> None:
+    pytest.importorskip("numpy")
+    scores = [1e16, 1.0, -1e16, 0.1, 0.0] * (count // 5) + [1.25] * (count % 5)
+    original_fsum = math.fsum
+    calls = 0
+
+    def check_sample(sample: list[float]) -> float:
+        nonlocal calls
+        stream = hashlib.shake_256(f"{_SEED}:{calls}:0".encode()).digest(count * 8)
+        assert sample == [
+            scores[word % count] for (word,) in struct.iter_unpack("<Q", stream)
+        ]
+        calls += 1
+        return original_fsum(sample)
+
+    def unexpected_scalar_path(stream: bytes) -> None:
+        pytest.fail("a large varying sample should use the available array path")
+
+    monkeypatch.setattr(comparison, "BOOTSTRAP_REPLICATES", 4)
+    monkeypatch.setattr(comparison, "_bootstrap_words", unexpected_scalar_path)
+    monkeypatch.setattr(comparison.math, "fsum", check_sample)
+    result = comparison._interval([0.0] * count, scores, lambda: _SEED, False)
+    assert calls == result["replicates"] == 4

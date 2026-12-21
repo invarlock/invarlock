@@ -40,6 +40,7 @@ from invarlock.paired_exact_match import paired_exact_match_statistics
 
 _Pair = tuple[dict[str, Any], dict[str, Any]]
 BOOTSTRAP_REPLICATES = 2048
+_NUMPY_BOOTSTRAP_MIN_PAIRS = 4096
 _NATIVE_LITTLE_ENDIAN_UINT64 = sys.byteorder == "little" and struct.calcsize("Q") == 8
 _BINARY_METRICS = frozenset(
     ("exact_match", "normalized_match", "numeric_tolerance", "json_exact")
@@ -186,7 +187,25 @@ def _bootstrap_sampler(differences: list[float]) -> Callable[[bytes], list[float
             if word < ceiling
         ]
 
-    return sample
+    if count < _NUMPY_BOOTSTRAP_MIN_PAIRS:
+        return sample
+    try:
+        import numpy as np
+    except ImportError:
+        return sample
+
+    values = np.asarray(differences, dtype=np.float64)
+    divisor = np.uint64(count)
+
+    def array_sample(stream: bytes) -> list[float]:
+        words = np.frombuffer(stream, dtype="<u8")
+        # A power-of-two sample accepts every word. Its ceiling does not fit uint64.
+        if ceiling < 2**64 and int(words.max()) >= ceiling:
+            words = words[words < np.uint64(ceiling)]
+        accepted: list[float] = values[words % divisor].tolist()
+        return accepted
+
+    return array_sample
 
 
 def _bootstrap_mean(
