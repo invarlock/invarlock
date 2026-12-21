@@ -837,10 +837,14 @@ def test_receipt_consistency_reports_every_redundant_binding() -> None:
     authenticated, errors = target._receipt_consistency_errors(predicate)
 
     assert authenticated is False
-    assert len(errors) >= 6
-    assert any("receipt digest" in error for error in errors)
-    assert any("evaluation source digest" in error for error in errors)
-    assert any("policy digest" in error for error in errors)
+    assert errors == [
+        "embedded receipt digest over raw bytes is invalid",
+        "predicate receipt signer disagrees with embedded receipt",
+        "predicate receipt contract disagrees with embedded receipt",
+        "technical verdict disagrees with embedded receipt",
+        "evaluation source digest disagrees with embedded receipt",
+        "policy digest disagrees with embedded receipt",
+    ]
 
 
 def test_receipt_consistency_rejects_raw_content_encoding_and_projection_drift() -> (

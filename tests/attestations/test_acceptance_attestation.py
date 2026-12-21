@@ -43,6 +43,22 @@ from tests.attestations._support_acceptance import (
 )
 
 
+def _envelope_for_receipt_edit(tmp_path: Path) -> tuple[Path, Path, Path, str]:
+    """Keep the outer signing key available to re-sign a modified statement."""
+    private, public, fingerprint = _key(tmp_path, "envelope-signer")
+    envelope = tmp_path / "acceptance.dsse.json"
+    write_acceptance_attestation(
+        RECEIPT,
+        EVIDENCE,
+        envelope,
+        signing_key_path=private,
+        signer_identity="envelope-signer.example/release-assurance",
+        policy_identity="evaluation.example/policies/release-regression-v3",
+        issued_at=ISSUED_AT,
+    )
+    return envelope, private, public, fingerprint
+
+
 def _resign_embedded_receipt(
     receipt: dict[str, Any],
     key: ed25519.Ed25519PrivateKey,
@@ -346,17 +362,7 @@ def test_duplicate_trust_pair_is_rejected_independent_of_record_order(
 def test_trusted_envelope_signer_cannot_introduce_unknown_receipt_verifier(
     tmp_path: Path,
 ) -> None:
-    private, public, fingerprint = _key(tmp_path, "envelope-signer")
-    envelope = tmp_path / "acceptance.dsse.json"
-    write_acceptance_attestation(
-        RECEIPT,
-        EVIDENCE,
-        envelope,
-        signing_key_path=private,
-        signer_identity="envelope-signer.example/release-assurance",
-        policy_identity="evaluation.example/policies/release-regression-v3",
-        issued_at=ISSUED_AT,
-    )
+    envelope, private, public, fingerprint = _envelope_for_receipt_edit(tmp_path)
     statement = _payload(envelope)
     receipt_block = statement["predicate"]["receipt"]
     receipt = receipt_block["content"]
@@ -606,17 +612,7 @@ def test_contradictory_receipt_and_predicate_is_rejected_even_when_resigned(
 def test_inner_receipt_tampering_is_rejected_even_when_outer_envelope_is_resigned(
     tmp_path: Path,
 ) -> None:
-    private, public, fingerprint = _key(tmp_path, "envelope-signer")
-    envelope = tmp_path / "acceptance.dsse.json"
-    write_acceptance_attestation(
-        RECEIPT,
-        EVIDENCE,
-        envelope,
-        signing_key_path=private,
-        signer_identity="envelope-signer.example/release-assurance",
-        policy_identity="evaluation.example/policies/release-regression-v3",
-        issued_at=ISSUED_AT,
-    )
+    envelope, private, public, fingerprint = _envelope_for_receipt_edit(tmp_path)
     statement = _payload(envelope)
     statement["predicate"]["receipt"]["content"]["statement"]["verdict"]["ok"] = False
     receipt = statement["predicate"]["receipt"]
