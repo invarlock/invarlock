@@ -1764,61 +1764,45 @@ def test_evaluator_transaction_completion_output_and_path_guards(
             key_paths=((key, "signing key"),),
         )
 
-    evidence = root / "evidence/reports"
-    evidence.mkdir(parents=True)
+    evidence = root / "evidence"
+    evaluation = evidence / "reports/evaluation.report.json"
+    evaluation.parent.mkdir(parents=True)
     receipt = root / "receipt.json"
     report = root / "report.html"
-    (evidence / "evaluation.report.json").write_text(
-        json.dumps({"verdict": "pass", "metric": "exact_match"}), encoding="utf-8"
-    )
-    receipt.write_text(
-        json.dumps(
-            {
-                "statement": {
-                    "verdict": {
-                        "ok": True,
-                        "integrity_ok": True,
-                        "policy_verdict": "pass",
-                        "verification_status": 0,
-                    }
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
-    report.write_text("<html>", encoding="utf-8")
-    module.validate_completed_outputs(root / "evidence", receipt, report)
 
-    (evidence / "evaluation.report.json").write_text(
-        json.dumps({"verdict": "fail", "metric": "exact_match"}),
-        encoding="utf-8",
-    )
-    receipt.write_text(
-        json.dumps(
-            {
-                "statement": {
-                    "verdict": {
-                        "ok": False,
-                        "integrity_ok": True,
-                        "policy_verdict": "fail",
-                        "verification_status": 7,
-                    }
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
+    def write_result(
+        policy_verdict: str, *, ok: bool, verification_status: int
+    ) -> None:
+        evaluation.write_text(
+            json.dumps({"verdict": policy_verdict, "metric": "exact_match"}),
+            encoding="utf-8",
+        )
+        verdict = {
+            "ok": ok,
+            "integrity_ok": True,
+            "policy_verdict": policy_verdict,
+            "verification_status": verification_status,
+        }
+        receipt.write_text(
+            json.dumps({"statement": {"verdict": verdict}}), encoding="utf-8"
+        )
+
+    write_result("pass", ok=True, verification_status=0)
+    report.write_text("<html>", encoding="utf-8")
+    module.validate_completed_outputs(evidence, receipt, report)
+
+    write_result("fail", ok=False, verification_status=7)
     with pytest.raises(module.BridgeError, match="passing result"):
-        module.validate_completed_outputs(root / "evidence", receipt, report)
+        module.validate_completed_outputs(evidence, receipt, report)
     module.validate_completed_outputs(
-        root / "evidence", receipt, report, require_policy_pass=False
+        evidence, receipt, report, require_policy_pass=False
     )
     rejected = json.loads(receipt.read_text(encoding="utf-8"))
     rejected["statement"]["verdict"]["verification_status"] = 0
     receipt.write_text(json.dumps(rejected), encoding="utf-8")
     with pytest.raises(module.BridgeError, match="coherent result"):
         module.validate_completed_outputs(
-            root / "evidence", receipt, report, require_policy_pass=False
+            evidence, receipt, report, require_policy_pass=False
         )
     rejected["statement"]["verdict"]["verification_status"] = 7
     receipt.write_text(json.dumps(rejected), encoding="utf-8")
@@ -1826,7 +1810,7 @@ def test_evaluator_transaction_completion_output_and_path_guards(
     report.unlink()
     with pytest.raises(module.BridgeError, match="coherent result"):
         module.validate_completed_outputs(
-            root / "evidence", receipt, report, require_policy_pass=False
+            evidence, receipt, report, require_policy_pass=False
         )
 
 
@@ -1834,55 +1818,30 @@ def test_evaluator_transaction_main_dispatches_and_reports_failures(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     module = _module()
-    monkeypatch.setattr(module, "worker", lambda *_args: None)
-    assert (
-        module.main(
-            [
-                "worker",
-                "--role",
-                "baseline",
-                "--model",
-                str(tmp_path),
-                "--dataset",
-                str(tmp_path / "records.jsonl"),
-                "--output",
-                str(tmp_path / "output"),
-            ]
-        )
-        == 0
-    )
-    monkeypatch.setattr(
-        module,
+    args = [
         "worker",
-        lambda *_args: (_ for _ in ()).throw(module.BridgeError("bad worker")),
+        "--role",
+        "baseline",
+        "--model",
+        str(tmp_path),
+        "--dataset",
+        str(tmp_path / "records.jsonl"),
+        "--output",
+        str(tmp_path / "output"),
+    ]
+    monkeypatch.setattr(module, "worker", lambda *_args: None)
+    assert module.main(args) == 0
+    monkeypatch.setattr(
+        module, "worker", Mock(side_effect=module.BridgeError("bad worker"))
     )
-    assert (
-        module.main(
-            [
-                "worker",
-                "--role",
-                "baseline",
-                "--model",
-                str(tmp_path),
-                "--dataset",
-                str(tmp_path / "records.jsonl"),
-                "--output",
-                str(tmp_path / "output"),
-            ]
-        )
-        == 2
-    )
+    assert module.main(args) == 2
     assert "FAIL bad worker" in capsys.readouterr().err
 
 
-def test_evaluator_transaction_launcher_entrypoint_covers_success_and_cleanup_paths(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    launcher = _launcher_module()
-    key = ed25519.Ed25519PrivateKey.generate()
-    args = [
+def _launcher_args(tmp_path: Path, workspace: Path) -> list[str]:
+    return [
         "--workspace",
-        str(tmp_path / "workspace"),
+        str(workspace),
         "--evidence-signing-key",
         str(tmp_path / "evidence.pem"),
         "--verifier-signing-key",
@@ -1894,25 +1853,35 @@ def test_evaluator_transaction_launcher_entrypoint_covers_success_and_cleanup_pa
         "--builder-public-key",
         str(tmp_path / "builder-public.pem"),
     ]
-    existing = tmp_path / "existing"
-    existing.mkdir()
-    existing_args = list(args)
-    existing_args[1] = str(existing)
-    assert launcher.main("inspect-ai", existing_args) == 2
 
-    linked = tmp_path / "linked"
-    linked.symlink_to(tmp_path / "missing-workspace", target_is_directory=True)
-    linked_args = list(args)
-    linked_args[1] = str(linked)
-    assert launcher.main("inspect-ai", linked_args) == 2
 
-    cleanup: list[list[str]] = []
-    commands: list[list[str]] = []
+def _stub_builder_keys(launcher: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+    key = ed25519.Ed25519PrivateKey.generate()
     monkeypatch.setattr(launcher, "load_builder_signing_key", lambda _path: key)
     monkeypatch.setattr(
         launcher, "load_builder_public_key", lambda _path: key.public_key()
     )
     monkeypatch.setattr(launcher, "require_builder_key_pair", lambda *_args: None)
+
+
+def test_evaluator_transaction_launcher_entrypoint_covers_success_and_cleanup_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    launcher = _launcher_module()
+    args = _launcher_args(tmp_path, tmp_path / "workspace")
+    existing = tmp_path / "existing"
+    existing.mkdir()
+    existing_args = _launcher_args(tmp_path, existing)
+    assert launcher.main("inspect-ai", existing_args) == 2
+
+    linked = tmp_path / "linked"
+    linked.symlink_to(tmp_path / "missing-workspace", target_is_directory=True)
+    linked_args = _launcher_args(tmp_path, linked)
+    assert launcher.main("inspect-ai", linked_args) == 2
+
+    cleanup: list[list[str]] = []
+    commands: list[list[str]] = []
+    _stub_builder_keys(launcher, monkeypatch)
     monkeypatch.setattr(
         launcher,
         "_build_image",
@@ -1961,26 +1930,8 @@ def test_evaluator_transaction_launcher_reports_build_and_cleanup_failures(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     launcher = _launcher_module()
-    key = ed25519.Ed25519PrivateKey.generate()
-    common = [
-        "--workspace",
-        str(tmp_path / "workspace"),
-        "--evidence-signing-key",
-        str(tmp_path / "evidence.pem"),
-        "--verifier-signing-key",
-        str(tmp_path / "verifier.pem"),
-        "--trust-root",
-        str(tmp_path / "trust-root"),
-        "--builder-signing-key",
-        str(tmp_path / "builder.pem"),
-        "--builder-public-key",
-        str(tmp_path / "builder-public.pem"),
-    ]
-    monkeypatch.setattr(launcher, "load_builder_signing_key", lambda _path: key)
-    monkeypatch.setattr(
-        launcher, "load_builder_public_key", lambda _path: key.public_key()
-    )
-    monkeypatch.setattr(launcher, "require_builder_key_pair", lambda *_args: None)
+    common = _launcher_args(tmp_path, tmp_path / "workspace")
+    _stub_builder_keys(launcher, monkeypatch)
     monkeypatch.setattr(
         launcher,
         "_build_image",
@@ -2013,8 +1964,7 @@ def test_evaluator_transaction_launcher_reports_build_and_cleanup_failures(
         "remove_owned_image_tags",
         lambda *_args: (_ for _ in ()).throw(RuntimeError("cleanup failed")),
     )
-    cleanup_args = list(common)
-    cleanup_args[1] = str(workspace)
+    cleanup_args = _launcher_args(tmp_path, workspace)
     assert launcher.main("inspect-ai", cleanup_args) == 2
 
 
