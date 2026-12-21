@@ -160,9 +160,17 @@ coverage:  ## Run the fast suite with statement-and-branch coverage
 		--cov-report=xml:reports/cov.xml --cov-fail-under=95
 	$(MAKE) coverage-core-report
 
+# Keep the terminal and XML reports on the same files and threshold.
+define coverage_reports
+COVERAGE_FILE=$(1) $(PYTHON) -m coverage report $(COVERAGE_REPORT_SCOPE) $(3)
+COVERAGE_FILE=$(1) $(PYTHON) -m coverage xml $(COVERAGE_REPORT_SCOPE) -o $(2) $(3)
+endef
+
+coverage-core-report: override COVERAGE_REPORT_SCOPE := --rcfile=pyproject.toml \
+	--include='src/invarlock/*' \
+	--omit='*/tests/*,*/test_*,*/__init__.py,src/invarlock/diagnostics/*,src/invarlock/runtime_providers/*,src/invarlock/judge_measurements/*'
 coverage-core-report:  ## Enforce retained core coverage measurements
-	COVERAGE_FILE=$(COVERAGE_CORE_FILE) $(PYTHON) -m coverage report --rcfile=pyproject.toml --include='src/invarlock/*' --omit='*/tests/*,*/test_*,*/__init__.py,src/invarlock/diagnostics/*,src/invarlock/runtime_providers/*,src/invarlock/judge_measurements/*' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_CORE_FILE) $(PYTHON) -m coverage xml --rcfile=pyproject.toml --include='src/invarlock/*' --omit='*/tests/*,*/test_*,*/__init__.py,src/invarlock/diagnostics/*,src/invarlock/runtime_providers/*,src/invarlock/judge_measurements/*' -o reports/cov.xml --fail-under=95
+	$(call coverage_reports,$(COVERAGE_CORE_FILE),reports/cov.xml,--fail-under=95)
 	$(MAKE) coverage-check-files
 
 .PHONY: coverage-check-files
@@ -186,9 +194,11 @@ coverage-runtime: coverage-linux-check  ## Enforce branch-aware coverage for con
 		--cov-fail-under=95
 	$(MAKE) coverage-runtime-report
 
+coverage-runtime-report: override COVERAGE_REPORT_SCOPE := --rcfile=scripts/runtime.coveragerc \
+	--include='src/invarlock/diagnostics/*,src/invarlock/runtime_providers/*,src/invarlock/judge_measurements/*' \
+	--omit='*/__init__.py'
 coverage-runtime-report:  ## Enforce retained consolidated runtime coverage measurements
-	COVERAGE_FILE=$(COVERAGE_RUNTIME_FILE) $(PYTHON) -m coverage report --rcfile=scripts/runtime.coveragerc --include='src/invarlock/diagnostics/*,src/invarlock/runtime_providers/*,src/invarlock/judge_measurements/*' --omit='*/__init__.py' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_RUNTIME_FILE) $(PYTHON) -m coverage xml --rcfile=scripts/runtime.coveragerc --include='src/invarlock/diagnostics/*,src/invarlock/runtime_providers/*,src/invarlock/judge_measurements/*' --omit='*/__init__.py' -o reports/runtime-cov.xml --fail-under=95
+	$(call coverage_reports,$(COVERAGE_RUNTIME_FILE),reports/runtime-cov.xml,--fail-under=95)
 	COVERAGE_FILE=$(COVERAGE_RUNTIME_FILE) $(PYTHON) scripts/ci/coverage_files.py --rcfile=scripts/runtime.coveragerc --fail-under=95 --group=runtime
 
 coverage-qualification:  ## Enforce branch-aware coverage for qualification tooling
@@ -210,9 +220,10 @@ coverage-qualification:  ## Enforce branch-aware coverage for qualification tool
 		--cov-fail-under=95
 	$(MAKE) coverage-qualification-report
 
+coverage-qualification-report: override COVERAGE_REPORT_SCOPE := --rcfile=scripts/qualification.coveragerc \
+	--include='scripts/authenticated_runtime_build.py,scripts/qualification_precheck.py,scripts/qualification_candidate_wheels.py,scripts/qualification_receipt_check.py,scripts/qualification_render_preflight.py,scripts/qualification_source.py,scripts/runtime_qualification.py,scripts/tensorrt_llm_canary_preflight.py'
 coverage-qualification-report:  ## Enforce retained qualification coverage measurements
-	COVERAGE_FILE=$(COVERAGE_QUALIFICATION_FILE) $(PYTHON) -m coverage report --rcfile=scripts/qualification.coveragerc --include='scripts/authenticated_runtime_build.py,scripts/qualification_precheck.py,scripts/qualification_candidate_wheels.py,scripts/qualification_receipt_check.py,scripts/qualification_render_preflight.py,scripts/qualification_source.py,scripts/runtime_qualification.py,scripts/tensorrt_llm_canary_preflight.py' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_QUALIFICATION_FILE) $(PYTHON) -m coverage xml --rcfile=scripts/qualification.coveragerc --include='scripts/authenticated_runtime_build.py,scripts/qualification_precheck.py,scripts/qualification_candidate_wheels.py,scripts/qualification_receipt_check.py,scripts/qualification_render_preflight.py,scripts/qualification_source.py,scripts/runtime_qualification.py,scripts/tensorrt_llm_canary_preflight.py' -o reports/qualification-cov.xml --fail-under=95
+	$(call coverage_reports,$(COVERAGE_QUALIFICATION_FILE),reports/qualification-cov.xml,--fail-under=95)
 	COVERAGE_FILE=$(COVERAGE_QUALIFICATION_FILE) $(PYTHON) scripts/ci/coverage_files.py --rcfile=scripts/qualification.coveragerc --fail-under=95 \
 		scripts/authenticated_runtime_build.py \
 		scripts/qualification_precheck.py \
@@ -244,9 +255,10 @@ coverage-release:  ## Enforce branch-aware coverage for release helpers
 		--cov-fail-under=95
 	$(MAKE) coverage-release-report
 
+coverage-release-report: override COVERAGE_REPORT_SCOPE := --rcfile=scripts/release.coveragerc \
+	--include='scripts/release/*.py'
 coverage-release-report:  ## Enforce retained release coverage measurements
-	COVERAGE_FILE=$(COVERAGE_RELEASE_FILE) $(PYTHON) -m coverage report --rcfile=scripts/release.coveragerc --include='scripts/release/*.py' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_RELEASE_FILE) $(PYTHON) -m coverage xml --rcfile=scripts/release.coveragerc --include='scripts/release/*.py' -o reports/release-cov.xml --fail-under=95
+	$(call coverage_reports,$(COVERAGE_RELEASE_FILE),reports/release-cov.xml,--fail-under=95)
 	COVERAGE_FILE=$(COVERAGE_RELEASE_FILE) $(PYTHON) scripts/ci/coverage_files.py --rcfile=scripts/release.coveragerc --fail-under=95 \
 		scripts/release/core_wheel_consumers.py \
 		scripts/release/first_party_distribution_validation.py \
@@ -273,9 +285,10 @@ coverage-examples:  ## Enforce branch-aware coverage for example launchers
 # evaluator checks independently within the report job's existing make limit.
 coverage-examples-report: coverage-examples-summary coverage-examples-thresholds evaluator-qualification  ## Enforce retained examples coverage measurements
 
+coverage-examples-summary: override COVERAGE_REPORT_SCOPE := --rcfile=scripts/examples.coveragerc \
+	--include='examples/*'
 coverage-examples-summary:
-	COVERAGE_FILE=$(COVERAGE_EXAMPLES_FILE) $(PYTHON) -m coverage report --rcfile=scripts/examples.coveragerc --include='examples/*' --fail-under=0
-	COVERAGE_FILE=$(COVERAGE_EXAMPLES_FILE) $(PYTHON) -m coverage xml --rcfile=scripts/examples.coveragerc --include='examples/*' -o reports/examples-cov.xml --fail-under=0
+	$(call coverage_reports,$(COVERAGE_EXAMPLES_FILE),reports/examples-cov.xml,--fail-under=0)
 
 coverage-examples-thresholds:
 	@exemptions="$$(grep -Ev '^(#|$$)' examples/coverage-exemptions.txt | paste -sd, -)"; \
@@ -321,9 +334,10 @@ coverage-maintenance:  ## Measure maintained repository checks and security tool
 		--cov-fail-under=95
 	$(MAKE) coverage-maintenance-report
 
+coverage-maintenance-report: override COVERAGE_REPORT_SCOPE := --rcfile=scripts/maintenance.coveragerc \
+	--include='scripts/checks/*.py,scripts/security/*.py,scripts/ci/*.py,scripts/prepare_qualification_suites.py'
 coverage-maintenance-report:  ## Enforce retained maintenance coverage measurements
-	COVERAGE_FILE=$(COVERAGE_MAINTENANCE_FILE) $(PYTHON) -m coverage report --rcfile=scripts/maintenance.coveragerc --include='scripts/checks/*.py,scripts/security/*.py,scripts/ci/*.py,scripts/prepare_qualification_suites.py' --fail-under=95
-	COVERAGE_FILE=$(COVERAGE_MAINTENANCE_FILE) $(PYTHON) -m coverage xml --rcfile=scripts/maintenance.coveragerc --include='scripts/checks/*.py,scripts/security/*.py,scripts/ci/*.py,scripts/prepare_qualification_suites.py' -o reports/maintenance-cov.xml --fail-under=95
+	$(call coverage_reports,$(COVERAGE_MAINTENANCE_FILE),reports/maintenance-cov.xml,--fail-under=95)
 	COVERAGE_FILE=$(COVERAGE_MAINTENANCE_FILE) $(PYTHON) scripts/ci/coverage_files.py --rcfile=scripts/maintenance.coveragerc --fail-under=95 --group=maintenance
 
 coverage-enforce: PYTEST_WORKERS = 2
