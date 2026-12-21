@@ -140,6 +140,64 @@ def _check_native_inspect_controls(
         _fail("retained Inspect provider reasoning effort differs from the request")
 
 
+def _check_response_identity(
+    response: dict[str, Any], output: dict[str, Any], *, normalized: bool
+) -> None:
+    # A contradictory string identity takes precedence over a missing one.
+    # Normalized responses must also match nullable model and request IDs.
+    model = response.get("model")
+    request_id = response.get("id")
+    if isinstance(model, str) and model != output.get("model"):
+        _fail("retained Inspect provider response contradicts its resolved model")
+    if isinstance(request_id, str) and request_id != output.get("request_id"):
+        _fail("retained Inspect provider response contradicts its request ID")
+    if normalized:
+        if model != output.get("model"):
+            _fail("retained Inspect provider response contradicts its resolved model")
+        if request_id != output.get("request_id"):
+            _fail("retained Inspect provider response contradicts its request ID")
+
+
+def _check_response_finish_reason(
+    response: dict[str, Any], output: dict[str, Any], *, normalized: bool
+) -> None:
+    if normalized:
+        if response.get("finish_reason") != output.get("finish_reason"):
+            _fail("retained Inspect provider response contradicts its finish reason")
+        return
+    choices = response.get("choices")
+    if isinstance(choices, list) and choices:
+        # Chat Completions and Inspect use different names for token exhaustion.
+        # Preserve the native value while checking the pinned interpretation;
+        # tool-call endings remain unsupported by this tool-free profile.
+        stop_reasons = {
+            "stop": "stop",
+            "length": "max_tokens",
+            "content_filter": "content_filter",
+        }
+        finish_reason = choices[0].get("finish_reason")
+        if (
+            not isinstance(finish_reason, str)
+            or finish_reason not in stop_reasons
+            or stop_reasons[finish_reason] != output.get("finish_reason")
+        ):
+            _fail("retained Inspect provider response contradicts its finish reason")
+
+
+def _check_response_usage(
+    usage: object, projected_usage: object, *, normalized: bool
+) -> None:
+    if normalized and usage != projected_usage:
+        _fail("retained Inspect provider usage contradicts its output")
+    if isinstance(usage, dict) and isinstance(projected_usage, dict):
+        input_tokens = usage.get("prompt_tokens", usage.get("input_tokens"))
+        output_tokens = usage.get("completion_tokens", usage.get("output_tokens"))
+        if input_tokens != projected_usage.get(
+            "input_tokens"
+        ) or output_tokens != projected_usage.get("output_tokens"):
+            _fail("retained Inspect provider usage contradicts its output")
+
+
 def _check_inspect_provider_response(
     *, response: object, output: dict[str, Any], request: dict[str, Any]
 ) -> None:
@@ -161,49 +219,11 @@ def _check_inspect_provider_response(
         projected_completion
     ):
         _fail("retained Inspect provider response contradicts its completion")
-    if isinstance(response.get("model"), str) and response["model"] != output.get(
-        "model"
-    ):
-        _fail("retained Inspect provider response contradicts its resolved model")
-    if isinstance(response.get("id"), str) and response["id"] != output.get(
-        "request_id"
-    ):
-        _fail("retained Inspect provider response contradicts its request ID")
-    if normalized_response:
-        if response.get("model") != output.get("model"):
-            _fail("retained Inspect provider response contradicts its resolved model")
-        if response.get("id") != output.get("request_id"):
-            _fail("retained Inspect provider response contradicts its request ID")
-        if response.get("finish_reason") != output.get("finish_reason"):
-            _fail("retained Inspect provider response contradicts its finish reason")
-        if response.get("usage") != output.get("usage"):
-            _fail("retained Inspect provider usage contradicts its output")
-    choices = response.get("choices")
-    if isinstance(choices, list) and choices:
-        # Chat Completions and Inspect use different names for token exhaustion.
-        # Preserve the native value while checking the pinned interpretation;
-        # tool-call endings remain unsupported by this tool-free profile.
-        stop_reasons = {
-            "stop": "stop",
-            "length": "max_tokens",
-            "content_filter": "content_filter",
-        }
-        finish_reason = choices[0].get("finish_reason")
-        if (
-            not isinstance(finish_reason, str)
-            or finish_reason not in stop_reasons
-            or stop_reasons[finish_reason] != output.get("finish_reason")
-        ):
-            _fail("retained Inspect provider response contradicts its finish reason")
-    usage = response.get("usage")
-    projected_usage = output.get("usage")
-    if isinstance(usage, dict) and isinstance(projected_usage, dict):
-        input_tokens = usage.get("prompt_tokens", usage.get("input_tokens"))
-        output_tokens = usage.get("completion_tokens", usage.get("output_tokens"))
-        if input_tokens != projected_usage.get(
-            "input_tokens"
-        ) or output_tokens != projected_usage.get("output_tokens"):
-            _fail("retained Inspect provider usage contradicts its output")
+    _check_response_identity(response, output, normalized=normalized_response)
+    _check_response_finish_reason(response, output, normalized=normalized_response)
+    _check_response_usage(
+        response.get("usage"), output.get("usage"), normalized=normalized_response
+    )
 
 
 def _check_inspect_provider_projection(
