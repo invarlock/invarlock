@@ -63,6 +63,19 @@ def _publish_for_verification(
     return pack, key, anchors
 
 
+def _subject_variance() -> EvidenceObservation:
+    return EvidenceObservation(
+        observation_id="subject-variance",
+        scope="subject",
+        kind="variance",
+        payload=canonical_json_bytes({"population_variance": 0.5}),
+    )
+
+
+def _publish_subject_variance(tmp_path: Path) -> tuple[Path, Path, dict[str, Any]]:
+    return _publish_for_verification(tmp_path, observations=(_subject_variance(),))
+
+
 def _nll_policy_bytes(ratio_limit: float) -> bytes:
     return (
         json.dumps(
@@ -331,12 +344,7 @@ def test_observation_contract_rejects_ambiguous_or_unbounded_inputs(
 
 
 def test_observation_envelope_requires_both_artifact_bindings() -> None:
-    observation = EvidenceObservation(
-        observation_id="subject-variance",
-        scope="subject",
-        kind="variance",
-        payload=canonical_json_bytes({"population_variance": 0.5}),
-    )
+    observation = _subject_variance()
 
     with pytest.raises(EvidencePackError, match="baseline and subject"):
         evidence_observation_bytes(
@@ -351,12 +359,7 @@ def test_observation_envelope_requires_both_artifact_bindings() -> None:
 def test_observation_envelope_fails_closed_on_schema_rejection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    observation = EvidenceObservation(
-        observation_id="subject-variance",
-        scope="subject",
-        kind="variance",
-        payload=canonical_json_bytes({"population_variance": 0.5}),
-    )
+    observation = _subject_variance()
     monkeypatch.setattr(
         evidence_pack_contract,
         "_observation_schema_errors",
@@ -390,12 +393,7 @@ def test_publication_rejects_observation_substituted_after_request_normalization
     tmp_path: Path,
 ) -> None:
     _pack, _policy, _fingerprint, _runtimes, _key, arguments = _publish(tmp_path)
-    observation = EvidenceObservation(
-        observation_id="subject-variance",
-        scope="subject",
-        kind="variance",
-        payload=canonical_json_bytes({"population_variance": 0.5}),
-    )
+    observation = _subject_variance()
     normalized_request_value = arguments["normalized_request"]
     assert isinstance(normalized_request_value, dict)
     normalized_request = dict(normalized_request_value)
@@ -460,16 +458,7 @@ def test_signed_observation_cannot_be_rebound_to_other_evaluation_inputs(
     binding_path: tuple[str, ...],
     replacement: str,
 ) -> None:
-    observation = EvidenceObservation(
-        observation_id="subject-variance",
-        scope="subject",
-        kind="variance",
-        payload=canonical_json_bytes({"population_variance": 0.5}),
-    )
-    pack, key, anchors = _publish_for_verification(
-        tmp_path,
-        observations=(observation,),
-    )
+    pack, key, anchors = _publish_subject_variance(tmp_path)
     path = pack / "observations/subject-variance.json"
     path.chmod(0o644)
     envelope = json.loads(path.read_text(encoding="utf-8"))
@@ -493,16 +482,7 @@ def test_signed_observation_cannot_be_rebound_to_other_evaluation_inputs(
 def test_signed_observation_must_match_normalized_request_descriptor(
     tmp_path: Path,
 ) -> None:
-    observation = EvidenceObservation(
-        observation_id="subject-variance",
-        scope="subject",
-        kind="variance",
-        payload=canonical_json_bytes({"population_variance": 0.5}),
-    )
-    pack, key, anchors = _publish_for_verification(
-        tmp_path,
-        observations=(observation,),
-    )
+    pack, key, anchors = _publish_subject_variance(tmp_path)
     request_path = pack / "request.json"
     request_path.chmod(0o644)
     request = json.loads(request_path.read_text(encoding="utf-8"))
@@ -519,16 +499,7 @@ def test_signed_observation_must_match_normalized_request_descriptor(
 def test_verifier_rejects_signed_noncanonical_observation_envelope(
     tmp_path: Path,
 ) -> None:
-    observation = EvidenceObservation(
-        observation_id="subject-variance",
-        scope="subject",
-        kind="variance",
-        payload=canonical_json_bytes({"population_variance": 0.5}),
-    )
-    pack, key, anchors = _publish_for_verification(
-        tmp_path,
-        observations=(observation,),
-    )
+    pack, key, anchors = _publish_subject_variance(tmp_path)
     observation_path = pack / "observations/subject-variance.json"
     observation_path.chmod(0o644)
     envelope = json.loads(observation_path.read_text(encoding="utf-8"))
@@ -547,16 +518,7 @@ def test_verifier_rejects_signed_noncanonical_observation_envelope(
 def test_verifier_rejects_duplicate_signed_observation_request_entries(
     tmp_path: Path,
 ) -> None:
-    observation = EvidenceObservation(
-        observation_id="subject-variance",
-        scope="subject",
-        kind="variance",
-        payload=canonical_json_bytes({"population_variance": 0.5}),
-    )
-    pack, key, anchors = _publish_for_verification(
-        tmp_path,
-        observations=(observation,),
-    )
+    pack, key, anchors = _publish_subject_variance(tmp_path)
     request_path = pack / "request.json"
     request_path.chmod(0o644)
     request = json.loads(request_path.read_text(encoding="utf-8"))
@@ -575,16 +537,7 @@ def test_verifier_rejects_duplicate_signed_observation_request_entries(
 def test_verifier_rejects_signed_observation_payload_over_publisher_limit(
     tmp_path: Path,
 ) -> None:
-    observation = EvidenceObservation(
-        observation_id="subject-variance",
-        scope="subject",
-        kind="variance",
-        payload=canonical_json_bytes({"population_variance": 0.5}),
-    )
-    pack, key, anchors = _publish_for_verification(
-        tmp_path,
-        observations=(observation,),
-    )
+    pack, key, anchors = _publish_subject_variance(tmp_path)
     observation_path = pack / "observations/subject-variance.json"
     request_path = pack / "request.json"
     observation_path.chmod(0o644)
