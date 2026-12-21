@@ -202,17 +202,19 @@ def test_pairing_checks_text_without_serializing_each_validated_field(monkeypatc
     baseline, candidate, policy = material(4)
     for run in (baseline, candidate):
         run["records"][0]["input"] = 'café "quoted"\n'
-    original = comparison.canonical_json_bytes
+    baseline["records"][0]["metadata"] = {"group": "first", "🗂": "a\x00b"}
+    candidate["records"][0]["metadata"] = {"🗂": "a\x00b", "group": "first"}
 
     def encode(value):
         assert type(value) is not str, "validated text can be compared directly"
-        return original(value)
+        pytest.fail(f"unexpected serialization of string metadata: {value!r}")
 
     monkeypatch.setattr(comparison, "canonical_json_bytes", encode)
     plan = comparison.plan_comparison(
         baseline, candidate, policy, max_bootstrap_draws=None
     )
     assert len(plan.scopes[0][1]) == 4
+    assert [len(pairs) for _, pairs in plan.scopes[1:]] == [4, 0]
 
 
 def test_capacity_nonconstant_recorded_scalar_interval():

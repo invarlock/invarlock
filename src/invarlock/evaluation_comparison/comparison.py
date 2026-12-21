@@ -394,8 +394,18 @@ class ComparisonPlan:
 
 def _same_paired_value(left: object, right: object) -> bool:
     """Compare validated JSON values without conflating numbers and booleans."""
+    # JSON escaping preserves validated text, and canonical object keys are sorted.
     if type(left) is str and type(right) is str:
-        # JSON escaping is injective for validated Unicode text.
+        return left == right
+    if (
+        type(left) is dict
+        and type(right) is dict
+        and all(
+            type(key) is str and type(value) is str
+            for fields in (left, right)
+            for key, value in fields.items()
+        )
+    ):
         return left == right
     return canonical_json_bytes(left) == canonical_json_bytes(right)
 
