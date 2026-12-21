@@ -4,9 +4,24 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol, TypedDict
 
 from cryptography.hazmat.primitives.asymmetric import ed25519
+
+from invarlock.core.runtime_provider import (
+    RuntimeBehavioralSchedule,
+    canonical_runtime_behavioral_schedule_json,
+    load_runtime_behavioral_schedule,
+)
+from invarlock.core.schedule_preparation import (
+    LocalDatasetRequest,
+    prepare_local_evaluation_schedule_bytes,
+)
+
+
+class BoundRun(TypedDict):
+    manifest: dict[str, Any]
+    sample_bindings: list[dict[str, object]]
 
 
 def validate_completion_paths(
@@ -64,3 +79,37 @@ def load_signers(
         private_key(verifier, label="verifier signing key"),
         public_key(builder, label="builder public key"),
     )
+
+
+def prepare_schedule(
+    dataset_path: Path,
+    raw_dataset: bytes,
+    dataset: dict[str, Any],
+    *,
+    sha256: str,
+) -> RuntimeBehavioralSchedule:
+    return prepare_local_evaluation_schedule_bytes(
+        LocalDatasetRequest(
+            path=dataset_path,
+            sha256=sha256,
+            format="jsonl",
+            name=dataset["name"],
+            split=dataset["split"],
+            input_field=dataset["input_field"],
+            expected_output_field=dataset["expected_output_field"],
+            id_field=dataset["id_field"],
+        ),
+        raw_dataset,
+    )
+
+
+def initialize_workspace(
+    root: Path, schedule: RuntimeBehavioralSchedule
+) -> RuntimeBehavioralSchedule:
+    """Stage the schedule and use the same on-disk representation as the recipient."""
+    root.mkdir(parents=True)
+    for directory in ("inputs", "imports", "upstream", "verifier"):
+        (root / directory).mkdir()
+    schedule_path = root / "inputs/schedule.json"
+    schedule_path.write_bytes(canonical_runtime_behavioral_schedule_json(schedule))
+    return load_runtime_behavioral_schedule(schedule_path)

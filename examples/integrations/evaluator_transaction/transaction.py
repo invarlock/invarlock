@@ -10,10 +10,11 @@ import os
 import re
 import stat
 import sys
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from typing import Any, Literal, TypedDict, cast
+from typing import Any, Literal, cast
 
 import yaml
 from cryptography.hazmat.primitives import serialization
@@ -57,12 +58,6 @@ from invarlock.core.runtime_provider import (
     RuntimeDeviceFacts,
     RuntimeExecutionSettings,
     RuntimeProviderPluginIdentity,
-    canonical_runtime_behavioral_schedule_json,
-    load_runtime_behavioral_schedule,
-)
-from invarlock.core.schedule_preparation import (
-    LocalDatasetRequest,
-    prepare_local_evaluation_schedule_bytes,
 )
 from invarlock.evaluation_oci import OciEvaluationError
 from invarlock.evidence_pack_contract import canonical_json_bytes, sha256_digest
@@ -689,6 +684,41 @@ def _prepared_comparison(prepared: Path, image: str) -> dict[str, Any]:
     return comparison
 
 
+@dataclass(frozen=True)
+class _PreparedCorpus:
+    profile: CorpusProfile
+    descriptor: dict[str, Any]
+    records: bytes
+    provenance: dict[str, Any]
+
+
+def _authenticated_prepared_corpus(
+    prepared: Path, dataset_path: Path, comparison: dict[str, Any]
+) -> _PreparedCorpus:
+    """Authenticate a fresh read after image inspection and before workspace creation."""
+    dataset = comparison.get("dataset")
+    if not isinstance(dataset, dict):
+        raise BridgeError("prepared request lacks the authenticated dataset")
+    raw_dataset = _read_regular_file(dataset_path, label="prepared dataset")
+    profile = _prepared_profile(raw_dataset)
+    try:
+        described_profile = profile_for_descriptor(dataset)
+    except ValueError as exc:
+        raise BridgeError(str(exc)) from exc
+    if described_profile != profile or dataset["sha256"] != digest(raw_dataset):
+        raise BridgeError("prepared dataset does not match the request digest")
+    corpus_profile_path = prepared / "evaluation/inputs/corpus-profile.json"
+    try:
+        prepared_corpus_provenance = json.loads(
+            _read_regular_file(corpus_profile_path, label="prepared corpus profile")
+        )
+    except (OSError, json.JSONDecodeError) as exc:
+        raise BridgeError("prepared corpus profile is invalid") from exc
+    if prepared_corpus_provenance != corpus_provenance(profile):
+        raise BridgeError("prepared corpus provenance does not match the dataset")
+    return _PreparedCorpus(profile, dataset, raw_dataset, prepared_corpus_provenance)
+
+
 def _worker_device(profile: CorpusProfile, requested: str | None) -> str:
     selected_models = model_profile(profile.key)
     device = requested or selected_models.device
@@ -697,11 +727,6 @@ def _worker_device(profile: CorpusProfile, requested: str | None) -> str:
     if selected_models.device == "cuda" and not device.startswith("cuda"):
         raise BridgeError("the selected evaluator profile requires a CUDA worker")
     return device
-
-
-class _BoundRun(TypedDict):
-    manifest: dict[str, Any]
-    sample_bindings: list[dict[str, object]]
 
 
 def _adapt_worker_runs(
@@ -714,7 +739,7 @@ def _adapt_worker_runs(
     dataset_digest: str,
     policy: bytes,
     schedule: RuntimeBehavioralSchedule,
-) -> dict[str, _BoundRun]:
+) -> dict[str, completion.BoundRun]:
     """Authenticate both runs before adapting either set of samples."""
     runs = {
         role: load_run(
@@ -880,47 +905,15 @@ def complete(
         builder_public_key=builder_key,
     )
     comparison = _prepared_comparison(prepared, image)
-    dataset = comparison.get("dataset")
-    if not isinstance(dataset, dict):
-        raise BridgeError("prepared request lacks the authenticated dataset")
-    raw_dataset = _read_regular_file(dataset_path, label="prepared dataset")
-    profile = _prepared_profile(raw_dataset)
-    try:
-        described_profile = profile_for_descriptor(dataset)
-    except ValueError as exc:
-        raise BridgeError(str(exc)) from exc
-    if described_profile != profile or dataset["sha256"] != digest(raw_dataset):
-        raise BridgeError("prepared dataset does not match the request digest")
-    corpus_profile_path = prepared / "evaluation/inputs/corpus-profile.json"
-    try:
-        prepared_corpus_provenance = json.loads(
-            _read_regular_file(corpus_profile_path, label="prepared corpus profile")
-        )
-    except (OSError, json.JSONDecodeError) as exc:
-        raise BridgeError("prepared corpus profile is invalid") from exc
-    if prepared_corpus_provenance != corpus_provenance(profile):
-        raise BridgeError("prepared corpus provenance does not match the dataset")
+    corpus = _authenticated_prepared_corpus(prepared, dataset_path, comparison)
+    profile = corpus.profile
     selected_models = model_profile(profile.key)
     device_selector = _worker_device(profile, device)
-    schedule = prepare_local_evaluation_schedule_bytes(
-        LocalDatasetRequest(
-            path=dataset_path,
-            sha256=dataset["sha256"],
-            format="jsonl",
-            name=dataset["name"],
-            split=dataset["split"],
-            input_field=dataset["input_field"],
-            expected_output_field=dataset["expected_output_field"],
-            id_field=dataset["id_field"],
-        ),
-        raw_dataset,
+    dataset_digest = corpus.descriptor["sha256"]
+    schedule = completion.prepare_schedule(
+        dataset_path, corpus.records, corpus.descriptor, sha256=dataset_digest
     )
-    root.mkdir(parents=True)
-    for directory in ("inputs", "imports", "upstream", "verifier"):
-        (root / directory).mkdir()
-    schedule_path = root / "inputs/schedule.json"
-    schedule_path.write_bytes(canonical_runtime_behavioral_schedule_json(schedule))
-    schedule = load_runtime_behavioral_schedule(schedule_path)
+    schedule = completion.initialize_workspace(root, schedule)
     policy = _read_regular_file(
         prepared / "evaluation/inputs/acceptance.json", label="prepared policy"
     )
@@ -946,7 +939,7 @@ def complete(
         profile,
         image=image,
         lock_digest=lock_digest,
-        dataset_digest=dataset["sha256"],
+        dataset_digest=dataset_digest,
         policy=policy,
         schedule=schedule,
     )
@@ -959,7 +952,7 @@ def complete(
             "runtime_image_digest": image,
             "source_commit": source_commit,
             "base_image_id": base_image_id,
-            "corpus_profile": prepared_corpus_provenance,
+            "corpus_profile": corpus.provenance,
             "task_config": baseline["task_config"],
             "task_config_sha256": baseline["task_config_sha256"],
             "execution_config": baseline["execution_config"],

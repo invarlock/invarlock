@@ -30,12 +30,6 @@ from invarlock.core.runtime_provider import (
     RuntimeDeviceFacts,
     RuntimeExecutionSettings,
     RuntimeProviderPluginIdentity,
-    canonical_runtime_behavioral_schedule_json,
-    load_runtime_behavioral_schedule,
-)
-from invarlock.core.schedule_preparation import (
-    LocalDatasetRequest,
-    prepare_local_evaluation_schedule_bytes,
 )
 from invarlock.evaluation_oci import OciEvaluationError
 from invarlock.evidence_pack_contract import canonical_json_bytes, sha256_digest
@@ -829,18 +823,8 @@ def _authenticated_prepared_corpus(
         raise BridgeError("prepared corpus profile is invalid") from exc
     if provenance != corpus_provenance(profile):
         raise BridgeError("prepared corpus provenance does not match the dataset")
-    schedule = prepare_local_evaluation_schedule_bytes(
-        LocalDatasetRequest(
-            path=dataset_path,
-            sha256=digest(raw_dataset),
-            format="jsonl",
-            name=dataset["name"],
-            split=dataset["split"],
-            input_field=dataset["input_field"],
-            expected_output_field=dataset["expected_output_field"],
-            id_field=dataset["id_field"],
-        ),
-        raw_dataset,
+    schedule = completion.prepare_schedule(
+        dataset_path, raw_dataset, dataset, sha256=digest(raw_dataset)
     )
     return dataset["sha256"], schedule, cast(dict[str, Any], provenance)
 
@@ -884,6 +868,43 @@ def _authenticated_checkpoint(
     ):
         raise BridgeError(f"{role} tokenizer contract does not match its pin")
     return identity
+
+
+def _adapt_worker_runs(
+    root: Path,
+    outputs: dict[_Role, Path],
+    *,
+    image: str,
+    profile: CorpusProfile,
+    dataset_sha256: str,
+    policy: bytes,
+    schedule: RuntimeBehavioralSchedule,
+) -> dict[_Role, completion.BoundRun]:
+    """Authenticate both Harness manifests before adapting either sample file."""
+    runs = {
+        role: load_run(output / "run-manifest.json", role, image, profile)
+        for role, output in outputs.items()
+    }
+    baseline, _ = runs["baseline"]
+    subject, _ = runs["subject"]
+    if (
+        baseline["task_config_sha256"] != subject["task_config_sha256"]
+        or baseline["execution_config_sha256"] != subject["execution_config_sha256"]
+        or any(run["dataset_sha256"] != dataset_sha256 for run, _ in runs.values())
+    ):
+        raise BridgeError(
+            "fresh worker runs used different Harness configurations or dataset"
+        )
+    (root / "inputs/acceptance.json").write_bytes(policy)
+    return {
+        role: {
+            "manifest": manifest,
+            "sample_bindings": adapt(
+                samples, schedule, root / f"imports/{role}-records.jsonl"
+            ),
+        }
+        for role, (manifest, samples) in runs.items()
+    }
 
 
 def complete(
@@ -956,14 +977,7 @@ def complete(
     dataset_sha256, schedule, prepared_corpus_provenance = (
         _authenticated_prepared_corpus(prepared, comparison0, profile)
     )
-    root.mkdir(parents=True)
-    (root / "inputs").mkdir()
-    (root / "imports").mkdir()
-    (root / "upstream").mkdir()
-    (root / "verifier").mkdir()
-    schedule_path = root / "inputs/schedule.json"
-    schedule_path.write_bytes(canonical_runtime_behavioral_schedule_json(schedule))
-    schedule = load_runtime_behavioral_schedule(schedule_path)
+    schedule = completion.initialize_workspace(root, schedule)
     if any(not record.expected_output for record in schedule.records):
         raise BridgeError("prepared exact-match targets must be non-empty")
     prepared_policy = prepared / "evaluation/inputs/acceptance.json"
@@ -982,30 +996,16 @@ def complete(
             profile=profile,
             device=device_selector,
         )
-    runs = {
-        role: load_run(output / "run-manifest.json", role, image, profile)
-        for role, output in outputs.items()
-    }
-    baseline, _ = runs["baseline"]
-    subject, _ = runs["subject"]
-    if (
-        baseline["task_config_sha256"] != subject["task_config_sha256"]
-        or baseline["execution_config_sha256"] != subject["execution_config_sha256"]
-        or any(run["dataset_sha256"] != dataset_sha256 for run, _ in runs.values())
-    ):
-        raise BridgeError(
-            "fresh worker runs used different Harness configurations or dataset"
-        )
-    (root / "inputs/acceptance.json").write_bytes(policy)
-    bound_runs = {
-        role: {
-            "manifest": manifest,
-            "sample_bindings": adapt(
-                samples, schedule, root / f"imports/{role}-records.jsonl"
-            ),
-        }
-        for role, (manifest, samples) in runs.items()
-    }
+    bound_runs = _adapt_worker_runs(
+        root,
+        outputs,
+        image=image,
+        profile=profile,
+        dataset_sha256=dataset_sha256,
+        policy=policy,
+        schedule=schedule,
+    )
+    baseline = bound_runs["baseline"]["manifest"]
     provenance = _compact_provenance_bytes(
         {
             "format": "invarlock/lm-evaluation-harness-provenance-v2",
@@ -1026,7 +1026,8 @@ def complete(
     provider = HFTransformersProvider()
     sides: dict[_Role, RuntimeImportSideEvidence] = {}
     anchors: dict[_Role, str] = {}
-    for role, (manifest, _) in runs.items():
+    for role, bound_run in bound_runs.items():
+        manifest = bound_run["manifest"]
         records_path = root / f"imports/{role}-records.jsonl"
         original = comparison0[role]
         settings = original["runtime"]["settings"]
