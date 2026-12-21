@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, cast
 from xml.etree.ElementTree import Element, SubElement, tostring
 
-from invarlock.engine import run_digest
+from invarlock.evaluation_records.io import run_digest
 from invarlock.evidence_pack_json import parse_json_bytes
 from invarlock.evidence_reporting import EvidenceReportError, EvidenceReportV2
 from invarlock.judge_measurements.contracts import canonical_payload
