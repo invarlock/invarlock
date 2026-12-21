@@ -1298,9 +1298,8 @@ def test_completion_requires_distinct_evidence_and_verifier_signers() -> None:
         module._require_distinct_signers(key, key)
 
 
-def test_worker_load_run_returns_the_verified_sample_snapshot(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.fixture
+def inspect_worker(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     module = _module()
     monkeypatch.setenv("INVARLOCK_EVALUATOR", "inspect-ai")
     monkeypatch.setenv("INVARLOCK_RUNTIME_IMAGE_ID", "sha256:" + ("b" * 64))
@@ -1311,37 +1310,41 @@ def test_worker_load_run_returns_the_verified_sample_snapshot(
         lambda _selected, *, container=False, profile=None: "sha256:" + ("c" * 64),
     )
     monkeypatch.setattr(module.importlib.metadata, "version", lambda _name: "0.3.263")
+    return module
+
+
+def _run_inspect_worker(
+    module: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    """Run the worker with fixed model outputs for the full 102-record corpus."""
     monkeypatch.setattr(
         module, "checkpoint_tree_sha256", lambda _path: "sha256:" + ("a" * 64)
     )
+    records = [
+        {"expected": "Answer", "id": f"id-{i}", "prompt": "Prompt"} for i in range(102)
+    ]
     dataset = tmp_path / "records.jsonl"
     dataset.write_text(
-        "".join(
-            json.dumps({"expected": "Answer", "id": f"id-{i}", "prompt": "Prompt"})
-            + "\n"
-            for i in range(102)
-        ),
-        encoding="utf-8",
+        "".join(json.dumps(row) + "\n" for row in records), encoding="utf-8"
     )
-    generated = [
-        {
-            "id": f"id-{i}",
-            "prompt": "Prompt",
-            "expected": "Answer",
-            "output": "Answer",
-        }
-        for i in range(102)
-    ]
+    generated = [{**row, "output": "Answer"} for row in records]
     monkeypatch.setattr(
         module.adapters,
         "_run_upstream_evaluator",
-        lambda _model, _dataset, _evaluator: (generated, [(1.0, {})] * 102),
+        lambda _model, _dataset, _evaluator: (generated, [(1.0, {})] * len(records)),
     )
     model = tmp_path / "model"
     model.mkdir()
     output = tmp_path / "output"
     module.worker("baseline", model, dataset, output)
+    return output
 
+
+def test_worker_load_run_returns_the_verified_sample_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inspect_worker: ModuleType
+) -> None:
+    module = inspect_worker
+    output = _run_inspect_worker(module, tmp_path, monkeypatch)
     manifest, snapshot = module.load_run(
         output / "run-manifest.json", "baseline", "inspect-ai"
     )
@@ -1353,51 +1356,10 @@ def test_worker_load_run_returns_the_verified_sample_snapshot(
 
 
 def test_worker_binds_model_dataset_and_upstream_output_provenance(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inspect_worker: ModuleType
 ) -> None:
-    module = _module()
-    monkeypatch.setenv("INVARLOCK_EVALUATOR", "inspect-ai")
-    monkeypatch.setenv("INVARLOCK_RUNTIME_IMAGE_ID", "sha256:" + ("b" * 64))
-    monkeypatch.setenv("INVARLOCK_EVALUATOR_LOCK_SHA256", "sha256:" + ("c" * 64))
-    monkeypatch.setattr(
-        module,
-        "evaluator_lock_digest",
-        lambda _selected, *, container=False, profile=None: "sha256:" + ("c" * 64),
-    )
-    monkeypatch.setattr(
-        module.importlib.metadata,
-        "version",
-        lambda _name: "0.3.263",
-    )
-    monkeypatch.setattr(
-        module,
-        "checkpoint_tree_sha256",
-        lambda _path: "sha256:" + ("a" * 64),
-    )
-    model = tmp_path / "model"
-    model.mkdir()
-    dataset = tmp_path / "records.jsonl"
-    dataset.write_text(
-        "".join(
-            json.dumps({"expected": "Answer", "id": f"id-{i}", "prompt": "Prompt"})
-            + "\n"
-            for i in range(102)
-        ),
-        encoding="utf-8",
-    )
-    generated = [
-        {"id": f"id-{i}", "prompt": "Prompt", "expected": "Answer", "output": "Answer"}
-        for i in range(102)
-    ]
-    monkeypatch.setattr(
-        module.adapters,
-        "_run_upstream_evaluator",
-        lambda _model, _dataset, _evaluator: (generated, [(1.0, {})] * 102),
-    )
-
-    output = tmp_path / "output"
-    module.worker("baseline", model, dataset, output)
-
+    module = inspect_worker
+    output = _run_inspect_worker(module, tmp_path, monkeypatch)
     manifest = json.loads((output / "run-manifest.json").read_text(encoding="utf-8"))
     assert manifest["format"] == "invarlock/evaluator-run-v1"
     assert manifest["evaluator"] == "inspect-ai"
@@ -1432,18 +1394,9 @@ def test_worker_rejects_a_dataset_outside_its_declared_corpus_profile(
 
 
 def test_worker_rejects_symlinked_dataset(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, inspect_worker: ModuleType
 ) -> None:
-    module = _module()
-    monkeypatch.setenv("INVARLOCK_EVALUATOR", "inspect-ai")
-    monkeypatch.setenv("INVARLOCK_RUNTIME_IMAGE_ID", "sha256:" + ("b" * 64))
-    monkeypatch.setenv("INVARLOCK_EVALUATOR_LOCK_SHA256", "sha256:" + ("c" * 64))
-    monkeypatch.setattr(
-        module,
-        "evaluator_lock_digest",
-        lambda _selected, *, container=False, profile=None: "sha256:" + ("c" * 64),
-    )
-    monkeypatch.setattr(module.importlib.metadata, "version", lambda _name: "0.3.263")
+    module = inspect_worker
     model = tmp_path / "model"
     model.mkdir()
     real_dataset = tmp_path / "real-records.jsonl"
