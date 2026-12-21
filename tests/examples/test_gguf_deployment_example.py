@@ -418,17 +418,15 @@ def test_baseline_spec_uses_the_shared_tokenizer_loader_and_closed_profile(
     }
 
 
-def test_conversion_and_quantization_commands_are_immutable_and_networkless(
-    tmp_path: Path,
-) -> None:
-    profile = example.deployment_profile()
+def _conversion_commands(
+    tmp_path: Path, profile: profiles.DeploymentProfile, image: str
+) -> tuple[list[str], list[str]]:
     source = tmp_path / "source-model"
     source.mkdir()
     archive = tmp_path / "llama.cpp.tar.gz"
     archive.write_bytes(b"source")
     output = tmp_path / "output"
     output.mkdir()
-    image = "sha256:" + "a" * 64
 
     conversion = example._conversion_command(
         profile,
@@ -438,6 +436,23 @@ def test_conversion_and_quantization_commands_are_immutable_and_networkless(
         source_archive=archive,
         output_root=output,
     )
+    intermediate = output / profile.intermediate_name
+    quantization = example._quantization_command(
+        profile,
+        "docker",
+        image,
+        intermediate=intermediate,
+        output_root=output,
+    )
+    return conversion, quantization
+
+
+def test_conversion_and_quantization_commands_are_immutable_and_networkless(
+    tmp_path: Path,
+) -> None:
+    profile = example.deployment_profile()
+    image = "sha256:" + "a" * 64
+    conversion, quantization = _conversion_commands(tmp_path, profile, image)
     assert conversion[:3] == ["docker", "run", "--rm"]
     assert conversion[conversion.index("--network") + 1] == "none"
     assert "--read-only" in conversion
@@ -447,14 +462,6 @@ def test_conversion_and_quantization_commands_are_immutable_and_networkless(
     assert "--outtype" in conversion[-1]
     assert "bf16" in conversion[-1]
 
-    intermediate = output / profile.intermediate_name
-    quantization = example._quantization_command(
-        profile,
-        "docker",
-        image,
-        intermediate=intermediate,
-        output_root=output,
-    )
     assert quantization[quantization.index("--network") + 1] == "none"
     assert quantization[quantization.index("--entrypoint") + 1] == (
         "/opt/llama.cpp/llama-quantize"
@@ -467,28 +474,8 @@ def test_independent_profile_controls_both_conversion_output_names(
     tmp_path: Path,
 ) -> None:
     profile = example.deployment_profile("ministral3-8b")
-    source = tmp_path / "source-model"
-    source.mkdir()
-    archive = tmp_path / "llama.cpp.tar.gz"
-    archive.write_bytes(b"source")
-    output = tmp_path / "output"
-    output.mkdir()
-    image = "sha256:" + "a" * 64
-
-    conversion = example._conversion_command(
-        profile,
-        "docker",
-        image,
-        source_checkpoint=source,
-        source_archive=archive,
-        output_root=output,
-    )
-    quantization = example._quantization_command(
-        profile,
-        "docker",
-        image,
-        intermediate=output / profile.intermediate_name,
-        output_root=output,
+    conversion, quantization = _conversion_commands(
+        tmp_path, profile, "sha256:" + "a" * 64
     )
 
     assert f"/output/{profile.intermediate_name}" in conversion[-1]
@@ -587,6 +574,81 @@ def test_checkpoint_staging_removes_a_tree_that_fails_final_identity(
     assert not (models / "source").exists()
 
 
+def _transformation(
+    profile: profiles.DeploymentProfile,
+    subject: Path,
+    baseline_image_id: str,
+    subject_image_id: str,
+) -> dict[str, object]:
+    return example._transformation_document(
+        profile=profile,
+        conversion=example.ConversionResult(
+            subject=subject,
+            intermediate_sha256="1" * 64,
+            intermediate_byte_length=18_407_320_864,
+            subject_sha256=hashlib.sha256(subject.read_bytes()).hexdigest(),
+            subject_byte_length=subject.stat().st_size,
+        ),
+        conversion_image_id=baseline_image_id,
+        gguf_image_id=subject_image_id,
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "replacement", "error"),
+    (
+        ("extra", 1, "document"),
+        ("format", "v2", "document"),
+        ("source.revision", "other", "source identity"),
+        ("conversion", [], "conversion"),
+        ("conversion.extra", 1, "conversion"),
+        ("conversion.runtime_image_digest", "other", "conversion identity"),
+        ("conversion.tool.source_tag", "other", "conversion identity"),
+        ("conversion.output", None, "intermediate identity"),
+        ("conversion.output.extra", 1, "intermediate identity"),
+        ("conversion.output.filename", "other", "intermediate identity"),
+        ("conversion.output.type", "FP16", "intermediate identity"),
+        ("conversion.output.sha256", None, "intermediate identity"),
+        ("conversion.output.sha256", "0" * 63, "intermediate identity"),
+        ("conversion.output.sha256", "A" * 64, "intermediate identity"),
+        ("conversion.output.byte_length", True, "intermediate identity"),
+        ("conversion.output.byte_length", 1.5, "intermediate identity"),
+        ("conversion.output.byte_length", 0, "intermediate identity"),
+        ("quantization.runtime_image_digest", "other", "quantization identity"),
+        ("quantization.type", "Q8_0", "quantization identity"),
+        ("subject.byte_length", 1, "subject identity"),
+    ),
+)
+def test_transformation_rejects_unbound_conversion_metadata(
+    tmp_path: Path, field: str, replacement: object, error: str
+) -> None:
+    profile = example.deployment_profile()
+    subject = tmp_path / profile.subject_name
+    subject.write_bytes(b"GGUF-subject")
+    baseline_image_id = "sha256:" + "a" * 64
+    subject_image_id = "sha256:" + "b" * 64
+    transformation = _transformation(
+        profile, subject, baseline_image_id, subject_image_id
+    )
+    *parents, leaf = field.split(".")
+    target = transformation
+    for parent in parents:
+        nested = target[parent]
+        assert isinstance(nested, dict)
+        target = nested
+    target[leaf] = replacement
+
+    with pytest.raises(RuntimeError, match=f"transformation {error} is invalid"):
+        example._validate_transformation_binding(
+            transformation,
+            profile=profile,
+            subject=subject,
+            subject_sha256=hashlib.sha256(subject.read_bytes()).hexdigest(),
+            baseline_image_id=baseline_image_id,
+            subject_image_id=subject_image_id,
+        )
+
+
 def test_transaction_binds_cross_runtime_source_lineage_and_predeclared_policy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -600,17 +662,8 @@ def test_transaction_binds_cross_runtime_source_lineage_and_predeclared_policy(
     subject.write_bytes(b"GGUF-subject")
     baseline_image_id = "sha256:" + "c" * 64
     subject_image_id = "sha256:" + "d" * 64
-    transformation = example._transformation_document(
-        profile=profile,
-        conversion=example.ConversionResult(
-            subject=subject,
-            intermediate_sha256="1" * 64,
-            intermediate_byte_length=18_407_320_864,
-            subject_sha256=hashlib.sha256(subject.read_bytes()).hexdigest(),
-            subject_byte_length=subject.stat().st_size,
-        ),
-        conversion_image_id=baseline_image_id,
-        gguf_image_id=subject_image_id,
+    transformation = _transformation(
+        profile, subject, baseline_image_id, subject_image_id
     )
     baseline_spec = _baseline_spec()
     subject_spec = _subject_spec(subject)
@@ -673,17 +726,8 @@ def test_transaction_rejects_a_transformation_not_bound_to_the_current_subject(
     subject.write_bytes(b"original-subject")
     baseline_image_id = "sha256:" + "a" * 64
     subject_image_id = "sha256:" + "b" * 64
-    transformation = example._transformation_document(
-        profile=profile,
-        conversion=example.ConversionResult(
-            subject=subject,
-            intermediate_sha256="1" * 64,
-            intermediate_byte_length=18_407_320_864,
-            subject_sha256=hashlib.sha256(subject.read_bytes()).hexdigest(),
-            subject_byte_length=subject.stat().st_size,
-        ),
-        conversion_image_id=baseline_image_id,
-        gguf_image_id=subject_image_id,
+    transformation = _transformation(
+        profile, subject, baseline_image_id, subject_image_id
     )
     subject.write_bytes(b"replaced-subject")
 
@@ -711,20 +755,10 @@ def test_transaction_rejects_a_runtime_spec_not_bound_to_the_subject_bytes(
     source.mkdir(parents=True)
     subject = runtime_root / "models" / profile.subject_name
     subject.write_bytes(b"GGUF-subject")
-    subject_sha256 = hashlib.sha256(subject.read_bytes()).hexdigest()
     baseline_image_id = "sha256:" + "a" * 64
     subject_image_id = "sha256:" + "b" * 64
-    transformation = example._transformation_document(
-        profile=profile,
-        conversion=example.ConversionResult(
-            subject=subject,
-            intermediate_sha256="1" * 64,
-            intermediate_byte_length=18_407_320_864,
-            subject_sha256=subject_sha256,
-            subject_byte_length=subject.stat().st_size,
-        ),
-        conversion_image_id=baseline_image_id,
-        gguf_image_id=subject_image_id,
+    transformation = _transformation(
+        profile, subject, baseline_image_id, subject_image_id
     )
 
     with pytest.raises(RuntimeError, match="subject runtime specification"):
@@ -751,6 +785,15 @@ def test_transaction_rejects_a_runtime_spec_not_bound_to_the_subject_bytes(
         ("baseline", "seed", 7, "baseline runtime specification"),
         ("baseline", "offline", False, "baseline runtime specification"),
         ("subject", "context_length", 512, "subject runtime specification"),
+        ("subject", "extra", 1, "subject runtime specification"),
+        ("subject", "artifact_sha256", "0" * 64, "subject runtime specification"),
+        ("subject", "artifact_byte_length", 0, "subject runtime specification"),
+        ("subject", "batch_size", 2, "subject runtime specification"),
+        ("subject", "cpu_threads", 1, "subject runtime specification"),
+        ("subject", "max_output_tokens", 2, "subject runtime specification"),
+        ("subject", "prompt_batch_size", 1, "subject runtime specification"),
+        ("subject", "prompt_microbatch_size", 1, "subject runtime specification"),
+        ("subject", "seed", 7, "subject runtime specification"),
         ("subject", "timeout_seconds", 30, "subject runtime specification"),
     ),
 )
@@ -769,17 +812,8 @@ def test_transaction_rejects_execution_settings_outside_the_closed_profile(
     subject.write_bytes(b"GGUF-subject")
     baseline_image_id = "sha256:" + "a" * 64
     subject_image_id = "sha256:" + "b" * 64
-    transformation = example._transformation_document(
-        profile=profile,
-        conversion=example.ConversionResult(
-            subject=subject,
-            intermediate_sha256="1" * 64,
-            intermediate_byte_length=18_407_320_864,
-            subject_sha256=hashlib.sha256(subject.read_bytes()).hexdigest(),
-            subject_byte_length=subject.stat().st_size,
-        ),
-        conversion_image_id=baseline_image_id,
-        gguf_image_id=subject_image_id,
+    transformation = _transformation(
+        profile, subject, baseline_image_id, subject_image_id
     )
     baseline_spec = _baseline_spec()
     subject_spec = _subject_spec(subject)
