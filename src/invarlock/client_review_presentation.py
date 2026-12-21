@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -186,6 +187,50 @@ def brief(
     return _brief_markdown(view, content, digest=digest)
 
 
+def _markdown_facts(
+    rows: Iterable[tuple[str, str]], *, colon: bool = True
+) -> list[str]:
+    end = ":" if colon else ""
+    return [f"- **{markdown_text(k)}{end}** {markdown_text(v)}" for k, v in rows]
+
+
+def _markdown_result(index: int, m: MetricView, *, multiple: bool) -> list[str]:
+    clean = markdown_text
+    lines = [
+        f"### {clean(m.display_name)} / {clean(m.display_scope)}",
+        "",
+        clean(score_caption(m)),
+        "",
+        f"- Baseline: {clean(m.baseline)}"
+        + (f" · {clean(m.baseline_detail)}" if m.baseline_detail else ""),
+        f"- Candidate: {clean(m.candidate)}"
+        + (f" · {clean(m.candidate_detail)}" if m.candidate_detail else ""),
+        f"- Change: {clean(observed_change(m))} · {clean(decision_label(m.decision))} ({'required' if m.required else 'advisory'})",
+        f"- {clean(m.count_label)}: {clean(m.count)}. {clean(m.count_detail)}",
+        "",
+        *(_markdown_facts(change_boundary(m), colon=False) if multiple else []),
+        "",
+        clean(range_reading(m)),
+        "",
+    ]
+    if pairs := m.match_changes:
+        lines.append(
+            f"- Matches lost: {pairs.lost:,} · Matches gained: {pairs.gained:,}"
+        )
+        if pairs.both_matched is not None and pairs.both_missed is not None:
+            lines.append(
+                f"- Both matched: {pairs.both_matched:,} · Both missed: {pairs.both_missed:,}"
+            )
+        lines.append("")
+    if needs_review(m):
+        lines += [f"**Suggested follow-up:** {clean(suggested_action(m))}", ""]
+    lines += [
+        f"[See result {index}: evidence and checks](technical-report.html#metric-result-{index})",
+        "",
+    ]
+    return lines
+
+
 def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -> str:
     review = view.review
     assert review is not None
@@ -208,25 +253,22 @@ def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -
     if lead_with_owner:
         lines += [f"**Owner decision:** {decision}", "", action, ""]
     lines += ["## Generated facts", ""]
-    lines += [
-        f"- **{clean(k)}:** {clean(v)}"
-        for k, v in content.essentials
-        if k in _STATUS_KEYS
-    ]
-    if len(view.metrics) == 1 and (lead := observation(view.metrics[0])):
-        lines += [
-            "",
-            f"**{clean(lead)}** {clean(range_reading(view.metrics[0], concise=True, include_requirement=False))}",
-        ]
-    requirements = [
-        f"- **{clean(k)}:** {clean(v)}"
-        for k, v in content.essentials
-        if k.startswith("Result ") and " check:" in k
-    ]
+    requirements: list[str] = []
+    results: list[str] = []
+    for key, value in content.essentials:
+        if key in _STATUS_KEYS:
+            target = lines
+        elif key.startswith("Result "):
+            target = requirements if " check:" in key else results
+        else:
+            continue
+        target.append(f"- **{clean(key)}:** {clean(value)}")
     if len(view.metrics) == 1:
-        requirements += [
-            f"- **{clean(k)}** {clean(v)}" for k, v in change_boundary(view.metrics[0])
-        ]
+        single = view.metrics[0]
+        if lead := observation(single):
+            reading = range_reading(single, concise=True, include_requirement=False)
+            lines += ["", f"**{clean(lead)}** {clean(reading)}"]
+        requirements += _markdown_facts(change_boundary(single), colon=False)
     if requirements:
         lines += ["", "## Requirements", "", *requirements]
     if view.decision_scope:
@@ -238,54 +280,17 @@ def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -
         else "## Intended use and owner decision",
         "",
     ]
-    lines += [
-        f"- **{clean(k)}:** {clean(v)}"
-        for k, v in view.owner_facts
-        if k == "Owner decision state"
-    ]
-    lines += [f"- **{clean(k)}:** {clean(v)}" for k, v in content.conditions]
+    lines += _markdown_facts(
+        (k, v) for k, v in view.owner_facts if k == "Owner decision state"
+    )
+    lines += _markdown_facts(content.conditions)
     if not lead_with_owner:
         lines += [f"- **Owner decision:** {decision}", f"- {action}"]
     lines += ["", "## Results at a glance", ""]
     if content.more:
         lines += [content.more, ""]
-    for index, m in content.metrics:
-        lines += [
-            f"### {clean(m.display_name)} / {clean(m.display_scope)}",
-            "",
-            clean(score_caption(m)),
-            "",
-            f"- Baseline: {clean(m.baseline)}"
-            + (f" · {clean(m.baseline_detail)}" if m.baseline_detail else ""),
-            f"- Candidate: {clean(m.candidate)}"
-            + (f" · {clean(m.candidate_detail)}" if m.candidate_detail else ""),
-            f"- Change: {clean(observed_change(m))} · {clean(decision_label(m.decision))} ({'required' if m.required else 'advisory'})",
-            f"- {clean(m.count_label)}: {clean(m.count)}. {clean(m.count_detail)}",
-            "",
-            *[
-                f"- **{clean(k)}** {clean(v)}"
-                for k, v in change_boundary(m)
-                if len(view.metrics) > 1
-            ],
-            "",
-            clean(range_reading(m)),
-            "",
-        ]
-        if pairs := m.match_changes:
-            lines.append(
-                f"- Matches lost: {pairs.lost:,} · Matches gained: {pairs.gained:,}"
-            )
-            if pairs.both_matched is not None and pairs.both_missed is not None:
-                lines.append(
-                    f"- Both matched: {pairs.both_matched:,} · Both missed: {pairs.both_missed:,}"
-                )
-            lines.append("")
-        if needs_review(m):
-            lines += [f"**Suggested follow-up:** {clean(suggested_action(m))}", ""]
-        lines += [
-            f"[See result {index}: evidence and checks](technical-report.html#metric-result-{index})",
-            "",
-        ]
+    for index, metric in content.metrics:
+        lines += _markdown_result(index, metric, multiple=len(view.metrics) > 1)
     if insights := summary_lines(view):
         lines += [
             "## Exploratory observations",
@@ -293,7 +298,7 @@ def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -
             "The recorded policy result is unchanged.",
             "",
         ]
-        lines += [f"- **{clean(k)}** {clean(v)}" for k, v in insights]
+        lines += _markdown_facts(insights, colon=False)
         lines += [
             "",
             "[Inspect cases in this report](technical-report.html#case-review)",
@@ -305,30 +310,17 @@ def _brief_markdown(view: ReportView, content: _ClientContent, *, digest: str) -
         clean(view.summary),
         "",
     ]
-    lines += [
-        f"- **{clean(k)}:** {clean(v)}"
-        for k, v in view.subjects + content.owner_detail[1:]
-    ]
-    lines += [
-        f"- **{clean(k)}:** {clean(v)}"
-        for k, v in content.essentials
-        if k.startswith("Result ") and " check:" not in k
-    ]
+    lines += _markdown_facts(view.subjects + content.owner_detail[1:])
+    lines += results
     lines += ["## Decision limits", ""] + [f"- {clean(v)}" for v in content.limits]
-    lines += [
-        "",
-        "## Recipient check",
-        "",
-        content.receipt_note,
-        "",
-    ]
+    lines += ["", "## Recipient check", "", content.receipt_note, ""]
     if review.summary:
         lines += ["## Decision rationale", ""]
-        lines += [f"- **{clean(k)}:** {clean(v)}" for k, v in review.summary]
+        lines += _markdown_facts(review.summary)
     else:
         lines += [clean(_MISSING_INTERPRETATION), ""]
     lines += ["", "## Evidence record", ""]
-    lines += [f"- **{clean(k)}:** {clean(v)}" for k, v in content.deferred]
+    lines += _markdown_facts(content.deferred)
     if "Report snapshot identity" in content.facts:
         lines += [
             "",
