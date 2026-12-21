@@ -144,22 +144,25 @@ def _hf_normalized_nll(
             "strict HF normalized NLL target is not an exact tokenizer continuation "
             "of the prompt"
         )
+    prompt_count = int(input_ids.shape[1])
     history = input_ids
     target_logprobs: list[float] = []
-    for target_index in range(target_count):
+    for target_index, target_id in enumerate(continuation_ids):
+        if target_index == 1:
+            # The first prediction needs only the prompt. Build all later
+            # prefixes once, excluding the final token that is never an input.
+            history = torch.cat((input_ids, target_ids[:, :-1]), dim=1)
         if time.monotonic() >= deadline:
             raise TimeoutError("strict HF normalized NLL scoring timed out")
-        window = history[:, -settings.context_length :]
+        end = prompt_count + target_index
+        window = history[:, max(0, end - settings.context_length) : end]
         logits = _hf_causal_logits(model, torch, window)
-        target_token = target_ids[:, target_index : target_index + 1]
-        target_id = continuation_ids[target_index]
         if target_id < 0 or target_id >= logits.shape[-1]:
             raise RuntimeError("strict HF target token is outside the model vocabulary")
         value = _hf_target_logprob(logits, target_id, torch)
         if not math.isfinite(value) or value > 0:
             raise RuntimeError("strict HF model returned an invalid target logprob")
         target_logprobs.append(value)
-        history = torch.cat((history, target_token), dim=1)
     return (
         math.fsum(target_logprobs),
         target_count,
