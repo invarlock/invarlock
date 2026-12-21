@@ -31,6 +31,7 @@ from invarlock.evidence_pack_contract import (
     sha256_digest,
 )
 from invarlock.evidence_reporting import render_evidence
+from tests._support_native import _text_scorer_registry_and_binding
 from tests.evidence_packs._support_publication import (
     _digest,
     _policy_bytes,
@@ -771,6 +772,43 @@ def test_each_runtime_binding_is_checked_independently(
             baseline_runtime_digest=_digest("a"),
             subject_runtime_digest=_digest("a"),
         )
+
+
+def test_extension_replay_requires_matching_metric_and_authorized_registry(
+    tmp_path: Path,
+) -> None:
+    registry, binding = _text_scorer_registry_and_binding()
+    schedule = _schedule()
+    side = _side_evidence(
+        tmp_path / "side",
+        schedule=schedule,
+        image_digest=_digest("a"),
+        artifact_marker="c",
+        outputs=("a", "wrong"),
+    )
+    inputs = {
+        "schedule": schedule,
+        "baseline": side,
+        "subject": side,
+        "baseline_identity_digest": sha256_digest(side.artifact_identity),
+        "subject_identity_digest": sha256_digest(side.artifact_identity),
+        "baseline_runtime_digest": _digest("a"),
+        "subject_runtime_digest": _digest("a"),
+        "scorer_binding": binding,
+    }
+
+    with pytest.raises(EvidencePackError, match="selected scorer ID does not match"):
+        derive_paired_records(metric="exact_match", **inputs)
+    with pytest.raises(
+        EvidencePackError, match="explicitly authorized scorer registry"
+    ):
+        derive_paired_records(metric=binding.scorer_id, **inputs)
+
+    paired = derive_paired_records(
+        metric=binding.scorer_id, scorer_registry=registry, **inputs
+    )
+    for role in ("baseline", "subject"):
+        assert [row[role]["score"] for row in paired["records"]] == [1.0, 0.0]
 
 
 def test_multiple_choice_is_explicitly_out_of_scope(tmp_path: Path) -> None:
