@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Release captured records before rendering reports, including comparisons
   with an earlier evidence pack.
 
+### Removed
+
+- Retire the experimental K2 Horizon image build and its dependency lock.
+  Historical prompt studies, captured evidence and offline replay remain available.
+
 ## [0.18.0] - 2026-12-21
 
 ### Breaking changes and migration

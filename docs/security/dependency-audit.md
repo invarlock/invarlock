@@ -49,7 +49,7 @@ Keep installer trust stores in the security review alongside application
 dependencies. Updating the application's `certifi` does not update the separate
 certificate bundles embedded in pip and uv.
 
-The repository pins pip `26.2.2` in the bootstrap, security and K2 workflow
+The repository pins pip `26.2.2` in the bootstrap and security workflow
 locks. The workflows pin uv `0.13.4`, and `pyproject.toml` requires at least
 that version. The maintained Python locks use `certifi` `2026.10.19` where
 applicable. For the reason behind these pins, see the

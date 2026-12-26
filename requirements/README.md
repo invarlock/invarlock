@@ -77,14 +77,6 @@ When changing an upstream
 Accelerate, Harness or Evals wheel, review the corresponding
 `*-upstream-wheel.txt` hash and derivation script together.
 
-`workflows/k2-campaign-py312.txt` is owned by the authenticated K2 runtime recipe
-in [source review](../examples/qualification/k2-horizon/source-review.md#source-derivation-and-runtime-gate).
-The general refresh script does not regenerate it. Preserve its frozen target,
-source derivation, build and kernel inputs, and vendor wheel hashes. Its
-regeneration command constrains existing versions; deliberate updates require
-reviewing the changed closure and repeating the image checks. This optional
-campaign runtime does not change the core installation requirements.
-
 After refreshing, run the lock and security checks:
 
 ```bash

@@ -209,7 +209,7 @@ as the complete pull-request check:
 | Batch evaluator qualification semantics | `make evaluator-batch-semantics`; replay the current profile's native rows and retain separate source-bound qualification artifacts |
 | Scalar evaluator qualification semantics | `make evaluator-scalar-semantics`; qualify fresh outputs under the current literal profile and preserve historical runner identities |
 | ModelKit package handoff | Run `tests/examples/test_modelkit_handoff.py` and the pinned real-CLI test described in the [handoff guide](docs/user-guide/modelkit-handoff.md) |
-| K2 campaign or runtime preparation | Run `tests/examples/test_k2_*.py` and follow the [candidate campaign gates](examples/qualification/k2-horizon/README.md), including the exact image's offline native probe and dependency scans; CPU tests do not qualify a GPU model |
+| K2 replay and retained results | Run `tests/examples/test_k2_*.py` and `tests/examples/test_captured_reference.py`. Follow the [offline replay instructions](examples/qualification/k2-horizon/README.md) and preserve original evidence. |
 | Dependency declarations or locks | `make lock-sync` and `make security`, plus affected installed-package checks |
 | GitHub Actions | `make workflow-lint` |
 

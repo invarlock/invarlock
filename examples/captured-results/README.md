@@ -216,6 +216,6 @@ python -m pytest -q tests/examples/test_native_capture_handoff.py \
 ```
 
 These authored integration cases do not qualify K2 models or demonstrate
-production task quality. The [K2 campaign](../qualification/k2-horizon/README.md)
-retains its blocked/unqualified observations; no tiny or synthetic run replaces
-those observations or the original upstream fixture bytes.
+production task quality. The [retained K2 studies](../qualification/k2-horizon/README.md)
+include a signed routing example and the original observations. The retired
+checkpoint comparison did not qualify a model.

@@ -101,5 +101,5 @@ for your workload. Follow the [model-change guide](../docs/user-guide/change-sce
 or [import existing results](../docs/user-guide/captured-results.md).
 The reviewer supplies [independent trust inputs](../docs/user-guide/evidence-and-verification.md).
 
-For maintainers, [K2 Horizon qualification](qualification/k2-horizon/README.md)
-covers five model configurations. CPU preparation alone cannot qualify them.
+For [K2 Horizon studies and offline replay](qualification/k2-horizon/README.md),
+start with the signed 32B routing example. The experimental image build is retired.
