@@ -165,6 +165,7 @@ def build_derived_wheel(
     derived_wheel_name: str,
     patches: dict[str, Callable[[bytes], bytes]],
     compression: int = zipfile.ZIP_DEFLATED,
+    omit: Callable[[set[str]], set[str]] | None = None,
 ) -> Path:
     """Build one deterministic local-version wheel from the pinned upstream wheel."""
 
@@ -190,6 +191,12 @@ def build_derived_wheel(
             "upstream wheel is missing the authenticated patch surface"
         )
     del files[record_name]
+    if omit is not None:
+        removed = omit(set(files))
+        if not removed or not removed <= files.keys() or removed & patches.keys():
+            raise DerivationError("wheel omission does not match authenticated members")
+        for name in removed:
+            del files[name]
     for name, patch in patches.items():
         files[name] = patch(files[name])
     renamed = {

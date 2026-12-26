@@ -125,11 +125,16 @@ def _expected_commands(name, work, shard, offline):
     elif name.endswith("-parity") or offline:
         flag = "--suite-tools" if shard else "--tools"
         tools = work / ("suite-tools.txt" if shard else "parity-tools.txt")
+        if shard:
+            yield ["python", "scripts/security/build_restricted_pillow_wheel.py"]
         yield ["python", "scripts/ci/parity.py", flag, ci_lock]
         assert tools.read_text() == "tool-lock\n"
         requirements = ["-r", f"{locks}/release-install-py{tag}.txt", "-r", str(tools)]
+        if shard:
+            requirements.extend(["--find-links", "runtime/wheels"])
     else:
         yield "python scripts/security/build_hardened_accelerate_wheel.py bootstrap".split()
+        yield ["python", "scripts/security/build_restricted_pillow_wheel.py"]
         requirements = ["--find-links", "runtime/wheels", "-r", ci_lock]
 
     yield [

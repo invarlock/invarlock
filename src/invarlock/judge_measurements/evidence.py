@@ -145,7 +145,8 @@ def _private_key(value: Path | Ed25519PrivateKey) -> Ed25519PrivateKey:
 def _validate_native_artifacts(artifacts: dict[str, dict[str, Any]]) -> None:
     capture = artifacts.get("native_capture.json")
     native = any(
-        artifacts[f"{side}_run.json"].get("source", {}).get("name") == NATIVE_RUN_SOURCE
+        isinstance(source := artifacts[f"{side}_run.json"].get("source"), dict)
+        and source.get("name") == NATIVE_RUN_SOURCE
         for side in ("baseline", "subject")
     )
     if capture is None:
@@ -246,22 +247,32 @@ def publish_judge_evidence(
                     "baseline_run.json": baseline_run,
                     "subject_run.json": subject_run,
                     "analysis_policy.json": analysis_policy,
-                    "case_set.json": {
-                        "format": "invarlock/evaluation-case-set-v1",
-                        "cases": [
-                            {
-                                key: record[key]
-                                for key in ("id", "input", "expected", "metadata")
-                            }
-                            for record in baseline_run["records"]
-                        ],
-                    },
                 }
             ),
             label="judge evidence artifacts",
         ),
     )
+    return _publish_snapshot(
+        output, artifacts, signing_key=signing_key, signer_identity=signer_identity
+    )
+
+
+def _publish_snapshot(
+    output: Path,
+    artifacts: dict[str, dict[str, Any]],
+    *,
+    signing_key: Path | Ed25519PrivateKey | None,
+    signer_identity: str | None,
+) -> JudgeEvidencePublication:
+    """Validate and publish a privately owned snapshot of strict JSON inputs."""
     result = _analyze(artifacts)
+    artifacts["case_set.json"] = {
+        "format": "invarlock/evaluation-case-set-v1",
+        "cases": [
+            {key: record[key] for key in ("id", "input", "expected", "metadata")}
+            for record in artifacts["baseline_run.json"]["records"]
+        ],
+    }
     artifacts["analysis_result.json"] = result.to_dict()
     envelope: JudgeEvidenceEnvelope = {
         "format": EVIDENCE_FORMAT,

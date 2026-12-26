@@ -121,6 +121,7 @@ def test_promptfoo_sdk_gate_uses_a_required_dependency_lock() -> None:
         "simple-git": "4.0.2",
         "@simple-git/argv-parser": "2.0.1",
         "cross-spawn": "7.1.2",
+        "parse5": "8.1.1",
         "engine.io": "6.6.13",
         "engine.io-client": "6.6.9",
         "socket.io-adapter": "2.5.9",

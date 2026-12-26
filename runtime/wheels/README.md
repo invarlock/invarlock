@@ -20,6 +20,26 @@ require `--find-links runtime/wheels`. Public package extras do not supply the
 runtime. OCI builds derive the same wheel from the authenticated upstream wheel
 and retain it at `/opt/invarlock/runtime-wheels` for dependent runtime images.
 
+## Restricted Pillow wheel
+
+Before using the `ci` or `runtime-test` group or the `release-options` lock,
+run the following command. The core install and offline replay work without Pillow.
+
+```bash
+python scripts/security/build_restricted_pillow_wheel.py
+```
+
+The builder selects a CPython wheel for Linux or macOS on x86_64 or Arm64,
+checks its digest and file inventory, and omits `PIL.ImageMath` and its native
+extension. It verifies the output against `scripts/security/pillow_wheels.json`.
+Lock refresh and `make cve-audit` use `--all` to prepare every supported wheel.
+Use the same option before regenerating `uv.lock`. The `.upstream` directory
+holds build inputs only. Never include it in an install path.
+
+[Issue #469](https://github.com/invarlock/invarlock/issues/469) tracks
+replacement with upstream wheels. The public `vision-text` extra resolves
+Pillow from the package index independently of these repository locks.
+
 ## Restricted Evals wheel
 
 The requirements refresh also runs

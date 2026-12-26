@@ -237,6 +237,24 @@ def test_docs_lock_excludes_the_model_runtime_test_stack() -> None:
         assert package not in lock
 
 
+def test_runtime_and_ci_use_the_same_patched_transformers_release() -> None:
+    locked = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    version = _locked_package_version(locked, "transformers")
+    assert Version(version) >= Version("5.25.1")
+    for pattern in (
+        "ci-hf-*.txt",
+        "hf-*.txt",
+        "runtime-image-*.txt",
+        "lm-evaluation-harness-py*.txt",
+    ):
+        locks = list(WORKFLOW_REQUIREMENTS.glob(pattern))
+        assert locks
+        for path in locks:
+            assert _hashed_requirement_version(path, "transformers") == version, (
+                path.name
+            )
+
+
 def test_runtime_image_locks_are_cpu_only() -> None:
     runtime_locks = (
         "runtime-image-py312.txt",
@@ -281,7 +299,7 @@ def test_multimodal_runtime_lock_pins_cuda_matched_torchvision() -> None:
     )
 
     assert "torchvision==0.28.0+cu126" in text
-    assert "pillow==13.0.0" in text
+    assert "pillow==13.0.0+invarlock.1" in text
     assert "torch==" not in text
     assert "--hash=sha256:" in text
 
@@ -294,7 +312,7 @@ def test_lm_evaluation_harness_lock_is_complete_and_cpu_aligned() -> None:
     assert "lm-eval==" not in text
     assert "sqlitedict==" not in text
     assert "torch==2.13.0+cpu" in text
-    assert "transformers==5.14.1" in text
+    assert "transformers==5.25.1" in text
     assert "+cu" not in text
     assert "--hash=sha256:" in text
 

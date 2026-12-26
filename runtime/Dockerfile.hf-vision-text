@@ -18,6 +18,9 @@ ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
 COPY --from=runtime-inputs /requirements/runtime-wheel-build-py312.txt /tmp/runtime-wheel-build.txt
 COPY --from=runtime-inputs /project /project
+COPY scripts/security/build_cache_free_lm_eval_wheel.py \
+    scripts/security/build_restricted_pillow_wheel.py scripts/security/pillow_wheels.json /tmp/
+RUN python /tmp/build_restricted_pillow_wheel.py --output-directory /pillow
 RUN python -m pip install --require-hashes --no-deps -r /tmp/runtime-wheel-build.txt \
     && python -m pip wheel --no-build-isolation --no-deps --wheel-dir /wheelhouse /project \
     && set -- /wheelhouse/invarlock-*.whl \
@@ -45,10 +48,12 @@ ENV HF_HUB_OFFLINE=1 \
     TRANSFORMERS_OFFLINE=1
 COPY --from=runtime-inputs /requirements/multimodal-runtime-py312.txt /opt/invarlock/requirements/multimodal-runtime-py312.txt
 COPY --from=public-wheel /wheelhouse /opt/invarlock/artifacts
+COPY --from=public-wheel /pillow/*.whl /opt/invarlock/runtime-wheels/
 RUN python -m pip install \
       --no-compile \
       --no-deps \
       --require-hashes \
+      --find-links /opt/invarlock/runtime-wheels \
       --only-binary=:all: \
       --extra-index-url https://download.pytorch.org/whl/cu126 \
       -r /opt/invarlock/requirements/multimodal-runtime-py312.txt \
@@ -56,7 +61,7 @@ RUN python -m pip install \
     && test "$#" -eq 1 \
     && python -m pip install --no-compile --no-deps --no-index "$1" \
     && python -m invarlock.runtime_providers.hf_vision_text_conformance \
-    && python -c "from PIL import Image; import torchvision; from transformers import Qwen2VLImageProcessor, Qwen2VLVideoProcessor; assert Image.__version__ == '12.3.0'; assert torchvision.__version__ == '0.28.0+cu126'; assert Qwen2VLImageProcessor().to_dict(); assert Qwen2VLVideoProcessor().to_dict()" \
+    && python -c "from PIL import Image; import torchvision; from transformers import Qwen2VLImageProcessor, Qwen2VLVideoProcessor; assert Image.__version__ == '13.0.0+invarlock.1'; assert torchvision.__version__ == '0.28.0+cu126'; assert Qwen2VLImageProcessor().to_dict(); assert Qwen2VLVideoProcessor().to_dict()" \
     && find /opt/invarlock /usr/local/lib/python3.12 /usr/local/bin \
       -xdev -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
 WORKDIR /work

@@ -137,7 +137,7 @@ The [Inspect integration image](../integrations/inspect-ai/Dockerfile) uses
 a different Inspect version. Keep the rehearsal in its own environment.
 The script checks the installed evaluator version before inference.
 
-The model environment requires Torch 2.13.0 and Transformers 5.14.1. Torch's CPU
+The model environment requires Torch 2.13.0 and Transformers 5.25.1. Torch's CPU
 wheel suffix is accepted. These dependency pins are the protocol's runtime
 requirements, not InvarLock publication pins. The LM local-version wheel must
 come from the authenticated derivation, not an unrelated same-version package.
@@ -216,6 +216,6 @@ python -m pytest -q tests/examples/test_native_capture_handoff.py \
 ```
 
 These authored integration cases do not qualify K2 models or demonstrate
-production task quality. The [K2 campaign](../qualification/k2-horizon/README.md)
-retains its blocked/unqualified observations; no tiny or synthetic run replaces
-those observations or the original upstream fixture bytes.
+production task quality. The [retained K2 studies](../qualification/k2-horizon/README.md)
+include a signed routing example and the original observations. The retired
+checkpoint comparison did not qualify a model.

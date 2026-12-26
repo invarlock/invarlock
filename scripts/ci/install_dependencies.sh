@@ -30,12 +30,17 @@ case "$profile" in
         flag=--tools
         if [[ $profile == suite ]]; then
             flag=--suite-tools
+            python scripts/security/build_restricted_pillow_wheel.py
         fi
         python scripts/ci/parity.py "$flag" "$locks/ci-hf-$tag.txt" > "$tools"
         requirements=(-r "$locks/release-install-$tag.txt" -r "$tools")
+        if [[ $profile == suite ]]; then
+            requirements+=(--find-links runtime/wheels)
+        fi
         ;;
     full)
         python scripts/security/build_hardened_accelerate_wheel.py bootstrap
+        python scripts/security/build_restricted_pillow_wheel.py
         requirements=(--find-links runtime/wheels -r "$locks/ci-hf-$tag.txt")
         ;;
     *)

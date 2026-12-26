@@ -210,6 +210,7 @@ SUPPORT_TESTS = (
     "tests/scripts/test_hardened_accelerate_audit.py",
     "tests/scripts/test_hardened_accelerate_installed.py",
     "tests/scripts/test_build_restricted_openai_evals_wheel.py",
+    "tests/scripts/test_restricted_pillow.py",
     "tests/scripts/test_check_repo_cruft.py",
     "tests/scripts/test_cve_audit.py",
     "tests/scripts/test_filter_scorecard_sarif.py",

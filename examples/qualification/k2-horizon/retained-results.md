@@ -16,10 +16,9 @@ does not launch model inference or qualify a new checkpoint.
 The [result metadata](retained-results.json) records ten completed K2 Horizon
 32B and MoVA prompt comparisons and the earlier ten-report 0.9B/3.7B capsule.
 These studies compare prompt roles A and B on the **same model revision**.
-They are separate from the checkpoint pairs and synthetic protocol in the
-[candidate campaign](README.md). The maintained K2 runtime and models remain
-unqualified. This page is a selected evidence inventory, not a complete inventory
-of every campaign study.
+The [retired checkpoint comparison](README.md) used a separate synthetic
+protocol. Its runtime and models remain unqualified. This page covers the
+selected studies for which source and outcome metadata are available.
 
 Original historical signed reports and recipient receipts remain in the campaign
 archive. The selected [32B routing reference](../../captured-results/references/k2-32b-routing/README.md)

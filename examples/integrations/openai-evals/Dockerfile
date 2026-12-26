@@ -23,8 +23,10 @@ COPY requirements/workflows/openai-evals-runtime-py312-cu129.txt \
 COPY requirements/workflows/openai-evals-upstream-wheel.txt \
     /tmp/openai-evals-upstream-wheel.txt
 COPY scripts/security/build_cache_free_lm_eval_wheel.py \
+    scripts/security/build_restricted_pillow_wheel.py scripts/security/pillow_wheels.json \
     scripts/security/build_restricted_openai_evals_wheel.py /tmp/
 RUN case "${EVALUATOR_RUNTIME}" in cpu|cu129) ;; *) exit 2 ;; esac \
+    && python /tmp/build_restricted_pillow_wheel.py --output-directory /tmp/pillow \
     && install -d /opt/invarlock/evaluator-locks \
     && install -m 0644 "/tmp/openai-evals-runtime-${EVALUATOR_RUNTIME}.txt" \
       /opt/invarlock/evaluator-locks/openai-evals-runtime-requirements.txt \
@@ -41,12 +43,13 @@ RUN case "${EVALUATOR_RUNTIME}" in cpu|cu129) ;; *) exit 2 ;; esac \
       --no-compile \
       --no-deps \
       --require-hashes \
-      --find-links /opt/invarlock/runtime-wheels \
+      --find-links /opt/invarlock/runtime-wheels --find-links /tmp/pillow \
       -r /opt/invarlock/evaluator-locks/openai-evals-runtime-requirements.txt \
     && python -m pip install \
       --no-compile \
       --no-deps \
       /tmp/openai-evals-derived/evals-3.0.1.post1+invarlock.match.3-py3-none-any.whl \
+    && rm -rf /tmp/pillow \
     && python -m pip check \
     && python -c 'import importlib.metadata, importlib.util; assert importlib.metadata.version("evals") == "3.0.1.post1+invarlock.match.3"; assert all(importlib.util.find_spec(name) is None for name in ("langchain", "langchain_core", "langgraph", "langsmith", "orjson", "nltk", "rouge_score", "snowflake"))'
 

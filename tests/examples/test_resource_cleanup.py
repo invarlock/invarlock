@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import ast
 import errno
 import hashlib
 import io
 import os
-import stat
 from functools import partial
 from pathlib import Path
 
@@ -15,12 +13,7 @@ import pytest
 
 from examples import generate_keys
 from examples.integrations import modelkit_handoff, trust_material
-from examples.qualification import (
-    k2_campaign,
-    k2_runtime_apt,
-    k2_runtime_finalize,
-    k2_runtime_source,
-)
+from examples.qualification import k2_campaign
 from tests._support_scripts import load_script
 
 
@@ -41,13 +34,10 @@ def _assert_closed(descriptors):
     "reader",
     [
         "native",
-        "source",
-        "apt",
         "snapshot",
         "blob",
         "inventory",
         "key",
-        "probe",
     ],
 )
 def test_stream_creation_failure_releases_owned_descriptor(
@@ -69,10 +59,6 @@ def test_stream_creation_failure_releases_owned_descriptor(
             / "examples/captured-results/native_handoff.py",
         )
         action = partial(native.read, source)
-    elif reader == "source":
-        action = partial(k2_runtime_source.prepare, source, tmp_path / "output")
-    elif reader == "apt":
-        action = partial(k2_runtime_apt.read_input, source, 100)
     elif reader == "snapshot":
         action = partial(
             k2_campaign.measure_snapshot,
@@ -93,24 +79,8 @@ def test_stream_creation_failure_releases_owned_descriptor(
         action = partial(
             modelkit_handoff._inventory, tmp_path, modelkit_handoff.Limits()
         )
-    elif reader == "key":
-        action = partial(generate_keys._write_key, tmp_path / "key.pem")
     else:
-        function = next(
-            node
-            for node in ast.parse(k2_runtime_finalize.INVENTORY).body
-            if isinstance(node, ast.FunctionDef) and node.name == "campaign_hash"
-        )
-        namespace = {"os": os, "stat": stat, "hashlib": hashlib}
-        exec(
-            compile(ast.Module(body=[function], type_ignores=[]), "inventory", "exec"),
-            namespace,
-        )
-        original_open = os.open
-        monkeypatch.setattr(
-            os, "open", lambda path, flags: original_open(source, flags)
-        )
-        action = partial(namespace["campaign_hash"], "source")
+        action = partial(generate_keys._write_key, tmp_path / "key.pem")
     monkeypatch.setattr(os, "fdopen", fail_fdopen)
     with pytest.raises(OSError) as failure:
         action()
@@ -120,9 +90,8 @@ def test_stream_creation_failure_releases_owned_descriptor(
     assert not (tmp_path / "key.pem").exists()
 
 
-@pytest.mark.parametrize("reader", ["trust", "finalize"])
 def test_traversal_closes_new_child_when_previous_parent_close_fails(
-    tmp_path, monkeypatch, reader
+    tmp_path, monkeypatch
 ):
     source = tmp_path / "source"
     source.write_bytes(b"input")
@@ -148,10 +117,7 @@ def test_traversal_closes_new_child_when_previous_parent_close_fails(
         patch.setattr(os, "open", track_open)
         patch.setattr(os, "close", fail_first_close)
         with pytest.raises((OSError, ValueError)):
-            if reader == "trust":
-                trust_material.read_external_file(source, label="source")
-            else:
-                k2_runtime_finalize.read(source)
+            trust_material.read_external_file(source, label="source")
     assert failed
     _assert_closed(live)
 
