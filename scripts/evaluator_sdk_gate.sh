@@ -150,7 +150,7 @@ if [ "$SDK_NAME" = "promptfoo" ]; then
       }
       const patches = {
         "js-yaml":"5.4.2", "simple-git":"4.0.2", "basic-ftp":"6.2.1", "@simple-git/argv-parser":"2.0.1",
-        "cross-spawn":"7.1.2", "engine.io":"6.6.13", "engine.io-client":"6.6.9",
+        "cross-spawn":"7.1.2", "parse5":"8.1.1", "engine.io":"6.6.13", "engine.io-client":"6.6.9",
         "socket.io-adapter":"2.5.9", "ws":"8.23.2",
         "body-parser":"2.4.0", "fast-uri":"3.1.9", "ip-address":"10.7.4", "zod":"4.6.7"
       };
