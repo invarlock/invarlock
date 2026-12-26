@@ -99,7 +99,7 @@ def prepare(model: Path, output: Path, model_id: str, revision: str):
         "model": {"id": model_id, "revision": revision, "files": model_files(model)},
         "runtime": {
             "torch": "2.13.0",
-            "transformers": "5.14.1",
+            "transformers": "5.25.1",
             "dtype": "float32",
             "device": "cpu",
             "threads": 1,

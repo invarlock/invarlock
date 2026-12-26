@@ -20,3 +20,5 @@ langgraph-sdk>=0.4.6
 semver>=3.1.3
 # docutils: GHSA-c3cf-rq9c-2hg9, GHSA-v94f-35v7-v735.
 docutils>=0.23.1
+# transformers: GHSA-p9cj-vqc4-6qf6.
+transformers>=5.25.1

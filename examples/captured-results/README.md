@@ -137,7 +137,7 @@ The [Inspect integration image](../integrations/inspect-ai/Dockerfile) uses
 a different Inspect version. Keep the rehearsal in its own environment.
 The script checks the installed evaluator version before inference.
 
-The model environment requires Torch 2.13.0 and Transformers 5.14.1. Torch's CPU
+The model environment requires Torch 2.13.0 and Transformers 5.25.1. Torch's CPU
 wheel suffix is accepted. These dependency pins are the protocol's runtime
 requirements, not InvarLock publication pins. The LM local-version wheel must
 come from the authenticated derivation, not an unrelated same-version package.
