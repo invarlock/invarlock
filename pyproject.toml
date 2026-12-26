@@ -65,6 +65,7 @@ test = [
   "pytest-xdist>=3.6",
   "hypothesis>=6.98",
   "readme-renderer[md]==45.0",
+  "docutils>=0.23.1",
 ]
 
 lint = [
@@ -93,6 +94,7 @@ release = [
   "wheel>=0.48.0",
   "twine>=4.0.0",
   "readme-renderer[md]==45.0",
+  "docutils>=0.23.1",
   "cyclonedx-bom>=4.1",
 ]
 security = [
