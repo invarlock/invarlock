@@ -50,8 +50,8 @@ python -m pytest tests/examples/test_k2_campaign.py \
 
 The plan remains `candidate_not_qualified`. It describes 192 cases per
 cohort for routing, extraction and arithmetic. Creating it makes no model
-calls. The campaign and producer source files remain because the frozen
-plans bind their exact bytes. Keep them with any existing captures.
+calls. Keep the campaign and capture scripts with any existing captures.
+Frozen plans bind the exact bytes of both scripts.
 
 ## Verify an existing checkpoint capture
 
