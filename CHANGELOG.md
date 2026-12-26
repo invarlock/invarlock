@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Replay retained judge measurements once when importing them. Preflight and
+  independent verification still validate their own inputs.
+- Release captured records before rendering reports, including comparisons
+  with an earlier evidence pack.
+
 ## [0.18.0] - 2026-12-21
 
 ### Breaking changes and migration

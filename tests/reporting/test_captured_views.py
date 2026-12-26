@@ -580,3 +580,37 @@ def test_retired_captured_output_transaction_is_not_a_compatibility_alias():
         "REPORT_FORMAT",
     ):
         assert not hasattr(captured_reporting, name)
+
+
+@pytest.mark.parametrize("compare", [False, True])
+def test_release_captured_inputs_before_rendering(tmp_path, monkeypatch, compare):
+    import gc
+    import weakref
+
+    class Payload(dict):
+        pass
+
+    pack = _pack(tmp_path, "pass")
+    previous = _pack(tmp_path / "earlier", "pass") if compare else None
+    load = captured_reporting._load
+    render = evidence_reporting.render_report_html
+    refs = []
+
+    def track_inputs(path):
+        manifest, data, signer, raw = load(path)
+        data, raw = Payload(data), Payload(raw)
+        data["baseline"] = Payload(data["baseline"])
+        refs.extend(weakref.ref(item) for item in (data, data["baseline"], raw))
+        return manifest, data, signer, raw
+
+    def check_lifetime(view):
+        gc.collect()
+        assert len(refs) == (6 if compare else 3)
+        assert all(ref() is None for ref in refs)
+        return render(view)
+
+    monkeypatch.setattr(captured_reporting, "_load", track_inputs)
+    monkeypatch.setattr(evidence_reporting, "render_report_html", check_lifetime)
+    output = tmp_path / "out.html"
+    evidence_reporting.render_evidence(pack, html_path=output, compare_with=previous)
+    assert output.stat().st_size

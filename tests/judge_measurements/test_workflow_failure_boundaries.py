@@ -247,7 +247,7 @@ def test_workflow_failures_are_bounded_and_do_not_publish(staged, monkeypatch, k
         def fail(*args, **kwargs):
             raise OSError("publication unavailable")
 
-        monkeypatch.setattr(evidence, "publish_judge_evidence", fail)
+        monkeypatch.setattr(evidence, "publish_directory_no_replace", fail)
         message = "publication unavailable"
     with pytest.raises(workflow.JudgeWorkflowError, match=message):
         workflow.evaluate_judge_request(loaded, signing_key=None, unsigned=True)
@@ -330,3 +330,106 @@ def test_recipient_cli_rejects_unsupported_options_and_receipt_publication_failu
     assert payload["kind"] == "judge" and not payload["accepted"]
     if failure == "existing_receipt":
         assert receipt.read_text() == "retained earlier receipt"
+
+
+@pytest.mark.parametrize("signed", [False, True])
+def test_import_replays_once_per_operation_and_rechecks_on_read(
+    staged, monkeypatch, signed
+):
+    from invarlock.judge_measurements import contracts
+
+    path, _ = staged
+    request = workflow.load_judge_request(path)
+    replay = contracts._replay_measurement_sources
+    calls = 0
+
+    def count_replays(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return replay(*args, **kwargs)
+
+    monkeypatch.setattr(contracts, "_replay_measurement_sources", count_replays)
+    assert workflow.preflight_judge_request(request).payload["ready"]
+    assert calls == 1
+    key = None
+    if signed:
+        key = path.parent / "signer.pem"
+        key.write_bytes(
+            KEY.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption(),
+            )
+        )
+        key.chmod(0o600)
+    result = workflow.evaluate_judge_request(
+        request, signing_key=key, unsigned=not signed
+    )
+    assert result.payload["ok"]
+    assert result.payload["authentication"] == (
+        "signed" if signed else "unsigned_local"
+    )
+    assert calls == 2
+    publication = evidence.replay_judge_evidence(request.evidence)
+    assert calls == 3
+    assert publication.analysis_result.to_dict() == result.payload["analysis"]
+
+    # The public API copies caller-owned inputs before validating them.
+    direct = evidence.publish_judge_evidence(
+        path.parent / "direct",
+        plan=_json(request.inputs["plan"]),
+        measurements=_json(request.inputs["measurements"]),
+        baseline_run=_json(request.inputs["baseline_run"]),
+        subject_run=_json(request.inputs["subject_run"]),
+        analysis_policy=_json(request.inputs["policy"]),
+        signing_key=KEY if signed else None,
+        signer_identity=request.signer_identity if signed else None,
+    )
+    assert calls == 4
+    assert {p.name: p.read_bytes() for p in request.evidence.iterdir()} == {
+        p.name: p.read_bytes() for p in direct.path.iterdir()
+    }
+
+
+@pytest.mark.parametrize(
+    "field,mutation",
+    [
+        ("measurements", "shape"),
+        ("measurements", "source"),
+        ("subject_run", "binding"),
+        ("policy", "policy"),
+        ("baseline_run", "missing_field"),
+        ("baseline_run", "bad_source"),
+        ("subject_run", "native"),
+        ("plan", "invalid_schedule"),
+    ],
+)
+def test_import_revalidates_changes_after_successful_preflight(staged, field, mutation):
+    path, _ = staged
+    request = workflow.load_judge_request(path)
+    assert workflow.preflight_judge_request(request).payload["ready"]
+    source = request.inputs[field]
+    data = _json(source)
+    if mutation == "shape":
+        del data["trials"][0]["trial_id"]
+    elif mutation == "source":
+        data["sources"][0]["content"] += " "
+    elif mutation == "binding":
+        data["records"][0]["output"] += " changed"
+    elif mutation == "policy":
+        data["plan_sha256"] = "0" * 64
+    elif mutation == "bad_source":
+        data["source"] = None
+    elif mutation == "native":
+        data["source"]["name"] = "invarlock-native-judge"
+    elif mutation == "invalid_schedule":
+        data["schedule"]["repetitions"] = True
+    else:
+        del data["records"][0]["input"]
+    _write(source, data)
+    with pytest.raises(workflow.JudgeWorkflowError):
+        workflow.preflight_judge_request(request)
+    with pytest.raises(workflow.JudgeWorkflowError):
+        workflow.evaluate_judge_request(request, signing_key=None, unsigned=True)
+    assert not request.evidence.exists()
+    assert not list(path.parent.glob(".judge-evidence-*"))

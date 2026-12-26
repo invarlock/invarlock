@@ -400,6 +400,7 @@ def _validate_request_binding(request: JudgeEvaluationRequest) -> None:
 
 
 def _read_inputs(request: JudgeEvaluationRequest) -> tuple[dict[str, Any], list[str]]:
+    _validate_request_binding(request)
     values: dict[str, Any] = {}
     missing: list[str] = []
     total = 0
@@ -541,9 +542,9 @@ def _collection_capacity(
     )
 
 
-def _prepare(request: JudgeEvaluationRequest) -> tuple[dict[str, Any], dict[str, Any]]:
-    _validate_request_binding(request)
-    values, missing = _read_inputs(request)
+def _preflight(
+    request: JudgeEvaluationRequest, values: dict[str, Any], missing: list[str]
+) -> dict[str, Any]:
     result: dict[str, Any] = {
         "format_version": "invarlock/judge-evaluation-preflight-v1",
         "kind": "judge",
@@ -686,13 +687,14 @@ def _prepare(request: JudgeEvaluationRequest) -> tuple[dict[str, Any], dict[str,
             "Run evaluate with a signing key to collect and publish judge evidence."
         )
     result["ok"] = result["ready"] = not result["errors"]
-    return values, result
+    return result
 
 
 def preflight_judge_request(request: JudgeEvaluationRequest) -> JudgeWorkflowResult:
     """Validate retained inputs and show preparation without calls or publication."""
     try:
-        values, payload = _prepare(request)
+        values, missing = _read_inputs(request)
+        payload = _preflight(request, values, missing)
         if {"plan", "baseline_run", "subject_run"} <= values.keys():
             return _frozen_preflight(payload, values["plan"])
         return JudgeWorkflowResult(payload)
@@ -710,23 +712,41 @@ def evaluate_judge_request(
 ) -> JudgeWorkflowResult:
     """Publish imported evidence through its separately scoped evidence writer."""
     try:
-        values, preflight = _prepare(request)
-        if not preflight["ready"]:
-            raise JudgeWorkflowError("Judge evaluation is not ready", payload=preflight)
+        values, missing = _read_inputs(request)
+        if missing or request.mode == "judge_collect":
+            preflight = _preflight(request, values, missing)
+            if not preflight["ready"]:
+                raise JudgeWorkflowError(
+                    "Judge evaluation is not ready", payload=preflight
+                )
         if unsigned == (signing_key is not None):
             raise JudgeWorkflowError(
                 "Choose either --signing-key or explicit --unsigned for judge evidence"
             )
-        from invarlock.judge_measurements.evidence import (
-            _private_key,
-            publish_judge_evidence,
-        )
+        from invarlock.judge_measurements.evidence import _publish_snapshot
 
-        # Authenticate the signing input before admitting a billable call.
-        checked_key = _private_key(signing_key) if signing_key is not None else None
         collection_status = None
-        if request.mode == "judge_collect":
-            from invarlock.judge_measurements.evidence import object_sha256
+        if request.mode == "judge_import":
+            # The strict JSON reader owns these inputs. Validate and replay them
+            # once inside publication, before signing or writing any artifact.
+            publication = _publish_snapshot(
+                request.evidence,
+                {
+                    "plan.json": values["plan"],
+                    "measurements.json": values["measurements"],
+                    "baseline_run.json": values["baseline_run"],
+                    "subject_run.json": values["subject_run"],
+                    "analysis_policy.json": values["policy"],
+                },
+                signing_key=signing_key,
+                signer_identity=request.signer_identity if signing_key else None,
+            )
+        else:
+            from invarlock.judge_measurements.evidence import (
+                _private_key,
+                object_sha256,
+                publish_judge_evidence,
+            )
             from invarlock.judge_measurements.native_workflow import (
                 _require_service_network_authorization,
                 _retain_identity,
@@ -735,6 +755,8 @@ def evaluate_judge_request(
                 require_completed_collection,
             )
 
+            # Authenticate the signing input before admitting a billable call.
+            checked_key = _private_key(signing_key) if signing_key is not None else None
             assert request.workspace is not None and request.runner is not None
             _require_service_network_authorization(
                 values["collection"], preflight["collection_environment"]
@@ -791,16 +813,16 @@ def evaluate_judge_request(
                     capacity=collection_stop.get("capacity"),
                 )
 
-        publication = publish_judge_evidence(
-            request.evidence,
-            plan=cast(JudgeMeasurementPlan, values["plan"]),
-            measurements=cast(JudgeMeasurements, values["measurements"]),
-            baseline_run=values["baseline_run"],
-            subject_run=values["subject_run"],
-            analysis_policy=cast(JudgeAnalysisPolicyDocument, values["policy"]),
-            signing_key=checked_key,
-            signer_identity=request.signer_identity if signing_key else None,
-        )
+            publication = publish_judge_evidence(
+                request.evidence,
+                plan=cast(JudgeMeasurementPlan, values["plan"]),
+                measurements=cast(JudgeMeasurements, values["measurements"]),
+                baseline_run=values["baseline_run"],
+                subject_run=values["subject_run"],
+                analysis_policy=cast(JudgeAnalysisPolicyDocument, values["policy"]),
+                signing_key=checked_key,
+                signer_identity=request.signer_identity if signing_key else None,
+            )
         analysis = publication.analysis_result.to_dict()
         return JudgeWorkflowResult(
             {
