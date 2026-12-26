@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Replay retained judge measurements once when importing them. Preflight and
   independent verification still validate their own inputs.
+- Reduce time and peak memory for judge evidence publication and verification.
+  Reuse the checked plan and canonical measurement digest within each operation.
 - Release captured records before rendering reports, including comparisons
   with an earlier evidence pack.
 

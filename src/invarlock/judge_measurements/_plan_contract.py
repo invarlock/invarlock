@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from decimal import Decimal
+from functools import cached_property
 from typing import Any, cast
 
 from invarlock.evaluation_comparison.comparison import _check_run
@@ -33,6 +35,17 @@ def measurement_plan_digest(plan: JudgeMeasurementPlan) -> str:
 
     validate_measurement_plan(plan)
     return _sha256(canonical_payload(plan))
+
+
+@dataclass(frozen=True)
+class _PlanSnapshot:
+    """Share a validated digest only within one operation on one owned plan."""
+
+    value: JudgeMeasurementPlan
+
+    @cached_property
+    def sha256(self) -> str:
+        return measurement_plan_digest(self.value)
 
 
 def render_judge_request(

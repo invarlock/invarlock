@@ -6,6 +6,8 @@ import base64
 import hashlib
 import tempfile
 from dataclasses import dataclass
+from functools import cached_property
+from io import BytesIO
 from pathlib import Path
 from typing import Any, Final, cast
 
@@ -14,7 +16,10 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from jsonschema import Draft202012Validator
 
 from invarlock.captured_contracts import secure_directory
-from invarlock.evaluation_record_contracts.contracts import MAX_INPUT_BYTES
+from invarlock.evaluation_record_contracts.contracts import (
+    MAX_INPUT_BYTES,
+    _canonical_chunks,
+)
 from invarlock.evaluation_records.cases import case_set_digest
 from invarlock.evaluation_records.identity import evaluated_subject_digest
 from invarlock.evaluation_records.io import run_digest
@@ -28,17 +33,18 @@ from invarlock.judge_measurement_types import (
     JudgeMeasurementPlan,
     JudgeMeasurements,
 )
+from invarlock.judge_measurements._plan_contract import _PlanSnapshot
 from invarlock.judge_measurements.analysis import (
     ANALYSIS_POLICY_MAX_BYTES,
     JudgeAnalysisResult,
-    analyze_measurements,
-    decode_analysis_policy,
+    _analyze_validated,
+    _decode_analysis_policy,
 )
 from invarlock.judge_measurements.contracts import (
     MEASUREMENTS_MAX_BYTES,
     PLAN_MAX_BYTES,
+    _validate_measurements,
     canonical_payload,
-    measurement_plan_digest,
 )
 from invarlock.judge_measurements.native_capture import (
     NATIVE_CAPTURE_MAX_BYTES,
@@ -177,30 +183,63 @@ def _validate_native_artifacts(artifacts: dict[str, dict[str, Any]]) -> None:
         )
 
 
-def _analyze(artifacts: dict[str, dict[str, Any]]) -> JudgeAnalysisResult:
-    _validate_native_artifacts(artifacts)
-    plan = cast(JudgeMeasurementPlan, artifacts["plan.json"])
-    policy = decode_analysis_policy(
-        cast(JudgeAnalysisPolicyDocument, artifacts["analysis_policy.json"]), plan=plan
-    )
-    return analyze_measurements(
-        plan,
-        cast(JudgeMeasurements, artifacts["measurements.json"]),
-        policy,
-        baseline_run=artifacts["baseline_run.json"],
-        subject_run=artifacts["subject_run.json"],
-    )
+class _ReplaySnapshot:
+    """One privately owned set of inputs, never shared with another operation."""
+
+    def __init__(
+        self, artifacts: dict[str, dict[str, Any]], *, output: BytesIO | None = None
+    ) -> None:
+        self.artifacts = artifacts
+        self.plan = _PlanSnapshot(cast(JudgeMeasurementPlan, artifacts["plan.json"]))
+        self.measurements = cast(JudgeMeasurements, artifacts["measurements.json"])
+        self.output = output
+
+    @cached_property
+    def measurements_sha256(self) -> str:
+        # Verification needs only the digest. Publication also retains the exact
+        # file bytes, after replay has released the decoded source shards.
+        digest = hashlib.sha256()
+        limit = ARTIFACT_BYTE_LIMITS["measurements.json"]
+        for chunk in _canonical_chunks(self.measurements, newline=False):
+            digest.update(chunk)
+            if self.output is not None:
+                if self.output.tell() + len(chunk) + 1 > limit:
+                    raise JudgeEvidenceError(
+                        f"measurements.json exceeds the {limit}-byte size limit"
+                    )
+                self.output.write(chunk)
+        if self.output is not None:
+            self.output.write(b"\n")
+        return digest.hexdigest()
+
+    def analyze(self) -> JudgeAnalysisResult:
+        _validate_native_artifacts(self.artifacts)
+        policy = _decode_analysis_policy(
+            cast(JudgeAnalysisPolicyDocument, self.artifacts["analysis_policy.json"]),
+            self.plan,
+        )
+        _validate_measurements(
+            self.measurements,
+            self.plan,
+            baseline_run=self.artifacts["baseline_run.json"],
+            subject_run=self.artifacts["subject_run.json"],
+        )
+        return _analyze_validated(
+            self.plan.value,
+            self.measurements,
+            policy,
+            measurements_sha256=self.measurements_sha256,
+        )
 
 
-def _bindings(artifacts: dict[str, dict[str, Any]]) -> JudgeEvidenceBindings:
+def _bindings(snapshot: _ReplaySnapshot) -> JudgeEvidenceBindings:
+    artifacts = snapshot.artifacts
     bindings: JudgeEvidenceBindings = {
         "baseline_run_sha256": run_digest(artifacts["baseline_run.json"]),
         "subject_run_sha256": run_digest(artifacts["subject_run.json"]),
         "case_set_sha256": case_set_digest(artifacts["case_set.json"]),
-        "plan_sha256": measurement_plan_digest(
-            cast(JudgeMeasurementPlan, artifacts["plan.json"])
-        ),
-        "measurements_sha256": object_sha256(artifacts["measurements.json"]),
+        "plan_sha256": snapshot.plan.sha256,
+        "measurements_sha256": snapshot.measurements_sha256,
         "analysis_policy_sha256": object_sha256(artifacts["analysis_policy.json"]),
         "analysis_result_sha256": object_sha256(artifacts["analysis_result.json"]),
     }
@@ -265,7 +304,9 @@ def _publish_snapshot(
     signer_identity: str | None,
 ) -> JudgeEvidencePublication:
     """Validate and publish a privately owned snapshot of strict JSON inputs."""
-    result = _analyze(artifacts)
+    encoded = BytesIO()
+    snapshot = _ReplaySnapshot(artifacts, output=encoded)
+    result = snapshot.analyze()
     artifacts["case_set.json"] = {
         "format": "invarlock/evaluation-case-set-v1",
         "cases": [
@@ -278,7 +319,7 @@ def _publish_snapshot(
         "format": EVIDENCE_FORMAT,
         "decision_scope": DECISION_SCOPE,
         "intended_subject": evaluated_subject_digest(artifacts["subject_run.json"]),
-        "bindings": _bindings(artifacts),
+        "bindings": _bindings(snapshot),
         "signature_algorithm": "ed25519",
         "signer": None,
         "signature": None,
@@ -304,7 +345,11 @@ def _publish_snapshot(
         ) as stage_name:
             stage = Path(stage_name)
             for name, artifact in artifacts.items():
-                payload = canonical_payload(artifact) + b"\n"
+                payload = (
+                    encoded.getvalue()
+                    if name == "measurements.json"
+                    else canonical_payload(artifact) + b"\n"
+                )
                 if len(payload) > ARTIFACT_BYTE_LIMITS[name]:
                     raise JudgeEvidenceError(
                         f"{name} exceeds the {ARTIFACT_BYTE_LIMITS[name]}-byte size limit"
@@ -346,7 +391,8 @@ def replay_judge_evidence(
                 "native capture is not bound by the judge envelope"
             )
         artifacts = {name: read_object(root / name) for name in filenames}
-    actual = _bindings(artifacts)
+    snapshot = _ReplaySnapshot(artifacts)
+    actual = _bindings(snapshot)
     if envelope["bindings"] != actual:
         raise JudgeEvidenceError(
             "judge evidence artifact bindings do not match the envelope"
@@ -361,7 +407,7 @@ def replay_judge_evidence(
         raise JudgeEvidenceError(
             "judge evidence intended subject does not match the frozen run"
         )
-    result = _analyze(artifacts)
+    result = snapshot.analyze()
     if canonical_payload(result.to_dict()) != canonical_payload(
         artifacts["analysis_result.json"]
     ):
