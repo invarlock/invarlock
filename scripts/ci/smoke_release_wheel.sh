@@ -15,7 +15,8 @@ install_wheel() {
     python -m pip install --upgrade --require-hashes -r requirements/workflows/pip-bootstrap.txt
     python -m pip install --require-hashes -r requirements/workflows/release-install-py313.txt
     if [[ $mode == optional ]]; then
-        python -m pip install --require-hashes -r requirements/workflows/release-options-py313.txt
+        python scripts/security/build_restricted_pillow_wheel.py
+        python -m pip install --require-hashes --find-links runtime/wheels -r requirements/workflows/release-options-py313.txt
     fi
     python -m pip install --no-deps --force-reinstall "$@"
     python -m pip check

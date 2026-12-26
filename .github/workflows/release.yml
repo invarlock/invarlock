@@ -173,6 +173,7 @@ jobs:
       - name: Install measured coverage dependencies
         run: |
           python scripts/security/build_hardened_accelerate_wheel.py bootstrap
+          python scripts/security/build_restricted_pillow_wheel.py
           python -m pip install --require-hashes --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
           python -m pip install --require-hashes -r requirements/workflows/docs-ci-py313.txt
           python -m pip install --require-hashes -r requirements/workflows/release-security-py313.txt
@@ -216,6 +217,7 @@ jobs:
       - name: Install coverage reporting dependencies
         run: |
           python scripts/security/build_hardened_accelerate_wheel.py bootstrap
+          python scripts/security/build_restricted_pillow_wheel.py
           python -m pip install --require-hashes --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
           bash scripts/ci/install_local_wheel.sh
       - name: Download release coverage measurements
@@ -267,6 +269,7 @@ jobs:
       - name: Install build tooling
         run: |
           python scripts/security/build_hardened_accelerate_wheel.py bootstrap
+          python scripts/security/build_restricted_pillow_wheel.py
           python -m pip install --require-hashes --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
           python -m pip install --require-hashes -r requirements/workflows/docs-ci-py313.txt
           python -m pip install --require-hashes -r requirements/workflows/release-security-py313.txt
@@ -283,6 +286,7 @@ jobs:
         id: dependency_audit
         run: |
           python scripts/security/build_hardened_accelerate_wheel.py bootstrap
+          python scripts/security/build_restricted_pillow_wheel.py --all
           python scripts/security/cve_audit.py \
             --out-json artifacts/supply-chain/cve-audit.json \
             --out-md artifacts/supply-chain/cve-audit.md

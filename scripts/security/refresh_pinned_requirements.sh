@@ -62,6 +62,7 @@ if ! command -v uv >/dev/null 2>&1; then
 fi
 
 python3 "${ROOT_DIR}/scripts/security/build_hardened_accelerate_wheel.py" bootstrap
+python3 "${ROOT_DIR}/scripts/security/build_restricted_pillow_wheel.py" --all
 python3 "${ROOT_DIR}/scripts/security/build_restricted_openai_evals_wheel.py" bootstrap
 
 REQ_DIR="${SOURCE_REQ_DIR}"
@@ -335,6 +336,7 @@ run_workflow_locks() {
   compile_pyproject "${WORKFLOW_DIR}/security-ci-py313.txt" \
     --python-version 3.13 \
     --group security
+  python3 "${ROOT_DIR}/scripts/security/build_restricted_pillow_wheel.py" --bind-locks "${WORKFLOW_DIR}"
 }
 
 case "${GROUP}" in

@@ -112,13 +112,17 @@ install:  ## Install the core package
 	$(MAKE) ensure-python
 	$(PIP) install -e .
 
-dev-install: runtime-wheelhouse  ## Install development and runtime test dependencies
+dev-install: runtime-wheelhouse pillow-wheel  ## Install development and runtime test dependencies
 	$(MAKE) ensure-python
 	uv sync --locked --group dev --group runtime-test
 
 .PHONY: runtime-wheelhouse
 runtime-wheelhouse:  ## Build and verify the pinned hardened Accelerate wheel
 	$(PYTHON) scripts/security/build_hardened_accelerate_wheel.py bootstrap
+
+.PHONY: pillow-wheel
+pillow-wheel:  ## Prepare the image decoder for test environments
+	$(PYTHON) scripts/security/build_restricted_pillow_wheel.py
 
 lock-sync:  ## Check that uv.lock matches pyproject.toml
 	UV_NO_CACHE=1 uv lock --check
@@ -331,6 +335,7 @@ coverage-maintenance:  ## Measure maintained repository checks and security tool
 		tests/scripts/test_hardened_accelerate_audit.py \
 		tests/scripts/test_hardened_accelerate_installed.py \
 		tests/scripts/test_build_restricted_openai_evals_wheel.py \
+		tests/scripts/test_restricted_pillow.py \
 		tests/scripts/test_refresh_pinned_requirements.py \
 		tests/scripts/test_cve_audit.py \
 		tests/scripts/test_filter_scorecard_sarif.py \
@@ -533,7 +538,7 @@ hf-provider-smoke:  ## Exercise the canonical built-in Hugging Face provider
 		tests/cli/test_import_validation.py \
 		tests/cli/test_import_scorer.py
 
-hf-provider-smoke-locked: runtime-wheelhouse  ## Run the built-in provider smoke in the locked environment
+hf-provider-smoke-locked: runtime-wheelhouse pillow-wheel  ## Run the built-in provider smoke in the locked environment
 	uv run --isolated --locked --group runtime-test --group ci $(MAKE) hf-provider-smoke
 
 container-front-door-smoke: runtime-image  ## Run the host-to-container evaluation smoke
@@ -689,6 +694,7 @@ supply-chain-security: runtime-wheelhouse  ## Generate an SBOM and audit the iso
 
 cve-audit: runtime-wheelhouse  ## Audit locked dependencies against OSV
 	@command -v uv >/dev/null 2>&1 || { echo "uv is required" >&2; exit 1; }
+	$(PYTHON) scripts/security/build_restricted_pillow_wheel.py --all
 	$(SECURITY_RUN) python scripts/security/cve_audit.py \
 		--out-json "$(SECURITY_ARTIFACT_DIR)/cve-audit.json" \
 		--out-md "$(SECURITY_ARTIFACT_DIR)/cve-audit.md"
@@ -737,7 +743,8 @@ install-smoke: dist-check  ## Install and discover the wheel outside the source 
 		$(PYTHON) -m venv "$$optional_venv"; \
 		"$$optional_venv/bin/python" -m pip install --require-hashes -r requirements/workflows/pip-bootstrap.txt; \
 		"$$optional_venv/bin/python" -m pip install --require-hashes -r $(RELEASE_INSTALL_RELEASE_LOCK); \
-		"$$optional_venv/bin/python" -m pip install --require-hashes -r $(RELEASE_INSTALL_OPTIONAL_LOCK); \
+		"$$optional_venv/bin/python" scripts/security/build_restricted_pillow_wheel.py; \
+		"$$optional_venv/bin/python" -m pip install --require-hashes --find-links runtime/wheels -r $(RELEASE_INSTALL_OPTIONAL_LOCK); \
 		PYTHONNOUSERSITE=1 PYTHONSAFEPATH=1 PYTHONPATH= "$$optional_venv/bin/python" -m pip install --no-deps --force-reinstall dist/*.whl; \
 		"$$optional_venv/bin/python" -m pip check; \
 		PYTHONNOUSERSITE=1 PYTHONSAFEPATH=1 PYTHONPATH= "$$optional_venv/bin/python" scripts/release/core_wheel_consumers.py \

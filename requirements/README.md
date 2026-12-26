@@ -31,6 +31,11 @@ Before installing a Hugging Face lock, follow the
 `accelerate-upstream-wheel.txt` authenticates only the build input.
 Never install it as a runtime requirement.
 
+The CI, optional release, multimodal and Evals locks use the restricted
+Pillow wheel from the same directory. The `pillow-upstream-wheel.txt` hashes
+cover build inputs only. The locks select the derived hashes for each Python
+version. See [Pillow wheel preparation](../runtime/wheels/README.md#restricted-pillow-wheel).
+
 Inspect AI and Match record the lock digest in the worker manifest and
 image labels. The Harness image builds a cache-free wheel and omits the unused
 `sqlitedict` dependency. Match uses a restricted Evals wheel. Each build
@@ -60,8 +65,8 @@ From the repository root, regenerate the workflow locks.
 bash scripts/security/refresh_pinned_requirements.sh
 ```
 
-The refresh script prepares and verifies the hardened Accelerate and
-restricted Evals wheels before resolving the workflow locks. Maintain
+The refresh script prepares and verifies the hardened Accelerate, restricted
+Pillow and restricted Evals wheels before resolving the workflow locks. Maintain
 these two bootstrap files separately.
 
 - `pip-bootstrap.txt` contains the Python-version-independent pip bootstrap
@@ -74,7 +79,7 @@ confirm each hash against the downloaded index artifact, and keep their inline
 ownership comments. The refresh script does not rewrite them.
 
 When changing an upstream
-Accelerate, Harness or Evals wheel, review the corresponding
+Accelerate, Pillow, Harness or Evals wheel, review the corresponding
 `*-upstream-wheel.txt` hash and derivation script together.
 
 After refreshing, run the lock and security checks:

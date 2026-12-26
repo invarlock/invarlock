@@ -29,6 +29,8 @@
 !scripts/
 !scripts/security/
 !scripts/security/build_cache_free_lm_eval_wheel.py
+!scripts/security/build_restricted_pillow_wheel.py
+!scripts/security/pillow_wheels.json
 !scripts/security/build_restricted_openai_evals_wheel.py
 !examples/
 !examples/integrations/

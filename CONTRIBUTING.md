@@ -50,12 +50,13 @@ source .venv/bin/activate
 python -m pip install --require-hashes -r requirements/workflows/pip-bootstrap.txt
 python -m pip install uv==0.13.4
 python scripts/security/build_hardened_accelerate_wheel.py bootstrap
+python scripts/security/build_restricted_pillow_wheel.py
 uv sync --locked --group dev --group runtime-test
 npm ci
 ```
 
-The bootstrap verifies and builds the hardened Accelerate wheel in
-`runtime/wheels`. Repository runtime groups use that wheel. Keep `uv` on
+The builders verify the hardened Accelerate wheel and the restricted Pillow
+wheel for your platform in [`runtime/wheels`](runtime/wheels/README.md). Keep `uv` on
 `PATH` for lock, distribution and dependency checks. Maintainer tools use
 dependency groups. Published extras contain only optional product features.
 
@@ -75,6 +76,7 @@ environment and run:
 
 ```bash
 python scripts/security/build_hardened_accelerate_wheel.py bootstrap
+python scripts/security/build_restricted_pillow_wheel.py
 python -m pip install --require-hashes --find-links runtime/wheels \
   -r requirements/workflows/ci-hf-py313.txt
 python -m build --wheel --no-isolation

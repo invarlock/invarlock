@@ -89,7 +89,7 @@ groups and build requirements in `pyproject.toml`.
 
 Run `scripts/security/refresh_pinned_requirements.sh --write` to regenerate
 workflow and runtime locks. The script also prepares the maintained
-Accelerate and Evals wheels. Review the resolved versions and hashes.
+Accelerate, Pillow and Evals wheels. Review the resolved versions and hashes.
 If you changed project dependencies, update `uv.lock` separately.
 Run `make lock-sync security verify` after review. The `lock-sync` target
 checks whether `uv.lock` is current and leaves it unchanged.
@@ -160,6 +160,30 @@ not hide future advisories against its upstream code. A dependency removal
 requires a consistent installed dependency closure, execution of the supported
 path, and checks that the omitted packages are absent. Historical signed packs
 and their declared identities are not rewritten to describe a newer image.
+
+## Restricted Pillow for image decoding
+
+Core evaluation, offline replay, verification and reports run without Pillow.
+The optional vision-text path uses its image decoder. The repository's CI,
+optional installation checks, vision-text image and Evals image use
+`pillow==13.0.0+invarlock.1` while the
+[ImageMath fix](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9)
+awaits a stable wheel. The public `vision-text` extra still resolves upstream
+Pillow. This repository-specific change does not patch an existing installation.
+
+Run `python scripts/security/build_restricted_pillow_wheel.py` before installing
+one of these locks with `--require-hashes --find-links runtime/wheels`.
+The builder authenticates each upstream wheel, verifies its file inventory and
+removes `PIL.ImageMath`, the native `_imagingmath` extension and its type stub.
+The decoder bytes remain unchanged. The loader checks the local package
+version and the exact upstream native version.
+
+The audit verifies the input lock, platform hashes, local wheel inventory and
+derived bytes. It queries the upstream version and retains the raw findings.
+Only `GHSA-rr9w-vmjp-9cg9` qualifies for remediation under this profile.
+Any ordinary runtime pin to the affected upstream wheel still blocks the audit.
+[Issue #469](https://github.com/invarlock/invarlock/issues/469) tracks removing
+the temporary profile once fixed stable wheels pass the same checks.
 
 ## Hardened Accelerate runtime
 

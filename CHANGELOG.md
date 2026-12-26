@@ -14,6 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Release captured records before rendering reports, including comparisons
   with an earlier evidence pack.
 
+### Security
+
+- Update the maintained Transformers, Docutils and Promptfoo dependency locks.
+- Omit ImageMath from the temporary Pillow wheels used in repository checks
+  and the vision-text and Evals images. The public `vision-text` extra still
+  resolves upstream Pillow. [Issue #469](https://github.com/invarlock/invarlock/issues/469)
+  tracks the return to fixed upstream wheels.
+
 ### Removed
 
 - Retire the experimental K2 Horizon image build and its dependency lock.

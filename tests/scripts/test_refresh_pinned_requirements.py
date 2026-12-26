@@ -43,6 +43,15 @@ def test_refresh_filters_evaluator_locks_and_fails_closed(
         encoding="utf-8",
     )
 
+    (scripts / "build_restricted_pillow_wheel.py").write_text(
+        "import sys\nfrom pathlib import Path\n"
+        "if sys.argv[1:] == ['--all']:\n"
+        "    Path('pillow-bootstrap-verified').touch()\n"
+        "else:\n"
+        "    assert sys.argv[1] == '--bind-locks'\n"
+        "    assert (Path(sys.argv[2]) / 'release-options-py313.txt').exists()\n"
+        "    Path('pillow-locks-bound').touch()\n"
+    )
     workflow = tmp_path / "requirements/workflows"
     workflow.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(
@@ -68,6 +77,7 @@ def test_refresh_filters_evaluator_locks_and_fails_closed(
         "from pathlib import Path\n"
         "assert Path('bootstrap-verified').is_file()\n"
         "assert Path('evals-bootstrap-verified').is_file()\n"
+        "assert Path('pillow-bootstrap-verified').is_file()\n"
         "assert sys.argv[sys.argv.index('--find-links') + 1] == 'runtime/wheels'\n"
         "assert sys.argv[sys.argv.index('--constraint') + 1] == 'requirements/security-constraints.in'\n"
         "assert 'filelock>=4.5.1' in Path('requirements/security-constraints.in').read_text()\n"
@@ -114,6 +124,7 @@ def test_refresh_filters_evaluator_locks_and_fails_closed(
             assert not output.exists()
     else:
         assert result.returncode == 0, result.stderr
+        assert (tmp_path / "pillow-locks-bound").is_file()
         for name in (
             "lm-evaluation-harness-py312.txt",
             "lm-evaluation-harness-py312-cu129.txt",

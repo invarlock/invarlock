@@ -511,6 +511,7 @@ jobs:
       - name: Install dependencies
         run: |
           python scripts/security/build_hardened_accelerate_wheel.py bootstrap
+          python scripts/security/build_restricted_pillow_wheel.py
           python -m pip install --require-hashes --find-links runtime/wheels -r requirements/workflows/ci-hf-py313.txt
           python -m pip install --require-hashes -r requirements/workflows/docs-ci-py313.txt
           bash scripts/ci/install_local_wheel.sh
@@ -578,6 +579,7 @@ jobs:
       - name: Audit maintained dependency locks
         run: |
           python scripts/security/build_hardened_accelerate_wheel.py bootstrap
+          python scripts/security/build_restricted_pillow_wheel.py --all
           python scripts/security/cve_audit.py \
             --out-json artifacts/supply-chain/cve-audit.json \
             --out-md artifacts/supply-chain/cve-audit.md
