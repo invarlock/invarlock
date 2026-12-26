@@ -117,7 +117,7 @@ def _container_parts(
         yield True, b"]"
 
 
-def _canonical_chunks(value: Any) -> Iterator[bytes]:
+def _canonical_chunks(value: Any, *, newline: bool = True) -> Iterator[bytes]:
     """Encode bounded subtrees quickly and stream larger plain JSON containers.
 
     Composite buffers use a conservative 64 KiB bound. Large individual strings
@@ -168,7 +168,8 @@ def _canonical_chunks(value: Any) -> Iterator[bytes]:
                 if not parents:
                     break
                 _, parts = parents.popitem()
-        yield b"\n"
+        if newline:
+            yield b"\n"
     except (ValueError, TypeError, OverflowError, RecursionError) as exc:
         raise EvaluationRecordsError(f"value is not canonical JSON: {exc}") from exc
 
