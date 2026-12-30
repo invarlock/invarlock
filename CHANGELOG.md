@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Pin PyArrow 26.0.1 in the CPU and CUDA evaluator image locks for
+  [the upstream decoder fix](https://github.com/advisories/GHSA-9v8h-qqgm-4m35).
+  Rebuild the LM Evaluation Harness and OpenAI Evals images to apply it.
 - Update the maintained Transformers, Docutils and Promptfoo dependency locks.
 - Omit ImageMath from the temporary Pillow wheels used in repository checks
   and the vision-text and Evals images. The public `vision-text` extra still
