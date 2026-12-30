@@ -33,6 +33,8 @@ def test_help_starts_with_local_path_and_keeps_whole_flags(width, monkeypatch):
         text = runner.invoke(app, [cmd, "--help"], terminal_width=width).stdout
         assert "…" not in text and "--json" in text
         assert "\nArguments\n  EVIDENCE" in text
+        if cmd == "verify":
+            assert "llama_cpp" in text and "vllm_offline" in text
         if cmd == "report":
             assert "--compare-with" in text
 
@@ -86,6 +88,21 @@ def test_guidance_respects_authentication_and_json(tmp_path, monkeypatch):
         app, ["evaluate", "--init", "judge", "--example", "native-judge"]
     )
     assert "README.md" in native.stdout and "--unsigned" not in native.stdout
+
+
+def test_native_import_preflight_requires_signing_without_unsigned_hint(
+    tmp_path, monkeypatch
+):
+    from tests._support_native import _materialize_request
+
+    monkeypatch.delenv("INVARLOCK_SIGNING_KEY", raising=False)
+    request = _materialize_request(tmp_path)["request"]
+    result = runner.invoke(app, ["evaluate", str(request), "--preflight"])
+
+    assert result.exit_code == 2, result.output
+    assert "--signing-key" in result.stdout
+    assert "--unsigned" not in result.stdout
+    assert not (tmp_path / "artifacts/evidence").exists()
 
 
 def test_empty_invocation_shows_the_same_offline_path():

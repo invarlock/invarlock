@@ -73,8 +73,8 @@ control.
 - Approved policy bytes and the expected evidence-signer fingerprint.
 - Baseline and subject artifact-identity digests.
 - The canonical schedule digest and both runtime image digests.
-- The normalized-request digest when either provider is `llama_cpp`, or
-  whenever the recipient additionally pins the request.
+- The normalized-request digest when either side uses `llama_cpp` or
+  `vllm_offline`, or whenever the recipient additionally pins the request.
 
 The verifier matches those expectations against the signed bindings and
 uses its own identity and key for a separate receipt. Preserve the exact

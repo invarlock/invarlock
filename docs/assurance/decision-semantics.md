@@ -127,7 +127,7 @@ multi-slice, continuous or judge comparisons.
 For native pack v1, verify the signed manifest and independently approved
 policy bytes, signer fingerprint, artifact identities, canonical schedule
 digest and runtime digests. Match the normalized-request digest if supplied.
-It is mandatory when either side uses `llama_cpp`.
+It is mandatory when either side uses `llama_cpp` or `vllm_offline`.
 
 Check the task, provider collection metric, runtime and report bindings.
 Each provider must report the scheduled IDs in order, matching input digests

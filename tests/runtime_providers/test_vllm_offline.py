@@ -802,3 +802,186 @@ worker.main()
     )
     vllm_offline.main()
     assert stream.getvalue().splitlines() == [b"{}", b"[]"]
+
+
+def test_session_cli_with_simulated_offline_deployment_and_judge(tmp_path, monkeypatch):
+    """Exercise the offline model route with signed simulated responses and no GPU."""
+    from typer.testing import CliRunner
+
+    from examples.workflow_review.generate import generate
+    from invarlock.cli.app import app
+    from invarlock.workflows import expectations
+    from invarlock.workflows.contracts import encode, read
+    from invarlock.workflows.providers import DockerWorker
+
+    path, trust, key = generate(tmp_path, selection=["writing"])
+    plan = read(path)
+    for role in ("subject", "judge"):
+        root = tmp_path / role
+        root.mkdir()
+        model = json.loads(configuration(root).settings["profile"])
+        model.update(context=32768, batch_tokens=65536)
+        plan[role] = model
+    path.write_bytes(encode(plan))
+    trust.write_bytes(encode(expectations(plan, read(trust)["signer"])))
+    cli = CliRunner()
+    opens = []
+    calls = []
+
+    def init(self, model, root, preflight, timeout):
+        opens.append((root.name, preflight))
+        self.role = root.name
+        s = model["settings"]
+        self.receipt = {
+            k: s[k]
+            for k in ("tokenizer", "wheel", "image", "backend", "device", "precision")
+        }
+        self.receipt.update(
+            model=digest(model),
+            artifact=model["artifact"],
+            quantization=digest(None),
+            tensor_types=digest([]),
+            torch="test",
+            cuda="test",
+            memory=1024,
+        )
+        if preflight:
+            for k in ("torch", "cuda", "memory", "device"):
+                self.receipt.pop(k)
+
+    def exchange(self, request):
+        rows = []
+        for m in request["messages"]:
+            row = {
+                "input_tokens": sum(len(part["content"].split()) for part in m),
+                "rendered": digest(m),
+            }
+            if request["op"] == "generate":
+                if self.role == "judge":
+                    question = json.loads(m[1]["content"])
+                    assert set(question) == {
+                        "question",
+                        "reference",
+                        "answer",
+                        "rubric",
+                    }
+                    text = '{"rating":1}'
+                else:
+                    assert "reference" not in m[1]["content"]
+                    text = "promise"
+                row.update(text=text, output_tokens=1, elapsed_ms=2, finish="stop")
+            rows.append(row)
+        if request["op"] == "generate":
+            calls.append((self.role, len(rows)))
+        return rows
+
+    with monkeypatch.context() as m:
+        m.setattr(DockerWorker, "__init__", init)
+        m.setattr(DockerWorker, "close", lambda self, force: None)
+        m.setattr(DockerWorker, "exchange", exchange)
+        result = cli.invoke(
+            app,
+            [
+                "evaluate",
+                str(path),
+                "--workflow-trust",
+                str(trust),
+                "--signing-key",
+                str(key),
+                "--json",
+                "--fail-on-policy",
+            ],
+        )
+        assert result.exit_code == 7, result.output
+    assert opens == [
+        ("judge", True),
+        ("subject", True),
+        ("subject", False),
+        ("judge", False),
+    ]
+    # The long question repeated four times cannot fit the 65,536 token
+    # budget. The worker keeps one resident judge across both pages.
+    assert calls == [("subject", 2), ("judge", 3), ("judge", 1), ("judge", 4)]
+    assert json.loads(result.output)["synthetic"]
+    for cmd in ("verify", "report"):
+        replay = cli.invoke(
+            app,
+            [cmd, str(tmp_path / "evidence"), "--trust-profile", str(trust), "--json"],
+        )
+        assert replay.exit_code == 0, replay.output
+        assert json.loads(replay.output) == json.loads(result.output)
+
+
+@pytest.mark.parametrize("setting", [False, 0, "", {}, [], {"draft": True}])
+def test_unplanned_speculative_config_stops_live_worker(offline_backend, setting):
+    from invarlock.runtime_providers.vllm_offline import OfflineEngine
+
+    _, model, _, runtime, _, _, calls = offline_backend
+    runtime.speculative_config = setting
+    with pytest.raises(ValueError, match="speculative"):
+        OfflineEngine(model, tokenize_only=False)
+    assert calls == ["shutdown"]
+
+
+def test_speculation_requires_explicit_none_after_start(offline_backend):
+    from invarlock.runtime_providers.vllm_offline import OfflineEngine
+
+    _, model, modules, runtime, _, _, calls = offline_backend
+    del runtime.speculative_config
+    OfflineEngine(model, tokenize_only=True).close()
+    assert not calls
+    with pytest.raises(ValueError, match="speculative"):
+        OfflineEngine(model, tokenize_only=False)
+    runtime.speculative_config = None
+    worker = OfflineEngine(model, tokenize_only=False)
+    assert "speculative_config" not in worker.receipt
+    worker.close()
+    original = modules["vllm"].SamplingParams
+
+    def drift(**kwargs):
+        runtime.speculative_config = {}
+        return original(**kwargs)
+
+    modules["vllm"].SamplingParams = drift
+    with pytest.raises(ValueError, match="speculative"):
+        OfflineEngine(model, tokenize_only=False)
+    assert calls == ["shutdown", "shutdown", "shutdown"]
+
+
+@pytest.mark.parametrize("tokenize_only", [True, False])
+def test_batch_cache_requires_salt_support_before_loading(
+    offline_backend, tokenize_only
+):
+    from invarlock.runtime_providers.vllm_offline import OfflineEngine
+
+    _, model, modules, runtime, _, _, calls = offline_backend
+    modules["vllm.inputs"].TokensPrompt.__annotations__.clear()
+    with pytest.raises(ValueError, match="salts"):
+        OfflineEngine(model, tokenize_only=tokenize_only)
+    assert not calls
+
+    model["settings"]["cache"] = runtime.cache_config.enable_prefix_caching = False
+    OfflineEngine(model, tokenize_only=tokenize_only).close()
+    assert calls == ([] if tokenize_only else ["shutdown"])
+
+
+def test_batch_cache_never_reuses_salt_for_identical_prompts(offline_backend):
+    from invarlock.runtime_providers.vllm_offline import OfflineEngine
+
+    _, model, _, _, _, _, calls = offline_backend
+    engine = OfflineEngine(model, tokenize_only=False)
+    salts = []
+    generate = engine.engine.generate
+
+    def capture(inputs, sampling, use_tqdm):
+        salts.extend(item["cache_salt"] for item in inputs)
+        return generate(inputs, sampling, use_tqdm)
+
+    engine.engine.generate = capture
+    try:
+        for _ in range(2):
+            engine.generate_tokens([[1], [1]], "generate")
+    finally:
+        engine.close()
+    assert len(set(salts)) == 4
+    assert calls == ["shutdown"]

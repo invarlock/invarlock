@@ -17,7 +17,7 @@ version, source and metadata.
 
 | Installation | What it adds |
 | --- | --- |
-| Core | Engine, contracts, four maintained provider integrations, offline judge import and replay, verification and reporting |
+| Core | Engine, contracts, maintained provider integrations, offline judge import and replay, verification and reporting |
 | `invarlock[diagnostics]` | NumPy for optional observation-only diagnostics |
 | `invarlock[vision-text]` | Pillow for vision-text support |
 | `invarlock[judge]` | Pinned Inspect, OpenAI/OpenRouter, Anthropic, Google and HTTP client dependencies for hosted judge collection |
@@ -155,7 +155,7 @@ The installed-wheel checks cover additional paths.
 
 | Check | What it exercises |
 | --- | --- |
-| Minimal core | `pip check`, CLI, all four provider entries, llama.cpp and TensorRT-LLM conformance, quickstart and retained deployment receipt. NumPy and Pillow must be absent. |
+| Minimal core | `pip check`, CLI, all five provider entries, llama.cpp and TensorRT-LLM conformance, quickstart and retained deployment receipt. NumPy and Pillow must be absent. |
 | Captured examples | Classification, extraction and judge starters, trust profile v2, receipt v3, unsigned rejection, adverse decisions and existing destinations. Checks the extracted client handoff and confirms original evidence stays unchanged. |
 | Offline judge | Signed import, independently prepared recipient inputs, all three report formats and the expected `insufficient_evidence` decision. Rejects the wrong signer, plan, subject and unsigned evidence. |
 | Three scorers | Exact match, normalized NLL and judge selection through captured requests and SDK helpers. The copied fixture includes `collection.json`. |

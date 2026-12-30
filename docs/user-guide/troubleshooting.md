@@ -30,8 +30,9 @@ should not be synthesized.
 
 Use machine-readable output for evaluation and verification. The example below
 assumes a native import request that writes `evidence/`. For a run, add
-your pinned runtime options. For GGUF, also supply `--expected-request-digest`
-to `verify`. Captured and judge evidence need their own
+your pinned runtime options. When either side uses `llama_cpp` or
+`vllm_offline`, also supply `--expected-request-digest` to `verify`.
+Captured and judge evidence need their own
 [trust contracts](evidence-and-verification.md).
 
 ```bash
@@ -185,8 +186,8 @@ The base package includes the HF text provider and can authenticate its local
 snapshot identity for import mode without Torch or Transformers. Run-mode
 execution requires the maintained HF runtime image; host-side model preparation
 uses the [source runtime setup](runtime-providers.md#hugging-face-transformers).
-GGUF, TensorRT-LLM, and Hugging Face vision-text providers are also built into
-the core distribution. Their execution backends must be prepared and qualified
+The core distribution also includes the GGUF, TensorRT-LLM, offline vLLM
+and Hugging Face vision-text providers. Prepare and qualify the backends
 in the required runtime images. A
 request naming an undiscoverable provider fails before evidence publication.
 
@@ -213,8 +214,10 @@ caller-authorized content store.
 ### The runtime rejects the environment<span id="strict-runtime-refuses-the-environment"></span>
 
 Strict run mode expects a real container boundary, a digest-bearing image
-identity, offline execution, remote code disabled, third-party plugins
-disabled, and `batch_size=1`.
+identity, offline execution, remote code disabled and third-party plugins
+disabled. Use `batch_size=1` unless an [offline vLLM profile](../reference/runtime-providers.md#offline-vllm-text)
+explicitly permits batching. Its `strict` generation setting still requires
+one request at a time.
 
 Environment switches do not simulate those controls. In particular:
 
@@ -291,8 +294,9 @@ verdict and independently pin the verifier fingerprint.
 The native receipt reader checks the verifier signature, independently pinned
 verifier identity and fingerprint, pack manifest digest, policy bytes, both
 artifact and runtime anchors, canonical schedule, and evidence-signer anchor.
-A v2 native receipt also requires its independent request anchor; GGUF evidence
-requires this form. An optional expected trust-profile digest can constrain the
+A v2 native receipt also requires its independent request anchor. Use v2
+when either side uses `llama_cpp` or `vllm_offline`.
+An optional expected trust-profile digest can constrain the
 verifier configuration. Captured receipts instead require complete-run and
 request pins. Missing native artifact or schedule arguments raise `TypeError`;
 follow the [complete receipt example](evidence-and-verification.md#validate-a-receipt).

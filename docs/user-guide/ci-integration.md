@@ -68,7 +68,7 @@ submitted evidence directory.
 | `expected-baseline-runtime` | Yes | Approved baseline outer-image digest |
 | `expected-subject-runtime` | Yes | Approved subject outer-image digest |
 | `expected-signer` | Yes | Authorized Ed25519 evidence-signer fingerprint |
-| `expected-request-digest` | For GGUF | Approved normalized-request digest when either side uses `llama_cpp` |
+| `expected-request-digest` | For `llama_cpp` or `vllm_offline` on either side | Approved normalized-request digest |
 | `verifier-signing-key` | Yes | Path to the verifier-owned private-key file |
 | `verifier-identity` | Yes | Stable identity recorded in the signed receipt |
 | `python` | No | Python executable, default `python` |
@@ -178,8 +178,9 @@ their hashes against the intended release artifacts. Protect
 workflow it is the `sha256:` digest of the approved policy file bytes.
 
 Set `INVARLOCK_REQUEST_DIGEST` to the approved normalized-request digest
-when either side uses `llama_cpp`. For other providers, omit the input if
-you do not maintain that anchor. Passing it selects a native v2 receipt.
+when either side uses `llama_cpp` or `vllm_offline`. For other providers,
+omit the input if you do not maintain that anchor. Passing it selects a
+native v2 receipt.
 
 ## Protect deployment approval<span id="protected-deployment-approval"></span>
 
@@ -190,8 +191,8 @@ under `production` only after the first job succeeds.
 
 **The checked-in deployment helper covers native v1 receipts.** It does
 not supply `expected_request_digest`. To use a native v2 receipt, including
-for GGUF, extend the production input contract and pass the independently
-approved request digest to the receipt reader.
+for `llama_cpp` or `vllm_offline`, extend the production input contract
+and pass the independently approved request digest to the receipt reader.
 
 1. Supply approval JSON from protected production configuration. Keep
    those values independent of the downloaded pack, receipt and job outputs.
@@ -241,8 +242,7 @@ before deploying. An uploaded artifact alone cannot establish acceptance.
 ## Protect trust inputs and secrets<span id="trust-and-secret-handling"></span>
 
 - Never derive `expected-signer` from `manifest.signature.json` in the pack.
-- For GGUF evidence, never derive `expected-request-digest` from the submitted
-  normalized request.
+- Never derive `expected-request-digest` from the submitted normalized request.
 - Never copy either expected runtime digest from the submitted runtime
   manifests.
 - Do not upload or cache the verifier private key.

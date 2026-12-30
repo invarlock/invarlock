@@ -41,7 +41,7 @@ verification anchors or scorer authorization; import requests reject them.
 | `INVARLOCK_EXPECTED_BASELINE_RUN` | `verify` | Approved complete baseline run digest for captured evidence |
 | `INVARLOCK_EXPECTED_SUBJECT_RUN` | `verify` | Approved complete subject run digest for captured evidence |
 | `INVARLOCK_EXPECTED_SIGNER` | `verify` | Expected Ed25519 evidence-signer fingerprint |
-| `INVARLOCK_EXPECTED_REQUEST_DIGEST` | `verify` | Approved normalized-request digest; required for captured evidence and when either native evidence side uses `llama_cpp` |
+| `INVARLOCK_EXPECTED_REQUEST_DIGEST` | `verify` | Approved normalized-request digest. Required for captured evidence and when either native side uses `llama_cpp` or `vllm_offline` |
 | `INVARLOCK_VERIFIER_SIGNING_KEY` | `verify` | Ed25519 verifier private-key path |
 | `INVARLOCK_VERIFIER_IDENTITY` | `verify` | Stable verifier identity included in the receipt |
 
@@ -219,11 +219,31 @@ tokenizer-support resources remain caller-controlled when they are provider
 inputs. The TensorRT-LLM runner is instead installed in and authenticated from
 the selected runtime image; a submitted request cannot replace it.
 
+## Hosted workflow collection
+
+Leave network access disabled for `hosted_chat` preflight, verification,
+receipt signing and reporting. These operations need no service key.
+Only an explicitly approved [hosted collection stage](cli.md#hosted-workflow-collection)
+can send model inputs to a service and incur charges. It requires a
+separate `--workflow-service FILE` permit for the selected side and the
+following inputs in the collection process.
+
+| Variable | Requirement |
+| --- | --- |
+| `INVARLOCK_ALLOW_NETWORK=1` | The literal value `1` and an active policy allowing network access. Other truthy values fail the hosted collector's check. |
+| `OPENAI_API_KEY` | Required for `settings.service` set to `openai` |
+| `OPENROUTER_API_KEY` | Required for `settings.service` set to `openrouter` |
+
+Scope the network opt-in and the selected credential to that invocation.
+Keep credentials out of the plan, permit and evidence. The judge opt-in
+`INVARLOCK_ALLOW_JUDGE_NETWORK` cannot authorize a hosted deployment.
+See [authorize one hosted side](../user-guide/workflow-review.md#authorize-one-hosted-side)
+for request limits and recovery after an uncertain call.
+
 ## Optional judge collection
 
 The installed Inspect judge collector has a separate, explicitly budgeted hosted
-collection boundary. Native model workers remain offline. These environment
-inputs apply only when new judge ratings are collected:
+collection boundary. Native model workers remain offline.
 
 | Variable | Behavior |
 | --- | --- |

@@ -13,6 +13,7 @@ from invarlock import _evidence_pack_values as values
 from invarlock.cli.app import app
 from invarlock.evidence_pack_contract import canonical_json_bytes as encode
 from invarlock.evidence_receipt import verify_signed_verification_receipt
+from invarlock.workflows import diagnostics, functions, grading
 from tests.attestations._support_acceptance import GOLDEN, REPO_ROOT
 
 MODULE = "_invarlock_canonical"
@@ -97,6 +98,45 @@ def test_enabled_encoder_preserves_native_import_signing_guidance(backend, monke
     assert "--unsigned applies only to captured evaluation" in unsigned.stdout
 
 
+def test_reference_frame_sizes_match_the_protocol():
+    from invarlock.workflows import count_groups, wide_replies
+
+    assert count_groups._EMPTY_FRAME == len(encode({"op": "count", "messages": []}))
+    assert wide_replies._EMPTY_FRAME_BYTES == len(
+        encode({"active": [], "cancelled": [], "done": []})
+    )
+
+
+def test_native_failure_during_verification_is_visible(backend, tmp_path, monkeypatch):
+    from invarlock.cli import session_review
+
+    def intermittent(value, newline):
+        if value == "record":
+            raise MemoryError("private diagnostic")
+        return _reference(value, newline)
+
+    def verify(*args, **kwargs):
+        encode("record")
+        pytest.fail("verification continued after the encoder failed")
+
+    backend.encode = intermittent
+    monkeypatch.setattr(session_review, "_verify_and_sign", verify)
+    folder = tmp_path / "evidence"
+    folder.mkdir()
+    (folder / "workflow.json").write_bytes(b"{}")
+    trust = tmp_path / "trust.json"
+    trust.write_bytes(b"{}")
+    result = CliRunner().invoke(
+        app, ["verify", str(folder), "--trust-profile", str(trust), "--json"]
+    )
+    assert result.exit_code == 4
+    assert json.loads(result.output) == {
+        "verified": False,
+        "error": "Native canonical encoder failed",
+    }
+    assert "private diagnostic" not in result.output
+
+
 @pytest.mark.parametrize("error", [False, True])
 def test_bad_probe_stops_cli_before_work(backend, tmp_path, error):
     def broken(value, newline):
@@ -105,9 +145,9 @@ def test_bad_probe_stops_cli_before_work(backend, tmp_path, error):
         return b"{}\n"
 
     backend.encode = broken
-    output = tmp_path / "receipt.json"
+    output = tmp_path / "review.html"
     result = CliRunner().invoke(
-        app, ["verify", str(tmp_path), "--receipt", str(output), "--json"]
+        app, ["verify", str(tmp_path), "--html", str(output), "--json"]
     )
     assert result.exit_code == 4
     message = json.loads(result.output)
@@ -153,6 +193,47 @@ def test_late_encoder_failure_still_emits_one_safe_error(
         "error": "Native canonical encoder failed",
     }
     assert "private diagnostic" not in result.output
+
+
+def test_failure_after_probe_is_not_an_incorrect_answer(backend):
+    expected = {"answer": "a"}
+    rule = {"kind": "structured", "expected": expected, "unordered": []}
+    valid = r'{"answer":"\u0061"}'
+    invalid = r'{"answer":"\ud800"}'
+    failed = False
+
+    def intermittent(value, newline):
+        if failed and value == expected:
+            raise MemoryError
+        return _reference(value, newline)
+
+    backend.encode = intermittent
+    assert grading.grade(rule, valid, {}) == 1
+    assert grading.grade(rule, invalid, {}) == 0
+    assert diagnostics._json_issues(rule, invalid) == ["invalid_json"]
+    failed = True
+    with pytest.raises(values.NativeEncoderError):
+        grading.grade(rule, valid, {})
+    with pytest.raises(values.NativeEncoderError):
+        diagnostics._json_issues(rule, valid)
+
+
+def test_encoder_failure_is_not_a_denied_function(backend):
+    call = {"call": "lookup", "arguments": {}}
+    schema = {"type": "object", "properties": {}, "additionalProperties": False}
+    tools = {"functions": [{"function": {"name": "lookup", "parameters": schema}}]}
+    failed = False
+
+    def intermittent(value, newline):
+        if failed and value == call:
+            raise MemoryError
+        return _reference(value, newline)
+
+    backend.encode = intermittent
+    assert functions._arguments(tools, call)
+    failed = True
+    with pytest.raises(values.NativeEncoderError):
+        functions._arguments(tools, call)
 
 
 def test_invalid_result_after_probe_is_rejected(backend):

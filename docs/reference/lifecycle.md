@@ -138,8 +138,8 @@ defense in depth; they are not accepted as cryptographic proof.
 
 Supply independent artifact digests for both models, the schedule digest,
 the exact policy, both runtime digests and the expected evidence signer.
-If either provider is `llama_cpp`, also supply the approved normalized-request
-digest. The verifier needs its own identity and signing key.
+If either side uses `llama_cpp` or `vllm_offline`, also supply the approved
+normalized-request digest. The verifier needs its own identity and signing key.
 
 A completed native verification writes a signed receipt outside the pack.
 It can record an intact comparison that failed policy, or an integrity
