@@ -119,6 +119,36 @@ it is never copied into evidence as an observed fact merely because the protocol
 names it. Successful responses must agree on their observed identities within
 one capture window. These labels do not establish immutable weights.
 
+For either service, require complete text and a response ID by adding this
+optional field to the service object before pinning the protocol.
+
+```text
+"response_policy": {
+  "profile": "complete-text-v1",
+  "expected_provider": "approved-upstream"
+}
+```
+
+Use the exact provider name returned in the
+top-level `provider` field. Set `expected_provider` to `null` only when no
+upstream assertion is required. A non-null `expected_observed_model` is
+mandatory with this profile. A complete answer must contain text other than
+whitespace and end with `stop`. If present, `native_finish_reason` must be
+`stop` or `end_turn`.
+A missing or repeated response ID within a service window, a truncated reply
+or a route mismatch produces an errored record and leaves the pair ungraded.
+Each decoded HTTP 200 response reserves its valid ID even if its answer
+cannot be graded. A later reply with that ID stays ungraded.
+The profile is part of the canonical service configuration. These checks
+compare reported values. They cannot authenticate a service's internal route.
+
+Without the profile, response IDs remain optional and length-limited text
+can be scored. With either setting, explicit refusal, filtering and provider
+errors preclude scoring even alongside plausible text. The original
+observation stays in the record context. Keep historical captures with
+their pinned helpers and verifier inputs. The example does not import
+Batch envelopes or add support for other endpoint paths.
+
 Limits apply separately to each side: at most `max_calls` sequential calls,
 `max_total_output_tokens` reserved output tokens, `max_response_bytes` per response,
 `timeout_seconds` per request and `max_wall_seconds` for the whole window. The

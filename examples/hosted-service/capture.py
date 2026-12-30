@@ -235,6 +235,7 @@ def validate_protocol(protocol):
     check_digest(protocol["journey_source_digest"])
     exact(protocol["services"], {"baseline", "subject"}, "services")
     for service in protocol["services"].values():
+        explicit = isinstance(service, dict) and "response_policy" in service
         exact(
             service,
             {
@@ -245,9 +246,22 @@ def validate_protocol(protocol):
                 "model",
                 "expected_observed_model",
                 "exposed_revision",
-            },
+            }
+            | ({"response_policy"} if explicit else set()),
             "service",
         )
+        if explicit:
+            policy = service["response_policy"]
+            exact(policy, {"profile", "expected_provider"}, "response policy")
+            checked(
+                policy["profile"] == "complete-text-v1"
+                and (
+                    policy["expected_provider"] is None
+                    or identity_text(policy["expected_provider"])
+                )
+                and service["expected_observed_model"] is not None,
+                "invalid response policy or missing expected model",
+            )
         endpoint(service["endpoint"])
         checked(
             all(
@@ -410,6 +424,8 @@ def service_identity(protocol, role, window):
         "limits": protocol["limits"],
         "environment": protocol["environment"],
     }
+    if "response_policy" in service:
+        configuration["response_policy"] = service["response_policy"]
     return {
         "kind": "hosted_service",
         "provider": service["provider"],
@@ -541,7 +557,32 @@ def bounded_request(payload):
     return decode(result.stdout)
 
 
-def interpret(observation, service, max_tokens=4096):
+def _completion_error(response, choice, message, policy):
+    """A plausible text field cannot override a declared failure."""
+    if response.get("error") is not None or choice.get("error") is not None:
+        return "provider_error"
+    endings = (choice.get("finish_reason"), choice.get("native_finish_reason"))
+    if "content_filter" in endings:
+        return "content_filter"
+    if "refusal" in endings or message.get("refusal") not in (None, ""):
+        return "refusal"
+    if policy is None:
+        return None
+    if "length" in endings or "max_tokens" in endings:
+        return "length"
+    if choice.get("native_finish_reason") not in (None, "stop", "end_turn"):
+        return "invalid_response"
+    if not isinstance(message.get("content"), str) or not message["content"].strip():
+        return "empty_response"
+    provider = policy["expected_provider"]
+    if provider is not None and response.get("provider") != provider:
+        return "provider_mismatch"
+    if not identity_text(response.get("id")):
+        return "invalid_response_id"
+    return None
+
+
+def interpret(observation, service, max_tokens=4096, *, seen_ids=None):
     """Read model and optional top-level revision from successful responses.
 
     Protocol exposed_revision is an expected value for response.revision; it
@@ -554,6 +595,13 @@ def interpret(observation, service, max_tokens=4096):
     try:
         response = decode(base64.b64decode(observation["body_base64"], validate=True))
         checked(isinstance(response, dict), "invalid response")
+        # An ungraded completion still consumes its ID in this service window.
+        policy = service.get("response_policy")
+        identifier = response.get("id")
+        if policy is not None and seen_ids is not None and identity_text(identifier):
+            if identifier in seen_ids:
+                return None, None, None, "duplicate_response_id"
+            seen_ids.add(identifier)
         model = response.get("model")
         checked(identity_text(model), "invalid model")
         checked(
@@ -584,14 +632,16 @@ def interpret(observation, service, max_tokens=4096):
         )
         choice = choices[0]
         checked(
-            type(choice.get("index")) is int
-            and choice["index"] == 0
-            and choice.get("finish_reason") in ("stop", "length"),
+            type(choice.get("index")) is int and choice["index"] == 0,
             "invalid completion",
         )
         message = choice.get("message")
+        checked(isinstance(message, dict), "invalid text completion")
+        error = _completion_error(response, choice, message, policy)
+        if error:
+            return None, None, None, error
         checked(
-            isinstance(message, dict)
+            choice.get("finish_reason") in ("stop", "length")
             and message.get("role") == "assistant"
             and isinstance(message.get("content"), str)
             and not message.get("tool_calls")
@@ -730,6 +780,7 @@ def export_run(protocol_path, expected_protocol, capture_path, expected_capture,
     )
     service = protocol["services"][role]
     records, models, revisions = [], set(), set()
+    seen_ids = set()
 
     def parse_time(value):
         return datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -828,7 +879,10 @@ def export_run(protocol_path, expected_protocol, capture_path, expected_capture,
         )
         previous_end = window["ended_at"]
         output, model, revision, error = interpret(
-            observation, service, protocol["configuration"]["max_tokens"]
+            observation,
+            service,
+            protocol["configuration"]["max_tokens"],
+            seen_ids=seen_ids,
         )
         if model is not None:
             models.add(model)

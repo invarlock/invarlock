@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Optionally accelerate canonical JSON encoding with a separately built
   [host extension](runtime/native-canonical/README.md). The core wheel uses
   Python by default. Both paths preserve the existing evidence formats.
+- Require complete replies, unique response IDs and the expected upstream
+  provider in the [hosted capture example](examples/hosted-service/README.md).
+  Explicit refusals and service errors block scoring even when accompanied
+  by plausible text.
 
 ### Changed
 
@@ -21,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Reuse the checked plan and canonical measurement digest within each operation.
 - Release captured records before rendering reports, including comparisons
   with an earlier evidence pack.
+
+### Fixed
+
+- Reject conflicting successful ratings and explicit refusals when
+  checking compatible hosted judge responses.
 
 ### Security
 
