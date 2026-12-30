@@ -61,6 +61,22 @@ both side results, signs the evidence and publishes the pack. The
 uses a different arrangement. Its signing key is available inside the
 already running container.
 
+## Optional host JSON encoder
+
+`INVARLOCK_NATIVE_CANONICAL` selects how the host produces canonical evidence
+bytes. Leave it unset or set it to `0` for the standard Python implementation.
+Set it to `1` before starting the process to request the separately built
+[native encoder](https://github.com/invarlock/invarlock/tree/main/runtime/native-canonical).
+Install it from a trusted build for the same Python interpreter and platform.
+The core wheel requires no compiler. The evaluator and the recipient choose
+their settings independently. Evidence cannot request the extension.
+
+An invalid selection, missing extension or incompatible startup probe stops
+the requested operation. The encoder can return individual values to the
+standard implementation, for example a deeply nested structure or a large
+integer. The JSON parser, canonical byte requirements, signatures, size limits
+and policy remain the same. This setting does not control model generation.
+
 ## Host OCI worker launch
 
 When the host CLI receives a valid `execution.mode: run` request, it

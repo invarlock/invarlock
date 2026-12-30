@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=84.1.0", "wheel>=0.48.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "invarlock-native-canonical"
+version = "0.1.0"
+requires-python = ">=3.12,<3.14"
+description = "Optional CPython encoder for InvarLock canonical JSON"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = []
+
+[tool.setuptools]
+packages = []
+py-modules = []

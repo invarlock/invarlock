@@ -62,6 +62,7 @@ def _run(python: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
     cmd = [str(python), *args]
     environment = os.environ.copy()
     environment.pop("PYTHONPATH", None)
+    environment.pop("INVARLOCK_NATIVE_CANONICAL", None)
     environment["PYTHONSAFEPATH"] = "1"
     environment["PYTHONNOUSERSITE"] = "1"
     return subprocess.run(
@@ -185,6 +186,7 @@ def test_import_and_cli_help_without_torch(tmp_path: Path):
     consumer.mkdir()
     environment = os.environ.copy()
     environment.pop("PYTHONPATH", None)
+    environment.pop("INVARLOCK_NATIVE_CANONICAL", None)
     environment["PYTHONSAFEPATH"] = "1"
     environment["PYTHONNOUSERSITE"] = "1"
     probe = subprocess.run(
@@ -196,6 +198,8 @@ def test_import_and_cli_help_without_torch(tmp_path: Path):
             "from pathlib import Path; import invarlock, sysconfig; "
             "assert Path(invarlock.__file__).is_relative_to(sysconfig.get_path('purelib')); "
             "assert not any(d.metadata['Name'].startswith('invarlock-') for d in distributions()); "
+            "from importlib.util import find_spec; "
+            "assert find_spec('_invarlock_canonical') is None; "
             "from invarlock.cli.app import app; "
             "assert {c.name for c in app.registered_commands} == {'evaluate', 'verify', 'report'}; "
             "assert {e.name for e in distribution('invarlock').entry_points if e.group == 'console_scripts'} == {'invarlock', 'invarlock-qualify-evaluator'}",
