@@ -39,6 +39,11 @@ BUILTIN_RUNTIME_PROVIDERS = (
         module="invarlock.runtime_providers.hf_vision_text",
         class_name="HFVisionTextProvider",
     ),
+    BuiltinPluginSpec(
+        name="vllm_offline",
+        module="invarlock.runtime_providers.vllm_provider",
+        class_name="VLLMProvider",
+    ),
 )
 
 

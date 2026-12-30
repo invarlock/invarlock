@@ -484,7 +484,7 @@ def _expected_anchor_pair(values: dict[str, str], *, kind: str) -> dict[str, str
     return digests
 
 
-def _native_pack_context(pack_dir: Path) -> tuple[str, str, bool]:
+def _native_pack_context(pack_dir: Path) -> tuple[str, str, str | None]:
     """Bind the request and current report format to one manifest, without replay."""
     manifest_raw = read_regular_file_bytes(
         pack_dir / "manifest.json", label="pack manifest", max_bytes=256 * 1024
@@ -532,7 +532,13 @@ def _native_pack_context(pack_dir: Path) -> tuple[str, str, bool]:
         raise EvidenceReceiptError(
             f"comparison report format is invalid, expected {COMPARISON_REPORT_FORMAT}"
         )
-    return _digest(manifest_raw), request_digest, "llama_cpp" in providers
+    return (
+        _digest(manifest_raw),
+        request_digest,
+        next(
+            (name for name in ("llama_cpp", "vllm_offline") if name in providers), None
+        ),
+    )
 
 
 def _native_pack_binding_errors(
@@ -549,13 +555,13 @@ def _native_pack_binding_errors(
     """Check the pack request and signed anchors against the same recipient inputs."""
     errors: list[str] = []
     try:
-        manifest_digest, pack_request_digest, gguf_request = _native_pack_context(
+        manifest_digest, pack_request_digest, anchored_provider = _native_pack_context(
             pack_dir
         )
         has_request_anchor = expected_request_digest is not None
-        if gguf_request and not has_request_anchor:
+        if anchored_provider and not has_request_anchor:
             errors.append(
-                "independent request anchor is required for llama_cpp evidence"
+                f"independent request anchor is required for {anchored_provider} evidence"
             )
         receipt_format = statement.get("format")
         v1_receipt = receipt_format == SIGNED_RECEIPT_FORMAT_V1

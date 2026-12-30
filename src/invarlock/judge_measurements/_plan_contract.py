@@ -266,6 +266,7 @@ def validate_measurement_plan(value: JudgeMeasurementPlan) -> None:
     if runtime_format is not None and judge["provider"] not in {
         "hf_transformers",
         "llama_cpp",
+        "vllm_offline",
     }:
         _fail("runtime prompt format is only valid for direct runtime judge plans")
 

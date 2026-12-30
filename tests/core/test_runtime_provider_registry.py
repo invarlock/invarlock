@@ -47,8 +47,9 @@ def test_builtin_runtime_provider_catalog_declares_all_first_party_providers() -
             "invarlock.runtime_providers.hf_vision_text",
             "HFVisionTextProvider",
         ),
+        ("vllm_offline", "invarlock.runtime_providers.vllm_provider", "VLLMProvider"),
     ]
-    assert [spec.required_deps for spec in specs] == [()] * 4
+    assert [spec.required_deps for spec in specs] == [()] * 5
 
 
 def test_registry_lists_builtin_runtime_provider_without_importing_backend(
@@ -76,6 +77,7 @@ def test_registry_lists_builtin_runtime_provider_without_importing_backend(
         "llama_cpp",
         "tensorrt_llm",
         "hf_vision_text",
+        "vllm_offline",
     ]
     assert registry.get_plugin_info("hf_transformers", "runtime_providers") == {
         "name": "hf_transformers",
@@ -165,6 +167,7 @@ def test_runtime_provider_entry_point_discovery_is_lazy(
         "llama_cpp",
         "tensorrt_llm",
         "hf_vision_text",
+        "vllm_offline",
         "third_party_runtime",
     ]
     assert (
@@ -212,6 +215,7 @@ def test_exact_first_party_entry_points_are_owned_by_core(
         "llama_cpp",
         "tensorrt_llm",
         "hf_vision_text",
+        "vllm_offline",
     ]
     assert "unapproved_runtime" not in registry.list_runtime_providers()
     for name in ("hf_vision_text", "llama_cpp", "tensorrt_llm"):
@@ -263,6 +267,7 @@ def test_qualification_filters_stale_core_entry_points(
         "llama_cpp",
         "tensorrt_llm",
         "hf_vision_text",
+        "vllm_offline",
     ]
     assert registry._runtime_providers["llama_cpp"].entry_point is None
 

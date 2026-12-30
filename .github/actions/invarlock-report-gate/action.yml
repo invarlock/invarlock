@@ -27,7 +27,7 @@ inputs:
     description: Independently approved evidence-signer Ed25519 fingerprint.
     required: true
   expected-request-digest:
-    description: Independently approved normalized-request digest; required for llama_cpp evidence.
+    description: Independently approved normalized-request digest. Required when either side uses llama_cpp or vllm_offline.
     required: false
   verifier-signing-key:
     description: Path to the verifier-owned Ed25519 private-key file.

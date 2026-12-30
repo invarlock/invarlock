@@ -27,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   workers. Retain signed test observations for offline review.
 - Record masked ratings, abstentions and adjudication against frozen
   answers. Missing grades and infrastructure failures stay visible.
+- Run the opt-in [offline vLLM provider](docs/reference/runtime-providers.md)
+  with pinned local artifacts and bounded scheduling. Continuous workflows
+  support session isolation, targeted cancellation and token-aware admission.
+  Check repeatability on the target deployment before relying on it.
+- Collect bounded groups of local judge trials while preserving individual
+  trial identities, coverage checks and evidence limits.
 - Use [workflow reviews](docs/user-guide/workflow-review.md) to preflight
   capacity and precision, sign results and independently verify them on CPU.
   Inspect paired changes, critical cases, missing grades and uncertainty
