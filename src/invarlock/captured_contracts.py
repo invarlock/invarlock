@@ -613,7 +613,7 @@ def require_outside(path: Path, pack: Path) -> None:
         raise CapturedContractError("destination must be outside the evidence pack")
 
 
-def atomic_write(path: Path, raw: bytes) -> None:
+def atomic_write(path: Path, raw: bytes | Iterator[bytes]) -> None:
     """Publish complete bytes without replacing an existing destination."""
     try:
         write_file_no_replace(path, raw)

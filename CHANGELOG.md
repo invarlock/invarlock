@@ -19,6 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Define ordered workflows, cases, tool permissions, grading rules and
   policy requirements in a versioned workflow plan. The plan separates
   deployment inputs from references and protected tests.
+- Collect deployments separately with bounded checkpoints, explicit recovery
+  rules and isolated tool sessions. The optional hosted chat profile binds
+  native calls to local observations and preserves service-reported usage.
+- Check structured answers, units, decimal calculations and simulated
+  actions. Run Python, TypeScript and Go submissions in isolated CPU
+  workers. Retain signed test observations for offline review.
+- Record masked ratings, abstentions and adjudication against frozen
+  answers. Missing grades and infrastructure failures stay visible.
 
 ### Changed
 
