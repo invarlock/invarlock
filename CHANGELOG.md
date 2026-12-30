@@ -27,6 +27,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   workers. Retain signed test observations for offline review.
 - Record masked ratings, abstentions and adjudication against frozen
   answers. Missing grades and infrastructure failures stay visible.
+- Use [workflow reviews](docs/user-guide/workflow-review.md) to preflight
+  capacity and precision, sign results and independently verify them on CPU.
+  Inspect paired changes, critical cases, missing grades and uncertainty
+  in JSON or HTML. Reassess saved observations under a separate policy
+  when they support it. The original result stays intact.
+- Compare signed schedules against independent requirements with
+  `invarlock verify --workflow-run`. Verification, policy outcomes and
+  release decisions remain separate.
 
 ### Changed
 
