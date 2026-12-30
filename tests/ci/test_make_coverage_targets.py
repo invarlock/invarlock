@@ -65,6 +65,7 @@ def test_qualification_scripts_have_an_individual_branch_coverage_ratchet() -> N
     )[1].split()
     for script in (
         "authenticated_runtime_build.py",
+        "prepare_workflow_canary.py",
         "qualification_candidate_wheels.py",
         "qualification_precheck.py",
         "qualification_receipt_check.py",

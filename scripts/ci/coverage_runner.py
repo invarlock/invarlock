@@ -218,6 +218,7 @@ SUPPORT_TESTS = (
     "tests/scripts/test_installed_pip_audit.py",
     "tests/scripts/test_package_readme.py",
     "tests/scripts/test_prepare_qualification_suites.py",
+    "tests/scripts/test_prepare_workflow_canary.py",
     "tests/scripts/test_qualification_candidate_wheels.py",
     "tests/scripts/test_qualification_receipt_check.py",
     "tests/scripts/test_qualification_source.py",

@@ -5,6 +5,7 @@ patch = subprocess
 include =
     scripts/authenticated_runtime_build.py
     scripts/qualification_precheck.py
+    scripts/prepare_workflow_canary.py
     scripts/qualification_candidate_wheels.py
     scripts/qualification_receipt_check.py
     scripts/qualification_render_preflight.py

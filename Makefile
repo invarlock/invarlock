@@ -215,6 +215,7 @@ coverage-qualification:  ## Enforce branch-aware coverage for qualification tool
 		tests/scripts/test_runtime_qualification_edges.py \
 		tests/scripts/test_runtime_qualification_security.py \
 		tests/ci/test_qualification_precheck.py \
+		tests/scripts/test_prepare_workflow_canary.py \
 		tests/scripts/test_qualification_candidate_wheels.py \
 		tests/scripts/test_qualification_receipt_check.py \
 		tests/scripts/test_qualification_render_preflight.py \
@@ -230,12 +231,13 @@ coverage-qualification:  ## Enforce branch-aware coverage for qualification tool
 	$(MAKE) coverage-qualification-report
 
 coverage-qualification-report: override COVERAGE_REPORT_SCOPE := --rcfile=scripts/qualification.coveragerc \
-	--include='scripts/authenticated_runtime_build.py,scripts/qualification_precheck.py,scripts/qualification_candidate_wheels.py,scripts/qualification_receipt_check.py,scripts/qualification_render_preflight.py,scripts/qualification_source.py,scripts/runtime_qualification.py,scripts/tensorrt_llm_canary_preflight.py'
+	--include='scripts/authenticated_runtime_build.py,scripts/qualification_precheck.py,scripts/prepare_workflow_canary.py,scripts/qualification_candidate_wheels.py,scripts/qualification_receipt_check.py,scripts/qualification_render_preflight.py,scripts/qualification_source.py,scripts/runtime_qualification.py,scripts/tensorrt_llm_canary_preflight.py'
 coverage-qualification-report:  ## Enforce retained qualification coverage measurements
 	$(call coverage_reports,$(COVERAGE_QUALIFICATION_FILE),reports/qualification-cov.xml,--fail-under=95)
 	COVERAGE_FILE=$(COVERAGE_QUALIFICATION_FILE) $(PYTHON) scripts/ci/coverage_files.py --rcfile=scripts/qualification.coveragerc --fail-under=95 \
 		scripts/authenticated_runtime_build.py \
 		scripts/qualification_precheck.py \
+		scripts/prepare_workflow_canary.py \
 		scripts/qualification_candidate_wheels.py \
 		scripts/qualification_receipt_check.py \
 		scripts/qualification_render_preflight.py \
