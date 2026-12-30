@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   provider in the [hosted capture example](examples/hosted-service/README.md).
   Explicit refusals and service errors block scoring even when accompanied
   by plausible text.
+- Define ordered workflows, cases, tool permissions, grading rules and
+  policy requirements in a versioned workflow plan. The plan separates
+  deployment inputs from references and protected tests.
 
 ### Changed
 

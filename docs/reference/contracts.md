@@ -646,3 +646,18 @@ snapshot. The recipient still decides whether to accept the evidence now.
   verification objects.
 - [Release verification](release-verification.md) separates package versioning
   from evidence-format and provider-ABI compatibility.
+
+## Workflow plan and review
+
+The packaged `workflow_plan.schema.json` accepts `invarlock/workflow-plan-v1`
+and `invarlock/workflow-plan-v2`. The ordered workflow, scenario and variant
+IDs define the slots. The plan pins both deployment configurations,
+grading, grouping, limits and policy. The independently supplied
+`invarlock/workflow-trust-v1` object has exactly `format`, `plan`,
+`inventory` and `signer`. The inventory
+digest covers the ordered list of slot IDs, grouping units and case digests.
+Use JSON integer literals for counts and limits. For new simulated function
+checks pin `checks_artifact` to the digest of the canonical `checks.json`
+object. An isolated `runner` uses an immutable repository digest or a complete
+local Docker image ID. The same rule applies to a workflow worker's
+`settings.image`. Signed replay requires neither fixture nor image.
