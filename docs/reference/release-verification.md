@@ -238,7 +238,7 @@ successful upload are separate events.
 
 Before tagging, compare the wheel and source descriptions and render their
 exact Markdown with the pinned PyPI renderer. The check requires one image
-for each of `invarlock-logo.svg`, `quickstart-report.png`,
+for each of `invarlock-logo.svg`, `quickstart-report.png`, `workflow-review.gif`,
 `mistral-review.gif` and `evaluation-verification-flow.svg`, with URLs
 pinned to the candidate tag. Rendering cannot establish that the remote
 images will load after publication.

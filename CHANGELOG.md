@@ -48,6 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Compare signed schedules against independent requirements with
   `invarlock verify --workflow-run`. Verification, policy outcomes and
   release decisions remain separate.
+- See a tool workflow pass and a critical intake check fail in the
+  [12-second synthetic review](README.md#compare-workflows).
 
 ### Changed
 

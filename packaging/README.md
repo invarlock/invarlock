@@ -17,7 +17,7 @@
 Compare a model, prompt or runtime change with a baseline on the same cases.
 Share signed results so reviewers can check for regressions without API keys or another model run.
 
-[Report preview](#read-the-report) · [12-second demo](#worked-example) · [Docs](https://github.com/invarlock/invarlock/blob/v0.19.0/docs/README.md)
+[Report preview](#read-the-report) · [12-second demo](#compare-workflows) · [Docs](https://github.com/invarlock/invarlock/blob/v0.19.0/docs/README.md)
 
 ## Quickstart
 
@@ -67,9 +67,36 @@ Keep `verification.receipt.json` as the signed record. The HTML report does
 not read the receipt. The demo uses a one-time verifier key. To repeat the
 check, add `--output another-check` with a fresh directory name.
 
-<a id="inspect-real-retained-examples"></a>
+## Compare workflows
 
-## Worked example
+**Tool actions passed. Ticket intake regressed.** In this synthetic review,
+the candidate made an extra permitted read and still wrote the right value
+in both tool variants. For ticket `1001`, it returned `{}` instead of the
+three required fields.
+
+<details>
+<summary>Watch the review · 12 seconds</summary>
+
+<p align="center">
+  <img
+      src="https://raw.githubusercontent.com/invarlock/invarlock/v0.19.0/docs/assets/workflow-review.gif"
+      alt="Synthetic review. Each version passed two of two tool variants. Intake fell from two passes to one. The evidence verified, the policy flagged a regression and the owner's decision is pending."
+      width="520"
+    />
+</p>
+
+</details>
+
+[Workflow video (MP4)](https://github.com/invarlock/invarlock/blob/v0.19.0/docs/assets/workflow-review.mp4?raw=true) · [Run offline](https://github.com/invarlock/invarlock/blob/v0.19.0/docs/user-guide/workflow-review.md#try-a-small-review)
+
+Add `--reject` to the generator command to reproduce the empty ticket.
+The signed evidence verifies even though the candidate failed a required
+check. The owner still decides whether to release.
+
+<a id="inspect-real-retained-examples"></a>
+<a id="worked-example"></a>
+
+## Mistral example
 
 **Four extra matches hid nine losses.** In a separate [Mistral comparison](https://github.com/invarlock/invarlock/blob/v0.19.0/examples/hosted-service/references/mistral-7b-http/README.md),
 exact matches rose from 20 to 24 across 400 cases. The scorer compared the
@@ -77,7 +104,7 @@ first field of each answer literally. In 11 of the 13 gains, only trailing
 punctuation changed.
 
 <details>
-<summary>Watch the review · 12 seconds</summary>
+<summary>Mistral review · 12 seconds</summary>
 
 <p align="center">
   <img
@@ -89,7 +116,7 @@ punctuation changed.
 
 </details>
 
-[Download the video (MP4)](https://github.com/invarlock/invarlock/blob/v0.19.0/docs/assets/mistral-review.mp4?raw=true) · [Inspect the cases](https://github.com/invarlock/invarlock/blob/v0.19.0/examples/client-review/README.md#look-past-the-average)
+[Mistral video (MP4)](https://github.com/invarlock/invarlock/blob/v0.19.0/docs/assets/mistral-review.mp4?raw=true) · [Inspect cases](https://github.com/invarlock/invarlock/blob/v0.19.0/examples/client-review/README.md#look-past-the-average)
 
 The comparison met its regression limit, but the policy set no minimum accuracy.
 In the worked review, the release manager accepted the rehearsal and declined
